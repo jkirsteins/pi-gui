@@ -4,6 +4,7 @@ title: PR Babysitter role
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:00:31Z'
+updated_date: '2026-12-05T18:06:37Z'
 labels:
   - plugin
   - lifecycle
@@ -13,6 +14,7 @@ dependencies:
   - TASK-8
   - TASK-11
   - TASK-12
+  - TASK-14
 references:
   - >-
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
