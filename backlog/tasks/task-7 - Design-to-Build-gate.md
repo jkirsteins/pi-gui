@@ -4,6 +4,7 @@ title: Design to Build gate
 status: To Do
 assignee: []
 created_date: '2026-12-05T17:59:31Z'
+updated_date: '2026-12-05T18:06:17Z'
 labels:
   - plugin
   - gates
@@ -11,6 +12,7 @@ labels:
 milestone: m-0
 dependencies:
   - TASK-5
+  - TASK-15
 references:
   - >-
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
@@ -37,7 +39,7 @@ This gate has three steps, in order:
 
 3. The user's approval popup (`ctx.ui.confirm`), shown only when both the script and the gate agent pass. If either fails, the design is not approvable and the lead goes back to the user with the failures. The spike confirmed the confirm popup works inside pi-gui (its button reads "Confirm").
 
-Rule this gate enforces, "acceptance criteria are always runnable": every OpenSpec scenario carries a line, exactly `- **Verified by:** \`<command>\``. The command is exact (a named test, a script), needs no human and exits non-zero on failure. A scenario that cannot be given such a command does not belong in the change: it is reworded into something measurable or cut from scope with the user's agreement. There is no "verified manually".
+Rule this gate enforces, "acceptance criteria are always runnable": every OpenSpec scenario carries a line, exactly ``- **Verified by:** `<command>` ``. The command is exact (a named test, a script), needs no human and exits non-zero on failure. A scenario that cannot be given such a command does not belong in the change: it is reworded into something measurable or cut from scope with the user's agreement. There is no "verified manually".
 
 Why so strict: review cannot add requirements later and "done" is defined as these commands passing, so a vague or uncheckable scenario here would make every later stage a matter of opinion.
 
