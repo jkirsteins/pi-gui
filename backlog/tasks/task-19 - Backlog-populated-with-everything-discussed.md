@@ -1,10 +1,10 @@
 ---
 id: TASK-19
 title: Backlog populated with everything discussed
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:01:59Z'
-updated_date: '2026-12-05T18:06:39Z'
+updated_date: '2026-12-05T19:20:08Z'
 labels:
   - backlog
   - docs
@@ -50,3 +50,9 @@ Marking the MVP tasks Done is part of the plan's close-out step, done with what 
 - [ ] #5 git status --short backlog prints nothing (every change was auto-committed on jk)
 - [ ] #6 When the MVP is finished, every task in the MVP milestone is Done and records what was actually built; every task in the Later milestone is still open
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. 36 tasks written from the design; later tasks added by the build and by agents during the first real run.
+<!-- SECTION:FINAL_SUMMARY:END -->
