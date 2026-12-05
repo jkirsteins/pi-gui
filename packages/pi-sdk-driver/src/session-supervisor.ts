@@ -2879,6 +2879,8 @@ export class SessionSupervisor {
       case "turn_end":
         // The reply is persisted by turn_end, so pi's context count includes it.
         this.refreshUsage(record);
+        // A tool call in this turn may have renamed the session (for example a stage change).
+        this.adoptSessionNameAndConfig(record);
         return [sessionUpdatedEvent(record)];
       case "compaction_end":
         this.refreshUsage(record);
