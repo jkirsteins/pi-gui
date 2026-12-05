@@ -1,7 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { DOCK_STATUS_KEY, dockText, setDockWarning } from "../src/dock.ts";
 import { readUsage } from "../src/usage.ts";
 
-const STATUS_KEY = "extra-usage";
+const WARNING_TEXT = "WARNING: extra usage is being billed";
 
 /**
  * Warns in the UI whenever a response was billed to extra usage (usage credits) instead of the
@@ -24,8 +25,11 @@ export default function usageWarning(pi: ExtensionAPI) {
         }
       : readUsage(event.headers as Record<string, unknown> | undefined);
     if (!usage || !ctx.hasUI) return;
+    const sessionId = ctx.sessionManager.getSessionId();
     if (usage.extraUsage) {
-      ctx.ui.setStatus(STATUS_KEY, "WARNING: extra usage is being billed");
+      // The warning leads the thread's status line for as long as extra usage is billed.
+      setDockWarning(sessionId, WARNING_TEXT);
+      ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
       if (!warning) {
         warning = true;
         const model = ctx.model ? ` Model: ${ctx.model.provider}/${ctx.model.id}.` : "";
@@ -34,7 +38,8 @@ export default function usageWarning(pi: ExtensionAPI) {
       }
     } else if (warning) {
       warning = false;
-      ctx.ui.setStatus(STATUS_KEY, undefined);
+      setDockWarning(sessionId, undefined);
+      ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
       ctx.ui.notify(
         "Responses are counted against the Claude plan again, not extra usage.",
         "info",

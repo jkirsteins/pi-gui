@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
+import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec } from "../src/exec.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
@@ -74,6 +75,14 @@ function readTree(dir: string, base: string): GateFile[] {
       ? [{ path: relative(base, path), content: readFileSync(path, "utf8") }]
       : [];
   });
+}
+
+/** The stage shares pi-gui's single status line with any warning; see src/dock.ts. */
+function showStage(ctx: ExtensionContext, stage: Stage): void {
+  if (!ctx.hasUI) return;
+  const sessionId = ctx.sessionManager.getSessionId();
+  setDockStage(sessionId, `Stage: ${stageLabel(stage)}`);
+  ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
 }
 
 export default function lifecycle(pi: ExtensionAPI) {
@@ -225,7 +234,7 @@ export default function lifecycle(pi: ExtensionAPI) {
         announced = true;
       }
       nameLead(place);
-      if (ctx.hasUI) ctx.ui.setStatus("lifecycle", `Stage: ${stageLabel(state.stage)}`);
+      showStage(ctx, state.stage);
     } else if (
       !place.checkout.isTaskWorktree &&
       existsSync(join(place.checkout.root, "openspec", "config.yaml"))
@@ -445,7 +454,7 @@ export default function lifecycle(pi: ExtensionAPI) {
       if (target === "discuss" || target === "design") delete next.approvedSpec;
       writeState(root, { ...next, stage: target });
       nameLead(place);
-      if (ctx.hasUI) ctx.ui.setStatus("lifecycle", `Stage: ${stageLabel(target)}`);
+      showStage(ctx, target);
       report.push(`Stage is now ${target}.`);
       return text(report.join("\n"));
     },

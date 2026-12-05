@@ -14,13 +14,17 @@ const extra = {
   [`${P}-overage-status`]: "allowed",
 };
 
+let nextSession = 0;
+
 function harness() {
+  const sessionId = `usage-warning-test-${nextSession++}`;
   let handler: (event: unknown, ctx: unknown) => void = () => {};
   const statuses: (string | undefined)[] = [];
   const notices: { text: string; level: string }[] = [];
   usageWarning({ on: (_name: string, h: typeof handler) => (handler = h) } as never);
   const ctx = {
     hasUI: true,
+    sessionManager: { getSessionId: () => sessionId },
     model: { provider: "claude-bridge", id: "claude-opus-5-5" },
     ui: {
       setStatus: (_key: string, text: string | undefined) => statuses.push(text),
