@@ -4,12 +4,14 @@ title: PR to Done gate
 status: To Do
 assignee: []
 created_date: '2026-12-05T17:59:37Z'
+updated_date: '2026-12-05T18:06:34Z'
 labels:
   - plugin
   - gates
 milestone: m-0
 dependencies:
   - TASK-8
+  - TASK-12
 references:
   - >-
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
