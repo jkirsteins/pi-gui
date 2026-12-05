@@ -1,9 +1,10 @@
 ---
 id: TASK-4
 title: 'Lifecycle plugin: role briefs and the model and effort table'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:58:48Z'
+updated_date: '2026-12-05T19:19:58Z'
 labels:
   - plugin
   - lifecycle
@@ -63,3 +64,9 @@ Deferred from the fuller design: a `start_thread` tool that enforces the table a
 - [ ] #6 After the user changes a thread's model by hand, the next run in that thread still uses the user's model
 - [ ] #7 Headless: the pi 1.8 CLI in a scratch repo applies the role from a brief header
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. plugins/lifecycle/src/roles.ts and roles.json. First line of a brief: 'Role: <role> | Effort: <effort> | Task: <name>' (backticks, bold or a quote mark around it are tolerated). Implementer runs on Sonnet 5.5, every other role on Opus 5.5, all through the claude-bridge provider. Agents choose effort, never model. The lead's model is the user's choice on the New thread screen. Specs: openspec/specs/role-models.
+<!-- SECTION:FINAL_SUMMARY:END -->
