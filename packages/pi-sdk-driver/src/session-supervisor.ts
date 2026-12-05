@@ -2746,6 +2746,18 @@ export class SessionSupervisor {
     }
   }
 
+  /**
+   * An extension can rename the session or switch its model and thinking level before a run
+   * starts (`pi.setSessionName()`, `pi.setModel()`). Show both without waiting for a reload.
+   */
+  private adoptSessionNameAndConfig(record: ManagedSessionRecord): void {
+    const session = record.session;
+    if (!session) return;
+    const name = session.sessionName?.trim();
+    if (name) record.title = name;
+    record.config = deriveSessionConfig(session.sessionManager);
+  }
+
   private mapAgentEvent(
     record: ManagedSessionRecord,
     event: AgentSessionEvent,
@@ -2770,6 +2782,7 @@ export class SessionSupervisor {
         this.markStoppedReply(record, undefined);
         record.runAwaitingSettle = true;
         record.status = "running";
+        this.adoptSessionNameAndConfig(record);
         return [sessionUpdatedEvent(record)];
       case "turn_start":
         record.status = "running";
@@ -2938,6 +2951,7 @@ export class SessionSupervisor {
         if (record.session) {
           record.sessionCommands = this.collectSessionCommands(record.session);
         }
+        this.adoptSessionNameAndConfig(record);
         // Cache warming is armed or stopped once the run settles.
         this.refreshUsage(record);
 
