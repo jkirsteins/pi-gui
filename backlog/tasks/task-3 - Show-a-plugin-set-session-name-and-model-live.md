@@ -1,9 +1,10 @@
 ---
 id: TASK-3
 title: Show a plugin-set session name and model live
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:58:46Z'
+updated_date: '2026-12-05T19:19:57Z'
 labels:
   - fork
   - ux
@@ -43,3 +44,9 @@ Verification so far: before and after driver runs in the app, not a unit test. L
 - [ ] #4 pnpm --filter @pi-gui/pi-sdk-driver test exits 0
 - [ ] #5 git show --stat 0d02b5d lists only packages/pi-sdk-driver/src/session-supervisor.ts
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. adoptSessionNameAndConfig in packages/pi-sdk-driver/src/session-supervisor.ts refreshes a thread's title and model at run start, after every turn and when the run settles. Verified in the app: child threads show 'Verifier: <task>' and the model chip shows the plugin-set model without a restart. A unit test is still owed (TASK-33).
+<!-- SECTION:FINAL_SUMMARY:END -->
