@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Exec, ExecResult } from "../src/exec.ts";
-import { buildToPr, designToBuild, merged, pushedState, reviewClear } from "../src/gates.ts";
+import {
+  buildToPr,
+  designToBuild,
+  merged,
+  pushedState,
+  reviewClear,
+  specFingerprint,
+} from "../src/gates.ts";
 
 const ok: ExecResult = { code: 0, stdout: "", stderr: "" };
 
@@ -164,4 +171,69 @@ test("a task is done only when its pull request is merged", async () => {
     (await merged("/r", fake({ "gh pr view": { stdout: '{"state":"OPEN"}' } }))).ok,
     false,
   );
+});
+
+test("build fails when the change folder is missing or has no scenarios", async () => {
+  const missing = await buildToPr(worktree(), "typo", fake(pushed));
+  assert.equal(missing.ok, false);
+  assert.match(missing.failures.join("\n"), /does not exist/);
+  const empty = await buildToPr(worktree("## ADDED Requirements\n"), "c1", fake(pushed));
+  assert.equal(empty.ok, false);
+  assert.match(empty.failures.join("\n"), /no scenarios/);
+});
+
+test("build fails when the spec changed after the design was approved", async () => {
+  const root = worktree(twoChecks);
+  const approved = specFingerprint(root, "c1");
+  assert.equal((await buildToPr(root, "c1", fake(pushed), approved)).ok, true);
+  writeFileSync(
+    join(root, "openspec/changes/c1/specs/a/spec.md"),
+    twoChecks.replace("npm test -- two", "true"),
+  );
+  const r = await buildToPr(root, "c1", fake(pushed), approved);
+  assert.equal(r.ok, false);
+  assert.match(r.failures.join("\n"), /changed after .*approved/i);
+});
+
+test("the spec fingerprint ignores files outside the delta specs", () => {
+  const root = worktree(twoChecks);
+  const before = specFingerprint(root, "c1");
+  writeFileSync(join(root, "openspec/changes/c1/tasks.md"), "- [x] done\n");
+  assert.equal(specFingerprint(root, "c1"), before);
+});
+
+test("a closed or merged pull request does not count as an open one", async () => {
+  for (const state of ["CLOSED", "MERGED"]) {
+    const r = await pushedState(
+      "/r",
+      fake({ ...pushed, "gh pr view": { stdout: `{"number":7,"state":"${state}"}` } }),
+    );
+    assert.equal(r.ok, false, state);
+    assert.match(r.failures[0], /not open/i);
+  }
+});
+
+test("a blocking finding counts as open however the line is decorated", () => {
+  for (const line of [
+    "- [ ] **BLOCKING**: x",
+    "* [ ] BLOCKING: x",
+    "- [] BLOCKING: x",
+    "- [ ] blocking - x",
+    "  - [ ] `BLOCKING` x",
+  ]) {
+    const root = worktree();
+    mkdirSync(join(root, ".pi/task"), { recursive: true });
+    writeFileSync(join(root, ".pi/task/review-log.md"), `${line}\n`);
+    assert.equal(reviewClear(root).ok, false, line);
+  }
+});
+
+test("closed blocking findings and notes do not block", () => {
+  const root = worktree();
+  mkdirSync(join(root, ".pi/task"), { recursive: true });
+  writeFileSync(
+    join(root, ".pi/task/review-log.md"),
+    "- [x] **BLOCKING**: fixed\n- [X] BLOCKING: fixed too\n- [ ] NOTE: mentions a blocking call in prose\n",
+  );
+  assert.equal(reviewClear(root).ok, true);
 });

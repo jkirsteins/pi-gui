@@ -54,7 +54,13 @@ test("the implementer runs on Sonnet and every other role on Opus", () => {
   assert.equal(resolveRole("implementer", table).modelId, "claude-sonnet-5-5");
   for (const role of ["lead", "verifier", "reviewer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
-    assert.equal(resolveRole(role, table).provider, "anthropic", role);
+    assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
+  }
+});
+
+test("every role runs through the Claude Code bridge, so usage counts against the plan", () => {
+  for (const role of ["lead", "implementer", "verifier", "reviewer", "babysitter", "gate"] as const) {
+    assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
 });
 
@@ -76,4 +82,11 @@ test("worker threads are named by role and task", () => {
 test("the lead thread is named by stage and task", () => {
   assert.equal(sessionName("lead", "bump pi", "design"), "[Design] bump pi");
   assert.equal(sessionName("lead", "bump pi", "pr"), "[PR] bump pi");
+});
+
+test("a header wrapped in backticks or bold is still read", () => {
+  const want = { role: "verifier", effort: "low", task: "bump pi" };
+  assert.deepEqual(parseBrief("`Role: verifier | Effort: low | Task: bump pi`\n\nGo."), want);
+  assert.deepEqual(parseBrief("**Role: verifier | Effort: low | Task: bump pi**"), want);
+  assert.deepEqual(parseBrief("> Role: verifier | Effort: low | Task: bump pi"), want);
 });

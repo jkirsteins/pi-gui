@@ -1,8 +1,8 @@
 {
-  "lead": { "model": "anthropic/claude-opus-5-5", "effort": "high" },
-  "implementer": { "model": "anthropic/claude-sonnet-5-5", "effort": "medium" },
-  "verifier": { "model": "anthropic/claude-opus-5-5", "effort": "medium" },
-  "reviewer": { "model": "anthropic/claude-opus-5-5", "effort": "high" },
-  "babysitter": { "model": "anthropic/claude-opus-5-5", "effort": "medium" },
-  "gate": { "model": "anthropic/claude-opus-5-5", "effort": "medium" }
+  "lead": { "model": "claude-bridge/claude-opus-5-5", "effort": "high" },
+  "implementer": { "model": "claude-bridge/claude-sonnet-5-5", "effort": "medium" },
+  "verifier": { "model": "claude-bridge/claude-opus-5-5", "effort": "medium" },
+  "reviewer": { "model": "claude-bridge/claude-opus-5-5", "effort": "high" },
+  "babysitter": { "model": "claude-bridge/claude-opus-5-5", "effort": "medium" },
+  "gate": { "model": "claude-bridge/claude-opus-5-5", "effort": "medium" }
 }

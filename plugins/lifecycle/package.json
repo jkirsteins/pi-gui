@@ -9,7 +9,8 @@
   ],
   "pi": {
     "extensions": [
-      "./extensions/lifecycle.ts"
+      "./extensions/lifecycle.ts",
+      "./extensions/usage-warning.ts"
     ]
   },
   "scripts": {

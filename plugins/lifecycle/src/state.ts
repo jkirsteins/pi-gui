@@ -15,6 +15,8 @@ export interface TaskState {
   taskName?: string;
   /** Name of the OpenSpec change this task builds. */
   change?: string;
+  /** Fingerprint of the change's delta specs when the user approved the design. */
+  approvedSpec?: string;
 }
 export interface Checkout {
   /** Top folder of this checkout. */
@@ -53,10 +55,29 @@ export function readState(root: string): TaskState | undefined {
       stage: raw.stage,
       ...(typeof raw.taskName === "string" ? { taskName: raw.taskName } : {}),
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
+      ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
     };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The branch pull requests target. A repository can pin it in `openspec/lifecycle.json`
+ * (`{"base": "jk"}`); otherwise it is the branch the primary checkout is on. A detached
+ * primary checkout gives no base, never the word "HEAD".
+ */
+export function readBase(root: string, primaryBranch: string): string | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(join(root, "openspec", "lifecycle.json"), "utf8")) as {
+      base?: unknown;
+    };
+    if (typeof raw.base === "string" && raw.base.trim()) return raw.base.trim();
+  } catch {
+    // No lifecycle file, or an unreadable one: fall back to the primary checkout's branch.
+  }
+  const branch = primaryBranch.trim();
+  return branch && branch !== "HEAD" ? branch : undefined;
 }
 
 /** A linked worktree's `.git` is a file pointing into the primary checkout's `.git/worktrees`. */
