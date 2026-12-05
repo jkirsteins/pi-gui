@@ -23,6 +23,7 @@ import type {
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
+import { descendantThreads, selectionAfterArchivingFamily } from "./archive-family";
 import type { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 import type { PendingAutoTitle } from "../conversation/session-state-map";
@@ -33,6 +34,7 @@ export interface WorkspaceStateView {
   readonly selectedWorkspaceId?: string;
   readonly selectedSessionId?: string;
   readonly workspaces: DesktopAppState["workspaces"];
+  readonly childThreadLinks?: DesktopAppState["childThreadLinks"];
 }
 
 type WorkspaceDriver = Pick<
@@ -320,11 +322,36 @@ async function archiveSession(
   await store.initialize();
 
   return store.withErrorHandling(async () => {
-    const sessionRef = toSessionRef(target);
-    store.clearPendingAutoTitle(sessionRef);
-    store.unpinSession(sessionRef);
-    await store.driver.archiveSession(sessionRef);
-    return store.refreshState(selectionAfterArchiving(store.workspaceState(), target));
+    // Archiving a thread archives the threads it started too. Children go first, so a failure
+    // part-way leaves the parent in place to try again.
+    const before = store.workspaceState();
+    const isOpen = (thread: WorkspaceSessionTarget) =>
+      before.workspaces
+        .find((workspace) => workspace.id === thread.workspaceId)
+        ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
+      false;
+    const children = descendantThreads(before.childThreadLinks ?? [], target).filter(isOpen);
+    for (const thread of [...children.reverse(), target]) {
+      const sessionRef = toSessionRef(thread);
+      store.clearPendingAutoTitle(sessionRef);
+      store.unpinSession(sessionRef);
+      await store.driver.archiveSession(sessionRef);
+    }
+    const targetWorkspace = before.workspaces.find(
+      (workspace) => workspace.id === target.workspaceId,
+    );
+    const rootWorkspaceId = targetWorkspace?.rootWorkspaceId ?? target.workspaceId;
+    // A thread that started others is a finished task: go back to the New thread screen.
+    // A thread on its own keeps the usual behaviour of moving to the next thread.
+    return store.refreshState(
+      children.length > 0
+        ? selectionAfterArchivingFamily(
+            store.workspaceState(),
+            [target, ...children],
+            rootWorkspaceId,
+          )
+        : selectionAfterArchiving(store.workspaceState(), target),
+    );
   });
 }
 
