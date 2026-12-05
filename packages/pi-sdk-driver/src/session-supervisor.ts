@@ -753,8 +753,10 @@ export class SessionSupervisor {
       ),
       ...(initialModel
         ? {
+            // No throw on a miss: a provider registered by an extension (pi-claude-bridge, say)
+            // is not in the runtime yet. It is applied below, once the extensions have loaded.
             resolveInitialModel: (modelRuntime: ModelRuntime) =>
-              requireModel(modelRuntime, initialModel.provider, initialModel.modelId),
+              modelRuntime.getModel(initialModel.provider, initialModel.modelId) ?? undefined,
           }
         : {}),
       ...(options?.initialThinkingLevel
@@ -785,6 +787,29 @@ export class SessionSupervisor {
 
     this.records.set(sessionKey(record.ref), record);
     await this.bindSessionRuntimeOrDispose(record);
+    if (
+      initialModel &&
+      (session.model?.provider !== initialModel.provider ||
+        session.model?.id !== initialModel.modelId)
+    ) {
+      // Extensions register their providers while binding, so a model that comes from one
+      // (pi-claude-bridge, say) can be set only now. Same steps as setSessionModel.
+      try {
+        const model = await requireSessionModel(
+          session.modelRuntime,
+          initialModel.provider,
+          initialModel.modelId,
+        );
+        session.agent.state.model = model;
+        session.sessionManager.appendModelChange(model.provider, model.id);
+        forcePersistPiSession(session.sessionManager);
+        record.config = deriveSessionConfig(session.sessionManager);
+      } catch (error) {
+        this.records.delete(sessionKey(record.ref));
+        await this.disposeRecordRuntimeSafely(record);
+        throw error;
+      }
+    }
     this.reportLoadDiagnostics(record, runtime);
     await this.persistSnapshot(record);
     const snapshot = buildSnapshot(record);
