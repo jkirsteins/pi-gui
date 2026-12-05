@@ -4,11 +4,13 @@ title: Backlog populated with everything discussed
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:01:59Z'
+updated_date: '2026-12-05T18:06:39Z'
 labels:
   - backlog
   - docs
 milestone: m-0
-dependencies: []
+dependencies:
+  - TASK-14
 references:
   - >-
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
