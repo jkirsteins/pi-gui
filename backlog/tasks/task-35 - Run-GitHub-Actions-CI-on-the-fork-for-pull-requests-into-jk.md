@@ -4,6 +4,7 @@ title: Run GitHub Actions CI on the fork for pull requests into jk
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:06:00Z'
+updated_date: '2026-12-05T19:20:15Z'
 labels:
   - fork
   - gates
@@ -51,3 +52,9 @@ Open questions:
 - [ ] #5 gh run list --repo jkirsteins/pi-gui shows no failing run of the release, trend or Claude workflows caused by missing secrets
 - [ ] #6 The PR to Done gate's behaviour for a PR with no checks is decided and covered by a gate test
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-05: Actions are enabled on the fork and ci.yml triggers on pull_request, but no check ran on PR 1. Forks need their workflows switched on once in the repository's Actions tab.
+<!-- SECTION:NOTES:END -->
