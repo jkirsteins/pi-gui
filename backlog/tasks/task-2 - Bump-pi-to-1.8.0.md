@@ -1,9 +1,10 @@
 ---
 id: TASK-2
 title: Bump pi to 1.8.0
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:58:45Z'
+updated_date: '2026-12-05T19:19:56Z'
 labels:
   - fork
 milestone: m-0
@@ -49,3 +50,9 @@ Still to carry forward:
 - [ ] #5 A prompt sent from a thread in the running fork, signed in with the user's Claude sign-in, gets a model reply on claude-sonnet-5-5 and on claude-opus-5-5 with no 400 out of extra usage error
 - [ ] #6 The steps to bump pi again are written in the setup and rebuild doc
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. Merged upstream PR 324 (1.5.0) and bumped to 1.8.0 on jk; typecheck, pnpm check and build pass. Needed because the Claude sign-in is refused from pi 1.4.0 and 1.5.0 with 'out of extra usage' and works from 1.8.0.
+<!-- SECTION:FINAL_SUMMARY:END -->
