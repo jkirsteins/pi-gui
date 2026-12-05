@@ -4,6 +4,7 @@ title: Fork runs locally
 status: To Do
 assignee: []
 created_date: '2026-12-05T17:57:55Z'
+updated_date: '2026-12-05T18:06:30Z'
 labels:
   - fork
 milestone: m-0
@@ -49,5 +50,5 @@ State per the ledger: fork created (default branch only), cloned, `upstream` rem
 - [ ] #3 git config rerere.enabled prints true and gh repo set-default --view prints jkirsteins/pi-gui
 - [ ] #4 pnpm install and pnpm --filter @pi-gui/desktop run build exit 0 on branch jk
 - [ ] #5 A Playwright-Electron smoke run launches the built app, sees the main window and saves a screenshot
-- [ ] #6 gh pr list --repo minghinmatthewlam/pi-gui --author @me --state all shows no PR opened from this fork by the setup
+- [ ] #6 gh pr list --repo minghinmatthewlam/pi-gui --author @me --state all lists no PR whose head is the jk branch or a pi/* task branch
 <!-- AC:END -->
