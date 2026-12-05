@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { nodeExec } from "../src/exec.ts";
-import { findCheckout, readState, writeState } from "../src/state.ts";
+import { findCheckout, readBase, readState, writeState } from "../src/state.ts";
 
 function repo(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-state-")));
@@ -73,4 +73,24 @@ test("unreadable task state counts as absent", () => {
   writeState(dir, { stage: "discuss" });
   writeFileSync(join(dir, ".pi", "task", "state.json"), "{not json");
   assert.equal(readState(dir), undefined);
+});
+
+test("the pull request base comes from the repository's lifecycle file when it has one", () => {
+  const dir = repo();
+  assert.equal(readBase(dir, "main"), "main");
+  mkdirSync(join(dir, "openspec"), { recursive: true });
+  writeFileSync(join(dir, "openspec", "lifecycle.json"), '{"base": "jk"}');
+  assert.equal(readBase(dir, "main"), "jk");
+});
+
+test("a detached primary checkout gives no base instead of the word HEAD", () => {
+  const dir = repo();
+  assert.equal(readBase(dir, "HEAD"), undefined);
+  assert.equal(readBase(dir, ""), undefined);
+});
+
+test("a state file can carry the fingerprint of the approved spec", () => {
+  const dir = repo();
+  writeState(dir, { stage: "build", change: "c1", approvedSpec: "abc123" });
+  assert.equal(readState(dir)?.approvedSpec, "abc123");
 });

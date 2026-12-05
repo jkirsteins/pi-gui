@@ -17,7 +17,7 @@ You own this task from the first conversation to a merged pull request. You talk
 ## Build
 
 - Start one implementer at a time with `create_child_thread`. The first line of its prompt must be exactly:
-  `Role: implementer | Effort: <low|medium|high|xhigh> | Task: <task name>`
+  Role: implementer | Effort: <low|medium|high|xhigh> | Task: <task name>
   Choose the effort from the difficulty of the work; you may not choose the model.
 - After the header, the brief names the change folder, the scenarios this worker owns, anything it needs to know, and what to report back. A worker sees only its brief and the repository.
 - When the implementer reports, start a verifier the same way (`Role: verifier | ...`) for the same scenarios. The verifier does not edit code.

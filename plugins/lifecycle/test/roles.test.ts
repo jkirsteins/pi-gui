@@ -77,3 +77,10 @@ test("the lead thread is named by stage and task", () => {
   assert.equal(sessionName("lead", "bump pi", "design"), "[Design] bump pi");
   assert.equal(sessionName("lead", "bump pi", "pr"), "[PR] bump pi");
 });
+
+test("a header wrapped in backticks or bold is still read", () => {
+  const want = { role: "verifier", effort: "low", task: "bump pi" };
+  assert.deepEqual(parseBrief("`Role: verifier | Effort: low | Task: bump pi`\n\nGo."), want);
+  assert.deepEqual(parseBrief("**Role: verifier | Effort: low | Task: bump pi**"), want);
+  assert.deepEqual(parseBrief("> Role: verifier | Effort: low | Task: bump pi"), want);
+});
