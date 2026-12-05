@@ -157,6 +157,8 @@ export async function merged(root: string, exec: Exec): Promise<GateResult> {
   return result(
     state === "MERGED"
       ? []
-      : [`The pull request is not merged (state: ${state || "unknown"}). Only the user merges.`],
+      : [
+          `The pull request is not merged (state: ${state || "unknown"}). It is merged by the user, or by the lead when the user says so.`,
+        ],
   );
 }

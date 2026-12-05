@@ -218,6 +218,7 @@ export default function lifecycle(pi: ExtensionAPI) {
           `- Task: ${task ?? "(not named yet)"}`,
           `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
           `- Worktree: ${place.checkout.root}`,
+          `- Primary checkout: ${place.checkout.primary}`,
           place.base
             ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
             : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
