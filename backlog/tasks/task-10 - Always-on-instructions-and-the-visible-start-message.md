@@ -1,10 +1,10 @@
 ---
 id: TASK-10
 title: Always-on instructions and the visible start message
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:00:28Z'
-updated_date: '2026-12-05T18:06:32Z'
+updated_date: '2026-12-05T19:20:02Z'
 labels:
   - plugin
   - lifecycle
@@ -55,3 +55,9 @@ Found in the spike: on pi 1.8.0 inside pi-gui, system prompt injection works and
 - [ ] #5 Starting a thread in a repo with no openspec/ folder raises no extension error
 - [ ] #6 readlink ~/.pi/agent/AGENTS.md still points to the user's ~/.claude/CLAUDE.md after the plugin is installed
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. A before_agent_start hook appends prompts/always.md, the role prompt and prompts/backlog.md plus the task state to the system prompt on every run, and posts one visible message naming role, model, effort, stage and the files in force. Verify-do-not-defer, always-push and no-rebase rules are in always.md.
+<!-- SECTION:FINAL_SUMMARY:END -->
