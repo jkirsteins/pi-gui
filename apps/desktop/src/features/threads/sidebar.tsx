@@ -41,6 +41,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ClockIcon,
   CustomizeSidebarIcon,
   ExtensionIcon,
   FolderIcon,
@@ -49,9 +50,9 @@ import {
   RestoreIcon,
   SettingsIcon,
   SkillIcon,
-  ClockIcon,
   WorktreeIcon,
 } from "../../ui/icons";
+import { splitStageTitle } from "./stage-title";
 import {
   getDesktopShortcutLabel,
   THREAD_SHORTCUT_SLOT_COUNT,
@@ -1699,7 +1700,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             </span>
             <span className="session-row__body">
               <span className="session-row__title-line">
-                <span className="session-row__title">{thread.session.title}</span>
+                <StageTitle title={thread.session.title} />
               </span>
               {showContext ? (
                 <span className="session-row__context">{thread.contextLabel}</span>
@@ -1834,3 +1835,25 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     );
   },
 );
+
+/** A lead thread's `[Stage]` tag drawn as a badge; a finished task gets a green check. */
+function StageTitle({ title }: { readonly title: string }) {
+  const split = splitStageTitle(title);
+  if (!split.stage) {
+    return <span className="session-row__title">{title}</span>;
+  }
+  return (
+    <>
+      <span
+        aria-label={`Stage: ${split.stage}`}
+        className={`session-row__stage session-row__stage--${split.stage.toLowerCase()}`}
+        title={`Stage: ${split.stage}`}
+      >
+        {split.stage === "Done" ? <CheckIcon /> : split.stage}
+      </span>
+      <span className="session-row__title" title={title}>
+        {split.title}
+      </span>
+    </>
+  );
+}

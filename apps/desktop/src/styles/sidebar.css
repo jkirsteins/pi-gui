@@ -1042,3 +1042,35 @@
 .enable-transparency.dark .sidebar {
   backdrop-filter: var(--glass-blur) var(--glass-saturation);
 }
+
+/* Lifecycle stage of a lead thread, drawn in front of its title. */
+.session-row__stage {
+  flex: none;
+  align-self: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  color: var(--text-muted, rgba(255, 255, 255, 0.6));
+  white-space: nowrap;
+}
+
+.session-row__stage--done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-color: transparent;
+  background: var(--success, #3fb950);
+  color: #0b0d10;
+}
+
+.session-row__stage--done svg {
+  width: 12px;
+  height: 12px;
+}
