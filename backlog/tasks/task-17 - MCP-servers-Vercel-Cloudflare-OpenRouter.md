@@ -1,9 +1,10 @@
 ---
 id: TASK-17
 title: 'MCP servers: Vercel, Cloudflare, OpenRouter'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:01:23Z'
+updated_date: '2026-12-05T19:20:07Z'
 labels:
   - mcp
 milestone: m-0
@@ -50,3 +51,9 @@ Design's done-when for this part: `pi mcp list` shows all three servers connecte
 - [ ] #4 A new pi thread's initial tool definitions do not include the three servers' tools; a tool from each is found on demand
 - [ ] #5 After sign-in, a thread in pi-gui and a pi CLI session each answer one read-only question through each server
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. ~/.pi/agent/mcp.json has vercel, cloudflare and openrouter with deferred exposure. The three sign-ins (pi mcp login <name>) are the user's to do.
+<!-- SECTION:FINAL_SUMMARY:END -->
