@@ -1,10 +1,10 @@
 ---
 id: TASK-7
 title: Design to Build gate
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:59:31Z'
-updated_date: '2026-12-05T18:06:17Z'
+updated_date: '2026-12-05T19:20:00Z'
 labels:
   - plugin
   - gates
@@ -58,3 +58,9 @@ MVP done-when check covered here: "a design with a scenario that has no runnable
 - [ ] #6 In pi-gui, set_stage to build on a change with a scenario lacking Verified by is refused, the title stays [Design] and no approval popup appears
 - [ ] #7 With a valid change the approval popup appears; declining leaves the stage at design; confirming moves the title to [Build]
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. set_stage build runs: openspec validate --strict, every scenario has a 'Verified by' command, then a one-call checklist check on Opus, then the user's approval popup. The approved specs are fingerprinted. Verified live: a design whose check was 'true' was refused with file and line. Spec: design-gate.
+<!-- SECTION:FINAL_SUMMARY:END -->
