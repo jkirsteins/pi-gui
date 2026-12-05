@@ -4,6 +4,7 @@ title: CI runs the check-specs command on every pull request
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:11:15Z'
+updated_date: '2026-12-05T20:02:00Z'
 labels:
   - lifecycle
   - ci
@@ -27,3 +28,9 @@ ordinal: 38000
 - [ ] #2 The job fails the pull request when the command exits non-zero
 - [ ] #3 The job's log shows the per-scenario pass/fail lines
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Context for whoever picks this up: check-specs.mjs imports src/spec.ts directly, so the CI job needs a Node version that strips TypeScript types without flags (verified on Node v26.4.0). Also note that PR #1 got no CI checks at all on its branch, so the existing workflows' triggers may need checking (for example whether they run for pull requests into `jk`).
+<!-- SECTION:NOTES:END -->
