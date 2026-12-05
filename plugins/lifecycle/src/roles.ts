@@ -1,0 +1,74 @@
+import { stageLabel, type Stage } from "./stages.ts";
+
+export const ROLES = ["lead", "implementer", "verifier", "reviewer", "babysitter"] as const;
+export type Role = (typeof ROLES)[number];
+export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+export interface Brief {
+  role: Role;
+  effort?: Effort;
+  task: string;
+}
+export type RoleTable = Record<Role | "gate", { model: string; effort: Effort }>;
+
+const HEADER = /^Role:\s*([\w-]+)\s*\|\s*(?:Effort:\s*([\w-]+)\s*\|\s*)?Task:\s*(\S.*)$/i;
+
+/**
+ * Reads a worker brief's header. Only the first line counts, so a lead that quotes a header
+ * further down in its own prompt is not mistaken for a worker.
+ * Returns undefined when the text is not a brief at all.
+ */
+export function parseBrief(text: string): Brief | { error: string } | undefined {
+  const first = text.trimStart().split("\n", 1)[0].trim();
+  if (!/^Role:/i.test(first)) return undefined;
+  const format = "Role: <role> | Effort: <effort> | Task: <task name>";
+  const match = HEADER.exec(first);
+  if (!match) return { error: `Brief header not understood. Expected exactly: ${format}` };
+  const role = match[1].toLowerCase();
+  const effort = match[2]?.toLowerCase();
+  if (!(ROLES as readonly string[]).includes(role)) {
+    return { error: `Unknown role "${match[1]}". Roles: ${ROLES.join(", ")}.` };
+  }
+  if (effort !== undefined && !(EFFORTS as readonly string[]).includes(effort)) {
+    return { error: `Unknown effort "${match[2]}". Efforts: ${EFFORTS.join(", ")}.` };
+  }
+  return {
+    role: role as Role,
+    ...(effort ? { effort: effort as Effort } : {}),
+    task: match[3].trim(),
+  };
+}
+
+/** The model always comes from the table. Only effort can be chosen per brief. */
+export function resolveRole(
+  role: Role | "gate",
+  table: RoleTable,
+  effort?: Effort,
+): { provider: string; modelId: string; effort: Effort } {
+  const entry = table[role];
+  const slash = entry.model.indexOf("/");
+  return {
+    provider: entry.model.slice(0, slash),
+    modelId: entry.model.slice(slash + 1),
+    effort: effort ?? entry.effort,
+  };
+}
+
+const ROLE_LABELS: Record<Role, string> = {
+  lead: "Lead",
+  implementer: "Implementer",
+  verifier: "Verifier",
+  reviewer: "Reviewer",
+  babysitter: "PR Babysitter",
+};
+
+export function roleLabel(role: Role): string {
+  return ROLE_LABELS[role];
+}
+
+/** What the thread is called in the sidebar. */
+export function sessionName(role: Role, task: string, stage?: Stage): string {
+  if (role === "lead") return stage ? `[${stageLabel(stage)}] ${task}` : task;
+  return `${ROLE_LABELS[role]}: ${task}`;
+}
