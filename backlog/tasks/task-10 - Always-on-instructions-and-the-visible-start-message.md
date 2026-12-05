@@ -4,6 +4,7 @@ title: Always-on instructions and the visible start message
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:00:28Z'
+updated_date: '2026-12-05T18:06:32Z'
 labels:
   - plugin
   - lifecycle
@@ -48,7 +49,7 @@ Found in the spike: on pi 1.8.0 inside pi-gui, system prompt injection works and
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 plugins/lifecycle/prompts/always.md exists and a test asserts it covers the lifecycle, verify do not defer, always push and backlog capture
-- [ ] #2 LC_ALL=C grep -n '[^ -~]' plugins/lifecycle/prompts/*.md prints nothing except tab-free blank matches (the prompt files are plain ASCII)
+- [ ] #2 LC_ALL=C grep -n '[^[:print:][:space:]]' plugins/lifecycle/prompts/*.md prints nothing (the prompt files are plain ASCII)
 - [ ] #3 A test asserts the system prompt built for a run contains the text of always.md on the first run and on a later run
 - [ ] #4 In pi-gui, the first run of a new thread shows one visible message naming role, model, effort, stage and the prompt files in force; a second run in the same thread does not post it again
 - [ ] #5 Starting a thread in a repo with no openspec/ folder raises no extension error
