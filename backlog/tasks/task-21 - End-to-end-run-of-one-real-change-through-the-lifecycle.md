@@ -1,9 +1,10 @@
 ---
 id: TASK-21
 title: End-to-end run of one real change through the lifecycle
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:02:02Z'
+updated_date: '2026-12-05T19:20:10Z'
 labels:
   - lifecycle
   - gates
@@ -73,3 +74,9 @@ Which change is used for the run is not decided; any small real change to the fo
 - [ ] #8 git -C <worktree> status --short prints nothing and git rev-list @{u}..HEAD --count prints 0 at the end of the run
 - [ ] #9 gh pr list --repo minghinmatthewlam/pi-gui --author @me shows no PR from the run
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. A lead thread in a pi-gui worktree took the check-specs command from a one-paragraph request to an open, ready pull request (jkirsteins/pi-gui PR 1, base jk): spikes before design, design gate and approval popup, Implementer on Sonnet, Verifier, Reviewer and PR Babysitter on Opus, one review fix round. The user merges.
+<!-- SECTION:FINAL_SUMMARY:END -->
