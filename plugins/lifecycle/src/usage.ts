@@ -32,5 +32,10 @@ export function readUsage(headers: Record<string, unknown> | undefined): Usage |
   } else if (status === "rejected" && available) {
     reason = `The plan limit (${claim ?? "unknown window"}) is reached and requests are now billed to extra usage.`;
   }
-  return { extraUsage: reason !== undefined, extraUsageAvailable: available, ...(claim ? { claim } : {}), ...(reason ? { reason } : {}) };
+  return {
+    extraUsage: reason !== undefined,
+    extraUsageAvailable: available,
+    ...(claim ? { claim } : {}),
+    ...(reason ? { reason } : {}),
+  };
 }

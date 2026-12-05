@@ -17,7 +17,11 @@ export default function usageWarning(pi: ExtensionAPI) {
   pi.on("after_provider_response", (event, ctx) => {
     const fake = process.env.PI_LIFECYCLE_FAKE_EXTRA_USAGE === "1";
     const usage = fake
-      ? { extraUsage: true, extraUsageAvailable: true, reason: "Simulated: this response was billed to extra usage." }
+      ? {
+          extraUsage: true,
+          extraUsageAvailable: true,
+          reason: "Simulated: this response was billed to extra usage.",
+        }
       : readUsage(event.headers as Record<string, unknown> | undefined);
     if (!usage || !ctx.hasUI) return;
     if (usage.extraUsage) {
@@ -31,7 +35,10 @@ export default function usageWarning(pi: ExtensionAPI) {
     } else if (warning) {
       warning = false;
       ctx.ui.setStatus(STATUS_KEY, undefined);
-      ctx.ui.notify("Responses are counted against the Claude plan again, not extra usage.", "info");
+      ctx.ui.notify(
+        "Responses are counted against the Claude plan again, not extra usage.",
+        "info",
+      );
     }
   });
 }

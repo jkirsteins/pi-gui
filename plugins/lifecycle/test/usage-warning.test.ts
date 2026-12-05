@@ -3,8 +3,16 @@ import { test } from "node:test";
 import usageWarning from "../extensions/usage-warning.ts";
 
 const P = "anthropic-ratelimit-unified";
-const plan = { [`${P}-status`]: "allowed", [`${P}-representative-claim`]: "seven_day", [`${P}-overage-status`]: "rejected" };
-const extra = { [`${P}-status`]: "allowed", [`${P}-representative-claim`]: "overage", [`${P}-overage-status`]: "allowed" };
+const plan = {
+  [`${P}-status`]: "allowed",
+  [`${P}-representative-claim`]: "seven_day",
+  [`${P}-overage-status`]: "rejected",
+};
+const extra = {
+  [`${P}-status`]: "allowed",
+  [`${P}-representative-claim`]: "overage",
+  [`${P}-overage-status`]: "allowed",
+};
 
 function harness() {
   let handler: (event: unknown, ctx: unknown) => void = () => {};
@@ -19,7 +27,11 @@ function harness() {
       notify: (text: string, level: string) => notices.push({ text, level }),
     },
   };
-  return { respond: (headers: Record<string, string>) => handler({ status: 200, headers }, ctx), statuses, notices };
+  return {
+    respond: (headers: Record<string, string>) => handler({ status: 200, headers }, ctx),
+    statuses,
+    notices,
+  };
 }
 
 test("a response billed to extra usage shows a lasting warning and one notice naming the model", () => {

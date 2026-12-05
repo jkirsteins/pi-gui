@@ -10,7 +10,11 @@ const planBridge = {
   [`${P}-overage-status`]: "rejected",
   [`${P}-7d-utilization`]: "0.07",
 };
-const planNative = { ...planBridge, [`${P}-overage-disabled-reason`]: "out_of_credits", [`${P}-7d-status`]: "allowed" };
+const planNative = {
+  ...planBridge,
+  [`${P}-overage-disabled-reason`]: "out_of_credits",
+  [`${P}-7d-status`]: "allowed",
+};
 
 test("a response counted against the plan is not extra usage", () => {
   for (const headers of [planBridge, planNative]) {
@@ -21,25 +25,40 @@ test("a response counted against the plan is not extra usage", () => {
 });
 
 test("a response whose claim is overage is extra usage", () => {
-  const u = readUsage({ ...planBridge, [`${P}-representative-claim`]: "overage", [`${P}-overage-status`]: "allowed" });
+  const u = readUsage({
+    ...planBridge,
+    [`${P}-representative-claim`]: "overage",
+    [`${P}-overage-status`]: "allowed",
+  });
   assert.equal(u?.extraUsage, true);
   assert.match(u?.reason ?? "", /extra usage/i);
 });
 
 test("a plan limit that is reached while extra usage is allowed means extra usage is paying", () => {
   for (const overage of ["allowed", "allowed_warning"]) {
-    const u = readUsage({ [`${P}-status`]: "rejected", [`${P}-representative-claim`]: "five_hour", [`${P}-overage-status`]: overage });
+    const u = readUsage({
+      [`${P}-status`]: "rejected",
+      [`${P}-representative-claim`]: "five_hour",
+      [`${P}-overage-status`]: overage,
+    });
     assert.equal(u?.extraUsage, true, overage);
   }
 });
 
 test("a plan limit that is reached with extra usage off is not extra usage", () => {
-  const u = readUsage({ [`${P}-status`]: "rejected", [`${P}-representative-claim`]: "five_hour", [`${P}-overage-status`]: "rejected" });
+  const u = readUsage({
+    [`${P}-status`]: "rejected",
+    [`${P}-representative-claim`]: "five_hour",
+    [`${P}-overage-status`]: "rejected",
+  });
   assert.equal(u?.extraUsage, false);
 });
 
 test("extra usage being available is reported separately from being used", () => {
-  assert.equal(readUsage({ ...planBridge, [`${P}-overage-status`]: "allowed" })?.extraUsageAvailable, true);
+  assert.equal(
+    readUsage({ ...planBridge, [`${P}-overage-status`]: "allowed" })?.extraUsageAvailable,
+    true,
+  );
   assert.equal(readUsage(planNative)?.extraUsageAvailable, false);
 });
 
