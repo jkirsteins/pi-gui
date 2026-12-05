@@ -54,7 +54,13 @@ test("the implementer runs on Sonnet and every other role on Opus", () => {
   assert.equal(resolveRole("implementer", table).modelId, "claude-sonnet-5-5");
   for (const role of ["lead", "verifier", "reviewer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
-    assert.equal(resolveRole(role, table).provider, "anthropic", role);
+    assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
+  }
+});
+
+test("every role runs through the Claude Code bridge, so usage counts against the plan", () => {
+  for (const role of ["lead", "implementer", "verifier", "reviewer", "babysitter", "gate"] as const) {
+    assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
 });
 
