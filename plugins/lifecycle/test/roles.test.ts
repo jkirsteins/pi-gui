@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { parseBrief, resolveRole, sessionName, type RoleTable } from "../src/roles.ts";
+
+const table = JSON.parse(
+  readFileSync(new URL("../roles.json", import.meta.url), "utf8"),
+) as RoleTable;
+
+test("a brief header on the first line gives role, effort and task", () => {
+  assert.deepEqual(parseBrief("Role: implementer | Effort: low | Task: bump pi to 1.8\n\nDo it."), {
+    role: "implementer",
+    effort: "low",
+    task: "bump pi to 1.8",
+  });
+});
+
+test("effort is optional in the header", () => {
+  assert.deepEqual(parseBrief("Role: reviewer | Task: bump pi"), {
+    role: "reviewer",
+    task: "bump pi",
+  });
+});
+
+test("text without a header is not a brief", () => {
+  assert.equal(parseBrief("Please fix the login bug"), undefined);
+});
+
+test("a header that is not on the first line is ignored", () => {
+  assert.equal(
+    parseBrief("Start a child with:\nRole: verifier | Effort: low | Task: x"),
+    undefined,
+  );
+});
+
+test("an unknown role is an error, not a silent fallback", () => {
+  const r = parseBrief("Role: wizard | Effort: low | Task: x");
+  assert.ok(r && "error" in r);
+  assert.match(r.error, /wizard/);
+});
+
+test("an unknown effort is an error", () => {
+  const r = parseBrief("Role: verifier | Effort: enormous | Task: x");
+  assert.ok(r && "error" in r);
+  assert.match(r.error, /enormous/);
+});
+
+test("a malformed header is an error", () => {
+  const r = parseBrief("Role: verifier, Task: x");
+  assert.ok(r && "error" in r);
+});
+
+test("the implementer runs on Sonnet and every other role on Opus", () => {
+  assert.equal(resolveRole("implementer", table).modelId, "claude-sonnet-5-5");
+  for (const role of ["lead", "verifier", "reviewer", "babysitter", "gate"] as const) {
+    assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
+    assert.equal(resolveRole(role, table).provider, "anthropic", role);
+  }
+});
+
+test("the lead defaults to high effort", () => {
+  assert.equal(resolveRole("lead", table).effort, "high");
+});
+
+test("a brief's effort replaces the table default but never the model", () => {
+  const r = resolveRole("implementer", table, "xhigh");
+  assert.equal(r.effort, "xhigh");
+  assert.equal(r.modelId, "claude-sonnet-5-5");
+});
+
+test("worker threads are named by role and task", () => {
+  assert.equal(sessionName("reviewer", "bump pi"), "Reviewer: bump pi");
+  assert.equal(sessionName("babysitter", "bump pi"), "PR Babysitter: bump pi");
+});
+
+test("the lead thread is named by stage and task", () => {
+  assert.equal(sessionName("lead", "bump pi", "design"), "[Design] bump pi");
+  assert.equal(sessionName("lead", "bump pi", "pr"), "[PR] bump pi");
+});

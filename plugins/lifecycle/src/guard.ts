@@ -1,0 +1,17 @@
+import { relative, sep } from "node:path";
+import type { Stage } from "./stages.ts";
+
+const ALWAYS_EDITABLE = ["openspec", "backlog", `.pi${sep}task`];
+
+/**
+ * Until the design is approved, nothing in the worktree may be edited except the spec, the
+ * backlog and the task's own state. Files outside the worktree stay editable so an assumption
+ * can be tested in a scratch folder before design.
+ */
+export function editAllowed(stage: Stage, absPath: string, root: string): boolean {
+  if (stage !== "discuss" && stage !== "design") return true;
+  const rel = relative(root, absPath);
+  if (rel === "") return false;
+  if (rel === ".." || rel.startsWith(".." + sep)) return true;
+  return ALWAYS_EDITABLE.some((dir) => rel === dir || rel.startsWith(dir + sep));
+}
