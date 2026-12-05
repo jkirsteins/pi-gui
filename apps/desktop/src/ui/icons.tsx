@@ -173,23 +173,13 @@ export function ArrowUpIcon() {
   );
 }
 
+/** The app's mark: pi with a cursor. Same shapes and colours as `resources/icon.png`. */
 export function PiLogoMark() {
   return (
     <svg aria-hidden="true" viewBox="0 0 64 64" fill="none">
-      <rect width="64" height="64" rx="18" fill="#1f2638" />
-      <text
-        x="50%"
-        y="54%"
-        textAnchor="middle"
-        dominantBaseline="middle"
-        fontFamily="SF Pro Display, SF Pro Text, ui-sans-serif, system-ui, sans-serif"
-        fontSize="34"
-        fontStyle="italic"
-        fontWeight="700"
-        fill="#ffffff"
-      >
-        π
-      </text>
+      <rect width="64" height="64" rx="14.4" fill="#101216" />
+      <path fill="#f1f3f6" d="M11.75 21h23.5v5H32v17h-5V26h-7v17h-7.5v-2.5H15V26h-3.25z" />
+      <rect x="39.25" y="38" width="13" height="5" fill="#ffb224" />
     </svg>
   );
 }
