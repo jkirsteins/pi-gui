@@ -4,6 +4,7 @@ title: Offer the fork patches upstream (optional)
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:06:02Z'
+updated_date: '2026-12-05T18:06:33Z'
 labels:
   - fork
 milestone: m-1
@@ -49,5 +50,5 @@ Open questions:
 - [ ] #2 git diff --stat upstream/main...<branch> for the offered branch lists only that patch's files and its test
 - [ ] #3 pnpm check exits 0 on the offered branch
 - [ ] #4 gh repo set-default --view still prints jkirsteins/pi-gui after the upstream PR is opened
-- [ ] #5 After upstream merges a patch and the fork syncs, git log main..jk no longer needs that patch: pnpm check exits 0 on jk and the behaviour's test still passes
+- [ ] #5 After upstream merges a patch and the fork syncs by merging main into jk, pnpm check exits 0 on jk and the test for that patch's behaviour still passes
 <!-- AC:END -->
