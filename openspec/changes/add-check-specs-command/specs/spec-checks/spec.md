@@ -42,3 +42,15 @@ The system SHALL provide a command, run from the repository root as `node plugin
 - **WHEN** the command is started in a repository root and a check uses a path relative to that root
 - **THEN** the check sees the repository root as its working directory and passes
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/check-specs.test.ts "checks run with the repository root as working directory"`
+
+#### Scenario: Large output from a passing check does not fail it
+
+- **WHEN** a check exits zero after printing more than 1 MiB
+- **THEN** the command reports that scenario as passed
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/check-specs.test.ts "a passing check with more than 1 MiB of output still passes"`
+
+#### Scenario: A failing check's whole output is shown
+
+- **WHEN** a check exits non-zero after printing a large amount of output ending in a marker line, and standard error is a pipe
+- **THEN** the marker line appears on standard error
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/check-specs.test.ts "the whole output of a failing check reaches stderr"`

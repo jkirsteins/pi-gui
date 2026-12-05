@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,4 +78,31 @@ test("checks run with the repository root as working directory", () => {
   const r = run(root);
   assert.equal(r.status, 0);
   assert.match(r.stdout, /^pass: Sees marker /);
+});
+
+test("a passing check with more than 1 MiB of output still passes", () => {
+  const r = run(fixture([["Chatty", 'head -c 2000000 /dev/zero | tr "\\0" x; exit 0']]));
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /^pass: Chatty /);
+});
+
+test("the whole output of a failing check reaches stderr", async () => {
+  const root = fixture([
+    ["Noisy", 'head -c 500000 /dev/zero | tr "\\0" x; echo; echo LAST-LINE; exit 2'],
+  ]);
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const child = spawn(process.execPath, [script], { cwd: root, env });
+  let stderr = "";
+  child.stderr.on("data", async (d) => {
+    // A slow reader makes a truncating exit visible.
+    child.stderr.pause();
+    await new Promise((r) => setTimeout(r, 20));
+    stderr += d;
+    child.stderr.resume();
+  });
+  child.stdout.resume();
+  const code = await new Promise((r) => child.on("close", r));
+  assert.equal(code, 1);
+  assert.ok(stderr.includes("LAST-LINE"));
 });
