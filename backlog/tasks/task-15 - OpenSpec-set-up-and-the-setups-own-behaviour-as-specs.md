@@ -1,9 +1,10 @@
 ---
 id: TASK-15
 title: OpenSpec set up, and the setup's own behaviour as specs
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:01:19Z'
+updated_date: '2026-12-05T19:20:05Z'
 labels:
   - openspec
   - lifecycle
@@ -55,3 +56,9 @@ Related open question, tracked as a Later task: where OpenSpec files live for re
 - [ ] #6 Specs exist for the stages, the edit guard, the three gates, always push, the review rules, the PR Babysitter and the backlog pin, each passing the same two checks
 - [ ] #7 A pi thread started in the fork lists the openspec skills
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. OpenSpec 2.3.0 initialised with pi skills. openspec/specs holds 8 capabilities; every scenario names its check, run through plugins/lifecycle/bin/check.mjs so a renamed or missing test fails. Changes archived: add-task-lifecycle, harden-gates, use-claude-bridge, warning-leads-status.
+<!-- SECTION:FINAL_SUMMARY:END -->
