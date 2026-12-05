@@ -1,9 +1,10 @@
 ---
 id: TASK-20
 title: Setup and rebuild documentation in the Obsidian vault
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:02:00Z'
+updated_date: '2026-12-05T19:20:09Z'
 labels:
   - docs
 milestone: m-0
@@ -54,3 +55,9 @@ Design's done-when: following the document on a clean user account reproduces th
 - [ ] #5 The design document's Current state section describes the state after the build
 - [ ] #6 Following the document on a clean macOS user account reproduces the setup with no step that is not in it
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. Obsidian vault, folder 'Pi Setup': 'Setup and rebuild.md' (run, work, update, rebuild, sign-ins, known limits) next to the design.
+<!-- SECTION:FINAL_SUMMARY:END -->
