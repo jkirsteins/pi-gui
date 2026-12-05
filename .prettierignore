@@ -59,3 +59,8 @@ patches/
 
 # Checked-in browser builds for the installable extension examples.
 /examples/desktop-extensions/*/dist/
+
+# Written by tools, not by hand: Backlog.md task files and OpenSpec's generated skills.
+/backlog/
+/.agents/skills/openspec*/
+/.agents/skills/.openspec-target
