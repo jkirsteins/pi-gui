@@ -4,12 +4,14 @@ title: Review without loops
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:00:30Z'
+updated_date: '2026-12-05T18:06:36Z'
 labels:
   - review
   - plugin
 milestone: m-0
 dependencies:
   - TASK-11
+  - TASK-14
 references:
   - >-
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
