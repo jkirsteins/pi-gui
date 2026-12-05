@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
@@ -15,6 +16,23 @@ const tail = (r: ExecResult, lines = 15) =>
 
 export function changeDir(root: string, change: string): string {
   return join(root, "openspec", "changes", change);
+}
+
+/** Identifies the exact delta specs of a change, so a later edit to an approved spec is noticed. */
+export function specFingerprint(root: string, change: string): string {
+  const dir = changeDir(root, change);
+  const hash = createHash("sha256");
+  const files = [...new Set(parseChange(dir).requirements.map((r) => r.file))].sort();
+  for (const file of files) hash.update(`${file}\n${readFileSync(join(dir, file), "utf8")}\n`);
+  return hash.digest("hex");
+}
+
+function prState(stdout: string): string {
+  try {
+    return String((JSON.parse(stdout) as { state?: unknown }).state ?? "");
+  } catch {
+    return "";
+  }
 }
 
 /** Design is approvable only when the spec is valid and every scenario names a runnable check. */
@@ -66,17 +84,37 @@ export async function pushedState(root: string, exec: Exec): Promise<GateResult>
   const count = Number(ahead.stdout.trim() || "0");
   if (count > 0) failures.push(`${count} commit(s) are not on the remote. Run: git push`);
   const pr = await exec("gh", ["pr", "view", "--json", "number,state,isDraft,url"], { cwd: root });
-  if (pr.code !== 0)
+  if (pr.code !== 0) {
     failures.push(
       "No pull request exists for this branch. Open a draft one with gh pr create --draft.",
     );
+  } else if (prState(pr.stdout) !== "OPEN") {
+    failures.push(
+      `The pull request for this branch is not open (state: ${prState(pr.stdout) || "unknown"}).`,
+    );
+  }
   return result(failures);
 }
 
 /** Build is finished when everything is pushed and every scenario's check passes when run now. */
-export async function buildToPr(root: string, change: string, exec: Exec): Promise<GateResult> {
+export async function buildToPr(
+  root: string,
+  change: string,
+  exec: Exec,
+  approvedSpec?: string,
+): Promise<GateResult> {
+  const dir = changeDir(root, change);
+  if (!existsSync(dir))
+    return result([`OpenSpec change "${change}" does not exist at openspec/changes/${change}.`]);
+  const scenarios = parseChange(dir).requirements.flatMap((r) => r.scenarios);
+  if (scenarios.length === 0)
+    return result([`Change "${change}" has no scenarios, so there is nothing to verify.`]);
   const failures = [...(await pushedState(root, exec)).failures];
-  const scenarios = parseChange(changeDir(root, change)).requirements.flatMap((r) => r.scenarios);
+  if (approvedSpec !== undefined && specFingerprint(root, change) !== approvedSpec) {
+    failures.push(
+      "The change's specs changed after the design was approved. Go back to design (set_stage design) and get the changed spec approved again.",
+    );
+  }
   const seen = new Map<string, ExecResult>();
   for (const s of scenarios) {
     if (!s.verifiedBy) {
@@ -102,22 +140,20 @@ export function reviewClear(root: string): GateResult {
   const path = join(taskDir(root), "review-log.md");
   if (!existsSync(path))
     return result(["No review log at .pi/task/review-log.md, so no review has been recorded."]);
+  // Any unchecked list item whose label is BLOCKING counts, however it is decorated, so a
+  // reviewer writing `- [ ] **BLOCKING**` cannot open the gate by accident.
+  const unchecked = /^\s*[-*+]\s*\[\s*\]\s*/;
   const open = readFileSync(path, "utf8")
     .split("\n")
-    .filter((line) => /^\s*-\s*\[ \]\s*BLOCKING\b/i.test(line));
-  return result(
-    open.map((line) => `Open blocking finding: ${line.replace(/^\s*-\s*\[ \]\s*/, "")}`),
-  );
+    .filter(
+      (line) => unchecked.test(line) && /^[\s*_`]*BLOCKING\b/i.test(line.replace(unchecked, "")),
+    );
+  return result(open.map((line) => `Open blocking finding: ${line.replace(unchecked, "")}`));
 }
 
 export async function merged(root: string, exec: Exec): Promise<GateResult> {
   const pr = await exec("gh", ["pr", "view", "--json", "state"], { cwd: root });
-  let state = "";
-  try {
-    state = String((JSON.parse(pr.stdout) as { state?: unknown }).state ?? "");
-  } catch {
-    state = "";
-  }
+  const state = prState(pr.stdout);
   return result(
     state === "MERGED"
       ? []

@@ -1,9 +1,10 @@
 ---
 id: TASK-8
 title: Build to PR gate and the always-push rule
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:59:35Z'
+updated_date: '2026-12-05T19:20:01Z'
 labels:
   - plugin
   - gates
@@ -55,3 +56,9 @@ Left to the builder: the evidence file's name and format, and how the gate tells
 - [ ] #6 gh pr view --json baseRefName,headRepositoryOwner for a task PR prints base jk on jkirsteins/pi-gui
 - [ ] #7 The gate agent fails a fixture diff that changes a file outside the proposal's scope and cites the file and line
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. set_stage pr re-runs every scenario's check, requires a clean tree, a pushed branch and an open pull request, refuses if the specs changed after approval, then runs a scope check. Role prompts require commit and push after every passing scenario and a draft PR at first push. Spec: build-gate.
+<!-- SECTION:FINAL_SUMMARY:END -->

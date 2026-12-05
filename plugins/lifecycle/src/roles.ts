@@ -20,7 +20,12 @@ const HEADER = /^Role:\s*([\w-]+)\s*\|\s*(?:Effort:\s*([\w-]+)\s*\|\s*)?Task:\s*
  * Returns undefined when the text is not a brief at all.
  */
 export function parseBrief(text: string): Brief | { error: string } | undefined {
-  const first = text.trimStart().split("\n", 1)[0].trim();
+  // Agents often wrap the header in backticks, bold or a quote mark; that is still a header.
+  const first = text
+    .trimStart()
+    .split("\n", 1)[0]
+    .replace(/^[\s>*_`#-]+/, "")
+    .replace(/[\s*_`]+$/, "");
   if (!/^Role:/i.test(first)) return undefined;
   const format = "Role: <role> | Effort: <effort> | Task: <task name>";
   const match = HEADER.exec(first);

@@ -1,10 +1,10 @@
 ---
 id: TASK-9
 title: PR to Done gate
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:59:37Z'
-updated_date: '2026-12-05T18:06:34Z'
+updated_date: '2026-12-05T19:20:01Z'
 labels:
   - plugin
   - gates
@@ -46,3 +46,9 @@ Open point: whether GitHub Actions runs on the fork for PRs into `jk` is not est
 - [ ] #3 grep -rn 'gh pr merge' plugins/lifecycle finds no instruction or code that merges a PR
 - [ ] #4 After the user merges, the change folder is under openspec/changes/archive/ and openspec validate --strict still exits 0
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. review -> monitor needs a review log with no open BLOCKING line (however decorated) and everything pushed; monitor -> done needs the pull request merged. A repository with no CI checks passes the babysitter's CI step. Spec: review-gate.
+<!-- SECTION:FINAL_SUMMARY:END -->

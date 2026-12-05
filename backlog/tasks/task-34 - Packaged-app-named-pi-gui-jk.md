@@ -4,6 +4,7 @@ title: Packaged app named pi-gui jk
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:05:58Z'
+updated_date: '2026-12-05T19:20:14Z'
 labels:
   - fork
   - ux
@@ -55,3 +56,9 @@ Open questions:
 - [ ] #5 The rename is a focused commit on jk and pnpm check exits 0
 - [ ] #6 The packaging steps are written in the setup and rebuild doc
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-05: a packaged, signed (Apple Development) app is built with 'pnpm --filter @pi-gui/desktop run package:dir' and was copied to ~/Downloads/pi-gui.app; it was verified with a Finder-like PATH. Still open: its own name. The app sets its name to 'pi', and changing productName would move the app data folder (~/Library/Application Support/pi), so the rename needs a data migration decision.
+<!-- SECTION:NOTES:END -->

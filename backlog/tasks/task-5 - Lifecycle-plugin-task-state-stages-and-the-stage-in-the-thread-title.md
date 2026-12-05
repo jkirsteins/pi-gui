@@ -1,9 +1,10 @@
 ---
 id: TASK-5
 title: 'Lifecycle plugin: task state, stages and the stage in the thread title'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:58:49Z'
+updated_date: '2026-12-05T19:19:58Z'
 labels:
   - plugin
   - lifecycle
@@ -59,3 +60,9 @@ Deferred: reporting each stage change to the Chief (the Chief is a Later task).
 - [ ] #7 Starting a thread in a repo with no openspec/ and no backlog/ folder produces no extension error
 - [ ] #8 git status --short in a task worktree never lists .pi/task/
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. Stages discuss, design, build, pr, review, monitor, done in src/stages.ts; state in .pi/task/state.json (kept out of git) in src/state.ts; the lead's title is '[Stage] task'. The set_stage tool is the only way to change stage. Specs: task-stages, task-state.
+<!-- SECTION:FINAL_SUMMARY:END -->

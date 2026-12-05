@@ -143,6 +143,15 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     this.customProviderStore = deps.customProviderStore;
   }
 
+  /** What each extension last registered, by its resolved path. See drainExtensionProviders. */
+  private readonly lastExtensionProviders = new Map<
+    string,
+    {
+      readonly registrations: ExtensionProviderRegistration[];
+      readonly nativeRegistrations: ExtensionNativeProviderRegistration[];
+    }
+  >();
+
   async getRuntimeSnapshot(workspace: WorkspaceRef): Promise<RuntimeSnapshot> {
     const context = await this.ensureContext(workspace);
     return this.buildSnapshot(context);
@@ -639,11 +648,34 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     readonly registrations: ExtensionProviderRegistration[];
     readonly nativeRegistrations: ExtensionNativeProviderRegistration[];
   } {
-    const { runtime } = resourceLoader.getExtensions();
+    const { runtime, extensions } = resourceLoader.getExtensions();
     const registrations = [...runtime.pendingProviderRegistrations];
     const nativeRegistrations = [...runtime.pendingNativeProviderRegistrations];
     runtime.pendingProviderRegistrations = [];
     runtime.pendingNativeProviderRegistrations = [];
+
+    // An extension may register its provider only the first time it loads in a process and
+    // count on a later session to register it again (pi-claude-bridge does). A snapshot never
+    // starts a session, so an extension that is loaded but queued nothing keeps what it
+    // registered before. An extension that is no longer loaded is not consulted, so a disabled
+    // or removed one still loses its providers.
+    for (const extension of extensions) {
+      const paths = new Set([extension.path, extension.resolvedPath]);
+      const own = registrations.filter((entry) => paths.has(entry.extensionPath));
+      const ownNative = nativeRegistrations.filter((entry) => paths.has(entry.extensionPath));
+      if (own.length > 0 || ownNative.length > 0) {
+        this.lastExtensionProviders.set(extension.resolvedPath, {
+          registrations: own,
+          nativeRegistrations: ownNative,
+        });
+        continue;
+      }
+      const earlier = this.lastExtensionProviders.get(extension.resolvedPath);
+      if (earlier) {
+        registrations.push(...earlier.registrations);
+        nativeRegistrations.push(...earlier.nativeRegistrations);
+      }
+    }
     return { registrations, nativeRegistrations };
   }
 

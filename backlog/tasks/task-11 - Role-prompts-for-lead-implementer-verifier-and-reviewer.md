@@ -1,9 +1,10 @@
 ---
 id: TASK-11
 title: Role prompts for lead, implementer, verifier and reviewer
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:00:29Z'
+updated_date: '2026-12-05T19:20:03Z'
 labels:
   - plugin
   - lifecycle
@@ -52,3 +53,9 @@ Instruction-only in the MVP, not enforced by code: workers reporting back to the
 - [ ] #6 A test asserts lead.md states the cap of 3 attempts per scenario, that agents choose effort but never model, and that the lead never merges
 - [ ] #7 After Build in a real run, the evidence file lists a command, exit code and output for every scenario, and git log shows no commit from the verifier thread's run
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. plugins/lifecycle/prompts/lead.md, implementer.md, verifier.md, reviewer.md. Changed after the first real run: the lead ends its turn while a worker runs instead of polling with sleep, because a worker's report is queued until the lead's turn ends.
+<!-- SECTION:FINAL_SUMMARY:END -->

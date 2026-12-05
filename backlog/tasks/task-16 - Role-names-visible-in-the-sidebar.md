@@ -1,9 +1,10 @@
 ---
 id: TASK-16
 title: Role names visible in the sidebar
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:01:20Z'
+updated_date: '2026-12-05T19:20:06Z'
 labels:
   - ux
   - plugin
@@ -47,3 +48,9 @@ MVP done-when check covered here: "worker threads show their role in the sidebar
 - [ ] #4 Starting a worker does not change the lead's title to a worker name
 - [ ] #5 After quitting and relaunching pi-gui the same names are shown
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. Worker threads are named '<Role>: <task>' and the lead '[Stage] <task>', nested under the lead in the sidebar. Needed the driver patch of TASK-3. Screenshot: Obsidian vault, Pi Setup/attachments/end-to-end-run.png.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -339,3 +339,52 @@ await test("extension providers survive a runtime refresh", async () => {
     "extension-registered provider should still be listed after refreshRuntime",
   );
 });
+
+/**
+ * Some extensions register their provider only the first time they load in a process and rely
+ * on a later session to register it again (pi-claude-bridge does this). A runtime snapshot never
+ * starts a session, so the provider must not vanish on refresh or be missing in other workspaces.
+ */
+await test("a provider an extension registers only on its first load survives refresh and reaches other workspaces", async () => {
+  const { root, agentDir } = await createSharedAgentDir();
+  const onceProvider = "once-test-provider";
+  const onceModel = "once-test-model";
+  await mkdir(join(agentDir, "extensions"), { recursive: true });
+  await writeFile(
+    join(agentDir, "extensions", "once-provider.ts"),
+    `const KEY = "__piGuiOnceProviderTest";
+export default function onceProvider(pi) {
+  if (globalThis[KEY]) return;
+  globalThis[KEY] = true;
+  pi.registerProvider(${JSON.stringify(onceProvider)}, {
+    baseUrl: "http://localhost:9/v1",
+    apiKey: "test-key",
+    api: "openai-completions",
+    models: [{ id: ${JSON.stringify(onceModel)}, name: "Once", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 16384 }],
+  });
+}
+`,
+  );
+  const supervisor = new RuntimeSupervisor({ agentDir });
+  const first = { workspaceId: "once-a", path: join(root, "once-a") };
+  const second = { workspaceId: "once-b", path: join(root, "once-b") };
+  await mkdir(first.path, { recursive: true });
+  await mkdir(second.path, { recursive: true });
+  const key = `${onceProvider}:${onceModel}`;
+
+  assert.deepEqual(
+    modelKeys(await supervisor.getRuntimeSnapshot(first), "once-"),
+    [key],
+    "first load",
+  );
+  assert.deepEqual(
+    modelKeys(await supervisor.refreshRuntime(first), "once-"),
+    [key],
+    "after refresh",
+  );
+  assert.deepEqual(
+    modelKeys(await supervisor.getRuntimeSnapshot(second), "once-"),
+    [key],
+    "second workspace",
+  );
+});

@@ -1,9 +1,10 @@
 ---
 id: TASK-6
 title: 'Edit guard: no code edits before the design is approved'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:59:30Z'
+updated_date: '2026-12-05T19:19:59Z'
 labels:
   - plugin
   - gates
@@ -48,3 +49,9 @@ This is one of the MVP's done-when checks: "an attempt to edit code before the d
 - [ ] #4 Headless: the pi 1.8 CLI in a scratch repo refuses an edit to a source file while the stage is design
 - [ ] #5 In a thread in the primary checkout, an edit to a source file is not blocked by the guard
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. src/guard.ts plus the tool_call hook: in discuss and design the edit and write tools are refused inside the worktree except under openspec/, backlog/ and .pi/task/; the state file is refused at every stage. Shell commands are not guarded yet (TASK-26). Spec: edit-guard.
+<!-- SECTION:FINAL_SUMMARY:END -->

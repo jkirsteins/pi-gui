@@ -1,9 +1,10 @@
 ---
 id: TASK-18
 title: Datadog pup skills for pi
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:01:24Z'
+updated_date: '2026-12-05T19:20:08Z'
 labels:
   - plugin
 milestone: m-0
@@ -41,3 +42,9 @@ Design's done-when for this part: a pi thread can answer a Datadog question usin
 - [ ] #3 No pup agent-type entry is present under ~/.pi/agent/skills
 - [ ] #4 A pi thread asked a read-only Datadog question answers it by running pup
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. 'pup skills install --dir ~/.pi/agent/skills --type skill' installed the seven dd-* skills.
+<!-- SECTION:FINAL_SUMMARY:END -->

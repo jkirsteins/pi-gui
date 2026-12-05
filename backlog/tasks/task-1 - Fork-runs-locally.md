@@ -1,10 +1,10 @@
 ---
 id: TASK-1
 title: Fork runs locally
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:57:55Z'
-updated_date: '2026-12-05T18:06:30Z'
+updated_date: '2026-12-05T19:19:55Z'
 labels:
   - fork
 milestone: m-0
@@ -52,3 +52,9 @@ State per the ledger: fork created (default branch only), cloned, `upstream` rem
 - [ ] #5 A Playwright-Electron smoke run launches the built app, sees the main window and saves a screenshot
 - [ ] #6 gh pr list --repo minghinmatthewlam/pi-gui --author @me --state all lists no PR whose head is the jk branch or a pi/* task branch
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. Fork jkirsteins/pi-gui cloned to ~/Projects/pi-gui; main mirrors upstream, work on jk, rerere on, gh default repo set to the fork. pnpm 10.25.0 installed with npm (Node 26 has no corepack). Electron's installer unpacks nothing under Node 26, so the cached zip is unpacked by hand (see Setup and rebuild). pnpm check passes (427 unit tests). Packaged app built and verified.
+<!-- SECTION:FINAL_SUMMARY:END -->

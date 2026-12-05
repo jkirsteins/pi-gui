@@ -1,10 +1,10 @@
 ---
 id: TASK-12
 title: Review without loops
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:00:30Z'
-updated_date: '2026-12-05T18:06:36Z'
+updated_date: '2026-12-05T19:20:03Z'
 labels:
   - review
   - plugin
@@ -55,3 +55,9 @@ Left to the builder: the review log's name and format.
 - [ ] #5 After a fix round, the second-pass entries in the review log refer only to earlier blocking findings or to lines the fix touched
 - [ ] #6 On a fixture PR that still has a blocking finding after 2 fix rounds, the lead starts no third round and gives the user the remaining list
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. Rules are in lead.md and reviewer.md; the review gate enforces 'no open blocking finding'. In the first real run the reviewer raised 2 blocking findings with reproductions and 5 notes; one fix round closed both, and the notes became TASK-39 to TASK-43. The round cap itself is still prompt-only (TASK-27).
+<!-- SECTION:FINAL_SUMMARY:END -->

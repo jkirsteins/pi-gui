@@ -2,6 +2,7 @@ import { relative, sep } from "node:path";
 import type { Stage } from "./stages.ts";
 
 const ALWAYS_EDITABLE = ["openspec", "backlog", `.pi${sep}task`];
+const STATE_FILE = `.pi${sep}task${sep}state.json`;
 
 /**
  * Until the design is approved, nothing in the worktree may be edited except the spec, the
@@ -9,8 +10,10 @@ const ALWAYS_EDITABLE = ["openspec", "backlog", `.pi${sep}task`];
  * can be tested in a scratch folder before design.
  */
 export function editAllowed(stage: Stage, absPath: string, root: string): boolean {
-  if (stage !== "discuss" && stage !== "design") return true;
   const rel = relative(root, absPath);
+  // The stage lives in this file. It changes only through set_stage, or every gate could be skipped.
+  if (rel === STATE_FILE) return false;
+  if (stage !== "discuss" && stage !== "design") return true;
   if (rel === "") return false;
   if (rel === ".." || rel.startsWith(".." + sep)) return true;
   return ALWAYS_EDITABLE.some((dir) => rel === dir || rel.startsWith(dir + sep));

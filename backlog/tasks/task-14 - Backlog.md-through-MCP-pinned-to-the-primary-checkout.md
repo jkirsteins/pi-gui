@@ -1,9 +1,10 @@
 ---
 id: TASK-14
 title: Backlog.md through MCP, pinned to the primary checkout
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:01:17Z'
+updated_date: '2026-12-05T19:20:05Z'
 labels:
   - backlog
   - mcp
@@ -57,3 +58,9 @@ MVP done-when check covered here: "an idea given to any thread ends up as a Back
 - [ ] #6 A test asserts always.md says when to capture an idea and names the backlog tools, and each worker prompt carries the one line to report ideas to the lead
 - [ ] #7 A new thread's initial tool list contains only the everyday backlog tools; the others are found on demand
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Done 2026-12-05. The plugin registers Backlog.md's MCP server per thread with BACKLOG_CWD set to the repository's primary checkout; autoCommit is on. Verified before building (pi's MCP client against Backlog.md 1.57.4) and in the real run, where agents filed TASK-37 to TASK-43 from a worktree and they landed on jk.
+<!-- SECTION:FINAL_SUMMARY:END -->

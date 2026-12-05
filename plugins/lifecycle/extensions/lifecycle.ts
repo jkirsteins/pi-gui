@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
+import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec } from "../src/exec.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
@@ -12,21 +14,15 @@ import {
   merged,
   pushedState,
   reviewClear,
+  specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
-import {
-  parseBrief,
-  resolveRole,
-  roleLabel,
-  sessionName,
-  type Effort,
-  type Role,
-  type RoleTable,
-} from "../src/roles.ts";
+import { resolveRole, roleLabel, sessionName, type RoleTable } from "../src/roles.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
   findCheckout,
+  readBase,
   readState,
   writeState,
   type Checkout,
@@ -42,18 +38,12 @@ const roleTable = JSON.parse(readFileSync(join(packageRoot, "roles.json"), "utf8
 const ROLE_ENTRY = "lifecycle-role";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
-interface RoleEntry {
-  role: Role;
-  task?: string;
-  effort?: Effort;
-}
-
 interface Place {
   checkout: Checkout;
   /** The lifecycle applies: a task worktree of a repository that uses OpenSpec. */
   active: boolean;
-  /** Branch the primary checkout is on; pull requests target it. */
-  base: string;
+  /** Branch pull requests target, when it can be told. */
+  base: string | undefined;
   hasBacklog: boolean;
 }
 
@@ -87,10 +77,17 @@ function readTree(dir: string, base: string): GateFile[] {
   });
 }
 
+/** The stage shares pi-gui's single status line with any warning; see src/dock.ts. */
+function showStage(ctx: ExtensionContext, stage: Stage): void {
+  if (!ctx.hasUI) return;
+  const sessionId = ctx.sessionManager.getSessionId();
+  setDockStage(sessionId, `Stage: ${stageLabel(stage)}`);
+  ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
+}
+
 export default function lifecycle(pi: ExtensionAPI) {
   let place: Place | undefined;
-  let assigned: RoleEntry | undefined;
-  let briefError: string | undefined;
+  let assignment: Assignment = { kind: "none" };
   let announced = false;
   let backlogRegistered = false;
 
@@ -103,7 +100,7 @@ export default function lifecycle(pi: ExtensionAPI) {
     return {
       checkout,
       active: checkout.isTaskWorktree && existsSync(join(checkout.root, "openspec", "config.yaml")),
-      base: head.stdout.trim() || "main",
+      base: readBase(checkout.root, head.stdout),
       hasBacklog: ["backlog/config.yml", "backlog.config.yml", ".backlog/config.yml"].some((p) =>
         existsSync(join(checkout.primary, p)),
       ),
@@ -136,21 +133,26 @@ export default function lifecycle(pi: ExtensionAPI) {
     }
   }
 
-  function restoreRole(ctx: ExtensionContext): void {
+  function restoreAssignment(ctx: ExtensionContext): void {
     for (const entry of ctx.sessionManager.getEntries() as {
       type: string;
       customType?: string;
       data?: unknown;
     }[]) {
-      if (entry.type === "custom" && entry.customType === ROLE_ENTRY && entry.data) {
-        assigned = entry.data as RoleEntry;
-        announced = true;
+      if (entry.type === "custom" && entry.customType === ROLE_ENTRY) {
+        assignment = toAssignment(entry.data);
+        announced = assignment.kind === "role";
       }
     }
   }
 
+  function remember(next: Assignment): void {
+    assignment = next;
+    pi.appendEntry(ROLE_ENTRY, next);
+  }
+
   function nameLead(p: Place): void {
-    if (assigned?.role !== "lead") return;
+    if (assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(p);
     if (!state.taskName) return;
     const wanted = sessionName("lead", state.taskName, state.stage);
@@ -159,34 +161,36 @@ export default function lifecycle(pi: ExtensionAPI) {
 
   pi.on("session_start", async (_event, ctx) => {
     place = await locate(ctx);
-    restoreRole(ctx);
+    restoreAssignment(ctx);
     if (place) await registerBacklog(place);
   });
 
   pi.on("input", async (event, ctx) => {
     place ??= await locate(ctx);
-    if (assigned || !place?.active) return { action: "continue" as const };
-    const brief = parseBrief(event.text ?? "");
-    if (brief && "error" in brief) {
-      briefError = brief.error;
-      return { action: "continue" as const };
-    }
-    if (brief) {
+    if (assignment.kind === "role" || !place?.active) return { action: "continue" as const };
+    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "");
+    if (next === assignment) return { action: "continue" as const };
+    if (next.kind === "role" && brief) {
+      // The model is set once, here. A model the user picks afterwards is left alone.
       const target = resolveRole(brief.role, roleTable, brief.effort);
       const model = ctx.modelRegistry.find(target.provider, target.modelId);
       if (!model || !(await pi.setModel(model))) {
-        briefError = `Model ${target.provider}/${target.modelId} for role ${brief.role} is not available.`;
+        remember({
+          kind: "blocked",
+          error: `Model ${target.provider}/${target.modelId} for role ${brief.role} is not available.`,
+        });
         return { action: "continue" as const };
       }
       pi.setThinkingLevel(target.effort as never);
       pi.setSessionName(sessionName(brief.role, brief.task));
-      assigned = { role: brief.role, task: brief.task, effort: target.effort };
-    } else {
+      remember({ kind: "role", role: brief.role, task: brief.task, effort: target.effort });
+      return { action: "continue" as const };
+    }
+    if (next.kind === "role") {
       // A thread the user starts in a task worktree leads that task. Its model is the user's choice.
-      assigned = { role: "lead" };
       if (!readState(place.checkout.root)) writeState(place.checkout.root, { stage: "discuss" });
     }
-    pi.appendEntry(ROLE_ENTRY, assigned);
+    remember(next);
     return { action: "continue" as const };
   });
 
@@ -204,30 +208,33 @@ export default function lifecycle(pi: ExtensionAPI) {
     if (place.active) {
       const state = stateOf(place);
       add("always");
-      if (assigned) add(assigned.role);
+      if (assignment.kind === "role") add(assignment.role);
       if (place.hasBacklog) add("backlog");
+      const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
       sections.push(
         [
           "# Task state",
           `- Stage: ${state.stage}`,
-          `- Task: ${state.taskName ?? assigned?.task ?? "(not named yet)"}`,
+          `- Task: ${task ?? "(not named yet)"}`,
           `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
           `- Worktree: ${place.checkout.root}`,
-          `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`,
+          place.base
+            ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
+            : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
         ].join("\n"),
       );
-      if (briefError) {
+      if (assignment.kind === "blocked") {
         sections.push(
-          `# Brief problem\n${briefError}\nThis thread kept its current model. Do no task work. Report this problem to your parent thread with send_message_to_thread and stop.`,
+          `# Brief problem\n${assignment.error}\nThis thread kept its current model and has no role. Do no task work. Report this problem to your parent thread with send_message_to_thread and stop.`,
         );
-        message = `Lifecycle: ${briefError} This thread kept its current model.`;
-      } else if (assigned && !announced) {
-        const label = roleLabel(assigned.role);
+        message = `Lifecycle: ${assignment.error} This thread kept its current model and has no role.`;
+      } else if (assignment.kind === "role" && !announced) {
         const model = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown model";
-        message = `Lifecycle: role ${label}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
+        message = `Lifecycle: role ${roleLabel(assignment.role)}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
+        announced = true;
       }
       nameLead(place);
-      if (ctx.hasUI) ctx.ui.setStatus("lifecycle", `Stage: ${stageLabel(state.stage)}`);
+      showStage(ctx, state.stage);
     } else if (
       !place.checkout.isTaskWorktree &&
       existsSync(join(place.checkout.root, "openspec", "config.yaml"))
@@ -238,7 +245,6 @@ export default function lifecycle(pi: ExtensionAPI) {
       add("backlog");
     }
     if (sections.length === 0) return;
-    announced = announced || Boolean(message);
     return {
       systemPrompt: `${event.systemPrompt}\n\n${sections.join("\n\n")}`,
       ...(message ? { message: { customType: "lifecycle", content: message, display: true } } : {}),
@@ -252,10 +258,14 @@ export default function lifecycle(pi: ExtensionAPI) {
     const path = (event.input as { path?: unknown } | undefined)?.path;
     if (typeof path !== "string") return;
     const stage = stateOf(place).stage;
-    if (editAllowed(stage, resolve(ctx.cwd, path), place.checkout.root)) return;
+    const target = resolve(ctx.cwd, path);
+    if (editAllowed(stage, target, place.checkout.root)) return;
+    const isState = relative(place.checkout.root, target) === join(".pi", "task", "state.json");
     return {
       block: true,
-      reason: `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
+      reason: isState
+        ? "The task state file changes only through the set_stage tool."
+        : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
 
@@ -307,7 +317,9 @@ export default function lifecycle(pi: ExtensionAPI) {
       case "build":
         return state.change ? designToBuild(root, state.change, nodeExec) : needChange();
       case "pr":
-        return state.change ? buildToPr(root, state.change, nodeExec) : needChange();
+        return state.change
+          ? buildToPr(root, state.change, nodeExec, state.approvedSpec)
+          : needChange();
       case "review":
         return pushedState(root, nodeExec);
       case "monitor": {
@@ -367,21 +379,23 @@ export default function lifecycle(pi: ExtensionAPI) {
     async execute(_id, params, _signal, _onUpdate, ctx) {
       place ??= await locate(ctx);
       if (!place?.active) return text("The task lifecycle is not active in this folder.");
-      if (assigned?.role !== "lead")
+      if (assignment.kind !== "role" || assignment.role !== "lead")
         return text("Only the task lead changes the stage. Report to your parent thread instead.");
       const input = params as { stage?: unknown; task_name?: unknown; change?: unknown };
       if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
       const target = input.stage;
       const root = place.checkout.root;
       const current = stateOf(place);
+      const requestedChange =
+        typeof input.change === "string" && input.change.trim() ? input.change.trim() : undefined;
+      const locked = changeLockError(current, requestedChange);
+      if (locked) return text(locked);
       const next: TaskState = {
         ...current,
         ...(typeof input.task_name === "string" && input.task_name.trim()
           ? { taskName: input.task_name.trim() }
           : {}),
-        ...(typeof input.change === "string" && input.change.trim()
-          ? { change: input.change.trim() }
-          : {}),
+        ...(requestedChange ? { change: requestedChange } : {}),
       };
       const skip = transitionError(current.stage, target);
       if (skip) return text(skip);
@@ -397,6 +411,8 @@ export default function lifecycle(pi: ExtensionAPI) {
         }
         if (target === "build" && next.change) {
           const dir = changeDir(root, next.change);
+          // Fingerprinted before the checks, so what the user approves is exactly what was checked.
+          const fingerprint = specFingerprint(root, next.change);
           const verdict = await gateAgent(ctx, "design", readTree(dir, root));
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
@@ -408,12 +424,19 @@ export default function lifecycle(pi: ExtensionAPI) {
             return text(
               `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. Ask what to change.`,
             );
+          if (specFingerprint(root, next.change) !== fingerprint)
+            return text(
+              `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
+            );
+          next.approvedSpec = fingerprint;
           report.push("The user approved the design.");
         }
         if (target === "pr" && next.change) {
-          const diff = await nodeExec("git", ["diff", "--stat", `origin/${place.base}...HEAD`], {
-            cwd: root,
-          });
+          const diff = await nodeExec(
+            "git",
+            ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
+            { cwd: root },
+          );
           const proposal = join(changeDir(root, next.change), "proposal.md");
           const files: GateFile[] = [
             {
@@ -427,9 +450,11 @@ export default function lifecycle(pi: ExtensionAPI) {
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
         }
       }
+      // Back in discuss or design the spec is open again, so the old approval no longer stands.
+      if (target === "discuss" || target === "design") delete next.approvedSpec;
       writeState(root, { ...next, stage: target });
       nameLead(place);
-      if (ctx.hasUI) ctx.ui.setStatus("lifecycle", `Stage: ${stageLabel(target)}`);
+      showStage(ctx, target);
       report.push(`Stage is now ${target}.`);
       return text(report.join("\n"));
     },
