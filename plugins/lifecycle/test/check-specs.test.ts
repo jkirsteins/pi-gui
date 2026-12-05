@@ -34,7 +34,12 @@ const run = (root: string) => {
 const lines = (text: string) => text.split("\n").filter(Boolean);
 
 test("every scenario passing exits 0 with one pass line per scenario", () => {
-  const r = run(fixture([["First", "true"], ["Second", "echo hi"]]));
+  const r = run(
+    fixture([
+      ["First", "true"],
+      ["Second", "echo hi"],
+    ]),
+  );
   assert.equal(r.status, 0);
   const out = lines(r.stdout);
   assert.equal(out.length, 2);
@@ -43,7 +48,12 @@ test("every scenario passing exits 0 with one pass line per scenario", () => {
 });
 
 test("a failing check exits 1 and marks only its scenario as failed", () => {
-  const r = run(fixture([["Good", "true"], ["Bad", "echo boom-output >&2; exit 3"]]));
+  const r = run(
+    fixture([
+      ["Good", "true"],
+      ["Bad", "echo boom-output >&2; exit 3"],
+    ]),
+  );
   assert.equal(r.status, 1);
   const out = lines(r.stdout);
   assert.equal(out.length, 2);
@@ -53,7 +63,12 @@ test("a failing check exits 1 and marks only its scenario as failed", () => {
 });
 
 test("a scenario without a check exits 1 and is reported as failed", () => {
-  const r = run(fixture([["Fine", "true"], ["Unchecked", undefined]]));
+  const r = run(
+    fixture([
+      ["Fine", "true"],
+      ["Unchecked", undefined],
+    ]),
+  );
   assert.equal(r.status, 1);
   const out = lines(r.stdout);
   assert.equal(out.length, 2);
@@ -62,7 +77,10 @@ test("a scenario without a check exits 1 and is reported as failed", () => {
 });
 
 test("a command shared by several scenarios runs once", () => {
-  const root = fixture([["One", "echo x >> runs.txt"], ["Two", "echo x >> runs.txt"]]);
+  const root = fixture([
+    ["One", "echo x >> runs.txt"],
+    ["Two", "echo x >> runs.txt"],
+  ]);
   const r = run(root);
   assert.equal(r.status, 0);
   const out = lines(r.stdout);

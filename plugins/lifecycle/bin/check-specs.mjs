@@ -13,7 +13,12 @@ delete env.NODE_TEST_CONTEXT;
 const results = new Map();
 const runOnce = (cmd) => {
   if (!results.has(cmd)) {
-    const r = spawnSync("bash", ["-lc", cmd], { cwd: root, encoding: "utf8", env, maxBuffer: Infinity });
+    const r = spawnSync("bash", ["-lc", cmd], {
+      cwd: root,
+      encoding: "utf8",
+      env,
+      maxBuffer: Infinity,
+    });
     results.set(cmd, { code: r.status ?? 1, output: `${r.stdout ?? ""}${r.stderr ?? ""}` });
   }
   return results.get(cmd);

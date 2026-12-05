@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
+import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec } from "../src/exec.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
@@ -44,6 +45,8 @@ interface Place {
   active: boolean;
   /** Branch pull requests target, when it can be told. */
   base: string | undefined;
+  /** False for a folder that is not a git repository; it can still have a backlog. */
+  git: boolean;
   hasBacklog: boolean;
 }
 
@@ -93,7 +96,17 @@ export default function lifecycle(pi: ExtensionAPI) {
 
   async function locate(ctx: ExtensionContext): Promise<Place | undefined> {
     const checkout = await findCheckout(ctx.cwd, nodeExec);
-    if (!checkout) return undefined;
+    if (!checkout) {
+      // Not a git repository: no lifecycle, but the folder can still keep a backlog.
+      const here = { root: ctx.cwd, primary: ctx.cwd, isTaskWorktree: false };
+      return {
+        checkout: here,
+        active: false,
+        base: undefined,
+        git: false,
+        hasBacklog: hasBacklog(ctx.cwd),
+      };
+    }
     const head = await nodeExec("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: checkout.primary,
     });
@@ -101,9 +114,8 @@ export default function lifecycle(pi: ExtensionAPI) {
       checkout,
       active: checkout.isTaskWorktree && existsSync(join(checkout.root, "openspec", "config.yaml")),
       base: readBase(checkout.root, head.stdout),
-      hasBacklog: ["backlog/config.yml", "backlog.config.yml", ".backlog/config.yml"].some((p) =>
-        existsSync(join(checkout.primary, p)),
-      ),
+      git: true,
+      hasBacklog: hasBacklog(checkout.primary),
     };
   }
 
@@ -111,8 +123,17 @@ export default function lifecycle(pi: ExtensionAPI) {
     return readState(p.checkout.root) ?? { stage: "discuss" };
   }
 
-  async function registerBacklog(p: Place): Promise<void> {
-    if (backlogRegistered || !p.hasBacklog) return;
+  /** Connects Backlog.md's MCP server. Its process must be restarted to notice a new backlog. */
+  async function registerBacklog(p: Place, restart = false): Promise<void> {
+    p.hasBacklog = hasBacklog(p.checkout.primary);
+    if (!p.hasBacklog || (backlogRegistered && !restart)) return;
+    if (backlogRegistered) {
+      try {
+        pi.unregisterMcpServer("backlog");
+      } catch (error) {
+        console.warn("[lifecycle] backlog MCP server not unregistered:", error);
+      }
+    }
     backlogRegistered = true;
     // A GUI app started from the Dock has a short PATH, so resolve the binary through a login shell.
     const found = await nodeExec("bash", ["-lc", "command -v backlog"], {
@@ -205,11 +226,14 @@ export default function lifecycle(pi: ExtensionAPI) {
     };
     let message: string | undefined;
 
+    // A backlog may have been created since this thread started, by this thread or another.
+    await registerBacklog(place);
+    const backlogPrompt = place.hasBacklog ? "backlog" : "no-backlog";
     if (place.active) {
       const state = stateOf(place);
       add("always");
       if (assignment.kind === "role") add(assignment.role);
-      if (place.hasBacklog) add("backlog");
+      add(backlogPrompt);
       const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
       sections.push(
         [
@@ -241,9 +265,9 @@ export default function lifecycle(pi: ExtensionAPI) {
       existsSync(join(place.checkout.root, "openspec", "config.yaml"))
     ) {
       add("passive");
-      if (place.hasBacklog) add("backlog");
-    } else if (place.hasBacklog) {
-      add("backlog");
+      add(backlogPrompt);
+    } else {
+      add(backlogPrompt);
     }
     if (sections.length === 0) return;
     return {
@@ -334,6 +358,39 @@ export default function lifecycle(pi: ExtensionAPI) {
         return undefined;
     }
   }
+
+  pi.registerTool({
+    name: "backlog_init",
+    label: "Set up backlog",
+    description:
+      "Create a Backlog.md backlog in this project when it has none, after the user confirms, and connect the backlog tools. Use it when the user wants to keep an idea or see the backlog and the project has no backlog yet.",
+    parameters: { type: "object", properties: {} } as never,
+    async execute(_id, _params, _signal, _onUpdate, ctx) {
+      place ??= await locate(ctx);
+      if (!place) return text("This thread has no project folder.");
+      const dir = place.checkout.primary;
+      if (hasBacklog(dir)) {
+        await registerBacklog(place);
+        return text(`This project already has a backlog in ${dir}.`);
+      }
+      if (ctx.hasUI) {
+        const approved = await ctx.ui.confirm(
+          "Set up a backlog for this project?",
+          `This adds a backlog/ folder in ${dir}${place.git ? " and commits it" : ""}. Ideas and follow-ups will be kept there.`,
+        );
+        if (!approved)
+          return text("The user did not want a backlog set up. Do not ask again in this thread.");
+      }
+      const result = await setUpBacklog({ dir, name: basename(dir), git: place.git }, nodeExec);
+      if (!result.ok)
+        return text(`The backlog could not be set up.\n${result.failures.join("\n")}`);
+      await registerBacklog(place, true);
+      const notes = result.failures.length > 0 ? `\nNote:\n${result.failures.join("\n")}` : "";
+      return text(
+        `Backlog set up in ${dir}/backlog. The backlog tools (task_create, task_list, ...) are being connected. If they are not available in this turn, run the backlog command line in ${dir}.${notes}`,
+      );
+    },
+  });
 
   const stageParam = { type: "string", enum: [...STAGES], description: "The stage to move to." };
 
