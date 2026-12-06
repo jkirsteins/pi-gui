@@ -91,6 +91,44 @@ test("a very long confirmation keeps its buttons and the message box on screen",
   }
 });
 
+test("a very long tab keeps the tabs, buttons and message box on screen", async () => {
+  test.setTimeout(60_000);
+  const long = Array.from({ length: 300 }, (_, i) => `Spec line ${i + 1}`).join("\n\n");
+  const { harness, window, sessionRef } = await setup("long-dialogs-tab", {
+    kind: "confirm",
+    requestId: "long-tab",
+    title: "Approve the long design",
+    message: "Summary",
+    tabs: [
+      { label: "Proposal", markdown: "Short proposal" },
+      { label: "Specs (300 scenarios)", markdown: long },
+    ],
+  });
+  try {
+    const card = window.locator("[data-question-card]");
+    const specsTab = card.getByRole("tab", { name: "Specs (300 scenarios)" });
+    await specsTab.click();
+    await expectInsideWindow(window, card.getByRole("tab", { name: "Proposal" }));
+    await expectInsideWindow(window, specsTab);
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-confirm"));
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, window.getByTestId("composer"));
+
+    const body = card.getByTestId("question-card-body");
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(body.getByText("Spec line 300", { exact: true })).toBeInViewport();
+    await expectInsideWindow(window, specsTab);
+
+    await card.getByTestId("extension-dialog-confirm").click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a choice with many options keeps Dismiss and the message box on screen", async () => {
   test.setTimeout(60_000);
   const options = Array.from({ length: 80 }, (_, i) => `Option ${i + 1}`);

@@ -1,9 +1,10 @@
 ---
 id: TASK-87
 title: PR Babysitter cannot be stopped once its PR is merged
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T14:43:11Z'
+updated_date: '2026-12-06T20:07:20Z'
 labels:
   - lifecycle
   - scheduled-tasks
@@ -56,3 +57,9 @@ Observation, not in scope: the lead's custom babysitter brief replaced prompts/b
 - [ ] #3 No commit is pushed to a PR head branch by the babysitter after that PR's mergedAt
 - [ ] #4 All subtasks of this task are Done
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06 together with all four subtasks. OpenSpec change: stop-babysitter-after-merge (worktree pi/what-s-the-highest-cf575a). User decision: add a code push guard (refuse git push from a task thread when the branch's PR is merged or closed) on top of the prompt rules.
+<!-- SECTION:NOTES:END -->
