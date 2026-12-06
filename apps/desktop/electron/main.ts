@@ -29,6 +29,7 @@ import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { WindowOwner } from "./windows/window-owner";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
+import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
 import { TurnCheckpointStore } from "./workbench/checkpoint-store";
@@ -72,6 +73,7 @@ import {
   platformShortcutModifier,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type PupSkillsStatus,
 } from "../contracts/ipc";
 import {
   assertComposerImageBytes,
@@ -983,6 +985,18 @@ app
           reject: (error: Error) => void;
         }
       | undefined;
+    // Before the first thread starts, so every thread loads the skills of the pup installed now.
+    const pupSkillsDir = path.join(configuredUserDataDir, "pup-skills");
+    const pupSkillsStatus: PupSkillsStatus = await installPupSkills({
+      dir: pupSkillsDir,
+      env: process.env,
+    }).catch((error: unknown) => ({
+      state: "failed" as const,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    if (pupSkillsStatus.state !== "ok") {
+      console.warn("[main] Datadog skills from pup are unavailable:", pupSkillsStatus);
+    }
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
@@ -1028,6 +1042,7 @@ app
           extensionViews.invalidateRuntime(target, generation),
       },
       openUrl: openMcpSignInUrl,
+      additionalSkillPaths: [pupSkillsDir],
       builtinExtensions: [
         {
           name: "pi-gui-thread-orchestration",
@@ -1214,6 +1229,7 @@ app
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {
+        pupSkillsStatus: () => pupSkillsStatus,
         ping: () =>
           devReloadMarkersEnabled
             ? `pi desktop ready:${MAIN_DEV_RELOAD_MARKER}`

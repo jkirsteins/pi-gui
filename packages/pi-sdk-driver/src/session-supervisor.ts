@@ -179,6 +179,11 @@ export interface PiSdkDriverOptions {
   readonly openUrl?: (url: string) => void;
   /** MCP servers the app adds to every session; read each time a session loads or reloads. */
   readonly bundledMcpServers?: BundledMcpServers;
+  /**
+   * Skill folders the app provides, loaded after the user's own: pi keeps the first skill of a
+   * name, so a user's skill of the same name wins.
+   */
+  readonly additionalSkillPaths?: readonly string[];
   /** Read each time a session loads or reloads its extensions; defaults to enabled. */
   readonly isBuiltinExtensionEnabled?: BuiltinExtensionEnabled;
   /**
@@ -358,6 +363,7 @@ export class SessionSupervisor {
   private readonly builtinExtensions: readonly InlineExtension[];
   private readonly piAddons: readonly InlineExtension[];
   private readonly bundledMcp: InlineExtension | undefined;
+  private readonly additionalSkillPaths: readonly string[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
@@ -389,6 +395,7 @@ export class SessionSupervisor {
     this.bundledMcp = options.bundledMcpServers
       ? bundledMcpExtension(options.bundledMcpServers)
       : undefined;
+    this.additionalSkillPaths = options.additionalSkillPaths ?? [];
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
@@ -416,6 +423,9 @@ export class SessionSupervisor {
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
       resourceLoaderOptions: {
+        ...(this.additionalSkillPaths.length > 0
+          ? { additionalSkillPaths: [...this.additionalSkillPaths] }
+          : {}),
         extensionFactories: [
           ...this.piAddons,
           ...(this.bundledMcp ? [this.bundledMcp] : []),

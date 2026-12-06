@@ -54,6 +54,7 @@ import {
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
 import { useMcpStatus } from "../mcp/use-mcp-status";
+import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle, type ThreadStage } from "./stage-title";
 import {
@@ -193,6 +194,8 @@ export function Sidebar(props: SidebarProps) {
     mcpStatus?.servers?.filter(
       (server) => server.state === "needs-auth" || server.state === "failed",
     ).length ?? 0;
+  const pupSkillsStatus = usePupSkillsStatus();
+  const pupNeedsAttention = pupSkillsStatus !== undefined && pupSkillsStatus.state !== "ok";
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(
     "pi-gui.sidebar-width",
     SIDEBAR_WIDTH_RANGE,
@@ -757,17 +760,30 @@ export function Sidebar(props: SidebarProps) {
           </DndContext>
         )}
       </div>
-      {mcpAttentionCount > 0 ? (
+      {mcpAttentionCount > 0 || pupNeedsAttention ? (
         <div className="sidebar__footer">
-          <button
-            className="sidebar__mcp-attention"
-            type="button"
-            data-testid="mcp-attention-badge"
-            onClick={() => onOpenSettings(mcpWorkspaceId, "mcp")}
-          >
-            <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
-            <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
-          </button>
+          {mcpAttentionCount > 0 ? (
+            <button
+              className="sidebar__mcp-attention"
+              type="button"
+              data-testid="mcp-attention-badge"
+              onClick={() => onOpenSettings(mcpWorkspaceId, "mcp")}
+            >
+              <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+              <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
+            </button>
+          ) : null}
+          {pupNeedsAttention ? (
+            <button
+              className="sidebar__mcp-attention"
+              type="button"
+              data-testid="pup-attention-badge"
+              onClick={() => onOpenSkills(mcpWorkspaceId)}
+            >
+              <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+              <span>{t("pup.attention")}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
     </aside>

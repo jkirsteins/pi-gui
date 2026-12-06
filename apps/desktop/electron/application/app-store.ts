@@ -198,6 +198,7 @@ export interface DesktopAppStoreOptions {
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
   readonly driverOptions?: Pick<
     PiSdkDriverConfig,
+    | "additionalSkillPaths"
     | "builtinExtensions"
     | "desktopExtensions"
     | "onTurnCaptureBoundary"

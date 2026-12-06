@@ -36,11 +36,11 @@ Write each scenario's named test first, see it fail, then make it pass. Commit a
 
 ## 6. Datadog skills from pup
 
-- [ ] 6.1 Add a test helper that puts a stand-in `pup` on PATH which, for `skills install --dir <dir> --type skill`, writes given `SKILL.md` files or exits with given stderr
-- [ ] 6.2 At startup, before the first session: find `pup` on the thread PATH, empty `<userData>/pup-skills`, run `pup skills install --dir ... --type skill --yes` with a timeout, keep the state `ok` / `missing` / `failed`; skipped in test mode unless `PI_APP_TEST_PUP=1` (design D6)
-- [ ] 6.3 Pass `<userData>/pup-skills` as `additionalSkillPaths` in both supervisors
-- [ ] 6.4 Publish the pup state over IPC; sidebar `pup-attention-badge` next to the MCP badge opening Settings > Skills; `pup-skills-notice` in Settings > Skills (with `en` and `zh-CN` strings)
-- [ ] 6.5 Core tests in `apps/desktop/tests/core/bundled-skills.spec.ts`: "skills installed by pup show up in settings", "the datadog skills follow the installed pup after a restart", "without pup the sidebar warns and settings says how to install it", "a failing pup install shows its error in the notice", "no pup warning when pup installs the skills", "a user's skill with a pup skill's name replaces it"
+- [x] 6.1 Add a test helper that puts a stand-in `pup` on PATH which, for `skills install --dir <dir> --type skill`, writes given `SKILL.md` files or exits with given stderr
+- [x] 6.2 At startup, before the first session: find `pup` on the thread PATH, empty `<userData>/pup-skills`, run `pup skills install --dir ... --type skill --yes` with a timeout, keep the state `ok` / `missing` / `failed`; skipped in test mode unless `PI_APP_TEST_PUP=1` (design D6)
+- [x] 6.3 Pass `<userData>/pup-skills` as `additionalSkillPaths` in both supervisors
+- [x] 6.4 Publish the pup state over IPC; sidebar `pup-attention-badge` next to the MCP badge opening Settings > Skills; `pup-skills-notice` in Settings > Skills (with `en` and `zh-CN` strings)
+- [x] 6.5 Core tests in `apps/desktop/tests/core/bundled-skills.spec.ts`: "skills installed by pup show up in settings", "the datadog skills follow the installed pup after a restart", "without pup the sidebar warns and settings says how to install it", "a failing pup install shows its error in the notice", "no pup warning when pup installs the skills", "a user's skill with a pup skill's name replaces it"
 
 ## 7. Wrap-up
 

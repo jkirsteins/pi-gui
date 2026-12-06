@@ -15,6 +15,7 @@ import {
   type ChangedFilesResult,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type PupSkillsStatus,
 } from "../../contracts/ipc";
 import type { DesktopAppStore } from "../application/app-store";
 import type { McpStatusOwner } from "../mcp/mcp-status-owner";
@@ -190,6 +191,8 @@ export interface DesktopIpcOwners {
 
 export interface DesktopIpcCapabilities {
   readonly ping: () => string;
+  /** The result of taking the Datadog skills from pup at startup. */
+  readonly pupSkillsStatus: () => PupSkillsStatus;
   readonly theme: ThemeManager;
   readonly editors: EditorService;
   readonly openExternal: (url: string) => Promise<void>;
@@ -301,6 +304,10 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.ping, (event) => {
     windows.windowForSender(event.sender);
     return capabilities.ping();
+  });
+  ipcMain.handle(desktopIpc.getPupSkillsStatus, (event) => {
+    windows.windowForSender(event.sender);
+    return capabilities.pupSkillsStatus();
   });
   ipcMain.handle(desktopIpc.getThemeMode, (event) => {
     windows.windowForSender(event.sender);

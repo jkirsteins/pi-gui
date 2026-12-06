@@ -33,6 +33,12 @@ export const en = {
   "mcp.providerSignIn": "Sign in with the {provider} provider in Settings > Providers.",
   "mcp.signIn": "Sign in",
   "mcp.signOut": "Sign out",
+  "pup.attention": "Datadog skills need pup",
+  "pup.notice.title": "The Datadog skills need pup",
+  "pup.notice.missing":
+    "pi-gui takes the Datadog dd-* skills from pup, Datadog's command line tool, each time it starts. pup is not installed.",
+  "pup.notice.failed": "pup could not install the Datadog skills:",
+  "pup.notice.install": "Install or update pup, then restart pi-gui:",
   "mcp.bundled": "Bundled",
   "mcp.bundled.title": "Ships with pi-gui. An mcp.json server of the same name replaces it.",
   "mcp.state.off": "Off",

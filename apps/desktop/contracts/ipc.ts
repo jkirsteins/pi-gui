@@ -167,6 +167,15 @@ export interface McpWorkspaceStatus {
   readonly signIns: readonly McpSignInProgress[];
 }
 
+/**
+ * Whether the Datadog `dd-*` skills could be taken from the local `pup` at this start: `missing`
+ * when no `pup` is on the PATH threads get, `failed` with pup's error text when it failed.
+ */
+export type PupSkillsStatus =
+  | { readonly state: "ok" }
+  | { readonly state: "missing" }
+  | { readonly state: "failed"; readonly error: string };
+
 export type NewMcpServerInput = { readonly name: string; readonly description?: string } & (
   { readonly command: string; readonly args: readonly string[] } | { readonly url: string }
 );
@@ -313,6 +322,7 @@ export const desktopIpc = {
   themeChanged: "pi-gui:theme-changed",
   windowFocused: "pi-gui:window-focused",
   ping: "app:ping",
+  getPupSkillsStatus: "pi-gui:get-pup-skills-status",
   openExternal: "app:open-external",
   relaunchApplication: "pi-gui:relaunch-application",
 } as const;
@@ -797,6 +807,8 @@ export interface PiDesktopApi {
   drawsWindowControls: boolean;
   versions: NodeJS.ProcessVersions;
   ping(): Promise<string>;
+  /** Whether this start could take the Datadog skills from pup; it does not change while running. */
+  getPupSkillsStatus(): Promise<PupSkillsStatus>;
   getState(): Promise<DesktopAppState>;
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;

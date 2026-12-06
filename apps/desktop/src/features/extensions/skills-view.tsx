@@ -7,7 +7,10 @@ import { sourceScopeGroupLabel } from "./extension-display";
 import { displayPath, ResourceDetail } from "./resource-detail";
 import { ResourceEmptyState, ResourceList, type ResourceListGroup } from "./resource-list";
 
-const GROUP_ORDER = ["Workspace", "User", "This session"];
+/** Skills pi-gui provides, such as the Datadog skills it takes from pup; they have no switch. */
+const BUNDLED_GROUP = "Bundled";
+
+const GROUP_ORDER = ["Workspace", "User", "This session", BUNDLED_GROUP];
 
 interface SkillsTabProps {
   readonly workspace: WorkspaceRecord;
@@ -80,7 +83,9 @@ export function SkillsTab({
           subtitle={selected.slashCommand}
           title={titleCase(selected.name)}
           onBack={() => onSelect(undefined)}
-          onToggle={(enabled) => onToggleSkill(selected.filePath, enabled)}
+          {...(selected.bundled
+            ? {}
+            : { onToggle: (enabled: boolean) => onToggleSkill(selected.filePath, enabled) })}
         >
           <p className="resource-detail__description">{selected.description}</p>
           <SettingsGroup>
@@ -122,13 +127,17 @@ function groupSkills(
   return GROUP_ORDER.map((label) => ({
     label,
     items: skills
-      .filter((skill) => sourceScopeGroupLabel(skill.scope) === label)
+      .filter(
+        (skill) => (skill.bundled ? BUNDLED_GROUP : sourceScopeGroupLabel(skill.scope)) === label,
+      )
       .map((skill) => ({
         id: skill.filePath,
         title: titleCase(skill.name),
         description: skill.description,
         enabled: skill.enabled,
-        onToggle: (enabled: boolean) => onToggleSkill(skill.filePath, enabled),
+        ...(skill.bundled
+          ? {}
+          : { onToggle: (enabled: boolean) => onToggleSkill(skill.filePath, enabled) }),
       })),
   })).filter((group) => group.items.length > 0);
 }

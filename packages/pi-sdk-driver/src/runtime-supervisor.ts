@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CredentialSynchronizationError,
   DefaultPackageManager,
@@ -119,6 +119,8 @@ export interface RuntimeSupervisorOptions {
   readonly customProviderStore?: CustomProviderStore;
   /** MCP servers the app adds to every session (see `bundledMcpExtension`). */
   readonly bundledMcpServers?: BundledMcpServers;
+  /** Skill folders the app provides to every session, after the user's own. */
+  readonly additionalSkillPaths?: readonly string[];
 }
 
 type ResourceScope = "user" | "project";
@@ -137,6 +139,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   private readonly isBuiltinExtensionEnabled: BuiltinExtensionEnabled;
   private readonly customProviderStore: CustomProviderStore;
   private readonly bundledMcpServers: BundledMcpServers | undefined;
+  private readonly additionalSkillPaths: readonly string[];
   private readonly contexts = new Map<string, RuntimeContext>();
 
   constructor(options: RuntimeSupervisorOptions = {}) {
@@ -148,6 +151,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     this.isBuiltinExtensionEnabled = options.isBuiltinExtensionEnabled ?? (() => true);
     this.customProviderStore = deps.customProviderStore;
     this.bundledMcpServers = options.bundledMcpServers;
+    this.additionalSkillPaths = options.additionalSkillPaths ?? [];
   }
 
   /** What each extension last registered, by its resolved path. See drainExtensionProviders. */
@@ -562,6 +566,20 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     ];
   }
 
+  /** Loads the workspace's resources as a session would, plus the app's own skill folders. */
+  private createResourceLoader(
+    cwd: string,
+    settingsManager: SettingsManager,
+  ): DefaultResourceLoader {
+    return new DefaultResourceLoader({
+      cwd,
+      agentDir: this.agentDir,
+      settingsManager,
+      extensionFactories: this.inventoryExtensionFactories(),
+      additionalSkillPaths: [...this.additionalSkillPaths],
+    });
+  }
+
   /** Resolves pi's add-ons as `builtin:<name>` resources, like `pi config` does. */
   private createPackageManager(
     cwd: string,
@@ -583,12 +601,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
 
     let settingsManager = SettingsManager.create(workspace.path, this.agentDir);
     let packageManager = this.createPackageManager(workspace.path, settingsManager);
-    let resourceLoader = new DefaultResourceLoader({
-      cwd: workspace.path,
-      agentDir: this.agentDir,
-      settingsManager,
-      extensionFactories: this.inventoryExtensionFactories(),
-    });
+    let resourceLoader = this.createResourceLoader(workspace.path, settingsManager);
     try {
       await resourceLoader.reload();
     } catch (error) {
@@ -609,12 +622,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
 
       settingsManager = fallbackSettingsManager;
       packageManager = this.createPackageManager(workspace.path, settingsManager);
-      resourceLoader = new DefaultResourceLoader({
-        cwd: workspace.path,
-        agentDir: this.agentDir,
-        settingsManager,
-        extensionFactories: this.inventoryExtensionFactories(),
-      });
+      resourceLoader = this.createResourceLoader(workspace.path, settingsManager);
       await resourceLoader.reload();
     }
 
@@ -976,7 +984,29 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       }),
     );
 
-    return records.sort((left: RuntimeSkillRecord, right: RuntimeSkillRecord) =>
+    // Skills from the app's own folders are not pi settings resources, so pi's package manager
+    // does not list them; pi loaded the ones no user skill of the same name replaces.
+    const listed = new Set(records.map((record) => record.filePath));
+    const bundled = [...loadedSkills.values()]
+      .filter(
+        (skill) =>
+          !listed.has(resolve(skill.filePath)) &&
+          this.additionalSkillPaths.some((dir) => isInside(resolve(skill.filePath), resolve(dir))),
+      )
+      .map((skill): RuntimeSkillRecord => ({
+        name: skill.name,
+        description: skill.description,
+        filePath: resolve(skill.filePath),
+        baseDir: skill.baseDir,
+        source: "pi-gui",
+        scope: "user",
+        enabled: true,
+        disableModelInvocation: skill.disableModelInvocation ?? false,
+        slashCommand: skillSlashCommand(skill.name),
+        bundled: true,
+      }));
+
+    return [...records, ...bundled].sort((left: RuntimeSkillRecord, right: RuntimeSkillRecord) =>
       left.name.localeCompare(right.name),
     );
   }
@@ -1543,4 +1573,10 @@ function describeFlags(
       type: flag.type,
       ...(flag.default !== undefined ? { default: flag.default } : {}),
     }));
+}
+
+/** Whether `path` is `dir` or below it. */
+function isInside(path: string, dir: string): boolean {
+  const rel = relative(dir, path);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }

@@ -12,6 +12,7 @@ import { RefreshIcon, SearchIcon } from "../../ui/icons";
 import { extensionScopeLabel } from "./extension-display";
 import { ExtensionsTab } from "./extensions-view";
 import { SkillsTab } from "./skills-view";
+import { PupSkillsNotice, usePupSkillsStatus } from "../skills/pup-skills";
 
 export type CustomizeTab = "skills" | "extensions";
 
@@ -53,6 +54,7 @@ export function CustomizePage({
 }: CustomizePageProps) {
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | undefined>();
+  const pupSkillsStatus = usePupSkillsStatus();
   // The palette and the workspace picker change what is listed without going through the tabs,
   // so a search or open detail from the previous list must not carry over.
   const listKey = `${tab}:${workspace?.id ?? ""}`;
@@ -176,6 +178,7 @@ export function CustomizePage({
           ref={panelRef}
           role="tabpanel"
         >
+          {tab === "skills" && !selectedId ? <PupSkillsNotice status={pupSkillsStatus} /> : null}
           {!workspace ? (
             <div className="settings-group resource-empty">
               <div className="resource-empty__title">Open a folder first</div>
