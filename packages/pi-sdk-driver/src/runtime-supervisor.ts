@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import {
   CredentialSynchronizationError,
@@ -970,9 +970,43 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       }),
     );
 
+    const listedNames = new Set(records.map((record) => record.name));
+    for (const record of await this.buildBuiltinSkillRecords()) {
+      // pi loads the first skill under a name and workspace and user skills come first.
+      if (listedNames.has(record.name)) continue;
+      listedNames.add(record.name);
+      records.push(record);
+    }
+
     return records.sort((left: RuntimeSkillRecord, right: RuntimeSkillRecord) =>
       left.name.localeCompare(right.name),
     );
+  }
+
+  /** The skills pi-gui built-ins ship. Their switch is the built-in's, so they cannot be toggled alone. */
+  private async buildBuiltinSkillRecords(): Promise<RuntimeSkillRecord[]> {
+    const records: RuntimeSkillRecord[] = [];
+    for (const builtin of this.builtinExtensions) {
+      const enabled = this.isBuiltinExtensionEnabled(builtin.name);
+      for (const folder of builtin.skillPaths ?? []) {
+        for (const filePath of await findSkillFiles(resolve(folder))) {
+          const metadata = await readSkillMetadata(filePath);
+          const name = metadata?.name ?? inferSkillName(filePath);
+          records.push({
+            name,
+            description: metadata?.description ?? "No description provided.",
+            filePath,
+            baseDir: dirname(filePath),
+            source: "builtin",
+            scope: "temporary",
+            enabled,
+            disableModelInvocation: metadata?.disableModelInvocation ?? false,
+            slashCommand: skillSlashCommand(name),
+          });
+        }
+      }
+    }
+    return records;
   }
 
   private async buildExtensionRecords(
@@ -1249,6 +1283,28 @@ async function readSkillMetadata(
   } catch {
     return undefined;
   }
+}
+
+/** Every `SKILL.md` under `folder`, not looking inside a folder that has one, as pi does. */
+async function findSkillFiles(folder: string): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(folder, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  if (entries.some((entry) => entry.isFile() && entry.name === "SKILL.md")) {
+    return [join(folder, "SKILL.md")];
+  }
+  const nested = await Promise.all(
+    entries
+      .filter(
+        (entry) =>
+          entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules",
+      )
+      .map((entry) => findSkillFiles(join(folder, entry.name))),
+  );
+  return nested.flat().sort();
 }
 
 function inferSkillName(filePath: string): string {
