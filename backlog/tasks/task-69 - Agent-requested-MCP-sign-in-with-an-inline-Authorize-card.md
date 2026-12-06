@@ -4,6 +4,7 @@ title: Agent-requested MCP sign-in with an inline Authorize card
 status: To Do
 assignee: []
 created_date: '2026-12-06T11:22:00Z'
+updated_date: '2026-12-06T11:25:04Z'
 labels:
   - mcp
 dependencies: []
@@ -39,3 +40,19 @@ Open questions: whether the tool blocks the turn while waiting, or ends the turn
 - [ ] #3 Clicking Not now returns a declined result to the model and the server stays signed out
 - [ ] #4 The request is not offered to the model when no server needs sign-in
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-06T11:25:04Z
+
+---
+
+Backlog MCP interaction (checked 2026-12-06):
+- The backlog MCP server is not in mcp.json. The lifecycle plugin registers it per session with `pi.registerMcpServer("backlog", ...)` (plugins/lifecycle/extensions/lifecycle.ts `registerBacklog`), only when the project has a backlog. It is a local stdio server with no sign-in, so it never shows as needs sign-in. `pi mcp list` does not load extensions, so the mcp-sign-in-ui badge and Settings list never include it.
+- The 'set up a backlog' request already exists in this shape: the `backlog_init` tool, which the model calls when the user wants to keep an idea and the project has no backlog (prompt plugins/lifecycle/prompts/no-backlog.md). It asks with `ctx.ui.confirm`, which pi-gui shows as a modal dialog (apps/desktop/src/features/extensions/extension-session-ui.tsx), then runs `backlog init`, commits, and registers the server.
+- Gaps: the ask is a modal, not an inline card; in a worker thread nobody watches, the confirm blocks until someone opens that thread; and with no UI (`!ctx.hasUI`) it sets up the backlog without asking.
+- Option for the TASK-69 design: one inline 'needs your OK' card that MCP sign-in requests and backlog_init both use, with the same routing of worker requests to the lead thread or the sidebar.
+
+---
+<!-- COMMENTS:END -->
