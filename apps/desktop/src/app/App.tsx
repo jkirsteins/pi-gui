@@ -102,6 +102,8 @@ export default function App() {
   const snapshot = desktop.snapshot;
   const setSnapshot = desktop.setSnapshot;
   const selectedTranscript = desktop.selectedTranscript;
+  // Parents start collapsed on every launch, so only the ones the user opened are tracked.
+  const [expandedThreads, setExpandedThreads] = useState<ReadonlySet<string>>(() => new Set());
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [settingsWorkspaceId, setSettingsWorkspaceId] = useState("");
   const [skillsWorkspaceId, setSkillsWorkspaceId] = useState("");
@@ -995,6 +997,8 @@ export default function App() {
           visibleWorkspaces={visibleWorkspaces}
           threadSidebarModel={threadSidebarModel ?? buildThreadSidebarModel(snapshot)}
           threadShortcutOrderRef={threadShortcutOrderRef}
+          expandedThreads={expandedThreads}
+          setExpandedThreads={setExpandedThreads}
           threadGrouping={snapshot.threadGrouping}
           collapsedWorkspaceIds={snapshot.collapsedWorkspaceIds}
           linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}

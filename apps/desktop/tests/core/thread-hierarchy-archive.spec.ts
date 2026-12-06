@@ -106,6 +106,8 @@ test("children nest under their parent; the archive tool archives only finished 
   let harness = await launch();
   try {
     let window = await harness.firstWindow();
+    // Parents start collapsed; open this one to see its children.
+    await window.getByRole("button", { name: "Expand children of 主任务 A", exact: true }).click();
     const group = window.getByRole("group", { name: "Children of 主任务 A", exact: true });
     await expect(group.locator(".session-row")).toHaveCount(3);
     await expect(group).toContainText(done.title);
@@ -219,6 +221,8 @@ test("children nest under their parent; the archive tool archives only finished 
     await expect(archived).toBeVisible();
     await archived.hover();
     await archived.getByRole("button", { name: new RegExp(`^Restore ${done.title}`) }).click();
+    // The relaunch collapsed the parent again.
+    await window.getByRole("button", { name: "Expand children of 主任务 A", exact: true }).click();
     await expect(
       window
         .getByRole("group", { name: "Children of 主任务 A", exact: true })

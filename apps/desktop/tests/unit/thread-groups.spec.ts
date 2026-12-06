@@ -462,7 +462,14 @@ test("nests children under their parent, even from another workspace, in the par
     visibleThreadShortcutOrder({
       grouping: "time",
       model,
-      collapsedThreadKeys: new Set(["ws:parent"]),
+      expandedThreadKeys: new Set(["ws:parent"]),
+    }).map(sessionThreadKey),
+  ).toEqual(["ws:unrelated", "ws:parent", "other:child"]);
+  expect(
+    visibleThreadShortcutOrder({
+      grouping: "time",
+      model,
+      expandedThreadKeys: new Set(),
     }).map(sessionThreadKey),
   ).toEqual(["ws:unrelated", "ws:parent"]);
 });

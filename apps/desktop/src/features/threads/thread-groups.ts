@@ -171,16 +171,17 @@ function nestThreads(
   return entries.map((entry) => build(sessionThreadKey(entry)));
 }
 
+/** Lists the rows a tree shows. With no `expanded` set every parent counts as open. */
 export function flattenThreadTrees(
   roots: readonly ThreadListEntry[],
-  collapsed: ReadonlySet<string> = new Set(),
+  expanded?: ReadonlySet<string>,
 ): ThreadListEntry[] {
   const result: ThreadListEntry[] = [];
   const pending = [...roots].reverse();
   while (pending.length) {
     const entry = pending.pop()!;
     result.push(entry);
-    if (!collapsed.has(sessionThreadKey(entry))) {
+    if (!expanded || expanded.has(sessionThreadKey(entry))) {
       const children = entry.children ?? [];
       for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
     }
@@ -296,7 +297,8 @@ export interface VisibleThreadShortcutOptions {
   readonly archivedOpen?: boolean;
   /** Folder groups folded shut in the sidebar; their rows are not on screen. */
   readonly collapsedWorkspaceIds?: readonly string[];
-  readonly collapsedThreadKeys?: ReadonlySet<string>;
+  /** Parents the sidebar shows open; every parent counts as open when omitted. */
+  readonly expandedThreadKeys?: ReadonlySet<string>;
 }
 
 export function visibleThreadShortcutOrder(
@@ -328,7 +330,7 @@ export function visibleThreadShortcutOrder(
       ...unpinned,
       ...(options.archivedOpen ? options.model.archivedThreads : []),
     ],
-    options.collapsedThreadKeys,
+    options.expandedThreadKeys,
   );
 }
 

@@ -650,15 +650,14 @@
   display: grid;
   align-items: center;
   grid-template-columns: var(--thread-status-width) minmax(0, 1fr);
+  /* Anything after the title (worker summary, stage badge) takes its own auto column. */
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
   column-gap: var(--thread-status-gap);
   padding-left: 0;
   text-align: left;
   color: inherit;
   position: relative;
-}
-
-.session-row__select--staged {
-  grid-template-columns: var(--thread-status-width) minmax(0, 1fr) auto;
 }
 
 .session-row__leading {
@@ -746,6 +745,25 @@
   font-weight: var(--font-normal);
   color: var(--text-strong);
   min-width: 0;
+}
+
+/* Worker threads read as secondary; the selected one is a main focus again. */
+.session-tree__children .session-row__title {
+  color: var(--muted);
+}
+
+.session-tree__children .session-row--active .session-row__title {
+  color: var(--text-strong);
+}
+
+.session-row__workers {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-soft);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .session-row__context {

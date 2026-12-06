@@ -112,6 +112,9 @@ interface SidebarProps {
   ) => void;
   readonly onUnarchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly threadShortcutOrderRef: MutableRefObject<readonly ThreadListEntry[] | null>;
+  /** Parents the user opened. Owned above the sidebar so it survives full-screen settings. */
+  readonly expandedThreads: ReadonlySet<string>;
+  readonly setExpandedThreads: Dispatch<SetStateAction<ReadonlySet<string>>>;
 }
 
 const SIDEBAR_WIDTH_RANGE = { min: 200, max: 520 } as const;
@@ -134,7 +137,7 @@ const ThreadListContext = createContext<
   | {
       readonly shortcuts: ReadonlyMap<string, ThreadShortcutBadge> | undefined;
       readonly props: SidebarProps;
-      readonly collapsed: ReadonlySet<string>;
+      readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
     }
   | undefined
@@ -165,6 +168,8 @@ export function Sidebar(props: SidebarProps) {
     onSetSessionPinned,
     onUnarchiveSession,
     threadShortcutOrderRef,
+    expandedThreads,
+    setExpandedThreads,
   } = props;
 
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(
@@ -176,9 +181,8 @@ export function Sidebar(props: SidebarProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [expandedHistory, setExpandedHistory] = useState<ReadonlySet<string>>(() => new Set());
-  const [collapsedThreads, setCollapsedThreads] = useState<ReadonlySet<string>>(() => new Set());
   const toggleThread = (key: string) =>
-    setCollapsedThreads((current) => {
+    setExpandedThreads((current) => {
       const next = new Set(current);
       if (!next.delete(key)) next.add(key);
       return next;
@@ -198,7 +202,7 @@ export function Sidebar(props: SidebarProps) {
     expandedHistory,
     archivedOpen,
     collapsedWorkspaceIds,
-    collapsedThreadKeys: collapsedThreads,
+    expandedThreadKeys: expandedThreads,
   });
   threadShortcutOrderRef.current = shortcutOrder;
   const shortcutByKey = commandHeld
@@ -276,9 +280,9 @@ export function Sidebar(props: SidebarProps) {
     if (!renameSessionId) revealedPathRef.current = { select: revealedPathRef.current.select };
     if (revealedPathRef.current[kind] === path) return;
     revealedPathRef.current = { ...revealedPathRef.current, [kind]: path };
-    setCollapsedThreads((current) => {
-      if (![...ancestors].some((key) => current.has(key))) return current;
-      return new Set([...current].filter((key) => !ancestors.has(key)));
+    setExpandedThreads((current) => {
+      if ([...ancestors].every((key) => current.has(key))) return current;
+      return new Set([...current, ...ancestors]);
     });
   }, [
     selectedWorkspace?.id,
@@ -580,7 +584,7 @@ export function Sidebar(props: SidebarProps) {
               value={{
                 shortcuts: shortcutByKey,
                 props,
-                collapsed: collapsedThreads,
+                expanded: expandedThreads,
                 toggle: toggleThread,
               }}
             >
@@ -1620,7 +1624,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     const tree = useContext(ThreadListContext);
     const threadKey = sessionThreadKey(thread);
     const children = thread.children ?? [];
-    const childrenOpen = !tree?.collapsed.has(threadKey);
+    const childrenOpen = Boolean(tree?.expanded.has(threadKey));
     const pinned = Boolean(thread.session.pinnedAt);
     const actionContext = showContext ? ` in ${thread.contextLabel}` : "";
     const shortcut = tree?.shortcuts?.get(sessionThreadKey(thread));
@@ -1678,7 +1682,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             </button>
           ) : null}
           <button
-            className={`session-row__select ${stageTitle.stage ? "session-row__select--staged" : ""}`}
+            className="session-row__select"
             onClick={(event) => {
               event.stopPropagation();
               onSelect();
@@ -1711,6 +1715,9 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}
             </span>
+            {children.length > 0 && !childrenOpen && !overlay ? (
+              <WorkerSummary workers={children} />
+            ) : null}
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
           </button>
           <span className="session-row__trailing">
@@ -1851,6 +1858,30 @@ function StageBadge({ stage }: { readonly stage: ThreadStage }) {
       title={`Stage: ${stage}`}
     >
       {stage === "Done" ? <CheckIcon /> : stage}
+    </span>
+  );
+}
+
+function countRunning(threads: readonly ThreadListEntry[]): number {
+  return threads.reduce(
+    (total, thread) =>
+      total + (thread.session.status === "running" ? 1 : 0) + countRunning(thread.children ?? []),
+    0,
+  );
+}
+
+/** What a collapsed parent hides: its direct workers, and any of them still running. */
+function WorkerSummary({ workers }: { readonly workers: readonly ThreadListEntry[] }) {
+  const running = countRunning(workers);
+  const noun = workers.length === 1 ? "worker thread" : "worker threads";
+  return (
+    <span
+      aria-label={`${workers.length} ${noun}${running > 0 ? `, ${running} running` : ""}`}
+      className="session-row__workers"
+      role="img"
+    >
+      {workers.length}
+      {running > 0 ? <span className="session-row__status session-row__status--running" /> : null}
     </span>
   );
 }
