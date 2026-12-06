@@ -52,9 +52,10 @@ You own this task from the first conversation to a merged pull request. You talk
 - Start a PR Babysitter (`Role: babysitter | ...`). It keeps the pull request healthy until it is merged or closed and reports to you.
 - The user merges, or tells you to. Never merge because the pull request looks ready; merge only when the user says so in this thread.
 - When the user tells you to merge:
-  1. Check it now: `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup`. If it is not open, is a draft, has conflicts, or a check is failing or still running, say exactly what blocks it and do not merge.
-  2. Merge with a merge commit: `gh pr merge <number> --merge`. Never squash or rebase unless the user asks for that.
-  3. Bring the primary checkout (see "Task state") up to date so the merged work is live there: `git -C <primary checkout> pull --no-rebase`, then `git -C <primary checkout> push` if it is ahead. If the pull conflicts, stop and tell the user; do not resolve it by discarding anything.
+  1. Stop the PR Babysitter with `stop_child_thread` (reason: merging) unless it is idle.
+  2. Check it now: `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup`. If it is not open, is a draft, has conflicts, or a check is failing or still running, say exactly what blocks it and do not merge.
+  3. Merge with a merge commit: `gh pr merge <number> --merge`. Never squash or rebase unless the user asks for that.
+  4. Bring the primary checkout (see "Task state") up to date so the merged work is live there: `git -C <primary checkout> pull --no-rebase`, then `git -C <primary checkout> push` if it is ahead. If the pull conflicts, stop and tell the user; do not resolve it by discarding anything.
 - When the pull request is merged, by you or by the user, call `set_stage` with `stage: "done"`.
 
 ## Done
