@@ -395,21 +395,21 @@ async function settledStatus(window: Page) {
 test("switching a bundled server off hides it from threads and the badge", async () => {
   test.setTimeout(150_000);
   const oauth = await startOAuthMcpServer({ toolName: "echo" });
-  const before = "Say hello";
   const prompt = "Search for the switchable echo tool";
-  const model = await startScriptedOpenAiServer((request) => {
-    const lastUser = request.messages.filter((message) => message.role === "user").at(-1);
-    if (lastUser?.content === before) return { text: "Hello there." };
-    return searchThenCall(prompt, "echo", "mcp__switchable__echo", { text: "hi" })(request);
-  });
+  const model = await startScriptedOpenAiServer(
+    searchThenCall(prompt, "echo", "mcp__switchable__echo", { text: "hi" }),
+  );
   const fixture = await setUp({ bundled: { switchable: { url: oauth.url } }, model });
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Open while switching");
-    await send(window, before);
-    await expect(window.getByTestId("transcript")).toContainText("Hello there.");
-    expect(systemPromptFor(model, before)).toContain("switchable");
+    // The open thread connected the server: pi's warning about it holds the thread up.
+    const cardRow = window
+      .getByTestId("transcript")
+      .locator('[data-testid="mcp-card-row"][data-server-name="switchable"]');
+    await expect(cardRow).toHaveAttribute("data-state", "needs-auth");
+    await expect(window.getByTestId("composer-mcp-blocked")).toBeVisible();
     await expect(badge(window)).toHaveText("1 MCP server needs attention");
 
     await openMcpSettings(window);
@@ -429,6 +429,7 @@ test("switching a bundled server off hides it from threads and the badge", async
     await expect(window.locator("aside.sidebar")).toBeVisible();
     await expect(badge(window)).toHaveCount(0);
     await window.getByRole("button", { name: "Open while switching" }).first().click();
+    await expect(window.getByTestId("composer-mcp-blocked")).toHaveCount(0);
     await send(window, prompt);
     await expect(window.getByTestId("transcript")).toContainText(
       "Search found no mcp__switchable__echo",
