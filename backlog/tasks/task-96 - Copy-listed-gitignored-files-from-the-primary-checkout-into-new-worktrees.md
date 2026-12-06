@@ -4,6 +4,7 @@ title: Copy listed gitignored files from the primary checkout into new worktrees
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:22:38Z'
+updated_date: '2026-12-06T15:27:59Z'
 labels:
   - fork
   - desktop
@@ -36,3 +37,9 @@ Open question for design: whether the list goes in the TASK-94 config file or in
 - [ ] #5 With no list declared, nothing is copied (test)
 - [ ] #6 On APFS the copy uses copy-on-write cloning, so a large listed folder does not double disk use (test or measurement recorded in the task notes)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: archived as speculative at the user's choice. The core worktree setup is TASK-94, TASK-95 and TASK-98. No project in use today needs gitignored files copied; restore this task if one does. Measured the same day: cloning the primary checkout's node_modules (60,656 files) with cp -c took 16.6s against 7.7s for pnpm install, so copying dependency folders gains no speed.
+<!-- SECTION:NOTES:END -->
