@@ -47,3 +47,13 @@ The reviewer's instructions SHALL make its one full review also judge, for each 
 - **WHEN** the reviewer's instructions are read
 - **THEN** they say the PR gate already ran the change's checks, that the reviewer does not re-run them, and that it runs a test only to reproduce a finding
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer does not re-run the change's checks except to reproduce a finding"`
+
+### Requirement: The lead leaves archiving to the app
+
+The lead's instructions for the Done stage SHALL tell it to report what was merged and SHALL NOT tell it to ask the user about archiving, to call `archive_child_threads`, or to tell the user to archive the lead thread from the sidebar. They SHALL say that the app offers the user to archive the task when the lead's turn ends.
+
+#### Scenario: Done step without archive questions
+
+- **WHEN** the lead's Done instructions are read
+- **THEN** they do not mention `archive_child_threads`, archiving worker threads, or archiving from the sidebar, and they say the app offers to archive the task
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's Done step leaves archiving to the app"`
