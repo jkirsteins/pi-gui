@@ -47,6 +47,8 @@ async function start(brief: string, opts: { unknown?: string[]; refused?: string
     registerTool: () => {},
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
   };
   const ctx = {
     cwd: wt,
