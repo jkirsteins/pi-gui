@@ -64,7 +64,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     };
   }, [workspaceId, reloadKey]);
 
-  const { status, checkAgain } = useMcpStatus(workspaceId);
+  const { status, checkAgain } = useMcpStatus(workspaceId, { isSelectedFolder: true });
 
   /**
    * Runs one change, shows its error, and re-reads the files either way. A change to the servers

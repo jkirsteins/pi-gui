@@ -610,3 +610,50 @@ test("going back to the app on the same folder starts no new read", async () => 
     await oauth.close();
   }
 });
+
+test("with the sidebar collapsed, switching folders reads the folder shown in settings", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const { fixture, harness, window, folderB, selectFolder } = await twoFoldersRead(oauth);
+  try {
+    await window.evaluate(() =>
+      (globalThis.window as PiAppWindow).piApp?.setSidebarCollapsed(true),
+    );
+    await expect(window.locator("aside.sidebar")).toHaveCount(0);
+    const signedInAt = Date.now();
+    await signedInBeforeLaunch(fixture, "oauth");
+    await selectFolder(folderB.id);
+    await openMcpSettings(window);
+    await expect(row(window, "oauth").getByTestId("mcp-server-state")).toHaveAttribute(
+      "data-state",
+      "connected",
+    );
+    expect(Date.now() - signedInAt).toBeLessThan(30_000);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("opening settings on the folder the sidebar already showed starts no new read", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+    const before = oauth.mcpRequests();
+    await openMcpSettings(window);
+    await expect(row(window, "oauth").getByTestId("mcp-server-state")).toHaveAttribute(
+      "data-state",
+      "needs-auth",
+    );
+    // A read would reach the server within milliseconds of Settings mounting; this bounds the wait.
+    await window.waitForTimeout(1_500);
+    expect(oauth.mcpRequests()).toBe(before);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});

@@ -9,13 +9,18 @@ export interface McpStatusView {
 }
 
 /**
- * One folder's live MCP state from pi. Main owns the reads: this asks for one when the folder
- * is shown and when the window regains focus (main skips it when a read finished in the last
- * 30 s), and follows main's pushes after every sign-in, sign-out and read.
+ * The selected folder last shown by a view that follows the selection, so a different folder is
+ * told apart from the same view showing again. One per window, shared by the sidebar and Settings:
+ * with the sidebar collapsed, Settings is what shows the new folder.
  */
-/** The folder the sidebar showed last, so a different one is told apart from the sidebar showing again. */
 let lastFolderShown: string | undefined;
 
+/**
+ * One folder's live MCP state from pi. Main owns the reads: this asks for one when the folder
+ * is shown and when the window regains focus (main skips a read that finished in the last 30 s,
+ * except for a different selected folder), and follows main's pushes after every sign-in,
+ * sign-out and read.
+ */
 export function useMcpStatus(
   workspaceId: string | undefined,
   options: { readonly isSelectedFolder?: boolean } = {},
