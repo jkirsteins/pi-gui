@@ -25,7 +25,7 @@ import {
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
-import { nodeExec } from "../src/exec.ts";
+import { nodeExec, type Exec } from "../src/exec.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
@@ -51,11 +51,22 @@ import {
 import { signalsTaskDone, TASK_DONE_EVENT } from "../src/task-done.ts";
 import {
   parseBacklogTask,
+  parseBrief,
   resolveRole,
   roleLabel,
   sessionName,
   type RoleTable,
 } from "../src/roles.ts";
+import {
+  CONTINUE_OPTION,
+  hasDeclined,
+  NEXT_THREAD_STATUS,
+  OFF_STATUS,
+  rememberDecline,
+  setUpLifecycle,
+  SETUP_OPTION,
+  SETUP_QUESTION,
+} from "../src/setup.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
   findCheckout,
@@ -90,6 +101,13 @@ interface Place {
   /** False for a folder that is not a git repository; it can still have a backlog. */
   git: boolean;
   hasBacklog: boolean;
+  /** A task worktree of a git project with no OpenSpec at all: the lifecycle is off and can be set up. */
+  noOpenSpec: boolean;
+}
+
+export interface LifecycleOptions {
+  /** Runs the setup's commands. Tests pass a stand-in for the `openspec` command. */
+  setupExec?: Exec;
 }
 
 function text(value: string) {
@@ -123,22 +141,30 @@ function readTree(dir: string, base: string): GateFile[] {
 }
 
 /** The stage shares pi-gui's single status line with any warning; see src/dock.ts. */
-function showStage(ctx: ExtensionContext, stage: Stage): void {
+function showStatus(ctx: ExtensionContext, status: string): void {
   if (!ctx.hasUI) return;
   const sessionId = ctx.sessionManager.getSessionId();
-  setDockStage(sessionId, `Stage: ${stageLabel(stage)}`);
+  setDockStage(sessionId, status);
   ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
 }
 
-function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
+function showStage(ctx: ExtensionContext, stage: Stage): void {
+  showStatus(ctx, `Stage: ${stageLabel(stage)}`);
+}
+
+const hasOpenSpec = (dir: string) => existsSync(join(dir, "openspec", "config.yaml"));
+
+function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: Exec) {
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
   let announced = false;
   let backlogRegistered = false;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
+  /** The setup is offered only before a thread's first run. */
+  let firstRunDone = false;
 
-  async function locate(ctx: ExtensionContext): Promise<Place | undefined> {
+  async function locate(ctx: ExtensionContext): Promise<Place> {
     const checkout = await findCheckout(ctx.cwd, nodeExec);
     if (!checkout) {
       // Not a git repository: no lifecycle, but the folder can still keep a backlog.
@@ -149,17 +175,20 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
         base: undefined,
         git: false,
         hasBacklog: hasBacklog(ctx.cwd),
+        noOpenSpec: false,
       };
     }
     const head = await nodeExec("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: checkout.primary,
     });
+    const active = checkout.isTaskWorktree && hasOpenSpec(checkout.root);
     return {
       checkout,
-      active: checkout.isTaskWorktree && existsSync(join(checkout.root, "openspec", "config.yaml")),
+      active,
       base: readBase(checkout.root, head.stdout),
       git: true,
       hasBacklog: hasBacklog(checkout.primary),
+      noOpenSpec: checkout.isTaskWorktree && !active && !hasOpenSpec(checkout.primary),
     };
   }
 
@@ -233,7 +262,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   pi.on("session_start", async (_event, ctx) => {
     place = await locate(ctx);
     restoreAssignment(ctx);
-    if (place) await registerBacklog(place);
+    firstRunDone = ctx.sessionManager
+      .getEntries()
+      .some((entry) => (entry as { type: string }).type === "message");
+    if (place.noOpenSpec) showStatus(ctx, OFF_STATUS);
+    await registerBacklog(place);
   });
 
   pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
@@ -250,11 +283,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   });
 
-  pi.on("input", async (event, ctx) => {
-    place ??= await locate(ctx);
-    if (assignment.kind === "role" || !place?.active) return { action: "continue" as const };
-    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "", roleTable);
-    if (next === assignment) return { action: "continue" as const };
+  /** Gives a thread in an active place its role from a message it receives. */
+  async function assignRole(ctx: ExtensionContext, p: Place, input: string): Promise<void> {
+    if (assignment.kind === "role" || !p.active) return;
+    const { assignment: next, brief } = nextAssignment(assignment, input, roleTable);
+    if (next === assignment) return;
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
       const target = resolveRole(brief.role, roleTable, brief.effort);
@@ -264,22 +297,77 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
           kind: "blocked",
           error: `Model ${target.provider}/${target.modelId} for role ${brief.role} is not available.`,
         });
-        return { action: "continue" as const };
+        return;
       }
       pi.setThinkingLevel(target.effort as never);
       pi.setSessionName(
-        sessionName(brief.role, brief.task, undefined, readState(place.checkout.root)?.backlogTask),
+        sessionName(brief.role, brief.task, undefined, readState(p.checkout.root)?.backlogTask),
       );
       remember({ kind: "role", role: brief.role, task: brief.task, effort: target.effort });
-      return { action: "continue" as const };
+      return;
     }
     if (next.kind === "role") {
       // A thread the user starts in a task worktree leads that task. Its model is the user's choice.
-      if (!readState(place.checkout.root)) writeState(place.checkout.root, { stage: "discuss" });
+      if (!readState(p.checkout.root)) writeState(p.checkout.root, { stage: "discuss" });
     }
     remember(next);
+  }
+
+  pi.on("input", async (event, ctx) => {
+    place ??= await locate(ctx);
+    if (place) await assignRole(ctx, place, event.text ?? "");
     return { action: "continue" as const };
   });
+
+  /** Brings an untouched worktree up to the primary checkout's HEAD. Anything else is left alone. */
+  async function fastForward(p: Place): Promise<boolean> {
+    const run = (cwd: string, args: string[]) => setupExec("git", args, { cwd });
+    const status = await run(p.checkout.root, ["status", "--porcelain"]);
+    if (status.code !== 0 || status.stdout.trim()) return false;
+    const sha = (await run(p.checkout.primary, ["rev-parse", "HEAD"])).stdout.trim();
+    if (!sha) return false;
+    const ancestor = await run(p.checkout.root, ["merge-base", "--is-ancestor", "HEAD", sha]);
+    if (ancestor.code !== 0) return false;
+    return (await run(p.checkout.root, ["merge", "--ff-only", "-q", sha])).code === 0;
+  }
+
+  /**
+   * Asks the user before the thread's first run whether to set up the lifecycle, and runs the
+   * setup when they accept. Returns what this run must be told about the outcome.
+   */
+  async function offerSetup(
+    ctx: ExtensionContext,
+    p: Place,
+    input: string,
+  ): Promise<{ section?: string; notice?: string }> {
+    // The run's signal closes the card when the user stops the run.
+    const answer = await ctx.ui.select(SETUP_QUESTION, [SETUP_OPTION, CONTINUE_OPTION], {
+      signal: ctx.signal,
+    });
+    if (answer === CONTINUE_OPTION) {
+      await rememberDecline(p.checkout.primary, setupExec);
+      return {};
+    }
+    if (answer !== SETUP_OPTION) return {};
+    const result = await setUpLifecycle({ dir: p.checkout.primary }, setupExec);
+    if (!result.ok) {
+      return {
+        section: `# Lifecycle setup failed\nThe user chose to set up the task lifecycle, but the setup stopped:\n${result.report}\nTell the user what failed and how to fix it. After that, \`lifecycle_setup\` runs the setup again.`,
+        notice: `Lifecycle setup failed:\n${result.report}`,
+      };
+    }
+    const untouched = await fastForward(p);
+    place = await locate(ctx);
+    if (untouched && place.active) {
+      await assignRole(ctx, place, input);
+      return { notice: `Lifecycle set up. ${result.report}` };
+    }
+    showStatus(ctx, NEXT_THREAD_STATUS);
+    return {
+      section: `# Lifecycle set up for the next thread\nThe user set up the task lifecycle for this project:\n${result.report}\nThis thread keeps running without the lifecycle, because its worktree has work of its own. The lifecycle applies from the next thread the user starts in a new worktree. Tell the user this in one line, then do what they asked.`,
+      notice: `Lifecycle set up. It applies from the next thread; this worktree has work of its own and was left as it is. ${result.report}`,
+    };
+  }
 
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
@@ -291,6 +379,25 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       files.push(`prompts/${name}.md`);
     };
     let message: string | undefined;
+    let setupNotice: string | undefined;
+
+    const firstRun = !firstRunDone;
+    firstRunDone = true;
+    if (place.noOpenSpec) {
+      showStatus(ctx, OFF_STATUS);
+      const input = event.messageType === "user" ? event.prompt : undefined;
+      if (
+        firstRun &&
+        ctx.hasUI &&
+        input !== undefined &&
+        !parseBrief(input) &&
+        !(await hasDeclined(place.checkout.primary, setupExec))
+      ) {
+        const outcome = await offerSetup(ctx, place, input);
+        if (outcome.section) sections.push(outcome.section);
+        setupNotice = outcome.notice;
+      }
+    }
 
     // A backlog may have been created since this thread started, by this thread or another.
     await registerBacklog(place);
@@ -335,8 +442,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       add("passive");
       add(backlogPrompt);
     } else {
+      if (place.noOpenSpec) add("no-lifecycle");
       add(backlogPrompt);
     }
+    if (setupNotice) message = message ? `${setupNotice}\n\n${message}` : setupNotice;
     if (sections.length === 0) return;
     return {
       systemPrompt: `${event.systemPrompt}\n\n${sections.join("\n\n")}`,
@@ -566,6 +675,39 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   });
 
   pi.registerTool({
+    name: "lifecycle_setup",
+    label: "Set up lifecycle",
+    description:
+      "Set up the task lifecycle in this project after the user confirms: initialise OpenSpec when it is missing, add the OpenSpec section to the root AGENTS.md, make every CLAUDE.md a symlink to the AGENTS.md next to it, and commit only those files in the primary checkout. Threads started afterwards in task worktrees run under the lifecycle. Use it when the user wants the lifecycle in a project that does not have it yet.",
+    parameters: { type: "object", properties: {} } as never,
+    async execute(_id, _params, signal, _onUpdate, ctx) {
+      place ??= await locate(ctx);
+      if (!place?.git)
+        return text(
+          "The task lifecycle needs a git repository, and this folder is not one. Nothing was changed.",
+        );
+      const dir = place.checkout.primary;
+      if (ctx.hasUI) {
+        // The signal closes the card when the run is stopped.
+        const approved = await ctx.ui.confirm(
+          "Set up OpenSpec and the task lifecycle?",
+          `This initialises OpenSpec when it is missing, adds agent instructions (AGENTS.md and CLAUDE.md symlinks) in ${dir}, and commits only those files. Nothing is pushed.`,
+          { signal },
+        );
+        if (!approved)
+          return text(
+            "The user did not want the lifecycle set up. Do not ask again in this thread.",
+          );
+      }
+      const result = await setUpLifecycle({ dir }, setupExec);
+      if (!result.ok) return text(`The lifecycle could not be set up.\n${result.report}`);
+      return text(
+        `${result.report}\nThreads started from now on in new task worktrees of this project run under the task lifecycle. This thread keeps running as it is.`,
+      );
+    },
+  });
+
+  pi.registerTool({
     name: "ask_user",
     label: "Ask the user",
     description:
@@ -783,8 +925,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
 }
 
 /** Creates the lifecycle extension reading its prompts and roles table from `root`. */
-export function createLifecycle(root: string) {
-  return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root));
+export function createLifecycle(root: string, options: LifecycleOptions = {}) {
+  return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root), options.setupExec ?? nodeExec);
 }
 
 // The root comes from the file's own location, so this works when pi loads the plugin as a package.

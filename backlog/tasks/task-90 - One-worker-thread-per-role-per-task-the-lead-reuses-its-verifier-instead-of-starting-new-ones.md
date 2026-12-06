@@ -3,10 +3,10 @@ id: TASK-90
 title: >-
   One worker thread per role per task: the lead reuses its verifier instead of
   starting new ones
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T15:06:34Z'
-updated_date: '2026-12-06T16:32:48Z'
+updated_date: '2026-12-06T21:47:20Z'
 labels:
   - lifecycle
   - plugin
@@ -69,6 +69,8 @@ Open question for design: how a lead replaces a worker that is genuinely unusabl
 
 <!-- SECTION:NOTES:BEGIN -->
 Second path to duplicates, found during the analysis: plugins/lifecycle/prompts/babysitter.md says "A fix that changes behaviour goes to an implementer: start one with create_child_thread whose first line is Role: implementer | ...". That creates a second implementer for the same task, parented to the babysitter instead of the lead, so a per-parent check would not catch it. The per-role record must be per task (keyed by the task worktree, .pi/task/state.json), not per parent thread, and the babysitter should instead ask the lead to send the fix to the existing implementer, or send it there itself.
+
+2026-12-06: Picked up as OpenSpec change one-worker-per-role (worktree implement-task-90-8df20a). Re-scoped to implementer, reviewer and babysitter, since the verifier role was removed in PR #12. Replacement path chosen by the user: automatic. A recorded worker whose send_message_to_thread fails with 'Unknown thread' (archived) is released. The record lives in .pi/task/workers.json.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
