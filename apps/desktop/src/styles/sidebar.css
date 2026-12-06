@@ -1154,18 +1154,6 @@
 }
 
 .session-row__stage--done {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border-color: transparent;
-  background: var(--success, #3fb950);
-  color: #0b0d10;
-}
-
-.session-row__stage--done svg {
-  width: 12px;
-  height: 12px;
+  border-color: var(--success);
+  color: color-mix(in srgb, var(--success) 40%, var(--text-strong));
 }

@@ -202,7 +202,8 @@ async function expectBadgeColors(stage: "design" | "done"): Promise<void> {
 
 function cssChannels(css: string): number[] {
   const nums = css.match(/[\d.]+/g)?.map(Number) ?? [];
-  return [nums[0]!, nums[1]!, nums[2]!, nums[3] ?? 1];
+  const scale = css.startsWith("color(srgb") ? 255 : 1;
+  return [nums[0]! * scale, nums[1]! * scale, nums[2]! * scale, nums[3] ?? 1];
 }
 
 function expectClose(actualCss: string, expectedHex: string, label: string): void {
@@ -225,7 +226,8 @@ async function sampleBadge(
     type Rgba = [number, number, number, number];
     const parse = (value: string): Rgba => {
       const nums = value.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
-      return [nums[0]!, nums[1]!, nums[2]!, nums[3] ?? 1];
+      const scale = value.startsWith("color(srgb") ? 255 : 1;
+      return [nums[0]! * scale, nums[1]! * scale, nums[2]! * scale, nums[3] ?? 1];
     };
     const over = (top: Rgba, bottom: Rgba): Rgba => {
       const a = top[3] + bottom[3] * (1 - top[3]);
