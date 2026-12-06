@@ -4,6 +4,12 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { answerText, askError, designSummary, mayAskUser } from "../src/ask.ts";
+import {
+  ARCHIVE_OPTION,
+  ARCHIVE_QUESTION,
+  KEEP_OPTION,
+  shouldOfferArchive,
+} from "../src/archive-offer.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
@@ -311,6 +317,42 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       systemPrompt: `${event.systemPrompt}\n\n${sections.join("\n\n")}`,
       ...(message ? { message: { customType: "lifecycle", content: message, display: true } } : {}),
     };
+  });
+
+  let archiveCardOpen = false;
+
+  // The card is not awaited here: waiting would keep the run going while the user decides.
+  pi.on("agent_settled", async (event, ctx) => {
+    if (event.aborted || !ctx.hasUI || archiveCardOpen) return;
+    place ??= await locate(ctx);
+    if (!place) return;
+    const state = stateOf(place);
+    const offer = shouldOfferArchive({
+      aborted: event.aborted,
+      hasUI: ctx.hasUI,
+      active: place.active,
+      assignment,
+      state,
+      cardOpen: archiveCardOpen,
+    });
+    if (!offer) return;
+    archiveCardOpen = true;
+    const root = place.checkout.root;
+    const sessionId = ctx.sessionManager.getSessionId();
+    void ctx.ui
+      .select(ARCHIVE_QUESTION, [ARCHIVE_OPTION, KEEP_OPTION])
+      .then((answer) => {
+        if (answer === ARCHIVE_OPTION) {
+          pi.events.emit("pi-gui:archive-task", { sessionId });
+        } else if (answer === KEEP_OPTION) {
+          // Read again: set_stage may have written the state while the card was open.
+          writeState(root, { ...(readState(root) ?? state), archiveOffer: "kept" });
+        }
+      })
+      .catch((error: unknown) => console.warn("[lifecycle] archive offer failed:", error))
+      .finally(() => {
+        archiveCardOpen = false;
+      });
   });
 
   pi.on("tool_call", async (event, ctx) => {
