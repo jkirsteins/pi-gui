@@ -60,13 +60,7 @@ test("the implementer runs on Sonnet and every other role on Opus", () => {
 });
 
 test("every role runs through the Claude Code bridge, so usage counts against the plan", () => {
-  for (const role of [
-    "lead",
-    "implementer",
-    "reviewer",
-    "babysitter",
-    "gate",
-  ] as const) {
+  for (const role of ["lead", "implementer", "reviewer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
 });

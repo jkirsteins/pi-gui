@@ -23,7 +23,10 @@ export function specFingerprint(root: string, change: string): string {
   const dir = changeDir(root, change);
   const hash = createHash("sha256");
   const files = [...new Set(parseChange(dir).requirements.map((r) => r.file))].sort();
-  for (const file of files) hash.update(`${file}\n${readFileSync(join(dir, file), "utf8")}\n`);
+  for (const file of files) {
+    const text = readFileSync(join(dir, file), "utf8").replace(/\s+/g, " ").trim();
+    hash.update(`${file}\n${text}\n`);
+  }
   return hash.digest("hex");
 }
 

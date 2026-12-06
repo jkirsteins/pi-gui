@@ -15,7 +15,10 @@ function section(text: string, heading: string): string {
 test("the lead goes from the implementer's report straight to set_stage pr", () => {
   const build = section(read("lead.md"), "Build");
   assert.match(build, /implementer reports[^\n]*`set_stage`[^\n]*`stage: "pr"`/);
-  assert.match(build, /(failing|fails)[^\n]*gate[^\n]*implementer|gate[^\n]*(failing|fails)[^\n]*implementer/i);
+  assert.match(
+    build,
+    /(failing|fails)[^\n]*gate[^\n]*implementer|gate[^\n]*(failing|fails)[^\n]*implementer/i,
+  );
 });
 
 test("the lead does not run check_gate for pr or re-run the checks before set_stage pr", () => {
@@ -35,7 +38,10 @@ test("no prompt mentions a verifier and there is no verifier prompt", () => {
 test("the reviewer judges each scenario's test and a weak test is blocking", () => {
   const text = read("reviewer.md");
   assert.match(text, /each scenario[^\n]*"Verified by"[^\n]*WHEN and THEN/i);
-  assert.match(text, /cannot fail[^\n]*weaker[^\n]*BLOCKING|BLOCKING[^\n]*cannot fail[^\n]*weaker/i);
+  assert.match(
+    text,
+    /cannot fail[^\n]*weaker[^\n]*BLOCKING|BLOCKING[^\n]*cannot fail[^\n]*weaker/i,
+  );
 });
 
 test("the reviewer does not re-run the change's checks except to reproduce a finding", () => {
