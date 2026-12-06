@@ -2,7 +2,7 @@
 
 ## 1. Failing test first
 
-- [ ] 1.1 Add `apps/desktop/tests/core/sidebar-hierarchy.spec.ts` with one test per scenario in `specs/sidebar-thread-hierarchy/spec.md`, named exactly as the scenario's `--grep` string, and add the `test:core:sidebar-hierarchy` script to `apps/desktop/package.json` in the same form as `test:core:sidebar-recency`. Verify: `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy` runs every test and each fails on the unchanged code for the layout reason it names, not for a setup error.
+- [x] 1.1 Add `apps/desktop/tests/core/sidebar-hierarchy.spec.ts` with one test per scenario in `specs/sidebar-thread-hierarchy/spec.md`, named exactly as the scenario's `--grep` string, and add the `test:core:sidebar-hierarchy` script to `apps/desktop/package.json` in the same form as `test:core:sidebar-recency`. Verify: `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy` runs every test and each fails on the unchanged code for the layout reason it names, not for a setup error.
 
 ## 2. Row slots and nesting
 
