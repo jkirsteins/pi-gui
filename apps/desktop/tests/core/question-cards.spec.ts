@@ -234,6 +234,46 @@ test("tab markdown is formatted, with headings sized for the card", async () => 
   }
 });
 
+test("a question's context under its first line renders as scrollable markdown", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-context")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    const tradeoffs = Array.from(
+      { length: 40 },
+      (_, index) => `- Tradeoff ${index + 1}: costs time, saves rework.`,
+    ).join("\n");
+
+    await ask(harness, sessionRef, {
+      kind: "select",
+      requestId: "pick-task",
+      title: `Which task should this thread pick up?\n\n## What I found\n\n| Task | What it is |\n| --- | --- |\n| TASK-88 | Warn about unpushed work |\n\n${tradeoffs}`,
+      options: ["TASK-88 (recommended)", "TASK-125"],
+    });
+
+    const card = window.locator("[data-question-card]");
+    await expect(card.locator(".question-card__title")).toHaveText(
+      "Which task should this thread pick up?",
+    );
+    const body = card.getByTestId("question-card-body");
+    await expect(body.getByRole("heading", { name: "What I found" })).toBeVisible();
+    await expect(body.getByRole("cell", { name: "Warn about unpushed work" })).toBeVisible();
+    await expect(body.getByRole("listitem")).toHaveCount(40);
+    expect(await body.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+      true,
+    );
+    await expect(card.getByRole("button", { name: "TASK-125", exact: true })).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a question survives switching threads and marks its thread as waiting", async () => {
   test.setTimeout(60_000);
   const harness = await launchDesktop(await makeUserDataDir(), {

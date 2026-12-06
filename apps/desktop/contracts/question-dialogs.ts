@@ -10,6 +10,15 @@ export function isQuestionDialog(dialog: SessionExtensionDialogRecord): boolean 
   return dialog.kind === "confirm" || dialog.kind === "select";
 }
 
+/** Pi reports a dialog by its title's first line; the lines after it are the question's context. */
+export function splitQuestionTitle(title: string): {
+  readonly heading: string;
+  readonly context: string;
+} {
+  const [heading = "", ...rest] = title.trim().split("\n");
+  return { heading: heading.trim(), context: rest.join("\n").trim() };
+}
+
 export function pendingQuestion(dialogs: Dialogs): SessionExtensionDialogRecord | undefined {
   return dialogs?.find(isQuestionDialog);
 }
