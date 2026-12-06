@@ -8,9 +8,9 @@
 
 ## 2. Tabbed question card
 
-- [ ] 2.1 Add the e2e tests "a confirmation with tabs opens on the first tab and switches between them" and "tab markdown is formatted, with headings sized for the card" to `apps/desktop/tests/core/question-cards.spec.ts`, and "a very long tab keeps the tabs, buttons and message box on screen" to `apps/desktop/tests/core/long-dialogs.spec.ts`, as the spec scenarios describe. Verify they fail on the current card.
-- [ ] 2.2 In `question-card.tsx`, when a confirm has `tabs`, render a tab strip (ARIA tablist/tab/tabpanel, roving tabIndex, Left/Right arrows) above `.question-card__body` and show only the selected tab's `MessageMarkdown` instead of the message. Key the card by `requestId`. Do not move focus when the card opens. Verify with the three new e2e tests.
-- [ ] 2.3 In `apps/desktop/src/styles/main.css` add the tab strip styles and `.question-card__body h1`-`h4` sizes (18/16/15/13.5px, semibold, tight margins). Verify the formatting test passes, and the existing `question-cards.spec.ts` and `long-dialogs.spec.ts` tests still pass.
+- [x] 2.1 Add the e2e tests "a confirmation with tabs opens on the first tab and switches between them" and "tab markdown is formatted, with headings sized for the card" to `apps/desktop/tests/core/question-cards.spec.ts`, and "a very long tab keeps the tabs, buttons and message box on screen" to `apps/desktop/tests/core/long-dialogs.spec.ts`, as the spec scenarios describe. Verify they fail on the current card.
+- [x] 2.2 In `question-card.tsx`, when a confirm has `tabs`, render a tab strip (ARIA tablist/tab/tabpanel, roving tabIndex, Left/Right arrows) above `.question-card__body` and show only the selected tab's `MessageMarkdown` instead of the message. Key the card by `requestId`. Do not move focus when the card opens. Verify with the three new e2e tests.
+- [x] 2.3 In `apps/desktop/src/styles/main.css` add the tab strip styles and `.question-card__body h1`-`h4` sizes (18/16/15px and 1em, semibold). Verify the formatting test passes, and the existing `question-cards.spec.ts` and `long-dialogs.spec.ts` tests still pass.
 
 ## 3. Lifecycle plugin sends the change as tabs
 
