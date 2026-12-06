@@ -138,7 +138,7 @@ async function release(gate: string): Promise<void> {
   await writeFile(join(gate, "release"), "").catch(() => undefined);
 }
 
-test("entering done stops the running babysitter and completes the task's schedules", async () => {
+test("entering done stops and archives the task's workers and completes their schedules", async () => {
   test.setTimeout(150_000);
   const gate = await mkdtemp(join(tmpdir(), "pi-babysitter-"));
   const { rig, lead } = await launchTask();
@@ -150,6 +150,15 @@ test("entering done stops the running babysitter and completes the task's schedu
     );
     const babysitter = await childOf(rig.window, lead, String(created.details?.childSessionId));
     const babysitterRef = childRef(babysitter);
+    const implementerCreated = await createChild(
+      rig.harness,
+      lead,
+      "Role: implementer | Effort: low | Task: Ship it\nBuild it.",
+      "create-implementer",
+    );
+    const implementerRef = childRef(
+      await childOf(rig.window, lead, String(implementerCreated.details?.childSessionId)),
+    );
     const wakeUp = await createWakeUp(rig.harness, babysitterRef, "PR Babysitter wake-up");
     const leadCreated = await runScheduledTaskRuntimeTool(rig.harness, {
       toolName: "create_scheduled_task",
@@ -183,6 +192,12 @@ test("entering done stops the running babysitter and completes the task's schedu
       .toBe("completed");
     expect((await scheduledTask(rig.window, wakeUp))?.nextRunAt).toBeUndefined();
     expect((await scheduledTask(rig.window, reminder))?.status).toBe("completed");
+    await expect
+      .poll(async () => (await sessionOf(rig.window, babysitterRef))?.archivedAt)
+      .toBeTruthy();
+    expect((await sessionOf(rig.window, implementerRef))?.archivedAt).toBeTruthy();
+    expect((await sessionOf(rig.window, lead))?.archivedAt).toBeFalsy();
+    expect(await selectedRef(rig.window)).toEqual(lead);
 
     // The stopped run never continues.
     const babysitterRequests = () =>
@@ -198,7 +213,7 @@ test("entering done stops the running babysitter and completes the task's schedu
   }
 });
 
-test("entering done leaves threads and schedules outside the task alone", async () => {
+test("entering done leaves threads, schedules and archive state outside the task alone", async () => {
   test.setTimeout(150_000);
   const workerGate = await mkdtemp(join(tmpdir(), "pi-worker-"));
   const otherGate = await mkdtemp(join(tmpdir(), "pi-other-"));
@@ -230,7 +245,9 @@ test("entering done leaves threads and schedules outside the task alone", async 
       .poll(async () => (await sessionOf(rig.window, childRef(worker)))?.status)
       .toBe("idle");
     await rig.window.waitForTimeout(1_000);
+    expect((await sessionOf(rig.window, childRef(worker)))?.archivedAt).toBeTruthy();
     expect((await sessionOf(rig.window, other))?.status).toBe("running");
+    expect((await sessionOf(rig.window, other))?.archivedAt).toBeFalsy();
     const task = await scheduledTask(rig.window, otherWakeUp);
     expect(task?.status).toBe("active");
     expect(task?.nextRunAt).toBeTruthy();

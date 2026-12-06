@@ -17,7 +17,7 @@ import {
 } from "../helpers/electron-app";
 
 const run = promisify(execFile);
-const QUESTION = "Task done. Archive this thread and its worker threads?";
+const QUESTION = "Task done. Archive this thread?";
 
 // Only model streaming is scripted; the app's built-in lifecycle plugin runs in the thread.
 // Loading the plugin again as a project extension would show two archive cards.

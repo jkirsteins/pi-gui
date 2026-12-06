@@ -1383,6 +1383,7 @@ export class DesktopAppStore {
       }
     }
     await this.scheduledTaskOwner.completeScheduledTasksOfThreads([leadRef, ...descendants]);
+    await this.workspaceOwner.archiveDescendants(leadRef);
     await this.refreshState({ markSelectedSessionViewed: false });
   }
 
