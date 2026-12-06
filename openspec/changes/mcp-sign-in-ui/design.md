@@ -11,6 +11,10 @@ See proposal.md - Why. Facts this design rests on, each checked on pi 1.8.0 (202
 - `pi mcp login <name> [--timeout <s>]` prints `Sign in to MCP server "<name>" in your browser:` and the URL on stdout, opens the URL with the platform launcher (`open`, `xdg-open` or `rundll32`) looked up on PATH, waits for the loopback callback (with no TTY it never prompts for a pasted URL), writes `mcp-auth.json`, and exits 0. On timeout or failure it prints the reason on stderr and exits 1. Default timeout 300 s.
 - `pi mcp logout <name>` deletes the server's stored credentials.
 - Spike: `ELECTRON_RUN_AS_NODE=1 <pi-gui.app>/Contents/MacOS/pi-gui <app.asar>/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js mcp list --json` ran from the packaged app and printed the three servers as `needs-auth`. The same with `mcp login vercel --timeout 6`, a throwaway `PI_CODING_AGENT_DIR` and a stub `open` on PATH printed the real Vercel authorization URL, called the stub `open` with it, and exited 1 after 6 s with the timeout message.
+- Spike, open thread after sign-in (`/tmp/mcp-turn-spike`: a local OAuth MCP server with dynamic registration and PKCE, a scripted OpenAI-compatible model, `pi --mode rpc`, and `pi mcp login` with a stub `open` that follows the redirect). The same RPC session sent one message before the sign-in and two after. Results:
+  - `deferred`: the first message after the sign-in ran `tool_search`, which loaded `mcp__srv__echo`, and the next model request called it. The server recorded the call.
+  - `direct`: the first model request after the sign-in did not yet list `mcp__srv__echo`, because pi reconnects during `turn_start`, after that request's tool list is fixed. The next model request listed it and called it.
+  - The sign-in itself, against the fake server, registered a client, passed the PKCE check, stored tokens and printed `Signed in to MCP server "srv" (1 tools).`
 - pi-gui already passes `openUrl` to `createMcpExtension` for in-thread sign-in (`apps/desktop/electron/main.ts` `openMcpSignInUrl`). Settings > MCP servers (`settings-mcp-section.tsx`) lists `mcp.json` entries but no connection state.
 
 ## Goals / Non-Goals
@@ -77,6 +81,6 @@ Core Electron tests need no network:
 
 - [Each state read opens a connection to every server; slow servers delay the badge] -> Reads run in the background with the 30 s focus throttle. pi's own connect timeouts bound them.
 - [pi changes the `mcp list --json` shape or the login stdout line] -> The parser fails closed: an unparseable result shows "Could not read MCP server state" with the stderr text, and no badge. Tests run against the bundled pi, so a bump that changes it fails CI.
-- [The open-thread scenario depends on pi reconnecting on `turn_start` before the model's tool call] -> This is pi's documented behavior, and the test proves it through the real runtime. If it fails, the fallback is to have the app send `/mcp reconnect <server>` to open sessions after a sign-in; that would need a spec change.
+- [With `direct` exposure an open thread's first model request after a sign-in does not see the server's tools yet; the next request does (spike above)] -> Accepted. This is pi's timing, the user's servers use `deferred`, and the spec's guarantee is stated for `deferred`. The open-thread test uses `deferred`.
 - [On Windows the CLI opens the browser through `rundll32`] -> No change needed. Not covered by the core lane, which runs on macOS and Linux.
 - [A sign-in left waiting holds a loopback port and a child process for up to 300 s] -> Cancel, app quit, and pi's own timeout end it.

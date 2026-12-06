@@ -68,11 +68,11 @@ The system SHALL let the person sign in to an OAuth MCP server that needs sign-i
 
 ### Requirement: One sign-in serves every thread
 
-A sign-in made in the app SHALL be used by every thread, including threads that were already open before the sign-in, from their next turn on, without restarting the app or reloading the thread.
+A sign-in made in the app SHALL be used by every thread, including threads that were already open before the sign-in, without restarting the app or reloading the thread. For a server with `deferred` exposure, the first message sent after the sign-in SHALL be able to reach the server's tools.
 
 #### Scenario: An open thread uses the new sign-in
 
-- **WHEN** a thread is open while a server needs sign-in, the server is then signed in from Settings, and a new message is sent in that thread whose model calls one of the server's tools
+- **WHEN** a thread is open while a server with `deferred` exposure needs sign-in, the server is then signed in from Settings, and a new message is sent in that thread whose model searches for the server's tool with `tool_search` and then calls it
 - **THEN** the tool call reaches the server and the thread shows its result
 - **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "a thread opened before sign-in calls the server tool on its next turn"`
 
