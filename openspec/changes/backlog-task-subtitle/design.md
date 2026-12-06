@@ -7,10 +7,12 @@ The lifecycle plugin names threads through `sessionName()` in `plugins/lifecycle
 ## Goals / Non-Goals
 
 **Goals:**
+
 - Carry the backlog task ID in the thread title, so it reaches the sidebar with no new data path through pi-sdk-driver, main or preload.
 - Show it in the sidebar on its own line, so the title keeps its width.
 
 **Non-Goals:**
+
 - Changing the chat header. It shows the raw title, which then contains the ID.
 - Renaming workers started before the ID was recorded.
 - Checking that the ID exists in the backlog. The format check is enough to keep titles parseable.
