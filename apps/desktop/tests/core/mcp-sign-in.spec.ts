@@ -11,6 +11,7 @@ import {
   seedAgentDir,
   waitForWorkspaceByPath,
   type DesktopHarness,
+  type PiAppWindow,
 } from "../helpers/electron-app";
 import {
   reserveFreePort,
@@ -472,7 +473,10 @@ test("a sign-in made in one folder shows in every other folder", async () => {
     const folderA = await waitForWorkspaceByPath(window, fixture.workspacePath);
     const folderB = await waitForWorkspaceByPath(window, otherPath);
     const selectFolder = (id: string) =>
-      window.evaluate((target) => window.piApp?.selectWorkspace(target), id);
+      window.evaluate(
+        (target) => (globalThis.window as PiAppWindow).piApp?.selectWorkspace(target),
+        id,
+      );
 
     await selectFolder(folderB.id);
     await expect(badge(window)).toHaveText("1 MCP server needs attention");
@@ -491,7 +495,8 @@ test("a sign-in made in one folder shows in every other folder", async () => {
     await expect
       .poll(async () =>
         window.evaluate(
-          async (id) => (await window.piApp?.getMcpStatus(id))?.servers?.[0]?.state,
+          async (id) =>
+            (await (globalThis.window as PiAppWindow).piApp?.getMcpStatus(id))?.servers?.[0]?.state,
           folderB.id,
         ),
       )
