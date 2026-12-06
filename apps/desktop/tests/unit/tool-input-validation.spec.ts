@@ -63,7 +63,7 @@ function recordingTools() {
   };
   const tools: readonly ToolDefinition<any, unknown>[] = [
     ...createOrchestrationRuntimeTools(orchestration),
-    ...createScheduledTaskRuntimeTools(scheduled, () => "ws-1"),
+    ...createScheduledTaskRuntimeTools(scheduled, () => ({ workspaceId: "ws-1" })),
   ];
 
   /** Runs one model tool call the way pi does: check the arguments, then execute the tool. */

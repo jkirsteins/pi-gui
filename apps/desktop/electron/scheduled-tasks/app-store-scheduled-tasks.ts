@@ -351,23 +351,27 @@ async function updateScheduledTask(
   }
   const schedule = patch.schedule ? assertScheduledTaskSchedule(patch.schedule) : existing.schedule;
   const target = patch.target ? assertScheduledTaskTarget(patch.target) : existing.target;
-  if (!store.workspaceRefFromState(target.workspaceId)) {
-    return store.withError(`Unknown workspace: ${target.workspaceId}`);
-  }
-  if (target.kind === "existing-thread") {
-    const session = store.sessionFromState({
-      workspaceId: target.workspaceId,
-      sessionId: target.sessionId,
-    });
-    if (!session || session.archivedAt) {
-      return store.withError("Cannot bind a scheduled task to a missing or archived thread.");
+  const status = patch.status ?? existing.status;
+  // Turning a task off must always work, even when its thread is archived or gone, so the
+  // target is only checked when it changes or the task stays or becomes active.
+  if (patch.target || status === "active") {
+    if (!store.workspaceRefFromState(target.workspaceId)) {
+      return store.withError(`Unknown workspace: ${target.workspaceId}`);
+    }
+    if (target.kind === "existing-thread") {
+      const session = store.sessionFromState({
+        workspaceId: target.workspaceId,
+        sessionId: target.sessionId,
+      });
+      if (!session || session.archivedAt) {
+        return store.withError("Cannot bind a scheduled task to a missing or archived thread.");
+      }
     }
   }
-  if (bindingConflict(current, target, id)) {
+  if (patch.target && bindingConflict(current, target, id)) {
     return store.withError("This thread already has a scheduled task.");
   }
   const now = new Date();
-  const status = patch.status ?? existing.status;
   const scheduleChanged =
     patch.schedule !== undefined && !scheduledTaskSchedulesEqual(existing.schedule, schedule);
   let nextRunAtValue = existing.nextRunAt;

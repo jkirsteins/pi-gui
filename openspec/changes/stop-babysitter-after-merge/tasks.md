@@ -4,8 +4,8 @@ Write each named test first, see it fail, then implement. Commit and push after 
 
 ## 1. Scheduled tasks (spec: scheduled-tasks)
 
-- [ ] 1.1 In `apps/desktop/tests/unit/app-store-scheduled-tasks.spec.ts` add "a status-only pause or complete works when the target thread is archived", "a status-only pause works when the target thread is missing" and "reactivating or rebinding to an archived or missing thread is still refused"; then change `updateScheduledTask` to check the target only when the target changes or the result is active
-- [ ] 1.2 Add "update tool with session_id and no workspace_id uses the calling thread's workspace" and "session_id current binds the calling thread in create and update"; then pass the caller's workspace and session id into `parseTarget` in `scheduled-task-runtime.ts` and resolve `"current"`
+- [x] 1.1 In `apps/desktop/tests/unit/app-store-scheduled-tasks.spec.ts` add "a status-only pause or complete works when the target thread is archived", "a status-only pause works when the target thread is missing" and "reactivating or rebinding to an archived or missing thread is still refused"; then change `updateScheduledTask` to check the target only when the target changes or the result is active
+- [x] 1.2 Add "update tool with session_id and no workspace_id uses the calling thread's workspace" and "session_id current binds the calling thread in create and update"; then pass the caller's workspace and session id into `parseTarget` in `scheduled-task-runtime.ts` and resolve `"current"`
 
 ## 2. Archive stops work (spec: thread-archive)
 

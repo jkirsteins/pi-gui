@@ -12,6 +12,7 @@ import {
 } from "../../electron/scheduled-tasks/app-store-scheduled-tasks";
 import {
   createScheduledTaskRuntimeTools,
+  createScheduledTaskToolName,
   updateScheduledTaskToolName,
 } from "../../electron/scheduled-tasks/scheduled-task-runtime";
 
@@ -19,6 +20,8 @@ const workspaceId = "ws-1";
 const sessionId = "session-1";
 const sessionRef: SessionRef = { workspaceId, sessionId };
 const workspaceRef: WorkspaceRef = { workspaceId, path: "/tmp" };
+const archivedSessionId = "session-archived";
+const otherSessionId = "session-2";
 
 interface ScheduledTaskTestHost extends ScheduledTaskOwnerHost {
   tasks: ScheduledTaskRecord[];
@@ -64,6 +67,7 @@ function createHost(
   options: {
     readonly tasks?: ScheduledTaskRecord[];
     readonly sessionStatus?: SessionRecord["status"];
+    readonly missingSessionIds?: readonly string[];
     readonly deliver?: (sessionRef: SessionRef, text: string) => Promise<string | undefined>;
   } = {},
 ): ScheduledTaskTestHost {
@@ -92,8 +96,25 @@ function createHost(
     selectedSessionId: () => sessionId,
     workspaces: () => [],
     workspaceRefFromState: (id) => (id === workspaceId ? workspaceRef : undefined),
-    sessionFromState: (ref) =>
-      ref.sessionId === sessionId ? sessionRecord(options.sessionStatus) : undefined,
+    sessionFromState: (ref) => {
+      if (ref.workspaceId !== workspaceId || options.missingSessionIds?.includes(ref.sessionId)) {
+        return undefined;
+      }
+      if (ref.sessionId === sessionId) {
+        return sessionRecord(options.sessionStatus);
+      }
+      if (ref.sessionId === otherSessionId) {
+        return { ...sessionRecord(), id: otherSessionId };
+      }
+      if (ref.sessionId === archivedSessionId) {
+        return {
+          ...sessionRecord(),
+          id: archivedSessionId,
+          archivedAt: "2026-09-21T11:30:00.000Z",
+        };
+      }
+      return undefined;
+    },
     createForegroundSession: async () => snapshotFrom(host),
     seedSession: (_snapshot: SessionSnapshot) => undefined,
     ensureSessionSubscription: async () => undefined,
@@ -383,23 +404,30 @@ test("title-only update keeps timezone and nextRunAt", async () => {
   expect(host.tasks[0]?.nextRunAt).toBe(nextRunAt);
 });
 
-async function runUpdateTool(host: ScheduledTaskTestHost, params: Record<string, unknown>) {
+async function runScheduledTool(
+  host: ScheduledTaskTestHost,
+  toolName: string,
+  params: Record<string, unknown>,
+  caller: SessionRef = sessionRef,
+) {
   const owner = createScheduledTaskOwner(host);
   const tools = createScheduledTaskRuntimeTools(
     {
-      createScheduledTask: async () => {
-        throw new Error("create should not run");
-      },
+      createScheduledTask: (_ctx, input) => owner.createScheduledTaskToolResult(caller, input),
       listScheduledTasks: () => owner.listScheduledTasksToolResult(),
       updateScheduledTask: (_ctx, input) => owner.updateScheduledTaskToolResult(input),
     },
-    () => workspaceId,
+    () => caller,
   );
-  const tool = tools.find((entry) => entry.name === updateScheduledTaskToolName);
+  const tool = tools.find((entry) => entry.name === toolName);
   if (!tool) {
-    throw new Error("update tool missing");
+    throw new Error(`${toolName} missing`);
   }
   return tool.execute("call-1", params, undefined, undefined, {} as never);
+}
+
+function runUpdateTool(host: ScheduledTaskTestHost, params: Record<string, unknown>) {
+  return runScheduledTool(host, updateScheduledTaskToolName, params);
 }
 
 test("update tool changing only the time keeps a weekly task's days and time zone", async () => {
@@ -487,4 +515,102 @@ test("update tool infers the schedule kind from the fields it is given", async (
   const result = await runUpdateTool(interval, { task_id: "task-1", time: "09:00" });
   expect(result.details).toHaveProperty("error");
   expect(interval.tasks[0]?.schedule).toEqual({ kind: "interval", everyMs: 60_000 });
+});
+
+test("a status-only pause or complete works when the target thread is archived", async () => {
+  for (const status of ["paused", "completed"] as const) {
+    const host = createHost({
+      tasks: [
+        dueIntervalTask({
+          target: { kind: "existing-thread", workspaceId, sessionId: archivedSessionId },
+        }),
+      ],
+    });
+    const result = await runUpdateTool(host, { task_id: "task-1", status });
+    expect(result.details).not.toHaveProperty("error");
+    expect(host.tasks[0]?.status).toBe(status);
+    expect(host.tasks[0]?.nextRunAt).toBeUndefined();
+    expect(host.tasks[0]?.lastError).toBeUndefined();
+  }
+});
+
+test("a status-only pause works when the target thread is missing", async () => {
+  const host = createHost({ tasks: [dueIntervalTask()], missingSessionIds: [sessionId] });
+  const result = await runUpdateTool(host, { task_id: "task-1", status: "paused" });
+  expect(result.details).not.toHaveProperty("error");
+  expect(host.tasks[0]?.status).toBe("paused");
+  expect(host.tasks[0]?.nextRunAt).toBeUndefined();
+});
+
+test("reactivating or rebinding to an archived or missing thread is still refused", async () => {
+  const refusal = "Cannot bind a scheduled task to a missing or archived thread.";
+  const paused = dueIntervalTask({
+    status: "paused",
+    nextRunAt: undefined,
+    target: { kind: "existing-thread", workspaceId, sessionId: archivedSessionId },
+  });
+  const reactivate = createHost({ tasks: [paused] });
+  const reactivated = await runUpdateTool(reactivate, { task_id: "task-1", status: "active" });
+  expect(reactivated.details).toHaveProperty("error", refusal);
+  expect(reactivate.tasks[0]).toEqual(paused);
+
+  for (const target of [archivedSessionId, "session-unknown"]) {
+    const original = dueIntervalTask();
+    const rebind = createHost({ tasks: [original] });
+    const rebound = await runUpdateTool(rebind, {
+      task_id: "task-1",
+      status: "paused",
+      session_id: target,
+    });
+    expect(rebound.details).toHaveProperty("error", refusal);
+    expect(rebind.tasks[0]).toEqual(original);
+  }
+});
+
+test("update tool with session_id and no workspace_id uses the calling thread's workspace", async () => {
+  const host = createHost({ tasks: [dueIntervalTask()] });
+  const result = await runUpdateTool(host, { task_id: "task-1", session_id: otherSessionId });
+  expect(result.details).not.toHaveProperty("error");
+  expect(host.tasks[0]?.target).toEqual({
+    kind: "existing-thread",
+    workspaceId,
+    sessionId: otherSessionId,
+  });
+});
+
+test("session_id current binds the calling thread in create and update", async () => {
+  const caller: SessionRef = { workspaceId, sessionId: otherSessionId };
+  const host = createHost();
+  const created = await runScheduledTool(
+    host,
+    createScheduledTaskToolName,
+    {
+      title: "Wake up",
+      instruction: "Check the PR",
+      repeat: "interval",
+      every_minutes: 10,
+      session_id: "current",
+    },
+    caller,
+  );
+  expect(created.details).not.toHaveProperty("error");
+  expect(host.tasks[0]?.target).toEqual({
+    kind: "existing-thread",
+    workspaceId,
+    sessionId: otherSessionId,
+  });
+
+  host.tasks = [dueIntervalTask({ target: { kind: "new-thread", workspaceId } })];
+  const updated = await runScheduledTool(
+    host,
+    updateScheduledTaskToolName,
+    { task_id: "task-1", session_id: "current" },
+    caller,
+  );
+  expect(updated.details).not.toHaveProperty("error");
+  expect(host.tasks[0]?.target).toEqual({
+    kind: "existing-thread",
+    workspaceId,
+    sessionId: otherSessionId,
+  });
 });
