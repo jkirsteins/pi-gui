@@ -79,7 +79,7 @@ function badge(window: Page): Locator {
 async function storedAccessToken(agentDir: string, name: string): Promise<string | undefined> {
   let stored: Record<string, { tokens?: { access_token?: string } }>;
   try {
-    stored = JSON.parse(await readFile(join(agentDir, "mcp-auth.json"), "utf8"));
+    stored = JSON.parse(await readFile(join(agentDir, "mcp-auth.json"), "utf8")) as typeof stored;
   } catch {
     return undefined;
   }

@@ -1070,6 +1070,7 @@ app
     mcpStatusOwner = new McpStatusOwner(
       {
         runMcp: (workspaceId, args, options) => store.runMcpCli(workspaceId, args, options),
+        hasEnabledServers: (workspaceId) => store.hasEnabledMcpServers(workspaceId),
         oauthServers: (workspaceId) => store.listMcpOAuthServers(workspaceId),
         publish: (status) => {
           for (const window of windowOwner.allWindows()) {

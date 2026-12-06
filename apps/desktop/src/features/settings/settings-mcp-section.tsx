@@ -64,31 +64,41 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     };
   }, [workspaceId, reloadKey]);
 
-  /** Runs one change, shows its error, and re-reads the files either way. */
-  const apply = useCallback(async (change: () => Promise<string | undefined>) => {
-    setPending(true);
-    try {
-      const failure = await change();
-      setError(failure);
-      return failure;
-    } catch (changeError) {
-      const failure = errorText(changeError);
-      setError(failure);
-      return failure;
-    } finally {
-      setPending(false);
-      setReloadKey((key) => key + 1);
-    }
-  }, []);
+  const { status, checkAgain } = useMcpStatus(workspaceId);
+
+  /**
+   * Runs one change, shows its error, and re-reads the files either way. A change to the servers
+   * also makes pi connect again, since what it reports may differ.
+   */
+  const apply = useCallback(
+    async (change: () => Promise<string | undefined>, changesServers = true) => {
+      setPending(true);
+      try {
+        const failure = await change();
+        setError(failure);
+        return failure;
+      } catch (changeError) {
+        const failure = errorText(changeError);
+        setError(failure);
+        return failure;
+      } finally {
+        setPending(false);
+        setReloadKey((key) => key + 1);
+        if (changesServers) checkAgain();
+      }
+    },
+    [checkAgain],
+  );
 
   const run = useCallback(
-    (change: () => Promise<string | undefined>) => {
-      apply(change).catch((changeError: unknown) => setError(errorText(changeError)));
+    (change: () => Promise<string | undefined>, changesServers = true) => {
+      apply(change, changesServers).catch((changeError: unknown) =>
+        setError(errorText(changeError)),
+      );
     },
     [apply],
   );
 
-  const { status, checkAgain } = useMcpStatus(workspaceId);
   const servers = snapshot?.servers ?? [];
   const problems = [
     ...(error ? [error] : []),
@@ -142,7 +152,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             connection={status?.servers?.find(
               (candidate) => candidate.name === server.name && candidate.scope === server.scope,
             )}
-            checked={status?.servers !== undefined}
+            checking={status === undefined || status.checking}
             signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
             onSignIn={() => {
               window.piApp
@@ -186,7 +196,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             checked={snapshot?.codemodeAlwaysOn ?? false}
             disabled={pending || !snapshot}
             label={t("ui.codeModeAlwaysOn")}
-            onChange={(alwaysOn) => run(() => actions.onSetCodemodeAlwaysOn(alwaysOn))}
+            onChange={(alwaysOn) => run(() => actions.onSetCodemodeAlwaysOn(alwaysOn), false)}
           />
         </SettingsRow>
       </SettingsGroup>
@@ -197,7 +207,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
 function McpServerRow({
   server,
   connection,
-  checked,
+  checking,
   signIn,
   disabled,
   onSignIn,
@@ -209,8 +219,8 @@ function McpServerRow({
   readonly server: McpServerRecord;
   /** What pi reported for this server, once a read has finished. */
   readonly connection: McpServerStatus | undefined;
-  /** A read of the folder's servers has finished at least once. */
-  readonly checked: boolean;
+  /** A read of the folder's servers is running, or none has finished yet. */
+  readonly checking: boolean;
   readonly signIn: McpSignInProgress | undefined;
   readonly disabled: boolean;
   readonly onSignIn: () => void;
@@ -236,7 +246,7 @@ function McpServerRow({
           {server.scope === "project" ? t("ui.thisProjectValue", { target: target }) : target}
         </div>
         {server.enabled ? (
-          <McpConnectionLine checked={checked} connection={connection} signIn={signIn} />
+          <McpConnectionLine checking={checking} connection={connection} signIn={signIn} />
         ) : null}
       </div>
       <div className="settings-row__actions">
@@ -282,18 +292,18 @@ function McpServerRow({
 /** The server's state as pi reported it, its error, and the link while a sign-in waits. */
 function McpConnectionLine({
   connection,
-  checked,
+  checking,
   signIn,
 }: {
   readonly connection: McpServerStatus | undefined;
-  readonly checked: boolean;
+  readonly checking: boolean;
   readonly signIn: McpSignInProgress | undefined;
 }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
   if (!connection) {
-    return checked ? null : (
+    return checking ? (
       <div
         className="settings-row__description"
         data-testid="mcp-server-state"
@@ -301,7 +311,7 @@ function McpConnectionLine({
       >
         {t("mcp.checking")}
       </div>
-    );
+    ) : null;
   }
   const text =
     connection.state === "connected"

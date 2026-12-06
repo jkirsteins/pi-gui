@@ -18,6 +18,8 @@ export interface McpStatusHost {
     readonly stderr: string;
     readonly exitCode: number | null;
   }>;
+  /** Whether the folder's `mcp.json` files hold a server that is switched on. */
+  readonly hasEnabledServers: (workspaceId: string) => boolean;
   /** The folder's servers that sign in with OAuth, from its `mcp.json` files. */
   readonly oauthServers: (
     workspaceId: string,
@@ -270,6 +272,12 @@ export class McpStatusOwner {
 
   private async performRead(workspaceId: string, entry: WorkspaceEntry): Promise<void> {
     try {
+      // Nothing to connect to, so no pi process is started for it.
+      if (!this.host.hasEnabledServers(workspaceId)) {
+        delete entry.readError;
+        entry.servers = [];
+        return;
+      }
       const oauth = new Set(
         this.host
           .oauthServers(workspaceId)

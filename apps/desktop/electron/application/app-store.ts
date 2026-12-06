@@ -1902,6 +1902,14 @@ export class DesktopAppStore {
     return this.driver.runtimeSupervisor.runMcpCli(ws, args, options);
   }
 
+  /** Whether the folder's `mcp.json` files hold a server that is switched on. */
+  hasEnabledMcpServers(workspaceId: string): boolean {
+    const ws = this.workspaceRefFromState(workspaceId);
+    return ws
+      ? this.driver.runtimeSupervisor.listMcpServers(ws).servers.some((server) => server.enabled)
+      : false;
+  }
+
   /** The folder's servers that sign in with OAuth, by name and scope. */
   listMcpOAuthServers(workspaceId: string): readonly {
     readonly name: string;

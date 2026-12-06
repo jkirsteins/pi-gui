@@ -17,7 +17,7 @@ interface PendingRun {
 }
 
 /** A host whose `pi mcp` runs end only when the test says so. */
-function fakeHost(oauth: readonly string[] = ["oauth"]) {
+function fakeHost(oauth: readonly string[] = ["oauth"], enabled = true) {
   const runs: PendingRun[] = [];
   const published: McpWorkspaceStatus[] = [];
   let clock = 1_000;
@@ -32,6 +32,7 @@ function fakeHost(oauth: readonly string[] = ["oauth"]) {
         options.signal?.addEventListener("abort", () => run.finish({ exitCode: null }));
         runs.push(run);
       }),
+    hasEnabledServers: () => enabled,
     oauthServers: () => oauth.map((name) => ({ name, scope: "global" as const })),
     publish: (status) => published.push(status),
     now: () => clock,
@@ -210,11 +211,20 @@ test("quitting ends running reads and sign-ins and publishes nothing more", asyn
   runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
   await reading;
   owner.signIn("w", "global", "oauth");
-  void owner.refresh("w", false);
+  const secondRead = owner.refresh("w", false);
   const before = published.length;
   owner.dispose();
   expect(runs[1]!.options.signal?.aborted).toBe(true);
   expect(runs[2]!.options.signal?.aborted).toBe(true);
-  await settle();
+  await secondRead;
   expect(published).toHaveLength(before);
+});
+
+test("a folder with no enabled server is read as an empty list without starting pi", async () => {
+  const { host, runs } = fakeHost([], false);
+  const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
+  const status = await owner.refresh("w", false);
+  expect(status.servers).toEqual([]);
+  expect(status.readError).toBeUndefined();
+  expect(runs).toHaveLength(0);
 });
