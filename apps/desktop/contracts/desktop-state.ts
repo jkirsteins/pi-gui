@@ -411,6 +411,7 @@ export interface WorkspaceRecord {
   readonly path: string;
   readonly lastOpenedAt: string;
   readonly kind: WorkspaceKind;
+  readonly isGitRepository: boolean;
   readonly rootWorkspaceId?: string;
   readonly branchName?: string;
   readonly sessions: readonly SessionRecord[];

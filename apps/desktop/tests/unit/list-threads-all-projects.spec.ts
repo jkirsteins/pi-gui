@@ -17,6 +17,7 @@ function workspace(id: string, sessions: readonly SessionRecord[]): WorkspaceRec
     path: `/projects/${id}`,
     lastOpenedAt: "2026-10-27T00:00:00.000Z",
     kind: "primary",
+    isGitRepository: true,
     sessions,
   } as unknown as WorkspaceRecord;
 }
