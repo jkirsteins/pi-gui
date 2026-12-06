@@ -13,6 +13,7 @@ import {
   seedNamedTextSessionFixture,
   selectSession,
   triggerWindowActivation,
+  waitForTimelineLayout,
   type DesktopHarness,
   type PiAppWindow,
 } from "../helpers/electron-app";
@@ -114,6 +115,13 @@ function card(window: Page): Locator {
 
 function cardRow(window: Page, name: string): Locator {
   return card(window).locator(`[data-testid="mcp-card-row"][data-server-name="${name}"]`);
+}
+
+/** Rows move once measured, and a click straddling that move is lost, so wait for layout first. */
+async function clickCardButton(window: Page, button: Locator): Promise<void> {
+  await expect(button).toBeVisible();
+  await waitForTimelineLayout(window);
+  await button.click();
 }
 
 function blockedReason(window: Page): Locator {
@@ -387,7 +395,7 @@ test("signing in from the card unblocks the thread and the next turn uses the se
     await createNamedThread(window, "Sign in thread");
     await expectComposerBlocked(window);
 
-    await cardRow(window, "srv").getByRole("button", { name: "Sign in" }).click();
+    await clickCardButton(window, cardRow(window, "srv").getByRole("button", { name: "Sign in" }));
     await expect(cardRow(window, "srv")).toHaveAttribute("data-state", "connected");
     await expect(card(window)).toHaveAttribute("data-resolved", "true");
     await expect(cardRow(window, "srv").getByRole("button")).toHaveCount(0);
@@ -413,7 +421,7 @@ test("a denied sign-in from the card keeps the thread blocked", async () => {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Denied thread");
     const oauthRow = cardRow(window, "oauth");
-    await oauthRow.getByRole("button", { name: "Sign in" }).click();
+    await clickCardButton(window, oauthRow.getByRole("button", { name: "Sign in" }));
     await expect(oauthRow.getByTestId("mcp-card-row-error")).toContainText(
       'Sign-in to MCP server "oauth" failed: The user denied access',
     );
@@ -438,13 +446,13 @@ test("cancelling a sign-in from the card keeps the thread blocked", async () => 
     const window = await harness.firstWindow();
     await createNamedThread(window, "Cancel thread");
     const oauthRow = cardRow(window, "oauth");
-    await oauthRow.getByRole("button", { name: "Sign in" }).click();
+    await clickCardButton(window, oauthRow.getByRole("button", { name: "Sign in" }));
     await expect(oauthRow.getByTestId("mcp-card-sign-in-waiting")).toBeVisible();
     await expect.poll(() => fixture.stub.openedUrls()).toHaveLength(1);
     const [authorizeUrl] = await fixture.stub.openedUrls();
     await expect(oauthRow.getByTestId("mcp-card-sign-in-link")).toHaveText(authorizeUrl!);
 
-    await oauthRow.getByRole("button", { name: "Cancel" }).click();
+    await clickCardButton(window, oauthRow.getByRole("button", { name: "Cancel" }));
     await expect(oauthRow.getByTestId("mcp-card-sign-in-waiting")).toHaveCount(0);
     await expect(oauthRow).toHaveAttribute("data-state", "needs-auth");
     await expect(oauthRow.getByRole("button", { name: "Sign in" })).toBeVisible();
@@ -474,7 +482,10 @@ test("check again reconnects a server that came up and the next turn uses it", a
     await expectComposerBlocked(window);
 
     late = await startOAuthMcpServer({ port, requireSignIn: false });
-    await cardRow(window, "late").getByRole("button", { name: "Check again" }).click();
+    await clickCardButton(
+      window,
+      cardRow(window, "late").getByRole("button", { name: "Check again" }),
+    );
     await expect(cardRow(window, "late")).toHaveAttribute("data-state", "connected");
     await expect(card(window)).toHaveAttribute("data-resolved", "true");
     await expectComposerFree(window);
@@ -503,14 +514,28 @@ test("check again on a server that is still down keeps the row failed", async ()
     // The URL takes the connection and says nothing, so the check is still running while the
     // test looks at the row, and fails when the listener lets go.
     holding = await startHoldingListener(port);
-    await downRow.getByRole("button", { name: "Check again" }).click();
+    await clickCardButton(window, downRow.getByRole("button", { name: "Check again" }));
     await expect(downRow).toHaveAttribute("data-state", "checking");
     await expect.poll(() => holding!.held()).toBeGreaterThan(0);
     await expectComposerBlocked(window);
 
     holding.release();
     await expect(downRow).toHaveAttribute("data-state", "failed");
-    await expect(downRow.getByTestId("mcp-card-row-error")).toHaveText(/\S/);
+    // pi's own failure for this reconnect, which only reaches the row when the app attributed
+    // pi's error notify to it: not the 5 s fallback, and not the warning's error left unchanged.
+    const piFailure = await runPiMcp(["list", "--json"], {
+      agentDir: fixture.agentDir,
+      cwd: fixture.workspacePath,
+    });
+    const piError = (
+      JSON.parse(piFailure.stdout) as { servers: { name: string; error?: string }[] }
+    ).servers.find((server) => server.name === "down")?.error;
+    expect(piError).toBeTruthy();
+    const rowError = downRow.getByTestId("mcp-card-row-error");
+    await expect(rowError).not.toHaveText("pi did not say whether it reconnected.");
+    await expect(rowError).toContainText(piError!.split("\n")[0]!);
+    await expect(window.getByTestId("extension-notice")).toHaveCount(0);
+    expect(await noticesOf(window)).toEqual([]);
     await expect(downRow.getByRole("button", { name: "Check again" })).toBeEnabled();
     await expect(downRow.getByRole("button", { name: "Skip" })).toBeVisible();
     await expectComposerBlocked(window);
@@ -541,7 +566,7 @@ test("sign in from one thread resolves the same server in another thread", async
   try {
     await selectSession(window, "First thread");
     await expect(cardRow(window, "srv")).toHaveAttribute("data-state", "needs-auth");
-    await cardRow(window, "srv").getByRole("button", { name: "Sign in" }).click();
+    await clickCardButton(window, cardRow(window, "srv").getByRole("button", { name: "Sign in" }));
     await expect(cardRow(window, "srv")).toHaveAttribute("data-state", "connected");
 
     await selectSession(window, "Second thread");
@@ -572,7 +597,10 @@ test("check again in one thread reconnects the same server in another thread", a
     await expect(cardRow(window, "late")).toHaveAttribute("data-state", "failed");
 
     late = await startOAuthMcpServer({ port, requireSignIn: false });
-    await cardRow(window, "late").getByRole("button", { name: "Check again" }).click();
+    await clickCardButton(
+      window,
+      cardRow(window, "late").getByRole("button", { name: "Check again" }),
+    );
     await expect(cardRow(window, "late")).toHaveAttribute("data-state", "connected");
 
     await selectSession(window, "Second thread");
@@ -596,7 +624,7 @@ test("skip resolves the server only in the thread where it was clicked", async (
   try {
     await selectSession(window, "First thread");
     await expect(cardRow(window, "srv")).toHaveAttribute("data-state", "needs-auth");
-    await cardRow(window, "srv").getByRole("button", { name: "Skip" }).click();
+    await clickCardButton(window, cardRow(window, "srv").getByRole("button", { name: "Skip" }));
     await expect(cardRow(window, "srv")).toHaveAttribute("data-state", "skipped");
     await expect(card(window)).toHaveAttribute("data-resolved", "true");
     await expectComposerFree(window);
