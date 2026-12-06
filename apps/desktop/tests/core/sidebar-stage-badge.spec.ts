@@ -1,6 +1,14 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { contrastRatio, themePresets, type ResolvedTheme } from "../../contracts/theme";
+import {
+  contrastRatio,
+  mix,
+  parseHex,
+  themePresets,
+  themeTokensFor,
+  type ResolvedTheme,
+} from "../../contracts/theme";
+import type { ThemePresetId } from "../../contracts/desktop-state";
 import {
   desktopShortcut,
   launchDesktop,
@@ -12,6 +20,7 @@ import {
 } from "../helpers/electron-app";
 
 const BADGE_TITLE = "[Design] Default to worktree";
+const DONE_TITLE = "[Done] Ship the pill";
 const OTHER_TITLE = "Plain sibling thread";
 
 test("stage badge text is legible in light mode", async () => {
@@ -22,11 +31,10 @@ test("stage badge text is legible in dark mode", async () => {
   await expectLegibleBadge("dark");
 });
 
-async function expectLegibleBadge(variant: ResolvedTheme): Promise<void> {
-  test.setTimeout(180_000);
+async function launchWithBadges(name: string) {
   const userDataDir = await makeUserDataDir("pi-stage-badge-");
   const agentDir = join(userDataDir, "agent");
-  const workspacePath = await makeWorkspace(`stage-badge-${variant}`);
+  const workspacePath = await makeWorkspace(name);
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
   await seedNamedTextSessionFixture(agentDir, workspacePath, {
     title: OTHER_TITLE,
@@ -38,48 +46,81 @@ async function expectLegibleBadge(variant: ResolvedTheme): Promise<void> {
     userText: "Synthetic badge thread",
     assistantText: "Badge reply",
   });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: DONE_TITLE,
+    userText: "Synthetic done thread",
+    assistantText: "Done reply",
+  });
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [workspacePath],
     testMode: "background",
     scrubProviderEnv: true,
   });
+  const window = await harness.firstWindow();
+  await waitForWorkspaceByPath(window, workspacePath);
+  const designRow = window
+    .locator(".session-row")
+    .filter({ has: window.locator(".session-row__stage--design") });
+  const doneRow = window
+    .locator(".session-row")
+    .filter({ has: window.locator(".session-row__stage--done") });
+  const otherRow = window.locator(".session-row", { hasText: OTHER_TITLE });
+  await expect(designRow.locator(".session-row__stage")).toHaveText("Design");
+  return { harness, window, designRow, doneRow, otherRow };
+}
+
+async function applyTheme(
+  window: Page,
+  variant: ResolvedTheme,
+  presetName: string,
+  presetId: ThemePresetId,
+) {
+  await window.keyboard.press(desktopShortcut(","));
+  await expect(window.getByTestId("settings-surface")).toBeVisible();
+  await window.getByRole("button", { name: "Appearance", exact: true }).click();
+  await window
+    .getByRole("radio", { name: variant === "light" ? "Light" : "Dark", exact: true })
+    .click();
+  await window.getByLabel("Color preset").selectOption({ label: presetName });
+  await expect(window.getByLabel("Color preset")).toHaveValue(presetId);
+  await window.getByRole("button", { name: "Back to app" }).click();
+  await expect(window.locator(".main")).toBeVisible();
+}
+
+async function settle(window: Page) {
+  await window.mouse.move(1, 1);
+  await window.evaluate(() =>
+    Promise.all(document.getAnimations().map((animation) => animation.finished)),
+  );
+}
+
+async function expectLegibleBadge(variant: ResolvedTheme): Promise<void> {
+  test.setTimeout(180_000);
+  const { harness, window, designRow, doneRow, otherRow } = await launchWithBadges(
+    `stage-badge-${variant}`,
+  );
 
   try {
-    const window = await harness.firstWindow();
-    await waitForWorkspaceByPath(window, workspacePath);
-    const badgeRow = window
-      .locator(".session-row")
-      .filter({ has: window.locator(".session-row__stage--design") });
-    const otherRow = window.locator(".session-row", { hasText: OTHER_TITLE });
-    await expect(badgeRow.locator(".session-row__stage")).toHaveText("Design");
-
     for (const preset of themePresets) {
-      await window.keyboard.press(desktopShortcut(","));
-      await expect(window.getByTestId("settings-surface")).toBeVisible();
-      await window.getByRole("button", { name: "Appearance", exact: true }).click();
-      await window
-        .getByRole("radio", { name: variant === "light" ? "Light" : "Dark", exact: true })
-        .click();
-      await window.getByLabel("Color preset").selectOption({ label: preset.name });
-      await expect(window.getByLabel("Color preset")).toHaveValue(preset.id);
-      await window.getByRole("button", { name: "Back to app" }).click();
-      await expect(window.locator(".main")).toBeVisible();
+      await applyTheme(window, variant, preset.name, preset.id);
 
-      for (const selected of [badgeRow, otherRow]) {
+      for (const [selected, selectedLabel] of [
+        [designRow, "design row selected"],
+        [doneRow, "done row selected"],
+        [otherRow, "unselected"],
+      ] as const) {
         await selected.locator(".session-row__select").click();
         await expect(selected).toHaveClass(/session-row--active/);
-        await window.mouse.move(1, 1);
-        await window.evaluate(() =>
-          Promise.all(document.getAnimations().map((animation) => animation.finished)),
-        );
-        const { text, background } = await sampleBadge(window);
-        const ratio = contrastRatio(text, background);
-        const selectedLabel = selected === badgeRow ? "selected" : "unselected";
-        expect(
-          ratio,
-          `${preset.id} ${variant} ${selectedLabel}: ${text} on ${background}`,
-        ).toBeGreaterThanOrEqual(4.5);
+        await settle(window);
+        for (const stage of ["design", "done"]) {
+          const { text, background } = await sampleBadge(window, `.session-row__stage--${stage}`);
+          const ratio = contrastRatio(text, background);
+          expect(
+            ratio,
+            `${preset.id} ${variant} ${stage} badge, ${selectedLabel}: ${text} on ${background}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
       }
     }
   } finally {
@@ -87,13 +128,106 @@ async function expectLegibleBadge(variant: ResolvedTheme): Promise<void> {
   }
 }
 
+test("done badge has the same pill shape as other stages", async () => {
+  test.setTimeout(180_000);
+  const { harness, window } = await launchWithBadges("stage-badge-shape");
+  try {
+    const metrics = (selector: string) =>
+      window.locator(selector).evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          text: el.textContent,
+          svgs: el.querySelectorAll("svg").length,
+          box: {
+            height: cs.height,
+            padding: cs.padding,
+            borderRadius: cs.borderRadius,
+            borderWidth: cs.borderTopWidth,
+            fontSize: cs.fontSize,
+            fontWeight: cs.fontWeight,
+            lineHeight: cs.lineHeight,
+          },
+        };
+      });
+    const design = await metrics(".session-row__stage--design");
+    const done = await metrics(".session-row__stage--done");
+    expect(done.text).toBe("Done");
+    expect(done.svgs).toBe(0);
+    expect(done.box).toEqual(design.box);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("done badge is green in every theme", async () => {
+  await expectBadgeColors("done");
+});
+
+test("other stage badges keep their neutral colors", async () => {
+  await expectBadgeColors("design");
+});
+
+async function expectBadgeColors(stage: "design" | "done"): Promise<void> {
+  test.setTimeout(300_000);
+  const { harness, window, otherRow } = await launchWithBadges(`stage-badge-colors-${stage}`);
+  try {
+    for (const variant of ["light", "dark"] as const) {
+      for (const preset of themePresets) {
+        await applyTheme(window, variant, preset.name, preset.id);
+        await otherRow.locator(".session-row__select").click();
+        await expect(otherRow).toHaveClass(/session-row--active/);
+        await settle(window);
+        const tokens = themeTokensFor(preset.id, variant);
+        const actual = await window.locator(`.session-row__stage--${stage}`).evaluate((el) => {
+          const cs = getComputedStyle(el);
+          return { border: cs.borderTopColor, text: cs.color, background: cs.backgroundColor };
+        });
+        const expectedBorder = stage === "done" ? tokens["--success"]! : tokens["--line-strong"]!;
+        const expectedText =
+          stage === "done"
+            ? mix(tokens["--success"]!, tokens["--text-strong"]!, 0.6)
+            : tokens["--muted-strong"]!;
+        const label = `${preset.id} ${variant} ${stage}`;
+        expectClose(actual.border, expectedBorder, `${label} border`);
+        expectClose(actual.text, expectedText, `${label} text`);
+        if (stage === "done") {
+          expect(cssChannels(actual.background)[3], `${label} background`).toBe(0);
+        }
+      }
+    }
+  } finally {
+    await harness.close();
+  }
+}
+
+function cssChannels(css: string): number[] {
+  const nums = css.match(/[\d.]+/g)?.map(Number) ?? [];
+  const scale = css.startsWith("color(srgb") ? 255 : 1;
+  return [nums[0]! * scale, nums[1]! * scale, nums[2]! * scale, nums[3] ?? 1];
+}
+
+function expectClose(actualCss: string, expectedHex: string, label: string): void {
+  const actual = cssChannels(actualCss);
+  const expected = parseHex(expectedHex);
+  for (const i of [0, 1, 2] as const) {
+    expect(
+      Math.abs(actual[i]! - expected[i]!),
+      `${label}: ${actualCss} vs ${expectedHex}`,
+    ).toBeLessThanOrEqual(2);
+  }
+}
+
 /** Badge text colour and the opaque colour behind it, as #rrggbb. */
-async function sampleBadge(window: Page): Promise<{ text: string; background: string }> {
-  return window.evaluate(() => {
+async function sampleBadge(
+  window: Page,
+  selector: string,
+): Promise<{ text: string; background: string }> {
+  return window.evaluate((badgeSelector) => {
     type Rgba = [number, number, number, number];
     const parse = (value: string): Rgba => {
       const nums = value.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
-      return [nums[0]!, nums[1]!, nums[2]!, nums[3] ?? 1];
+      const scale = value.startsWith("color(srgb") ? 255 : 1;
+      return [nums[0]! * scale, nums[1]! * scale, nums[2]! * scale, nums[3] ?? 1];
     };
     const over = (top: Rgba, bottom: Rgba): Rgba => {
       const a = top[3] + bottom[3] * (1 - top[3]);
@@ -104,7 +238,7 @@ async function sampleBadge(window: Page): Promise<{ text: string; background: st
     const hex = (c: Rgba) =>
       `#${[c[0], c[1], c[2]].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
 
-    const badge = document.querySelector<HTMLElement>(".session-row__stage--design");
+    const badge = document.querySelector<HTMLElement>(badgeSelector);
     if (!badge) throw new Error("Missing stage badge");
     const layers: Rgba[] = [];
     for (let el: HTMLElement | null = badge; el; el = el.parentElement) {
@@ -116,5 +250,5 @@ async function sampleBadge(window: Page): Promise<{ text: string; background: st
     }
     const text = over(parse(getComputedStyle(badge).color), background);
     return { text: hex(text), background: hex(background) };
-  });
+  }, selector);
 }

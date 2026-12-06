@@ -1880,7 +1880,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
   },
 );
 
-/** A lead thread's `[Stage]` tag drawn as a badge; a finished task gets a green check. */
+/** A lead thread's `[Stage]` tag drawn as a badge. */
 function StageBadge({ stage }: { readonly stage: ThreadStage }) {
   return (
     <span
@@ -1888,7 +1888,7 @@ function StageBadge({ stage }: { readonly stage: ThreadStage }) {
       className={`session-row__stage session-row__stage--${stage.toLowerCase()}`}
       title={`Stage: ${stage}`}
     >
-      {stage === "Done" ? <CheckIcon /> : stage}
+      {stage}
     </span>
   );
 }
