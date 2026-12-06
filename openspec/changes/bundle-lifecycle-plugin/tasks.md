@@ -2,9 +2,9 @@
 
 ## 1. Plugin takes its asset root and ships the OpenSpec skills
 
-- [ ] 1.1 Write `plugins/lifecycle/test/bundle.test.ts` with the tests "the lifecycle loads its assets from the folder it is given" (esbuild-bundles the extension entry points into a temporary folder, creates them with the plugin folder as root, checks the four tools register) and "the package manifest declares the bundled OpenSpec skills". Verify: both fail before the change.
-- [ ] 1.2 Export a function from the plugin that takes the plugin root and returns the lifecycle and usage-warning factories. Keep the default exports resolving the root from `import.meta.url`. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/bundle.test.ts "the lifecycle loads its assets from the folder it is given"` passes, and `pnpm --dir plugins/lifecycle test` still passes.
-- [ ] 1.3 Copy the seven `.agents/skills/openspec*` skill folders into `plugins/lifecycle/skills/` and add `"skills": ["./skills"]` under `pi` in `plugins/lifecycle/package.json`. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/bundle.test.ts "the package manifest declares the bundled OpenSpec skills"` passes.
+- [x] 1.1 Write `plugins/lifecycle/test/bundle.test.ts` with the tests "the lifecycle loads its assets from the folder it is given" (esbuild-bundles the extension entry points into a temporary folder, creates them with the plugin folder as root, checks the four tools register) and "the package manifest declares the bundled OpenSpec skills". Verify: both fail before the change.
+- [x] 1.2 Export a function from the plugin that takes the plugin root and returns the lifecycle and usage-warning factories. Keep the default exports resolving the root from `import.meta.url`. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/bundle.test.ts "the lifecycle loads its assets from the folder it is given"` passes, and `pnpm --dir plugins/lifecycle test` still passes.
+- [x] 1.3 Copy the seven `.agents/skills/openspec*` skill folders into `plugins/lifecycle/skills/` and add `"skills": ["./skills"]` under `pi` in `plugins/lifecycle/package.json`. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/bundle.test.ts "the package manifest declares the bundled OpenSpec skills"` passes.
 
 ## 2. Built-ins can contribute skills
 
