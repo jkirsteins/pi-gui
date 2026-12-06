@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
+import { redactUrl } from "./mcp-redact.js";
 
 export type McpServerScope = "global" | "project";
 
@@ -105,6 +106,31 @@ export function listMcpServers(location: McpConfigLocation): McpServerListing {
     }
   }
   return { globalConfigPath: mcpConfigPath(location, "global"), servers, errors };
+}
+
+/**
+ * The servers pi signs in to with OAuth: HTTP servers whose entry has no `Authorization` header and
+ * no `auth` (pi's `usesOAuth`). Only this yes or no leaves the files; the headers do not.
+ */
+export function listMcpOAuthServers(
+  location: McpConfigLocation,
+): readonly { readonly name: string; readonly scope: McpServerScope }[] {
+  const servers: { name: string; scope: McpServerScope }[] = [];
+  for (const scope of ["global", "project"] as const) {
+    let entries: Record<string, unknown> | undefined;
+    try {
+      entries = readMcpServers(mcpConfigPath(location, scope));
+    } catch {
+      continue; // listMcpServers reports the unreadable file.
+    }
+    for (const [name, value] of Object.entries(entries ?? {})) {
+      if (!isRecord(value) || typeof value.url !== "string" || !value.url || value.auth) continue;
+      const headers = isRecord(value.headers) ? Object.keys(value.headers) : [];
+      if (headers.some((header) => header.toLowerCase() === "authorization")) continue;
+      servers.push({ name, scope });
+    }
+  }
+  return servers;
 }
 
 /**
@@ -305,28 +331,6 @@ function hasContent(value: unknown): boolean {
   return (
     value !== undefined && value !== null && !(isRecord(value) && Object.keys(value).length === 0)
   );
-}
-
-/**
- * User info, query and fragment can carry credentials (`?api_key=…`), so they are dropped;
- * a trailing `?…` says something was left out.
- */
-function redactUrl(url: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    // Nothing tells the secret parts apart; pi refuses this entry anyway.
-    return "(invalid URL)";
-  }
-  const hasUserInfo = parsed.username !== "" || parsed.password !== "";
-  const hasQuery = parsed.search !== "" || parsed.hash !== "";
-  if (!hasUserInfo && !hasQuery) return url;
-  parsed.username = "";
-  parsed.password = "";
-  parsed.search = "";
-  parsed.hash = "";
-  return hasQuery ? `${parsed.toString()}?…` : parsed.toString();
 }
 
 function readMcpServers(path: string): Record<string, unknown> | undefined {
