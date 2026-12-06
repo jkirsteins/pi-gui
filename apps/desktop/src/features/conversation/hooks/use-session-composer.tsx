@@ -1,3 +1,4 @@
+import { parseShellCommand, shellDraftMode } from "@pi-gui/session-driver";
 import {
   type ClipboardEvent,
   type Dispatch,
@@ -130,14 +131,25 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       return;
     }
 
+    // `!` with nothing after it has no command to run, and is not a message either.
+    const isShellCommand = parseShellCommand(composerDraft) !== undefined;
+    if (shellDraftMode(composerDraft) !== undefined && !isShellCommand) {
+      return;
+    }
+
     const previousDraft = composerDraft;
-    // A slash command keeps its annotations for the next message rather than breaking the command.
-    const sentAnnotations = composerDraft.trimStart().startsWith("/") ? null : annotations.take();
+    // A slash command or a shell command keeps the annotations for the next message rather than
+    // breaking the command.
+    const sentAnnotations =
+      composerDraft.trimStart().startsWith("/") || isShellCommand ? null : annotations.take();
     const text = sentAnnotations?.taken.length
       ? formatAnnotatedPrompt(sentAnnotations.taken, previousDraft)
       : previousDraft;
     setComposerDraft("");
-    const submittedIds = new Set(composerAttachments.map((attachment) => attachment.id));
+    // A shell command leaves the attachments for the next message.
+    const submittedIds = new Set(
+      isShellCommand ? [] : composerAttachments.map((attachment) => attachment.id),
+    );
     if (submittedIds.size > 0) {
       setSubmittedAttachmentIds(submittedIds);
     }

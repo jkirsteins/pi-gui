@@ -24,6 +24,14 @@ export function shouldDeferStreamingUiPublish(
   if (event.type === "assistantDelta" || event.type === "toolUpdated") {
     return true;
   }
+  // A running command's output grows chunk by chunk.
+  if (
+    event.type === "transcriptItemAppended" &&
+    event.item.kind === "shell" &&
+    event.item.status === "running"
+  ) {
+    return true;
+  }
   if (event.type !== "sessionUpdated" || event.snapshot.status !== "running") {
     return false;
   }

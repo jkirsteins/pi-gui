@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
   type SetStateAction,
 } from "react";
+import { parseShellCommand, shellDraftMode } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import {
   type AppView,
@@ -293,6 +294,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       return;
     }
     if (modelOnboarding.requiresModelSelection) {
+      return;
+    }
+    // `!` with nothing after it has no command to run, and is not a message either.
+    if (shellDraftMode(prompt) !== undefined && !parseShellCommand(prompt)) {
       return;
     }
     const treeCommand = parseTreeComposerCommand(prompt);

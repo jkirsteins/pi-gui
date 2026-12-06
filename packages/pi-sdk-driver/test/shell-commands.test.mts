@@ -21,7 +21,11 @@ function messageText(message: { readonly content?: unknown }): string {
   const { content } = message;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.map((part) => (part && "text" in part ? String(part.text) : "")).join("");
+  return (content as readonly unknown[])
+    .map((part) =>
+      typeof part === "object" && part !== null && "text" in part ? String(part.text) : "",
+    )
+    .join("");
 }
 
 const streamFunction: StreamFunction = (model, context) => {

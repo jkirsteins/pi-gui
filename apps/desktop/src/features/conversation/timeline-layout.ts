@@ -30,6 +30,9 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
       const bodyRows = item.card.rows.length + item.card.actions.length;
       return 50 + (bodyRows ? 12 + bodyRows * 34 : 0);
     }
+    case "shell":
+      // The header, then the output as far as the card shows it (it scrolls past 320px).
+      return 40 + (item.output ? 17 + Math.min(item.output.split("\n").length, 14) * 18 : 0);
     case "tool":
       return 52;
     case "summary":
@@ -78,6 +81,15 @@ export function sameRowContent(a: DisplayTimelineItem, b: DisplayTimelineItem): 
       return b.kind === a.kind && a.customType === b.customType && a.text === b.text;
     case "card":
       return b.kind === a.kind && sameCard(a.card, b.card);
+    case "shell":
+      return (
+        b.kind === a.kind &&
+        a.output === b.output &&
+        a.status === b.status &&
+        a.exitCode === b.exitCode &&
+        a.cancelled === b.cancelled &&
+        a.truncated === b.truncated
+      );
     // A captured turn's marker and file list never change once drawn.
     case "turn-marker":
     case "turn-changes":

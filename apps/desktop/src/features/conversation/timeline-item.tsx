@@ -25,6 +25,7 @@ import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
 import { SentAnnotations } from "./annotations/sent-annotations";
 import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
+import { ShellCard } from "./shell-card";
 import { MessageMarkdown } from "./message-markdown";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
@@ -107,6 +108,8 @@ export function TimelineItem({
       return <TimelineCustomMessage item={item} />;
     case "card":
       return <ExtensionCardItem card={item.card} onAction={onExtensionAction} />;
+    case "shell":
+      return <ShellCard item={item} />;
     default:
       return unhandledTimelineItem(item);
   }
