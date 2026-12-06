@@ -1,6 +1,2 @@
-# Review log: PR #3 (new-thread-picker-add-folder)
-
-Reviewed `git diff origin/jk...HEAD` at 1517e087. No blocking findings.
-
-- [x] NOTE (-> backlog TASK-73): apps/desktop/src/features/threads/project-picker-menu.tsx:94-96 A mouse click on a non-focusable part of the open menu (the divider, or the popover's padding) closes the menu: focus moves to the body, so the root `onBlur` sees a null `relatedTarget`. Reproduced in Electron (18 projects, `separator.click({ force: true })` -> menu count 0). `ReviewMenu` has the same pattern, so this is consistent with the existing menus; scrollbar drag and wheel keep the menu open.
-- [x] NOTE (-> backlog TASK-73): apps/desktop/src/features/threads/project-picker-menu.tsx:145-148 Activating "Add folder..." unmounts the focused item without moving focus, so focus falls to the document body (after both a pick and a cancel). Not required by any scenario; already known from verification.
+- [ ] NOTE: apps/desktop/src/styles/main.css:2980 `.custom-endpoint-dialog` now repeats `max-height`, `display: flex` and `flex-direction: column`, which `.extension-dialog` (main.css:2968-2970) sets since this PR; the three lines could be dropped. Harmless: custom-endpoints.spec.ts (including the long-list sticky-actions test) passes.
+- [ ] NOTE: apps/desktop/src/features/extensions/extension-session-ui.tsx:232-252 the confirm and select branches of `ExtensionDialog` (and `firstOptionButtonRef` focus) are unreachable, because `ModalPrompt` only passes input and editor prompts (`pendingModalDialog`). Pre-existing, only reindented here; a cleanup candidate outside this change.

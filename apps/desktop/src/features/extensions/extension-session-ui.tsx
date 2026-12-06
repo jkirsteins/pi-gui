@@ -225,49 +225,51 @@ export function ExtensionDialog({
         role="dialog"
         onKeyDown={handleKeyDown}
       >
-        <div className="extension-dialog__title" id={titleId}>
-          {dialog.title}
-        </div>
-        {dialog.kind === "confirm" ? (
-          <p className="extension-dialog__body" id={bodyId}>
-            {dialog.message}
-          </p>
-        ) : null}
-
-        {dialog.kind === "select" ? (
-          <div className="extension-dialog__options">
-            {dialog.options.map((option, index) => (
-              <button
-                className="extension-dialog__option"
-                key={option}
-                ref={index === 0 ? firstOptionButtonRef : undefined}
-                type="button"
-                onClick={() => onRespond({ requestId: dialog.requestId, value: option })}
-              >
-                {option}
-              </button>
-            ))}
+        <div className="extension-dialog__content">
+          <div className="extension-dialog__title" id={titleId}>
+            {dialog.title}
           </div>
-        ) : null}
+          {dialog.kind === "confirm" ? (
+            <p className="extension-dialog__body" id={bodyId}>
+              {dialog.message}
+            </p>
+          ) : null}
 
-        {dialog.kind === "input" ? (
-          <input
-            autoFocus
-            className="skills-search"
-            placeholder={dialog.placeholder ?? "Enter a value"}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-        ) : null}
+          {dialog.kind === "select" ? (
+            <div className="extension-dialog__options">
+              {dialog.options.map((option, index) => (
+                <button
+                  className="extension-dialog__option"
+                  key={option}
+                  ref={index === 0 ? firstOptionButtonRef : undefined}
+                  type="button"
+                  onClick={() => onRespond({ requestId: dialog.requestId, value: option })}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
-        {dialog.kind === "editor" ? (
-          <textarea
-            autoFocus
-            className="extension-dialog__editor"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-        ) : null}
+          {dialog.kind === "input" ? (
+            <input
+              autoFocus
+              className="skills-search"
+              placeholder={dialog.placeholder ?? "Enter a value"}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          ) : null}
+
+          {dialog.kind === "editor" ? (
+            <textarea
+              autoFocus
+              className="extension-dialog__editor"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          ) : null}
+        </div>
 
         <div className="extension-dialog__actions">
           <button
