@@ -11,10 +11,12 @@
 ## Goals / Non-Goals
 
 **Goals:**
+
 - A keyboard-operable menu-button picker with the projects, a divider, and "Add folder...", reusing `pickWorkspace` unchanged.
 - The same add action on the no-projects New thread screen.
 
 **Non-Goals:**
+
 - Repository discovery (TASK-59), project management or removal UI (TASK-60), search or filtering in the picker.
 - Any change to main, preload or IPC contracts.
 - Changing the sidebar empty state ("Open first folder") or the unreachable `NewThreadView` fallback.

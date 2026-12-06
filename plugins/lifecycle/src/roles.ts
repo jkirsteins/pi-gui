@@ -72,10 +72,25 @@ export function roleLabel(role: Role): string {
 }
 
 /** What the thread is called in the sidebar. */
-export function sessionName(role: Role, task: string, stage?: Stage, ready?: boolean): string {
+export function sessionName(
+  role: Role,
+  task: string,
+  stage?: Stage,
+  backlogTask?: string,
+  ready?: boolean,
+): string {
+  const named = backlogTask ? `${backlogTask}: ${task}` : task;
   if (role === "lead") {
-    if (stage === "monitor" && ready) return `[Ready] ${task}`;
-    return stage ? `[${stageLabel(stage)}] ${task}` : task;
+    if (stage === "monitor" && ready) return `[Ready] ${named}`;
+    return stage ? `[${stageLabel(stage)}] ${named}` : named;
   }
-  return `${ROLE_LABELS[role]}: ${task}`;
+  return `${ROLE_LABELS[role]}: ${named}`;
+}
+
+const BACKLOG_TASK = /^[A-Za-z]+-\d+(\.\d+)*$/;
+
+/** The upper-cased ID, or undefined when the text is not `<PREFIX>-<number>` with optional `.<number>` parts. */
+export function parseBacklogTask(value: string): string | undefined {
+  const id = value.trim();
+  return BACKLOG_TASK.test(id) ? id.toUpperCase() : undefined;
 }

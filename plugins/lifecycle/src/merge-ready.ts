@@ -50,7 +50,8 @@ export async function refreshMergeReady(
   exec: Exec,
 ): Promise<string> {
   const state = readState(root) ?? { stage };
-  if (stage !== "monitor") return sessionName("lead", task, stage, state.mergeReady);
+  if (stage !== "monitor")
+    return sessionName("lead", task, stage, state.backlogTask, state.mergeReady);
   const result = await exec(
     "gh",
     ["pr", "view", "--json", "state,isDraft,mergeable,statusCheckRollup"],
@@ -58,5 +59,5 @@ export async function refreshMergeReady(
   );
   const ready = result.code === 0 && isMergeReady(result.stdout);
   if (state.mergeReady !== ready) writeState(root, { ...state, mergeReady: ready });
-  return sessionName("lead", task, stage, ready);
+  return sessionName("lead", task, stage, state.backlogTask, ready);
 }

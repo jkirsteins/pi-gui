@@ -3,10 +3,25 @@ const STAGES = ["Discuss", "Design", "Build", "PR", "Review", "Monitor", "Ready"
 export type ThreadStage = (typeof STAGES)[number];
 
 const TAGGED = new RegExp(`^\\[(${STAGES.join("|")})\\] (.+)$`);
+const BACKLOG_TASK = /^(?:([^:]+): )?([A-Z][A-Z0-9]*-\d+(?:\.\d+)*): (.+)$/;
 
-/** Splits `[Stage] title` so the sidebar can draw the stage as a badge instead of text. */
-export function splitStageTitle(title: string): { stage?: ThreadStage; title: string } {
-  const match = TAGGED.exec(title);
-  const [, stage, rest] = match ?? [];
-  return stage && rest ? { stage: stage as ThreadStage, title: rest } : { title };
+/**
+ * Splits `[Stage] <ID>: title` or `Label: <ID>: title` so the sidebar can draw the stage as a badge
+ * and the backlog task ID as a subtitle instead of text.
+ */
+export function splitStageTitle(title: string): {
+  stage?: ThreadStage;
+  backlogTask?: string;
+  title: string;
+} {
+  const tagged = TAGGED.exec(title);
+  const [, stage, afterStage] = tagged ?? [];
+  const rest = stage && afterStage ? afterStage : title;
+  const withTask = BACKLOG_TASK.exec(rest);
+  const [, label, backlogTask, task] = withTask ?? [];
+  return {
+    ...(stage && afterStage ? { stage: stage as ThreadStage } : {}),
+    ...(backlogTask && task ? { backlogTask } : {}),
+    title: backlogTask && task ? (label ? `${label}: ${task}` : task) : rest,
+  };
 }

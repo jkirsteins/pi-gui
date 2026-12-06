@@ -86,11 +86,11 @@ test("the lead thread is named by stage and task", () => {
 });
 
 test("a merge-ready lead is named Ready", () => {
-  assert.equal(sessionName("lead", "bump pi", "monitor", true), "[Ready] bump pi");
-  assert.equal(sessionName("lead", "bump pi", "monitor", false), "[Monitor] bump pi");
+  assert.equal(sessionName("lead", "bump pi", "monitor", undefined, true), "[Ready] bump pi");
+  assert.equal(sessionName("lead", "bump pi", "monitor", undefined, false), "[Monitor] bump pi");
   assert.equal(sessionName("lead", "bump pi", "monitor"), "[Monitor] bump pi");
-  assert.equal(sessionName("lead", "bump pi", "review", true), "[Review] bump pi");
-  assert.equal(sessionName("lead", "bump pi", "review", false), "[Review] bump pi");
+  assert.equal(sessionName("lead", "bump pi", "review", undefined, true), "[Review] bump pi");
+  assert.equal(sessionName("lead", "bump pi", "review", undefined, false), "[Review] bump pi");
 });
 
 test("a header wrapped in backticks or bold is still read", () => {
