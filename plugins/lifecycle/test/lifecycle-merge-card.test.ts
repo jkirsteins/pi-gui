@@ -77,6 +77,8 @@ async function setUp(
     },
     appendEntry: () => {},
     registerTool: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
