@@ -16,6 +16,8 @@ import {
   type CustomProviderConfig,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type ClaudeCodeStatus,
+  type McpCardActionRequest,
   type McpRefreshMode,
   type McpServerScope,
   type McpServersSnapshot,
@@ -462,6 +464,14 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<McpWorkspaceStatus>,
   onMcpStatusChanged: (listener: (status: McpWorkspaceStatus) => void) =>
     subscribeIpc(desktopIpc.mcpStatusChanged, listener),
+  getClaudeCodeStatus: () =>
+    ipcRenderer.invoke(desktopIpc.getClaudeCodeStatus) as Promise<ClaudeCodeStatus>,
+  checkClaudeCode: () =>
+    ipcRenderer.invoke(desktopIpc.checkClaudeCode) as Promise<ClaudeCodeStatus>,
+  onClaudeCodeStatusChanged: (listener: (status: ClaudeCodeStatus) => void) =>
+    subscribeIpc(desktopIpc.claudeCodeStatusChanged, listener),
+  runMcpCardAction: (request: McpCardActionRequest) =>
+    ipcRenderer.invoke(desktopIpc.runMcpCardAction, request) as Promise<void>,
   setCodemodeAlwaysOn: (workspaceId: string, alwaysOn: boolean) =>
     ipcRenderer.invoke(
       desktopIpc.setCodemodeAlwaysOn,

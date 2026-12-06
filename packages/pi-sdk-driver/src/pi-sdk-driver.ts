@@ -101,6 +101,14 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.cancelCurrentRun(sessionRef);
   }
 
+  /** A note shown in the thread's transcript and read by its model, starting no turn. */
+  appendThreadNote(
+    sessionRef: SessionRef,
+    note: { readonly customType: string; readonly text: string },
+  ): Promise<void> {
+    return this.supervisor.appendThreadNote(sessionRef, note);
+  }
+
   setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
     return this.supervisor.setSessionModel(sessionRef, selection);
   }

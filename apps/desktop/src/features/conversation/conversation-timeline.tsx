@@ -20,6 +20,7 @@ import { useAnnotationSelection } from "./annotations/annotation-selection";
 import type { TranscriptAnnotations } from "./annotations/use-transcript-annotations";
 import { ThreadSearchBar } from "./thread-search";
 import type { RunExtensionAction } from "./extension-card";
+import type { RunMcpCardAction } from "./mcp-card";
 import { TimelineItem } from "./timeline-item";
 import { sameRowContent, type TimelineRow } from "./timeline-layout";
 import type { OpenTurnChange } from "./turn-changes-card";
@@ -50,6 +51,7 @@ interface ConversationTimelineProps {
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
+  readonly onMcpCardAction?: RunMcpCardAction;
   readonly extensionToolLabels: ExtensionToolLabels;
   readonly scheduledOrigins?: ReadonlyMap<string, ScheduledTaskOrigin>;
   readonly workspacePath?: string;
@@ -70,6 +72,7 @@ export function ConversationTimeline({
   onForkFromMessage,
   onOpenWorkspaceFileLine,
   onExtensionAction,
+  onMcpCardAction,
   extensionToolLabels,
   scheduledOrigins,
   workspacePath,
@@ -181,6 +184,7 @@ export function ConversationTimeline({
                     onForkFromMessage={onForkFromMessage}
                     onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
                     onExtensionAction={onExtensionAction}
+                    onMcpCardAction={onMcpCardAction}
                     workspacePath={workspacePath}
                     annotationMarkers={
                       markersByMessage.get(item.id) ??
@@ -292,6 +296,7 @@ interface MeasuredTimelineItemProps {
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
+  readonly onMcpCardAction?: RunMcpCardAction;
   readonly scheduledOrigin?: ScheduledTaskOrigin;
   readonly workspacePath?: string;
   readonly annotationMarkers: readonly AnnotationMarker[];
@@ -313,6 +318,7 @@ function MeasuredTimelineItemBase({
   onForkFromMessage,
   onOpenWorkspaceFileLine,
   onExtensionAction,
+  onMcpCardAction,
   scheduledOrigin,
   workspacePath,
   annotationMarkers,
@@ -361,6 +367,7 @@ function MeasuredTimelineItemBase({
           onForkFromMessage={onForkFromMessage}
           onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
           onExtensionAction={onExtensionAction}
+          onMcpCardAction={onMcpCardAction}
           scheduledOrigin={scheduledOrigin}
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
@@ -423,7 +430,10 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
     // A card's id is its checkpoint, and a captured turn's files never change.
     return true;
   }
-  if ((a.kind === "card" || a.kind === "custom" || a.kind === "shell") && a.kind === b.kind) {
+  if (
+    (a.kind === "card" || a.kind === "custom" || a.kind === "shell" || a.kind === "mcp-card") &&
+    a.kind === b.kind
+  ) {
     return sameRowContent(a, b);
   }
   return false;
@@ -452,6 +462,7 @@ function areMeasuredTimelineItemPropsEqual(
     prev.onForkFromMessage === next.onForkFromMessage &&
     prev.onOpenWorkspaceFileLine === next.onOpenWorkspaceFileLine &&
     prev.onExtensionAction === next.onExtensionAction &&
+    prev.onMcpCardAction === next.onMcpCardAction &&
     prev.workspacePath === next.workspacePath &&
     prev.annotationMarkers === next.annotationMarkers &&
     prev.onOpenAnnotation === next.onOpenAnnotation &&

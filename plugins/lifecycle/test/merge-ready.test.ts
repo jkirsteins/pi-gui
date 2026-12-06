@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { Exec } from "../src/exec.ts";
+import { isMergeReady, refreshMergeReady } from "../src/merge-ready.ts";
+import { readState, writeState } from "../src/state.ts";
+
+function pr(over: Record<string, unknown> = {}, checks: unknown[] = []): string {
+  return JSON.stringify({
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    statusCheckRollup: checks,
+    ...over,
+  });
+}
+const run = (conclusion: string, status = "COMPLETED") => ({
+  __typename: "CheckRun",
+  status,
+  conclusion,
+});
+
+test("pull request readiness", () => {
+  assert.equal(isMergeReady(pr()), true);
+  assert.equal(
+    isMergeReady(
+      pr({}, [
+        run("SUCCESS"),
+        run("NEUTRAL"),
+        run("SKIPPED"),
+        { __typename: "StatusContext", state: "SUCCESS" },
+      ]),
+    ),
+    true,
+  );
+  assert.equal(isMergeReady(pr({ isDraft: true })), false);
+  assert.equal(isMergeReady(pr({ state: "CLOSED" })), false);
+  assert.equal(isMergeReady(pr({ state: "MERGED" })), false);
+  assert.equal(isMergeReady(pr({ mergeable: "CONFLICTING" })), false);
+  assert.equal(isMergeReady(pr({ mergeable: "UNKNOWN" })), false);
+  assert.equal(isMergeReady(pr({}, [run("FAILURE")])), false);
+  assert.equal(isMergeReady(pr({}, [run("", "IN_PROGRESS")])), false);
+  assert.equal(isMergeReady(pr({}, [{ __typename: "StatusContext", state: "PENDING" }])), false);
+  assert.equal(isMergeReady("not json"), false);
+});
+
+function taskRoot(stage: "monitor" | "review"): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-ready-")));
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+  writeFileSync(join(dir, "x"), "x");
+  writeState(dir, { stage, taskName: "ship it" });
+  return dir;
+}
+
+function fakeExec(result: { code: number; stdout: string }) {
+  const calls: string[][] = [];
+  const exec: Exec = async (cmd, args) => {
+    calls.push([cmd, ...args]);
+    return { ...result, stderr: "" };
+  };
+  return { exec, calls };
+}
+
+test("merge readiness is refreshed only in monitor", async () => {
+  const root = taskRoot("monitor");
+  const ready = fakeExec({ code: 0, stdout: pr() });
+  assert.deepEqual(await refreshMergeReady(root, "ship it", "monitor", ready.exec), {
+    name: "[Ready] ship it",
+    ready: true,
+  });
+  assert.equal(readState(root)?.mergeReady, true);
+  assert.deepEqual(ready.calls[0].slice(0, 3), ["gh", "pr", "view"]);
+
+  const numbered = fakeExec({ code: 0, stdout: pr({ number: 21 }) });
+  assert.equal((await refreshMergeReady(root, "ship it", "monitor", numbered.exec)).number, 21);
+
+  const broken = fakeExec({ code: 1, stdout: "" });
+  assert.equal(
+    (await refreshMergeReady(root, "ship it", "monitor", broken.exec)).name,
+    "[Monitor] ship it",
+  );
+  assert.equal(readState(root)?.mergeReady, false);
+
+  const review = fakeExec({ code: 0, stdout: pr() });
+  assert.equal(
+    (await refreshMergeReady(root, "ship it", "review", review.exec)).name,
+    "[Review] ship it",
+  );
+  assert.equal(review.calls.length, 0);
+});

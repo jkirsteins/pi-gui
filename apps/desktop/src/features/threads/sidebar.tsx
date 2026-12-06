@@ -43,16 +43,18 @@ import {
   ChevronRightIcon,
   ClockIcon,
   CustomizeSidebarIcon,
-  ExtensionIcon,
   FolderIcon,
   PinIcon,
   PlusIcon,
   RestoreIcon,
   SettingsIcon,
-  SkillIcon,
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
+import {
+  claudeCodeNeedsAttention,
+  useClaudeCodeStatus,
+} from "../claude-code/use-claude-code-status";
 import { useMcpStatus } from "../mcp/use-mcp-status";
 import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle, type ThreadStage } from "./stage-title";
@@ -105,8 +107,6 @@ interface SidebarProps {
   ) => Promise<DesktopAppState>;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
-  readonly onOpenSkills: (workspaceId?: string) => void;
-  readonly onOpenExtensions: (workspaceId?: string) => void;
   readonly onOpenSettings: (workspaceId?: string, section?: SettingsSection) => void;
   readonly onArchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
@@ -175,8 +175,6 @@ export function Sidebar(props: SidebarProps) {
     updateSnapshot,
     onNewThread,
     onSetActiveView,
-    onOpenSkills,
-    onOpenExtensions,
     onOpenSettings,
     onArchiveSession,
     onSelectSession,
@@ -193,6 +191,8 @@ export function Sidebar(props: SidebarProps) {
     mcpStatus?.servers?.filter(
       (server) => server.state === "needs-auth" || server.state === "failed",
     ).length ?? 0;
+  const { status: claudeCodeStatus } = useClaudeCodeStatus();
+  const claudeCodeAttention = claudeCodeNeedsAttention(claudeCodeStatus);
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(
     "pi-gui.sidebar-width",
     SIDEBAR_WIDTH_RANGE,
@@ -496,14 +496,6 @@ export function Sidebar(props: SidebarProps) {
 
         <div className="sidebar__nav">
           <button
-            className={`sidebar__nav-item ${activeView === "threads" ? "sidebar__nav-item--active" : ""}`}
-            type="button"
-            onClick={() => onSetActiveView("threads")}
-          >
-            <FolderIcon />
-            <span>Threads</span>
-          </button>
-          <button
             className={`sidebar__nav-item ${activeView === "scheduled" ? "sidebar__nav-item--active" : ""}`}
             type="button"
             data-testid="sidebar-scheduled"
@@ -511,26 +503,6 @@ export function Sidebar(props: SidebarProps) {
           >
             <ClockIcon />
             <span>Scheduled</span>
-          </button>
-          <button
-            className="sidebar__nav-item"
-            type="button"
-            onClick={() =>
-              onOpenSkills(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id)
-            }
-          >
-            <SkillIcon />
-            <span>Skills</span>
-          </button>
-          <button
-            className="sidebar__nav-item"
-            type="button"
-            onClick={() =>
-              onOpenExtensions(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id)
-            }
-          >
-            <ExtensionIcon />
-            <span>Extensions</span>
           </button>
           <button
             className="sidebar__nav-item"
@@ -757,17 +729,30 @@ export function Sidebar(props: SidebarProps) {
           </DndContext>
         )}
       </div>
-      {mcpAttentionCount > 0 ? (
+      {mcpAttentionCount > 0 || claudeCodeAttention ? (
         <div className="sidebar__footer">
-          <button
-            className="sidebar__mcp-attention"
-            type="button"
-            data-testid="mcp-attention-badge"
-            onClick={() => onOpenSettings(mcpWorkspaceId, "mcp")}
-          >
-            <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
-            <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
-          </button>
+          {claudeCodeAttention ? (
+            <button
+              className="sidebar__mcp-attention"
+              type="button"
+              data-testid="claude-code-attention-badge"
+              onClick={() => onOpenSettings(mcpWorkspaceId, "providers")}
+            >
+              <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+              <span>{t("claudeCode.attention")}</span>
+            </button>
+          ) : null}
+          {mcpAttentionCount > 0 ? (
+            <button
+              className="sidebar__mcp-attention"
+              type="button"
+              data-testid="mcp-attention-badge"
+              onClick={() => onOpenSettings(mcpWorkspaceId, "mcp")}
+            >
+              <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+              <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
     </aside>
@@ -1720,11 +1705,13 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
               ) : null}
-              {indicatorVariant === "children-running" ? (
+              {indicatorVariant === "ready" ? (
                 <span
-                  className="session-row__status session-row__status--children-running"
-                  title="A child thread is working"
-                />
+                  className="session-row__status session-row__status--ready"
+                  title="Ready to merge"
+                >
+                  <CheckIcon />
+                </span>
               ) : null}
               {indicatorVariant === "failed" ? (
                 <span className="session-row__status session-row__status--failed" />
@@ -1751,9 +1738,6 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}
             </span>
-            {children.length > 0 && !childrenOpen && !overlay ? (
-              <WorkerSummary workers={children} />
-            ) : null}
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
           </button>
           <span className="session-row__trailing">
@@ -1887,37 +1871,15 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
 
 /** A lead thread's `[Stage]` tag drawn as a badge. */
 function StageBadge({ stage }: { readonly stage: ThreadStage }) {
+  const text = stage === "Closed" ? "Done" : stage;
+  const label = stage === "Closed" ? "Stage: Done, closed without merging" : `Stage: ${stage}`;
   return (
     <span
-      aria-label={`Stage: ${stage}`}
+      aria-label={label}
       className={`session-row__stage session-row__stage--${stage.toLowerCase()}`}
-      title={`Stage: ${stage}`}
+      title={label}
     >
-      {stage}
-    </span>
-  );
-}
-
-function countRunning(threads: readonly ThreadListEntry[]): number {
-  return threads.reduce(
-    (total, thread) =>
-      total + (thread.session.status === "running" ? 1 : 0) + countRunning(thread.children ?? []),
-    0,
-  );
-}
-
-/** What a collapsed parent hides: its direct workers, and any of them still running. */
-function WorkerSummary({ workers }: { readonly workers: readonly ThreadListEntry[] }) {
-  const running = countRunning(workers);
-  const noun = workers.length === 1 ? "worker thread" : "worker threads";
-  return (
-    <span
-      aria-label={`${workers.length} ${noun}${running > 0 ? `, ${running} running` : ""}`}
-      className="session-row__workers"
-      role="img"
-    >
-      {workers.length}
-      {running > 0 ? <span className="session-row__status session-row__status--running" /> : null}
+      {text}
     </span>
   );
 }

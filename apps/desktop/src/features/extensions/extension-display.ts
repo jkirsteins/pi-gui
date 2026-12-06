@@ -1,5 +1,6 @@
 import type {
   RuntimeExtensionRecord,
+  RuntimeSkillRecord,
   RuntimeSourceScope,
 } from "@pi-gui/session-driver/runtime-types";
 
@@ -9,6 +10,16 @@ export function extensionSourceSummary(extension: RuntimeExtensionRecord): strin
 
 export const PI_GUI_TOOLS_LABEL = "pi-gui tools";
 export const PI_ADDONS_LABEL = "Built into pi";
+export const PI_GUI_SKILLS_LABEL = "pi-gui skills";
+
+/** Skills a pi-gui built-in ships; their switch is the built-in's, so they cannot be toggled alone. */
+export function isPiGuiBuiltinSkill(skill: RuntimeSkillRecord): boolean {
+  return skill.source === "builtin";
+}
+
+export function skillGroupLabel(skill: RuntimeSkillRecord): string {
+  return isPiGuiBuiltinSkill(skill) ? PI_GUI_SKILLS_LABEL : sourceScopeGroupLabel(skill.scope);
+}
 
 /** Extensions pi-gui itself adds to every session; switched on and off app-wide. */
 export function isPiGuiBuiltinExtension(extension: RuntimeExtensionRecord): boolean {

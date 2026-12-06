@@ -3,9 +3,10 @@ id: TASK-116
 title: >-
   Implementer keeps working to the end, and the lead picks effort by a written
   rule
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T18:22:47Z'
+updated_date: '2026-12-06T19:37:29Z'
 labels:
   - lifecycle
 milestone: m-1
@@ -34,8 +35,20 @@ Scope: plugins/lifecycle/prompts/implementer.md gets a keep-working instruction;
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 implementer.md tells the implementer to keep working until every scenario in its brief passes and is pushed, and to stop early only when it cannot go on without the lead or before a risky step, reporting to the lead when it does
-- [ ] #2 lead.md gives an effort rule: medium by default, low for mechanical work, high only after a gate failure or early stop caused by skipped work or when the brief leaves real design decisions, xhigh never on a first attempt
-- [ ] #3 lead.md tells the lead to state the reason in the brief for any implementer effort other than medium
-- [ ] #4 Each criterion has a named test in plugins/lifecycle/test/prompts.test.ts
+- [x] #1 implementer.md tells the implementer to keep working until every scenario in its brief passes and is pushed, and to stop early only when it cannot go on without the lead or before a risky step, reporting to the lead when it does
+- [x] #2 lead.md gives an effort rule: medium by default, low for mechanical work, high only after an earlier worker failed a gate or stopped early because it skipped work, xhigh only after high failed the same way; never for difficulty or open design up front
+- [x] #3 The lifecycle plugin refuses a brief whose effort is above its role's default unless the line after the header is Reason: <text>, blocking the thread like any bad brief
+- [x] #4 Each criterion has named tests in plugins/lifecycle/test/prompts.test.ts or plugins/lifecycle/test/assign.test.ts
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: implementer-effort-rules (worktree why-are-we-running-2d1534).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #23 (merge commit 6c6a8813). The implementer prompt now tells it to keep working until every scenario passes and is pushed. The lead's effort rule: medium by default, low for mechanical work, high or xhigh only after a worker skipped work. The lifecycle plugin refuses a brief whose effort is above its role's default unless a `Reason:` line follows the header. Follow-ups: TASK-124 (lead.md indent), TASK-125 (babysitter prompt effort rule), TASK-123 (baseline failures on jk).
+<!-- SECTION:FINAL_SUMMARY:END -->

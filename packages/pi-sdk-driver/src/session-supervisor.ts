@@ -1,6 +1,7 @@
 import { access, realpath, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  getAgentDir,
   ModelRegistry,
   ModelRuntime,
   SessionManager,
@@ -62,6 +63,11 @@ import {
   type BuiltinExtension,
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
+import {
+  additionalBuiltinExtensionPaths,
+  builtinExtensionsOverride,
+  settingsPackageManager,
+} from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
 import {
   acquireLeaseFile,
@@ -120,6 +126,7 @@ import {
   type RunOutcome,
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
+import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
 import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
@@ -269,8 +276,11 @@ interface ManagedSessionRecord {
     }
   >;
   extensionUiState: ExtensionUiState;
-  /** Load diagnostics reported before anyone subscribed; the first subscriber receives them. */
-  undeliveredLoadNotices: NotifyHostUiRequest[];
+  /**
+   * Notices reported before anyone subscribed, such as load diagnostics and the warning pi's MCP
+   * extension sends within moments of a session starting; the first subscriber receives them.
+   */
+  undeliveredNotices: NotifyHostUiRequest[];
   bindingExtensions: boolean;
   sessionCommands: RuntimeCommandRecord[];
   /** Context, cache and usage read from pi at the last turn boundary. */
@@ -330,6 +340,7 @@ const NEW_THREAD_PLACEHOLDER_TITLE = "New thread";
 
 /** A running `!` command shows at most this much of its newest output. */
 const LIVE_SHELL_OUTPUT_LIMIT = 100_000;
+const MAX_UNDELIVERED_NOTICES = 50;
 
 interface SkillAdapter {
   readonly name: string;
@@ -353,6 +364,9 @@ export class SessionSupervisor {
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
   private readonly builtinExtensions: readonly InlineExtension[];
+  private readonly builtinExtensionList: readonly BuiltinExtension[];
+  private readonly isBuiltinEnabled: BuiltinExtensionEnabled;
+  private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
@@ -375,9 +389,27 @@ export class SessionSupervisor {
       (options.catalogFilePath
         ? new JsonCatalogStore({ catalogFilePath: options.catalogFilePath })
         : new JsonCatalogStore());
-    this.createAgentSessionRuntimeImpl =
+    const createRuntime =
       options.createAgentSessionRuntimeImpl ?? createAgentSessionRuntimeWithNpmFallback;
+    this.createAgentSessionRuntimeImpl = async (createOptions) => {
+      const loaderOptions = createOptions?.resourceLoaderOptions;
+      if (loaderOptions && this.builtinExtensionList.some((builtin) => builtin.extensionPath)) {
+        const cwd = createOptions.cwd ?? process.cwd();
+        loaderOptions.additionalExtensionPaths = await additionalBuiltinExtensionPaths(
+          this.builtinExtensionList,
+          this.isBuiltinEnabled,
+          settingsPackageManager(cwd, createOptions.agentDir ?? this.agentDir ?? getAgentDir()),
+        );
+      }
+      return createRuntime(createOptions);
+    };
     this.builtinExtensions = gatedBuiltinExtensions(
+      options.builtinExtensions ?? [],
+      options.isBuiltinExtensionEnabled ?? (() => true),
+    );
+    this.builtinExtensionList = options.builtinExtensions ?? [];
+    this.isBuiltinEnabled = options.isBuiltinExtensionEnabled ?? (() => true);
+    this.builtinExtensionsOverride = builtinExtensionsOverride(
       options.builtinExtensions ?? [],
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
@@ -409,6 +441,9 @@ export class SessionSupervisor {
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
       resourceLoaderOptions: {
+        ...(this.builtinExtensionsOverride
+          ? { extensionsOverride: this.builtinExtensionsOverride }
+          : {}),
         extensionFactories: [
           ...this.piAddons,
           ...this.builtinExtensions,
@@ -1734,6 +1769,22 @@ export class SessionSupervisor {
     this.whenIdle(record);
   }
 
+  /**
+   * Adds a note to the thread's transcript that the user sees and the model reads on its next
+   * turn, without starting one. A note sent during a run lands when that turn ends.
+   */
+  async appendThreadNote(
+    sessionRef: SessionRef,
+    note: { readonly customType: string; readonly text: string },
+  ): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const session = this.requireSession(record);
+    await session.sendCustomMessage(
+      { customType: note.customType, content: note.text, display: true },
+      { triggerTurn: false },
+    );
+  }
+
   async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = record.session;
@@ -1921,7 +1972,7 @@ export class SessionSupervisor {
     record.listeners.add(listener);
     void Promise.resolve(listener(sessionUpdatedEvent(record))).catch(() => {});
     this.replayExtensionUiState(record, listener);
-    for (const request of record.undeliveredLoadNotices.splice(0)) {
+    for (const request of record.undeliveredNotices.splice(0)) {
       void Promise.resolve(
         listener({ type: "hostUiRequest", sessionRef: record.ref, timestamp: nowIso(), request }),
       ).catch(() => {});
@@ -2100,7 +2151,7 @@ export class SessionSupervisor {
       unsubscribeAgent: undefined,
       pendingHostUiRequests: new Map(),
       extensionUiState: createEmptyExtensionUiState(),
-      undeliveredLoadNotices: [],
+      undeliveredNotices: [],
       bindingExtensions: false,
       sessionCommands: [],
       usage: undefined,
@@ -2525,8 +2576,9 @@ export class SessionSupervisor {
                 ? response.value
                 : undefined,
         ),
-      confirm: (title, message, opts) =>
-        createDialogPromise(
+      confirm: (title, message, opts) => {
+        const tabs = confirmTabs(opts);
+        return createDialogPromise(
           opts,
           false,
           (requestId) => ({
@@ -2534,6 +2586,7 @@ export class SessionSupervisor {
             requestId,
             title,
             message,
+            ...(tabs ? { tabs } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
           (response) =>
@@ -2542,7 +2595,8 @@ export class SessionSupervisor {
               : "confirmed" in response
                 ? response.confirmed
                 : false,
-        ),
+        );
+      },
       input: (title, placeholder, opts) =>
         createDialogPromise(
           opts,
@@ -2753,7 +2807,15 @@ export class SessionSupervisor {
         message: diagnostic.message,
       };
       if (record.listeners.size > 0) this.emitHostUiRequest(record, request);
-      else record.undeliveredLoadNotices.push(request);
+      else this.holdNotice(record, request);
+    }
+  }
+
+  /** Keeps a notice for the first subscriber; a thread nobody opens cannot grow this without bound. */
+  private holdNotice(record: ManagedSessionRecord, request: NotifyHostUiRequest): void {
+    record.undeliveredNotices.push(request);
+    if (record.undeliveredNotices.length > MAX_UNDELIVERED_NOTICES) {
+      record.undeliveredNotices.shift();
     }
   }
 
@@ -3326,6 +3388,14 @@ export class SessionSupervisor {
   }
 
   private async emit(record: ManagedSessionRecord, event: SessionDriverEvent): Promise<void> {
+    if (
+      event.type === "hostUiRequest" &&
+      event.request.kind === "notify" &&
+      record.listeners.size === 0
+    ) {
+      this.holdNotice(record, event.request);
+      return;
+    }
     for (const listener of [...record.listeners]) {
       try {
         await listener(event);

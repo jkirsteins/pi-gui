@@ -1124,6 +1124,86 @@
   white-space: nowrap;
 }
 
+/* MCP card: pi's "MCP servers need attention" warning, one row per server */
+.mcp-card__rows {
+  padding: 0;
+}
+
+.mcp-card__config {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.mcp-card__row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.mcp-card__row + .mcp-card__row,
+.mcp-card__config + .mcp-card__row {
+  border-top: 1px solid var(--line);
+}
+
+.mcp-card__summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.mcp-card__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-medium);
+}
+
+.mcp-card__state {
+  flex-shrink: 0;
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.mcp-card__row--needs-auth .mcp-card__state,
+.mcp-card__row--signing-in .mcp-card__state,
+.mcp-card__row--failed .mcp-card__state {
+  color: var(--warning);
+}
+
+.mcp-card__row--connected .mcp-card__state {
+  color: var(--success);
+}
+
+.mcp-card__error {
+  color: var(--warning);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.mcp-card__note {
+  color: var(--muted-soft);
+}
+
+.mcp-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mcp-card__actions .button {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
 .timeline-tool__images {
   display: flex;
   flex-wrap: wrap;

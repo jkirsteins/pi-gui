@@ -7,6 +7,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  openSkillsViaPalette,
 } from "../helpers/electron-app";
 
 test("shows skills and settings surfaces from runtime data", async () => {
@@ -37,14 +38,14 @@ Use this skill when the user wants a short demo workflow.
     const window = await harness.firstWindow();
     await createNamedThread(window, "Skill test session");
 
-    await window.getByRole("button", { name: "Skills", exact: true }).click();
+    await openSkillsViaPalette(window);
     await expect(window.getByTestId("skills-surface")).toBeVisible();
     await expect(window.getByTestId("skills-list")).toContainText("Demo Skill");
     await window.getByRole("button", { name: /Demo Skill/i }).click();
     await expect(window.locator(".skill-detail")).toContainText("/skill:demo-skill");
 
     await window.getByRole("button", { name: "Try", exact: true }).click();
-    await expect(window.getByRole("button", { name: "Threads", exact: true })).toBeVisible();
+    await expect(window.getByTestId("skills-surface")).toHaveCount(0);
     await expect(window.getByTestId("composer")).toHaveValue("/skill:demo-skill ");
 
     await window.getByRole("button", { name: "Settings", exact: true }).click();
@@ -172,6 +173,53 @@ Use this skill for complex or high-risk implementation work that needs plan-firs
 
     await composer.fill("/skill:plan-loop");
     await expect(slashMenu).toContainText("Plan Loop");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a workspace without its own skills lists the bundled OpenSpec skills once", async () => {
+  test.setTimeout(60_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("bundled-skills-workspace");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await window.keyboard.press(desktopShortcut(","));
+    await expect(window.getByTestId("settings-surface")).toBeVisible();
+    await window.getByRole("button", { name: "Skills and extensions", exact: true }).click();
+
+    const list = window.getByTestId("skills-list");
+    const section = list.locator("section", {
+      has: window.getByRole("heading", { name: /pi-gui skills/ }),
+    });
+    await expect(section).toBeVisible();
+    const more = section.getByRole("button", { name: /Show \d+ more/ });
+    if (await more.count()) await more.click();
+
+    const titles = [
+      "Openspec",
+      "Openspec Apply Change",
+      "Openspec Archive Change",
+      "Openspec Explore",
+      "Openspec Propose",
+      "Openspec Sync Specs",
+      "Openspec Update Change",
+    ];
+    await expect(section.getByRole("switch")).toHaveCount(titles.length);
+    for (const title of titles) {
+      const rowSwitch = list.getByRole("switch", { name: `Enable ${title}`, exact: true });
+      await expect(rowSwitch).toHaveCount(1);
+      await expect(rowSwitch).toBeChecked();
+      await expect(rowSwitch).toBeDisabled();
+      await expect(
+        section.getByRole("switch", { name: `Enable ${title}`, exact: true }),
+      ).toHaveCount(1);
+    }
   } finally {
     await harness.close();
   }

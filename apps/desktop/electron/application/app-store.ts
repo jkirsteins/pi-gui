@@ -122,7 +122,9 @@ import {
 } from "./app-store-utils";
 import type {
   CustomProviderConfig,
+  McpCardAction,
   McpServerScope,
+  McpWorkspaceStatus,
   McpServersSnapshot,
   NewMcpServerInput,
 } from "../../contracts/ipc";
@@ -144,14 +146,19 @@ import {
   extensionNoticeTimerId,
   removeExtensionNotice,
 } from "../extensions/extension-notices";
+import { parseMcpAttentionWarning } from "../mcp/mcp-attention-warning";
+import type { McpSignInResult, McpStatusOwner } from "../mcp/mcp-status-owner";
+import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
+import { descendantThreads } from "../workspace/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
+import { flagsForOpening } from "../orchestration/child-parent-flag";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
   createOrchestrationOwner,
@@ -190,6 +197,8 @@ export interface DesktopAppStoreOptions {
   readonly initialWorkspacePaths: readonly string[];
   readonly getWindow?: () => BrowserWindow | null;
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
+  /** A built-in extension was switched on or off in Settings. */
+  readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
   readonly driverOptions?: Pick<
     PiSdkDriverConfig,
     | "builtinExtensions"
@@ -268,6 +277,9 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
   private readonly sessionState = new SessionStateMap();
+  private readonly mcpCards: McpThreadCards;
+  private mcpStatus:
+    Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn"> | undefined;
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
   private readonly extensionCommandCompatibilityByWorkspace = new Map<
@@ -301,6 +313,7 @@ export class DesktopAppStore {
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
+  private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
 
@@ -312,7 +325,12 @@ export class DesktopAppStore {
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       extensionFlagValuesForSession: (sessionRef) =>
-        this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
+        flagsForOpening(
+          sessionRef,
+          this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
+          this.state.orchestrationChildren,
+          (name) => !this.disabledBuiltinExtensions.has(name),
+        ),
       ...(options.generateThreadTitleOverride
         ? { generateThreadTitleOverride: options.generateThreadTitleOverride }
         : {}),
@@ -331,6 +349,22 @@ export class DesktopAppStore {
     this.initialWorkspacePaths = options.initialWorkspacePaths;
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
+    this.onBuiltinExtensionToggled = options.onBuiltinExtensionToggled;
+
+    this.mcpCards = new McpThreadCards(
+      {
+        status: (workspaceId) => this.mcpStatus?.get(workspaceId),
+        refresh: async (workspaceId, mode) => this.mcpStatus?.refresh(workspaceId, mode),
+        signIn: (workspaceId, scope, name) => this.mcpStatus?.signIn(workspaceId, scope, name),
+        cancelSignIn: (workspaceId, name) => this.mcpStatus?.cancelSignIn(workspaceId, name),
+        runCommand: async (sessionRef, command) => {
+          await this.runExtensionCommand(sessionRef, command);
+        },
+        publish: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
+        now: () => new Date().toISOString(),
+      },
+      this.sessionState.mcpCardsBySession,
+    );
 
     this.conversationOwner = createConversationOwner({
       driver: this.driver,
@@ -350,6 +384,7 @@ export class DesktopAppStore {
         pendingQuestion(
           this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
         ) !== undefined,
+      mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       closePendingQuestions: (sessionRef) =>
         this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
@@ -484,8 +519,13 @@ export class DesktopAppStore {
       selectedSessionRef: () => this.selectedSessionRef(),
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
       ensureSessionReady: (sessionRef) => this.ensureSessionReady(sessionRef),
-      cancelPendingDialogsForSession: (sessionRef) =>
-        this.cancelPendingDialogsForSession(sessionRef),
+      cancelPendingDialogsForSession: (sessionRef, options) =>
+        this.cancelPendingDialogsForSession(sessionRef, options),
+      stopThreadRunIfBusy: async (sessionRef, stopOptions) => {
+        await this.stopThreadRunIfBusy(sessionRef, stopOptions);
+      },
+      pauseScheduledTasksForArchivedThreads: (threads) =>
+        this.scheduledTaskOwner.pauseScheduledTasksForArchivedThreads(threads),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
@@ -515,6 +555,8 @@ export class DesktopAppStore {
       archiveIdleSession: async (ref, expect) => {
         await this.workspaceOwner.archiveIdleSession(ref, expect);
       },
+      stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
+      appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
       orchestrationChildren: () => this.state.orchestrationChildren,
       replaceOrchestrationChildren: (children) => {
         this.state = { ...this.state, ...this.orchestrationChildrenState([...children]) };
@@ -530,6 +572,7 @@ export class DesktopAppStore {
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
         const key = sessionKey(snapshot.ref);
@@ -1216,6 +1259,29 @@ export class DesktopAppStore {
     return this.conversationOwner.steerQueuedComposerMessage(sessionRef, messageId);
   }
 
+  /**
+   * The Stop button's steps (close questions, end the run, drop the queue) for a thread that
+   * is running or has queued messages. Returns whether there was anything to stop.
+   * `dropNotice` forgets the completion notice its parent would get for the stopped run.
+   */
+  private async stopThreadRunIfBusy(
+    sessionRef: SessionRef,
+    options: { readonly dropNotice?: boolean } = {},
+  ): Promise<boolean> {
+    if (options.dropNotice) {
+      await this.orchestrationOwner.dropChildNotice(sessionRef);
+    }
+    const session = this.sessionFromState(sessionRef);
+    if (
+      !session ||
+      (session.status !== "running" && this.getQueuedComposerMessages(sessionRef).length === 0)
+    ) {
+      return false;
+    }
+    await this.conversationOwner.cancelCurrentRun(sessionRef);
+    return true;
+  }
+
   async cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState> {
     await this.initialize();
     if (!sessionRef || !this.sessionFromState(sessionRef)) {
@@ -1300,10 +1366,44 @@ export class DesktopAppStore {
 
   async sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string },
+    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
   ) {
     await this.initialize();
     return this.orchestrationOwner.sendMessageToThreadToolResult(parentRef, input);
+  }
+
+  /**
+   * A lead's task entered done: every thread it started, directly or further down, stops with
+   * a note, and the scheduled tasks created by or targeting the lead or those threads complete.
+   * The lead's own run goes on; it is the one that moved the task to done.
+   */
+  /** A note in a stopped thread's transcript saying who stopped it and why; it starts no turn. */
+  private appendStopNote(sessionRef: SessionRef, text: string): Promise<void> {
+    return this.driver.appendThreadNote(sessionRef, { customType: "pi-gui-thread-stopped", text });
+  }
+
+  async standDownTask(leadRef: SessionRef): Promise<void> {
+    await this.initialize();
+    const descendants = descendantThreads(this.state.childThreadLinks, leadRef);
+    for (const thread of descendants) {
+      // The lead is done with them, so it is owed no notice that their runs ended.
+      if (await this.stopThreadRunIfBusy(thread, { dropNotice: true })) {
+        await this.appendStopNote(thread, "Stopped: the task is done.").catch((error: unknown) => {
+          console.warn("[app-store] stand-down note failed:", error);
+        });
+      }
+    }
+    await this.scheduledTaskOwner.completeScheduledTasksOfThreads([leadRef, ...descendants]);
+    await this.workspaceOwner.archiveDescendants(leadRef);
+    await this.refreshState({ markSelectedSessionViewed: false });
+  }
+
+  async stopChildThreadToolResult(
+    parentRef: SessionRef,
+    input: { readonly threadId: string; readonly reason: string },
+  ) {
+    await this.initialize();
+    return this.orchestrationOwner.stopChildThreadToolResult(parentRef, input);
   }
 
   async setChildSupervisionLoop(input: SetChildSupervisionLoopInput): Promise<DesktopAppState> {
@@ -1821,6 +1921,10 @@ export class DesktopAppStore {
     );
   }
 
+  isBuiltinExtensionEnabled(name: string): boolean {
+    return !this.disabledBuiltinExtensions.has(name);
+  }
+
   /** pi-gui owns built-in extensions, so their switch is app-wide rather than in pi's settings. */
   private async setBuiltinExtensionEnabled(
     workspaceId: string,
@@ -1845,6 +1949,7 @@ export class DesktopAppStore {
       setDisabled(wasDisabled);
       return this.withError(error);
     }
+    this.onBuiltinExtensionToggled?.(name, enabled);
 
     return this.withErrorHandling(async () => {
       const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);
@@ -1928,6 +2033,52 @@ export class DesktopAppStore {
   }[] {
     const ws = this.workspaceRefFromState(workspaceId);
     return ws ? this.driver.runtimeSupervisor.listMcpOAuthServers(ws) : [];
+  }
+
+  /** The MCP status owner the threads' MCP cards read from and sign in through. */
+  attachMcpStatus(
+    owner: Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn">,
+  ): void {
+    this.mcpStatus = owner;
+  }
+
+  /** The MCP status of a folder changed: its threads' cards may read differently. */
+  mcpStatusChanged(status: McpWorkspaceStatus): void {
+    this.mcpCards.statusChanged(status);
+  }
+
+  mcpSignInFinished(result: McpSignInResult): void {
+    this.mcpCards.signInFinished(result);
+  }
+
+  /** A button on a thread's MCP card. Failures show on the card's row, so this does not throw. */
+  async runMcpCardAction(
+    sessionRef: SessionRef,
+    server: string,
+    action: McpCardAction,
+  ): Promise<void> {
+    await this.initialize();
+    if (!this.sessionFromState(sessionRef)) {
+      throw new Error("Unknown thread");
+    }
+    await this.mcpCards.run(sessionRef, server, action);
+  }
+
+  /** Where a card made by a warning that arrives now follows the thread's transcript. */
+  private mcpCardAnchor(sessionRef: SessionRef): McpCardAnchor {
+    const key = sessionKey(sessionRef);
+    if (!this.sessionState.loadedTranscriptKeys.has(key)) {
+      return "pending";
+    }
+    // A reply that is streaming is saved when it ends, so a card that arrives mid-reply goes
+    // before it, as the session file would order them.
+    const transcript = this.sessionState.transcriptCache.get(key) ?? [];
+    const streamingId = this.sessionState.activeAssistantMessageBySession.get(key);
+    const streamingIndex = streamingId
+      ? transcript.findIndex((item) => item.id === streamingId)
+      : -1;
+    const previous = transcript[streamingIndex >= 0 ? streamingIndex - 1 : transcript.length - 1];
+    return previous ? { after: previous.id } : "start";
   }
 
   async addMcpServer(workspaceId: string, server: NewMcpServerInput): Promise<DesktopAppState> {
@@ -2287,6 +2438,9 @@ export class DesktopAppStore {
       this.startSelectedSessionHydration(restoredSessionRef, { markViewed: false });
       this.scheduleOrchestrationSupervision();
       this.scheduleScheduledTasks();
+      void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
+        console.error("[app-store] reporting interrupted child runs failed", error);
+      });
       this.publishStartupDiagnostics(startupDiagnostics);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -3389,12 +3543,30 @@ export class DesktopAppStore {
           "extension-editor-text",
         );
         break;
-      case "notify":
+      case "notify": {
+        // The app's own reconnect is answered on its card row, and pi's one-time MCP warning is
+        // the card itself. A warning that does not read as pi's stays a toast.
+        if (this.mcpCards.captureNotify(event.sessionRef, event.request)) {
+          break;
+        }
+        const mcpWarning =
+          event.request.level === "warning"
+            ? parseMcpAttentionWarning(event.request.message)
+            : undefined;
+        if (mcpWarning) {
+          this.mcpCards.acceptWarning(
+            event.sessionRef,
+            mcpWarning,
+            this.mcpCardAnchor(event.sessionRef),
+          );
+          break;
+        }
         this.addExtensionNotice(
           event.sessionRef,
           extensionNoticeFromRequest(event.request, event.timestamp),
         );
         break;
+      }
       default:
         if (isExtensionUiDialogRequest(event.request)) {
           const dialog = event.request;
@@ -3593,6 +3765,7 @@ export class DesktopAppStore {
         case "sessionClosed":
           this.clearExtensionDialogTimeoutsForSession(event.sessionRef);
           this.sessionState.extensionUiBySession.delete(key);
+          this.mcpCards.forget(key);
           this.sessionState.sessionCommandsBySession.delete(key);
           this.sessionState.sessionUsageBySession.delete(key);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
@@ -3643,6 +3816,7 @@ export class DesktopAppStore {
       }
       this.markSessionViewedIfActivelyViewed(event.sessionRef);
       this.state = this.syncDerivedSessionState(this.state, event.sessionRef);
+      this.orchestrationOwner.handleChildSessionEvent(event);
       // Defer derived orchestration work as well as IPC. Otherwise token events
       // still rescan parent evidence before the publisher coalesces them.
       if (!deferPublish) {
@@ -4278,7 +4452,8 @@ export class DesktopAppStore {
 
   private buildSelectedTranscriptRecord(sessionRef: SessionRef): SelectedTranscriptRecord {
     this.ensureSessionSchemaInfo(sessionRef);
-    const schemaInfo = this.sessionSchemaInfoCache.get(sessionKey(sessionRef));
+    const key = sessionKey(sessionRef);
+    const schemaInfo = this.sessionSchemaInfoCache.get(key);
     // No defensive clone here: every consumer ships this record over IPC, which
     // structured-clones the payload anyway. Cloning 400+ messages per publish
     // just doubled main-process allocations during streaming.
@@ -4288,7 +4463,11 @@ export class DesktopAppStore {
       // Image data stays here; the window loads each image when its row is shown.
       transcript: transcriptForWindow(
         sessionRef,
-        this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
+        this.mcpCards.placeInto(
+          sessionRef,
+          this.sessionState.transcriptCache.get(key) ?? [],
+          this.sessionState.loadedTranscriptKeys.has(key),
+        ),
       ),
       ...(schemaInfo ? { schemaInfo } : {}),
     };

@@ -13,6 +13,7 @@ import {
   sessionLastInteractedAt,
   type RecencyBucketId,
 } from "../../../contracts/thread-recency";
+import { splitStageTitle } from "./stage-title";
 
 export interface ThreadEnvironmentMeta {
   readonly kind: "local" | "worktree";
@@ -35,8 +36,7 @@ export interface ThreadListEntry {
   readonly awaitingAnswer?: boolean;
 }
 
-export type ThreadIndicator =
-  "waiting" | "running" | "children-running" | "failed" | "unseen" | "none";
+export type ThreadIndicator = "waiting" | "running" | "ready" | "failed" | "unseen" | "none";
 
 function anyNested(
   thread: ThreadListEntry,
@@ -47,13 +47,18 @@ function anyNested(
 
 /**
  * The one status mark a thread's row shows. First match wins: own question, nested
- * question, own run, nested run, own failure, own unseen update.
+ * question (not for a "[Done]" or "[Closed]" row), own run, a "[Ready]" title, nested run, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
-  if (thread.awaitingAnswer) return "waiting";
-  if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
+  const stage = splitStageTitle(thread.session.title).stage;
+  const finished = stage === "Done" || stage === "Closed";
+  if (!finished) {
+    if (thread.awaitingAnswer) return "waiting";
+    if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
+  }
   if (thread.session.status === "running") return "running";
-  if (anyNested(thread, (entry) => entry.session.status === "running")) return "children-running";
+  if (stage === "Ready") return "ready";
+  if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
   if (thread.session.status === "failed") return "failed";
   if (thread.session.hasUnseenUpdate) return "unseen";
   return "none";

@@ -18,6 +18,7 @@ import type {
   SessionExtensionUiStateRecord,
   TranscriptMessage,
 } from "../../contracts/desktop-state";
+import type { McpSessionCards } from "../mcp/mcp-thread-cards";
 import type { RunMetrics } from "./app-store-timeline";
 
 export interface MutableSessionExtensionUiState extends ExtensionUiState {
@@ -68,6 +69,7 @@ export class SessionStateMap {
   readonly lastRunOutcomeBySession = new Map<string, SessionRunOutcome>();
   readonly extensionUiBySession = new Map<string, MutableSessionExtensionUiState>();
   readonly pendingAutoTitleBySession = new Map<string, PendingAutoTitle>();
+  readonly mcpCardsBySession = new Map<string, McpSessionCards>();
   readonly loadedTranscriptKeys = new Set<string>();
 
   /**
@@ -114,6 +116,7 @@ export class SessionStateMap {
       this.lastRunOutcomeBySession,
       this.extensionUiBySession,
       this.pendingAutoTitleBySession,
+      this.mcpCardsBySession,
     ];
     for (const map of maps) {
       for (const key of map.keys()) {
@@ -177,6 +180,7 @@ export class SessionStateMap {
     this.sessionUsageBySession.delete(key);
     this.lastRunOutcomeBySession.delete(key);
     this.extensionUiBySession.delete(key);
+    this.mcpCardsBySession.delete(key);
     this.pendingAutoTitleBySession.delete(key);
     pendingAutoTitle?.cancel();
     this.loadedTranscriptKeys.delete(key);

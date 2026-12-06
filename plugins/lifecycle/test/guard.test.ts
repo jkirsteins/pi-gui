@@ -105,3 +105,9 @@ test("other roles and threads without a role keep the stage rules", () => {
     assert.equal(editAllowed("build", "/repo/wt/src/a.ts", root, role), true, String(role));
   }
 });
+
+test("the worker record can never be edited directly, at any stage", () => {
+  for (const stage of ["discuss", "design", "build", "review", "done"] as const) {
+    assert.equal(editAllowed(stage, "/repo/wt/.pi/task/workers.json", root), false, stage);
+  }
+});

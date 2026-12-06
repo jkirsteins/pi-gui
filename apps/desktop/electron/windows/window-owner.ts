@@ -226,6 +226,21 @@ export class WindowOwner {
     return false;
   }
 
+  windowShowingSession(sessionRef: SessionRef): BrowserWindow | null {
+    for (const window of this.windows) {
+      const view = this.views.get(window.webContents.id);
+      if (
+        canPublishToWindow(window) &&
+        view?.activeView === "threads" &&
+        view.selectedWorkspaceId === sessionRef.workspaceId &&
+        view.selectedSessionId === sessionRef.sessionId
+      ) {
+        return window;
+      }
+    }
+    return null;
+  }
+
   activate(window: BrowserWindow): void {
     if (!this.windows.has(window) || window.isDestroyed()) {
       return;

@@ -7,6 +7,8 @@
     "composite": false,
     "declaration": false,
     "sourceMap": false,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "noUncheckedIndexedAccess": true,
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true,

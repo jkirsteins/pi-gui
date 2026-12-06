@@ -139,15 +139,29 @@ function parseRepeatSchedule(params: unknown): CreateScheduledTaskInput["schedul
   throw new Error("repeat must be once, daily, weekly, or interval.");
 }
 
+/** The thread calling a scheduled-task tool, as far as the app can resolve it. */
+export interface ScheduledTaskCaller {
+  readonly workspaceId?: string;
+  readonly sessionId?: string;
+}
+
+/** `session_id: "current"` names the calling thread. */
+export const CURRENT_SESSION_ID = "current";
+
 function parseTarget(
   params: unknown,
-  fallbackWorkspaceId: string | undefined,
+  caller: ScheduledTaskCaller | undefined,
 ): CreateScheduledTaskInput["target"] {
   const workspaceId =
     stringParam(params, "workspace_id") ??
     stringParam(params, "workspaceId") ??
-    fallbackWorkspaceId;
-  const sessionId = stringParam(params, "session_id") ?? stringParam(params, "sessionId");
+    caller?.workspaceId;
+  const requestedSessionId = stringParam(params, "session_id") ?? stringParam(params, "sessionId");
+  if (requestedSessionId === CURRENT_SESSION_ID && !caller?.sessionId) {
+    throw new Error('session_id "current" needs a calling thread.');
+  }
+  const sessionId =
+    requestedSessionId === CURRENT_SESSION_ID ? caller?.sessionId : requestedSessionId;
   if (sessionId) {
     return assertScheduledTaskTarget({
       kind: "existing-thread",
@@ -167,7 +181,7 @@ function parseStatus(value: unknown): ScheduledTaskStatus | undefined {
 
 function parseCreateInput(
   params: unknown,
-  fallbackWorkspaceId: string | undefined,
+  caller: ScheduledTaskCaller | undefined,
 ): CreateScheduledTaskInput {
   const title = stringParam(params, "title");
   const instruction =
@@ -181,11 +195,15 @@ function parseCreateInput(
     title,
     instruction,
     schedule: parseRepeatSchedule(params),
-    target: parseTarget(params, fallbackWorkspaceId),
+    target: parseTarget(params, caller),
   };
 }
 
-function parseUpdate(taskId: string, params: unknown): ScheduledTaskToolUpdate {
+function parseUpdate(
+  taskId: string,
+  params: unknown,
+  caller: ScheduledTaskCaller | undefined,
+): ScheduledTaskToolUpdate {
   if (!isRecord(params)) {
     return { taskId, patch: {} };
   }
@@ -206,7 +224,7 @@ function parseUpdate(taskId: string, params: unknown): ScheduledTaskToolUpdate {
     params.timezone !== undefined;
   const withTarget =
     stringParam(params, "workspace_id") || stringParam(params, "session_id")
-      ? { ...patch, target: parseTarget(params, stringParam(params, "workspace_id")) }
+      ? { ...patch, target: parseTarget(params, caller) }
       : patch;
   return hasSchedule
     ? {
@@ -270,7 +288,7 @@ function mergeScheduleFields(
 
 function createCreateScheduledTaskTool(
   bridge: ScheduledTaskRuntimeBridge,
-  fallbackWorkspaceId: (ctx: ExtensionContext) => string | undefined,
+  callerOf: (ctx: ExtensionContext) => ScheduledTaskCaller | undefined,
 ): ToolDefinition<any, ScheduledToolDetails> {
   return {
     name: createScheduledTaskToolName,
@@ -283,7 +301,7 @@ function createCreateScheduledTaskTool(
       "Interview the user first. Call create_scheduled_task only when you know the title, instruction, and timing.",
       "Scheduled tasks run on this device while pi-gui is open. There is no cloud scheduler.",
       "Use repeat once, daily, weekly, or interval. Weekly needs days like ['mon','wed','fri'] and time '21:00'. Interval uses every_minutes.",
-      "Omit session_id to start a new thread on each run. Pass session_id to keep using the current thread.",
+      'Omit session_id to start a new thread on each run. Pass session_id "current" to keep using this thread.',
     ],
     parameters: {
       type: "object",
@@ -315,14 +333,15 @@ function createCreateScheduledTaskTool(
         },
         session_id: {
           type: "string",
-          description: "Existing thread id. Omit to run in a new thread each time.",
+          description:
+            'Existing thread id, or "current" for this thread. Omit to run in a new thread each time.',
         },
       },
       required: ["title", "instruction", "repeat"],
     },
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       try {
-        const input = parseCreateInput(params, fallbackWorkspaceId(ctx));
+        const input = parseCreateInput(params, callerOf(ctx));
         return bridge.createScheduledTask(ctx, input);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -353,6 +372,7 @@ function createListScheduledTasksTool(
 
 function createUpdateScheduledTaskTool(
   bridge: ScheduledTaskRuntimeBridge,
+  callerOf: (ctx: ExtensionContext) => ScheduledTaskCaller | undefined,
 ): ToolDefinition<any, ScheduledToolDetails> {
   return {
     name: updateScheduledTaskToolName,
@@ -377,7 +397,10 @@ function createUpdateScheduledTaskTool(
         every_minutes: { type: "number" },
         timezone: { type: "string" },
         workspace_id: { type: "string" },
-        session_id: { type: "string" },
+        session_id: {
+          type: "string",
+          description: 'Existing thread id, or "current" for this thread.',
+        },
       },
       required: ["task_id"],
     },
@@ -394,7 +417,7 @@ function createUpdateScheduledTaskTool(
         };
       }
       try {
-        return bridge.updateScheduledTask(ctx, parseUpdate(taskId, params));
+        return bridge.updateScheduledTask(ctx, parseUpdate(taskId, params, callerOf(ctx)));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return {
@@ -408,21 +431,21 @@ function createUpdateScheduledTaskTool(
 
 export function createScheduledTaskRuntimeTools(
   bridge: ScheduledTaskRuntimeBridge,
-  fallbackWorkspaceId: (ctx: ExtensionContext) => string | undefined,
+  callerOf: (ctx: ExtensionContext) => ScheduledTaskCaller | undefined,
 ): readonly ToolDefinition<any, ScheduledToolDetails>[] {
   return [
-    createCreateScheduledTaskTool(bridge, fallbackWorkspaceId),
+    createCreateScheduledTaskTool(bridge, callerOf),
     createListScheduledTasksTool(bridge),
-    createUpdateScheduledTaskTool(bridge),
+    createUpdateScheduledTaskTool(bridge, callerOf),
   ];
 }
 
 export function createScheduledTaskRuntimeExtension(
   bridge: ScheduledTaskRuntimeBridge,
-  fallbackWorkspaceId: (ctx: ExtensionContext) => string | undefined,
+  callerOf: (ctx: ExtensionContext) => ScheduledTaskCaller | undefined,
 ): ExtensionFactory {
   return (pi: ExtensionAPI) => {
-    for (const tool of createScheduledTaskRuntimeTools(bridge, fallbackWorkspaceId)) {
+    for (const tool of createScheduledTaskRuntimeTools(bridge, callerOf)) {
       pi.registerTool(tool);
     }
   };

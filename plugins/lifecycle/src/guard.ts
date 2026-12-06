@@ -3,7 +3,7 @@ import type { Role } from "./roles.ts";
 import type { Stage } from "./stages.ts";
 
 const ALWAYS_EDITABLE = ["openspec", "backlog", `.pi${sep}task`];
-const STATE_FILE = `.pi${sep}task${sep}state.json`;
+const PROTECTED_FILES = [`.pi${sep}task${sep}state.json`, `.pi${sep}task${sep}workers.json`];
 
 /**
  * The lead edits nothing and the designer only the spec. For every other role, until the design
@@ -13,8 +13,9 @@ const STATE_FILE = `.pi${sep}task${sep}state.json`;
  */
 export function editAllowed(stage: Stage, absPath: string, root: string, role?: Role): boolean {
   const rel = relative(root, absPath);
-  // The stage lives in this file. It changes only through set_stage, or every gate could be skipped.
-  if (rel === STATE_FILE) return false;
+  // The stage lives in state.json. It changes only through set_stage, or every gate could be skipped.
+  // workers.json is written only by the plugin, so a worker cannot be hidden from the one-per-role rule.
+  if (PROTECTED_FILES.includes(rel)) return false;
   if (role === "lead") return false;
   const outside = rel === ".." || rel.startsWith(".." + sep);
   if (role === "designer") {

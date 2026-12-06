@@ -31,6 +31,8 @@ import {
 } from "../features/extensions/extension-view-panel";
 import { useExtensionViews } from "../features/extensions/use-extension-views";
 import { useExtensionCardActions } from "../features/extensions/use-extension-card-actions";
+import { useMcpCardActions } from "../features/mcp/use-mcp-card-actions";
+import { useSchemaSkewNotice } from "../features/conversation/use-schema-skew-notice";
 import { useExtensionHostActions } from "../features/extensions/use-extension-host-actions";
 import { useExtensionToolLabels } from "../features/extensions/extension-tool-labels";
 import { useSidePanelTabHintsVisible } from "../features/workbench/side-panel-tab-hints";
@@ -112,9 +114,6 @@ export default function App() {
   const [dockExpandedBySession, setDockExpandedBySession] = useState<Record<string, string>>({});
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const timelinePaneRef = useRef<HTMLDivElement | null>(null);
-  const [dismissedSchemaSkewSessionKeys, setDismissedSchemaSkewSessionKeys] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
   const [diffFileRequest, setDiffFileRequest] = useState<{
     readonly sessionKey: string;
     readonly request: DiffPanelFileRequest;
@@ -309,10 +308,10 @@ export default function App() {
     viewport.navigateToElement,
     viewport.setSearchMode,
   );
-  const showSchemaSkewNotice =
-    selectedTranscriptForSession?.schemaInfo?.writtenByNewerRuntime === true &&
-    Boolean(selectedSessionKey) &&
-    !dismissedSchemaSkewSessionKeys.has(selectedSessionKey);
+  const schemaSkew = useSchemaSkewNotice(
+    selectedTranscriptForSession?.schemaInfo?.writtenByNewerRuntime === true,
+    selectedSessionKey,
+  );
   const selectedSessionCommands = selectedSession
     ? (snapshot?.sessionCommandsBySession[selectedSessionKey] ?? [])
     : [];
@@ -447,16 +446,10 @@ export default function App() {
     focusComposer,
   });
 
-  const dismissSchemaSkewNotice = useCallback((sessionKey: string) => {
-    setDismissedSchemaSkewSessionKeys((current) => {
-      if (current.has(sessionKey)) {
-        return current;
-      }
-      const next = new Set(current);
-      next.add(sessionKey);
-      return next;
-    });
-  }, []);
+  const runMcpCardAction = useMcpCardActions(api, workbenchTarget);
+  const mcpSendBlocked = activeTranscript.some(
+    (item) => item.kind === "mcp-card" && !item.resolved,
+  );
 
   const openSettings = (workspaceId?: string, section?: SettingsSection) => {
     if (!api) {
@@ -610,6 +603,7 @@ export default function App() {
     flushComposerDraft,
     composerRef,
     requiresModelSelection: selectedSessionModelOnboarding.requiresModelSelection,
+    mcpSendBlocked,
     openTreeModal,
     handleMentionKeyDown: mentionMenu.handleMentionKeyDown,
     handleSlashKeyDown: slashMenu.handleSlashKeyDown,
@@ -1016,8 +1010,6 @@ export default function App() {
             ),
           )}
           onSetActiveView={setActiveView}
-          onOpenSkills={openSkills}
-          onOpenExtensions={openExtensions}
           onOpenSettings={openSettings}
           onArchiveSession={threadMenu.archive}
           onSelectSession={sidebarDrawer.thenDismiss(handleSelectSession)}
@@ -1153,7 +1145,7 @@ export default function App() {
             <>
               <section className="canvas canvas--thread">
                 <div className="conversation conversation--thread">
-                  {showSchemaSkewNotice ? (
+                  {schemaSkew.visible ? (
                     <div
                       className="schema-skew-notice"
                       role="status"
@@ -1167,7 +1159,7 @@ export default function App() {
                         type="button"
                         className="schema-skew-notice__dismiss"
                         aria-label="Dismiss notice"
-                        onClick={() => dismissSchemaSkewNotice(selectedSessionKey)}
+                        onClick={() => schemaSkew.dismiss(selectedSessionKey)}
                       >
                         Dismiss
                       </button>
@@ -1187,6 +1179,7 @@ export default function App() {
                     onOpenTurnChange={turnChanges.openTurnChange}
                     onOpenWorkspaceFileLine={handleOpenWorkspaceFileLine}
                     onExtensionAction={runExtensionCardAction}
+                    onMcpCardAction={runMcpCardAction}
                     extensionToolLabels={extensionToolLabels}
                     workspacePath={selectedWorkspace.path}
                     onForkFromMessage={
@@ -1212,6 +1205,7 @@ export default function App() {
                 attachments={composerAttachments}
                 queuedMessages={queuedComposerMessages}
                 editingQueuedMessageId={editingQueuedMessageId}
+                mcpSendBlocked={mcpSendBlocked}
                 composerDraft={composerDraft}
                 composerRef={composerRef}
                 runtime={selectedModelRuntime}

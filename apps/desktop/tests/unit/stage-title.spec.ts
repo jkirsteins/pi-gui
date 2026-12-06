@@ -12,6 +12,19 @@ test("a lead thread's stage tag is split from its title", () => {
   });
 });
 
+test("ready tag is split off the title", () => {
+  expect(splitStageTitle("[Ready] Ship it")).toEqual({ stage: "Ready", title: "Ship it" });
+});
+
+test("closed tag is split off the title", () => {
+  expect(splitStageTitle("[Closed] Drop it")).toEqual({ stage: "Closed", title: "Drop it" });
+  expect(splitStageTitle("[Closed] TASK-9: Drop it")).toEqual({
+    stage: "Closed",
+    backlogTask: "TASK-9",
+    title: "Drop it",
+  });
+});
+
 test("titles without a known stage tag are left alone", () => {
   for (const title of [
     "Reviewer: bump pi",

@@ -87,3 +87,137 @@ The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say 
 - **WHEN** `plugins/lifecycle/prompts/always.md` is read
 - **THEN** it says the lead edits no files and the designer edits only `openspec/`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules say the lead edits no files and the designer edits only the spec"`
+
+### Requirement: The lead leaves archiving to the app
+
+The lead's instructions for the Done stage SHALL tell it to report what was merged and SHALL NOT tell it to ask the user about archiving, to call `archive_child_threads`, or to tell the user to archive the lead thread from the sidebar. They SHALL say that the app offers the user to archive the task when the lead's turn ends.
+
+#### Scenario: Done step without archive questions
+
+- **WHEN** the lead's Done instructions are read
+- **THEN** they do not mention `archive_child_threads`, archiving worker threads, or archiving from the sidebar, and they say the app offers to archive the task
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's Done step leaves archiving to the app"`
+
+### Requirement: The implementer carries its work through
+
+The implementer's instructions SHALL tell it to keep working until every scenario in its brief passes and is pushed, to stop early only when it cannot go on without the lead or before a risky step, and to report to the lead when it stops early. They SHALL tell it not to stop to confirm a plan or to ask a question it can answer itself.
+
+#### Scenario: The implementer keeps working to the end
+
+- **WHEN** the implementer's instructions (`plugins/lifecycle/prompts/implementer.md`) are read
+- **THEN** they say to keep working until every scenario in the brief passes and is pushed, to stop early only when it cannot go on without the lead or before a risky step, and then to report to the lead
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the implementer keeps working until its scenarios pass and stops early only to report to the lead"`
+
+#### Scenario: The implementer does not stop to check in
+
+- **WHEN** the implementer's instructions are read
+- **THEN** they say not to stop to confirm a plan or to ask a question it can answer itself
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the implementer does not stop to confirm a plan or ask what it can answer itself"`
+
+### Requirement: The lead chooses implementer effort by a rule
+
+The lead's instructions SHALL give a rule for an implementer's effort: `medium` by default, `low` for mechanical work, `high` only after an earlier worker on the task failed a gate or stopped early because it skipped work, and `xhigh` only after a worker at `high` failed the same way. They SHALL tell the lead to ask the user, not raise effort, when a worker was wrong despite full context.
+
+#### Scenario: Medium by default and low for mechanical work
+
+- **WHEN** the Build section of the lead's instructions (`plugins/lifecycle/prompts/lead.md`) is read
+- **THEN** it says the implementer's effort is `medium` by default, and `low` for mechanical work
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts implementers at medium and uses low for mechanical work"`
+
+#### Scenario: High and xhigh only as escalation after skipped work
+
+- **WHEN** the Build section of the lead's instructions is read
+- **THEN** it says `high` is only for after an earlier worker failed a gate or stopped early because it skipped work, that `xhigh` is only for after a worker at `high` failed the same way, and it does not allow either for open design or difficulty up front
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead raises effort only after a worker skipped work"`
+
+#### Scenario: Wrong despite full context goes to the user
+
+- **WHEN** the Build section of the lead's instructions is read
+- **THEN** it says that when a worker was wrong although it had full context, more effort will not help and the lead asks the user
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead asks the user instead of raising effort when a worker was wrong despite full context"`
+
+#### Scenario: The old difficulty line is gone
+
+- **WHEN** the lead's instructions are read
+- **THEN** they no longer say "Choose the effort from the difficulty of the work"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead no longer chooses effort from difficulty alone"`
+
+### Requirement: The lead writes a reason line for raised effort
+
+The lead's instructions SHALL tell the lead that a brief with an effort above the role's default needs a second line `Reason: <text>` naming what the earlier worker skipped, and that the plugin refuses such a brief without it.
+
+#### Scenario: The lead is told to add a Reason line
+
+- **WHEN** the Build section of the lead's instructions is read
+- **THEN** it says an effort above the role's default needs a `Reason:` line right after the header, and that a brief without it is refused
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead adds a Reason line when it raises effort"`
+
+### Requirement: The babysitter never pushes to a finished pull request
+
+The babysitter's instructions SHALL tell it to re-check the pull request's state immediately before every push, and to push nothing, stop its scheduled task and report to the lead if the pull request is merged or closed.
+
+#### Scenario: Re-check before push
+
+- **WHEN** the babysitter's instructions are read
+- **THEN** they require a pull request state check immediately before every push, and say to push nothing and stop when it is merged or closed
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter re-checks the pull request before every push"`
+
+### Requirement: The babysitter targets its own thread as current
+
+The babysitter's instructions SHALL tell it to create its wake-up with `session_id: "current"`.
+
+#### Scenario: Wake-up target
+
+- **WHEN** the babysitter's instructions are read
+- **THEN** the step that creates the wake-up names `session_id: "current"` as the target
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter creates its wake-up with session_id current"`
+
+### Requirement: The lead stops the babysitter before merging
+
+The lead's Monitor instructions SHALL tell it, before running the merge, to stop the PR Babysitter with `stop_child_thread` unless it is idle.
+
+#### Scenario: Merge steps
+
+- **WHEN** the lead's Monitor instructions are read
+- **THEN** a merge step that comes before `gh pr merge` says to stop the PR Babysitter with `stop_child_thread` unless it is idle
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead stops the babysitter before merging"`
+
+### Requirement: The lead closes a task without merging only when the user decides it
+
+The lead's instructions SHALL say that when the user decides to drop the task without merging, the lead closes the task's pull request if one is open, with `gh pr close`, and then calls `set_stage` with `stage: "done"`, `outcome: "closed"` and the reason. They SHALL say the lead never does this on its own initiative or to get past a failing gate.
+
+#### Scenario: Close instructions in the lead prompt
+
+- **WHEN** the lead's instructions are read
+- **THEN** they contain `outcome: "closed"`, `gh pr close`, the phrase "only when the user decides" and the phrase "never to get past a failing gate"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead closes a task without merging only when the user decides it"`
+
+### Requirement: The merge card is the user's go-ahead
+
+The lead's Monitor instructions SHALL say that the app shows a merge card when the pull request is ready, that a `merge-approved` message counts as the user telling the lead to merge, and that the lead does not ask in prose whether to merge. The rule that the lead merges only on the user's word SHALL stay.
+
+#### Scenario: Lead Monitor instructions
+
+- **WHEN** the Monitor section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** it mentions `merge-approved` as the user telling the lead to merge, tells the lead not to ask in prose whether to merge, and still says to merge only when the user says so
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead treats the merge card as the go-ahead and does not ask in prose"`
+
+### Requirement: The lead starts each worker once
+
+The lead's instructions SHALL tell it to start each worker role at most once per task and to send every later piece of work for a role (a failed gate, added scenarios, review fixes) to that role's existing thread with `send_message_to_thread`. They SHALL say workers are listed under Task state, a second thread for a role is refused, and an unknown (archived) worker may be replaced.
+
+#### Scenario: Later work goes to the same worker
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** the Build section says the implementer is started once and later work for it goes to the same thread with `send_message_to_thread`, says workers are listed under Task state and a second thread for a role is refused, explains when a worker may be replaced, and does not contain "one implementer at a time"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts each worker role once and sends later work to the same thread"`
+
+### Requirement: The babysitter does not start an implementer
+
+The babysitter's instructions SHALL tell it to send a fix that changes behaviour to the lead with `send_message_to_thread`, so the lead hands it to the task's implementer. They SHALL NOT tell the babysitter to call `create_child_thread` or to write an implementer brief.
+
+#### Scenario: Behaviour fixes go through the lead
+
+- **WHEN** the babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
+- **THEN** they say a behaviour-changing fix goes to the lead with `send_message_to_thread`, and they contain neither `create_child_thread` nor `Role: implementer`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter sends behaviour fixes to the lead and starts no implementer"`

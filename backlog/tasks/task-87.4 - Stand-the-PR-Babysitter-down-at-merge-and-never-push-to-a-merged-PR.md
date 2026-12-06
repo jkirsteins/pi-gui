@@ -1,9 +1,10 @@
 ---
 id: TASK-87.4
 title: Stand the PR Babysitter down at merge, and never push to a merged PR
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T14:43:49Z'
+updated_date: '2026-12-06T21:28:59Z'
 labels:
   - lifecycle
   - plugin
@@ -32,10 +33,22 @@ The Done gate (plugins/lifecycle/src/gates.ts, set_stage done) checks the merge 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When a task enters Done, every active scheduled task whose originSessionId or target session belongs to one of the task's threads is completed by code, with no agent tool call
-- [ ] #2 When a task enters Done, a running babysitter of that task is stopped (using the stop capability from TASK-87.3)
-- [ ] #3 prompts/babysitter.md tells the babysitter to re-check the PR state immediately before every push, and to push nothing and stop if the PR is merged or closed; a test in plugins/lifecycle/test asserts this rule is present
-- [ ] #4 prompts/lead.md tells the lead, before merging, to stop the babysitter or confirm it is idle; a test in plugins/lifecycle/test asserts this
-- [ ] #5 prompts/babysitter.md names how to target its own thread when creating its wake-up (its session id), so it does not guess current
-- [ ] #6 An end-to-end check: with a babysitter mid-run, the lead merges and moves to Done, and afterwards the PR head branch has no commit after mergedAt and no schedule of the task is active
+- [x] #1 When a task enters Done, every active scheduled task whose originSessionId or target session belongs to one of the task's threads is completed by code, with no agent tool call
+- [x] #2 When a task enters Done, a running babysitter of that task is stopped (using the stop capability from TASK-87.3)
+- [x] #3 prompts/babysitter.md tells the babysitter to re-check the PR state immediately before every push, and to push nothing and stop if the PR is merged or closed; a test in plugins/lifecycle/test asserts this rule is present
+- [x] #4 prompts/lead.md tells the lead, before merging, to stop the babysitter or confirm it is idle; a test in plugins/lifecycle/test asserts this
+- [x] #5 prompts/babysitter.md names how to target its own thread when creating its wake-up (its session id), so it does not guess current
+- [x] #6 An end-to-end check: with a babysitter mid-run, the lead merges and moves to Done, and afterwards the PR head branch has no commit after mergedAt and no schedule of the task is active
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06 as part of OpenSpec change stop-babysitter-after-merge (with all of TASK-87).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Entering done emits pi-gui:task-done; the app stops the lead's running descendants and completes their active schedules. Lifecycle push guard refuses git push when the branch's PR is merged or closed. Babysitter re-checks the PR before every push and uses session_id current; the lead stops the babysitter before merging. Tests: task-done-stand-down.spec.ts, push-guard.test.ts, lifecycle-push-guard.test.ts, task-done.test.ts, prompts.test.ts. Follow-up TASK-157. Merged in PR #28 (merge commit 478ffd47, 2026-12-06), OpenSpec change stop-babysitter-after-merge (archived 2026-12-06). Each acceptance criterion is covered by a scenario check in openspec/specs (scheduled-tasks, thread-archive, child-thread-control, push-guard, task-stages, role-instructions). All 24 passed in the PR gate and again on the final head. Review notes filed as TASK-155, TASK-156, TASK-157.
+<!-- SECTION:FINAL_SUMMARY:END -->
