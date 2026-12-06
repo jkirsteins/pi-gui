@@ -10,6 +10,7 @@ import {
   applyHostUiRequestToExtensionUiState,
   type GenerateThreadTitleOptions,
   isExtensionUiDialogRequest,
+  type McpCliResult,
   PiSdkDriver,
   type PiSdkDriverConfig,
   SessionLeasedError,
@@ -1892,6 +1893,37 @@ export class DesktopAppStore {
       errors: [...listing.errors],
       codemodeAlwaysOn: await this.driver.runtimeSupervisor.getCodemodeAlwaysOn(ws),
     };
+  }
+
+  /** Runs one `pi mcp` subcommand of the bundled pi in the folder, for the MCP status owner. */
+  async runMcpCli(
+    workspaceId: string,
+    args: readonly string[],
+    options: { readonly signal?: AbortSignal; readonly onStdout?: (chunk: string) => void },
+  ): Promise<McpCliResult> {
+    await this.initialize();
+    const ws = this.workspaceRefFromState(workspaceId);
+    if (!ws) {
+      throw new Error(`Unknown workspace: ${workspaceId}`);
+    }
+    return this.driver.runtimeSupervisor.runMcpCli(ws, args, options);
+  }
+
+  /** Whether the folder's `mcp.json` files hold a server that is switched on. */
+  hasEnabledMcpServers(workspaceId: string): boolean {
+    const ws = this.workspaceRefFromState(workspaceId);
+    return ws
+      ? this.driver.runtimeSupervisor.listMcpServers(ws).servers.some((server) => server.enabled)
+      : false;
+  }
+
+  /** The folder's servers that sign in with OAuth, by name and scope. */
+  listMcpOAuthServers(workspaceId: string): readonly {
+    readonly name: string;
+    readonly scope: McpServerScope;
+  }[] {
+    const ws = this.workspaceRefFromState(workspaceId);
+    return ws ? this.driver.runtimeSupervisor.listMcpOAuthServers(ws) : [];
   }
 
   async addMcpServer(workspaceId: string, server: NewMcpServerInput): Promise<DesktopAppState> {

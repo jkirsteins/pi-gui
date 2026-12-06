@@ -16,8 +16,10 @@ import {
   type CustomProviderConfig,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type McpRefreshMode,
   type McpServerScope,
   type McpServersSnapshot,
+  type McpWorkspaceStatus,
   type NewMcpServerInput,
   type ChangedFilesResult,
   type DesktopNotificationPermissionStatus,
@@ -430,6 +432,36 @@ contextBridge.exposeInMainWorld("piApp", {
       name,
       enabled,
     ) as Promise<DesktopAppState>,
+  getMcpStatus: (workspaceId: string) =>
+    ipcRenderer.invoke(desktopIpc.getMcpStatus, workspaceId) as Promise<McpWorkspaceStatus>,
+  refreshMcpStatus: (workspaceId: string, mode: McpRefreshMode) =>
+    ipcRenderer.invoke(
+      desktopIpc.refreshMcpStatus,
+      workspaceId,
+      mode,
+    ) as Promise<McpWorkspaceStatus>,
+  signInMcpServer: (workspaceId: string, scope: McpServerScope, name: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.signInMcpServer,
+      workspaceId,
+      scope,
+      name,
+    ) as Promise<McpWorkspaceStatus>,
+  cancelMcpSignIn: (workspaceId: string, name: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.cancelMcpSignIn,
+      workspaceId,
+      name,
+    ) as Promise<McpWorkspaceStatus>,
+  signOutMcpServer: (workspaceId: string, scope: McpServerScope, name: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.signOutMcpServer,
+      workspaceId,
+      scope,
+      name,
+    ) as Promise<McpWorkspaceStatus>,
+  onMcpStatusChanged: (listener: (status: McpWorkspaceStatus) => void) =>
+    subscribeIpc(desktopIpc.mcpStatusChanged, listener),
   setCodemodeAlwaysOn: (workspaceId: string, alwaysOn: boolean) =>
     ipcRenderer.invoke(
       desktopIpc.setCodemodeAlwaysOn,
