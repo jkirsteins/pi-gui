@@ -860,6 +860,7 @@ export default function App() {
   const extensionDialogs = {
     dialogs: selectedExtensionUi?.pendingDialogs,
     onRespond: handleRespondToExtensionDialog,
+    canReply: selectedSession?.status === "running",
   };
 
   const handleToggleExtensionDock = () => {

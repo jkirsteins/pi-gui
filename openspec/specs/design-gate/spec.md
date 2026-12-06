@@ -81,3 +81,9 @@ The system SHALL show, in the request to approve a design, what the change says 
 - **WHEN** a change has no proposal, or its "What Changes" section is very long
 - **THEN** the scenarios are still listed, and a long section is cut with a pointer to the proposal
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a change without a proposal still lists its scenarios, and a long proposal is cut"`
+
+#### Scenario: Markdown that could break the request
+
+- **WHEN** the long section is cut inside a code block, or a scenario's command contains a backtick
+- **THEN** the code block is closed so the scenarios after it render normally, and the command is still shown as code
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a proposal cut inside a code block does not swallow the rest of the summary"`

@@ -10,6 +10,12 @@ The system SHALL draw a confirmation or a choice requested for a thread as a car
 - **THEN** a card in the composer footer shows the title and the rendered message, no modal or backdrop is shown, the message box still takes typing, and confirming closes the card and keeps the typed draft
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
 
+#### Scenario: Confirmation without a message
+
+- **WHEN** a thread is asked to confirm something with a title only, first idle and then running
+- **THEN** the card shows the title, and offers "or type a reply below" only while the thread is running
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
+
 #### Scenario: Text prompt
 
 - **WHEN** a thread is asked for a line of text
@@ -56,7 +62,7 @@ The system SHALL mark a thread that has a question or prompt open as waiting for
 
 ### Requirement: A typed reply answers a question
 
-The system SHALL, when the user sends a message in a running thread that has an open question, close the question unanswered and deliver the message to the running turn at once instead of queueing it for after the turn.
+The system SHALL, when the user sends a message in a running thread that has an open question, close the question unanswered and deliver the message to the running turn at once instead of queueing it for after the turn, whatever delivery mode the message was sent with. A message sent to the thread by another agent SHALL NOT close a question.
 
 #### Scenario: Reply instead of clicking
 
@@ -64,9 +70,37 @@ The system SHALL, when the user sends a message in a running thread that has an 
 - **THEN** the card closes, no question is left open, and the reply is shown in the thread and not as a queued message
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
 
+#### Scenario: Reply sent as a follow-up
+
+- **WHEN** the user's reply to an open question is sent as a follow-up, as a steer, or with no mode
+- **THEN** it is delivered as a steer and the question is closed
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/question-dialogs.spec.ts -g "the user's reply to an open question steers the turn, whatever mode the window asked for"`
+
+#### Scenario: Message from another agent
+
+- **WHEN** another agent sends a message to a thread that has an open question
+- **THEN** the message keeps its own delivery mode and the question stays open
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/question-dialogs.spec.ts -g "a message from another agent leaves the question open and keeps its own mode"`
+
+### Requirement: Stopping a run closes its questions
+
+The system SHALL close a thread's open questions unanswered when the user stops that thread's run, so a tool waiting on a question cannot keep the run alive.
+
+#### Scenario: Stop with a question open
+
+- **WHEN** a choice is open in a running thread and the user presses Stop
+- **THEN** the card closes and no question is left open
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
+
 ### Requirement: An agent can ask the user to choose
 
-The system SHALL offer agents an `ask_user` tool that takes a question and 2 to 4 distinct options, shows them to the user, and reports the user's choice, or that the question was closed without one.
+The system SHALL offer agents an `ask_user` tool that takes a question and 2 to 4 distinct options, shows them to the user, and reports the user's choice, or that the question was closed without one. The tool SHALL refuse to ask for a worker of a task, which puts its questions to its lead, and for a thread whose brief could not be read.
+
+#### Scenario: Who may ask
+
+- **WHEN** a lead, an ordinary thread, a worker of a task, and a thread with an unreadable brief each want to ask the user
+- **THEN** the lead and the ordinary thread may, and the worker and the blocked thread may not
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "only leads and ordinary threads may ask the user"`
 
 #### Scenario: Bad question
 

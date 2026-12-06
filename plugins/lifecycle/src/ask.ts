@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Assignment } from "./assign.ts";
 import { parseChange } from "./spec.ts";
 
 const PROPOSAL_LIMIT = 900;
@@ -26,6 +27,26 @@ export function answerText(question: string, answer: string | undefined): string
   ].join(" ");
 }
 
+/** Workers put their questions to their lead; a thread with a broken brief does no work. */
+export function mayAskUser(lifecycleActive: boolean, assignment: Assignment): boolean {
+  if (assignment.kind === "blocked") return false;
+  return !(lifecycleActive && assignment.kind === "role" && assignment.role !== "lead");
+}
+
+/** Inline code that stays code when the text itself contains a backtick. */
+export function codeSpan(text: string): string {
+  return text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``;
+}
+
+/** Shortens a long section at a line break, closing a code block the cut would leave open. */
+function cut(markdown: string): string {
+  const head = markdown.slice(0, PROPOSAL_LIMIT);
+  const lineEnd = head.lastIndexOf("\n");
+  const kept = (lineEnd > PROPOSAL_LIMIT / 2 ? head.slice(0, lineEnd) : head).trimEnd();
+  const openFence = (kept.match(/^```/gm) ?? []).length % 2 === 1;
+  return `${kept}${openFence ? "\n```\n\n" : " "}... (more in proposal.md)`;
+}
+
 function section(markdown: string, heading: string): string {
   const lines = markdown.split("\n");
   const start = lines.findIndex((line) => line.trim().toLowerCase() === `## ${heading}`);
@@ -44,8 +65,7 @@ export function designSummary(changeDir: string, change: string): string {
   let changes = existsSync(proposalPath)
     ? section(readFileSync(proposalPath, "utf8"), "what changes")
     : "";
-  if (changes.length > PROPOSAL_LIMIT)
-    changes = `${changes.slice(0, PROPOSAL_LIMIT).trimEnd()} ... (more in proposal.md)`;
+  if (changes.length > PROPOSAL_LIMIT) changes = cut(changes);
 
   const { requirements } = parseChange(changeDir);
   const count = requirements.reduce((sum, requirement) => sum + requirement.scenarios.length, 0);
@@ -56,7 +76,7 @@ export function designSummary(changeDir: string, change: string): string {
   );
   for (const requirement of requirements) {
     const scenarios = requirement.scenarios.map(
-      (scenario) => `- ${scenario.name}  \n  \`${scenario.verifiedBy ?? "no check"}\``,
+      (scenario) => `- ${scenario.name}  \n  ${codeSpan(scenario.verifiedBy ?? "no check")}`,
     );
     parts.push([`**${requirement.name}**`, "", ...scenarios].join("\n"));
   }

@@ -228,3 +228,59 @@ test("typing a reply while a question is open closes it and steers the running t
     await harness.close();
   }
 });
+
+test("stopping a run closes its open question", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-stop")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    await markRunning(harness, window, sessionRef);
+    await ask(harness, sessionRef, {
+      kind: "select",
+      requestId: "which-way",
+      title: "Which way should this go?",
+      options: ["Lazy picker", "Add everything"],
+    });
+    const card = window.locator("[data-question-card]");
+    await expect(card).toBeVisible();
+
+    await window.getByRole("button", { name: "Stop run" }).click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a confirmation without a message still draws, and the reply hint shows only while running", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-bare")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    await ask(harness, sessionRef, {
+      kind: "confirm",
+      requestId: "bare",
+      title: "Proceed?",
+    } as never);
+    const card = window.locator("[data-question-card]");
+    await expect(card).toContainText("Proceed?");
+    await expect(card).not.toContainText("or type a reply below");
+
+    await markRunning(harness, window, sessionRef);
+    await expect(card).toContainText("or type a reply below");
+  } finally {
+    await harness.close();
+  }
+});

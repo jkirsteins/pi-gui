@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import {
+  composerDelivery,
   isQuestionDialog,
   pendingModalDialog,
   pendingQuestion,
@@ -41,5 +42,35 @@ test("leaving a thread closes its text prompts and keeps its questions", () => {
   expect(splitDialogsOnLeave([confirm, input, select, editor])).toEqual({
     kept: [confirm, select],
     cancelled: [input, editor],
+  });
+});
+
+test("the user's reply to an open question steers the turn, whatever mode the window asked for", () => {
+  for (const requested of ["followUp", "steer", undefined] as const) {
+    expect(composerDelivery({ requested, userSubmit: true, hasQuestion: true })).toEqual({
+      deliverAs: "steer",
+      closesQuestions: true,
+    });
+  }
+});
+
+test("a message from another agent leaves the question open and keeps its own mode", () => {
+  expect(composerDelivery({ requested: "followUp", userSubmit: false, hasQuestion: true })).toEqual(
+    { deliverAs: "followUp", closesQuestions: false },
+  );
+  expect(composerDelivery({ requested: "steer", userSubmit: false, hasQuestion: true })).toEqual({
+    deliverAs: "steer",
+    closesQuestions: false,
+  });
+});
+
+test("without an open question a message is queued as the window asked, a follow-up by default", () => {
+  expect(composerDelivery({ requested: undefined, userSubmit: true, hasQuestion: false })).toEqual({
+    deliverAs: "followUp",
+    closesQuestions: false,
+  });
+  expect(composerDelivery({ requested: "steer", userSubmit: true, hasQuestion: false })).toEqual({
+    deliverAs: "steer",
+    closesQuestions: false,
   });
 });

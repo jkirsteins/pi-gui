@@ -12,6 +12,7 @@ import type {
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
+import { composerDelivery } from "../../contracts/question-dialogs";
 import {
   formatSessionConfigStatus,
   composerSubmitNeedsSenderView,
@@ -476,7 +477,10 @@ async function submitComposer(
     return store.withError("Create or select a session before sending a message.");
   }
 
-  return submitComposerToSession(store, sessionRef, textInput, attachments, options);
+  return submitComposerToSession(store, sessionRef, textInput, attachments, {
+    ...options,
+    userSubmit: true,
+  });
 }
 
 async function submitComposerToSession(
@@ -487,6 +491,8 @@ async function submitComposerToSession(
   options: {
     readonly deliverAs?: "steer" | "followUp";
     readonly allowCommands?: boolean;
+    /** Set for the user's own composer submit, never for a message from another agent. */
+    readonly userSubmit?: boolean;
   } = {},
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
@@ -535,10 +541,11 @@ async function submitComposerToSession(
     }
 
     if (isRunning && !resolvedRuntimeSlashCommand) {
-      // A reply typed while a question is open answers it: the question closes unanswered and
-      // the reply reaches the agent with that result instead of waiting for the turn to end.
-      const answersQuestion = store.hasPendingQuestion(sessionRef);
-      const deliverAs = options.deliverAs ?? (answersQuestion ? "steer" : "followUp");
+      const { deliverAs, closesQuestions } = composerDelivery({
+        requested: options.deliverAs,
+        userSubmit: options.userSubmit === true,
+        hasQuestion: store.hasPendingQuestion(sessionRef),
+      });
       const nextMessage = buildQueuedComposerMessage({
         existing: editingState
           ? store
@@ -577,8 +584,11 @@ async function submitComposerToSession(
       // Hand the message to the driver before any await: the session may settle meanwhile, and
       // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
       await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
-      if (answersQuestion) {
-        await store.closePendingQuestions(sessionRef);
+      if (closesQuestions) {
+        // The reply is queued already, so a failure here must not hand the draft back.
+        await store.closePendingQuestions(sessionRef).catch((error: unknown) => {
+          console.error("[main] closing the answered question failed", error);
+        });
       }
       await store.persistComposerAttachments(key, []);
       return store.refreshState({
@@ -722,6 +732,8 @@ async function cancelCurrentRun(
   }
 
   try {
+    // A tool waiting on a question would keep the run alive, so Stop answers it with "no".
+    await store.closePendingQuestions(sessionRef);
     await store.driver.cancelCurrentRun(sessionRef);
     // The queued message-end event owns this clear, so a delayed host event queue
     // can still associate the partial live row with its persisted Pi entry.

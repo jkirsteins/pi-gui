@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { answerText, askError, designSummary } from "../src/ask.ts";
+import { answerText, askError, designSummary, mayAskUser } from "../src/ask.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
@@ -230,9 +230,7 @@ export default function lifecycle(pi: ExtensionAPI) {
     // A backlog may have been created since this thread started, by this thread or another.
     await registerBacklog(place);
     const backlogPrompt = place.hasBacklog ? "backlog" : "no-backlog";
-    // Workers put their questions to their lead, so only leads and ordinary threads ask the user.
-    const worker = place.active && assignment.kind === "role" && assignment.role !== "lead";
-    if (ctx.hasUI && !worker && assignment.kind !== "blocked") add("ask");
+    if (ctx.hasUI && mayAskUser(place.active, assignment)) add("ask");
     if (place.active) {
       const state = stateOf(place);
       add("always");
@@ -420,8 +418,13 @@ export default function lifecycle(pi: ExtensionAPI) {
       },
       required: ["question", "options"],
     } as never,
-    async execute(_id, params, _signal, _onUpdate, ctx) {
+    async execute(_id, params, signal, _onUpdate, ctx) {
       const { question, options } = params as { question?: unknown; options?: unknown };
+      place ??= await locate(ctx);
+      if (!mayAskUser(place?.active === true, assignment))
+        return text(
+          "Workers do not ask the user. Put the question to your lead with send_message_to_thread and end your turn.",
+        );
       const error = askError(question, options);
       if (error) return text(error);
       if (!ctx.hasUI)
@@ -429,7 +432,8 @@ export default function lifecycle(pi: ExtensionAPI) {
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
         );
       const labels = (options as string[]).map((option) => option.trim());
-      const answer = await ctx.ui.select((question as string).trim(), labels);
+      // The signal closes the card when the run is stopped.
+      const answer = await ctx.ui.select((question as string).trim(), labels, { signal });
       return text(answerText((question as string).trim(), answer));
     },
   });
@@ -476,7 +480,7 @@ export default function lifecycle(pi: ExtensionAPI) {
       },
       required: ["stage"],
     } as never,
-    async execute(_id, params, _signal, _onUpdate, ctx) {
+    async execute(_id, params, signal, _onUpdate, ctx) {
       place ??= await locate(ctx);
       if (!place?.active) return text("The task lifecycle is not active in this folder.");
       if (assignment.kind !== "role" || assignment.role !== "lead")
@@ -516,9 +520,11 @@ export default function lifecycle(pi: ExtensionAPI) {
           const verdict = await gateAgent(ctx, "design", readTree(dir, root));
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+          // The signal closes the card when the run is stopped.
           const approved = await ctx.ui.confirm(
             `Approve design: ${next.taskName}`,
             designSummary(dir, next.change),
+            { signal },
           );
           if (!approved)
             return text(

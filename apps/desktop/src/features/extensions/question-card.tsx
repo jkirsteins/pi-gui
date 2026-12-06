@@ -8,12 +8,14 @@ import { ExtensionDialog } from "./extension-session-ui";
 interface PendingDialogsProps {
   readonly dialogs: readonly SessionExtensionDialogRecord[] | undefined;
   readonly onRespond: (response: HostUiResponse) => void;
+  /** The thread is running, so a typed reply answers its question. */
+  readonly canReply?: boolean;
 }
 
 /** The thread's oldest open question, as a card. Nothing when there is none. */
-export function PendingQuestionCard({ dialogs, onRespond }: PendingDialogsProps) {
+export function PendingQuestionCard({ dialogs, onRespond, canReply }: PendingDialogsProps) {
   const dialog = pendingQuestion(dialogs);
-  return dialog ? <QuestionCard dialog={dialog} onRespond={onRespond} /> : null;
+  return dialog ? <QuestionCard dialog={dialog} onRespond={onRespond} canReply={canReply} /> : null;
 }
 
 /** The thread's oldest open text prompt, as a modal. Nothing when there is none. */
@@ -29,9 +31,11 @@ export function ModalPrompt({ dialogs, onRespond }: PendingDialogsProps) {
 export function QuestionCard({
   dialog,
   onRespond,
+  canReply = false,
 }: {
   readonly dialog: SessionExtensionDialogRecord;
   readonly onRespond: (response: HostUiResponse) => void;
+  readonly canReply?: boolean;
 }) {
   const titleId = useId();
   if (dialog.kind !== "confirm" && dialog.kind !== "select") {
@@ -48,7 +52,7 @@ export function QuestionCard({
       <div className="question-card__title" id={titleId}>
         {dialog.title}
       </div>
-      {dialog.kind === "confirm" && dialog.message.trim() ? (
+      {dialog.kind === "confirm" && dialog.message?.trim() ? (
         <div className="question-card__body" data-testid="question-card-body">
           <MessageMarkdown text={dialog.message} />
         </div>
@@ -84,7 +88,7 @@ export function QuestionCard({
         >
           {dialog.kind === "confirm" ? "Cancel" : "Dismiss"}
         </button>
-        <span className="question-card__hint">or type a reply below</span>
+        {canReply ? <span className="question-card__hint">or type a reply below</span> : null}
       </div>
     </section>
   );

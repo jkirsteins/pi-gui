@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answerText, askError, designSummary } from "../src/ask.ts";
+import { answerText, askError, codeSpan, designSummary, mayAskUser } from "../src/ask.ts";
 
 function change(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "lifecycle-ask-"));
@@ -106,4 +106,41 @@ The system SHALL greet.
   );
   assert.match(long, /\.\.\. \(more in proposal\.md\)/);
   assert.ok(long.length < 2400, `summary is ${long.length} characters`);
+});
+
+test("a proposal cut inside a code block does not swallow the rest of the summary", () => {
+  const fenced = `## What Changes\n\n${"Some text about the change. ".repeat(30)}\n\n\`\`\`ts\n${"const value = 1;\n".repeat(40)}\`\`\`\n`;
+  const summary = designSummary(
+    change({
+      "proposal.md": fenced,
+      "specs/greeting/spec.md": `## ADDED Requirements
+
+### Requirement: Greeting
+The system SHALL greet.
+
+#### Scenario: Known user
+- **WHEN** Ann opens the app
+- **THEN** it says hello
+- **Verified by:** \`node --test greeting\`
+`,
+    }),
+    "greeting",
+  );
+  const beforeCriteria = summary.slice(0, summary.indexOf("**Acceptance criteria**"));
+  assert.equal((beforeCriteria.match(/```/g) ?? []).length % 2, 0, "code fences are balanced");
+  assert.match(summary, /\(more in proposal\.md\)/);
+});
+
+test("a check that contains a backtick is still shown as code", () => {
+  assert.equal(codeSpan("node --test greeting"), "`node --test greeting`");
+  assert.equal(codeSpan("echo `date`"), "`` echo `date` ``");
+});
+
+test("only leads and ordinary threads may ask the user", () => {
+  assert.equal(mayAskUser(true, { kind: "role", role: "lead" }), true);
+  assert.equal(mayAskUser(false, { kind: "none" }), true);
+  assert.equal(mayAskUser(false, { kind: "role", role: "implementer" }), true);
+  assert.equal(mayAskUser(true, { kind: "role", role: "implementer" }), false);
+  assert.equal(mayAskUser(true, { kind: "role", role: "reviewer" }), false);
+  assert.equal(mayAskUser(true, { kind: "blocked", error: "bad brief" }), false);
 });
