@@ -195,3 +195,29 @@ test("the babysitter sends behaviour fixes to the lead and starts no implementer
   assert.doesNotMatch(text, /create_child_thread/);
   assert.doesNotMatch(text, /Role: implementer/);
 });
+
+test("the lead marks the pull request ready only after review", () => {
+  const lead = read("lead.md");
+  const pr = section(lead, "PR");
+  assert.ok(!pr.includes("gh pr ready"));
+  assert.match(pr, /stays a draft/);
+  const review = section(lead, "Review");
+  const ready = review.indexOf("gh pr ready");
+  assert.ok(ready > review.indexOf("push"), "ready after the push");
+  assert.ok(ready < review.indexOf('stage: "monitor"'), "ready before monitor");
+});
+
+test("the reviewer pins the reviewed commit and edits nothing but the review log", () => {
+  const reviewer = read("reviewer.md");
+  assert.match(reviewer, /headRefOid/);
+  assert.match(reviewer, /Edit no file except `\.pi\/task\/review-log\.md`/);
+});
+
+test("the reviewer says whether each blocking reproduction was run or reasoned", () => {
+  assert.match(read("reviewer.md"), /BLOCKING finding[^\n]*\b(run|ran)\b[^\n]*reasoned/i);
+});
+
+test("a review on the fallback model is reported to the lead and the user", () => {
+  assert.match(read("reviewer.md"), /fallback model/i);
+  assert.match(read("lead.md"), /fallback model/i);
+});

@@ -34,8 +34,8 @@ import {
   changeDir,
   designToBuild,
   merged,
-  pushedState,
-  reviewClear,
+  monitorEntry,
+  reviewEntry,
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
@@ -337,13 +337,26 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
       const target = resolveRole(brief.role, roleTable, brief.effort);
-      const model = ctx.modelRegistry.find(target.provider, target.modelId);
-      if (!model || !(await pi.setModel(model))) {
-        remember({
-          kind: "blocked",
-          error: `Model ${target.provider}/${target.modelId} for role ${brief.role} is not available.`,
+      const trySet = async (m: { provider: string; modelId: string }) => {
+        const model = ctx.modelRegistry.find(m.provider, m.modelId);
+        return model !== undefined && (await pi.setModel(model));
+      };
+      const primary = `${target.provider}/${target.modelId}`;
+      if (!(await trySet(target))) {
+        const fb = target.fallback;
+        const fallback = fb ? `${fb.provider}/${fb.modelId}` : undefined;
+        if (!fb || !(await trySet(fb))) {
+          remember({
+            kind: "blocked",
+            error: `Model ${primary}${fallback ? ` and its fallback ${fallback}` : ""} for role ${brief.role} ${fallback ? "are" : "is"} not available.`,
+          });
+          return;
+        }
+        pi.sendMessage({
+          customType: "lifecycle-model-fallback",
+          content: `The ${brief.role} role runs on ${fallback} because ${primary} is not available (no sign-in or unknown model). To use ${primary}, sign in with /login ${target.provider} and start the role again.`,
+          display: true,
         });
-        return;
       }
       pi.setThinkingLevel(target.effort as never);
       pi.setSessionName(
@@ -674,12 +687,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           ? buildToPr(root, state.change, nodeExec, state.approvedSpec)
           : needChange();
       case "review":
-        return pushedState(root, nodeExec);
-      case "monitor": {
-        const review = reviewClear(root);
-        const pushed = await pushedState(root, nodeExec);
-        return { ok: review.ok && pushed.ok, failures: [...review.failures, ...pushed.failures] };
-      }
+        return reviewEntry(root, nodeExec);
+      case "monitor":
+        return monitorEntry(root, nodeExec);
       case "done":
         return merged(root, nodeExec);
       default:
