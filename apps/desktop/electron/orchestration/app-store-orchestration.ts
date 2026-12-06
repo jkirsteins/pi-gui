@@ -68,6 +68,7 @@ const MIN_SUPERVISION_INTERVAL_MS = 250;
 const CHILD_START_TIMEOUT_MS = 10_000;
 const CHILD_RUNNING_FAILURE_GRACE_MS = 1_000;
 const pendingCreateChildThreadToolCalls = new Set<string>();
+const launchingChildren = new Set<string>();
 const execFileAsync = promisify(execFile);
 
 interface OrchestrationStateView {
@@ -333,17 +334,28 @@ async function createChildThreadRecord(
       publishSelectedTranscript: false,
     });
 
-    const briefRequestedAt = new Date().toISOString();
+    // The marker exists before the launch so a worker that reports during it clears it. While
+    // launching, no notice is sent: a launch that fails is reported by this tool's own error.
+    launchingChildren.add(child.id);
+    setNoticeDue(store, child.id, { requestedAt: new Date().toISOString(), runSeen: false });
     let deliveryStatus: CreatedChildThreadResult["deliveryStatus"];
     try {
       deliveryStatus = await launchInitialChildPrompt(store, childRef, prompt);
     } catch (error) {
+      launchingChildren.delete(child.id);
+      setNoticeDue(store, child.id, undefined);
       markInitialPromptDeliveryFailed(store, child.id, error);
       await store.persistUiState();
       throw error;
     }
+    launchingChildren.delete(child.id);
     // The brief started a run (running, or already answered), so the parent is owed a notice.
-    expectChildNotice(store, child.id, true, briefRequestedAt);
+    const launched = store.orchestrationChildren().find((entry) => entry.id === child.id);
+    if (launched?.noticeDue) {
+      const marked = { ...launched, noticeDue: { ...launched.noticeDue, runSeen: true } };
+      setNoticeDue(store, child.id, marked.noticeDue);
+      checkChildNotice(store, marked);
+    }
     await store.persistUiState();
 
     return {
@@ -858,6 +870,14 @@ async function sendMessageToThreadToolResult(
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
   const targetProject = projectOf(workspaces, target.sessionRef.workspaceId);
   const crossProject = senderProject?.id !== targetProject?.id;
+  const reporterBefore = store
+    .orchestrationChildren()
+    .find(
+      (child) =>
+        child.noticeDue &&
+        sessionKey(childSessionRef(child)) === sessionKey(parentRef) &&
+        sessionKey(parentSessionRef(child)) === sessionKey(target.sessionRef),
+    );
   // A message to an idle thread returns only after its run ends, so the notice is owed from
   // before delivery. A failed delivery puts the earlier state back.
   const priorNoticeDue = target.child?.noticeDue;
@@ -894,17 +914,14 @@ async function sendMessageToThreadToolResult(
       return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
     }
   }
-  const reporter = store
-    .orchestrationChildren()
-    .find(
-      (child) =>
-        child.noticeDue &&
-        sessionKey(childSessionRef(child)) === sessionKey(parentRef) &&
-        sessionKey(parentSessionRef(child)) === sessionKey(target.sessionRef),
-    );
-  if (reporter) {
-    setNoticeDue(store, reporter.id, undefined);
-    await store.persistUiState();
+  // The delivery above can last as long as the parent's whole run, and in it the parent may
+  // have asked this child for more work. That newer request keeps its own marker.
+  if (reporterBefore?.noticeDue) {
+    const reporter = store.orchestrationChildren().find((child) => child.id === reporterBefore.id);
+    if (reporter?.noticeDue?.requestedAt === reporterBefore.noticeDue.requestedAt) {
+      setNoticeDue(store, reporter.id, undefined);
+      await store.persistUiState();
+    }
   }
   if (target.child) {
     updateChildSupervisionLoop(
@@ -1123,9 +1140,8 @@ function expectChildNotice(
   store: OrchestrationOwnerHost,
   childThreadId: string,
   runSeen: boolean,
-  requestedAt = new Date().toISOString(),
 ): void {
-  setNoticeDue(store, childThreadId, { requestedAt, runSeen });
+  setNoticeDue(store, childThreadId, { requestedAt: new Date().toISOString(), runSeen });
   const child = store.orchestrationChildren().find((entry) => entry.id === childThreadId);
   if (child) checkChildNotice(store, child);
 }
@@ -1151,7 +1167,7 @@ function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDr
  */
 function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChildThread): void {
   const due = child.noticeDue;
-  if (!due) return;
+  if (!due || launchingChildren.has(child.id)) return;
   const ref = childSessionRef(child);
   const session = store.sessionFromState(ref);
   if (!session) return;

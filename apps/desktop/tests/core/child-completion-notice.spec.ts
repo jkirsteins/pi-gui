@@ -388,6 +388,47 @@ test("a worker that reports gets no extra notice", async () => {
   }
 });
 
+test("a follow-up sent in answer to the worker's report gets a notice", async () => {
+  test.setTimeout(90_000);
+  let parentSessionId = "";
+  const childKnown = deferred();
+  let childThreadId = "";
+  const server = await startModelServer({
+    child: (request) => {
+      if (lastUser(request).includes("Fix F2 please")) return { text: "Fixed F2 reply" };
+      return endsWithToolResult(request)
+        ? { text: "Reported, finishing." }
+        : {
+            tool: "send_message_to_thread",
+            args: { thread_id: parentSessionId, message: "Report R1" },
+          };
+    },
+    parent: async (request) => {
+      if (firstUser(request) !== "Report R1") return undefined;
+      if (endsWithToolResult(request)) return { text: "Asked for the fix." };
+      if (lastUser(request) !== "Report R1") return undefined;
+      await childKnown.promise;
+      return {
+        tool: "send_message_to_thread",
+        args: { thread_id: childThreadId, message: "Fix F2 please" },
+      };
+    },
+  });
+  const rig = await startRig(server);
+  parentSessionId = rig.parent.sessionId;
+  try {
+    await createChild(rig, `${CHILD} answer the report R1`);
+    const child = await theChild(rig);
+    childThreadId = child.id;
+    childKnown.resolve();
+    await expectOneNoticeWith(rig, "Fixed F2 reply", "Status: completed");
+  } finally {
+    childKnown.resolve();
+    await rig.close();
+    await server.close();
+  }
+});
+
 test("a failed worker run is reported as failed", async () => {
   test.setTimeout(90_000);
   const created = deferred();
