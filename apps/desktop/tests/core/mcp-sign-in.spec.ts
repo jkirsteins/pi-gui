@@ -376,6 +376,7 @@ test("signing out removes the credentials and the server needs sign-in again", a
 test("a thread opened before sign-in calls the server tool on its next turn", async () => {
   test.setTimeout(120_000);
   const oauth = await startOAuthMcpServer({ toolName: "echo" });
+  const toolCallsIssued: string[] = [];
   const model = await startScriptedOpenAiServer((request): ScriptedReply => {
     const tool = request.toolNames.find((name) => name === "mcp__srv__echo");
     if (!tool && !request.toolNames.includes("tool_search")) return { text: "Thread title" };
@@ -383,8 +384,12 @@ test("a thread opened before sign-in calls the server tool on its next turn", as
     if (last?.role === "tool" && last.content.includes("echo-result-from-server")) {
       return { text: "The server answered echo-result-from-server." };
     }
-    if (tool) return { tool, args: { text: "hi" } };
+    if (tool) {
+      toolCallsIssued.push(tool);
+      return { tool, args: { text: "hi" } };
+    }
     if (last?.role === "tool") return { text: `No echo tool was found: ${last.content}` };
+    toolCallsIssued.push("tool_search");
     return { tool: "tool_search", args: { query: "echo" } };
   });
   const fixture = await setUp({ srv: { url: oauth.url, exposure: "deferred" } });
@@ -432,6 +437,17 @@ test("a thread opened before sign-in calls the server tool on its next turn", as
       "The server answered echo-result-from-server.",
     );
     expect(oauth.toolCalls).toEqual([{ name: "echo", arguments: { text: "hi" } }]);
+    // The server is deferred: its tool is not listed to the model until tool_search loads it.
+    expect(toolCallsIssued).toEqual(["tool_search", "mcp__srv__echo"]);
+    const askedIndex = model.requests.findIndex((request) =>
+      request.messages.some((message) => message.content === "Use the echo tool"),
+    );
+    expect(askedIndex).toBeGreaterThanOrEqual(0);
+    expect(model.requests[askedIndex]?.toolNames).toContain("tool_search");
+    expect(model.requests[askedIndex]?.toolNames).not.toContain("mcp__srv__echo");
+    expect(
+      model.requests.slice(askedIndex + 1).some((r) => r.toolNames.includes("mcp__srv__echo")),
+    ).toBe(true);
   } finally {
     await harness.close();
     await Promise.all([oauth.close(), model.close()]);
