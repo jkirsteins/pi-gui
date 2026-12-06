@@ -11,7 +11,7 @@
 
 ## 3. Desktop surface
 
-- [ ] 3.1 Add `apps/desktop/tests/core/auto-title-fallback.spec.ts` with the two desktop scenarios (extension provider registered under the test agent dir's `extensions/`, fallback routed via `models.json`, see design.md decision 8); verify both scenario checks pass, and that `apps/desktop/tests/core/new-thread-auto-title.spec.ts` still passes.
+- [x] 3.1 Add `apps/desktop/tests/core/auto-title-fallback.spec.ts` with the two desktop scenarios (extension provider registered under the test agent dir's `extensions/`, fallback routed via `models.json`, see design.md decision 8); verify both scenario checks pass, and that `apps/desktop/tests/core/new-thread-auto-title.spec.ts` still passes.
 
 ## 4. Integration
 
