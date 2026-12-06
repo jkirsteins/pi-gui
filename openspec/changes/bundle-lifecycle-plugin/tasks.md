@@ -8,8 +8,8 @@
 
 ## 2. Built-ins can contribute skills
 
-- [ ] 2.1 Add the tests "a switched-off built-in contributes neither tools nor skills, and both return when switched on" and "a workspace's own skill wins over a bundled skill of the same name" to `packages/pi-sdk-driver/test/builtin-extensions.test.mts`. Verify: both fail before the change.
-- [ ] 2.2 Add optional `skillPaths` to `BuiltinExtension`. Have `gatedBuiltinExtensions` return them from a `resources_discover` handler only while the built-in is on. Have the runtime supervisor's snapshot list each bundled `SKILL.md` (source `builtin`, scope `temporary`, enabled from the built-in's switch), leaving out names already listed from another source. Verify: both tests from 2.1 pass with `pnpm build:shared && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/builtin-extensions.test.mts "<name>"`, and `pnpm --filter @pi-gui/pi-sdk-driver test` passes.
+- [x] 2.1 Add the tests "a switched-off built-in contributes neither tools nor skills, and both return when switched on" and "a workspace's own skill wins over a bundled skill of the same name" to `packages/pi-sdk-driver/test/builtin-extensions.test.mts`. Verify: both fail before the change.
+- [x] 2.2 Add optional `skillPaths` to `BuiltinExtension`. Have `gatedBuiltinExtensions` return them from a `resources_discover` handler only while the built-in is on. Have the runtime supervisor's snapshot list each bundled `SKILL.md` (source `builtin`, scope `temporary`, enabled from the built-in's switch), leaving out names already listed from another source. Verify: both tests from 2.1 pass with `pnpm build:shared && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/builtin-extensions.test.mts "<name>"`, and `pnpm --filter @pi-gui/pi-sdk-driver test` passes.
 
 ## 3. The desktop app registers and shows the lifecycle
 
