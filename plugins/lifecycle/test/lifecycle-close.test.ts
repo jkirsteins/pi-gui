@@ -165,3 +165,16 @@ test("moving a closed task back clears the outcome", async () => {
     t.done();
   }
 });
+
+test("a plain done does not turn a closed task into a merged one without a merged pull request", async () => {
+  const t = await setup("none");
+  try {
+    await t.call(close);
+    const reply = await t.call({ stage: "done" });
+    assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it", outcome: "closed" });
+    assert.equal(t.name(), "[Closed] drop it");
+    assert.match(reply, /not merged/);
+  } finally {
+    t.done();
+  }
+});

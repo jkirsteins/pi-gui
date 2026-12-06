@@ -677,7 +677,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
         delete next.outcome;
       }
 
-      const forward = !closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage);
+      // A closed task at done needs the merged gate to become a merged one.
+      const reopensAsMerged = !closing && target === "done" && current.outcome === "closed";
+      const forward =
+        reopensAsMerged ||
+        (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
       const report: string[] = [];
       if (forward) {
         const gate = await scriptGate(place, target, next);
