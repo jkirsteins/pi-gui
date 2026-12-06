@@ -160,7 +160,7 @@ async function runScheduledTaskRuntimeToolForTest(
   input: ScheduledTaskRuntimeToolTestInput,
 ): Promise<AgentToolResult<unknown>> {
   await store.initialize();
-  const tool = createScheduledTaskRuntimeTools(bridge, () => input.sessionRef.workspaceId).find(
+  const tool = createScheduledTaskRuntimeTools(bridge, () => input.sessionRef).find(
     (entry) => entry.name === input.toolName,
   );
   if (!tool) {
@@ -200,6 +200,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
       const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
       await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
     },
+    standDownTask: async (ctx) => {
+      await store.initialize();
+      await store.standDownTask(sessionRefFromExtensionContext(ctx));
+    },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
       return store.archiveChildThreadsToolResult(sessionRefFromExtensionContext(ctx), threadIds);
@@ -219,6 +223,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     sendMessageToThread: async (ctx, input) => {
       await store.initialize();
       return store.sendMessageToThreadToolResult(sessionRefFromExtensionContext(ctx), input);
+    },
+    stopChildThread: async (ctx, input) => {
+      await store.initialize();
+      return store.stopChildThreadToolResult(sessionRefFromExtensionContext(ctx), input);
     },
   };
 }
@@ -1048,7 +1056,7 @@ app
           description: "Lets pi create and update local pi-gui scheduled tasks",
           factory: createScheduledTaskRuntimeExtension(scheduledTaskRuntimeBridge, (ctx) => {
             try {
-              return sessionRefFromExtensionContext(ctx).workspaceId;
+              return sessionRefFromExtensionContext(ctx);
             } catch {
               return undefined;
             }

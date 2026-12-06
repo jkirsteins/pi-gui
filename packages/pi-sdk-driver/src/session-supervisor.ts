@@ -1739,6 +1739,22 @@ export class SessionSupervisor {
     this.whenIdle(record);
   }
 
+  /**
+   * Adds a note to the thread's transcript that the user sees and the model reads on its next
+   * turn, without starting one. A note sent during a run lands when that turn ends.
+   */
+  async appendThreadNote(
+    sessionRef: SessionRef,
+    note: { readonly customType: string; readonly text: string },
+  ): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const session = this.requireSession(record);
+    await session.sendCustomMessage(
+      { customType: note.customType, content: note.text, display: true },
+      { triggerTurn: false },
+    );
+  }
+
   async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = record.session;

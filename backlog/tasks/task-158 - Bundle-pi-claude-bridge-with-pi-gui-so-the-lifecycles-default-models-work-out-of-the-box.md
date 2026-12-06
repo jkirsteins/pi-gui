@@ -1,0 +1,34 @@
+---
+id: TASK-158
+title: >-
+  Bundle pi-claude-bridge with pi-gui so the lifecycle's default models work out
+  of the box
+status: To Do
+assignee: []
+created_date: '2026-12-06T21:24:12Z'
+labels: []
+dependencies: []
+references:
+  - https://github.com/jkirsteins/pi-gui/pull/30
+  - plugins/lifecycle/roles.json
+priority: high
+type: feature
+ordinal: 156000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+The lifecycle plugin's role table (plugins/lifecycle/roles.json) points every role, including the gate check that runs on every design-to-build approval, at `claude-bridge/...` models. That provider only exists when the user's own `~/.pi/agent/settings.json` lists the npm package `pi-claude-bridge` (today: `npm:pi-claude-bridge@0.13.2`). A fresh pi-gui install, or any profile without that package, cannot start the lifecycle's roles or gate, and fails with "model claude-bridge/... is not available". pi-gui already ships the lifecycle as a built-in, so the provider it depends on should ship with it too.
+
+Found on 2026-12-06 while verifying PR #30 (tabbed design approval): an isolated profile only worked after copying the user's `~/.pi/agent/npm` folder into it. The open design thread "Bundled MCP servers and Datadog skills" bundles other third-party pieces and may share packaging decisions.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A packaged pi-gui build with a fresh agent dir (no packages in settings.json) offers claude-bridge models in the model picker
+- [ ] #2 A lead thread in a task worktree with a fresh agent dir can run the design gate check on claude-bridge/claude-opus-5-5 without the user installing anything
+- [ ] #3 A user who also lists pi-claude-bridge in their own settings.json does not get the provider registered twice, and their pinned version wins (or the rule chosen is documented)
+- [ ] #4 The bundled version is pinned in the repo and covered by the packaged runtime dependency check
+- [ ] #5 An automated test proves the bundled provider registers in a profile with no user packages
+<!-- AC:END -->

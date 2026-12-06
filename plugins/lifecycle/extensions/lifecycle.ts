@@ -39,6 +39,8 @@ import {
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
+import { pushGuard } from "../src/push-guard.ts";
+import { signalsTaskDone, TASK_DONE_EVENT } from "../src/task-done.ts";
 import {
   parseBacklogTask,
   resolveRole,
@@ -368,6 +370,15 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName === "bash") {
+      // No thread of a task pushes to a branch whose pull request is merged or closed.
+      const command = (event.input as { command?: unknown } | undefined)?.command;
+      if (typeof command !== "string") return;
+      place ??= await locate(ctx);
+      if (!place?.active) return;
+      const reason = await pushGuard(command, ctx.cwd, nodeExec);
+      return reason ? { block: true, reason } : undefined;
+    }
     if (event.toolName !== "edit" && event.toolName !== "write") return;
     place ??= await locate(ctx);
     if (!place?.active) return;
@@ -690,6 +701,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       nameLead(place);
       showStage(ctx, target);
       report.push(`Stage is now ${target}.`);
+      if (signalsTaskDone(assignment, current.stage, target)) {
+        // pi-gui stops the threads this lead started and completes their scheduled tasks.
+        pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
+        report.push("pi-gui stops the threads you started and completes their scheduled tasks.");
+      }
       return text(report.join("\n"));
     },
   });
