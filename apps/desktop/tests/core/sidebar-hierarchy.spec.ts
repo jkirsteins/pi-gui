@@ -12,7 +12,6 @@ import {
   seedNamedTextSessionFixture,
   type DesktopHarness,
 } from "../helpers/electron-app";
-import { emitCompletedEvent, emitRunningEvent } from "../helpers/notification-events";
 import type { SessionContext } from "../helpers/session-event-test-helpers";
 
 interface SeedThread {
@@ -659,60 +658,56 @@ test("selecting a hidden child reveals it", async () => {
   }
 });
 
-test("collapsed parent shows the worker count", async () => {
+test("chevron is spaced from the status slot", async () => {
   test.setTimeout(90_000);
   const { harness, row, window } = await launchSidebar(
     "workspace",
-    [
-      { title: "Other thread" },
-      { title: "Parent thread" },
-      { title: "Worker one", parent: "Parent thread" },
-      { title: "Worker two", parent: "Parent thread" },
-      { title: "Worker three", parent: "Parent thread" },
-    ],
-    { selected: "Other thread" },
+    [{ title: "Parent thread" }, { title: "Worker one", parent: "Parent thread" }],
+    { selected: "Parent thread" },
   );
   try {
-    const summary = row("Parent thread").getByRole("img", {
-      name: "3 worker threads",
-      exact: true,
-    });
-    await expect(summary).toHaveText("3");
+    const gap = () =>
+      row("Parent thread").evaluate((element) => {
+        const icon = element.querySelector(".session-row__tree-toggle svg");
+        const leading = element.querySelector(".session-row__leading");
+        if (!icon || !leading) throw new Error("Missing chevron or status slot");
+        return leading.getBoundingClientRect().left - icon.getBoundingClientRect().right;
+      });
+    expect(await gap(), "collapsed gap").toBeGreaterThanOrEqual(6);
     await window.getByRole("button", EXPAND("Parent thread")).click();
     await expect(row("Worker one")).toBeVisible();
-    await expect(row("Parent thread").locator(".session-row__workers")).toHaveCount(0);
+    expect(await gap(), "expanded gap").toBeGreaterThanOrEqual(6);
   } finally {
     await harness.close();
   }
 });
 
-test("collapsed parent shows a hidden running worker", async () => {
+test("hover actions are square with a centred icon", async () => {
   test.setTimeout(90_000);
-  const { harness, row, context } = await launchSidebar(
-    "workspace",
-    [
-      { title: "Other thread" },
-      { title: "Parent thread" },
-      { title: "Worker one", parent: "Parent thread" },
-      { title: "Worker two", parent: "Parent thread" },
-      { title: "Worker three", parent: "Parent thread" },
-    ],
-    { selected: "Other thread" },
-  );
+  const { harness, row } = await launchSidebar("workspace", [{ title: "Plain thread" }]);
   try {
-    const parent = row("Parent thread");
-    const summary = parent.locator(".session-row__workers");
-    await expect(summary).toHaveAttribute("aria-label", "3 worker threads");
-    await expect(summary.locator(".session-row__status--running")).toHaveCount(0);
-    const runId = await emitRunningEvent(harness, context("Worker two"), "Worker two");
-    await expect(summary).toHaveAttribute("aria-label", "3 worker threads, 1 running");
-    await expect(summary.locator(".session-row__status--running")).toBeVisible();
-    await expect(parent.locator(".session-row__leading .session-row__status--running")).toHaveCount(
-      0,
-    );
-    await emitCompletedEvent(harness, context("Worker two"), "Worker two", runId);
-    await expect(summary).toHaveAttribute("aria-label", "3 worker threads");
-    await expect(summary.locator(".session-row__status--running")).toHaveCount(0);
+    const target = row("Plain thread");
+    await target.hover();
+    const actions = target.locator(".session-row__action");
+    await expect(actions.first()).toBeVisible();
+    const count = await actions.count();
+    expect(count).toBeGreaterThanOrEqual(2);
+    for (let index = 0; index < count; index += 1) {
+      const measured = await actions.nth(index).evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        const icon = button.querySelector("svg")?.getBoundingClientRect();
+        if (!icon) throw new Error("Action has no icon");
+        return {
+          width: box.width,
+          height: box.height,
+          dx: icon.left + icon.width / 2 - (box.left + box.width / 2),
+          dy: icon.top + icon.height / 2 - (box.top + box.height / 2),
+        };
+      });
+      expectClose(measured.width, measured.height, `action ${index} width vs height`);
+      expectClose(measured.dx, 0, `action ${index} horizontal icon offset`);
+      expectClose(measured.dy, 0, `action ${index} vertical icon offset`);
+    }
   } finally {
     await harness.close();
   }

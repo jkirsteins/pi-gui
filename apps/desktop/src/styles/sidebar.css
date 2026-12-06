@@ -38,14 +38,23 @@
   --thread-header-gap: 7px;
   --thread-row-inset: 8px;
   --thread-disclosure-width: 16px;
+  --thread-disclosure-gap: 6px;
+  --thread-action-size: 24px;
+  --thread-action-count: 2;
+  --thread-action-gap: 1px;
+  --thread-action-cluster-width: calc(
+    var(--thread-action-size) * var(--thread-action-count) + var(--thread-action-gap) *
+      (var(--thread-action-count) - 1)
+  );
+  --thread-workspace-icon-room: 20px;
   --thread-status-width: 12px;
   --thread-status-gap: 8px;
   --thread-label-offset: calc(
     var(--thread-header-inset) + var(--thread-header-icon) + var(--thread-header-gap)
   );
   --thread-title-offset: calc(
-    var(--thread-row-inset) + var(--thread-disclosure-width) + var(--thread-status-width) +
-      var(--thread-status-gap)
+    var(--thread-row-inset) + var(--thread-disclosure-width) + var(--thread-disclosure-gap) +
+      var(--thread-status-width) + var(--thread-status-gap)
   );
   position: relative;
   /* A remembered width never crowds out the main area on a smaller window. */
@@ -645,12 +654,13 @@
 
 .session-row__select {
   grid-column: 2;
-  width: 100%;
+  margin-left: var(--thread-disclosure-gap);
+  width: calc(100% - var(--thread-disclosure-gap));
   min-width: 0;
   display: grid;
   align-items: center;
   grid-template-columns: var(--thread-status-width) minmax(0, 1fr);
-  /* Anything after the title (worker summary, stage badge) takes its own auto column. */
+  /* Anything after the title (the stage badge) takes its own auto column. */
   grid-auto-flow: column;
   grid-auto-columns: auto;
   column-gap: var(--thread-status-gap);
@@ -682,16 +692,6 @@
   animation: session-row-spin 900ms linear infinite;
 }
 
-.session-row__status--children-running {
-  width: 11px;
-  height: 11px;
-  border-radius: var(--radius-pill);
-  border: 2px solid var(--border-heavy);
-  border-top-color: var(--muted-strong);
-  border-right-color: var(--muted-strong);
-  animation: session-row-spin 900ms linear infinite;
-}
-
 .session-row__status--waiting {
   width: 8px;
   height: 8px;
@@ -705,6 +705,19 @@
   height: 8px;
   border-radius: var(--radius-pill);
   background: var(--status-error);
+}
+
+.session-row__status--ready {
+  width: var(--thread-status-width);
+  height: var(--thread-status-width);
+  display: grid;
+  place-items: center;
+  color: var(--muted-strong);
+}
+
+.session-row__status--ready svg {
+  width: 14px;
+  height: 14px;
 }
 
 .session-row__status--unseen {
@@ -742,6 +755,7 @@
   grid-column: 1;
   width: var(--thread-disclosure-width);
   height: 24px;
+  padding: 0;
   display: grid;
   place-items: center;
   color: var(--muted-soft);
@@ -774,17 +788,15 @@
   color: var(--text-strong);
 }
 
-.session-row__workers {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--muted-soft);
+.session-row__context {
   font-size: 11px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  color: var(--muted-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.session-row__context {
+.session-row__backlog-task {
   font-size: 11px;
   color: var(--muted-soft);
   overflow: hidden;
@@ -811,17 +823,23 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: var(--thread-action-gap);
 }
 
 .session-row:hover .session-row__trailing,
 .session-row:focus-within .session-row__trailing,
 .session-row--pinned .session-row__trailing {
-  min-width: 52px;
+  min-width: var(--thread-action-cluster-width);
 }
 
 .session-row__trailing:has(.session-row__workspace-icon) {
-  padding-left: 18px;
+  padding-left: var(--thread-workspace-icon-room);
+}
+
+.session-row:hover .session-row__trailing:has(.session-row__workspace-icon),
+.session-row:focus-within .session-row__trailing:has(.session-row__workspace-icon),
+.session-row--pinned .session-row__trailing:has(.session-row__workspace-icon) {
+  min-width: calc(var(--thread-action-cluster-width) + var(--thread-workspace-icon-room));
 }
 
 .session-row__time,
@@ -871,12 +889,12 @@
 }
 
 .session-row .session-row__action {
-  width: auto;
-  height: auto;
+  width: var(--thread-action-size);
+  height: var(--thread-action-size);
   display: inline-flex;
   align-items: center;
-  padding: 6px;
-  padding-right: 0;
+  justify-content: center;
+  padding: 4px;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1151,6 +1169,11 @@
   letter-spacing: 0.02em;
   color: var(--muted-strong);
   white-space: nowrap;
+}
+
+.session-row__stage--ready {
+  border-color: var(--line-strong);
+  color: var(--muted-strong);
 }
 
 .session-row__stage--done {

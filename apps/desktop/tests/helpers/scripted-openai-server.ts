@@ -11,10 +11,14 @@ export interface ScriptedChatRequest {
   readonly toolNames: readonly string[];
 }
 
-/** One model reply: plain text, or a single tool call that pi runs before asking again. */
+/**
+ * One model reply: plain text (optionally cut off at the token limit), a single tool call
+ * that pi runs before asking again, or an HTTP error.
+ */
 export type ScriptedReply =
-  | { readonly text: string }
-  | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
+  | { readonly text: string; readonly finishReason?: "stop" | "length" }
+  | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
+  | { readonly status: number; readonly error: string };
 
 export interface ScriptedOpenAiServer {
   readonly baseUrl: string;
@@ -27,7 +31,7 @@ export interface ScriptedOpenAiServer {
  * real pi agent loop runs real tools without a provider login.
  */
 export async function startScriptedOpenAiServer(
-  reply: (request: ScriptedChatRequest) => ScriptedReply,
+  reply: (request: ScriptedChatRequest) => ScriptedReply | Promise<ScriptedReply>,
 ): Promise<ScriptedOpenAiServer> {
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
@@ -36,7 +40,8 @@ export async function startScriptedOpenAiServer(
     request.on("data", (chunk: Buffer) => {
       body += chunk.toString();
     });
-    request.on("end", () => {
+    request.on("end", () => void answer().catch(() => undefined));
+    async function answer(): Promise<void> {
       const payload = JSON.parse(body) as {
         messages?: { role: string; content: unknown }[];
         tools?: { function?: { name?: string } }[];
@@ -51,7 +56,14 @@ export async function startScriptedOpenAiServer(
         ),
       };
       requests.push(scripted);
-      const next = reply(scripted);
+      const next = await reply(scripted);
+      if ("status" in next) {
+        response.writeHead(next.status, { "Content-Type": "application/json" });
+        response.end(
+          JSON.stringify({ error: { message: next.error, type: "invalid_request_error" } }),
+        );
+        return;
+      }
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       const chunk = (delta: unknown, finishReason: string | null) =>
         response.write(
@@ -81,10 +93,10 @@ export async function startScriptedOpenAiServer(
         chunk({}, "tool_calls");
       } else {
         chunk({ role: "assistant", content: next.text }, null);
-        chunk({}, "stop");
+        chunk({}, next.finishReason ?? "stop");
       }
       response.end("data: [DONE]\n\n");
-    });
+    }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {

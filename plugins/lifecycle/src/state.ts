@@ -13,10 +13,14 @@ import { isStage, type Stage } from "./stages.ts";
 export interface TaskState {
   stage: Stage;
   taskName?: string;
+  /** Backlog task the work comes from, upper case, for example TASK-77. */
+  backlogTask?: string;
   /** Name of the OpenSpec change this task builds. */
   change?: string;
   /** Fingerprint of the change's delta specs when the user approved the design. */
   approvedSpec?: string;
+  /** The task's pull request was ready to merge the last time the monitor stage checked. */
+  mergeReady?: boolean;
 }
 export interface Checkout {
   /** Top folder of this checkout. */
@@ -54,8 +58,10 @@ export function readState(root: string): TaskState | undefined {
     return {
       stage: raw.stage,
       ...(typeof raw.taskName === "string" ? { taskName: raw.taskName } : {}),
+      ...(typeof raw.backlogTask === "string" ? { backlogTask: raw.backlogTask } : {}),
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
+      ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
     };
   } catch {
     return undefined;

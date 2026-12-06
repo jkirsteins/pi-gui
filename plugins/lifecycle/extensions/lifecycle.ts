@@ -8,6 +8,7 @@ import { changeLockError, nextAssignment, toAssignment, type Assignment } from "
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec } from "../src/exec.ts";
+import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
   buildToPr,
@@ -20,7 +21,13 @@ import {
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
-import { resolveRole, roleLabel, sessionName, type RoleTable } from "../src/roles.ts";
+import {
+  parseBacklogTask,
+  resolveRole,
+  roleLabel,
+  sessionName,
+  type RoleTable,
+} from "../src/roles.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
   findCheckout,
@@ -183,7 +190,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     if (assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(p);
     if (!state.taskName) return;
-    const wanted = sessionName("lead", state.taskName, state.stage);
+    const wanted = sessionName(
+      "lead",
+      state.taskName,
+      state.stage,
+      state.backlogTask,
+      state.mergeReady,
+    );
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
 
@@ -193,10 +206,24 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     if (place) await registerBacklog(place);
   });
 
+  pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
+    place ??= await locate(ctx);
+    if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
+    const state = stateOf(place);
+    if (state.stage !== "monitor" || !state.taskName) return;
+    const wanted = await refreshMergeReady(
+      place.checkout.root,
+      state.taskName,
+      state.stage,
+      nodeExec,
+    );
+    if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
+  });
+
   pi.on("input", async (event, ctx) => {
     place ??= await locate(ctx);
     if (assignment.kind === "role" || !place?.active) return { action: "continue" as const };
-    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "");
+    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "", roleTable);
     if (next === assignment) return { action: "continue" as const };
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
@@ -210,7 +237,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
         return { action: "continue" as const };
       }
       pi.setThinkingLevel(target.effort as never);
-      pi.setSessionName(sessionName(brief.role, brief.task));
+      pi.setSessionName(
+        sessionName(brief.role, brief.task, undefined, readState(place.checkout.root)?.backlogTask),
+      );
       remember({ kind: "role", role: brief.role, task: brief.task, effort: target.effort });
       return { action: "continue" as const };
     }
@@ -483,6 +512,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
           type: "string",
           description: "OpenSpec change name (kebab-case folder under openspec/changes/).",
         },
+        backlog_task: {
+          type: "string",
+          description:
+            "ID of the backlog task this work comes from, for example TASK-77. Shown in thread titles and the sidebar. Kept on later calls.",
+        },
       },
       required: ["stage"],
     } as never,
@@ -491,13 +525,25 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       if (!place?.active) return text("The task lifecycle is not active in this folder.");
       if (assignment.kind !== "role" || assignment.role !== "lead")
         return text("Only the task lead changes the stage. Report to your parent thread instead.");
-      const input = params as { stage?: unknown; task_name?: unknown; change?: unknown };
+      const input = params as {
+        stage?: unknown;
+        task_name?: unknown;
+        change?: unknown;
+        backlog_task?: unknown;
+      };
       if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
       const target = input.stage;
       const root = place.checkout.root;
       const current = stateOf(place);
       const requestedChange =
         typeof input.change === "string" && input.change.trim() ? input.change.trim() : undefined;
+      const requestedBacklogTask =
+        typeof input.backlog_task === "string" ? input.backlog_task.trim() : undefined;
+      const backlogTask = requestedBacklogTask ? parseBacklogTask(requestedBacklogTask) : undefined;
+      if (requestedBacklogTask && !backlogTask)
+        return text(
+          `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
+        );
       const locked = changeLockError(current, requestedChange);
       if (locked) return text(locked);
       const next: TaskState = {
@@ -506,6 +552,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
           ? { taskName: input.task_name.trim() }
           : {}),
         ...(requestedChange ? { change: requestedChange } : {}),
+        ...(backlogTask ? { backlogTask } : {}),
       };
       const skip = transitionError(current.stage, target);
       if (skip) return text(skip);
