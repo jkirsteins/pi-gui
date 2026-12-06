@@ -1,0 +1,209 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
+import {
+  createNamedThread,
+  emitTestSessionEvent,
+  getDesktopState,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  writeProjectExtension,
+} from "../helpers/electron-app";
+
+type Harness = Awaited<ReturnType<typeof launchDesktop>>;
+type HostUiRequest = Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"];
+
+const WIDTH = 1000;
+const HEIGHT = 600;
+
+async function setWindowSize(harness: Harness, window: Page): Promise<void> {
+  await harness.electronApp.evaluate(
+    ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height),
+    { width: WIDTH, height: HEIGHT },
+  );
+  await expect.poll(() => window.evaluate(() => globalThis.window.innerHeight)).toBe(HEIGHT);
+}
+
+async function selectedSessionRef(window: Page): Promise<SessionRef> {
+  const state = await getDesktopState(window);
+  return { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId };
+}
+
+async function pendingDialogCount(window: Page, sessionRef: SessionRef): Promise<number> {
+  const state = await getDesktopState(window);
+  const key = `${sessionRef.workspaceId}:${sessionRef.sessionId}`;
+  return state.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0;
+}
+
+async function setup(name: string, request: HostUiRequest) {
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace(name)],
+    testMode: "background",
+  });
+  const window = await harness.firstWindow();
+  await createNamedThread(window, "Asking thread");
+  await setWindowSize(harness, window);
+  const sessionRef = await selectedSessionRef(window);
+  await emitTestSessionEvent(harness, {
+    type: "hostUiRequest",
+    sessionRef,
+    timestamp: new Date().toISOString(),
+    request,
+  });
+  return { harness, window, sessionRef };
+}
+
+async function expectInsideWindow(window: Page, locator: ReturnType<Page["locator"]>) {
+  await expect(locator).toBeVisible();
+  const box = await locator.boundingBox();
+  const innerHeight = await window.evaluate(() => globalThis.window.innerHeight);
+  if (!box) throw new Error("Expected a bounding box");
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(innerHeight);
+}
+
+test("a very long confirmation keeps its buttons and the message box on screen", async () => {
+  test.setTimeout(60_000);
+  const message = Array.from({ length: 150 }, (_, i) => `Line ${i + 1} of the plan`).join("\n\n");
+  const { harness, window, sessionRef } = await setup("long-dialogs-confirm", {
+    kind: "confirm",
+    requestId: "long-confirm",
+    title: "Approve the long plan",
+    message,
+  });
+  try {
+    const card = window.locator("[data-question-card]");
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-confirm"));
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, window.getByTestId("composer"));
+
+    const body = card.getByTestId("question-card-body");
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(body.getByText("Line 150 of the plan")).toBeInViewport();
+
+    await card.getByTestId("extension-dialog-confirm").click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a choice with many options keeps Dismiss and the message box on screen", async () => {
+  test.setTimeout(60_000);
+  const options = Array.from({ length: 80 }, (_, i) => `Option ${i + 1}`);
+  const { harness, window, sessionRef } = await setup("long-dialogs-select", {
+    kind: "select",
+    requestId: "many-options",
+    title: "Pick one",
+    options,
+  });
+  try {
+    const card = window.locator("[data-question-card]");
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, window.getByTestId("composer"));
+
+    const last = card.getByRole("button", { name: "Option 80", exact: true });
+    await last.scrollIntoViewIfNeeded();
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, last);
+    await last.click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+const promptExtensionSource = String.raw`
+export default function longPromptExtension(pi) {
+  pi.registerCommand("long-input", {
+    description: "Ask for a line of text with a very long title",
+    handler: async (_args, ctx) => {
+      const value = await ctx.ui.input("Paste the URL ".repeat(400), "type here");
+      ctx.ui.notify(value ? "Input " + value : "Input cancelled", "info");
+    },
+  });
+
+  pi.registerCommand("long-editor", {
+    description: "Edit text with a very long title and a long value",
+    handler: async (_args, ctx) => {
+      const initial = Array.from({ length: 500 }, (_, i) => "row " + (i + 1)).join("\n");
+      const value = await ctx.ui.editor("Edit the notes ".repeat(400), initial);
+      const lines = (value ?? "").split("\n");
+      ctx.ui.notify(
+        value === initial
+          ? "Editor same " + lines.length + " " + lines[0] + " " + lines[lines.length - 1]
+          : "Editor different " + lines.length,
+        "info",
+      );
+    },
+  });
+}
+`;
+
+async function launchWithPromptExtension(name: string) {
+  const workspacePath = await makeWorkspace(name);
+  await writeProjectExtension(workspacePath, "long-prompts.ts", promptExtensionSource);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  const window = await harness.firstWindow();
+  await createNamedThread(window, "Prompt thread");
+  await setWindowSize(harness, window);
+  return { harness, window };
+}
+
+test("a text prompt with a very long title keeps its buttons on screen", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await launchWithPromptExtension("long-dialogs-input");
+  try {
+    const composer = window.getByTestId("composer");
+    await composer.fill("/long-input ");
+    await composer.press("Enter");
+    const dialog = window.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Paste the URL Paste the URL");
+    const box = await dialog.boundingBox();
+    expect(box?.height ?? Infinity).toBeLessThanOrEqual(HEIGHT);
+    await expectInsideWindow(window, dialog.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, dialog.getByTestId("extension-dialog-submit"));
+
+    await dialog.getByRole("textbox").fill("https://example.com/typed");
+    await dialog.getByTestId("extension-dialog-submit").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(window.getByTestId("extension-notices")).toContainText(
+      "Input https://example.com/typed",
+    );
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an editor prompt with a very long title and value keeps its buttons on screen", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await launchWithPromptExtension("long-dialogs-editor");
+  try {
+    const composer = window.getByTestId("composer");
+    await composer.fill("/long-editor ");
+    await composer.press("Enter");
+    const dialog = window.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Edit the notes Edit the notes");
+    const box = await dialog.boundingBox();
+    expect(box?.height ?? Infinity).toBeLessThanOrEqual(HEIGHT);
+    await expectInsideWindow(window, dialog.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, dialog.getByTestId("extension-dialog-submit"));
+
+    await dialog.getByTestId("extension-dialog-submit").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(window.getByTestId("extension-notices")).toContainText(
+      "Editor same 500 row 1 row 500",
+    );
+  } finally {
+    await harness.close();
+  }
+});

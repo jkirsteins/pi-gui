@@ -57,19 +57,21 @@ export function QuestionCard({
           <MessageMarkdown text={dialog.message} />
         </div>
       ) : null}
+      {dialog.kind === "select" ? (
+        <div className="question-card__options" data-testid="question-card-options">
+          {dialog.options.map((option) => (
+            <button
+              className="button button--secondary question-card__option"
+              key={option}
+              type="button"
+              onClick={() => onRespond({ requestId: dialog.requestId, value: option })}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="question-card__actions">
-        {dialog.kind === "select"
-          ? dialog.options.map((option) => (
-              <button
-                className="button button--secondary question-card__option"
-                key={option}
-                type="button"
-                onClick={() => onRespond({ requestId: dialog.requestId, value: option })}
-              >
-                {option}
-              </button>
-            ))
-          : null}
         {dialog.kind === "confirm" ? (
           <button
             className="button button--primary"
