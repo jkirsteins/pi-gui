@@ -16,6 +16,12 @@ The system SHALL show, for each enabled MCP server of the selected folder (the g
 - **THEN** the first row says it is connected and shows its tool count, the second says it needs sign-in and offers Sign in, and the third says it failed and shows pi's error text
 - **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "settings shows connected, needs sign-in and failed servers"`
 
+#### Scenario: Check again reads the state again
+
+- **WHEN** Settings shows a server as failed because nothing answers at its URL, a server then starts answering at that URL, and Check again is clicked
+- **THEN** the row shows the server as connected with its tool count, without the window losing or gaining focus
+- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "check again shows a server that came up as connected"`
+
 ### Requirement: The sidebar shows when MCP servers need attention
 
 The system SHALL show a badge at the bottom of the sidebar while any enabled MCP server of the selected folder needs sign-in or failed, saying how many. Clicking the badge SHALL open Settings > MCP servers. The badge SHALL be hidden when no server needs attention. The state SHALL be read when the app starts, when the selected folder changes, when the window gains focus, and after any sign-in, sign-out or server change made in the app.

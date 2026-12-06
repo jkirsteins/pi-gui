@@ -12,7 +12,7 @@
 
 ## 3. Settings MCP section
 
-- [ ] 3.1 Show each server's state, tool count and error, plus "Check again". Verify: scenario "settings shows connected, needs sign-in and failed servers".
+- [ ] 3.1 Show each server's state, tool count and error, plus "Check again". Verify: scenarios "settings shows connected, needs sign-in and failed servers" and "check again shows a server that came up as connected".
 - [ ] 3.2 Add Sign in with the waiting state (link, copy, Cancel), errors, and Sign out. Verify: scenarios "signing in from settings connects the server and stores the credentials", "cancelling a sign-in leaves the server needing sign-in", "a denied sign-in shows the error on the server row", "signing out removes the credentials and the server needs sign-in again", and "a thread opened before sign-in calls the server tool on its next turn".
 - [ ] 3.3 Add English and zh-CN strings for all new text. Verify: `apps/desktop/tests/unit/renderer-copy.spec.ts` passes.
 
