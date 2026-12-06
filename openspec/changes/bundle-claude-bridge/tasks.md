@@ -8,9 +8,9 @@
 
 ## 2. Desktop: executable, check, badge and notice
 
-- [ ] 2.1 In the main process, find `claude` on the augmented `PATH` and set `PI_GUI_CLAUDE_EXECUTABLE`. Pass the built-in to the driver, following the test-mode rule in D6.
-- [ ] 2.2 Write `apps/desktop/tests/core/claude-code-check.spec.ts` with the four tests named in the spec. Verify they fail before 2.3.
-- [ ] 2.3 Implement D5: the check owner, IPC, sidebar badge, Settings > Providers notice with "Check again". Verify with the four e2e commands from the spec, and that `apps/desktop/tests/core/question-cards.spec.ts` and the MCP badge tests still pass.
+- [x] 2.1 In the main process, find `claude` on the augmented `PATH` and set `PI_GUI_CLAUDE_EXECUTABLE`. Pass the built-in to the driver, following the test-mode rule in D6.
+- [x] 2.2 Write `apps/desktop/tests/core/claude-code-check.spec.ts` with the four tests named in the spec. Verify they fail before 2.3.
+- [x] 2.3 Implement D5: the check owner, IPC, sidebar badge, Settings > Providers notice with "Check again". Verify with the four e2e commands from the spec, and that `apps/desktop/tests/core/question-cards.spec.ts` and the MCP badge tests still pass.
 
 ## 3. Packaging
 

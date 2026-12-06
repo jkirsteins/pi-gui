@@ -196,6 +196,8 @@ export interface DesktopAppStoreOptions {
   readonly initialWorkspacePaths: readonly string[];
   readonly getWindow?: () => BrowserWindow | null;
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
+  /** A built-in extension was switched on or off in Settings. */
+  readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
   readonly driverOptions?: Pick<
     PiSdkDriverConfig,
     | "builtinExtensions"
@@ -310,6 +312,7 @@ export class DesktopAppStore {
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
+  private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
 
@@ -340,6 +343,7 @@ export class DesktopAppStore {
     this.initialWorkspacePaths = options.initialWorkspacePaths;
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
+    this.onBuiltinExtensionToggled = options.onBuiltinExtensionToggled;
 
     this.mcpCards = new McpThreadCards(
       {
@@ -1909,6 +1913,10 @@ export class DesktopAppStore {
     );
   }
 
+  isBuiltinExtensionEnabled(name: string): boolean {
+    return !this.disabledBuiltinExtensions.has(name);
+  }
+
   /** pi-gui owns built-in extensions, so their switch is app-wide rather than in pi's settings. */
   private async setBuiltinExtensionEnabled(
     workspaceId: string,
@@ -1933,6 +1941,7 @@ export class DesktopAppStore {
       setDisabled(wasDisabled);
       return this.withError(error);
     }
+    this.onBuiltinExtensionToggled?.(name, enabled);
 
     return this.withErrorHandling(async () => {
       const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);
