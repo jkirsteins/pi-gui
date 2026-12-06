@@ -40,7 +40,7 @@ The MCP card SHALL stay after the same transcript item, with the same rows and s
 
 ### Requirement: An open MCP card blocks the composer
 
-While the MCP card in a thread has a row that is neither connected nor skipped, the system SHALL refuse to send a message typed in that thread's composer and SHALL show why next to the composer. A turn already running when the card appears SHALL continue. When every row is resolved, the composer SHALL send normally.
+While the MCP card in a thread has a row that is neither connected nor skipped, the system SHALL refuse to send a message typed in that thread's composer and SHALL show why next to the composer. When every row is resolved, the composer SHALL send normally.
 
 #### Scenario: Composer cannot send while the card is open
 

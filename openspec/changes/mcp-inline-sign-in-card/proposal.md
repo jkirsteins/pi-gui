@@ -8,7 +8,7 @@ When a thread starts and an MCP server needs sign-in or failed to connect, pi sh
 
 - pi's "MCP servers need attention" warning no longer shows as a toast. pi-gui puts an MCP card into that thread's transcript instead, listing each server named in the warning.
 - A server that needs sign-in gets a Sign in button on the card, using the same sign-in as Settings. A failed server shows pi's error and a Check again button, which reconnects the server in the thread. Every server row has Skip, which applies to this thread only.
-- While any row on the card is unresolved, the composer cannot send in that thread and says why. A turn already running is not stopped.
+- While any row on the card is unresolved, the composer cannot send in that thread and says why.
 - A row resolves when its server is connected or skipped. Signing in or reconnecting from one thread's card resolves the same server's row in every other thread that shows it.
 - The card stays in the transcript after it is resolved, showing how each server was resolved.
 
