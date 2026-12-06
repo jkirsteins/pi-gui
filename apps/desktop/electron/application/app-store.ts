@@ -283,6 +283,7 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
   private readonly workspaceIcons: WorkspaceIconOwner;
+  private workspaceIconRefresh: Promise<unknown> = Promise.resolve();
   private readonly sessionState = new SessionStateMap();
   private readonly mcpCards: McpThreadCards;
   private mcpStatus:
@@ -358,7 +359,7 @@ export class DesktopAppStore {
           { projectName: request.projectName, candidates: request.candidatePaths, signal },
         ),
       onChanged: () => {
-        void this.refreshState().catch((error: unknown) => {
+        this.workspaceIconRefresh = this.refreshState().catch((error: unknown) => {
           console.warn("[app-store] refresh after a workspace icon change failed", error);
         });
       },
@@ -979,6 +980,12 @@ export class DesktopAppStore {
   /** Serves `pi-workspace-icon:` requests from the stored icons. */
   workspaceIconResponse(url: string): Promise<Response> {
     return this.workspaceIcons.iconResponse(url);
+  }
+
+  /** Resolves when pending icon detections and the state refreshes they caused are done. */
+  async workspaceIconsSettled(): Promise<void> {
+    await this.workspaceIcons.idle();
+    await this.workspaceIconRefresh;
   }
 
   async hideWorkspaceIcon(workspaceId: string): Promise<DesktopAppState> {

@@ -19,6 +19,7 @@ import {
 interface IconHooks {
   workspaceIconScans?(): string[];
   setWorkspaceIconPick?(answer: string | null): void;
+  workspaceIconsSettled?(): Promise<void>;
 }
 
 async function writeProjectFile(
@@ -38,6 +39,20 @@ function scans(harness: DesktopHarness): Promise<string[]> {
     if (!hooks?.workspaceIconScans) throw new Error("Workspace icon scan hook is unavailable");
     return hooks.workspaceIconScans();
   });
+}
+
+/** Waits for detection and the state refresh it causes, so the app is idle when the test quits it. */
+function iconsSettled(harness: DesktopHarness): Promise<void> {
+  return harness.electronApp.evaluate(async () => {
+    const hooks = (globalThis as { __PI_APP_TEST_HOOKS?: IconHooks }).__PI_APP_TEST_HOOKS;
+    if (!hooks?.workspaceIconsSettled) throw new Error("Workspace icon settle hook is unavailable");
+    await hooks.workspaceIconsSettled();
+  });
+}
+
+async function closeApp(harness: DesktopHarness): Promise<void> {
+  await iconsSettled(harness);
+  await harness.close();
 }
 
 async function savedOutcome(
@@ -116,7 +131,7 @@ test("a detected icon appears before the name", async () => {
     await expect(icon).toBeVisible();
     expect(Math.round((await icon.boundingBox())!.width)).toBe(16);
   } finally {
-    await harness.close();
+    await closeApp(harness);
   }
 });
 
@@ -139,7 +154,7 @@ test("a project without icons is unchanged", async () => {
       .evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
     expect(columns).toBe(1);
   } finally {
-    await harness.close();
+    await closeApp(harness);
   }
 });
 
@@ -161,7 +176,7 @@ test("the empty page shows the icon above the name", async () => {
     expect(iconBox.y + iconBox.height).toBeLessThanOrEqual(heading.y);
     expect(heading.y - (iconBox.y + iconBox.height)).toBeLessThanOrEqual(24);
   } finally {
-    await harness.close();
+    await closeApp(harness);
   }
 });
 
@@ -179,7 +194,7 @@ test("the empty page of a project without an icon is unchanged", async () => {
     await expect(panel.getByRole("heading", { name: "icon-empty-none" })).toBeVisible();
     await expect(panel.locator("img")).toHaveCount(0);
   } finally {
-    await harness.close();
+    await closeApp(harness);
   }
 });
 
@@ -221,7 +236,7 @@ test("a worktree thread sits under its project's icon", async () => {
     );
     expect(await scans(harness)).toEqual([project]);
   } finally {
-    await harness.close();
+    await closeApp(harness);
   }
 });
 
@@ -244,7 +259,7 @@ test("the icon survives a restart without a new scan", async () => {
     )?.iconUrl;
     expect(await scans(launched.harness)).toEqual([project]);
   } finally {
-    await launched.harness.close();
+    await closeApp(launched.harness);
   }
 
   launched = await launchProject(userDataDir, undefined);
@@ -254,7 +269,7 @@ test("the icon survives a restart without a new scan", async () => {
     await expect(projectIcon(row)).toHaveAttribute("src", iconUrl!);
     expect(await scans(launched.harness)).toEqual([]);
   } finally {
-    await launched.harness.close();
+    await closeApp(launched.harness);
   }
 });
 
@@ -270,7 +285,7 @@ test("a project without icons is not scanned again on restart", async () => {
       .toBe("none");
     expect(await scans(launched.harness)).toEqual([project]);
   } finally {
-    await launched.harness.close();
+    await closeApp(launched.harness);
   }
 
   launched = await launchProject(userDataDir, undefined);
@@ -280,7 +295,7 @@ test("a project without icons is not scanned again on restart", async () => {
     await expect(projectIcon(row)).toHaveCount(0);
     expect(await scans(launched.harness)).toEqual([]);
   } finally {
-    await launched.harness.close();
+    await closeApp(launched.harness);
   }
 });
 
@@ -296,7 +311,7 @@ test("deleting the source file keeps the stored icon", async () => {
     await rm(join(project, "build", "icon.png"));
     await expectIconLoaded(projectIcon(row));
   } finally {
-    await launched.harness.close();
+    await closeApp(launched.harness);
   }
 
   launched = await launchProject(userDataDir, undefined);
@@ -305,7 +320,7 @@ test("deleting the source file keeps the stored icon", async () => {
     await expectIconLoaded(projectIcon(row));
     expect(await scans(launched.harness)).toEqual([]);
   } finally {
-    await launched.harness.close();
+    await closeApp(launched.harness);
   }
 });
 
@@ -324,7 +339,7 @@ test("hiding the icon persists", async () => {
     await expect(projectIcon(row)).toHaveCount(0);
     expect((await savedOutcome(userDataDir, workspace.id))?.status).toBe("hidden");
   } finally {
-    await launched.harness.close();
+    await closeApp(launched.harness);
   }
 
   launched = await launchProject(userDataDir, undefined);
@@ -336,7 +351,7 @@ test("hiding the icon persists", async () => {
     const menu = await openWorkspaceMenu(launched.window, workspace.name);
     await expect(menu.getByRole("button", { name: "Hide icon" })).toHaveCount(0);
   } finally {
-    await launched.harness.close();
+    await closeApp(launched.harness);
   }
 });
 
@@ -358,7 +373,7 @@ test("detecting again picks up a new icon", async () => {
     await expectIconLoaded(projectIcon(row));
     expect(await scans(harness)).toEqual([project, project]);
   } finally {
-    await harness.close();
+    await closeApp(harness);
   }
 });
 
@@ -380,7 +395,7 @@ test("the model's pick decides among several icons", async () => {
       .poll(() => savedOutcome(userDataDir, workspace.id).then((entry) => entry?.sourcePath))
       .toBe("docs/logo.png");
   } finally {
-    await harness.close();
+    await closeApp(harness);
   }
 });
 
@@ -412,6 +427,6 @@ test("a scripted SVG is shown inertly", async () => {
     ).toBeUndefined();
     expect(requested.filter((url) => url.includes("example.invalid"))).toEqual([]);
   } finally {
-    await harness.close();
+    await closeApp(harness);
   }
 });

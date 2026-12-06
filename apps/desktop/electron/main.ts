@@ -1160,6 +1160,7 @@ app
           setWorkspaceIconPick: (answer: string | null) => {
             pickWorkspaceIconOverride = async () => answer;
           },
+          workspaceIconsSettled: () => store.workspaceIconsSettled(),
           workspaceIconScans: () => [...workspaceIconScans],
           hasDeferredThreadTitle: () => Boolean(deferredThreadTitle),
           resolveDeferredThreadTitle: (title: string) => {

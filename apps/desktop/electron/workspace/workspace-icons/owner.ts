@@ -64,6 +64,15 @@ export class WorkspaceIconOwner {
     }
   }
 
+  /** Resolves once every queued detection has finished. */
+  async idle(): Promise<void> {
+    let current: Promise<void>;
+    do {
+      current = this.queue;
+      await current;
+    } while (current !== this.queue);
+  }
+
   /** Runs a fresh scan and choice, replacing the saved outcome. */
   detect(workspace: IconWorkspace): Promise<void> {
     return this.usable ? this.enqueue(workspace) : Promise.resolve();
