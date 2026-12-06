@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T22:52:28Z'
+updated_date: '2026-12-06T22:53:50Z'
 labels:
   - lifecycle
   - desktop
@@ -29,3 +30,9 @@ Review notes from PR #39 (change single-lead-per-task, TASK-171).
 2. apps/desktop/electron/orchestration/app-store-orchestration.ts:1: the new local import sits above the node: imports. The rest of the file puts node imports first.
 3. The unit test "reopened sessions get the parent flag only when they are children and the lifecycle is on" tests the pure helper flagsForOpening, not the extensionFlagValuesForSession wiring in app-store.ts. The core restart test covers the wiring today. Optionally add a direct wiring test.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Second-pass review note (PR #39, fix b8a73cc8): the same-error early return in assignRole (plugins/lifecycle/extensions/lifecycle.ts:357) also applies to threads without the pi-gui-parent-session flag. That is harmless, but no test proves that a repeated block writes no new lifecycle-role entry. Add one.
+<!-- SECTION:NOTES:END -->
