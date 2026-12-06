@@ -48,7 +48,9 @@ async function expectLegibleBadge(variant: ResolvedTheme): Promise<void> {
   try {
     const window = await harness.firstWindow();
     await waitForWorkspaceByPath(window, workspacePath);
-    const badgeRow = window.locator(".session-row").filter({ has: window.locator(".session-row__stage--design") });
+    const badgeRow = window
+      .locator(".session-row")
+      .filter({ has: window.locator(".session-row__stage--design") });
     const otherRow = window.locator(".session-row", { hasText: OTHER_TITLE });
     await expect(badgeRow.locator(".session-row__stage")).toHaveText("Design");
 
@@ -95,8 +97,7 @@ async function sampleBadge(window: Page): Promise<{ text: string; background: st
     const over = (top: Rgba, bottom: Rgba): Rgba => {
       const a = top[3] + bottom[3] * (1 - top[3]);
       if (a === 0) return [0, 0, 0, 0];
-      const mixc = (i: 0 | 1 | 2) =>
-        (top[i] * top[3] + bottom[i] * bottom[3] * (1 - top[3])) / a;
+      const mixc = (i: 0 | 1 | 2) => (top[i] * top[3] + bottom[i] * bottom[3] * (1 - top[3])) / a;
       return [mixc(0), mixc(1), mixc(2), a];
     };
     const hex = (c: Rgba) =>

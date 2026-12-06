@@ -1049,12 +1049,12 @@
   align-self: center;
   padding: 0 6px;
   border-radius: 999px;
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+  border: 1px solid var(--line);
   font-size: 10px;
   font-weight: 600;
   line-height: 16px;
   letter-spacing: 0.02em;
-  color: var(--text-muted, rgba(255, 255, 255, 0.6));
+  color: var(--muted);
   white-space: nowrap;
 }
 
