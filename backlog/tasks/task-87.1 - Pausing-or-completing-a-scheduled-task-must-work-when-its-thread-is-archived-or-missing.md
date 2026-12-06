@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T14:43:36Z'
+updated_date: '2026-12-06T17:33:31Z'
 labels:
   - scheduled-tasks
 dependencies: []
@@ -41,3 +42,9 @@ Related tool problems seen in the same incident, in apps/desktop/electron/schedu
 - [ ] #5 create_scheduled_task with session_id current binds the task to the calling thread
 - [ ] #6 Each case above has a unit test in apps/desktop/tests/unit
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Reproduced again 2026-12-06 after PR #15 merged. The lead archived the PR #15 babysitter thread (2128fb01-ee2d-4015-b36b-3d90835ab706) first, and only then found its schedule 40a5a5d3-e9c8-401a-9aaf-71e92f3e0c4f ("Babysit PR #15") still active. Setting the schedule to completed and to paused both failed with "Cannot bind a scheduled task to a missing or archived thread." Workaround: restore the thread, complete the schedule, archive the thread again. Leads should also stop a babysitter's schedule before archiving its thread.
+<!-- SECTION:NOTES:END -->
