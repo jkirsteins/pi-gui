@@ -147,22 +147,21 @@ test("restores focus to a remaining extension dialog after the tree modal closes
       },
       timestamp: new Date().toISOString(),
       request: {
-        kind: "confirm",
-        requestId: "tree-stacked-extension-confirm",
-        title: "Confirm stacked dialog?",
-        message: "Keep focus here after the tree closes.",
+        kind: "input",
+        requestId: "tree-stacked-extension-input",
+        title: "Name the stacked dialog",
       },
     });
 
     const extensionDialog = window.getByTestId("extension-dialog");
-    const extensionCancel = extensionDialog.getByTestId("extension-dialog-cancel");
+    const extensionInput = extensionDialog.getByRole("textbox");
     await expect(extensionDialog).toBeVisible();
     await expect(window.getByTestId("tree-modal-search")).toBeFocused();
 
     await treeModal.getByRole("button", { name: "Close tree modal" }).click();
     await expect(treeModal).toHaveCount(0);
     await expect(extensionDialog).toBeVisible();
-    await expect(extensionCancel).toBeFocused();
+    await expect(extensionInput).toBeFocused();
   } finally {
     await harness.close();
   }
