@@ -665,6 +665,14 @@
   animation: session-row-spin 900ms linear infinite;
 }
 
+.session-row__status--waiting {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--status-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-warning) 28%, transparent);
+}
+
 .session-row__status--failed {
   width: 8px;
   height: 8px;
@@ -1049,12 +1057,12 @@
   align-self: center;
   padding: 0 6px;
   border-radius: 999px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   font-size: 10px;
   font-weight: 600;
   line-height: 16px;
   letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--muted-strong);
   white-space: nowrap;
 }
 
