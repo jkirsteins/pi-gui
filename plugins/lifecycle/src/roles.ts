@@ -9,6 +9,7 @@ export interface Brief {
   role: Role;
   effort?: Effort;
   task: string;
+  reason?: string;
 }
 export type RoleTable = Record<Role | "gate", { model: string; effort: Effort }>;
 
@@ -21,11 +22,10 @@ const HEADER = /^Role:\s*([\w-]+)\s*\|\s*(?:Effort:\s*([\w-]+)\s*\|\s*)?Task:\s*
  */
 export function parseBrief(text: string): Brief | { error: string } | undefined {
   // Agents often wrap the header in backticks, bold or a quote mark; that is still a header.
-  const first = text
-    .trimStart()
-    .split("\n", 1)[0]
-    .replace(/^[\s>*_`#-]+/, "")
-    .replace(/[\s*_`]+$/, "");
+  const strip = (line: string) => line.replace(/^[\s>*_`#-]+/, "").replace(/[\s*_`]+$/, "");
+  const [headerLine, secondLine = ""] = text.trimStart().split("\n", 2);
+  const first = strip(headerLine);
+  const reason = /^Reason:\s*(\S.*)$/i.exec(strip(secondLine))?.[1].trim();
   if (!/^Role:/i.test(first)) return undefined;
   const format = "Role: <role> | Effort: <effort> | Task: <task name>";
   const match = HEADER.exec(first);
@@ -42,6 +42,7 @@ export function parseBrief(text: string): Brief | { error: string } | undefined 
     role: role as Role,
     ...(effort ? { effort: effort as Effort } : {}),
     task: match[3].trim(),
+    ...(reason ? { reason } : {}),
   };
 }
 
@@ -72,9 +73,18 @@ export function roleLabel(role: Role): string {
 }
 
 /** What the thread is called in the sidebar. */
-export function sessionName(role: Role, task: string, stage?: Stage, backlogTask?: string): string {
+export function sessionName(
+  role: Role,
+  task: string,
+  stage?: Stage,
+  backlogTask?: string,
+  ready?: boolean,
+): string {
   const named = backlogTask ? `${backlogTask}: ${task}` : task;
-  if (role === "lead") return stage ? `[${stageLabel(stage)}] ${named}` : named;
+  if (role === "lead") {
+    if (stage === "monitor" && ready) return `[Ready] ${named}`;
+    return stage ? `[${stageLabel(stage)}] ${named}` : named;
+  }
   return `${ROLE_LABELS[role]}: ${named}`;
 }
 
