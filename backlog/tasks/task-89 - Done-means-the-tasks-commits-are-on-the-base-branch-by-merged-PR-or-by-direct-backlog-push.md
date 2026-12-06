@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T14:56:45Z'
-updated_date: '2026-12-06T14:57:13Z'
+updated_date: '2026-12-06T14:58:24Z'
 labels:
   - lifecycle
   - plugin
@@ -31,18 +31,24 @@ The lifecycle only knows the PR route. Stages move forward one at a time (plugin
 
 First principle for the fix: Done means all of the task's commits are on the remote base branch. A merged pull request is one way to satisfy that; a pushed backlog commit is another. One check covers both: the commits are reachable from origin/<base>, and nothing is left uncommitted or unpushed.
 
+Decided by the user (2026-12-06):
+- A task's backlog commits are the ones made by backlog tool calls in that lead thread. The plugin records each such commit in the task state (.pi/task/state.json) as the tool call completes, so the gate does not have to guess from git history in the shared primary checkout.
+- Backlog changes need no review. The backlog route has no review stage, and nothing in this task adds one.
+
 How the check is drawn today: StageTitle in apps/desktop/src/features/threads/sidebar.tsx shows a CheckIcon when the title starts with "[Done] " (splitStageTitle in apps/desktop/src/features/threads/stage-title.ts). The lifecycle plugin writes "[Stage] <task name>" only for a lead with a task name (nameLead in plugins/lifecycle/extensions/lifecycle.ts), and the name is given only when leaving discuss.
 
-Open for design: how the plugin knows which backlog commits belong to the task (for example, commits made by the backlog tools while this thread was the caller), and whether backlog-route work should get any review before it lands on the base branch. Today it gets none. Related: TASK-88 pushes backlog commits at turn end; TASK-70 offers to archive a Done task, which should also apply here.
+Related: TASK-88 pushes backlog commits at turn end; TASK-70 offers to archive a Done task, which should also apply here.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The gate into done passes when every commit the task made is reachable from origin/<base> and nothing is uncommitted or unpushed in the task's worktree or, for its backlog commits, the primary checkout
-- [ ] #2 A merged pull request satisfies that gate as it does today, with no change to the PR route
-- [ ] #3 A lead whose only commits are backlog commits pushed to the base branch can move from discuss to done with set_stage, giving a task name
-- [ ] #4 The direct move from discuss to done is refused when the task has an OpenSpec change or commits on its own branch that are not on the base branch; such tasks still go through design, build, pr, review and monitor
-- [ ] #5 Every refusal names the commits or files that are not yet on the remote base branch
-- [ ] #6 After the move the thread title is [Done] <task name> and the sidebar shows the green check
-- [ ] #7 Tests in plugins/lifecycle/test cover both routes and each refusal, one against a real temporary git repository with a bare remote; an Electron test asserts the check appears in the sidebar
+- [ ] #1 Each commit made by a backlog tool call in a lead thread is recorded in that task's state when the call completes
+- [ ] #2 The gate into done passes when every commit the task made is reachable from origin/<base> and nothing is uncommitted or unpushed in the task's worktree or, for its recorded backlog commits, the primary checkout
+- [ ] #3 A merged pull request satisfies that gate as it does today, with no change to the PR route
+- [ ] #4 A lead whose only commits are recorded backlog commits pushed to the base branch can move from discuss to done with set_stage, giving a task name, with no review step
+- [ ] #5 Backlog commits made by other threads in the same primary checkout neither block nor satisfy this task's gate
+- [ ] #6 The direct move from discuss to done is refused when the task has an OpenSpec change or commits on its own branch that are not on the base branch; such tasks still go through design, build, pr, review and monitor
+- [ ] #7 Every refusal names the commits or files that are not yet on the remote base branch
+- [ ] #8 After the move the thread title is [Done] <task name> and the sidebar shows the green check
+- [ ] #9 Tests in plugins/lifecycle/test cover both routes, commit recording and each refusal, one against a real temporary git repository with a bare remote; an Electron test asserts the check appears in the sidebar
 <!-- AC:END -->
