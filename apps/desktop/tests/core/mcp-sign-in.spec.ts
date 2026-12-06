@@ -657,3 +657,36 @@ test("opening settings on the folder the sidebar already showed starts no new re
     await oauth.close();
   }
 });
+
+test("the sidebar badge styles leave every icon button as it was", async () => {
+  test.setTimeout(60_000);
+  const open = await startOAuthMcpServer({ requireSignIn: false });
+  const fixture = await setUp({ open: { url: open.url } });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    const openFolder = window.getByRole("button", { name: "Open folder" });
+    await expect(openFolder).toBeVisible();
+    const style = await openFolder.evaluate((element) => {
+      const computed = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      return {
+        width: box.width,
+        height: box.height,
+        padding: computed.padding,
+        borderTopWidth: computed.borderTopWidth,
+        borderTopStyle: computed.borderTopStyle,
+      };
+    });
+    expect(style).toEqual({
+      width: 28,
+      height: 28,
+      padding: "1px 6px",
+      borderTopWidth: "1px",
+      borderTopStyle: "solid",
+    });
+  } finally {
+    await harness.close();
+    await open.close();
+  }
+});

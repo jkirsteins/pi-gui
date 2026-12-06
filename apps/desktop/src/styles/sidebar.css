@@ -209,34 +209,6 @@
 }
 
 .icon-button,
-.sidebar__mcp-attention {
-  -webkit-app-region: no-drag;
-  width: 100%;
-  min-height: 30px;
-  padding: 6px 8px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted-strong);
-  font-size: 13px;
-  font-weight: var(--font-medium);
-  text-align: left;
-}
-
-.sidebar__mcp-attention:hover {
-  background: var(--overlay-hover);
-  color: var(--text-strong);
-}
-
-.sidebar__mcp-attention-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--warning);
-}
-
 .sidebar__settings {
   border: 1px solid transparent;
   transition:
@@ -1001,6 +973,34 @@
 
 .sidebar__footer {
   border-top: 1px solid var(--line);
+}
+
+.sidebar__mcp-attention {
+  -webkit-app-region: no-drag;
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-strong);
+  font-size: 13px;
+  font-weight: var(--font-medium);
+  text-align: left;
+}
+
+.sidebar__mcp-attention:hover {
+  background: var(--overlay-hover);
+  color: var(--text-strong);
+}
+
+.sidebar__mcp-attention-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warning);
 }
 
 .sidebar__settings {
