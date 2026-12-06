@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 export interface ScriptedChatMessage {
@@ -13,9 +13,11 @@ export interface ScriptedChatRequest {
 
 /**
  * One model reply: plain text (optionally cut off at the token limit), a single tool call
- * that pi runs before asking again, or an HTTP error.
+ * that pi runs before asking again, an HTTP error, or `hang`, which never answers (the
+ * request stays pending until the server closes).
  */
 export type ScriptedReply =
+  | { readonly hang: true }
   | { readonly text: string; readonly finishReason?: "stop" | "length" }
   | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
   | { readonly status: number; readonly error: string };
@@ -23,6 +25,7 @@ export type ScriptedReply =
 export interface ScriptedOpenAiServer {
   readonly baseUrl: string;
   readonly requests: readonly ScriptedChatRequest[];
+  readonly pendingRequestCount: () => number;
   readonly close: () => Promise<void>;
 }
 
@@ -35,6 +38,7 @@ export async function startScriptedOpenAiServer(
 ): Promise<ScriptedOpenAiServer> {
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
+  const pending = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk: Buffer) => {
@@ -57,6 +61,11 @@ export async function startScriptedOpenAiServer(
       };
       requests.push(scripted);
       const next = await reply(scripted);
+      if ("hang" in next) {
+        pending.add(response);
+        response.on("close", () => pending.delete(response));
+        return;
+      }
       if ("status" in next) {
         response.writeHead(next.status, { "Content-Type": "application/json" });
         response.end(
@@ -102,6 +111,7 @@ export async function startScriptedOpenAiServer(
   return {
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     requests,
+    pendingRequestCount: () => pending.size,
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -1,9 +1,10 @@
 ---
 id: TASK-87.4
 title: Stand the PR Babysitter down at merge, and never push to a merged PR
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T14:43:49Z'
+updated_date: '2026-12-06T20:07:22Z'
 labels:
   - lifecycle
   - plugin
@@ -39,3 +40,9 @@ The Done gate (plugins/lifecycle/src/gates.ts, set_stage done) checks the merge 
 - [ ] #5 prompts/babysitter.md names how to target its own thread when creating its wake-up (its session id), so it does not guess current
 - [ ] #6 An end-to-end check: with a babysitter mid-run, the lead merges and moves to Done, and afterwards the PR head branch has no commit after mergedAt and no schedule of the task is active
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06 as part of OpenSpec change stop-babysitter-after-merge (with all of TASK-87).
+<!-- SECTION:NOTES:END -->

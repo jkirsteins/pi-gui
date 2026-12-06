@@ -2,11 +2,16 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionUIDialogOptions,
+} from "@earendil-works/pi-coding-agent";
 import {
   answerText,
   askError,
   designSummary,
+  designTabs,
   mayAskUser,
   oneLine,
   questionTitle,
@@ -638,11 +643,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
           const verdict = await gateAgent(ctx, "design", readTree(dir, root));
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-          // The signal closes the card when the run is stopped.
+          // The signal closes the card when the run is stopped. pi passes the options through to
+          // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
+          const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+            signal,
+            tabs: designTabs(dir),
+          };
           const approved = await ctx.ui.confirm(
             `Approve design: ${next.taskName}`,
             designSummary(dir, next.change),
-            { signal },
+            options,
           );
           if (!approved)
             return text(

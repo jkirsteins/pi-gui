@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { Assignment } from "./assign.ts";
-import { parseChange } from "./spec.ts";
+import { parseChange, specFiles } from "./spec.ts";
 
 const PROPOSAL_LIMIT = 900;
 
@@ -69,6 +69,45 @@ function section(markdown: string, heading: string): string {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => line.startsWith("## "));
   return (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
+}
+
+export interface DesignTab {
+  label: string;
+  markdown: string;
+}
+
+function readNonBlank(path: string): string | undefined {
+  if (!existsSync(path)) return undefined;
+  const text = readFileSync(path, "utf8");
+  return text.trim() ? text : undefined;
+}
+
+/** The change's proposal, specs and design as tabs of the approval card. Missing or blank files get none. */
+export function designTabs(changeDir: string): DesignTab[] {
+  const tabs: DesignTab[] = [];
+  const proposal = readNonBlank(join(changeDir, "proposal.md"));
+  if (proposal) tabs.push({ label: "Proposal", markdown: proposal });
+
+  const specsDir = join(changeDir, "specs");
+  const specs = specFiles(specsDir)
+    .sort()
+    .map(
+      (path) => `# ${relative(specsDir, dirname(path))}\n\n${readFileSync(path, "utf8").trimEnd()}`,
+    );
+  if (specs.length) {
+    const count = parseChange(changeDir).requirements.reduce(
+      (sum, requirement) => sum + requirement.scenarios.length,
+      0,
+    );
+    tabs.push({
+      label: `Specs (${count} ${count === 1 ? "scenario" : "scenarios"})`,
+      markdown: specs.join("\n\n"),
+    });
+  }
+
+  const design = readNonBlank(join(changeDir, "design.md"));
+  if (design) tabs.push({ label: "Design", markdown: design });
+  return tabs;
 }
 
 /**
