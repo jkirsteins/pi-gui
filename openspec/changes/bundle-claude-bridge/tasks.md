@@ -14,7 +14,7 @@
 
 ## 3. Packaging
 
-- [ ] 3.1 Exclude the Agent SDK platform packages in `apps/desktop/electron-builder.yml`, add `apps/desktop/tests/production/packaged-claude-bridge.spec.ts` and the `test:prod:packaged-claude-bridge` script. Verify with that command.
+- [x] 3.1 Exclude the Agent SDK platform packages in `apps/desktop/electron-builder.yml`, add `apps/desktop/tests/production/packaged-claude-bridge.spec.ts` and the `test:prod:packaged-claude-bridge` script. Verify with that command.
 
 ## 4. Checks
 
