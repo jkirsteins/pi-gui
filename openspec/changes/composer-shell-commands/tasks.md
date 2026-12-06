@@ -16,5 +16,5 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Run every scenario's `Verified by` command and `pnpm check`; fix what fails.
-- [ ] 3.2 Verify on the real Electron surface with the verify-pi-gui skill: send `!echo hi`, `!!echo hi`, and a `!` command mid-turn, and record what was seen.
+- [x] 3.1 Run every scenario's `Verified by` command and `pnpm check`; fix what fails.
+- [x] 3.2 Verify on the real Electron surface with the verify-pi-gui skill: send `!echo hi`, `!!echo hi`, and a `!` command mid-turn, and record what was seen.

@@ -289,7 +289,9 @@ interface ManagedSessionRecord {
   extensionCommandsRunning: number;
   /** The `!` command running now, with the output so far; the transcript shows it until recorded. */
   liveShell: SessionTranscriptShell | undefined;
-  /** Stop arrived for the running `!` command, possibly before pi started it. */
+  /** The `!` command being run, from its start until its result is recorded. */
+  shellRunId: string | undefined;
+  /** Stop arrived for the `!` command, possibly before pi started it. */
   shellCancelRequested: boolean;
 }
 
@@ -1156,6 +1158,7 @@ export class SessionSupervisor {
     const startedAt = nowIso();
     const { command, excludeFromContext } = shell;
     record.runningRunId = runId;
+    record.shellRunId = runId;
     record.status = "running";
     record.updatedAt = startedAt;
     record.shellCancelRequested = false;
@@ -1275,6 +1278,7 @@ export class SessionSupervisor {
       }
       const last = record.liveShell;
       record.liveShell = undefined;
+      record.shellRunId = undefined;
       record.shellCancelRequested = false;
       record.updatedAt = nowIso();
       const events: SessionDriverEvent[] = [];
@@ -1687,7 +1691,7 @@ export class SessionSupervisor {
     }
 
     record.cancellationRequested = true;
-    if (record.liveShell) record.shellCancelRequested = true;
+    if (record.shellRunId) record.shellCancelRequested = true;
     record.session.abortBash();
     if (record.runAwaitingSettle) record.stopBeforeSettle = true;
     if (record.promptStarting && !record.session.isStreaming) {
@@ -2095,6 +2099,7 @@ export class SessionSupervisor {
       reloadInFlight: undefined,
       extensionCommandsRunning: 0,
       liveShell: undefined,
+      shellRunId: undefined,
       shellCancelRequested: false,
     };
     return record;
