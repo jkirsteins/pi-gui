@@ -544,6 +544,9 @@ export class DesktopAppStore {
       archiveIdleSession: async (ref, expect) => {
         await this.workspaceOwner.archiveIdleSession(ref, expect);
       },
+      stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
+      appendThreadNote: (ref, text) =>
+        this.driver.appendThreadNote(ref, { customType: "pi-gui-thread-stopped", text }),
       orchestrationChildren: () => this.state.orchestrationChildren,
       replaceOrchestrationChildren: (children) => {
         this.state = { ...this.state, ...this.orchestrationChildrenState([...children]) };
@@ -1352,10 +1355,18 @@ export class DesktopAppStore {
 
   async sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string },
+    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
   ) {
     await this.initialize();
     return this.orchestrationOwner.sendMessageToThreadToolResult(parentRef, input);
+  }
+
+  async stopChildThreadToolResult(
+    parentRef: SessionRef,
+    input: { readonly threadId: string; readonly reason: string },
+  ) {
+    await this.initialize();
+    return this.orchestrationOwner.stopChildThreadToolResult(parentRef, input);
   }
 
   async setChildSupervisionLoop(input: SetChildSupervisionLoopInput): Promise<DesktopAppState> {

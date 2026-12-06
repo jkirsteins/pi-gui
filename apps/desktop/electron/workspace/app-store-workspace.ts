@@ -132,7 +132,7 @@ export interface WorkspaceOwner {
    */
   archiveIdleSession(
     sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome: SessionRunOutcome },
+    expect: { readonly lastRunOutcome?: SessionRunOutcome },
   ): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
@@ -383,7 +383,7 @@ async function archiveSession(
 async function archiveIdleSession(
   store: WorkspaceOwnerHost,
   sessionRef: SessionRef,
-  expect: { readonly lastRunOutcome: SessionRunOutcome },
+  expect: { readonly lastRunOutcome?: SessionRunOutcome },
 ): Promise<DesktopAppState> {
   await store.initialize();
   // The guarded write comes first: a refused archive leaves pins and titles alone.

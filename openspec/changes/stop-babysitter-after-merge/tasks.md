@@ -14,8 +14,8 @@ Write each named test first, see it fail, then implement. Commit and push after 
 
 ## 3. Stop and urgent message (spec: child-thread-control)
 
-- [ ] 3.1 Write `apps/desktop/tests/core/stop-child-thread.spec.ts` with "a parent stops a child mid-tool-call and then archives it", "stopping a thread that is not a direct child is refused" and "the stopped child's transcript says its parent stopped it"; then add the `stop_child_thread` tool, its bridge and store method, and the driver's displayed note
-- [ ] 3.2 Add "an urgent message reaches a running child before its run ends"; then add `urgent` to `send_message_to_thread` (steer for a running recipient)
+- [x] 3.1 Write `apps/desktop/tests/core/stop-child-thread.spec.ts` with "a parent stops a child mid-tool-call and then archives it", "stopping a thread that is not a direct child is refused" and "the stopped child's transcript says its parent stopped it"; then add the `stop_child_thread` tool, its bridge and store method, and the driver's displayed note
+- [x] 3.2 Add "an urgent message reaches a running child before its run ends"; then add `urgent` to `send_message_to_thread` (steer for a running recipient)
 
 ## 4. Push guard (spec: push-guard)
 

@@ -220,6 +220,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
       await store.initialize();
       return store.sendMessageToThreadToolResult(sessionRefFromExtensionContext(ctx), input);
     },
+    stopChildThread: async (ctx, input) => {
+      await store.initialize();
+      return store.stopChildThreadToolResult(sessionRefFromExtensionContext(ctx), input);
+    },
   };
 }
 
