@@ -665,6 +665,16 @@
   animation: session-row-spin 900ms linear infinite;
 }
 
+.session-row__status--children-running {
+  width: 11px;
+  height: 11px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--border-heavy);
+  border-top-color: var(--muted-strong);
+  border-right-color: var(--muted-strong);
+  animation: session-row-spin 900ms linear infinite;
+}
+
 .session-row__status--waiting {
   width: 8px;
   height: 8px;

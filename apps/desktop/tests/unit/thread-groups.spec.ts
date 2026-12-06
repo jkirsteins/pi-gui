@@ -572,3 +572,100 @@ test("a thread with an open question is marked as waiting, ahead of running", ()
   );
   expect(indicators).toEqual({ asking: "waiting", busy: "running", new: "unseen" });
 });
+
+function indicatorsFor(
+  sessions: readonly SessionRecord[],
+  links: readonly ChildThreadLink[],
+  askingIds: readonly string[] = [],
+): Record<string, string> {
+  const model = buildThreadSidebarModel(
+    state([workspace("ws", "Main", sessions)], {
+      childThreadLinks: links,
+      sessionExtensionUiBySession: Object.fromEntries(
+        askingIds.map((id) => [
+          `ws:${id}`,
+          {
+            statuses: [],
+            widgets: [],
+            notices: [],
+            pendingDialogs: [{ kind: "select", requestId: "q", title: "Which?", options: ["A"] }],
+          },
+        ]),
+      ),
+    }),
+    nowMs,
+  );
+  return Object.fromEntries(
+    model.recencyOrder.map((thread) => [thread.session.id, threadIndicator(thread)]),
+  );
+}
+
+test("idle parent shows children-running while a child runs", () => {
+  const indicators = indicatorsFor(
+    [
+      session("parent", "Parent", { updatedAt: isoDaysAgo(0) }),
+      session("idle", "Idle child", { updatedAt: isoDaysAgo(0) }),
+      session("busy", "Busy child", { updatedAt: isoDaysAgo(0), status: "running" }),
+    ],
+    [link("a", "parent", "idle"), link("b", "parent", "busy")],
+  );
+  expect(indicators).toEqual({ parent: "children-running", idle: "none", busy: "running" });
+});
+
+test("running grandchild rolls up to every ancestor", () => {
+  const indicators = indicatorsFor(
+    [
+      session("parent", "Parent", { updatedAt: isoDaysAgo(0) }),
+      session("mid", "Middle", { updatedAt: isoDaysAgo(0) }),
+      session("leaf", "Leaf", { updatedAt: isoDaysAgo(0), status: "running" }),
+    ],
+    [link("a", "parent", "mid"), link("b", "mid", "leaf")],
+  );
+  expect(indicators.parent).toBe("children-running");
+  expect(indicators.mid).toBe("children-running");
+  expect(indicators.leaf).toBe("running");
+});
+
+test("archived or pinned children do not roll up", () => {
+  const indicators = indicatorsFor(
+    [
+      session("parent", "Parent", { updatedAt: isoDaysAgo(0) }),
+      session("pin", "Pinned", { updatedAt: isoDaysAgo(0), status: "running", pinnedAt: isoDaysAgo(0) }),
+      session("arch", "Archived", {
+        updatedAt: isoDaysAgo(0),
+        status: "running",
+        archivedAt: isoDaysAgo(0),
+      }),
+    ],
+    [link("a", "parent", "pin"), link("b", "parent", "arch")],
+  );
+  expect(indicators.parent).toBe("none");
+});
+
+test("status mark priority with nested threads", () => {
+  const cases: ReadonlyArray<{
+    parent: Partial<SessionRecord>;
+    child: Partial<SessionRecord>;
+    childAsks?: boolean;
+    expected: string;
+  }> = [
+    { parent: { status: "running" }, child: { status: "running" }, expected: "running" },
+    { parent: { status: "running" }, child: {}, childAsks: true, expected: "waiting" },
+    { parent: { status: "failed" }, child: { status: "running" }, expected: "children-running" },
+    { parent: { hasUnseenUpdate: true }, child: { status: "running" }, expected: "children-running" },
+    { parent: {}, child: { status: "failed" }, expected: "none" },
+    { parent: {}, child: { hasUnseenUpdate: true }, expected: "none" },
+  ];
+  const actual = cases.map(({ parent, child, childAsks }) => {
+    const indicators = indicatorsFor(
+      [
+        session("parent", "Parent", { updatedAt: isoDaysAgo(0), ...parent }),
+        session("child", "Child", { updatedAt: isoDaysAgo(0), ...child }),
+      ],
+      [link("a", "parent", "child")],
+      childAsks ? ["child"] : [],
+    );
+    return indicators.parent;
+  });
+  expect(actual).toEqual(cases.map((entry) => entry.expected));
+});
