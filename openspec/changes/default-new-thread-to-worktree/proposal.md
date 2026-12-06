@@ -15,6 +15,7 @@ Worktree only works in git repositories. The app does not currently tell the ren
 - The desktop state sent to the renderer reports, for each folder, whether it is a git repository.
 
 Out of scope:
+
 - The Fork dialog keeps its current Local default.
 - A git repository with no commits still shows Worktree; starting a worktree there keeps failing with the existing error.
 - No setting and no remembered last choice.

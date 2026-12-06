@@ -11,10 +11,12 @@
 ## Goals / Non-Goals
 
 **Goals:**
+
 - Worktree is the default for git folders, and Local is one click away.
 - A non-git folder can never be started in Worktree mode from the New thread surface.
 
 **Non-Goals:**
+
 - The Fork dialog default (`apps/desktop/src/features/conversation/fork-modal.tsx`) stays Local.
 - No setting and no persisted last choice.
 - No extra main-process validation that rejects `environment: "worktree"` for non-git folders; the renderer prevents it and the existing git error remains the fallback.
