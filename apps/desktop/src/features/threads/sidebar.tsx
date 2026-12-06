@@ -833,6 +833,20 @@ interface DragHandleProps {
   readonly listeners: DraggableSyntheticListeners;
 }
 
+function WorkspaceProjectIcon({ url }: { readonly url: string }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (failedUrl === url) return null;
+  return (
+    <img
+      alt=""
+      className="workspace-row__project-icon"
+      draggable={false}
+      src={url}
+      onError={() => setFailedUrl(url)}
+    />
+  );
+}
+
 function WorkspaceFolderContent(
   props: WorkspaceFolderProps & { readonly dragHandleProps?: DragHandleProps },
 ) {
@@ -895,6 +909,7 @@ function WorkspaceFolderContent(
               </span>
             ) : null}
           </span>
+          {workspace.iconUrl ? <WorkspaceProjectIcon url={workspace.iconUrl} /> : null}
           <span className="workspace-row__name">{workspace.name}</span>
         </button>
         <span className="workspace-row__actions">
@@ -984,6 +999,26 @@ function WorkspaceFolderContent(
                   }
                 >
                   Edit name
+                </button>
+                {workspace.iconUrl ? (
+                  <button
+                    className="workspace-menu__item"
+                    type="button"
+                    onClick={(event) =>
+                      wsMenu.runWorkspaceMenuAction(event, () => wsMenu.hideIcon(workspace))
+                    }
+                  >
+                    Hide icon
+                  </button>
+                ) : null}
+                <button
+                  className="workspace-menu__item"
+                  type="button"
+                  onClick={(event) =>
+                    wsMenu.runWorkspaceMenuAction(event, () => wsMenu.detectIcon(workspace))
+                  }
+                >
+                  Detect icon again
                 </button>
                 <button
                   className="workspace-menu__item workspace-menu__item--danger"

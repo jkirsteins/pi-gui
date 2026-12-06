@@ -337,6 +337,19 @@
   position: relative;
 }
 
+.workspace-row__select:has(.workspace-row__project-icon) {
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 6px;
+}
+
+.workspace-row__project-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
+  user-select: none;
+}
+
 .worktree-row__select {
   width: 100%;
   display: grid;

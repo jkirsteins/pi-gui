@@ -18,10 +18,10 @@
 
 ## 4. Sidebar and menu
 
-- [ ] 4.1 Render `<img class="workspace-row__project-icon">` before the name in `sidebar.tsx` (worktree rows resolve via `rootWorkspaceId`, hide on load error) and style it in `styles/sidebar.css` at 16x16 with a 6px gap; add new `apps/desktop/tests/core/workspace-icon.spec.ts` with "a detected icon appears before the name", "a project without icons is unchanged" and "a worktree thread sits under its project's icon", and verify they pass
-- [ ] 4.2 Add "a folder with a project icon lines up with one without" to `apps/desktop/tests/core/sidebar-hierarchy.spec.ts`, and verify it and the existing sidebar-hierarchy tests pass via `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy`
-- [ ] 4.3 Add "Hide icon" and "Detect icon again" to the workspace menu with `hideWorkspaceIcon`/`detectWorkspaceIcon` through contracts, preload and workspace IPC; verify "hiding the icon persists" and "detecting again picks up a new icon" in `workspace-icon.spec.ts`, and that `test:core:workspace-menu` still passes
-- [ ] 4.4 Verify persistence and safety scenarios in `workspace-icon.spec.ts`: "the icon survives a restart without a new scan", "a project without icons is not scanned again on restart", "deleting the source file keeps the stored icon" and "a scripted SVG is shown inertly"
+- [x] 4.1 Render `<img class="workspace-row__project-icon">` before the name in `sidebar.tsx` (worktree rows resolve via `rootWorkspaceId`, hide on load error) and style it in `styles/sidebar.css` at 16x16 with a 6px gap; add new `apps/desktop/tests/core/workspace-icon.spec.ts` with "a detected icon appears before the name", "a project without icons is unchanged" and "a worktree thread sits under its project's icon", and verify they pass
+- [x] 4.2 Add "a folder with a project icon lines up with one without" to `apps/desktop/tests/core/sidebar-hierarchy.spec.ts`, and verify it and the existing sidebar-hierarchy tests pass via `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy`
+- [x] 4.3 Add "Hide icon" and "Detect icon again" to the workspace menu with `hideWorkspaceIcon`/`detectWorkspaceIcon` through contracts, preload and workspace IPC; verify "hiding the icon persists" and "detecting again picks up a new icon" in `workspace-icon.spec.ts`, and that `test:core:workspace-menu` still passes
+- [x] 4.4 Verify persistence and safety scenarios in `workspace-icon.spec.ts`: "the icon survives a restart without a new scan", "a project without icons is not scanned again on restart", "deleting the source file keeps the stored icon" and "a scripted SVG is shown inertly"
 
 ## 5. Integration
 
