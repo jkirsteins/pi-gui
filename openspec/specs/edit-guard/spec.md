@@ -8,45 +8,51 @@ Keeps code from being written before the design is approved, while leaving the s
 
 ### Requirement: No code edits before approval
 
-The system SHALL refuse edits to files in the task's worktree during the discuss and design stages, except under `openspec/`, `backlog/` and `.pi/task/`.
+The system SHALL refuse edits to files in the task's worktree during the discuss and design stages, except under `openspec/`, `backlog/` and `.pi/task/`. These exceptions SHALL NOT apply to the lead, which edits nothing, or to the designer, which edits only `openspec/`.
 
 #### Scenario: Code is refused before approval
 
-- **WHEN** the stage is design and a file under `src/` in the worktree is edited
+- **WHEN** the stage is design and a file under `src/` in the worktree is edited by any role
 - **THEN** the edit is not allowed
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "before approval, code inside the worktree cannot be edited"`
 
 #### Scenario: The spec and backlog stay editable
 
-- **WHEN** the stage is design and a file under `openspec/` is edited
+- **WHEN** the stage is design and a file under `openspec/`, `backlog/` or `.pi/task/` (other than the state file) is edited by a thread that is neither the lead nor the designer
 - **THEN** the edit is allowed
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "before approval, the spec, backlog and task state can be edited"`
 
 #### Scenario: Look-alike folders are not exempt
 
-- **WHEN** the stage is design and a file under `openspec-extra/` is edited
+- **WHEN** the stage is design and a file under `openspec-extra/` is edited by any role, the designer included
 - **THEN** the edit is not allowed
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "a folder that merely starts with an allowed name is not allowed"`
 
 ### Requirement: Spikes stay possible
 
-The system SHALL allow edits outside the worktree at every stage, so an assumption can be tested in a scratch folder before design.
+The system SHALL allow edits outside the worktree at every stage for every role except the lead, so an assumption can be tested in a scratch folder before design.
 
 #### Scenario: Scratch folder
 
-- **WHEN** the stage is design and a file in a temporary folder outside the worktree is edited
+- **WHEN** the stage is design and a file in a temporary folder outside the worktree is edited by the designer, the implementer, or a thread with no role
 - **THEN** the edit is allowed
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "scratch files outside the worktree are allowed, so spikes can run before design"`
 
 ### Requirement: Editing opens with build
 
-The system SHALL allow all edits from the build stage onwards.
+The system SHALL allow the implementer, the reviewer, the PR babysitter and a thread with no role every edit from the build stage onwards, except the task state file.
 
 #### Scenario: After approval
 
-- **WHEN** the stage is build or later
+- **WHEN** the stage is build or later and the implementer, reviewer, babysitter or a thread with no role edits a file
 - **THEN** a file under `src/` can be edited
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "from build onwards everything can be edited"`
+
+#### Scenario: An implementer thread edits code in build
+
+- **WHEN** a thread started with an implementer brief calls `edit` on a file under `src/` in the worktree while the stage is build
+- **THEN** the tool call is not blocked
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/role-guard.test.ts "an implementer thread can edit code in build"`
 
 ### Requirement: The task state file is protected
 
@@ -57,3 +63,35 @@ The system SHALL refuse direct edits to `.pi/task/state.json` at every stage, so
 - **WHEN** the state file is edited directly at any stage
 - **THEN** the edit is not allowed, and the review log next to it can still be edited
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "the task state file can never be edited directly, at any stage"`
+
+### Requirement: The lead edits nothing
+
+The system SHALL refuse every `edit` and `write` call from the lead, at every stage, for every path inside or outside the worktree. The refusal SHALL tell the lead that the designer writes the spec and the implementer writes everything else.
+
+#### Scenario: Every lead edit is refused
+
+- **WHEN** the lead edits a file under `openspec/`, `backlog/`, `.pi/task/` or `src/` in the worktree, or a file outside the worktree, at any stage from discuss to done
+- **THEN** the edit is not allowed
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "the lead cannot edit any file at any stage, inside or outside the worktree"`
+
+#### Scenario: A lead thread's edit tools are blocked
+
+- **WHEN** a thread started without a brief calls `edit` on a file under `openspec/` while the stage is design, and calls `write` on a file under `src/` while the stage is build
+- **THEN** both tool calls are blocked, and each reason names the designer and the implementer
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/role-guard.test.ts "a lead thread's edit and write calls are blocked with a reason naming who edits instead"`
+
+### Requirement: The designer edits only the spec
+
+The system SHALL let the designer edit files under `openspec/` in the worktree at every stage, and files outside the worktree, and SHALL refuse its edits to every other file in the worktree, including `backlog/` and `.pi/task/`.
+
+#### Scenario: Designer edit rules
+
+- **WHEN** the designer edits files at the design stage and at the build stage
+- **THEN** files under `openspec/` and outside the worktree are allowed, and files under `src/`, `backlog/` and `.pi/task/` are not
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "the designer can edit only openspec/ in the worktree, at every stage"`
+
+#### Scenario: A designer thread is held to the spec
+
+- **WHEN** a thread started with a designer brief calls `edit` on a file under `openspec/` and then on a file under `src/` while the stage is design
+- **THEN** the first call is not blocked, and the second is blocked with a reason that names `openspec/`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/role-guard.test.ts "a designer thread may edit the spec and is refused elsewhere in the worktree"`
