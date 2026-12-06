@@ -287,7 +287,11 @@ test("the no-projects screen adds a folder and shows the composer", async () => 
   try {
     const window = await harness.firstWindow();
     await expect(window.getByTestId("empty-state")).toBeVisible();
-    await window.evaluate(() => window.piApp.setActiveView("new-thread"));
+    await window.evaluate(async () => {
+      const app = globalThis.window.piApp;
+      if (!app) throw new Error("piApp IPC bridge is unavailable");
+      await app.setActiveView("new-thread");
+    });
 
     const addButton = window.getByRole("button", { name: "Add folder..." });
     await expect(addButton).toBeVisible();

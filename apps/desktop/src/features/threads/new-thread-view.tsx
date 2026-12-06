@@ -247,6 +247,23 @@ export function NewThreadView({
   );
 }
 
+export function NewThreadNoProjects({ onAddFolder }: { readonly onAddFolder: () => void }) {
+  return (
+    <section className="canvas canvas--empty">
+      <div className="empty-panel">
+        <div className="session-header__eyebrow">Workspace</div>
+        <h1>Open a folder to start</h1>
+        <p>Add a project folder before creating a new thread.</p>
+        <div className="empty-panel__actions">
+          <button className="button button--primary" type="button" onClick={onAddFolder}>
+            Add folder...
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 interface NewThreadComposerFooterProps {
   readonly runtime?: RuntimeSnapshot;
   readonly environment: NewThreadEnvironment;

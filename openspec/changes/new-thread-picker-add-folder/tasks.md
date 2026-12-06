@@ -17,4 +17,4 @@
 
 ## 4. Final checks
 
-- [ ] 4.1 Run `pnpm --dir apps/desktop run typecheck`, `pnpm lint` (if defined at the root) and every "Verified by" command in the spec. Review the diff for leftovers from the old select (unused CSS such as `.new-thread__workspace` and `.new-thread__workspace-picker`).
+- [x] 4.1 Run `pnpm --dir apps/desktop run typecheck`, `pnpm lint` (if defined at the root) and every "Verified by" command in the spec. Review the diff for leftovers from the old select (unused CSS such as `.new-thread__workspace` and `.new-thread__workspace-picker`).
