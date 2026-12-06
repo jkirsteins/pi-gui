@@ -2917,6 +2917,17 @@
   line-height: 1.55;
 }
 
+.question-card__options {
+  max-height: min(38vh, 360px);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
 .question-card__actions {
   display: flex;
   flex-wrap: wrap;
