@@ -8,11 +8,7 @@ function folder(workspaceId: string, path: string): WorkspaceCatalogEntry {
   return { workspaceId, path, displayName: workspaceId, lastOpenedAt: now, sortOrder: 0 };
 }
 
-function row(
-  workspaceId: string,
-  path: string,
-  kind: "primary" | "linked",
-): WorktreeCatalogEntry {
+function row(workspaceId: string, path: string, kind: "primary" | "linked"): WorktreeCatalogEntry {
   return {
     worktreeId: `${workspaceId}:${path}`,
     workspaceId,
@@ -25,10 +21,7 @@ function row(
   };
 }
 
-function build(
-  workspaces: WorkspaceCatalogEntry[],
-  worktrees: WorktreeCatalogEntry[],
-) {
+function build(workspaces: WorkspaceCatalogEntry[], worktrees: WorktreeCatalogEntry[]) {
   return buildWorkspaceRecords(
     workspaces,
     worktrees,

@@ -45,7 +45,9 @@ test("a git folder starts new threads in a worktree by default", async () => {
   try {
     const window = await harness.firstWindow();
     const root = await waitForWorkspaceByPath(window, gitPath);
-    await expect.poll(async () => (await getDesktopState(window)).workspaces[0]?.isGitRepository).toBe(true);
+    await expect
+      .poll(async () => (await getDesktopState(window)).workspaces[0]?.isGitRepository)
+      .toBe(true);
     await openNewThread(window);
     await expectSelected(window, "worktree");
     await startFromPrompt(window, "Default environment");
