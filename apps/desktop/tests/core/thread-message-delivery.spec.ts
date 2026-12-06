@@ -143,27 +143,33 @@ test("returns while an idle same-project recipients turn is in flight", async ()
 
 test("returns while an idle other-project recipients turn is in flight", async () => {
   test.setTimeout(90_000);
-  await withScriptedApp(["tmd-alpha", "tmd-beta"], async ({ harness, window, workspaces }) => {
-    await createNamedThread(window, "Recipient thread", { workspaceName: basename(workspaces[1]!) });
-    const recipient = await selectedSessionRef(window);
-    await createNamedThread(window, "Sender thread", { workspaceName: basename(workspaces[0]!) });
-    const sender = await selectedSessionRef(window);
+  await withScriptedApp(
+    ["tmd-alpha", "tmd-beta"],
+    async ({ harness, window, workspaces, pendingRequestCount }) => {
+      await createNamedThread(window, "Recipient thread", {
+        workspaceName: basename(workspaces[1]!),
+      });
+      const recipient = await selectedSessionRef(window);
+      await createNamedThread(window, "Sender thread", { workspaceName: basename(workspaces[0]!) });
+      const sender = await selectedSessionRef(window);
 
-    const result = await test.step("the tool returns before the recipient's turn ends", () =>
-      runOrchestrationRuntimeTool(harness, {
-        toolName: "send_message_to_thread",
-        sessionRef: sender,
-        params: {
-          thread_id: `${recipient.workspaceId}:${recipient.sessionId}`,
-          message: "Start working.",
-        },
-      }));
+      const result = await test.step("the tool returns before the recipient's turn ends", () =>
+        runOrchestrationRuntimeTool(harness, {
+          toolName: "send_message_to_thread",
+          sessionRef: sender,
+          params: {
+            thread_id: `${recipient.workspaceId}:${recipient.sessionId}`,
+            message: "Start working.",
+          },
+        }));
 
-    expect(result.details?.error).toBeUndefined();
-    expect(result.details?.status).toBe("sent");
-    expect(result.details?.project).toBe(basename(workspaces[1]!));
-    await expect.poll(() => sessionStatus(window, recipient)).toBe("running");
-  });
+      expect(result.details?.error).toBeUndefined();
+      expect(result.details?.status).toBe("sent");
+      expect(result.details?.project).toBe(basename(workspaces[1]!));
+      await expect.poll(() => sessionStatus(window, recipient)).toBe("running");
+      await expect.poll(() => pendingRequestCount()).toBeGreaterThan(0);
+    },
+  );
 });
 
 test("reports a recipient that cannot start its turn", async () => {
