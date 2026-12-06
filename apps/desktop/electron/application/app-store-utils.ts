@@ -138,6 +138,12 @@ export function buildWorkspaceRecords(
       path: workspace.path,
       lastOpenedAt: workspace.lastOpenedAt,
       kind: rootWorkspaceId ? "worktree" : "primary",
+      isGitRepository:
+        Boolean(rootWorkspaceId) ||
+        worktrees.some(
+          (worktree) =>
+            worktree.kind === "primary" && worktree.workspaceId === workspace.workspaceId,
+        ),
       ...(rootWorkspaceId
         ? {
             rootWorkspaceId,
