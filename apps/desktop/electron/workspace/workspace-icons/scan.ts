@@ -1,4 +1,4 @@
-import { opendir, readFile, stat } from "node:fs/promises";
+import { lstat, opendir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 export type WorkspaceIconKind =
@@ -207,7 +207,7 @@ function rankCandidates(candidates: WorkspaceIconCandidate[]): WorkspaceIconCand
 
 async function isUsableFile(absolutePath: string, maxFileBytes: number): Promise<boolean> {
   try {
-    const info = await stat(absolutePath);
+    const info = await lstat(absolutePath);
     return info.isFile() && info.size > 0 && info.size <= maxFileBytes;
   } catch {
     return false;
@@ -218,7 +218,9 @@ async function isUsableFile(absolutePath: string, maxFileBytes: number): Promise
 async function resolveAppIcon(setPath: string, maxFileBytes: number): Promise<string | undefined> {
   let best: { readonly filename: string; readonly pixels: number } | undefined;
   try {
-    const contents = JSON.parse(await readFile(join(setPath, "Contents.json"), "utf8")) as unknown;
+    const contentsPath = join(setPath, "Contents.json");
+    if (!(await isUsableFile(contentsPath, maxFileBytes))) throw new Error("no Contents.json");
+    const contents = JSON.parse(await readFile(contentsPath, "utf8")) as unknown;
     const images = isRecord(contents) && Array.isArray(contents.images) ? contents.images : [];
     for (const image of images) {
       if (!isRecord(image) || typeof image.filename !== "string") continue;
@@ -238,8 +240,8 @@ async function resolveAppIcon(setPath: string, maxFileBytes: number): Promise<st
     const handle = await opendir(setPath);
     for await (const entry of handle) {
       if (!entry.isFile() || !/\.(png|jpe?g)$/i.test(entry.name)) continue;
-      const info = await stat(join(setPath, entry.name));
-      if (info.size <= maxFileBytes && (!largest || info.size > largest.bytes)) {
+      const info = await lstat(join(setPath, entry.name));
+      if (info.isFile() && info.size <= maxFileBytes && (!largest || info.size > largest.bytes)) {
         largest = { filename: entry.name, bytes: info.size };
       }
     }
