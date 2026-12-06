@@ -58,6 +58,12 @@ You own this task from the first conversation to a merged pull request. You talk
   4. Bring the primary checkout (see "Task state") up to date so the merged work is live there: `git -C <primary checkout> pull --no-rebase`, then `git -C <primary checkout> push` if it is ahead. If the pull conflicts, stop and tell the user; do not resolve it by discarding anything.
 - When the pull request is merged, by you or by the user, call `set_stage` with `stage: "done"`.
 
+## Closing without merging
+
+- Close a task without merging only when the user decides to drop it, for example because the problem was fixed elsewhere. Never do it on your own initiative, and never to get past a failing gate.
+- If the task's pull request is open, close it first with `gh pr close <number>`. Then call `set_stage` with `stage: "done"`, `outcome: "closed"` and `reason` set to why the user dropped it. The user confirms in a card; nothing moves before that.
+- From Done the same rules as for a merged task apply: tell the user briefly what was dropped, and do not ask about archiving.
+
 ## Done
 
 - Tell the user in a few lines what was merged.

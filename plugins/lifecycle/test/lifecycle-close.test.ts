@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { test } from "node:test";
+import lifecycle from "../extensions/lifecycle.ts";
+import { readState, writeState } from "../src/state.ts";
+
+type GhReply = { state: "OPEN" | "MERGED" | "CLOSED" } | "none" | "auth";
+
+async function setup(gh: GhReply, confirms = true) {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-close-")));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  git(main, "init", "-q", "-b", "main");
+  writeFileSync(join(main, "README.md"), "x\n");
+  git(main, "add", ".");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
+  const wt = `${main}-wt`;
+  git(main, "worktree", "add", "-q", wt, "-b", "pi/drop");
+  mkdirSync(join(wt, "openspec"), { recursive: true });
+  writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
+  writeState(wt, { stage: "build", taskName: "drop it" });
+
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-gh-")));
+  const script =
+    gh === "none"
+      ? `echo 'no pull requests found for branch "pi/drop"' >&2\nexit 1`
+      : gh === "auth"
+        ? `echo 'gh: To get started with GitHub CLI, please run: gh auth login' >&2\nexit 1`
+        : `echo '{"state":"${gh.state}"}'`;
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(bin, "gh"), 0o755);
+
+  const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
+  const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
+  let name: string | undefined;
+  const emitted: { channel: string; data: unknown }[] = [];
+  const asked: { title: string; message: string }[] = [];
+  const fakePi = {
+    on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    getSessionName: () => name,
+    setSessionName: (value: string) => {
+      name = value;
+    },
+    appendEntry: () => {},
+    registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
+      tools.set(tool.name, tool),
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+    events: { emit: (channel: string, data: unknown) => emitted.push({ channel, data }) },
+  };
+  const ctx = {
+    cwd: wt,
+    hasUI: false,
+    sessionManager: {
+      getEntries: () => [
+        { type: "custom", customType: "lifecycle-role", data: { kind: "role", role: "lead" } },
+      ],
+      getSessionId: () => "lead-1",
+    },
+    ui: {
+      confirm: async (title: string, message: string) => {
+        asked.push({ title, message });
+        return confirms;
+      },
+    },
+  };
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${oldPath}`;
+  lifecycle(fakePi as never);
+  for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
+  const call = async (params: Record<string, unknown>): Promise<string> => {
+    const signal = new AbortController().signal;
+    const result = (await tools.get("set_stage")?.execute("c", params, signal, undefined, ctx)) as {
+      content: { text: string }[];
+    };
+    return result.content.map((c) => c.text).join("\n");
+  };
+  return {
+    wt,
+    asked,
+    emitted,
+    call,
+    name: () => name,
+    done: () => {
+      process.env.PATH = oldPath;
+    },
+  };
+}
+
+const close = { stage: "done", outcome: "closed", reason: "fixed elsewhere" };
+
+test("closing a task without merging asks the user and moves it to done", async () => {
+  const t = await setup("none");
+  try {
+    await t.call(close);
+    assert.equal(t.asked.length, 1);
+    assert.equal(t.asked[0]?.title, "Close without merging: drop it");
+    assert.match(t.asked[0]?.message ?? "", /fixed elsewhere/);
+    assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it", outcome: "closed" });
+    assert.equal(t.name(), "[Closed] drop it");
+    assert.deepEqual(t.emitted, [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }]);
+  } finally {
+    t.done();
+  }
+});
+
+test("a task whose pull request is closed can be closed", async () => {
+  const t = await setup({ state: "CLOSED" });
+  try {
+    await t.call(close);
+    assert.equal(readState(t.wt)?.stage, "done");
+    assert.equal(readState(t.wt)?.outcome, "closed");
+  } finally {
+    t.done();
+  }
+});
+
+test("declining the close card leaves the task unchanged", async () => {
+  const t = await setup("none", false);
+  try {
+    const reply = await t.call(close);
+    assert.deepEqual(readState(t.wt), { stage: "build", taskName: "drop it" });
+    assert.equal(t.name(), undefined);
+    assert.equal(t.emitted.length, 0);
+    assert.match(reply, /did not confirm/);
+  } finally {
+    t.done();
+  }
+});
+
+test("closing is refused without a card when it does not apply", async () => {
+  const cases: { label: string; gh: GhReply; params: Record<string, unknown>; reply?: RegExp }[] = [
+    { label: "open", gh: { state: "OPEN" }, params: close, reply: /must be closed first/ },
+    { label: "merged", gh: { state: "MERGED" }, params: close, reply: /done without an outcome/ },
+    { label: "auth", gh: "auth", params: close },
+    { label: "no reason", gh: "none", params: { stage: "done", outcome: "closed" } },
+    { label: "blank reason", gh: "none", params: { ...close, reason: "   " } },
+    { label: "wrong stage", gh: "none", params: { ...close, stage: "review" } },
+  ];
+  for (const c of cases) {
+    const t = await setup(c.gh);
+    try {
+      const reply = await t.call(c.params);
+      assert.equal(t.asked.length, 0, c.label);
+      assert.equal(t.emitted.length, 0, c.label);
+      assert.deepEqual(readState(t.wt), { stage: "build", taskName: "drop it" }, c.label);
+      if (c.reply) assert.match(reply, c.reply, c.label);
+    } finally {
+      t.done();
+    }
+  }
+});
+
+test("moving a closed task back clears the outcome", async () => {
+  const t = await setup("none");
+  try {
+    await t.call(close);
+    await t.call({ stage: "design" });
+    assert.deepEqual(readState(t.wt), { stage: "design", taskName: "drop it" });
+    assert.equal(t.name(), "[Design] drop it");
+  } finally {
+    t.done();
+  }
+});

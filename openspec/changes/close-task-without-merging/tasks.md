@@ -2,12 +2,12 @@
 
 ## 1. Lifecycle plugin
 
-- [ ] 1.1 Add `outcome?: "closed"` to `TaskState` and read it back in `readState` (unknown values dropped). Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "the closed outcome is saved and read back"`
-- [ ] 1.2 Name a closed lead `[Closed] <task>` in `sessionName` and pass the outcome from `nameLead`. Verified through 1.4.
-- [ ] 1.3 Add a close gate in `src/gates.ts` (CLOSED or "no pull requests found" passes; OPEN, MERGED and other failures refuse with the messages in the spec).
-- [ ] 1.4 Extend `set_stage` with `outcome` and `reason`: validation, close gate, confirm card, state write, rename, task-done signal; clear the outcome on any move to another stage. Write `plugins/lifecycle/test/lifecycle-close.test.ts` first. Verify: every `lifecycle-close.test.ts` check in `specs/task-stages/spec.md`.
-- [ ] 1.5 Add a closed-task case to `plugins/lifecycle/test/archive-offer.test.ts`. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/archive-offer.test.ts "a lead whose task was closed without merging is offered the archive"`
-- [ ] 1.6 Add the close instructions to `plugins/lifecycle/prompts/lead.md` and the prompt test. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead closes a task without merging only when the user decides it"`
+- [x] 1.1 Add `outcome?: "closed"` to `TaskState` and read it back in `readState` (unknown values dropped). Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "the closed outcome is saved and read back"`
+- [x] 1.2 Name a closed lead `[Closed] <task>` in `sessionName` and pass the outcome from `nameLead`. Verified through 1.4.
+- [x] 1.3 Add a close gate in `src/gates.ts` (CLOSED or "no pull requests found" passes; OPEN, MERGED and other failures refuse with the messages in the spec).
+- [x] 1.4 Extend `set_stage` with `outcome` and `reason`: validation, close gate, confirm card, state write, rename, task-done signal; clear the outcome on any move to another stage. Write `plugins/lifecycle/test/lifecycle-close.test.ts` first. Verify: every `lifecycle-close.test.ts` check in `specs/task-stages/spec.md`.
+- [x] 1.5 Add a closed-task case to `plugins/lifecycle/test/archive-offer.test.ts`. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/archive-offer.test.ts "a lead whose task was closed without merging is offered the archive"`
+- [x] 1.6 Add the close instructions to `plugins/lifecycle/prompts/lead.md` and the prompt test. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead closes a task without merging only when the user decides it"`
 
 ## 2. Desktop sidebar
 
