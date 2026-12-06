@@ -16,7 +16,17 @@
 - [ ] 3.1 Add "chevron is spaced from the status slot" and "hover actions are square with a centred icon" to `apps/desktop/tests/core/sidebar-hierarchy.spec.ts`, and "row actions clear the worktree icon" to `apps/desktop/tests/core/worktrees.spec.ts`; confirm they fail.
 - [ ] 3.2 Add the disclosure gap to the sidebar column variables and fix the action button box and trailing area in `apps/desktop/src/styles/sidebar.css`. Verify: the three tests in 3.1 pass, and the whole `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy` suite still passes (column alignment and indent step).
 
-## 4. Close out
+## 4. Merge-ready signal in the lifecycle plugin
 
-- [ ] 4.1 Run `pnpm --filter @pi-gui/desktop run typecheck` and the lint used in `docs/ci-baseline.md`; both pass.
-- [ ] 4.2 Take a screenshot of the sidebar in the running Electron app with a collapsed busy lead, an expanded lead with a running worker, and a hovered worktree row, and attach it to the pull request.
+- [ ] 4.1 Add "a merge-ready lead is named Ready" to `plugins/lifecycle/test/roles.test.ts` and create `plugins/lifecycle/test/merge-ready.test.ts` with "pull request readiness" and "merge readiness is refreshed only in monitor"; confirm they fail.
+- [ ] 4.2 Add `mergeReady?: boolean` to `TaskState`, the `ready` argument to `sessionName`, and `plugins/lifecycle/src/merge-ready.ts` (`isMergeReady`, `refreshMergeReady`) per design.md; make `nameLead` pass the stored flag; on `agent_settled` for a lead in monitor, call `refreshMergeReady` and rename. Verify: the three task-stages checks pass, and `pnpm --filter pi-lifecycle test` passes.
+
+## 5. Ready in the sidebar
+
+- [ ] 5.1 Add "ready tag is split off the title" to `apps/desktop/tests/unit/stage-title.spec.ts`, "ready mark priority" to `apps/desktop/tests/unit/thread-groups.spec.ts`, "ready badge keeps neutral colors" to `apps/desktop/tests/core/sidebar-stage-badge.spec.ts`, and "a merge-ready lead shows the ready mark" to `apps/desktop/tests/core/sidebar-child-activity.spec.ts`; confirm they fail.
+- [ ] 5.2 Add `Ready` to `splitStageTitle`, a neutral `.session-row__stage--ready` badge style, the `"ready"` indicator with the priority in design.md, and a static check icon `.session-row__status--ready` in the status slot. Verify: the four checks in 5.1 pass, and "status mark priority with nested threads" still passes.
+
+## 6. Close out
+
+- [ ] 6.1 Run `pnpm --filter @pi-gui/desktop run typecheck` and the lint used in `docs/ci-baseline.md`; both pass.
+- [ ] 6.2 Take a screenshot of the sidebar in the running Electron app with a collapsed busy lead, an expanded lead with a running worker, a "[Ready]" lead, and a hovered worktree row, and attach it to the pull request.

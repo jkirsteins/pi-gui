@@ -10,7 +10,7 @@
 
 ### Requirement: A row's running spinner rolls up from nested threads
 
-When a thread or any thread nested under its row (at any depth) is running, and no waiting state applies, the sidebar SHALL show the normal running spinner on that row (`data-sidebar-indicator="running"`), expanded or collapsed. Lead and worker activity SHALL look the same. Archived or pinned children SHALL NOT roll up.
+When a thread or any thread nested under its row (at any depth) is running, and no higher-priority mark applies (see "Status marks follow a fixed priority"), the sidebar SHALL show the normal running spinner on that row (`data-sidebar-indicator="running"`), expanded or collapsed. Lead and worker activity SHALL look the same. Archived or pinned children SHALL NOT roll up.
 
 #### Scenario: Idle parent with a running child, in the status logic
 
@@ -49,11 +49,29 @@ When a thread or any thread nested under its row (at any depth) is running, and 
 - **THEN** the string `children-running` appears nowhere under `apps/desktop/src`
 - **Verified by:** `sh -c '! grep -rn "children-running" apps/desktop/src'`
 
+### Requirement: A merge-ready lead shows a ready mark
+
+When a thread's title carries the "[Ready]" stage tag, the sidebar SHALL show a "ready" mark in the row's status slot (`data-sidebar-indicator="ready"`) unless a higher-priority mark applies. The mark SHALL be a static check icon, not an animated spinner and not a plain dot, so it reads differently from running, waiting and unseen.
+
+#### Scenario: A merge-ready lead shows the ready mark on the real sidebar
+
+- **WHEN** the desktop app shows an idle thread titled "[Ready] Ship it" with a nested child, and then the child starts a run
+- **THEN** before and during the child's run the lead row has `data-sidebar-indicator="ready"` and exactly one `.session-row__status--ready` element, inside its `.session-row__leading` slot
+- **AND** that element contains an `svg` and its computed `animation-name` is `none`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "a merge-ready lead shows the ready mark"`
+
+#### Scenario: Ready mark priority
+
+- **WHEN** the status logic is given each of these "[Ready]" parents: idle with no children; idle with a running child; running itself; idle with a waiting child; failed; with an unseen update
+- **THEN** the parent's indicator is, in order: "ready", "ready", "running", "waiting", "ready", "ready"
+- **AND** an idle "[Monitor]" parent with no children has the indicator "none"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "ready mark priority"`
+
 ## MODIFIED Requirements
 
 ### Requirement: Status marks follow a fixed priority
 
-A row SHALL show exactly one status mark, chosen by this order, first match wins: its own open question or a nested thread's open question ("waiting"), its own run or a nested thread's run ("running"), its own failure ("failed"), its own unseen update ("unseen"), otherwise "none". A nested thread's failed or unseen state SHALL NOT roll up. No other element in the row SHALL show a status spinner or dot.
+A row SHALL show exactly one status mark, chosen by this order, first match wins: its own open question or a nested thread's open question ("waiting"), its own run ("running"), a "[Ready]" title ("ready"), a nested thread's run ("running"), its own failure ("failed"), its own unseen update ("unseen"), otherwise "none". A nested thread's failed or unseen state SHALL NOT roll up. No other element in the row SHALL show a status spinner or dot.
 
 #### Scenario: Priority between own and nested states
 
