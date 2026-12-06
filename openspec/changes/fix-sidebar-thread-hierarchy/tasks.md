@@ -20,8 +20,8 @@
 
 ## 5. Integration checks
 
-- [ ] 5.1 Run the whole new spec and the existing sidebar specs it could disturb: `test:core:sidebar-hierarchy`, and the core specs `sidebar-folder-collapse`, `sidebar-recency`, `sidebar-ordering`, `sidebar-layout`, `sidebar-drawer`, `thread-hierarchy-archive`, `archive`, `thread-menu` and `thread-switcher`. Verify: all pass. Fix a broken selector only by pointing it at the new structure, never by weakening its assertion.
-- [ ] 5.2 Run `pnpm check` from the repository root. Verify: it exits 0.
+- [x] 5.1 Run the whole new spec and the existing sidebar specs it could disturb: `test:core:sidebar-hierarchy`, and the core specs `sidebar-folder-collapse`, `sidebar-recency`, `sidebar-ordering`, `sidebar-layout`, `sidebar-drawer`, `thread-hierarchy-archive`, `archive`, `thread-menu` and `thread-switcher`. Verify: all pass. Fix a broken selector only by pointing it at the new structure, never by weakening its assertion.
+- [x] 5.2 Run `pnpm check` from the repository root. Verify: it exits 0.
 - [ ] 5.3 Take a screenshot of the real Electron sidebar in workspace grouping and in time grouping, with nested threads, stage badges, pinned and archived rows, and attach both to the pull request. Verify: the two image files exist and are linked in the pull request description.
 
 ## 6. Worker threads: style, default collapse, summary
