@@ -2,17 +2,15 @@ import { basename } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   getDesktopState,
+  getOpenDialogInvocationCount,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
   startThreadFromSurface,
-  waitForWorkspaceByPath,
-} from "../helpers/electron-app";
-import {
-  getOpenDialogInvocationCount,
   stubNextOpenDialog,
   stubNextOpenDialogResult,
-} from "../helpers/native-input";
+  waitForWorkspaceByPath,
+} from "../helpers/electron-app";
 
 function pickerButton(window: Page) {
   return window.getByTestId("new-thread-project-picker");
