@@ -32,7 +32,7 @@ Write each scenario's named test first, see it fail, then make it pass. Commit a
 ## 5. Chrome DevTools
 
 - [x] 5.1 Core test "a thread reads a local page through the bundled chrome devtools server" (real entry via `PI_APP_TEST_BUNDLED_MCP_SERVERS`, local HTTP page, scripted model)
-- [ ] 5.2 Packaged test "packaged app connects the bundled chrome devtools server" in `apps/desktop/tests/production/packaged-mcp-status.spec.ts`, asserting first that the system-only PATH has no `node`, `npm` or `npx`
+- [x] 5.2 Packaged test "packaged app connects the bundled chrome devtools server" in `apps/desktop/tests/production/packaged-mcp-status.spec.ts`, asserting first that the system-only PATH has no `node`, `npm` or `npx`
 
 ## 6. Datadog skills from pup
 

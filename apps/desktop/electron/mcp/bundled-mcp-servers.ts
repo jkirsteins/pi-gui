@@ -82,7 +82,9 @@ function realServers(options: BundledMcpServerOptions): BundledMcpServer[] {
           "--no-usage-statistics",
           "--no-performance-crux",
         ],
-        env: { ELECTRON_RUN_AS_NODE: "1" },
+        // The server is pinned inside the app, so it has no use for npm's latest version, which
+        // it would otherwise look up once a day in a detached child process.
+        env: { ELECTRON_RUN_AS_NODE: "1", CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" },
         exposure: "deferred",
         description:
           "Chrome DevTools: opens web pages in a headless Chrome to read, click, screenshot, debug and profile them.",

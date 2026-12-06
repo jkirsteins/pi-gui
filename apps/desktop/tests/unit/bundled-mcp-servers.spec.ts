@@ -31,7 +31,7 @@ test("the bundled list names the four servers", () => {
   const chrome = byName.get("chrome-devtools");
   expect(chrome).toMatchObject({
     command: execPath,
-    env: { ELECTRON_RUN_AS_NODE: "1" },
+    env: { ELECTRON_RUN_AS_NODE: "1", CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" },
   });
   const args = chrome && "args" in chrome ? (chrome.args ?? []) : [];
   expect(args[0]).toBe(bin);
