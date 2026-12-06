@@ -1683,6 +1683,12 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
               ) : null}
+              {indicatorVariant === "children-running" ? (
+                <span
+                  className="session-row__status session-row__status--children-running"
+                  title="A child thread is working"
+                />
+              ) : null}
               {indicatorVariant === "failed" ? (
                 <span className="session-row__status session-row__status--failed" />
               ) : null}
