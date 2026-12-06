@@ -57,7 +57,7 @@ export function parseChange(changeDir: string): { requirements: Requirement[] } 
           requirement.scenarios.push(scenario);
         } else if (scenario) {
           const match = VERIFIED_BY.exec(text);
-          if (match) scenario.verifiedBy = match[1].trim();
+          if (match) scenario.verifiedBy = (match[1] ?? "").trim();
         }
       });
   }

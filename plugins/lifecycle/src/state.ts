@@ -87,7 +87,7 @@ function sharedGitDir(root: string): string | undefined {
   if (statSync(dotGit).isDirectory()) return dotGit;
   const match = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
   if (!match) return undefined;
-  const gitDir = resolve(root, match[1].trim());
+  const gitDir = resolve(root, (match[1] ?? "").trim());
   const commonFile = join(gitDir, "commondir");
   return existsSync(commonFile) ? resolve(gitDir, readFileSync(commonFile, "utf8").trim()) : gitDir;
 }

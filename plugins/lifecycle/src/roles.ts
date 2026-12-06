@@ -21,16 +21,14 @@ const HEADER = /^Role:\s*([\w-]+)\s*\|\s*(?:Effort:\s*([\w-]+)\s*\|\s*)?Task:\s*
  */
 export function parseBrief(text: string): Brief | { error: string } | undefined {
   // Agents often wrap the header in backticks, bold or a quote mark; that is still a header.
-  const first = text
-    .trimStart()
-    .split("\n", 1)[0]
+  const first = (text.trimStart().split("\n", 1)[0] ?? "")
     .replace(/^[\s>*_`#-]+/, "")
     .replace(/[\s*_`]+$/, "");
   if (!/^Role:/i.test(first)) return undefined;
   const format = "Role: <role> | Effort: <effort> | Task: <task name>";
   const match = HEADER.exec(first);
   if (!match) return { error: `Brief header not understood. Expected exactly: ${format}` };
-  const role = match[1].toLowerCase();
+  const role = (match[1] ?? "").toLowerCase();
   const effort = match[2]?.toLowerCase();
   if (!(ROLES as readonly string[]).includes(role)) {
     return { error: `Unknown role "${match[1]}". Roles: ${ROLES.join(", ")}.` };
@@ -41,7 +39,7 @@ export function parseBrief(text: string): Brief | { error: string } | undefined 
   return {
     role: role as Role,
     ...(effort ? { effort: effort as Effort } : {}),
-    task: match[3].trim(),
+    task: (match[3] ?? "").trim(),
   };
 }
 

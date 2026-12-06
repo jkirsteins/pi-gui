@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
+  createNamedThread,
   createSessionViaIpc,
   getDesktopState,
   launchDesktop,
@@ -11,6 +12,11 @@ import {
   seedAgentDir,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import {
+  startScriptedOpenAiServer,
+  type ScriptedChatRequest,
+} from "../helpers/scripted-openai-server";
+import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 
 const extensionSource = String.raw`
 export default function demoExtension(pi) {
@@ -746,6 +752,177 @@ test("lists pi's add-ons as Built into pi and switches them in pi's extensions s
     expect((await readSettings(agentDir)).extensions).toEqual(["+builtin:mcp"]);
   } finally {
     await harness.close();
+  }
+});
+
+const LIFECYCLE_TOOLS = ["ask_user", "check_gate", "set_stage", "backlog_init"];
+const OPENSPEC_SKILL_NAMES = [
+  "openspec",
+  "openspec-apply-change",
+  "openspec-archive-change",
+  "openspec-explore",
+  "openspec-propose",
+  "openspec-sync-specs",
+  "openspec-update-change",
+];
+const USAGE_WARNING = "WARNING: extra usage is being billed";
+
+async function openExtensionsList(window: Page) {
+  const list = window.getByTestId("extensions-list");
+  const openButton = window.getByRole("button", { name: "Extensions", exact: true });
+  // A restart restores the last open view, so Settings may already show the list.
+  await expect(list.or(openButton)).toBeVisible();
+  if (!(await list.isVisible())) {
+    await openButton.click();
+  }
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** Sends `text` in a new thread and returns the model request that carried it. */
+async function sendInNewThread(
+  window: Page,
+  server: { readonly requests: readonly ScriptedChatRequest[] },
+  title: string,
+  text: string,
+): Promise<ScriptedChatRequest> {
+  await createNamedThread(window, title);
+  const composer = window.getByTestId("composer");
+  await composer.fill(text);
+  await composer.press("Enter");
+  await expect(window.getByTestId("transcript")).toContainText("model-reply");
+  const request = server.requests.find((candidate) =>
+    candidate.messages.some((message) => message.role === "user" && message.content.includes(text)),
+  );
+  if (!request) throw new Error("The model never received the message");
+  return request;
+}
+
+const systemPrompt = (request: ScriptedChatRequest) =>
+  request.messages.find((message) => message.role === "system")?.content ?? "";
+
+test("the bundled lifecycle is listed once under pi-gui tools", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("lifecycle-listed-workspace");
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir);
+  await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages: [] }), "utf8");
+
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    const list = await openExtensionsList(window);
+    const piGuiTools = list.locator("section", {
+      has: window.getByRole("heading", { name: /pi-gui tools/ }),
+    });
+    await expect(piGuiTools.getByRole("switch", { name: "Enable Task lifecycle" })).toHaveCount(1);
+    await expect(piGuiTools.getByRole("switch", { name: "Enable Task lifecycle" })).toBeChecked();
+    await expect(piGuiTools.getByText("Task lifecycle", { exact: true })).toHaveCount(1);
+    // No row anywhere else mentions the lifecycle, such as one per extension file.
+    await expect(list.getByRole("switch", { name: /lifecycle/i })).toHaveCount(1);
+    await expect(list.getByText(/lifecycle/i)).toHaveCount(
+      await piGuiTools.getByText(/lifecycle/i).count(),
+    );
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a new thread has the bundled lifecycle tools, prompts and usage warning without any install", async () => {
+  test.setTimeout(90_000);
+  const server = await startScriptedOpenAiServer(() => ({ text: "model-reply" }));
+  const userDataDir = await makeUserDataDir();
+  const agentDir = await seedScriptedModelAgentDir(userDataDir, server.baseUrl);
+  const workspacePath = await makeGitWorkspace("lifecycle-thread-workspace");
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    envOverrides: { PI_LIFECYCLE_FAKE_EXTRA_USAGE: "1" },
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    const request = await sendInNewThread(window, server, "Lifecycle thread", "hello lifecycle");
+    for (const tool of LIFECYCLE_TOOLS) expect(request.toolNames).toContain(tool);
+    expect(systemPrompt(request)).toContain("# Asking the user");
+    for (const name of OPENSPEC_SKILL_NAMES) {
+      expect(systemPrompt(request)).toContain(`<name>${name}</name>`);
+    }
+    await expect(window.getByTestId("extension-dock-summary")).toContainText(USAGE_WARNING);
+  } finally {
+    await harness.close();
+    await server.close();
+  }
+});
+
+test("switching the bundled lifecycle off removes all of it and survives a restart", async () => {
+  test.setTimeout(120_000);
+  const server = await startScriptedOpenAiServer(() => ({ text: "model-reply" }));
+  const userDataDir = await makeUserDataDir();
+  const agentDir = await seedScriptedModelAgentDir(userDataDir, server.baseUrl);
+  const workspacePath = await makeGitWorkspace("lifecycle-off-workspace");
+  const launch = () =>
+    launchDesktop(userDataDir, {
+      agentDir,
+      initialWorkspaces: [workspacePath],
+      scrubProviderEnv: true,
+      envOverrides: { PI_LIFECYCLE_FAKE_EXTRA_USAGE: "1" },
+      testMode: "background",
+    });
+
+  let harness = await launch();
+  try {
+    const window = await harness.firstWindow();
+    const list = await openExtensionsList(window);
+    const toggle = list.getByRole("switch", { name: "Enable Task lifecycle" });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+
+    await window.getByRole("tab", { name: /Skills/ }).click();
+    const skills = window.getByTestId("skills-list");
+    await expect(skills.getByRole("switch", { name: "Enable Openspec Propose" })).not.toBeChecked();
+
+    await window.getByRole("button", { name: "Back to app", exact: true }).click();
+    const request = await sendInNewThread(window, server, "Lifecycle off", "hello without it");
+    for (const tool of LIFECYCLE_TOOLS) expect(request.toolNames).not.toContain(tool);
+    const prompt = systemPrompt(request);
+    expect(prompt).not.toContain("# Asking the user");
+    for (const name of OPENSPEC_SKILL_NAMES) expect(prompt).not.toContain(`<name>${name}</name>`);
+    await expect(window.getByTestId("transcript")).not.toContainText(USAGE_WARNING);
+    await expect(window.getByTestId("extension-dock")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+
+  harness = await launch();
+  try {
+    const window = await harness.firstWindow();
+    const list = await openExtensionsList(window);
+    await expect(list.getByRole("switch", { name: "Enable Task lifecycle" })).not.toBeChecked();
+
+    await window.getByRole("tab", { name: /Skills/ }).click();
+    const skills = window.getByTestId("skills-list");
+    const section = skills.locator("section", {
+      has: window.getByRole("heading", { name: /pi-gui skills/ }),
+    });
+    await expect(section).toBeVisible();
+    const more = section.getByRole("button", { name: /Show \d+ more/ });
+    if (await more.count()) await more.click();
+    const switches = section.getByRole("switch");
+    await expect(switches).toHaveCount(OPENSPEC_SKILL_NAMES.length);
+    for (const toggleSwitch of await switches.all()) {
+      await expect(toggleSwitch).not.toBeChecked();
+    }
+  } finally {
+    await harness.close();
+    await server.close();
   }
 });
 
