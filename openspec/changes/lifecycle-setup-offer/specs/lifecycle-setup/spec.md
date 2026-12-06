@@ -50,6 +50,12 @@ The system SHALL, before the first run of a thread the user started in a task wo
 - **THEN** the later thread gets the card again
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-setup-offer.test.ts "a card closed without an answer is offered again in the next thread"`
 
+#### Scenario: Stop closes the setup card
+
+- **WHEN** the setup card is open before a thread's first run in the desktop app and the user presses Stop
+- **THEN** the card disappears, the run ends, the primary checkout has no setup commit, and the project has no remembered decline
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:lifecycle-setup-offer --grep "stop closes the setup card without setting up or declining"`
+
 #### Scenario: Briefed threads and threads without a UI are not asked
 
 - **WHEN** a thread starts in a task worktree of a git project without OpenSpec with a role brief as its first message, or without a UI
