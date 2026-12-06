@@ -53,6 +53,12 @@ export function toAssignment(data: unknown): Assignment {
         : {}),
     };
   }
+  if (typeof raw.role === "string") {
+    return {
+      kind: "blocked",
+      error: `The saved role "${raw.role}" no longer exists. Roles: ${ROLES.join(", ")}.`,
+    };
+  }
   return { kind: "none" };
 }
 

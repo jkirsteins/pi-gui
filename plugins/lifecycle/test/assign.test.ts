@@ -12,14 +12,14 @@ test("a thread started without a brief leads the task", () => {
 });
 
 test("a valid brief assigns its role, task and effort", () => {
-  const r = nextAssignment(none, "Role: verifier | Effort: low | Task: bump pi");
+  const r = nextAssignment(none, "Role: reviewer | Effort: low | Task: bump pi");
   assert.deepEqual(r.assignment, {
     kind: "role",
-    role: "verifier",
+    role: "reviewer",
     task: "bump pi",
     effort: "low",
   });
-  assert.equal(r.brief?.role, "verifier");
+  assert.equal(r.brief?.role, "reviewer");
 });
 
 test("a bad brief blocks the thread and a later plain message does not make it a lead", () => {
@@ -31,14 +31,14 @@ test("a bad brief blocks the thread and a later plain message does not make it a
 
 test("a corrected brief clears the block", () => {
   const blocked = nextAssignment(none, "Role: wizard | Task: x").assignment;
-  const fixed = nextAssignment(blocked, "Role: verifier | Effort: low | Task: x").assignment;
-  assert.deepEqual(fixed, { kind: "role", role: "verifier", task: "x", effort: "low" });
+  const fixed = nextAssignment(blocked, "Role: reviewer | Effort: low | Task: x").assignment;
+  assert.deepEqual(fixed, { kind: "role", role: "reviewer", task: "x", effort: "low" });
 });
 
 test("an assigned role never changes, whatever later messages say", () => {
   const lead: Assignment = { kind: "role", role: "lead" };
   assert.equal(nextAssignment(lead, "Role: implementer | Effort: low | Task: x").assignment, lead);
-  const worker: Assignment = { kind: "role", role: "verifier", task: "x" };
+  const worker: Assignment = { kind: "role", role: "reviewer", task: "x" };
   assert.equal(nextAssignment(worker, "hello").assignment, worker);
 });
 
@@ -54,7 +54,6 @@ test("a role saved by an older version of the plugin is still understood", () =>
     error: "bad",
   });
   assert.deepEqual(toAssignment({ nonsense: true }), { kind: "none" });
-  assert.deepEqual(toAssignment({ role: "wizard" }), { kind: "none" });
 });
 
 test("the change cannot be swapped once the design is approved", () => {
@@ -63,4 +62,12 @@ test("the change cannot be swapped once the design is approved", () => {
   assert.equal(changeLockError({ stage: "build", change: "a" }, undefined), undefined);
   assert.match(changeLockError({ stage: "build", change: "a" }, "b") ?? "", /go back to design/i);
   assert.match(changeLockError({ stage: "review", change: "a" }, "b") ?? "", /go back to design/i);
+});
+
+test("a thread that saved a removed role stays blocked and never becomes a lead", () => {
+  const restored = toAssignment({ kind: "role", role: "verifier", task: "x" });
+  assert.equal(restored.kind, "blocked");
+  assert.match(restored.kind === "blocked" ? restored.error : "", /verifier/);
+  const after = nextAssignment(restored, "Any update?").assignment;
+  assert.equal(after.kind, "blocked");
 });

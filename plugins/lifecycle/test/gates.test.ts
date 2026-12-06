@@ -202,6 +202,32 @@ test("the spec fingerprint ignores files outside the delta specs", () => {
   assert.equal(specFingerprint(root, "c1"), before);
 });
 
+test("the spec fingerprint ignores whitespace and blank lines", async () => {
+  const root = worktree(twoChecks);
+  const approved = specFingerprint(root, "c1");
+  const formatted = twoChecks
+    .replace(/^(#+ .*)$/gm, "$1\n")
+    .replace("- **WHEN** x", "- **WHEN**   x   ")
+    .replace("The system SHALL a.", "The system\nSHALL a.");
+  assert.notEqual(formatted, twoChecks);
+  writeFileSync(join(root, "openspec/changes/c1/specs/a/spec.md"), formatted);
+  assert.equal(specFingerprint(root, "c1"), approved);
+  assert.equal((await buildToPr(root, "c1", fake(pushed), approved)).ok, true);
+});
+
+test("the spec fingerprint changes when a scenario's wording changes", async () => {
+  const root = worktree(twoChecks);
+  const approved = specFingerprint(root, "c1");
+  writeFileSync(
+    join(root, "openspec/changes/c1/specs/a/spec.md"),
+    twoChecks.replace("- **THEN** z", "- **THEN** w"),
+  );
+  assert.notEqual(specFingerprint(root, "c1"), approved);
+  const r = await buildToPr(root, "c1", fake(pushed), approved);
+  assert.equal(r.ok, false);
+  assert.match(r.failures.join("\n"), /changed after .*approved/i);
+});
+
 test("a closed or merged pull request does not count as an open one", async () => {
   for (const state of ["CLOSED", "MERGED"]) {
     const r = await pushedState(

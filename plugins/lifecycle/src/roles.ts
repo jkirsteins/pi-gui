@@ -1,6 +1,6 @@
 import { stageLabel, type Stage } from "./stages.ts";
 
-export const ROLES = ["lead", "implementer", "verifier", "reviewer", "babysitter"] as const;
+export const ROLES = ["lead", "implementer", "reviewer", "babysitter"] as const;
 export type Role = (typeof ROLES)[number];
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
@@ -63,7 +63,6 @@ export function resolveRole(
 const ROLE_LABELS: Record<Role, string> = {
   lead: "Lead",
   implementer: "Implementer",
-  verifier: "Verifier",
   reviewer: "Reviewer",
   babysitter: "PR Babysitter",
 };
