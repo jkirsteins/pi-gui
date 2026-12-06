@@ -2265,6 +2265,7 @@ export class DesktopAppStore {
       if (startup.activeView) {
         await this.refreshState({
           ...startup,
+          selectNoSession: true,
           hydrateSelectedSession: false,
           markSelectedSessionViewed: false,
         });
@@ -2275,7 +2276,12 @@ export class DesktopAppStore {
         console.error("[app-store] reconcileWorktrees failed", error);
       });
       const restoredSessionRef = this.selectedSessionRef();
-      if (restoredSessionRef && persisted.selectedWorkspaceId && persisted.selectedSessionId) {
+      if (
+        restoredSessionRef &&
+        persisted.selectedWorkspaceId &&
+        persisted.selectedSessionId &&
+        !startup.activeView
+      ) {
         this.restoredSelectedSessionKeysAwaitingSelection.add(sessionKey(restoredSessionRef));
       }
       this.startSelectedSessionHydration(restoredSessionRef, { markViewed: false });
@@ -2481,11 +2487,13 @@ export class DesktopAppStore {
         options.selectedWorkspaceId ?? this.state.selectedWorkspaceId,
         workspacesSnapshot.workspaces,
       );
-      const selectedSessionId = resolveSelectedSessionIdFromCatalog(
-        selectedWorkspaceId,
-        options.selectedSessionId ?? this.state.selectedSessionId,
-        sessionsSnapshot.sessions,
-      );
+      const selectedSessionId = options.selectNoSession
+        ? ""
+        : resolveSelectedSessionIdFromCatalog(
+            selectedWorkspaceId,
+            options.selectedSessionId ?? this.state.selectedSessionId,
+            sessionsSnapshot.sessions,
+          );
 
       if (selectedWorkspaceId && selectedSessionId && options.hydrateSelectedSession !== false) {
         const sessionRef = {
@@ -4066,6 +4074,14 @@ export class DesktopAppStore {
       workspace.sessions.some((session) => session.id === state.selectedSessionId)
     ) {
       return state.selectedSessionId;
+    }
+    if (
+      !preferredSessionId &&
+      state.activeView === "new-thread" &&
+      state.selectedWorkspaceId === selectedWorkspaceId &&
+      !state.selectedSessionId
+    ) {
+      return "";
     }
     return workspace.sessions.find((session) => !session.archivedAt)?.id ?? "";
   }

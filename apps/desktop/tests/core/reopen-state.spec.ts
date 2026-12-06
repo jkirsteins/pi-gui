@@ -172,6 +172,7 @@ test("reopens to the New thread screen when the saved thread is archived", async
   let sessionId = "";
   try {
     const window = await firstRun.firstWindow();
+    await createNamedThread(window, "Still open");
     await createNamedThread(window, "Archived while selected");
     const state = await getDesktopState(window);
     workspaceId = state.selectedWorkspaceId;

@@ -4,6 +4,8 @@ import type { AppView, ComposerDraftSyncSource } from "../../contracts/desktop-s
 export interface RefreshStateOptions {
   readonly selectedWorkspaceId?: string;
   readonly selectedSessionId?: string;
+  /** Select no thread, instead of falling back to the workspace's first open one. */
+  readonly selectNoSession?: boolean;
   readonly composerDraft?: string;
   readonly composerDraftSyncSource?: ComposerDraftSyncSource;
   readonly clearLastError?: boolean;
