@@ -18,19 +18,9 @@ import {
 
 const run = promisify(execFile);
 const QUESTION = "Task done. Archive this thread and its worker threads?";
-const LIFECYCLE_PLUGIN = join(
-  __dirname,
-  "..",
-  "..",
-  "..",
-  "..",
-  "plugins",
-  "lifecycle",
-  "extensions",
-  "lifecycle.ts",
-);
 
-// Only model streaming is scripted; the real lifecycle plugin runs in the thread.
+// Only model streaming is scripted; the app's built-in lifecycle plugin runs in the thread.
+// Loading the plugin again as a project extension would show two archive cards.
 const providerSource = String.raw`
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
@@ -102,11 +92,6 @@ async function launchFinishedTask() {
   );
   const settledLog = join(userDataDir, "settled.log");
   await writeProjectExtension(worktree, "a-provider.ts", providerSource);
-  await writeProjectExtension(
-    worktree,
-    "b-lifecycle.ts",
-    `export { default } from ${JSON.stringify(LIFECYCLE_PLUGIN)};\n`,
-  );
   await writeProjectExtension(worktree, "c-settled-log.ts", settledLogSource(settledLog));
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
   await writeFile(
