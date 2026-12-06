@@ -28,7 +28,7 @@ See proposal.md - Why. The lifecycle plugin (`plugins/lifecycle/extensions/lifec
    1. If the saved role is lead and the first saved message is a valid brief, apply that brief as for a fresh brief: set the role table model and effort, set the title, save the role entry. This corrects the TASK-142 kind of thread before it can claim anything.
    2. If the thread has no role yet, decide it with `nextAssignment` as today.
    3. If the resulting role is lead (fresh or restored), call `claimLead`. If another session holds the record, save `{ kind: "blocked", error }`. The error names the recorded session id and says the task keeps one lead for its whole life.
-   
+
    Worker roles and blocked threads skip step 3. The check runs on every message, not only the first. A restored lead can then be refused even if a different thread claimed the record while it was idle. The cost is one small file read per message.
 
 4. **Blocked-thread prompt wording.** The `before_agent_start` section for a blocked thread becomes `# Role problem`. It keeps the error and "Do no task work". It then says: report the problem to the thread that started you with `send_message_to_thread` if one did, otherwise tell the user, then stop. The old wording assumed a parent, which a thread the user opened does not have. `set_stage` already refuses any thread whose role is not lead, so a blocked thread cannot change the stage.
