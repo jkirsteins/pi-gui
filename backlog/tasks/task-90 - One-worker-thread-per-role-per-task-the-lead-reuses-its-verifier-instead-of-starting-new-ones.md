@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:06:34Z'
-updated_date: '2026-12-06T15:06:40Z'
+updated_date: '2026-12-06T16:32:48Z'
 labels:
   - lifecycle
   - plugin
@@ -70,3 +70,15 @@ Open question for design: how a lead replaces a worker that is genuinely unusabl
 <!-- SECTION:NOTES:BEGIN -->
 Second path to duplicates, found during the analysis: plugins/lifecycle/prompts/babysitter.md says "A fix that changes behaviour goes to an implementer: start one with create_child_thread whose first line is Role: implementer | ...". That creates a second implementer for the same task, parented to the babysitter instead of the lead, so a per-parent check would not catch it. The per-role record must be per task (keyed by the task worktree, .pi/task/state.json), not per parent thread, and the babysitter should instead ask the lead to send the fix to the existing implementer, or send it there itself.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-06T16:32:48Z
+
+---
+
+2026-12-06: PR #12 (change drop-verifier-role, merge df003b10) removed the verifier role entirely, so the verifier part of this task is obsolete. What remains is only the general rule of one thread per role per task (implementer, reviewer, babysitter). Re-scope or close accordingly.
+
+---
+<!-- COMMENTS:END -->
