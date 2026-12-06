@@ -4,7 +4,7 @@ title: Deferred tools found by tool_search are uncallable on claude-bridge model
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:44:17Z'
-updated_date: '2026-12-06T15:46:34Z'
+updated_date: '2026-12-06T15:46:41Z'
 labels:
   - claude-bridge
   - tools
@@ -13,7 +13,7 @@ dependencies: []
 references:
   - ~/.pi/agent/npm/node_modules/pi-claude-bridge/src/index.ts
   - ~/.pi/agent/npm/node_modules/pi-claude-bridge/src/skills.ts
-priority: medium
+priority: high
 type: bug
 ordinal: 104000
 ---
