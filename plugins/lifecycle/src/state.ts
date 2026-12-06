@@ -21,8 +21,6 @@ export interface TaskState {
   approvedSpec?: string;
   /** The user chose "Keep open" on the archive card; the card is not shown again. */
   archiveOffer?: "kept";
-  /** The lead already sent the notification for the stage the task is in. */
-  notified?: "monitor";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
   mergeReady?: boolean;
 }
@@ -66,7 +64,6 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
-      ...(raw.notified === "monitor" ? { notified: "monitor" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
     };
   } catch {

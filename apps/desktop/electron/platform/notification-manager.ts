@@ -122,25 +122,6 @@ export class NotificationManager {
     reevaluateVisibility();
   }
 
-  /** Shows a notification a session asked for, under the same rules as its own attention requests. */
-  async notify(sessionRef: SessionRef, body: string): Promise<void> {
-    if (!Notification.isSupported() || this.silentSessionIds.has(sessionRef.sessionId)) {
-      return;
-    }
-    if (this.latestState?.notificationPreferences.attentionNeeded === false) {
-      return;
-    }
-    const window = this.getWindow();
-    if (
-      window &&
-      !window.isDestroyed() &&
-      isSessionActivelyViewed(this.latestState, sessionRef, window)
-    ) {
-      return;
-    }
-    await this.showNotification(sessionRef, this.titleForSession(sessionRef), body);
-  }
-
   private async handleEvent(event: SessionDriverEvent): Promise<void> {
     if (event.type === "sessionClosed") {
       this.lastNoticeBySession.delete(sessionKey(event.sessionRef));

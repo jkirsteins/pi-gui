@@ -246,7 +246,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
   }
 
   function muteIfWorker(ctx: ExtensionContext): void {
-    if (notificationDecision(assignment, { stage: "discuss" }).muted) {
+    if (notificationDecision(assignment).muted) {
       pi.events.emit("pi-gui:notifications-muted", {
         sessionId: ctx.sessionManager.getSessionId(),
       });
@@ -542,21 +542,6 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       .finally(() => {
         archiveCardOpen = false;
       });
-  });
-
-  pi.on("agent_settled", async (event, ctx) => {
-    if (event.aborted) return;
-    place ??= await locate(ctx);
-    if (!place?.active) return;
-    const state = stateOf(place);
-    const decision = notificationDecision(assignment, state);
-    if (!decision.body) return;
-    // Written first, so a second run that settles meanwhile does not notify again.
-    writeState(place.checkout.root, { ...state, notified: "monitor" });
-    pi.events.emit("pi-gui:notify", {
-      sessionId: ctx.sessionManager.getSessionId(),
-      body: decision.body,
-    });
   });
 
   function workersLine(root: string): string {
@@ -980,7 +965,6 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       }
       // Back in discuss or design the spec is open again, so the old approval no longer stands.
       if (target === "discuss" || target === "design") delete next.approvedSpec;
-      delete next.notified;
       writeState(root, { ...next, stage: target });
       nameLead(place);
       showStage(ctx, target);

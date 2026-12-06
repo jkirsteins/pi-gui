@@ -23,9 +23,9 @@
 
 ## 5. Rework: monitor relies on the merge card
 
-- [ ] 5.1 Remove the lead's own monitor notification: the `pi-gui:notify` event (plugin and host), the notification body in the plugin's decision, the `notified` task-state field and its clearing in `set_stage`; the notification manager keeps only the per-session mute
-- [ ] 5.2 Replace the three monitor tests with "a ready pull request notifies once through its merge card" (fake `gh` on PATH as in `apps/desktop/tests/core/merge-card.spec.ts`) and "a lead in monitor without a ready pull request sends nothing"; rename the plugin test to "notification decision covers every role"
-- [ ] 5.3 Make every test title match its scenario's `--grep` string exactly, then run every Verified-by command from the spec verbatim, `pnpm check` and `pnpm --dir plugins/lifecycle test`, and verify all exit 0
+- [x] 5.1 Remove the lead's own monitor notification: the `pi-gui:notify` event (plugin and host), the notification body in the plugin's decision, the `notified` task-state field and its clearing in `set_stage`; the notification manager keeps only the per-session mute
+- [x] 5.2 Replace the three monitor tests with "a ready pull request notifies once through its merge card" (fake `gh` on PATH as in `apps/desktop/tests/core/merge-card.spec.ts`) and "a lead in monitor without a ready pull request sends nothing"; rename the plugin test to "notification decision covers every role"
+- [x] 5.3 Make every test title match its scenario's `--grep` string exactly, then run every Verified-by command from the spec verbatim, `pnpm check` and `pnpm --dir plugins/lifecycle test`, and verify all exit 0
 
 ## Workflow follow-up
 

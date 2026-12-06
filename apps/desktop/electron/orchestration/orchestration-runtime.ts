@@ -123,9 +123,6 @@ export const archiveTaskEvent = "pi-gui:archive-task";
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */
 export const notificationsMutedEvent = "pi-gui:notifications-muted";
 
-/** Event on the bus: an extension asks for a notification with `body` for the thread it runs in. */
-export const notifyEvent = "pi-gui:notify";
-
 /**
  * Event on pi's extension event bus: a lead's task entered the done stage, so the threads it
  * started and their scheduled tasks stand down.
@@ -134,7 +131,6 @@ export const taskDoneEvent = "pi-gui:task-done";
 
 export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
-  readonly notify: (ctx: ExtensionContext, body: string) => Promise<void>;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
   /**
@@ -482,13 +478,6 @@ export function createOrchestrationRuntimeExtension(
       const ctx = ownContext(data);
       if (!ctx) return;
       bridge.muteNotifications(ctx);
-    });
-    pi.events.on(notifyEvent, (data) => {
-      const ctx = ownContext(data);
-      if (!ctx || !isRecord(data) || typeof data.body !== "string") return;
-      bridge.notify(ctx, data.body).catch((error: unknown) => {
-        console.error("[orchestration] notification request failed:", error);
-      });
     });
     pi.events.on(taskDoneEvent, (data) => {
       const ctx = ownContext(data);

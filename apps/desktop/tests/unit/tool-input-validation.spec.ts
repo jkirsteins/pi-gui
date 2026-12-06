@@ -56,7 +56,6 @@ function recordingTools() {
   const done = { content: [{ type: "text" as const, text: "ok" }], details: {} as never };
   const orchestration: OrchestrationRuntimeBridge = {
     muteNotifications: () => undefined,
-    notify: async () => undefined,
     archiveTask: async () => undefined,
     standDownTask: async () => undefined,
     createChildThread: async (_ctx, input) => (calls.createChildThread.push(input.prompt), done),

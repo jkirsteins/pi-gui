@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -159,9 +159,15 @@ interface TaskFixture {
   readonly userDataDir: string;
   readonly worktree: string;
   readonly notificationLogPath: string;
+  /** Folder with a fake `gh` that goes first on PATH. */
+  readonly bin?: string;
 }
 
-async function makeTask(stage: string, taskName = "Quiet task"): Promise<TaskFixture> {
+async function makeTask(
+  stage: string,
+  taskName = "Quiet task",
+  gh?: "ready" | "none",
+): Promise<TaskFixture> {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const repo = await makeGitWorkspace("quiet-notifications");
@@ -176,6 +182,19 @@ async function makeTask(stage: string, taskName = "Quiet task"): Promise<TaskFix
     join(worktree, ".pi", "task", "state.json"),
     JSON.stringify({ stage, taskName, change: "quiet-task" }),
   );
+  let bin: string | undefined;
+  if (gh) {
+    bin = join(userDataDir, "bin");
+    await mkdir(bin, { recursive: true });
+    const pr = { number: 21, state: "OPEN", isDraft: false, mergeable: "MERGEABLE" };
+    await writeFile(
+      join(bin, "gh"),
+      gh === "ready"
+        ? `#!/bin/sh\necho '${JSON.stringify({ ...pr, statusCheckRollup: [] })}'\n`
+        : "#!/bin/sh\nexit 1\n",
+    );
+    await chmod(join(bin, "gh"), 0o755);
+  }
   await writeProjectExtension(worktree, "a-provider.ts", providerSource);
   await writeProjectExtension(worktree, "c-directives.ts", directivesSource);
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
@@ -191,7 +210,12 @@ async function makeTask(stage: string, taskName = "Quiet task"): Promise<TaskFix
       retry: { enabled: false },
     }),
   );
-  return { userDataDir, worktree, notificationLogPath: join(userDataDir, "notifications.jsonl") };
+  return {
+    userDataDir,
+    worktree,
+    notificationLogPath: join(userDataDir, "notifications.jsonl"),
+    ...(bin ? { bin } : {}),
+  };
 }
 
 async function launchTask(
@@ -204,6 +228,9 @@ async function launchTask(
     notificationLogPath: task.notificationLogPath,
     scrubProviderEnv: true,
     testMode: "background",
+    ...(task.bin
+      ? { envOverrides: { PATH: `${task.bin}${delimiter}${process.env.PATH ?? ""}` } }
+      : {}),
   });
   const window = await harness.firstWindow();
   await waitForWorkspaceByPath(window, task.worktree);
@@ -497,60 +524,35 @@ test("a finished task notifies once through its archive offer", async () => {
   }
 });
 
-test("reaching monitor notifies once", async () => {
+test("a ready pull request notifies once through its merge card", async () => {
   test.setTimeout(120_000);
-  const task = await makeTask("monitor");
+  const task = await makeTask("monitor", "Quiet task", "ready");
+  const { harness, window } = await launchTask(task, "inactive");
+  try {
+    const lead = await startLead(window, "Hello lead.");
+    await expect(window.getByRole("region", { name: "PR #21 is ready. Merge it?" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await quietPeriod(window);
+    const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.body).toContain("PR #21 is ready");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a lead in monitor without a ready pull request sends nothing", async () => {
+  test.setTimeout(120_000);
+  const task = await makeTask("monitor", "Quiet task", "none");
   const { harness, window } = await launchTask(task, "inactive");
   try {
     const lead = await startLead(window, "Hello lead.");
     await expect.poll(() => sessionStatus(window, lead.sessionId)).toBe("idle");
-    await expect
-      .poll(async () => (await entriesFor(task.notificationLogPath, lead.sessionId)).length, {
-        timeout: 30_000,
-      })
-      .toBe(1);
-    await selectSessionById(window, lead);
     await sendMessage(window, "Anything new?");
     await expect(window.locator(".timeline-item--assistant .message__content")).toHaveCount(2, {
       timeout: 30_000,
     });
-    await expect.poll(() => sessionStatus(window, lead.sessionId)).toBe("idle");
-    await quietPeriod(window);
-    const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.body).toContain("Quiet task");
-    expect(entries[0]?.body).toContain("ready to merge");
-  } finally {
-    await harness.close();
-  }
-});
-
-test("the monitor notification follows the attention setting", async () => {
-  test.setTimeout(120_000);
-  const task = await makeTask("monitor");
-  const { harness, window } = await launchTask(task, "inactive");
-  try {
-    await window.getByRole("button", { name: "Settings", exact: true }).click();
-    await window.getByRole("button", { name: "Notifications", exact: true }).click();
-    const attention = window.getByLabel("Needs input or approval", { exact: true });
-    await attention.click();
-    await expect(attention).not.toBeChecked();
-    await window.getByRole("button", { name: "Back to app", exact: true }).click();
-    const lead = await startLead(window, "Hello lead.");
-    await expect.poll(() => sessionStatus(window, lead.sessionId)).toBe("idle");
-    await quietPeriod(window);
-    expect(await entriesFor(task.notificationLogPath, lead.sessionId)).toEqual([]);
-  } finally {
-    await harness.close();
-  }
-});
-
-test("no monitor notification for the thread the user is viewing", async () => {
-  test.setTimeout(90_000);
-  const task = await makeTask("monitor");
-  const { harness, window } = await launchTask(task, "active");
-  try {
-    const lead = await startLead(window, "Hello lead.");
     await expect.poll(() => sessionStatus(window, lead.sessionId)).toBe("idle");
     await quietPeriod(window);
     expect(await entriesFor(task.notificationLogPath, lead.sessionId)).toEqual([]);
