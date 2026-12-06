@@ -75,6 +75,11 @@ export interface ScheduledTaskOwner {
    * archived. Records no error and no run; the caller publishes the new state.
    */
   pauseScheduledTasksForArchivedThreads(threads: readonly SessionRef[]): Promise<void>;
+  /**
+   * Completes the active tasks created by or targeting any of these threads, because their
+   * task is done. Records no error and no run; the caller publishes the new state.
+   */
+  completeScheduledTasksOfThreads(threads: readonly SessionRef[]): Promise<void>;
   createScheduledTaskToolResult(
     parentRef: SessionRef,
     input: CreateScheduledTaskInput,
@@ -212,7 +217,19 @@ export function createScheduledTaskOwner(store: ScheduledTaskOwnerHost): Schedul
     beginScheduledTaskInterview: () => enqueueMutation(() => beginScheduledTaskInterview(store)),
     fireDueScheduledTasks: (now) => fireDueScheduledTasks(store, now ?? new Date()),
     pauseScheduledTasksForArchivedThreads: (threads) =>
-      enqueueMutation(() => pauseScheduledTasksForArchivedThreads(store, threads)),
+      enqueueMutation(() =>
+        turnOffActiveTasks(store, (task) => targetsAnyThread(task, threads), "paused"),
+      ),
+    completeScheduledTasksOfThreads: (threads) =>
+      enqueueMutation(() =>
+        turnOffActiveTasks(
+          store,
+          (task) =>
+            targetsAnyThread(task, threads) ||
+            threads.some((thread) => thread.sessionId === task.originSessionId),
+          "completed",
+        ),
+      ),
     createScheduledTaskToolResult: (parentRef, input) =>
       enqueueMutation(() => createScheduledTaskToolResult(store, parentRef, input)),
     listScheduledTasksToolResult: () => enqueueMutation(() => listScheduledTasksToolResult(store)),
@@ -443,23 +460,29 @@ function targetsAnyThread(task: ScheduledTaskRecord, threads: readonly SessionRe
   );
 }
 
-async function pauseScheduledTasksForArchivedThreads(
+/** Pauses or completes the matching active tasks in one save, leaving lastError and runs alone. */
+async function turnOffActiveTasks(
   store: ScheduledTaskOwnerHost,
-  threads: readonly SessionRef[],
+  matches: (task: ScheduledTaskRecord) => boolean,
+  status: "paused" | "completed",
 ): Promise<void> {
   await store.initialize();
   const current = store.scheduledTasks();
-  if (
-    !store.canWriteScheduledTasks() ||
-    !current.some((task) => task.status === "active" && targetsAnyThread(task, threads))
-  ) {
+  const affected = (task: ScheduledTaskRecord) => task.status === "active" && matches(task);
+  if (!store.canWriteScheduledTasks() || !current.some(affected)) {
     return;
   }
-  const updatedAt = nowIso(new Date());
+  const at = nowIso(new Date());
   store.replaceScheduledTasks(
     current.map((task) =>
-      task.status === "active" && targetsAnyThread(task, threads)
-        ? { ...cloneTask(task), status: "paused", updatedAt, nextRunAt: undefined }
+      affected(task)
+        ? {
+            ...cloneTask(task),
+            status,
+            updatedAt: at,
+            nextRunAt: undefined,
+            completedAt: status === "completed" ? at : undefined,
+          }
         : cloneTask(task),
     ),
   );

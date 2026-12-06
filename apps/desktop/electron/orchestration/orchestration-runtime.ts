@@ -129,6 +129,11 @@ export const taskDoneEvent = "pi-gui:task-done";
 export interface OrchestrationRuntimeBridge {
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
+  /**
+   * The lead `ctx` belongs to entered done: stops every thread it started, directly or further
+   * down, and completes the scheduled tasks created by or targeting it or them.
+   */
+  readonly standDownTask: (ctx: ExtensionContext) => Promise<void>;
   readonly archiveChildThreads: (
     ctx: ExtensionContext,
     threadIds: readonly string[],
@@ -451,13 +456,25 @@ export function createOrchestrationRuntimeExtension(
     pi.on("session_start", (_event, ctx) => {
       threadContext = ctx;
     });
-    pi.events.on(archiveTaskEvent, (data) => {
+    // The bus is shared by the session's extensions; only this thread's own requests count.
+    const ownContext = (data: unknown) => {
       const ctx = threadContext;
-      if (!ctx || !isRecord(data) || data.sessionId !== ctx.sessionManager.getSessionId()) {
-        return;
-      }
+      return ctx && isRecord(data) && data.sessionId === ctx.sessionManager.getSessionId()
+        ? ctx
+        : undefined;
+    };
+    pi.events.on(archiveTaskEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx) return;
       bridge.archiveTask(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive request failed:", error);
+      });
+    });
+    pi.events.on(taskDoneEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx) return;
+      bridge.standDownTask(ctx).catch((error: unknown) => {
+        console.error("[orchestration] task stand-down failed:", error);
       });
     });
   };

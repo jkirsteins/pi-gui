@@ -200,6 +200,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
       const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
       await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
     },
+    standDownTask: async (ctx) => {
+      await store.initialize();
+      await store.standDownTask(sessionRefFromExtensionContext(ctx));
+    },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
       return store.archiveChildThreadsToolResult(sessionRefFromExtensionContext(ctx), threadIds);

@@ -24,8 +24,8 @@ Write each named test first, see it fail, then implement. Commit and push after 
 
 ## 5. Done stands the task down (spec: task-stages)
 
-- [ ] 5.1 Write `plugins/lifecycle/test/task-done.test.ts` with "only a lead entering done signals the app to stand the task down"; then emit `pi-gui:task-done` after a lead's `set_stage` writes `done`
-- [ ] 5.2 Write `apps/desktop/tests/core/task-done-stand-down.spec.ts` with "entering done stops the running babysitter and completes the task's schedules" and "entering done leaves threads and schedules outside the task alone"; then listen for the event in the orchestration extension and add `standDownTask` to the bridge and store
+- [x] 5.1 Write `plugins/lifecycle/test/task-done.test.ts` with "only a lead entering done signals the app to stand the task down"; then emit `pi-gui:task-done` after a lead's `set_stage` writes `done`
+- [x] 5.2 Write `apps/desktop/tests/core/task-done-stand-down.spec.ts` with "entering done stops the running babysitter and completes the task's schedules" and "entering done leaves threads and schedules outside the task alone"; then listen for the event in the orchestration extension and add `standDownTask` to the bridge and store
 
 ## 6. Instructions (spec: role-instructions)
 

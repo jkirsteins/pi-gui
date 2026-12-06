@@ -152,6 +152,7 @@ import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
+import { descendantThreads } from "../workspace/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -545,8 +546,7 @@ export class DesktopAppStore {
         await this.workspaceOwner.archiveIdleSession(ref, expect);
       },
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
-      appendThreadNote: (ref, text) =>
-        this.driver.appendThreadNote(ref, { customType: "pi-gui-thread-stopped", text }),
+      appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
       orchestrationChildren: () => this.state.orchestrationChildren,
       replaceOrchestrationChildren: (children) => {
         this.state = { ...this.state, ...this.orchestrationChildrenState([...children]) };
@@ -1359,6 +1359,31 @@ export class DesktopAppStore {
   ) {
     await this.initialize();
     return this.orchestrationOwner.sendMessageToThreadToolResult(parentRef, input);
+  }
+
+  /**
+   * A lead's task entered done: every thread it started, directly or further down, stops with
+   * a note, and the scheduled tasks created by or targeting the lead or those threads complete.
+   * The lead's own run goes on; it is the one that moved the task to done.
+   */
+  /** A note in a stopped thread's transcript saying who stopped it and why; it starts no turn. */
+  private appendStopNote(sessionRef: SessionRef, text: string): Promise<void> {
+    return this.driver.appendThreadNote(sessionRef, { customType: "pi-gui-thread-stopped", text });
+  }
+
+  async standDownTask(leadRef: SessionRef): Promise<void> {
+    await this.initialize();
+    const descendants = descendantThreads(this.state.childThreadLinks, leadRef);
+    for (const thread of descendants) {
+      // The lead is done with them, so it is owed no notice that their runs ended.
+      if (await this.stopThreadRunIfBusy(thread, { dropNotice: true })) {
+        await this.appendStopNote(thread, "Stopped: the task is done.").catch((error: unknown) => {
+          console.warn("[app-store] stand-down note failed:", error);
+        });
+      }
+    }
+    await this.scheduledTaskOwner.completeScheduledTasksOfThreads([leadRef, ...descendants]);
+    await this.refreshState({ markSelectedSessionViewed: false });
   }
 
   async stopChildThreadToolResult(
