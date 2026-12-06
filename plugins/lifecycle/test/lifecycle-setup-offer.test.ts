@@ -110,6 +110,8 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
     on: (name: string, handler: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => undefined,
     unregisterMcpServer: () => undefined,
     appendEntry: (customType: string, data: unknown) => entries.push({ customType, data }),

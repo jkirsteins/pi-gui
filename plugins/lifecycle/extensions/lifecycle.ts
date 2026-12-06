@@ -91,6 +91,7 @@ function loadAssets(root: string): Assets {
 }
 
 const ROLE_ENTRY = "lifecycle-role";
+const PARENT_FLAG = "pi-gui-parent-session";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -156,6 +157,10 @@ function showStage(ctx: ExtensionContext, stage: Stage): void {
 const hasOpenSpec = (dir: string) => existsSync(join(dir, "openspec", "config.yaml"));
 
 function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: Exec) {
+  pi.registerFlag(PARENT_FLAG, {
+    description: "Session id of the thread that started this one. Set by pi-gui for child threads.",
+    type: "string",
+  });
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
   let announced = false;
@@ -331,9 +336,28 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
   /** Gives a thread in an active place its role from a message it receives. */
   async function assignRole(ctx: ExtensionContext, p: Place, input: string): Promise<void> {
-    if (assignment.kind === "role" || !p.active) return;
-    const { assignment: next, brief } = nextAssignment(assignment, input, roleTable);
+    if (!p.active) return;
+    const parent = pi.getFlag(PARENT_FLAG);
+    const isChild = typeof parent === "string" && parent !== "";
+    const leadingChild = isChild && assignment.kind === "role" && assignment.role === "lead";
+    if (assignment.kind === "role" && !leadingChild) return;
+    let { assignment: next, brief } = nextAssignment(
+      leadingChild ? { kind: "none" } : assignment,
+      input,
+      roleTable,
+    );
+    if (isChild && next.kind === "role" && (!brief || next.role === "lead")) {
+      next = {
+        kind: "blocked",
+        error: brief
+          ? "This thread was started by another thread and cannot be the lead, so it has no role."
+          : "This thread was started by another thread without a valid brief, so it has no role.",
+      };
+      brief = undefined;
+    }
     if (next === assignment) return;
+    if (next.kind === "blocked" && assignment.kind === "blocked" && next.error === assignment.error)
+      return;
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
       const target = resolveRole(brief.role, roleTable, brief.effort);
