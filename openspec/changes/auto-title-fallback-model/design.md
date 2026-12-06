@@ -22,7 +22,7 @@ The desktop main process bundles `pi-sdk-driver` from its TypeScript source (`ap
 
 ## Decisions
 
-1. **"Usable" means known to the title runtime and `getAuth(provider)` yields an API key.** This is exactly the check the generator already does after creating the session; it moves before session creation so a fallback can be chosen. Alternative: try the selected model and fall back on error - rejected, slower and turns provider errors into silent provider switches.
+1. **"Usable" means known to the title runtime and pi's own `modelRuntime.checkAuth(provider)` reports credentials** (the check `AgentSession.setModel` uses). It runs before session creation so a fallback can be chosen. `getAuth(provider).auth.apiKey` was rejected in review: providers with ambient credentials (e.g. `amazon-bedrock` via `AWS_PROFILE`) return `{ auth: {} }` from `getAuth`, so a model that works in pi was skipped and the first prompt went to another provider. Alternative: try the selected model and fall back on error - rejected, slower and turns provider errors into silent provider switches.
 
 2. **Fixed ordered fallback list in the generator:** `anthropic/claude-haiku-5-5`, `openai/gpt-5.4-mini`, `google/gemini-flash-latest`, `github-copilot/claude-haiku-5.5`. All four exist in the built-in catalog (checked 2026-12-06 against the installed `@earendil-works/pi-coding-agent`). Small, fast models across the common subscription and API-key providers. `gemini-flash-latest` is an alias so it does not go stale. Alternative: scan all available models for a "small" one by name - rejected, unpredictable.
 
@@ -42,7 +42,7 @@ The desktop main process bundles `pi-sdk-driver` from its TypeScript source (`ap
 
 - [The first prompt goes to a different provider than the thread's] -> Only when the thread's model is unusable for titles, and only to a provider the user already signed in to. Stated in the proposal.
 - [A fallback model id is removed from the catalog in a later pi release] -> That entry is skipped as unknown and the next one is tried; the driver test for the first entry fails and flags it.
-- [`getAuth` returns a key for an expired OAuth token] -> The request fails, the generator returns null as today, and the desktop logs it. Not retried (non-goal).
+- [`checkAuth` reports credentials for an expired OAuth token] -> The request fails, the generator returns null as today, and the desktop logs it. Not retried (non-goal).
 
 ## Migration Plan
 

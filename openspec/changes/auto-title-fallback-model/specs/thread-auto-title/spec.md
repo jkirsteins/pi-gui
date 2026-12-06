@@ -18,6 +18,12 @@ The title generator SHALL send the title request to the thread's selected model 
 - **AND** the generated title is returned
 - **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "a usable selected model is used without fallback"`
 
+#### Scenario: A selected model whose credentials come from the environment is used
+
+- **WHEN** a title is generated for a thread whose selected model's provider has credentials that pi accepts but that are not an API key in `auth.json` (for example `amazon-bedrock` with `AWS_PROFILE` set), and a fallback model also has credentials
+- **THEN** the selected model is treated as usable and no request goes to any fallback model
+- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "a selected model with environment credentials is used without fallback"`
+
 ### Requirement: A fallback model writes the title when the thread's model is not usable
 
 When the thread's selected model is unknown to the title generator (for example a model from an extension-registered provider) or its provider has no credentials, or no model is selected, the title generator SHALL use the first model with credentials from this ordered list: `anthropic/claude-haiku-5-5`, `openai/gpt-5.4-mini`, `google/gemini-flash-latest`, `github-copilot/claude-haiku-5.5`.
