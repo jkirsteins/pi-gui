@@ -29,7 +29,9 @@ function contentText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((part: unknown) => (typeof part === "object" && part ? String((part as { text?: unknown }).text ?? "") : ""))
+    .map((part: unknown) =>
+      typeof part === "object" && part ? String((part as { text?: unknown }).text ?? "") : "",
+    )
     .join("");
 }
 
@@ -95,10 +97,7 @@ const MODEL_IDS_BY_PROVIDER: Record<string, string[]> = {
  * request that goes to a provider shows up on the server whatever its credentials say.
  * Credentials come only from `credentialed` providers in auth.json.
  */
-async function createAgentDir(
-  baseUrl: string,
-  credentialed: readonly string[],
-): Promise<string> {
+async function createAgentDir(baseUrl: string, credentialed: readonly string[]): Promise<string> {
   const agentDir = await mkdtemp(join(tmpdir(), "pi-gui-title-"));
   await mkdir(agentDir, { recursive: true });
   const auth = Object.fromEntries(
@@ -261,7 +260,10 @@ test("the title request uses the guidance from thread-title-prompt", async () =>
     assert.equal(context.server.requests.length, 1);
     const request = context.server.requests[0]!;
     // pi appends its own <cwd> section after the custom system prompt
-    assert.equal(request.system.replace(/\n\n<cwd>\n[\s\S]*\n<\/cwd>$/, ""), THREAD_TITLE_SYSTEM_PROMPT);
+    assert.equal(
+      request.system.replace(/\n\n<cwd>\n[\s\S]*\n<\/cwd>$/, ""),
+      THREAD_TITLE_SYSTEM_PROMPT,
+    );
     assert.ok(request.user.includes(THREAD_TITLE_INSTRUCTION));
     assert.ok(request.user.includes(FIRST_PROMPT));
   });
