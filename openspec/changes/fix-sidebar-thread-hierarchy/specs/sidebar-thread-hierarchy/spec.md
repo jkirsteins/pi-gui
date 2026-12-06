@@ -124,6 +124,13 @@ The sidebar SHALL show every thread that has children collapsed when the app sta
 - **THEN** the parent expands and the child's row is visible and marked selected
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "selecting a hidden child reveals it"`
 
+#### Scenario: Hidden workers get no Cmd-number shortcut
+
+- **WHEN** the first listed thread is a collapsed parent with one child, the next top-level thread below it is "Next thread", and the user presses Cmd-2 (Ctrl-2 off macOS)
+- **THEN** "Next thread" is selected, not the hidden child
+- **AND** after the user expands the parent and presses Cmd-2 again, the child is selected
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "hidden workers get no shortcut slot"`
+
 ### Requirement: A collapsed parent summarizes its hidden workers
 
 While a parent is collapsed, its row SHALL show how many direct children it hides and SHALL show a running indicator in that summary when any hidden descendant is running. The summary SHALL not be shown while the parent is expanded.
