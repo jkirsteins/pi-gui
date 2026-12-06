@@ -46,9 +46,9 @@ test("a raster icon is stored as a small PNG", async () => {
   const stored = await readFile(join(userData, "workspace-icons", entry!.file!));
   const size = pngSize(stored);
   expect(size).toBeDefined();
-  expect(size!.width).toBeLessThanOrEqual(64);
-  expect(size!.height).toBeLessThanOrEqual(64);
-  expect(Math.max(size!.width, size!.height)).toBe(64);
+  expect(size!.width).toBeLessThanOrEqual(128);
+  expect(size!.height).toBeLessThanOrEqual(128);
+  expect(Math.max(size!.width, size!.height)).toBe(128);
   expect(await listing(project)).toEqual(before);
 });
 
@@ -110,7 +110,7 @@ test("icon sources are normalized by kind", async () => {
   expect((await normalizeIcon(join(directory, "a.svg")))?.extension).toBe("svg");
   expect(await normalizeIcon(join(directory, "b.svg"))).toBeUndefined();
   const fromIco = await normalizeIcon(join(directory, "c.ico"));
-  expect(pngSize(fromIco!.bytes)).toEqual({ width: 64, height: 64 });
+  expect(pngSize(fromIco!.bytes)).toEqual({ width: 128, height: 128 });
   expect(await normalizeIcon(join(directory, "d.ico"))).toBeUndefined();
   expect(await normalizeIcon(join(directory, "e.png"))).toBeUndefined();
 });

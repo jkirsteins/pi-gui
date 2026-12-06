@@ -18,6 +18,8 @@
 - Choosing an icon by hand (file picker) - "Hide icon" and "Detect icon again" cover wrong picks for now.
 - Watching the project for icon changes; re-detection is explicit.
 - Icons for time grouping rows, thread rows or the window title.
+
+The empty workspace page (`App.tsx`, `.empty-panel`) shows the same `iconUrl` at 48x48 above the heading; stored raster icons are at most 128x128 so they stay sharp at 48px on 2x displays.
 - Vision models or sending image bytes to any provider.
 
 ## Decisions
@@ -37,7 +39,7 @@ Add `pickWorkspaceIcon(workspace, { projectName, candidates, signal })` to the d
 
 New module `apps/desktop/electron/workspace/workspace-icons/` with:
 - `scan.ts`: pure, bounded filesystem scan returning ranked candidates (unit tested with fixture folders). Uses `fs.opendir` breadth-first with an entry and time budget, skips a fixed ignore list plus dot-folders.
-- `normalize.ts`: PNG/JPEG -> `nativeImage` resized to 64x64 max, written as PNG; SVG -> copied as-is (it is only ever shown via `<img>`, see security); ICO -> largest embedded PNG entry, else skipped; ICNS -> converted with `sips` on macOS only, otherwise not a candidate. AppIcon sets read `Contents.json` and yield only the largest image.
+- `normalize.ts`: PNG/JPEG -> `nativeImage` resized to 128x128 max, written as PNG; SVG -> copied as-is (it is only ever shown via `<img>`, see security); ICO -> largest embedded PNG entry, else skipped; ICNS -> converted with `sips` on macOS only, otherwise not a candidate. AppIcon sets read `Contents.json` and yield only the largest image.
 - `store.ts`: `workspace-icons.json` (`{ version: 1, entries: { [workspaceId]: { status: "icon" | "none" | "hidden", file?, sourcePath?, detectedAt } } }`) and icon files at `userData/workspace-icons/<workspaceId>-<hash>.<png|svg>`, written with the shared atomic writer and decoded strictly like other owners.
 - The owner runs detection in a single serial background queue: once per primary workspace without an entry after startup sync and after a workspace is added, and on explicit re-detect. When an entry changes it triggers the normal state refresh.
 

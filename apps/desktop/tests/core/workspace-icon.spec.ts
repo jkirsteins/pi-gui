@@ -143,6 +143,46 @@ test("a project without icons is unchanged", async () => {
   }
 });
 
+test("the empty page shows the icon above the name", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const project = await makeWorkspace("icon-empty-page");
+  await writeProjectFile(project, "build/icon.png");
+  const { harness, window } = await launchProject(userDataDir, project);
+  try {
+    await waitForWorkspaceByPath(window, project);
+    const panel = window.locator(".canvas--empty .empty-panel");
+    const icon = panel.locator(".empty-panel__project-icon");
+    await expectIconLoaded(icon);
+    const iconBox = (await icon.boundingBox())!;
+    const heading = (await panel.getByRole("heading", { name: "icon-empty-page" }).boundingBox())!;
+    expect(Math.round(iconBox.width)).toBe(48);
+    expect(Math.round(iconBox.height)).toBe(48);
+    expect(iconBox.y + iconBox.height).toBeLessThanOrEqual(heading.y);
+    expect(heading.y - (iconBox.y + iconBox.height)).toBeLessThanOrEqual(24);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the empty page of a project without an icon is unchanged", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const project = await makeWorkspace("icon-empty-none");
+  const { harness, window } = await launchProject(userDataDir, project);
+  try {
+    const workspace = await waitForWorkspaceByPath(window, project);
+    await expect
+      .poll(() => savedOutcome(userDataDir, workspace.id).then((entry) => entry?.status))
+      .toBe("none");
+    const panel = window.locator(".canvas--empty .empty-panel");
+    await expect(panel.getByRole("heading", { name: "icon-empty-none" })).toBeVisible();
+    await expect(panel.locator("img")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a worktree thread sits under its project's icon", async () => {
   test.setTimeout(120_000);
   const userDataDir = await makeUserDataDir();

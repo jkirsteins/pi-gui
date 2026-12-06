@@ -54,6 +54,7 @@ import {
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
 import { useMcpStatus } from "../mcp/use-mcp-status";
+import { WorkspaceProjectIcon } from "./workspace-project-icon";
 import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle, type ThreadStage } from "./stage-title";
 import {
@@ -833,20 +834,6 @@ interface DragHandleProps {
   readonly listeners: DraggableSyntheticListeners;
 }
 
-function WorkspaceProjectIcon({ url }: { readonly url: string }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  if (failedUrl === url) return null;
-  return (
-    <img
-      alt=""
-      className="workspace-row__project-icon"
-      draggable={false}
-      src={url}
-      onError={() => setFailedUrl(url)}
-    />
-  );
-}
-
 function WorkspaceFolderContent(
   props: WorkspaceFolderProps & { readonly dragHandleProps?: DragHandleProps },
 ) {
@@ -909,7 +896,9 @@ function WorkspaceFolderContent(
               </span>
             ) : null}
           </span>
-          {workspace.iconUrl ? <WorkspaceProjectIcon url={workspace.iconUrl} /> : null}
+          {workspace.iconUrl ? (
+            <WorkspaceProjectIcon className="workspace-row__project-icon" url={workspace.iconUrl} />
+          ) : null}
           <span className="workspace-row__name">{workspace.name}</span>
         </button>
         <span className="workspace-row__actions">

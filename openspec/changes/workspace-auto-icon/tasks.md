@@ -12,7 +12,7 @@
 
 ## 3. Normalize, store and serve
 
-- [x] 3.1 Add `normalize.ts` (PNG/JPEG via `nativeImage` to max 64x64 PNG, SVG copied as-is, ICO largest PNG entry, ICNS via `sips` on macOS only) and `store.ts` (`workspace-icons.json` v1 with strict decode and the shared atomic writer, files under `userData/workspace-icons/`); verify with `apps/desktop/tests/unit/workspace-icon-store.spec.ts` covering "a raster icon is stored as a small PNG", round-trip, corrupt-file rejection without overwrite, and that no file is written inside the project folder
+- [x] 3.1 Add `normalize.ts` (PNG/JPEG via `nativeImage` to max 128x128 PNG, SVG copied as-is, ICO largest PNG entry, ICNS via `sips` on macOS only) and `store.ts` (`workspace-icons.json` v1 with strict decode and the shared atomic writer, files under `userData/workspace-icons/`); verify with `apps/desktop/tests/unit/workspace-icon-store.spec.ts` covering "a raster icon is stored as a small PNG", round-trip, corrupt-file rejection without overwrite, and that no file is written inside the project folder
 - [x] 3.2 Add `WorkspaceIconOwner` with a serial detection queue, wire it in `app-store.ts` (detect after startup sync and after workspace add for primary workspaces with no entry; never for worktrees) and register the `pi-workspace-icon:` privileged protocol in `main.ts` resolving only stored ids; verify `pnpm --dir apps/desktop typecheck` passes and `node scripts/check-host-boundary.mjs` plus `scripts/state-owner-boundary.test.mjs` stay green
 - [x] 3.3 Add optional `iconUrl` to `WorkspaceRecord` and set it in `buildWorkspaceRecords` from the owner lookup; add a test-mode icon-picker override in `main.ts` next to `generateThreadTitleOverride`; verify `apps/desktop/tests/unit/desktop-app-state.spec.ts` still passes
 
@@ -22,6 +22,8 @@
 - [x] 4.2 Add "a folder with a project icon lines up with one without" to `apps/desktop/tests/core/sidebar-hierarchy.spec.ts`, and verify it and the existing sidebar-hierarchy tests pass via `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy`
 - [x] 4.3 Add "Hide icon" and "Detect icon again" to the workspace menu with `hideWorkspaceIcon`/`detectWorkspaceIcon` through contracts, preload and workspace IPC; verify "hiding the icon persists" and "detecting again picks up a new icon" in `workspace-icon.spec.ts`, and that `test:core:workspace-menu` still passes
 - [x] 4.4 Verify persistence and safety scenarios in `workspace-icon.spec.ts`: "the icon survives a restart without a new scan", "a project without icons is not scanned again on restart", "deleting the source file keeps the stored icon" and "a scripted SVG is shown inertly"
+
+- [x] 4.5 Show the stored icon at 48x48 above the project name on the empty workspace page in `apps/desktop/src/app/App.tsx` (worktree selections resolve via `rootWorkspaceId`, hide on load error); verify "the empty page shows the icon above the name" and "the empty page of a project without an icon is unchanged" in `workspace-icon.spec.ts`
 
 ## 5. Integration
 

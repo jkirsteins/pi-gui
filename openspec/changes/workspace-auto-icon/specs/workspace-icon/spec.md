@@ -82,7 +82,7 @@ With exactly one candidate, it SHALL be the project icon. With several, the app 
 
 ### Requirement: The project icon is stored and detection runs once
 
-The app SHALL store a copy of the chosen icon, at most 64x64 pixels for raster images, in its own user data, together with the outcome per project (icon, none found, or hidden). It SHALL detect a project's icon automatically only when no stored outcome exists, and SHALL never write into the project folder.
+The app SHALL store a copy of the chosen icon, at most 128x128 pixels for raster images, in its own user data, together with the outcome per project (icon, none found, or hidden). It SHALL detect a project's icon automatically only when no stored outcome exists, and SHALL never write into the project folder.
 
 #### Scenario: The icon survives a restart without a new scan
 
@@ -94,7 +94,7 @@ The app SHALL store a copy of the chosen icon, at most 64x64 pixels for raster i
 #### Scenario: A raster icon is stored as a small PNG
 
 - **WHEN** a 1024x1024 PNG candidate is stored as a project's icon
-- **THEN** the stored file is a PNG inside the app's user data folder whose width and height are both at most 64 pixels
+- **THEN** the stored file is a PNG inside the app's user data folder whose width and height are both at most 128 pixels
 - **AND** no file was created or changed inside the project folder
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-store.spec.ts -g "a raster icon is stored as a small PNG"`
 
@@ -129,6 +129,23 @@ When a project has a stored icon, its sidebar folder row SHALL show the icon at 
 - **THEN** its folder row shows no project icon image
 - **AND** its chevron and folder icon behave as before
 - **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "a project without icons is unchanged"`
+
+### Requirement: The project's empty page shows the project icon
+
+When a project with a stored icon is selected and has no thread open, its empty page SHALL show the icon at 48x48 CSS pixels directly above the project name heading. A project without a stored icon, or with its icon hidden, SHALL show the empty page as it does without this feature.
+
+#### Scenario: The empty page shows the icon above the name
+
+- **WHEN** a project with a detected icon is selected and no thread is open
+- **THEN** the empty page shows an image that is 48x48 CSS pixels
+- **AND** its bottom edge is above the top edge of the project name heading and within 24px of it
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "the empty page shows the icon above the name"`
+
+#### Scenario: The empty page of a project without an icon is unchanged
+
+- **WHEN** a project with no candidates is selected and no thread is open
+- **THEN** the empty page shows the project name heading and no project icon image
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "the empty page of a project without an icon is unchanged"`
 
 ### Requirement: Worktree threads use their project's icon
 

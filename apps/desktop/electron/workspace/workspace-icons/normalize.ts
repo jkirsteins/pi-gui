@@ -7,7 +7,7 @@ import { decodePng, encodePng, fitWithin, isPng } from "./png";
 
 const execFileAsync = promisify(execFile);
 
-export const ICON_MAX_PIXELS = 64;
+export const ICON_MAX_PIXELS = 128;
 const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
 
 export interface NormalizedIcon {
@@ -20,7 +20,7 @@ export interface NormalizeIconOptions {
   readonly rasterFallback?: (bytes: Buffer, maxPixels: number) => Buffer | undefined;
 }
 
-/** Turns a candidate image into the stored form: a PNG of at most 64x64, or an SVG kept as is. */
+/** Turns a candidate image into the stored form: a PNG of at most 128x128, or an SVG kept as is. */
 export async function normalizeIcon(
   filePath: string,
   options: NormalizeIconOptions = {},
