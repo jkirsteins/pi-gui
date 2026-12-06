@@ -3,9 +3,10 @@ id: TASK-158
 title: >-
   Bundle pi-claude-bridge with pi-gui so the lifecycle's default models work out
   of the box
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T21:24:12Z'
+updated_date: '2026-12-06T21:41:03Z'
 labels: []
 dependencies: []
 references:
@@ -32,3 +33,9 @@ Found on 2026-12-06 while verifying PR #30 (tabbed design approval): an isolated
 - [ ] #4 The bundled version is pinned in the repo and covered by the packaged runtime dependency check
 - [ ] #5 An automated test proves the bundled provider registers in a profile with no user packages
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: bundle-claude-bridge (worktree if-we-re-using-ope-37c9b7). Decisions: ship the bridge + Agent SDK JavaScript but not the native binary, run the user's installed claude; a user's own pi-claude-bridge copy wins; startup `claude auth status` check with sidebar badge and Settings > Providers notice. Upstream follow-up: TASK-160.
+<!-- SECTION:NOTES:END -->

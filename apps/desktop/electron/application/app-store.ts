@@ -158,6 +158,7 @@ import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
+import { flagsForOpening } from "../orchestration/child-parent-flag";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
   createOrchestrationOwner,
@@ -324,7 +325,12 @@ export class DesktopAppStore {
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       extensionFlagValuesForSession: (sessionRef) =>
-        this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
+        flagsForOpening(
+          sessionRef,
+          this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
+          this.state.orchestrationChildren,
+          (name) => !this.disabledBuiltinExtensions.has(name),
+        ),
       ...(options.generateThreadTitleOverride
         ? { generateThreadTitleOverride: options.generateThreadTitleOverride }
         : {}),
@@ -566,6 +572,7 @@ export class DesktopAppStore {
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
         const key = sessionKey(snapshot.ref);
@@ -1387,6 +1394,7 @@ export class DesktopAppStore {
       }
     }
     await this.scheduledTaskOwner.completeScheduledTasksOfThreads([leadRef, ...descendants]);
+    await this.workspaceOwner.archiveDescendants(leadRef);
     await this.refreshState({ markSelectedSessionViewed: false });
   }
 

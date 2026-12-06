@@ -19,6 +19,8 @@ async function threadIn(cwd: string) {
     setSessionName: () => {},
     appendEntry: () => {},
     registerTool: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     events: { emit: () => {} },

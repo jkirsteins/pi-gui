@@ -1,10 +1,10 @@
 ---
 id: TASK-115
 title: Offer lifecycle setup when a thread starts in a git project without OpenSpec
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T17:47:31Z'
-updated_date: '2026-12-06T20:23:38Z'
+updated_date: '2026-12-06T21:50:44Z'
 labels:
   - lifecycle
   - plugin
@@ -49,5 +49,5 @@ Decided by the user (2026-12-06, later): be opinionated. Setup is the recommende
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-OpenSpec change: lifecycle-setup-offer (branch pi/we-had-an-agent-im-262744). Design approved by the user 2026-12-06; build in progress.
+OpenSpec change lifecycle-setup-offer, archived as openspec/changes/archive/2026-12-06-lifecycle-setup-offer. Merged in PR #29 (merge commit 8b9fb0bb). Review notes became TASK-149 to TASK-154.
 <!-- SECTION:NOTES:END -->

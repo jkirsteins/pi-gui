@@ -1180,3 +1180,8 @@
   border-color: var(--success);
   color: color-mix(in srgb, var(--success) 40%, var(--text-strong));
 }
+
+.session-row__stage--closed {
+  border-color: var(--error);
+  color: color-mix(in srgb, var(--error) 40%, var(--text-strong));
+}

@@ -73,6 +73,15 @@ test("the lead is told to record the backlog task id with set_stage", () => {
   assert.match(read("backlog.md"), /`set_stage`/);
 });
 
+test("the lead treats the merge card as the go-ahead and does not ask in prose", () => {
+  const monitor = section(read("lead.md"), "Monitor");
+  assert.match(monitor, /merge card/i);
+  assert.match(monitor, /`merge-approved` message is the user telling you to merge/);
+  assert.match(monitor, /do not ask in prose whether to merge/i);
+  assert.match(monitor, /typing "merge" still counts/i);
+  assert.match(monitor, /merge only when the user says so/);
+});
+
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
   const text = read("implementer.md");
   assert.match(
@@ -122,6 +131,17 @@ test("the lead adds a Reason line when it raises effort", () => {
   assert.match(build, /The plugin refuses a brief without it/);
 });
 
+test("the ask guidance says what a question's context must explain", () => {
+  const text = read("ask.md");
+  assert.match(text, /`context` field/);
+  assert.match(text, /They have not read your tool calls/);
+  assert.match(text, /simplified technical English/);
+  assert.match(text, /Say what you found/);
+  assert.match(text, /what each option means for the user, what it costs and risks/);
+  assert.match(text, /how the options compare, and why you recommend one/);
+  assert.match(text, /Explain every task or name you mention that they have not seen/);
+});
+
 test("the babysitter re-checks the pull request before every push", () => {
   const text = read("babysitter.md");
   assert.match(
@@ -145,4 +165,33 @@ test("the lead stops the babysitter before merging", () => {
   const merge = monitor.indexOf("gh pr merge");
   assert.notEqual(stop, -1, "missing the step that stops the babysitter");
   assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
+});
+
+test("the lead closes a task without merging only when the user decides it", () => {
+  const lead = read("lead.md");
+  assert.match(lead, /outcome: "closed"/);
+  assert.match(lead, /gh pr close/);
+  assert.match(lead, /only when the user decides/);
+  assert.match(lead, /never to get past a failing gate/);
+});
+
+test("the lead starts each worker role once and sends later work to the same thread", () => {
+  const lead = read("lead.md");
+  const build = section(lead, "Build");
+  assert.match(build, /Start the implementer once/);
+  assert.match(
+    build,
+    /every later piece of work for it[^\n]*same thread with `send_message_to_thread`/i,
+  );
+  assert.match(build, /listed under Task state/);
+  assert.match(build, /second thread for a role is refused/);
+  assert.match(build, /`Unknown thread`[^\n]*archived[^\n]*start a new one/);
+  assert.doesNotMatch(lead, /one implementer at a time/i);
+});
+
+test("the babysitter sends behaviour fixes to the lead and starts no implementer", () => {
+  const text = read("babysitter.md");
+  assert.match(text, /A fix that changes behaviour goes to the lead with `send_message_to_thread`/);
+  assert.doesNotMatch(text, /create_child_thread/);
+  assert.doesNotMatch(text, /Role: implementer/);
 });
