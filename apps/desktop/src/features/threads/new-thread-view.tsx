@@ -36,6 +36,7 @@ interface NewThreadViewProps {
   readonly selectedWorkspaceId: string;
   readonly runtime?: RuntimeSnapshot;
   readonly environment: NewThreadEnvironment;
+  readonly canUseWorktree: boolean;
   readonly prompt: string;
   readonly attachments: readonly ComposerAttachment[];
   readonly lastError?: string;
@@ -84,6 +85,7 @@ export function NewThreadView({
   selectedWorkspaceId,
   runtime,
   environment,
+  canUseWorktree,
   prompt,
   attachments,
   lastError,
@@ -229,6 +231,7 @@ export function NewThreadView({
                 <NewThreadComposerFooter
                   runtime={runtime}
                   environment={environment}
+                  canUseWorktree={canUseWorktree}
                   provider={provider}
                   modelId={modelId}
                   thinkingLevel={thinkingLevel}
@@ -255,6 +258,7 @@ export function NewThreadView({
 interface NewThreadComposerFooterProps {
   readonly runtime?: RuntimeSnapshot;
   readonly environment: NewThreadEnvironment;
+  readonly canUseWorktree: boolean;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
   readonly thinkingLevel: string | undefined;
@@ -273,6 +277,7 @@ interface NewThreadComposerFooterProps {
 function NewThreadComposerFooter({
   runtime,
   environment,
+  canUseWorktree,
   provider,
   modelId,
   thinkingLevel,
@@ -303,6 +308,7 @@ function NewThreadComposerFooter({
               <button
                 className={`new-thread__environment ${environment === "worktree" ? "new-thread__environment--active" : ""}`}
                 type="button"
+                disabled={!canUseWorktree}
                 onClick={() => onSelectEnvironment("worktree")}
               >
                 <span>Worktree</span>

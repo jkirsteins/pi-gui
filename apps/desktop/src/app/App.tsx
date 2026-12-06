@@ -1087,6 +1087,7 @@ export default function App() {
                 selectedWorkspaceId={newThread.rootWorkspaceId || rootWorkspaceOptions[0]?.id || ""}
                 runtime={newThread.runtime}
                 environment={newThread.environment}
+                canUseWorktree={newThread.canUseWorktree}
                 prompt={newThread.prompt}
                 attachments={newThread.attachments}
                 lastError={newThread.composerError}
