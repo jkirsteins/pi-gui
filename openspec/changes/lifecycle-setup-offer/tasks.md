@@ -13,4 +13,4 @@
 ## 3. The real app surface
 
 - [x] 3.1 Add `apps/desktop/tests/core/lifecycle-setup-offer.spec.ts` and its `test:core:lifecycle-setup-offer` script in `apps/desktop/package.json`, asserting the status dock text and the card's first option in a task-worktree thread of a git project without OpenSpec. Verify with `pnpm --filter @pi-gui/desktop run test:core:lifecycle-setup-offer`.
-- [ ] 3.2 Run `pnpm check` and confirm it passes.
+- [x] 3.2 Run `pnpm check` and confirm it passes.
