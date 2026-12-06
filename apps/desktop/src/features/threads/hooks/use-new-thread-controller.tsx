@@ -63,7 +63,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
 
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState("");
   const [rootWorkspaceId, setRootWorkspaceId] = useState("");
-  const [environment, setEnvironment] = useState<NewThreadEnvironment>("local");
+  const [environmentChoice, setEnvironment] = useState<NewThreadEnvironment>("worktree");
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
   const [provider, setProvider] = useState<string | undefined>();
@@ -80,6 +80,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
 
   const workspace =
     rootWorkspaceOptions.find((entry) => entry.id === rootWorkspaceId) ?? rootWorkspaceOptions[0];
+  const canUseWorktree = workspace?.isGitRepository ?? false;
+  const environment: NewThreadEnvironment = canUseWorktree ? environmentChoice : "local";
   const runtime = snapshot ? getEffectiveModelRuntime(snapshot, workspace) : undefined;
   const defaultEnabled = buildModelOptions(runtime).some(
     (m) =>
@@ -174,7 +176,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       if (nextWorkspaceId) {
         setRootWorkspaceId(nextWorkspaceId);
       }
-      setEnvironment("local");
+      setEnvironment("worktree");
       setPrompt("");
       setAttachments([]);
       setProvider(undefined);
@@ -207,6 +209,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const selectWorkspace = useCallback((workspaceId: string) => {
     setPendingWorkspaceId("");
     setRootWorkspaceId(workspaceId);
+    setEnvironment("worktree");
     setAttachments([]);
     setProvider(undefined);
     setModelId(undefined);
@@ -326,7 +329,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         setModelId(undefined);
         setThinkingLevel(undefined);
         setExtensionFlagEdits({});
-        setEnvironment("local");
+        setEnvironment("worktree");
       })
       .catch((error: unknown) => {
         setComposerError(error instanceof Error ? error.message : String(error));
@@ -425,7 +428,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     if (rootWorkspaceOptions.length === 0) {
       setPendingWorkspaceId("");
       setRootWorkspaceId("");
-      setEnvironment("local");
+      setEnvironment("worktree");
       setAttachments([]);
       return;
     }
@@ -476,6 +479,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       runtime,
       rootWorkspaceId,
       environment,
+      canUseWorktree,
       prompt,
       attachments,
       composerError,
@@ -510,6 +514,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       runtime,
       rootWorkspaceId,
       environment,
+      canUseWorktree,
       prompt,
       attachments,
       composerError,
