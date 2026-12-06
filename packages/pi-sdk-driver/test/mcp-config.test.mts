@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   addMcpServer,
+  listMcpOAuthServers,
   listMcpServers,
   removeMcpServer,
   setMcpServerEnabled,
@@ -398,4 +399,30 @@ await test("a description is saved when given and listed with the server", () =>
     listMcpServers({ agentDir, cwd }).servers.map((server) => server.description),
     ["Searches the team's docs", undefined],
   );
+});
+
+await test("OAuth servers are HTTP servers with neither an Authorization header nor auth", () => {
+  const { agentDir, cwd, globalPath } = setup();
+  writeFileSync(
+    globalPath,
+    JSON.stringify({
+      mcpServers: {
+        plain: { url: "https://example.com/mcp" },
+        withKeyHeader: { url: "https://example.com/a", headers: { "X-Api-Key": "k" } },
+        bearer: { url: "https://example.com/b", headers: { authorization: "Bearer ${T}" } },
+        provider: { url: "https://example.com/c", auth: { provider: "openai" } },
+        local: { command: "node" },
+      },
+    }),
+  );
+  mkdirSync(join(cwd, ".pi"), { recursive: true });
+  writeFileSync(
+    join(cwd, ".pi", "mcp.json"),
+    JSON.stringify({ mcpServers: { projectHttp: { url: "https://example.com/d" } } }),
+  );
+  assert.deepEqual(listMcpOAuthServers({ agentDir, cwd }), [
+    { name: "plain", scope: "global" },
+    { name: "withKeyHeader", scope: "global" },
+    { name: "projectHttp", scope: "project" },
+  ]);
 });

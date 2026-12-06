@@ -5,6 +5,7 @@ import {
   expectCustomProviderConfig,
   expectForkThreadInput,
   expectHostUiResponse,
+  expectMcpServerName,
   expectMcpServerScope,
   expectModelSettingsScopeMode,
   expectNewMcpServerInput,
@@ -272,4 +273,19 @@ test("IPC request validation accepts one MCP server shape and a known scope", ()
   );
   expect(expectMcpServerScope("project")).toBe("project");
   expect(() => expectMcpServerScope("extension")).toThrow("scope must be global or project");
+});
+
+test("IPC request validation accepts only pi's MCP server names for sign-in requests", () => {
+  expect(expectMcpServerName("docs_v2-beta", "name")).toBe("docs_v2-beta");
+  expect(expectMcpServerName(" docs ", "name")).toBe("docs");
+  expect(() => expectMcpServerName("", "name")).toThrow("name must not be empty");
+  expect(() => expectMcpServerName(3, "name")).toThrow("name must be a string");
+  expect(() => expectMcpServerName("two words", "name")).toThrow(
+    'name may only use letters, digits, "_" and "-"',
+  );
+  expect(() => expectMcpServerName("a/b", "name")).toThrow(
+    'name may only use letters, digits, "_" and "-"',
+  );
+  expect(expectMcpServerScope("project")).toBe("project");
+  expect(() => expectMcpServerScope("local")).toThrow("scope must be global or project");
 });

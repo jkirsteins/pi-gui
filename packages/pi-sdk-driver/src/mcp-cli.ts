@@ -13,6 +13,8 @@ export interface RunMcpCliOptions {
   readonly agentDir: string;
   /** The folder whose `.pi/mcp.json` joins the global file. */
   readonly cwd: string;
+  /** Extra environment variables for the CLI, over the current process's. */
+  readonly env?: Readonly<Record<string, string>>;
   /** Kills the CLI when aborted. */
   readonly signal?: AbortSignal;
   /** Called with each piece of stdout as it arrives, before the CLI exits. */
@@ -40,7 +42,12 @@ export function runMcpCli(
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [resolveBundledPiCliPath(), "mcp", ...args], {
       cwd: options.cwd,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", PI_CODING_AGENT_DIR: options.agentDir },
+      env: {
+        ...process.env,
+        ...options.env,
+        ELECTRON_RUN_AS_NODE: "1",
+        PI_CODING_AGENT_DIR: options.agentDir,
+      },
       stdio: ["ignore", "pipe", "pipe"],
       ...(options.signal ? { signal: options.signal } : {}),
     });

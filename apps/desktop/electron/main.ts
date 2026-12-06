@@ -27,6 +27,7 @@ import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { WindowOwner } from "./windows/window-owner";
+import { McpStatusOwner } from "./mcp/mcp-status-owner";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
 import { TurnCheckpointStore } from "./workbench/checkpoint-store";
@@ -103,6 +104,7 @@ const TURN_CAPTURE_BACKSTOP_MS = 10_000;
 let store: DesktopAppStore;
 let extensionViewOwner: DesktopExtensionViewOwner | undefined;
 let windowOwner: WindowOwner;
+let mcpStatusOwner: McpStatusOwner | undefined;
 const themeManager = new ThemeManager();
 const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
@@ -1065,6 +1067,21 @@ app
       },
     });
     await store.initialize();
+    mcpStatusOwner = new McpStatusOwner(
+      {
+        runMcp: (workspaceId, args, options) => store.runMcpCli(workspaceId, args, options),
+        oauthServers: (workspaceId) => store.listMcpOAuthServers(workspaceId),
+        publish: (status) => {
+          for (const window of windowOwner.allWindows()) {
+            if (canPublishToWindow(window)) {
+              window.webContents.send(desktopIpc.mcpStatusChanged, status);
+            }
+          }
+        },
+        now: () => Date.now(),
+      },
+      { focusRefreshMinMs: mcpFocusRefreshMinMs() },
+    );
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
@@ -1174,6 +1191,7 @@ app
         orchestration: store,
         scheduledTasks: store,
         settings: store,
+        mcp: mcpStatusOwner,
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {
@@ -1287,7 +1305,14 @@ app.on("window-all-closed", () => {
   }
 });
 
+/** A window focus reads MCP state again at most this often; each read connects to every server. */
+function mcpFocusRefreshMinMs(): number {
+  const configured = Number(process.env.PI_APP_MCP_FOCUS_REFRESH_MIN_MS);
+  return Number.isFinite(configured) && configured >= 0 ? configured : 30_000;
+}
+
 app.on("before-quit", (event) => {
+  mcpStatusOwner?.dispose();
   stopNotifications?.();
   stopNotifications = undefined;
   notificationManager = undefined;

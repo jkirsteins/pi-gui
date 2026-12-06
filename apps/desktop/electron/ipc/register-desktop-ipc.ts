@@ -17,6 +17,7 @@ import {
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
 import type { DesktopAppStore } from "../application/app-store";
+import type { McpStatusOwner } from "../mcp/mcp-status-owner";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
 import type { TerminalService } from "../platform/terminal-service";
@@ -39,6 +40,7 @@ import {
   expectCustomProviderProbeInput,
   expectForkThreadInput,
   expectHostUiResponse,
+  expectMcpServerName,
   expectMcpServerScope,
   expectModelSettingsScopeMode,
   expectNewMcpServerInput,
@@ -168,6 +170,8 @@ type SettingsOwner = Pick<
   | "getExtensionFilePath"
 >;
 
+type McpOwner = Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn" | "signOut">;
+
 export interface DesktopIpcOwners {
   readonly state: StateOwner;
   readonly workbench: WorkbenchOwner;
@@ -178,6 +182,7 @@ export interface DesktopIpcOwners {
   readonly orchestration: OrchestrationOwner;
   readonly scheduledTasks: ScheduledTaskOwner;
   readonly settings: SettingsOwner;
+  readonly mcp: McpOwner;
   readonly composerDraftFlush: Pick<PendingComposerDraftFlusher, "acknowledge" | "flush">;
 }
 
@@ -638,6 +643,52 @@ export function registerDesktopIpc({
           expectBoolean(rawEnabled, "enabled"),
         ),
       ),
+  );
+  ipcMain.handle(desktopIpc.getMcpStatus, (event, rawWorkspaceId: unknown) => {
+    requireWorkspacePath(event, rawWorkspaceId);
+    return owners.mcp.get(expectNonEmptyString(rawWorkspaceId, "workspaceId"));
+  });
+  ipcMain.handle(
+    desktopIpc.refreshMcpStatus,
+    (event, rawWorkspaceId: unknown, rawOnlyIfStale: unknown) => {
+      requireWorkspacePath(event, rawWorkspaceId);
+      return owners.mcp.refresh(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectBoolean(rawOnlyIfStale, "onlyIfStale"),
+      );
+    },
+  );
+  ipcMain.handle(
+    desktopIpc.signInMcpServer,
+    (event, rawWorkspaceId: unknown, rawScope: unknown, rawName: unknown) => {
+      requireWorkspacePath(event, rawWorkspaceId);
+      return owners.mcp.signIn(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectMcpServerScope(rawScope),
+        expectMcpServerName(rawName, "name"),
+      );
+    },
+  );
+  ipcMain.handle(
+    desktopIpc.cancelMcpSignIn,
+    (event, rawWorkspaceId: unknown, rawName: unknown) => {
+      requireWorkspacePath(event, rawWorkspaceId);
+      return owners.mcp.cancelSignIn(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectMcpServerName(rawName, "name"),
+      );
+    },
+  );
+  ipcMain.handle(
+    desktopIpc.signOutMcpServer,
+    (event, rawWorkspaceId: unknown, rawScope: unknown, rawName: unknown) => {
+      requireWorkspacePath(event, rawWorkspaceId);
+      return owners.mcp.signOut(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectMcpServerScope(rawScope),
+        expectMcpServerName(rawName, "name"),
+      );
+    },
   );
   ipcMain.handle(
     desktopIpc.setCodemodeAlwaysOn,

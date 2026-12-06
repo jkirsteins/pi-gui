@@ -108,6 +108,31 @@ export function listMcpServers(location: McpConfigLocation): McpServerListing {
 }
 
 /**
+ * The servers pi signs in to with OAuth: HTTP servers whose entry has no `Authorization` header and
+ * no `auth` (pi's `usesOAuth`). Only this yes or no leaves the files; the headers do not.
+ */
+export function listMcpOAuthServers(
+  location: McpConfigLocation,
+): readonly { readonly name: string; readonly scope: McpServerScope }[] {
+  const servers: { name: string; scope: McpServerScope }[] = [];
+  for (const scope of ["global", "project"] as const) {
+    let entries: Record<string, unknown> | undefined;
+    try {
+      entries = readMcpServers(mcpConfigPath(location, scope));
+    } catch {
+      continue; // listMcpServers reports the unreadable file.
+    }
+    for (const [name, value] of Object.entries(entries ?? {})) {
+      if (!isRecord(value) || typeof value.url !== "string" || !value.url || value.auth) continue;
+      const headers = isRecord(value.headers) ? Object.keys(value.headers) : [];
+      if (headers.some((header) => header.toLowerCase() === "authorization")) continue;
+      servers.push({ name, scope });
+    }
+  }
+  return servers;
+}
+
+/**
  * Adds a server to the global `mcp.json`, creating the file when missing. Every open folder's
  * project file shares the global servers, so `otherProjects` (their paths) are checked too.
  */

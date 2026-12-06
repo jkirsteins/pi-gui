@@ -368,13 +368,18 @@ export function expectMcpServerScope(value: unknown): McpServerScope {
 /** pi's rule for MCP server names (`validateMcpServerConfig` in pi's `core/mcp-servers.js`). */
 const MCP_SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 
+export function expectMcpServerName(value: unknown, label: string): string {
+  const name = expectNonEmptyString(value, label);
+  if (!MCP_SERVER_NAME.test(name)) {
+    throw new TypeError(`${label} may only use letters, digits, "_" and "-"`);
+  }
+  return name;
+}
+
 /** Main re-validates in the driver (URL scheme, empty command); this checks the IPC shape. */
 export function expectNewMcpServerInput(value: unknown): NewMcpServerInput {
   const record = expectRecord(value, "server");
-  const name = expectNonEmptyString(record.name, "server.name");
-  if (!MCP_SERVER_NAME.test(name)) {
-    throw new TypeError('server.name may only use letters, digits, "_" and "-"');
-  }
+  const name = expectMcpServerName(record.name, "server.name");
   const description = expectOptionalString(record.description, "server.description");
   const named = description === undefined ? { name } : { name, description };
   if (record.url !== undefined) {

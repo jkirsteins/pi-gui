@@ -1,0 +1,350 @@
+import type {
+  McpConnectionState,
+  McpServerScope,
+  McpServerStatus,
+  McpSignInProgress,
+  McpWorkspaceStatus,
+} from "../../contracts/ipc";
+
+/** What the owner needs from the app: running pi's `mcp` CLI for a folder and telling windows. */
+export interface McpStatusHost {
+  /** Runs `pi mcp <args>` in the folder; rejects for an unknown folder. */
+  readonly runMcp: (
+    workspaceId: string,
+    args: readonly string[],
+    options: { readonly signal?: AbortSignal; readonly onStdout?: (chunk: string) => void },
+  ) => Promise<{ readonly stdout: string; readonly stderr: string; readonly exitCode: number | null }>;
+  /** The folder's servers that sign in with OAuth, from its `mcp.json` files. */
+  readonly oauthServers: (
+    workspaceId: string,
+  ) => readonly { readonly name: string; readonly scope: McpServerScope }[];
+  readonly publish: (status: McpWorkspaceStatus) => void;
+  readonly now: () => number;
+}
+
+export interface McpStatusOptions {
+  /** A focus-triggered read is skipped when one finished this recently. */
+  readonly focusRefreshMinMs: number;
+}
+
+interface RunningSignIn {
+  readonly workspaceId: string;
+  readonly scope: McpServerScope;
+  readonly name: string;
+  readonly controller: AbortController;
+  phase: "starting" | "waiting";
+  url?: string;
+  cancelled: boolean;
+}
+
+interface WorkspaceEntry {
+  servers?: readonly McpServerStatus[];
+  readError?: string;
+  readAt?: number;
+  reading?: Promise<void>;
+  /** Why the last sign-in or sign-out of a server failed, by server name. */
+  actionErrors: Map<string, string>;
+}
+
+const CONNECTION_STATES: readonly string[] = ["connected", "needs-auth", "failed", "disabled"];
+
+/**
+ * Each folder's MCP server state as pi reports it (`pi mcp list --json`), and the sign-ins and
+ * sign-outs the app runs through pi's own `mcp login` and `mcp logout`. Reads of one folder run
+ * one at a time; every change publishes the folder's new status.
+ */
+export class McpStatusOwner {
+  private readonly entries = new Map<string, WorkspaceEntry>();
+  private readonly signIns = new Map<string, RunningSignIn>();
+  private disposed = false;
+
+  constructor(
+    private readonly host: McpStatusHost,
+    private readonly options: McpStatusOptions,
+  ) {}
+
+  /** The last state read for the folder; starts a first read when there is none. */
+  get(workspaceId: string): McpWorkspaceStatus {
+    const entry = this.entry(workspaceId);
+    if (entry.servers === undefined && entry.readError === undefined && !entry.reading) {
+      void this.read(workspaceId);
+    }
+    return this.status(workspaceId);
+  }
+
+  /** Reads again, or joins the read already running. With `onlyIfStale`, skips a recent read. */
+  async refresh(workspaceId: string, onlyIfStale: boolean): Promise<McpWorkspaceStatus> {
+    const entry = this.entry(workspaceId);
+    const recent =
+      entry.readAt !== undefined && this.host.now() - entry.readAt < this.options.focusRefreshMinMs;
+    if (!(onlyIfStale && recent)) await this.read(workspaceId);
+    return this.status(workspaceId);
+  }
+
+  /** Starts `pi mcp login`; returns at once, with later progress published. */
+  signIn(workspaceId: string, scope: McpServerScope, name: string): McpWorkspaceStatus {
+    const server = this.requireOAuthServer(workspaceId, scope, name);
+    const key = signInKey(workspaceId, server.scope, server.name);
+    if (!this.signIns.has(key)) {
+      this.entry(workspaceId).actionErrors.delete(name);
+      const signIn: RunningSignIn = {
+        workspaceId,
+        scope: server.scope,
+        name,
+        controller: new AbortController(),
+        phase: "starting",
+        cancelled: false,
+      };
+      this.signIns.set(key, signIn);
+      this.publishAffected(signIn);
+      void this.runSignIn(signIn, key);
+    }
+    return this.status(workspaceId);
+  }
+
+  cancelSignIn(workspaceId: string, name: string): McpWorkspaceStatus {
+    for (const signIn of this.signIns.values()) {
+      if (signIn.name === name && this.isVisibleIn(signIn, workspaceId)) {
+        signIn.cancelled = true;
+        signIn.controller.abort();
+      }
+    }
+    return this.status(workspaceId);
+  }
+
+  async signOut(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+  ): Promise<McpWorkspaceStatus> {
+    const server = this.requireOAuthServer(workspaceId, scope, name);
+    const entry = this.entry(workspaceId);
+    entry.actionErrors.delete(name);
+    const result = await this.host.runMcp(workspaceId, loginArgs("logout", server.scope, name), {});
+    if (result.exitCode !== 0) {
+      entry.actionErrors.set(name, lastLine(result.stderr) ?? `Sign-out failed (${result.exitCode})`);
+    }
+    await this.readAfterChange(workspaceId);
+    return this.status(workspaceId);
+  }
+
+  /** Ends running sign-ins; nothing is published afterwards. */
+  dispose(): void {
+    this.disposed = true;
+    for (const signIn of this.signIns.values()) {
+      signIn.cancelled = true;
+      signIn.controller.abort();
+    }
+  }
+
+  private async runSignIn(signIn: RunningSignIn, key: string): Promise<void> {
+    let output = "";
+    try {
+      const result = await this.host.runMcp(
+        signIn.workspaceId,
+        loginArgs("login", signIn.scope, signIn.name),
+        {
+          signal: signIn.controller.signal,
+          onStdout: (chunk) => {
+            output += chunk;
+            const url = signInUrl(output);
+            if (url && signIn.url === undefined) {
+              signIn.url = url;
+              signIn.phase = "waiting";
+              this.publishAffected(signIn);
+            }
+          },
+        },
+      );
+      if (!signIn.cancelled && result.exitCode !== 0) {
+        this.entry(signIn.workspaceId).actionErrors.set(
+          signIn.name,
+          lastLine(result.stderr) ?? `Sign-in failed (${result.exitCode})`,
+        );
+      }
+    } catch (error) {
+      this.entry(signIn.workspaceId).actionErrors.set(
+        signIn.name,
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      this.signIns.delete(key);
+    }
+    if (this.disposed) return;
+    await this.readAfterChange(signIn.workspaceId);
+  }
+
+  private requireOAuthServer(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+  ): McpServerStatus {
+    const server = this.entry(workspaceId).servers?.find(
+      (candidate) => candidate.name === name && candidate.scope === scope,
+    );
+    if (!server?.usesOAuth) {
+      throw new Error(`MCP server "${name}" does not sign in with OAuth`);
+    }
+    return server;
+  }
+
+  private entry(workspaceId: string): WorkspaceEntry {
+    let entry = this.entries.get(workspaceId);
+    if (!entry) {
+      entry = { actionErrors: new Map() };
+      this.entries.set(workspaceId, entry);
+    }
+    return entry;
+  }
+
+  /** A global server's sign-in shows in every folder; a project server's only in its own. */
+  private isVisibleIn(signIn: RunningSignIn, workspaceId: string): boolean {
+    return signIn.scope === "global" || signIn.workspaceId === workspaceId;
+  }
+
+  private publishAffected(signIn: RunningSignIn): void {
+    if (this.disposed) return;
+    for (const workspaceId of this.entries.keys()) {
+      if (this.isVisibleIn(signIn, workspaceId)) this.host.publish(this.status(workspaceId));
+    }
+  }
+
+  private status(workspaceId: string): McpWorkspaceStatus {
+    const entry = this.entry(workspaceId);
+    const signIns: McpSignInProgress[] = [...this.signIns.values()]
+      .filter((signIn) => this.isVisibleIn(signIn, workspaceId))
+      .map((signIn) => ({
+        name: signIn.name,
+        phase: signIn.phase,
+        ...(signIn.url ? { url: signIn.url } : {}),
+      }));
+    return {
+      workspaceId,
+      checking: entry.reading !== undefined,
+      ...(entry.servers
+        ? {
+            servers: entry.servers.map((server) => {
+              const error = entry.actionErrors.get(server.name);
+              return server.state !== "connected" && error ? { ...server, error } : server;
+            }),
+          }
+        : {}),
+      ...(entry.readError === undefined ? {} : { readError: entry.readError }),
+      signIns,
+    };
+  }
+
+  /** After a sign-in or sign-out, a read that started earlier may show the old state. */
+  private async readAfterChange(workspaceId: string): Promise<void> {
+    const running = this.entry(workspaceId).reading;
+    if (running) await running;
+    await this.read(workspaceId);
+  }
+
+  private read(workspaceId: string): Promise<void> {
+    const entry = this.entry(workspaceId);
+    if (entry.reading) return entry.reading;
+    const reading = this.performRead(workspaceId, entry).finally(() => {
+      entry.reading = undefined;
+      entry.readAt = this.host.now();
+      if (!this.disposed) this.host.publish(this.status(workspaceId));
+    });
+    entry.reading = reading;
+    if (!this.disposed) this.host.publish(this.status(workspaceId));
+    return reading;
+  }
+
+  private async performRead(workspaceId: string, entry: WorkspaceEntry): Promise<void> {
+    try {
+      const oauth = new Set(
+        this.host
+          .oauthServers(workspaceId)
+          .map((server) => signInKey(workspaceId, server.scope, server.name)),
+      );
+      // `mcp list --json` exits 1 when a server is not connected, and still prints the list.
+      const result = await this.host.runMcp(workspaceId, ["list", "--json"], {});
+      const servers = parseMcpListing(result.stdout, (name, scope) =>
+        oauth.has(signInKey(workspaceId, scope, name)),
+      );
+      if (!servers) {
+        delete entry.servers;
+        entry.readError =
+          lastLine(result.stderr) ?? `pi exited with code ${result.exitCode} and printed no list`;
+        return;
+      }
+      delete entry.readError;
+      entry.servers = servers;
+      for (const server of servers) {
+        if (server.state === "connected") entry.actionErrors.delete(server.name);
+      }
+    } catch (error) {
+      delete entry.servers;
+      entry.readError = error instanceof Error ? error.message : String(error);
+    }
+  }
+}
+
+function signInKey(workspaceId: string, scope: McpServerScope, name: string): string {
+  return scope === "global" ? `global:${name}` : `${workspaceId}:${name}`;
+}
+
+function loginArgs(command: "login" | "logout", scope: McpServerScope, name: string): string[] {
+  // "--" keeps a server name that starts with "-" from being read as an option.
+  return [command, ...(scope === "project" ? ["-l"] : []), "--", name];
+}
+
+/** The authorization link `pi mcp login` prints on the line after "in your browser:". */
+export function signInUrl(stdout: string): string | undefined {
+  const match = /in your browser:\r?\n(https?:\/\/\S+)/.exec(stdout);
+  return match?.[1];
+}
+
+function lastLine(text: string): string | undefined {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .at(-1);
+}
+
+/** Reads `pi mcp list --json`; undefined when the output is not the list pi prints. */
+export function parseMcpListing(
+  stdout: string,
+  usesOAuth: (name: string, scope: McpServerScope) => boolean,
+): McpServerStatus[] | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  const list = isRecord(parsed) ? parsed.servers : undefined;
+  if (!Array.isArray(list)) return undefined;
+  const servers: McpServerStatus[] = [];
+  for (const item of list as unknown[]) {
+    if (!isRecord(item)) return undefined;
+    const { name, scope, state, tools, error, authProvider } = item;
+    if (
+      typeof name !== "string" ||
+      (scope !== "global" && scope !== "project") ||
+      typeof state !== "string" ||
+      !CONNECTION_STATES.includes(state)
+    ) {
+      return undefined;
+    }
+    servers.push({
+      name,
+      scope,
+      state: state as McpConnectionState,
+      toolCount: Array.isArray(tools) ? tools.length : 0,
+      ...(typeof error === "string" && error ? { error } : {}),
+      usesOAuth: usesOAuth(name, scope),
+      ...(typeof authProvider === "string" ? { authProvider } : {}),
+    });
+  }
+  return servers;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

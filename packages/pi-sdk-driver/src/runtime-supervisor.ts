@@ -51,6 +51,7 @@ import { savePiGlobalSetting } from "./compat/pi-global-settings.js";
 import { savePiProjectSettings } from "./compat/pi-project-settings.js";
 import {
   addMcpServer,
+  listMcpOAuthServers,
   listMcpServers,
   removeMcpServer,
   setMcpServerEnabled,
@@ -59,6 +60,7 @@ import {
   type McpServerScope,
   type NewMcpServer,
 } from "./mcp-config.js";
+import { runMcpCli, type McpCliResult, type RunMcpCliOptions } from "./mcp-cli.js";
 import {
   isBuiltinExtensionPath,
   PI_ADDON_EXTENSION_NAMES,
@@ -360,6 +362,24 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   /** Servers in the global `mcp.json` and this workspace's `.pi/mcp.json`, without secrets. */
   listMcpServers(workspace: WorkspaceRef): McpServerListing {
     return listMcpServers(this.mcpConfigLocation(workspace));
+  }
+
+  /** The servers of this workspace that sign in with OAuth, by name and scope. */
+  listMcpOAuthServers(workspace: WorkspaceRef): ReturnType<typeof listMcpOAuthServers> {
+    return listMcpOAuthServers(this.mcpConfigLocation(workspace));
+  }
+
+  /** Runs one `pi mcp` subcommand of the bundled pi against this app's agent directory. */
+  runMcpCli(
+    workspace: WorkspaceRef,
+    args: readonly string[],
+    options: Pick<RunMcpCliOptions, "signal" | "onStdout"> = {},
+  ): Promise<McpCliResult> {
+    return runMcpCli(args, {
+      ...options,
+      agentDir: this.agentDir,
+      cwd: workspace.path,
+    });
   }
 
   /**

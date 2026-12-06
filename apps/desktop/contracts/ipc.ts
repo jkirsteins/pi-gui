@@ -103,6 +103,43 @@ export interface McpServersSnapshot {
   readonly codemodeAlwaysOn: boolean;
 }
 
+/** What pi reports when it connects to a server: `mcp list --json`'s `state`. */
+export type McpConnectionState = "connected" | "needs-auth" | "failed" | "disabled";
+
+/** One enabled or disabled server's live state, read by pi connecting to it. */
+export interface McpServerStatus {
+  readonly name: string;
+  readonly scope: McpServerScope;
+  readonly state: McpConnectionState;
+  readonly toolCount: number;
+  /** pi's error text, or why the last sign-in failed. */
+  readonly error?: string;
+  /** The server signs in with OAuth, so Sign in and Sign out apply (no Authorization header, no `auth`). */
+  readonly usesOAuth: boolean;
+  /** The provider whose login the server uses instead of OAuth (`auth.provider`). */
+  readonly authProvider?: string;
+}
+
+/** A sign-in in progress: the CLI started, or it printed the link and waits for the browser. */
+export interface McpSignInProgress {
+  readonly name: string;
+  readonly phase: "starting" | "waiting";
+  /** The authorization link, once pi printed it. */
+  readonly url?: string;
+}
+
+/** The servers of one folder as pi last reported them, and what the app is doing about them. */
+export interface McpWorkspaceStatus {
+  readonly workspaceId: string;
+  /** A read is running (the servers shown are the previous read's, if any). */
+  readonly checking: boolean;
+  /** Undefined until the first read finishes. */
+  readonly servers?: readonly McpServerStatus[];
+  /** Why the last read failed, when it did; no servers are listed then. */
+  readonly readError?: string;
+  readonly signIns: readonly McpSignInProgress[];
+}
+
 export type NewMcpServerInput = { readonly name: string; readonly description?: string } & (
   { readonly command: string; readonly args: readonly string[] } | { readonly url: string }
 );
@@ -184,6 +221,12 @@ export const desktopIpc = {
   addMcpServer: "pi-gui:add-mcp-server",
   removeMcpServer: "pi-gui:remove-mcp-server",
   setMcpServerEnabled: "pi-gui:set-mcp-server-enabled",
+  getMcpStatus: "pi-gui:get-mcp-status",
+  refreshMcpStatus: "pi-gui:refresh-mcp-status",
+  signInMcpServer: "pi-gui:sign-in-mcp-server",
+  cancelMcpSignIn: "pi-gui:cancel-mcp-sign-in",
+  signOutMcpServer: "pi-gui:sign-out-mcp-server",
+  mcpStatusChanged: "pi-gui:mcp-status-changed",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
@@ -827,6 +870,23 @@ export interface PiDesktopApi {
     name: string,
     enabled: boolean,
   ): Promise<DesktopAppState>;
+  /** The last MCP state read for a folder; it starts the first read when there is none. */
+  getMcpStatus(workspaceId: string): Promise<McpWorkspaceStatus>;
+  /** Reads the state again. `onlyIfStale` skips the read when one finished in the last 30 s. */
+  refreshMcpStatus(workspaceId: string, onlyIfStale: boolean): Promise<McpWorkspaceStatus>;
+  /** Starts `pi mcp login`; progress and the result arrive through `onMcpStatusChanged`. */
+  signInMcpServer(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+  ): Promise<McpWorkspaceStatus>;
+  cancelMcpSignIn(workspaceId: string, name: string): Promise<McpWorkspaceStatus>;
+  signOutMcpServer(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+  ): Promise<McpWorkspaceStatus>;
+  onMcpStatusChanged(listener: (status: McpWorkspaceStatus) => void): () => void;
   setCodemodeAlwaysOn(workspaceId: string, alwaysOn: boolean): Promise<DesktopAppState>;
   respondToHostUiRequest(
     workspaceId: string,
