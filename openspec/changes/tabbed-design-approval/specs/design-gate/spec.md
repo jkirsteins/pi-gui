@@ -2,7 +2,7 @@
 
 ### Requirement: The approval request carries the change as tabs
 
-The system SHALL attach to the request to approve a design one tab per part of the change, in this order: Proposal (proposal.md in full), Specs (every capability's spec under a heading naming the capability, labelled with the scenario count) and Design (design.md in full). A part the change does not have SHALL get no tab.
+The system SHALL attach to the request to approve a design one tab per part of the change, in this order: Proposal (proposal.md in full), Specs (every capability's spec under a heading naming the capability, labelled with the scenario count) and Design (design.md in full). A part the change does not have, or whose file is blank, SHALL get no tab.
 
 #### Scenario: Proposal, specs and design
 
@@ -15,6 +15,18 @@ The system SHALL attach to the request to approve a design one tab per part of t
 - **WHEN** a change has a proposal and one capability with one scenario, and no design.md
 - **THEN** the tabs are "Proposal" and "Specs (1 scenario)", and there is no Design tab
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a change without a design has no Design tab"`
+
+#### Scenario: Change without a proposal
+
+- **WHEN** a change has one capability with two scenarios and a design, and no proposal.md
+- **THEN** the tabs are "Specs (2 scenarios)" and "Design", so the request opens on the specs
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a change without a proposal opens on its specs"`
+
+#### Scenario: Blank files
+
+- **WHEN** a change's proposal.md is empty and its design.md holds only whitespace
+- **THEN** neither gets a tab, and the only tab is the specs
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a blank proposal or design gets no tab"`
 
 #### Scenario: Very long proposal
 
