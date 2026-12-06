@@ -9,6 +9,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   seedAgentDir,
+  waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
 import {
@@ -434,5 +435,54 @@ test("a thread opened before sign-in calls the server tool on its next turn", as
   } finally {
     await harness.close();
     await Promise.all([oauth.close(), model.close()]);
+  }
+});
+
+test("a sign-in made in one folder shows in every other folder", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const otherPath = await makeWorkspace("mcp-sign-in-other-folder");
+  const userDataDir = join(fixture.agentDir, "..");
+  const harness = await launchDesktop(userDataDir, {
+    agentDir: fixture.agentDir,
+    initialWorkspaces: [fixture.workspacePath, otherPath],
+    scrubProviderEnv: true,
+    testMode: "background",
+    envOverrides: fixture.stub.env,
+  });
+  try {
+    const window = await harness.firstWindow();
+    const folderA = await waitForWorkspaceByPath(window, fixture.workspacePath);
+    const folderB = await waitForWorkspaceByPath(window, otherPath);
+    const selectFolder = (id: string) =>
+      window.evaluate((target) => window.piApp?.selectWorkspace(target), id);
+
+    await selectFolder(folderB.id);
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+    await selectFolder(folderA.id);
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+
+    await openMcpSettings(window);
+    await row(window, "oauth").getByRole("button", { name: "Sign in" }).click();
+    await expect(row(window, "oauth").getByTestId("mcp-server-state")).toHaveAttribute(
+      "data-state",
+      "connected",
+    );
+    await backToApp(window);
+
+    await selectFolder(folderB.id);
+    await expect
+      .poll(async () =>
+        window.evaluate(
+          async (id) => (await window.piApp?.getMcpStatus(id))?.servers?.[0]?.state,
+          folderB.id,
+        ),
+      )
+      .toBe("connected");
+    await expect(badge(window)).toHaveCount(0);
+  } finally {
+    await harness.close();
+    await oauth.close();
   }
 });

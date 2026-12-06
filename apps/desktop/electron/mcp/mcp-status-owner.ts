@@ -47,6 +47,8 @@ interface WorkspaceEntry {
   servers?: readonly McpServerStatus[];
   readError?: string;
   readAt?: number;
+  /** Something changed in the app since the last read, so the servers shown may be out of date. */
+  stale?: boolean;
   reading?: Promise<void>;
   /** Why the last sign-in or sign-out of a server failed, by server name. */
   actionErrors: Map<string, string>;
@@ -80,12 +82,22 @@ export class McpStatusOwner {
     return this.status(workspaceId);
   }
 
-  /** Reads again, or joins the read already running. With `onlyIfStale`, skips a recent read. */
+  /**
+   * Reads again, or joins the read already running. With `onlyIfStale`, skips a read that
+   * finished recently, unless a change made in the app since then makes it out of date. A read
+   * that is not skippable is a change or a "check again": every other folder then counts as out
+   * of date too, since a global server's state is the same in all of them.
+   */
   async refresh(workspaceId: string, onlyIfStale: boolean): Promise<McpWorkspaceStatus> {
     const entry = this.entry(workspaceId);
     const recent =
       entry.readAt !== undefined && this.host.now() - entry.readAt < this.options.staleAfterMs;
-    if (!(onlyIfStale && recent)) await this.read(workspaceId);
+    if (entry.stale) {
+      await this.readAfterChange(workspaceId);
+    } else if (!(onlyIfStale && recent)) {
+      if (!onlyIfStale) this.markOthersStale(workspaceId);
+      await this.read(workspaceId);
+    }
     return this.status(workspaceId);
   }
 
@@ -139,6 +151,7 @@ export class McpStatusOwner {
         lastLine(result.stderr) ?? `Sign-out failed (${result.exitCode})`,
       );
     }
+    this.markOthersStale(workspaceId);
     await this.readAfterChange(workspaceId);
     return this.status(workspaceId);
   }
@@ -187,6 +200,7 @@ export class McpStatusOwner {
       this.signIns.delete(key);
     }
     if (this.disposed) return;
+    this.markOthersStale(signIn.workspaceId);
     await this.readAfterChange(signIn.workspaceId);
   }
 
@@ -250,6 +264,12 @@ export class McpStatusOwner {
     };
   }
 
+  private markOthersStale(workspaceId: string): void {
+    for (const [id, entry] of this.entries) {
+      if (id !== workspaceId) entry.stale = true;
+    }
+  }
+
   /** After a sign-in or sign-out, a read that started earlier may show the old state. */
   private async readAfterChange(workspaceId: string): Promise<void> {
     const running = this.entry(workspaceId).reading;
@@ -271,6 +291,7 @@ export class McpStatusOwner {
   }
 
   private async performRead(workspaceId: string, entry: WorkspaceEntry): Promise<void> {
+    entry.stale = false;
     try {
       // Nothing to connect to, so no pi process is started for it.
       if (!this.host.hasEnabledServers(workspaceId)) {

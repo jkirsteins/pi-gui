@@ -228,3 +228,31 @@ test("a folder with no enabled server is read as an empty list without starting 
   expect(status.readError).toBeUndefined();
   expect(runs).toHaveLength(0);
 });
+
+test("a change made in one folder makes every other folder read again, even within the skip window", async () => {
+  const { host, runs } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 30_000 });
+  for (const folder of ["a", "b"]) {
+    const reading = owner.refresh(folder, false);
+    runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+    await reading;
+  }
+  const readsBefore = runs.length;
+  await owner.refresh("b", true);
+  expect(runs).toHaveLength(readsBefore);
+
+  owner.signIn("a", "global", "oauth");
+  runs.at(-1)!.finish({});
+  await settle();
+  runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "connected", tools: ["t"] }]) });
+  await settle();
+
+  const folderB = owner.refresh("b", true);
+  expect(runs.at(-1)!.args).toEqual(["list", "--json"]);
+  runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "connected", tools: ["t"] }]) });
+  expect((await folderB).servers?.[0]?.state).toBe("connected");
+
+  const readsAfter = runs.length;
+  await owner.refresh("b", true);
+  expect(runs).toHaveLength(readsAfter);
+});
