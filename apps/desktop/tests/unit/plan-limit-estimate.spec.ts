@@ -62,7 +62,7 @@ test("a limit past its reset gives no estimate", () => {
 
 test("a reading from an earlier window gives no estimate", () => {
   const reportedAt = windowStartMs - HOUR;
-  expect(estimatePlanLimit(weekly(60), reportedAt, windowStartMs + DAY)).toBeUndefined();
+  expect(estimatePlanLimit(weekly(100), reportedAt, windowStartMs + DAY)).toBeUndefined();
 });
 
 test("a fully used limit is reported as reached", () => {
