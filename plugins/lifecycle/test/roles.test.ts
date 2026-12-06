@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parseBrief, resolveRole, sessionName, type RoleTable } from "../src/roles.ts";
+import { nextAssignment } from "../src/assign.ts";
+import { parseBrief, resolveRole, ROLES, sessionName, type RoleTable } from "../src/roles.ts";
 
 const table = JSON.parse(
   readFileSync(new URL("../roles.json", import.meta.url), "utf8"),
@@ -28,7 +29,7 @@ test("text without a header is not a brief", () => {
 
 test("a header that is not on the first line is ignored", () => {
   assert.equal(
-    parseBrief("Start a child with:\nRole: verifier | Effort: low | Task: x"),
+    parseBrief("Start a child with:\nRole: reviewer | Effort: low | Task: x"),
     undefined,
   );
 });
@@ -40,19 +41,19 @@ test("an unknown role is an error, not a silent fallback", () => {
 });
 
 test("an unknown effort is an error", () => {
-  const r = parseBrief("Role: verifier | Effort: enormous | Task: x");
+  const r = parseBrief("Role: reviewer | Effort: enormous | Task: x");
   assert.ok(r && "error" in r);
   assert.match(r.error, /enormous/);
 });
 
 test("a malformed header is an error", () => {
-  const r = parseBrief("Role: verifier, Task: x");
+  const r = parseBrief("Role: reviewer, Task: x");
   assert.ok(r && "error" in r);
 });
 
 test("the implementer runs on Sonnet and every other role on Opus", () => {
   assert.equal(resolveRole("implementer", table).modelId, "claude-sonnet-5-5");
-  for (const role of ["lead", "verifier", "reviewer", "babysitter", "gate"] as const) {
+  for (const role of ["lead", "reviewer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
     assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
@@ -62,7 +63,6 @@ test("every role runs through the Claude Code bridge, so usage counts against th
   for (const role of [
     "lead",
     "implementer",
-    "verifier",
     "reviewer",
     "babysitter",
     "gate",
@@ -92,8 +92,21 @@ test("the lead thread is named by stage and task", () => {
 });
 
 test("a header wrapped in backticks or bold is still read", () => {
-  const want = { role: "verifier", effort: "low", task: "bump pi" };
-  assert.deepEqual(parseBrief("`Role: verifier | Effort: low | Task: bump pi`\n\nGo."), want);
-  assert.deepEqual(parseBrief("**Role: verifier | Effort: low | Task: bump pi**"), want);
-  assert.deepEqual(parseBrief("> Role: verifier | Effort: low | Task: bump pi"), want);
+  const want = { role: "reviewer", effort: "low", task: "bump pi" };
+  assert.deepEqual(parseBrief("`Role: reviewer | Effort: low | Task: bump pi`\n\nGo."), want);
+  assert.deepEqual(parseBrief("**Role: reviewer | Effort: low | Task: bump pi**"), want);
+  assert.deepEqual(parseBrief("> Role: reviewer | Effort: low | Task: bump pi"), want);
+});
+
+test("the roles are lead, implementer, reviewer and babysitter, with no verifier", () => {
+  assert.deepEqual([...ROLES], ["lead", "implementer", "reviewer", "babysitter"]);
+  assert.deepEqual(Object.keys(table).sort(), [...ROLES, "gate"].sort());
+});
+
+test("a verifier brief is refused as an unknown role", () => {
+  const r = parseBrief("Role: verifier | Effort: medium | Task: x");
+  assert.ok(r && "error" in r);
+  assert.match(r.error, /verifier/);
+  const a = nextAssignment({ kind: "none" }, "Role: verifier | Effort: medium | Task: x");
+  assert.equal(a.assignment.kind, "blocked");
 });
