@@ -31,6 +31,7 @@
 The plugin exports a function that takes the plugin's root folder and returns the two extension factories. The default exports of `extensions/lifecycle.ts` and `extensions/usage-warning.ts` stay, and resolve that root from `import.meta.url` as now, so `pi install` keeps working. `main.ts` imports the root-taking function, and electron-vite bundles the code into `out/main`. The root is `path.join(process.resourcesPath, "lifecycle")` when `app.isPackaged`, and `plugins/lifecycle` resolved from `app.getAppPath()` otherwise. `electron-builder.yml` copies `prompts/**`, `roles.json` and `skills/**` from `plugins/lifecycle` into `Resources/lifecycle` through `extraResources`.
 
 Alternatives considered:
+
 - Ship the whole plugin folder and have pi load it by path (`additionalExtensionPaths`). pi would treat it as a path extension, so Settings would show it as two rows again, toggled through pi settings rather than the built-in switch. It would also need TypeScript loading at runtime inside the packaged app.
 - Inline the prompts with Vite `?raw` imports. That would split how the plugin loads its assets between the app and the standalone package, and the skills still have to exist as files for pi.
 
@@ -41,6 +42,7 @@ Alternatives considered:
 ### 3. Built-ins can declare skill folders
 
 `BuiltinExtension` gains an optional `skillPaths: readonly string[]`.
+
 - In sessions, the gated wrapper in `gatedBuiltinExtensions` registers a `resources_discover` handler that returns those paths, inside the enabled branch. A switched-off built-in therefore adds neither tools nor skills, and its skills come back on the next reload after it is switched on. The lifecycle factory itself does not register skills, so the standalone package uses its manifest's `pi.skills` instead.
 - In Settings, the runtime supervisor's snapshot adds one record for each `SKILL.md` under a built-in's skill folders: source `builtin`, scope `temporary`, `enabled` equal to the built-in's switch. A bundled record is left out when a skill with the same name is already listed from another source. This matches pi's rule that the first skill loaded under a name wins, and workspace and user skills load first.
 - The Skills tab groups records with source `builtin` under "pi-gui skills". Their rows have no `onToggle`, so the switch is disabled and shows the built-in's state.
