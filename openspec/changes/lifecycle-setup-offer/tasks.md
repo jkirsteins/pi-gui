@@ -7,8 +7,8 @@
 
 ## 2. The offer, the tool and the marker
 
-- [ ] 2.1 Write `plugins/lifecycle/test/lifecycle-setup-offer.test.ts` driving the real `lifecycle.ts` handlers with a fake pi (as `archive-offer.test.ts` does), covering every scenario of the thread, offer, acceptance and `lifecycle_setup` requirements. Verify they fail before 2.2.
-- [ ] 2.2 Add `plugins/lifecycle/prompts/no-lifecycle.md`. In `lifecycle.ts`, add the lifecycle-off prompt and status line, the awaited offer in `before_agent_start` with the decline kept in local git config, the shared role-assignment function, the fast-forward of an untouched worktree, and the `lifecycle_setup` tool. Verify with `node --test plugins/lifecycle/test/lifecycle-setup-offer.test.ts` and the existing `node --test plugins/lifecycle/test/*.test.ts`.
+- [x] 2.1 Write `plugins/lifecycle/test/lifecycle-setup-offer.test.ts` driving the real `lifecycle.ts` handlers with a fake pi (as `archive-offer.test.ts` does), covering every scenario of the thread, offer, acceptance and `lifecycle_setup` requirements. Verify they fail before 2.2.
+- [x] 2.2 Add `plugins/lifecycle/prompts/no-lifecycle.md`. In `lifecycle.ts`, add the lifecycle-off prompt and status line, the awaited offer in `before_agent_start` with the decline kept in local git config, the shared role-assignment function, the fast-forward of an untouched worktree, and the `lifecycle_setup` tool. Verify with `node --test plugins/lifecycle/test/lifecycle-setup-offer.test.ts` and the existing `node --test plugins/lifecycle/test/*.test.ts`.
 
 ## 3. The real app surface
 

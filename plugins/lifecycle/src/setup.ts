@@ -26,6 +26,13 @@ ${SECTION_END}`;
 export const INSTALL_HINT =
   "The openspec command is not available. Install it with `npm install -g @fission-ai/openspec`, then run the setup again.";
 
+export const OFF_STATUS = "Lifecycle off: no OpenSpec in this project";
+export const NEXT_THREAD_STATUS = "Lifecycle off: it starts with the next thread";
+export const SETUP_QUESTION =
+  "This project has no OpenSpec, so the task lifecycle is off in this thread: no stages, no edit guard and no always-push. Set up OpenSpec and the lifecycle now? This initialises OpenSpec and adds agent instructions in the primary checkout, and commits only those files.";
+export const SETUP_OPTION = "Set up OpenSpec and the lifecycle (recommended)";
+export const CONTINUE_OPTION = "Continue without the lifecycle";
+
 const COMMIT_MESSAGE = "chore: set up OpenSpec and agent instructions";
 const DECLINE_KEY = "lifecycle.setup";
 
