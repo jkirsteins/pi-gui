@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -67,7 +74,9 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
   await handlers.get("session_start")?.({}, ctx);
   await handlers.get("input")?.({ text: laterText }, ctx);
   const stage = opts.callSetStage
-    ? ((await tools.get("set_stage")?.execute("t", { stage: "design", task_name: "x" }, undefined, undefined, ctx)) as {
+    ? ((await tools
+        .get("set_stage")
+        ?.execute("t", { stage: "design", task_name: "x" }, undefined, undefined, ctx)) as {
         content: { text: string }[];
       })
     : undefined;

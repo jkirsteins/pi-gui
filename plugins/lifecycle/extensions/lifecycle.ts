@@ -347,7 +347,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (isChild && next.kind === "role" && !brief) {
       next = {
         kind: "blocked",
-        error: "This thread was started by another thread without a valid brief, so it has no role.",
+        error:
+          "This thread was started by another thread without a valid brief, so it has no role.",
       };
     }
     if (next === assignment) return;

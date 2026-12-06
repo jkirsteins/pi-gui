@@ -98,14 +98,18 @@ test("a child thread reads its parent session id, also after a restart", async (
 
     await expect
       .poll(async () =>
-        (await records()).some(
-          (r) => r.event === "input" && r.session === child.childSessionId,
-        ),
+        (await records()).some((r) => r.event === "input" && r.session === child.childSessionId),
       )
       .toBe(true);
     const first = await records();
-    expect(first.filter((r) => r.session === child.childSessionId).every((r) => r.flag === parent.sessionId)).toBe(true);
-    expect(first.filter((r) => r.session === parent.sessionId).every((r) => r.flag === null)).toBe(true);
+    expect(
+      first
+        .filter((r) => r.session === child.childSessionId)
+        .every((r) => r.flag === parent.sessionId),
+    ).toBe(true);
+    expect(first.filter((r) => r.session === parent.sessionId).every((r) => r.flag === null)).toBe(
+      true,
+    );
     const before = first.length;
 
     await harness.close();
@@ -124,8 +128,14 @@ test("a child thread reads its parent session id, also after a restart", async (
       )
       .toBe(true);
     const after = (await records()).slice(before);
-    expect(after.filter((r) => r.session === child.childSessionId).every((r) => r.flag === parent.sessionId)).toBe(true);
-    expect(after.filter((r) => r.session === parent.sessionId).every((r) => r.flag === null)).toBe(true);
+    expect(
+      after
+        .filter((r) => r.session === child.childSessionId)
+        .every((r) => r.flag === parent.sessionId),
+    ).toBe(true);
+    expect(after.filter((r) => r.session === parent.sessionId).every((r) => r.flag === null)).toBe(
+      true,
+    );
     void reopened;
   } finally {
     await harness.close();
