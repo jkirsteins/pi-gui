@@ -1,5 +1,9 @@
 import { useTranslation } from "../../i18n";
 import { useEffect, useMemo, useState } from "react";
+import {
+  claudeCodeNeedsAttention,
+  useClaudeCodeStatus,
+} from "../claude-code/use-claude-code-status";
 import type { RuntimeProviderRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { SearchIcon } from "../../ui/icons";
 import type { CustomProviderConfig } from "../../../contracts/ipc";
@@ -35,6 +39,7 @@ export function SettingsProvidersSection({
   onDeleteCustomProvider,
 }: SettingsProvidersSectionProps) {
   const { t } = useTranslation();
+  const { status: claudeCodeStatus, checkAgain: checkClaudeCodeAgain } = useClaudeCodeStatus();
 
   const [providerQuery, setProviderQuery] = useState("");
   const [showAllAvailable, setShowAllAvailable] = useState(false);
@@ -111,8 +116,32 @@ export function SettingsProvidersSection({
     setApiKeyProviderId(undefined);
   };
 
+  const claudeCodeNotice =
+    claudeCodeStatus?.state === "missing"
+      ? t("claudeCode.notice.missing")
+      : claudeCodeStatus?.state === "logged-out"
+        ? t("claudeCode.notice.loggedOut")
+        : claudeCodeStatus?.state === "failed"
+          ? t("claudeCode.notice.failed", { detail: claudeCodeStatus.detail ?? "" })
+          : undefined;
+
   return (
     <>
+      {claudeCodeNeedsAttention(claudeCodeStatus) && claudeCodeNotice ? (
+        <SettingsGroup title={t("claudeCode.notice.title")}>
+          <div className="settings-row" data-testid="claude-code-notice">
+            <span className="settings-row__description">{claudeCodeNotice}</span>
+            <button
+              className="button button--secondary"
+              type="button"
+              onClick={checkClaudeCodeAgain}
+            >
+              {t("claudeCode.checkAgain")}
+            </button>
+          </div>
+        </SettingsGroup>
+      ) : null}
+
       {attentionProviders.length > 0 ? (
         <SettingsGroup
           title={t("ui.needsAttention")}

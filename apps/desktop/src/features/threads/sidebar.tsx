@@ -53,6 +53,10 @@ import {
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
+import {
+  claudeCodeNeedsAttention,
+  useClaudeCodeStatus,
+} from "../claude-code/use-claude-code-status";
 import { useMcpStatus } from "../mcp/use-mcp-status";
 import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle, type ThreadStage } from "./stage-title";
@@ -193,6 +197,8 @@ export function Sidebar(props: SidebarProps) {
     mcpStatus?.servers?.filter(
       (server) => server.state === "needs-auth" || server.state === "failed",
     ).length ?? 0;
+  const { status: claudeCodeStatus } = useClaudeCodeStatus();
+  const claudeCodeAttention = claudeCodeNeedsAttention(claudeCodeStatus);
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(
     "pi-gui.sidebar-width",
     SIDEBAR_WIDTH_RANGE,
@@ -757,17 +763,30 @@ export function Sidebar(props: SidebarProps) {
           </DndContext>
         )}
       </div>
-      {mcpAttentionCount > 0 ? (
+      {mcpAttentionCount > 0 || claudeCodeAttention ? (
         <div className="sidebar__footer">
-          <button
-            className="sidebar__mcp-attention"
-            type="button"
-            data-testid="mcp-attention-badge"
-            onClick={() => onOpenSettings(mcpWorkspaceId, "mcp")}
-          >
-            <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
-            <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
-          </button>
+          {claudeCodeAttention ? (
+            <button
+              className="sidebar__mcp-attention"
+              type="button"
+              data-testid="claude-code-attention-badge"
+              onClick={() => onOpenSettings(mcpWorkspaceId, "providers")}
+            >
+              <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+              <span>{t("claudeCode.attention")}</span>
+            </button>
+          ) : null}
+          {mcpAttentionCount > 0 ? (
+            <button
+              className="sidebar__mcp-attention"
+              type="button"
+              data-testid="mcp-attention-badge"
+              onClick={() => onOpenSettings(mcpWorkspaceId, "mcp")}
+            >
+              <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+              <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
     </aside>
