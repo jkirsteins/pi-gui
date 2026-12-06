@@ -12,7 +12,6 @@ TASK-146 itself (the lifecycle not loading at all) is fixed by the lifecycle bei
 - An unreadable state file is never overwritten by the lifecycle.
 - The lead thread is told: a lifecycle message in the thread (once per problem), a warning in the dock, and a note in the system prompt on every turn, all naming the file and the reason.
 - `set_stage` refuses while the file cannot be read and leaves it unchanged. The edit guard keeps treating the stage as discuss meanwhile.
-- `openspec/changes/archive/2026-12-06-simplify-sidebar-thread-indicators/design.md` is Prettier-formatted, so `pnpm check` passes.
 
 ## Capabilities
 

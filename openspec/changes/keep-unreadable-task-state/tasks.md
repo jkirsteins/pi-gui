@@ -12,5 +12,4 @@
 
 ## 3. Integration
 
-- [x] 3.1 Format `openspec/changes/archive/2026-12-06-simplify-sidebar-thread-indicators/design.md` with Prettier. Verify: `pnpm format:check` passes.
-- [ ] 3.2 Merge `origin/jk` into the branch (no rebase). Verify: `pnpm --dir plugins/lifecycle test` and `pnpm check` pass.
+- [ ] 3.1 Merge `origin/jk` into the branch (no rebase). `jk` already carries the same Prettier fix for `openspec/changes/archive/2026-12-06-simplify-sidebar-thread-indicators/design.md` that this branch made, so that file must end up identical to `origin/jk`. Verify: `git diff origin/jk -- openspec/changes/archive` prints nothing, and `pnpm --dir plugins/lifecycle test` and `pnpm check` pass.
