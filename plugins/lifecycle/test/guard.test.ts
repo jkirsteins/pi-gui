@@ -3,10 +3,14 @@ import { test } from "node:test";
 import { editAllowed } from "../src/guard.ts";
 
 const root = "/repo/wt";
+const ALL_ROLES = ["lead", "designer", "implementer", "reviewer", "babysitter", undefined] as const;
 
 test("before approval, code inside the worktree cannot be edited", () => {
-  assert.equal(editAllowed("discuss", "/repo/wt/src/a.ts", root), false);
-  assert.equal(editAllowed("design", "/repo/wt/package.json", root), false);
+  for (const role of ALL_ROLES) {
+    assert.equal(editAllowed("discuss", "/repo/wt/src/a.ts", root, role), false, String(role));
+    assert.equal(editAllowed("design", "/repo/wt/src/a.ts", root, role), false, String(role));
+    assert.equal(editAllowed("design", "/repo/wt/package.json", root, role), false, String(role));
+  }
 });
 
 test("before approval, the spec, backlog and task state can be edited", () => {
@@ -16,16 +20,26 @@ test("before approval, the spec, backlog and task state can be edited", () => {
 });
 
 test("a folder that merely starts with an allowed name is not allowed", () => {
-  assert.equal(editAllowed("design", "/repo/wt/openspec-extra/a.ts", root), false);
+  for (const role of ALL_ROLES) {
+    assert.equal(
+      editAllowed("design", "/repo/wt/openspec-extra/a.ts", root, role),
+      false,
+      String(role),
+    );
+  }
 });
 
 test("scratch files outside the worktree are allowed, so spikes can run before design", () => {
-  assert.equal(editAllowed("design", "/tmp/spike/a.ts", root), true);
+  for (const role of ["designer", "implementer", undefined] as const) {
+    assert.equal(editAllowed("design", "/tmp/spike/a.ts", root, role), true, String(role));
+  }
 });
 
 test("from build onwards everything can be edited", () => {
   for (const stage of ["build", "pr", "review", "monitor", "done"] as const) {
-    assert.equal(editAllowed(stage, "/repo/wt/src/a.ts", root, "implementer"), true, stage);
+    for (const role of ["implementer", "reviewer", "babysitter", undefined] as const) {
+      assert.equal(editAllowed(stage, "/repo/wt/src/a.ts", root, role), true, `${stage} ${role}`);
+    }
   }
 });
 
