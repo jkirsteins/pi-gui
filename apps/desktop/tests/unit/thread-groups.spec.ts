@@ -650,7 +650,11 @@ test("archived or pinned children do not roll up", () => {
   const indicators = indicatorsFor(
     [
       session("parent", "Parent", { updatedAt: isoDaysAgo(0) }),
-      session("pin", "Pinned", { updatedAt: isoDaysAgo(0), status: "running", pinnedAt: isoDaysAgo(0) }),
+      session("pin", "Pinned", {
+        updatedAt: isoDaysAgo(0),
+        status: "running",
+        pinnedAt: isoDaysAgo(0),
+      }),
       session("arch", "Archived", {
         updatedAt: isoDaysAgo(0),
         status: "running",
@@ -672,7 +676,11 @@ test("status mark priority with nested threads", () => {
     { parent: { status: "running" }, child: { status: "running" }, expected: "running" },
     { parent: { status: "running" }, child: {}, childAsks: true, expected: "waiting" },
     { parent: { status: "failed" }, child: { status: "running" }, expected: "children-running" },
-    { parent: { hasUnseenUpdate: true }, child: { status: "running" }, expected: "children-running" },
+    {
+      parent: { hasUnseenUpdate: true },
+      child: { status: "running" },
+      expected: "children-running",
+    },
     { parent: {}, child: { status: "failed" }, expected: "none" },
     { parent: {}, child: { hasUnseenUpdate: true }, expected: "none" },
   ];
