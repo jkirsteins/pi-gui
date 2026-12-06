@@ -5,6 +5,7 @@ import {
   expectCustomProviderConfig,
   expectForkThreadInput,
   expectHostUiResponse,
+  expectMcpCardActionRequest,
   expectMcpRefreshMode,
   expectMcpServerName,
   expectMcpServerScope,
@@ -297,4 +298,46 @@ test("IPC request validation allowlists MCP refresh modes", () => {
   expect(expectMcpRefreshMode("check-again")).toBe("check-again");
   expect(() => expectMcpRefreshMode(true)).toThrow("mode must be");
   expect(() => expectMcpRefreshMode("always")).toThrow("mode must be");
+});
+
+test("IPC request validation reads a click on an MCP card row", () => {
+  expect(
+    expectMcpCardActionRequest({
+      target: { workspaceId: " w ", sessionId: "s" },
+      server: " docs ",
+      action: "check-again",
+      extra: "ignored",
+    }),
+  ).toEqual({
+    target: { workspaceId: "w", sessionId: "s" },
+    server: "docs",
+    action: "check-again",
+  });
+  for (const action of ["sign-in", "cancel-sign-in", "check-again", "skip"]) {
+    expect(
+      expectMcpCardActionRequest({
+        target: { workspaceId: "w", sessionId: "s" },
+        server: "a",
+        action,
+      }).action,
+    ).toBe(action);
+  }
+});
+
+test("IPC request validation rejects a malformed MCP card click", () => {
+  const target = { workspaceId: "w", sessionId: "s" };
+  expect(() => expectMcpCardActionRequest(undefined)).toThrow("MCP card action request");
+  expect(() => expectMcpCardActionRequest({ target, server: "a", action: "remove" })).toThrow(
+    "action must be one of",
+  );
+  expect(() => expectMcpCardActionRequest({ target, server: "a" })).toThrow(
+    "action must be one of",
+  );
+  expect(() => expectMcpCardActionRequest({ target, server: " ", action: "skip" })).toThrow(
+    "server must not be empty",
+  );
+  expect(() => expectMcpCardActionRequest({ target, server: 1, action: "skip" })).toThrow(
+    "server must be a string",
+  );
+  expect(() => expectMcpCardActionRequest({ server: "a", action: "skip" })).toThrow("target");
 });

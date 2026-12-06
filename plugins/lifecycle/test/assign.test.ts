@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
+import {
+  changeLockError,
+  nextAssignment as assign,
+  toAssignment,
+  type Assignment,
+} from "../src/assign.ts";
+import type { RoleTable } from "../src/roles.ts";
+
+const table = JSON.parse(
+  readFileSync(new URL("../roles.json", import.meta.url), "utf8"),
+) as RoleTable;
+const nextAssignment = (current: Assignment, input: string) => assign(current, input, table);
 
 const none: Assignment = { kind: "none" };
 
@@ -70,4 +82,63 @@ test("a thread that saved a removed role stays blocked and never becomes a lead"
   assert.match(restored.kind === "blocked" ? restored.error : "", /verifier/);
   const after = nextAssignment(restored, "Any update?").assignment;
   assert.equal(after.kind, "blocked");
+});
+
+const blockedError = (text: string) => {
+  const a = nextAssignment(none, text).assignment;
+  assert.equal(a.kind, "blocked");
+  return a.kind === "blocked" ? a.error : "";
+};
+
+test("a brief that raises effort without a reason is refused and blocks the thread", () => {
+  const error = blockedError("Role: implementer | Effort: high | Task: x\n\nDo it.");
+  assert.match(error, /high/);
+  assert.match(error, /Reason:/);
+});
+
+test("a brief that raises effort with a Reason line is accepted", () => {
+  const r = nextAssignment(
+    none,
+    "Role: implementer | Effort: high | Task: x\nReason: the first worker stopped before running the checks\n\nDo it.",
+  ).assignment;
+  assert.deepEqual(r, { kind: "role", role: "implementer", task: "x", effort: "high" });
+});
+
+test("an effort at or below the role's default needs no reason", () => {
+  const efforts = [
+    ["Role: implementer | Effort: medium | Task: x", "medium"],
+    ["Role: implementer | Effort: low | Task: x", "low"],
+    ["Role: implementer | Task: x", undefined],
+    ["Role: reviewer | Effort: high | Task: x", "high"],
+  ] as const;
+  for (const [text, effort] of efforts) {
+    const a = nextAssignment(none, text).assignment;
+    assert.equal(a.kind, "role", text);
+    assert.equal(a.kind === "role" ? a.effort : "?", effort, text);
+  }
+});
+
+test("the reason is required above each role's own default", () => {
+  assert.match(blockedError("Role: reviewer | Effort: xhigh | Task: x"), /xhigh/);
+  assert.match(blockedError("Role: babysitter | Effort: high | Task: x"), /high/);
+});
+
+test("an empty or misplaced Reason line does not count", () => {
+  const header = "Role: implementer | Effort: high | Task: x";
+  blockedError(`${header}\nReason:\n\nDo it.`);
+  blockedError(`${header}\nReason:   \n`);
+  blockedError(`${header}\n\nReason: late`);
+  blockedError(`${header}\nDo it.\nReason: late`);
+});
+
+test("a Reason line in backticks or bold is still read", () => {
+  const header = "Role: implementer | Effort: high | Task: x";
+  for (const line of [
+    "`Reason: skipped the checks`",
+    "**Reason: skipped the checks**",
+    "> Reason: skipped the checks",
+  ]) {
+    const a = nextAssignment(none, `${header}\n${line}\n\nDo it.`).assignment;
+    assert.deepEqual(a, { kind: "role", role: "implementer", task: "x", effort: "high" }, line);
+  }
 });

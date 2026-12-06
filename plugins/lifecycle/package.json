@@ -11,6 +11,9 @@
     "extensions": [
       "./extensions/lifecycle.ts",
       "./extensions/usage-warning.ts"
+    ],
+    "skills": [
+      "./skills"
     ]
   },
   "scripts": {

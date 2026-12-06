@@ -88,7 +88,7 @@ The system SHALL read a brief header that is wrapped in backticks, bold markers 
 
 ### Requirement: A thread's role is assigned once
 
-The system SHALL make a thread that receives no brief the task lead, SHALL assign a briefed thread the role in its brief, and SHALL never change a role once assigned.
+The system SHALL make a thread that receives no brief the task lead, SHALL assign a briefed thread the role in its brief, and SHALL never change a role once assigned, except as the requirement "A child thread is never a lead" says. The role SHALL be decided by the thread's first message, also when the plugin first handles the thread at a later message (for example because the plugin was not running when the first message arrived). A thread whose first message is a brief SHALL NOT become a lead.
 
 #### Scenario: Unbriefed thread
 
@@ -107,6 +107,18 @@ The system SHALL make a thread that receives no brief the task lead, SHALL assig
 - **WHEN** a thread that has a role receives a message with another header
 - **THEN** its role is unchanged
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "an assigned role never changes, whatever later messages say"`
+
+#### Scenario: Brief handled late
+
+- **WHEN** a thread in a task worktree has no saved role, its first saved message is `Role: implementer | Effort: medium | Task: Ship it` followed by brief text, and it then receives the plain message "Review fix round 1"
+- **THEN** the thread is assigned the implementer role with task "Ship it" and effort medium, the implementer model from the role table is set, the thread is named "Implementer: Ship it", the saved role entry says implementer, and the thread is not the lead
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a thread whose first message was a brief takes that role at a later message"`
+
+#### Scenario: Plain first message handled late
+
+- **WHEN** a thread in a task worktree has no saved role, its first saved message is the plain text "Fix the sidebar", and it then receives a message starting with `Role: reviewer | Effort: medium | Task: Ship it`
+- **THEN** the thread is the lead and not a reviewer
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a thread whose first message was plain leads even if a later message is a brief"`
 
 ### Requirement: A bad brief blocks the thread
 
@@ -145,3 +157,71 @@ The system SHALL refuse a brief that names the removed verifier role, and SHALL 
 - **WHEN** a session holds the saved role `verifier` and the thread then receives a plain message
 - **THEN** the restored assignment is blocked with an error that names "verifier", and after the plain message it is still blocked and not the lead
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a thread that saved a removed role stays blocked and never becomes a lead"`
+
+### Requirement: A raised effort needs a reason
+
+The system SHALL refuse a brief whose effort is above its role's default effort in the role table unless the brief's second line is `Reason: <text>` with non-empty text. A refused brief SHALL block the thread like any bad brief, with an error that names the effort and says to add a `Reason:` line. A brief at or below its role's default, or with no effort, SHALL need no reason.
+
+#### Scenario: Raised effort without a reason is refused
+
+- **WHEN** a thread receives `Role: implementer | Effort: high | Task: x` with no `Reason:` line after it
+- **THEN** the thread is blocked with an error that names "high" and "Reason:"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a brief that raises effort without a reason is refused and blocks the thread"`
+
+#### Scenario: Raised effort with a reason is accepted
+
+- **WHEN** a thread receives `Role: implementer | Effort: high | Task: x` followed by the line `Reason: the first worker stopped before running the checks`
+- **THEN** the thread is an implementer with effort `high` for task "x"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a brief that raises effort with a Reason line is accepted"`
+
+#### Scenario: Default or lower effort needs no reason
+
+- **WHEN** threads receive briefs with no `Reason:` line for an implementer at `medium`, an implementer at `low`, an implementer with no effort, and a reviewer at `high`
+- **THEN** each thread gets its role, with effort `medium`, `low`, none and `high` respectively
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "an effort at or below the role's default needs no reason"`
+
+#### Scenario: The threshold is each role's own default
+
+- **WHEN** threads receive briefs with no `Reason:` line for a reviewer at `xhigh` and a babysitter at `high`
+- **THEN** both threads are blocked with an error that names the effort
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "the reason is required above each role's own default"`
+
+#### Scenario: An empty or misplaced reason does not count
+
+- **WHEN** a brief for an implementer at `high` has an empty `Reason:` line after the header, or has its `Reason:` line only after a blank line or further down
+- **THEN** the thread is blocked
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "an empty or misplaced Reason line does not count"`
+
+#### Scenario: A decorated reason line is read
+
+- **WHEN** the `Reason:` line after the header of an implementer brief at `high` is wrapped in backticks, bold markers or after a quote mark
+- **THEN** the thread is an implementer with effort `high`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a Reason line in backticks or bold is still read"`
+
+### Requirement: A child thread is never a lead
+
+A thread that pi-gui started for a parent thread (its `pi-gui-parent-session` flag is set) SHALL NOT be a lead. When it next receives a message, its role SHALL come from the brief in its first saved message. With no valid brief there, it SHALL be blocked, and the block error SHALL say it was started by another thread without a valid brief. This SHALL also apply when the thread's saved role is lead. A thread without the flag SHALL be assigned as before.
+
+#### Scenario: A child without a brief is blocked
+
+- **WHEN** a thread in a task worktree with `pi-gui-parent-session` set and no saved role receives the plain first message "Look into the flaky test"
+- **THEN** the thread is blocked and not the lead, its saved role entry is blocked, and the error says it was started by another thread without a brief
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a child thread without a brief is blocked and never leads"`
+
+#### Scenario: A child saved as lead takes the role from its first brief
+
+- **WHEN** a session in a task worktree with `pi-gui-parent-session` set holds the saved role lead, its first saved message is `Role: implementer | Effort: medium | Task: Merge card` followed by brief text, and it receives the plain message "Your turn ended before you finished"
+- **THEN** the thread is assigned the implementer role with task "Merge card" and effort medium, the implementer model from the role table is set, the thread is named "Implementer: Merge card", and the saved role entry says implementer
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a child thread saved as lead takes the role from its first brief"`
+
+#### Scenario: A child saved as lead without a brief is blocked
+
+- **WHEN** a session in a task worktree with `pi-gui-parent-session` set holds the saved role lead and a plain first message, receives a message, and then calls `set_stage`
+- **THEN** the thread is blocked and not the lead, and the `set_stage` call is refused without changing the stage
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a child thread saved as lead without a brief is blocked and cannot change the stage"`
+
+#### Scenario: A thread without a parent leads as before
+
+- **WHEN** a thread in a task worktree without `pi-gui-parent-session` receives the plain first message "Fix the sidebar", and another session without the flag, saved as lead, receives a plain message
+- **THEN** both are the lead
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a thread without a parent leads as before"`

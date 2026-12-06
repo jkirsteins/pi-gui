@@ -8,6 +8,8 @@ import {
   makeUserDataDir,
   makeWorkspace,
   waitForWorkspaceByPath,
+  openExtensionsViaPalette,
+  openSkillsViaPalette,
 } from "../helpers/electron-app";
 
 const NARROW_WINDOW_WIDTH = 1200;
@@ -172,7 +174,7 @@ test("toggles and persists the primary sidebar from the button and keyboard shor
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
 
     await restoreSidebarIfNeeded(window);
-    await window.getByRole("button", { name: "Skills", exact: true }).click();
+    await openSkillsViaPalette(window);
     await expectSecondaryTakeover(window, "skills-surface");
     await writeTakeoverProof(window, "skills-light.png");
     await window.keyboard.press(desktopShortcut("B"));
@@ -180,7 +182,7 @@ test("toggles and persists the primary sidebar from the button and keyboard shor
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
 
     await restoreSidebarIfNeeded(window);
-    await window.getByRole("button", { name: "Extensions", exact: true }).click();
+    await openExtensionsViaPalette(window);
     await expectSecondaryTakeover(window, "extensions-surface");
     await writeTakeoverProof(window, "extensions-light.png");
     await window.keyboard.press(desktopShortcut("B"));
@@ -193,12 +195,12 @@ test("toggles and persists the primary sidebar from the button and keyboard shor
     await writeTakeoverProof(window, "settings-dark.png");
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
 
-    await window.getByRole("button", { name: "Skills", exact: true }).click();
+    await openSkillsViaPalette(window);
     await expectSecondaryTakeover(window, "skills-surface");
     await writeTakeoverProof(window, "skills-dark.png");
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
 
-    await window.getByRole("button", { name: "Extensions", exact: true }).click();
+    await openExtensionsViaPalette(window);
     await expectSecondaryTakeover(window, "extensions-surface");
     await writeTakeoverProof(window, "extensions-dark.png");
     await window.getByRole("button", { name: "Back to app", exact: true }).click();

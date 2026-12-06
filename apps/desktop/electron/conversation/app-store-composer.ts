@@ -69,6 +69,8 @@ interface ConversationOwnerHost {
   runtimeForWorkspace(workspaceId: string): RuntimeSnapshot | undefined;
   initialize(): Promise<void>;
   hasPendingQuestion(sessionRef: SessionRef): boolean;
+  /** Why the thread's MCP card keeps its composer from sending, if it does. */
+  mcpSendBlock(sessionRef: SessionRef): string | undefined;
   closePendingQuestions(sessionRef: SessionRef): Promise<void>;
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
@@ -195,7 +197,7 @@ export interface ConversationOwner {
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
     text: string,
-    options?: { readonly rollbackOnError?: boolean },
+    options?: { readonly rollbackOnError?: boolean; readonly deliverAs?: "steer" | "followUp" },
   ): Promise<string | undefined>;
 }
 
@@ -476,6 +478,13 @@ async function submitComposer(
   }
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
     return store.withError("Create or select a session before sending a message.");
+  }
+  // Only the person's own composer is held back; a message from another thread or a schedule
+  // goes through submitComposerToSession, so a thread waiting on a worker cannot deadlock.
+  const blocked = store.mcpSendBlock(sessionRef);
+  if (blocked) {
+    store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
+    return store.withSessionError(sessionRef, blocked);
   }
 
   return submitComposerToSession(store, sessionRef, textInput, attachments, {
@@ -768,7 +777,7 @@ async function deliverBackgroundInstruction(
   store: ComposerStore,
   sessionRef: SessionRef,
   text: string,
-  options: { readonly rollbackOnError?: boolean } = {},
+  options: { readonly rollbackOnError?: boolean; readonly deliverAs?: "steer" | "followUp" } = {},
 ): Promise<string | undefined> {
   const instruction = text.trim();
   if (!instruction) {
@@ -790,7 +799,7 @@ async function deliverBackgroundInstruction(
     const nextMessage = buildQueuedComposerMessage({
       text: instruction,
       attachments: [],
-      mode: "followUp",
+      mode: options.deliverAs ?? "followUp",
     });
     const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
     await store.driver.replaceQueuedMessages(

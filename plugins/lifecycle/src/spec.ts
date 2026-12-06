@@ -19,7 +19,7 @@ export interface Requirement {
 
 const VERIFIED_BY = /^\s*-\s*\*\*Verified by:\*\*\s*`(.+)`\s*$/;
 
-function specFiles(dir: string): string[] {
+export function specFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -57,7 +57,7 @@ export function parseChange(changeDir: string): { requirements: Requirement[] } 
           requirement.scenarios.push(scenario);
         } else if (scenario) {
           const match = VERIFIED_BY.exec(text);
-          if (match) scenario.verifiedBy = match[1].trim();
+          if (match) scenario.verifiedBy = (match[1] ?? "").trim();
         }
       });
   }

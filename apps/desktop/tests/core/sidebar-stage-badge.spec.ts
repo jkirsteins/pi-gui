@@ -21,14 +21,16 @@ import {
 
 const BADGE_TITLE = "[Design] Default to worktree";
 const DONE_TITLE = "[Done] Ship the pill";
+const CLOSED_TITLE = "[Closed] Drop the pill";
+const READY_TITLE = "[Ready] Merge the pill";
 const OTHER_TITLE = "Plain sibling thread";
 
 test("stage badge text is legible in light mode", async () => {
-  await expectLegibleBadge("light");
+  await expectLegibleBadge("light", ["design", "done"]);
 });
 
 test("stage badge text is legible in dark mode", async () => {
-  await expectLegibleBadge("dark");
+  await expectLegibleBadge("dark", ["design", "done"]);
 });
 
 async function launchWithBadges(name: string) {
@@ -51,6 +53,16 @@ async function launchWithBadges(name: string) {
     userText: "Synthetic done thread",
     assistantText: "Done reply",
   });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: READY_TITLE,
+    userText: "Synthetic ready thread",
+    assistantText: "Ready reply",
+  });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: CLOSED_TITLE,
+    userText: "Synthetic closed thread",
+    assistantText: "Closed reply",
+  });
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [workspacePath],
@@ -65,9 +77,12 @@ async function launchWithBadges(name: string) {
   const doneRow = window
     .locator(".session-row")
     .filter({ has: window.locator(".session-row__stage--done") });
+  const closedRow = window
+    .locator(".session-row")
+    .filter({ has: window.locator(".session-row__stage--closed") });
   const otherRow = window.locator(".session-row", { hasText: OTHER_TITLE });
   await expect(designRow.locator(".session-row__stage")).toHaveText("Design");
-  return { harness, window, designRow, doneRow, otherRow };
+  return { harness, window, designRow, doneRow, closedRow, otherRow };
 }
 
 async function applyTheme(
@@ -95,9 +110,12 @@ async function settle(window: Page) {
   );
 }
 
-async function expectLegibleBadge(variant: ResolvedTheme): Promise<void> {
+async function expectLegibleBadge(
+  variant: ResolvedTheme,
+  stages: readonly string[],
+): Promise<void> {
   test.setTimeout(180_000);
-  const { harness, window, designRow, doneRow, otherRow } = await launchWithBadges(
+  const { harness, window, designRow, doneRow, closedRow, otherRow } = await launchWithBadges(
     `stage-badge-${variant}`,
   );
 
@@ -108,12 +126,13 @@ async function expectLegibleBadge(variant: ResolvedTheme): Promise<void> {
       for (const [selected, selectedLabel] of [
         [designRow, "design row selected"],
         [doneRow, "done row selected"],
+        [closedRow, "closed row selected"],
         [otherRow, "unselected"],
       ] as const) {
         await selected.locator(".session-row__select").click();
         await expect(selected).toHaveClass(/session-row--active/);
         await settle(window);
-        for (const stage of ["design", "done"]) {
+        for (const stage of stages) {
           const { text, background } = await sampleBadge(window, `.session-row__stage--${stage}`);
           const ratio = contrastRatio(text, background);
           expect(
@@ -159,6 +178,50 @@ test("done badge has the same pill shape as other stages", async () => {
   }
 });
 
+test("closed badge reads done with the same pill shape", async () => {
+  test.setTimeout(180_000);
+  const { harness, window } = await launchWithBadges("stage-badge-closed-shape");
+  try {
+    const metrics = (selector: string) =>
+      window.locator(selector).evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          text: el.textContent,
+          title: el.getAttribute("title"),
+          label: el.getAttribute("aria-label"),
+          svgs: el.querySelectorAll("svg").length,
+          box: {
+            height: cs.height,
+            padding: cs.padding,
+            borderRadius: cs.borderRadius,
+            borderWidth: cs.borderTopWidth,
+            fontSize: cs.fontSize,
+            fontWeight: cs.fontWeight,
+            lineHeight: cs.lineHeight,
+          },
+        };
+      });
+    const design = await metrics(".session-row__stage--design");
+    const closed = await metrics(".session-row__stage--closed");
+    expect(closed.text).toBe("Done");
+    expect(closed.title).toBe("Stage: Done, closed without merging");
+    expect(closed.label).toBe("Stage: Done, closed without merging");
+    expect(closed.svgs).toBe(0);
+    expect(closed.box).toEqual(design.box);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("closed badge is red in every theme", async () => {
+  await expectBadgeColors("closed");
+});
+
+test("closed badge text is legible", async () => {
+  await expectLegibleBadge("light", ["closed"]);
+  await expectLegibleBadge("dark", ["closed"]);
+});
+
 test("done badge is green in every theme", async () => {
   await expectBadgeColors("done");
 });
@@ -167,7 +230,11 @@ test("other stage badges keep their neutral colors", async () => {
   await expectBadgeColors("design");
 });
 
-async function expectBadgeColors(stage: "design" | "done"): Promise<void> {
+test("ready badge keeps neutral colors", async () => {
+  await expectBadgeColors("ready");
+});
+
+async function expectBadgeColors(stage: "design" | "done" | "ready" | "closed"): Promise<void> {
   test.setTimeout(300_000);
   const { harness, window, otherRow } = await launchWithBadges(`stage-badge-colors-${stage}`);
   try {
@@ -182,15 +249,19 @@ async function expectBadgeColors(stage: "design" | "done"): Promise<void> {
           const cs = getComputedStyle(el);
           return { border: cs.borderTopColor, text: cs.color, background: cs.backgroundColor };
         });
-        const expectedBorder = stage === "done" ? tokens["--success"]! : tokens["--line-strong"]!;
-        const expectedText =
-          stage === "done"
-            ? mix(tokens["--success"]!, tokens["--text-strong"]!, 0.6)
-            : tokens["--muted-strong"]!;
+        const accent =
+          stage === "done" ? "--success" : stage === "closed" ? "--error" : undefined;
+        const expectedBorder = accent ? tokens[accent]! : tokens["--line-strong"]!;
+        const expectedText = accent
+          ? mix(tokens[accent]!, tokens["--text-strong"]!, 0.6)
+          : tokens["--muted-strong"]!;
         const label = `${preset.id} ${variant} ${stage}`;
+        if (stage === "ready") {
+          await expect(window.locator(".session-row__stage--ready")).toHaveText("Ready");
+        }
         expectClose(actual.border, expectedBorder, `${label} border`);
         expectClose(actual.text, expectedText, `${label} text`);
-        if (stage === "done") {
+        if (accent) {
           expect(cssChannels(actual.background)[3], `${label} background`).toBe(0);
         }
       }
