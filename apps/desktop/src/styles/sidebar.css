@@ -707,6 +707,19 @@
   background: var(--status-error);
 }
 
+.session-row__status--ready {
+  width: var(--thread-status-width);
+  height: var(--thread-status-width);
+  display: grid;
+  place-items: center;
+  color: var(--muted-strong);
+}
+
+.session-row__status--ready svg {
+  width: 14px;
+  height: 14px;
+}
+
 .session-row__status--unseen {
   width: 8px;
   height: 8px;
@@ -1148,6 +1161,11 @@
   letter-spacing: 0.02em;
   color: var(--muted-strong);
   white-space: nowrap;
+}
+
+.session-row__stage--ready {
+  border-color: var(--line-strong);
+  color: var(--muted-strong);
 }
 
 .session-row__stage--done {

@@ -693,3 +693,36 @@ test("status mark priority with nested threads", () => {
   });
   expect(actual).toEqual(cases.map((entry) => entry.expected));
 });
+
+test("ready mark priority", () => {
+  const cases: ReadonlyArray<{
+    parent: Partial<SessionRecord>;
+    child?: Partial<SessionRecord>;
+    childAsks?: boolean;
+    expected: string;
+  }> = [
+    { parent: {}, expected: "ready" },
+    { parent: {}, child: { status: "running" }, expected: "ready" },
+    { parent: { status: "running" }, expected: "running" },
+    { parent: {}, child: {}, childAsks: true, expected: "waiting" },
+    { parent: { status: "failed" }, expected: "ready" },
+    { parent: { hasUnseenUpdate: true }, expected: "ready" },
+  ];
+  const actual = cases.map(({ parent, child, childAsks }) => {
+    const indicators = indicatorsFor(
+      [
+        session("parent", "[Ready] Parent", { updatedAt: isoDaysAgo(0), ...parent }),
+        ...(child ? [session("child", "Child", { updatedAt: isoDaysAgo(0), ...child })] : []),
+      ],
+      child ? [link("a", "parent", "child")] : [],
+      childAsks ? ["child"] : [],
+    );
+    return indicators.parent;
+  });
+  expect(actual).toEqual(cases.map((entry) => entry.expected));
+  expect(
+    indicatorsFor([session("parent", "[Monitor] Parent", { updatedAt: isoDaysAgo(0) })], []),
+  ).toEqual({
+    parent: "none",
+  });
+});

@@ -1720,6 +1720,14 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
               ) : null}
+              {indicatorVariant === "ready" ? (
+                <span
+                  className="session-row__status session-row__status--ready"
+                  title="Ready to merge"
+                >
+                  <CheckIcon />
+                </span>
+              ) : null}
               {indicatorVariant === "failed" ? (
                 <span className="session-row__status session-row__status--failed" />
               ) : null}

@@ -23,10 +23,10 @@
 
 ## 5. Ready in the sidebar
 
-- [ ] 5.1 Add "ready tag is split off the title" to `apps/desktop/tests/unit/stage-title.spec.ts`, "ready mark priority" to `apps/desktop/tests/unit/thread-groups.spec.ts`, "ready badge keeps neutral colors" to `apps/desktop/tests/core/sidebar-stage-badge.spec.ts`, and "a merge-ready lead shows the ready mark" to `apps/desktop/tests/core/sidebar-child-activity.spec.ts`; confirm they fail.
-- [ ] 5.2 Add `Ready` to `splitStageTitle`, a neutral `.session-row__stage--ready` badge style, the `"ready"` indicator with the priority in design.md, and a static check icon `.session-row__status--ready` in the status slot. Verify: the four checks in 5.1 pass, and "status mark priority with nested threads" still passes.
+- [x] 5.1 Add "ready tag is split off the title" to `apps/desktop/tests/unit/stage-title.spec.ts`, "ready mark priority" to `apps/desktop/tests/unit/thread-groups.spec.ts`, "ready badge keeps neutral colors" to `apps/desktop/tests/core/sidebar-stage-badge.spec.ts`, and "a merge-ready lead shows the ready mark" to `apps/desktop/tests/core/sidebar-child-activity.spec.ts`; confirm they fail.
+- [x] 5.2 Add `Ready` to `splitStageTitle`, a neutral `.session-row__stage--ready` badge style, the `"ready"` indicator with the priority in design.md, and a static check icon `.session-row__status--ready` in the status slot. Verify: the four checks in 5.1 pass, and "status mark priority with nested threads" still passes.
 
 ## 6. Close out
 
-- [ ] 6.1 Run `pnpm --filter @pi-gui/desktop run typecheck` and the lint used in `docs/ci-baseline.md`; both pass.
+- [x] 6.1 Run `pnpm --filter @pi-gui/desktop run typecheck` and the lint used in `docs/ci-baseline.md`; both pass.
 - [ ] 6.2 Take a screenshot of the sidebar in the running Electron app with a collapsed busy lead, an expanded lead with a running worker, a "[Ready]" lead, and a hovered worktree row, and attach it to the pull request.

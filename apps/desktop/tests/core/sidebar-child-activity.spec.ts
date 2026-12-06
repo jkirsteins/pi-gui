@@ -26,13 +26,13 @@ interface Scene {
   readonly workspacePath: string;
 }
 
-async function openScene(name: string): Promise<Scene> {
+async function openScene(name: string, parentTitle = PARENT_TITLE): Promise<Scene> {
   const userDataDir = await makeUserDataDir(`pi-child-activity-${name}-`);
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace(`child-activity-${name}`);
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
   const parent = await seedNamedTextSessionFixture(agentDir, workspacePath, {
-    title: PARENT_TITLE,
+    title: parentTitle,
     userText: "Plan the work",
     assistantText: "Started a worker",
   });
@@ -75,7 +75,7 @@ async function openScene(name: string): Promise<Scene> {
   const window = await harness.firstWindow();
   // Parents start collapsed; open this one so the worker row exists.
   await window
-    .getByRole("button", { name: `Expand children of ${PARENT_TITLE}`, exact: true })
+    .getByRole("button", { name: `Expand children of ${parentTitle}`, exact: true })
     .click();
   await expect(window.locator(`.session-row[data-session-id="${child.sessionId}"]`)).toBeVisible();
   return {
@@ -220,6 +220,31 @@ test("a waiting child marks its parent as waiting", async () => {
     await card.getByRole("button", { name: "Lazy picker", exact: true }).click();
     await expect(card).toHaveCount(0);
     await expect(parent).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+  } finally {
+    await scene.harness.close();
+  }
+});
+
+test("a merge-ready lead shows the ready mark", async () => {
+  test.setTimeout(60_000);
+  const scene = await openScene("ready", "[Ready] Ship it");
+  try {
+    const parent = row(scene, scene.parentId);
+    const mark = parent.locator(".session-row__leading .session-row__status--ready");
+    const check = async () => {
+      await expect(parent).toHaveAttribute("data-sidebar-indicator", "ready");
+      await expect(parent.locator(".session-row__status--ready")).toHaveCount(1);
+      await expect(mark).toHaveCount(1);
+      await expect(mark.locator("svg")).toHaveCount(1);
+      expect(await mark.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+    };
+    await check();
+    await setChildStatus(scene, "running", "child-run");
+    await expect(row(scene, scene.childRef.sessionId)).toHaveAttribute(
+      "data-sidebar-indicator",
+      "running",
+    );
+    await check();
   } finally {
     await scene.harness.close();
   }

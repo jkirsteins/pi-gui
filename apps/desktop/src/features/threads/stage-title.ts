@@ -1,5 +1,5 @@
 /** Stages the lifecycle plugin puts in front of a lead thread's title, as `[Stage] title`. */
-const STAGES = ["Discuss", "Design", "Build", "PR", "Review", "Monitor", "Done"] as const;
+const STAGES = ["Discuss", "Design", "Build", "PR", "Review", "Monitor", "Ready", "Done"] as const;
 export type ThreadStage = (typeof STAGES)[number];
 
 const TAGGED = new RegExp(`^\\[(${STAGES.join("|")})\\] (.+)$`);
