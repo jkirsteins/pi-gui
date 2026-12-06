@@ -3,10 +3,10 @@ id: TASK-87.1
 title: >-
   Pausing or completing a scheduled task must work when its thread is archived
   or missing
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T14:43:36Z'
-updated_date: '2026-12-06T17:33:31Z'
+updated_date: '2026-12-06T20:07:18Z'
 labels:
   - scheduled-tasks
 dependencies: []
@@ -47,4 +47,6 @@ Related tool problems seen in the same incident, in apps/desktop/electron/schedu
 
 <!-- SECTION:NOTES:BEGIN -->
 Reproduced again 2026-12-06 after PR #15 merged. The lead archived the PR #15 babysitter thread (2128fb01-ee2d-4015-b36b-3d90835ab706) first, and only then found its schedule 40a5a5d3-e9c8-401a-9aaf-71e92f3e0c4f ("Babysit PR #15") still active. Setting the schedule to completed and to paused both failed with "Cannot bind a scheduled task to a missing or archived thread." Workaround: restore the thread, complete the schedule, archive the thread again. Leads should also stop a babysitter's schedule before archiving its thread.
+
+Picked up 2026-12-06 as part of OpenSpec change stop-babysitter-after-merge (with all of TASK-87).
 <!-- SECTION:NOTES:END -->
