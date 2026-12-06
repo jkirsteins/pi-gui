@@ -1,0 +1,36 @@
+---
+id: TASK-87.3
+title: Let a lead stop a running child thread
+status: To Do
+assignee: []
+created_date: '2026-12-06T14:43:36Z'
+labels:
+  - orchestration
+  - lifecycle
+dependencies: []
+references:
+  - apps/desktop/electron/orchestration/app-store-orchestration.ts
+  - packages/pi-sdk-driver/src/session-supervisor.ts
+parent_task_id: TASK-87
+priority: high
+type: feature
+ordinal: 89000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: in the TASK-87 incident the lead knew the PR was merged at 14:38:28 but had no way to stop the babysitter. archive_child_threads skipped it as busy. send_message_to_thread queues the message as a follow-up (deliverAs "followUp" in apps/desktop/electron/orchestration/app-store-orchestration.ts), so "PR merged, stop" waited 53 s for the running turn to end. In that window the babysitter pushed to the merged branch. There is no tool to stop or interrupt a child.
+
+Constraint to reconcile in design: the archive_child_threads tool guidance says "Never stop tasks or discard queued messages to make them eligible." A stop tool must be an explicit, separate action with its own reason, not a workaround for archiving. Options to weigh: a stop_child_thread tool (abort the run and drop queued messages), and/or a steer option on send_message_to_thread so an urgent message reaches the child at its next tool boundary instead of after the turn.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A parent thread can stop a running direct child with one tool call: the child's run ends, its queued messages are dropped and it becomes idle
+- [ ] #2 After that call, archive_child_threads archives the child in the same parent turn
+- [ ] #3 Stopping a thread that is not a direct child of the caller is refused with a clear error
+- [ ] #4 The child's transcript shows that its parent stopped it
+- [ ] #5 A parent can send a message that reaches a running child before the child's current turn ends
+- [ ] #6 An Electron or core test covers stopping a child mid-tool-call and then archiving it
+<!-- AC:END -->
