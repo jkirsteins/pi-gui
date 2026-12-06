@@ -97,7 +97,7 @@ function McpCardRow({
               {signIn.url}
             </code>
             <button
-              className="button button--secondary"
+              className="button button--ghost"
               type="button"
               onClick={() => {
                 navigator.clipboard
@@ -117,7 +117,7 @@ function McpCardRow({
         <div className="mcp-card__actions">
           {row.state === "signing-in" ? (
             <button
-              className="button button--secondary"
+              className="button button--ghost"
               disabled={!onAction}
               type="button"
               onClick={act("cancel-sign-in")}
@@ -141,7 +141,7 @@ function McpCardRow({
             </button>
           ) : null}
           <button
-            className="button button--secondary"
+            className="button button--ghost"
             disabled={!onAction}
             type="button"
             onClick={act("skip")}
