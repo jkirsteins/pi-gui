@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { messageText as sessionMessageText } from "./session-supervisor-utils.js";
+import { THREAD_TITLE_INSTRUCTION, THREAD_TITLE_SYSTEM_PROMPT } from "./thread-title-prompt.js";
 
 export interface GenerateThreadTitleOptions {
   readonly prompt: string;
@@ -23,14 +24,6 @@ interface ThreadTitleGeneratorDeps {
 }
 
 const MAX_THREAD_TITLE_LENGTH = 36;
-const THREAD_TITLE_SYSTEM_PROMPT = [
-  "You generate concise UI thread titles for a coding assistant.",
-  "Return only the title text.",
-  "Keep it short, usually 2 to 5 words.",
-  "Use the same language as the source message.",
-  "Preserve ticket IDs exactly.",
-  "No markdown, quotes, labels, or trailing punctuation.",
-].join("\n");
 
 export async function generateThreadTitle(
   workspace: WorkspaceRef,
@@ -119,8 +112,7 @@ function createThreadTitleResourceLoader(): ResourceLoader {
 
 function buildTitlePrompt(prompt: string): string {
   return [
-    "Generate a short UI thread title for the user's first message.",
-    "Return only the title.",
+    THREAD_TITLE_INSTRUCTION,
     "",
     "<user_message>",
     prompt,
