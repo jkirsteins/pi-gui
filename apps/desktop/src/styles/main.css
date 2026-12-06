@@ -2958,13 +2958,19 @@
 }
 
 .question-card__body {
-  max-height: min(38vh, 360px);
+  max-height: min(45vh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 4px;
   color: var(--muted-strong);
   font-size: 13.5px;
   line-height: 1.55;
+}
+
+.question-card__body :is(h1, h2, h3, h4) {
+  margin: 14px 0 6px;
+  color: var(--text-strong);
+  font-size: 14px;
 }
 
 .question-card__options {

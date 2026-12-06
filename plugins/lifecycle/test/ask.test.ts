@@ -14,14 +14,17 @@ function change(files: Record<string, string>): string {
   return dir;
 }
 
-test("a question needs text and two to four distinct options", () => {
-  assert.equal(askError("Which way?", ["Lazy picker", "Add everything"]), undefined);
-  assert.match(askError("  ", ["A", "B"]) ?? "", /question/);
-  assert.match(askError("Which way?", ["Only one"]) ?? "", /2 to 4/);
-  assert.match(askError("Which way?", ["A", "B", "C", "D", "E"]) ?? "", /2 to 4/);
-  assert.match(askError("Which way?", ["A", " a "]) ?? "", /different/);
-  assert.match(askError("Which way?", ["A", "  "]) ?? "", /empty/);
-  assert.match(askError("Which way?", "A, B") ?? "", /2 to 4/);
+test("a question needs text, context and two to four distinct options", () => {
+  const why = "Two ways to load models.";
+  assert.equal(askError("Which way?", why, ["Lazy picker", "Add everything"]), undefined);
+  assert.match(askError("  ", why, ["A", "B"]) ?? "", /question/);
+  assert.match(askError("Which way?", " ", ["A", "B"]) ?? "", /context/);
+  assert.match(askError("Which way?", undefined, ["A", "B"]) ?? "", /context/);
+  assert.match(askError("Which way?", why, ["Only one"]) ?? "", /2 to 4/);
+  assert.match(askError("Which way?", why, ["A", "B", "C", "D", "E"]) ?? "", /2 to 4/);
+  assert.match(askError("Which way?", why, ["A", " a "]) ?? "", /different/);
+  assert.match(askError("Which way?", why, ["A", "  "]) ?? "", /empty/);
+  assert.match(askError("Which way?", why, "A, B") ?? "", /2 to 4/);
 });
 
 test("a chosen option is reported back in the user's name", () => {
