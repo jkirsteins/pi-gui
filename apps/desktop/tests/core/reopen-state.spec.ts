@@ -183,7 +183,10 @@ test("reopens to the New thread screen when the saved thread is archived", async
 
   const catalogsPath = join(userDataDir, "catalogs.json");
   const catalogs = JSON.parse(await readFile(catalogsPath, "utf8")) as {
-    sessions: Array<{ sessionRef: { workspaceId: string; sessionId: string }; archivedAt?: string }>;
+    sessions: Array<{
+      sessionRef: { workspaceId: string; sessionId: string };
+      archivedAt?: string;
+    }>;
   };
   catalogs.sessions = catalogs.sessions.map((session) =>
     session.sessionRef.workspaceId === workspaceId && session.sessionRef.sessionId === sessionId
@@ -205,13 +208,19 @@ test("reopens to the New thread screen when the saved thread is archived", async
           selectedSessionId: state.selectedSessionId,
         };
       })
-      .toEqual({ activeView: "new-thread", selectedWorkspaceId: workspaceId, selectedSessionId: "" });
+      .toEqual({
+        activeView: "new-thread",
+        selectedWorkspaceId: workspaceId,
+        selectedSessionId: "",
+      });
     await expect(window.getByTestId("new-thread-logo")).toBeVisible();
     await expect(window.getByTestId("transcript")).toHaveCount(0);
     const archivedGroup = window.locator(".archived-thread-group");
     await expect(archivedGroup).toContainText("Archived");
     await archivedGroup.locator(".archived-thread-group__toggle").click();
-    await expect(window.locator(".session-list--archived")).toContainText("Archived while selected");
+    await expect(window.locator(".session-list--archived")).toContainText(
+      "Archived while selected",
+    );
   } finally {
     await secondRun.close();
   }

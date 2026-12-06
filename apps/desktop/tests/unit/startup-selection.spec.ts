@@ -48,9 +48,7 @@ test("archived worktree thread resolves to the root project's New thread screen"
 });
 
 test("open saved thread is kept", () => {
-  const workspaces = [
-    workspace("root", "primary", [{ id: "old", archivedAt }, { id: "open" }]),
-  ];
+  const workspaces = [workspace("root", "primary", [{ id: "old", archivedAt }, { id: "open" }])];
   const saved = { selectedWorkspaceId: "root", selectedSessionId: "open" };
   const result = startupSelection(saved, workspaces);
   expect(result).toMatchObject(saved);

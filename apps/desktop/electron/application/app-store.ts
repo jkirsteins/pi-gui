@@ -16,6 +16,10 @@ import {
   SessionLeasedError,
 } from "@pi-gui/pi-sdk-driver";
 import type { SessionCatalogEntry } from "@pi-gui/catalogs";
+import {
+  resolveSelectedSessionIdFromCatalog,
+  startupSelection,
+} from "../workspace/startup-selection";
 import type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
@@ -2257,6 +2261,14 @@ export class DesktopAppStore {
         hydrateSelectedSession: false,
         markSelectedSessionViewed: false,
       });
+      const startup = startupSelection(this.state, this.state.workspaces);
+      if (startup.activeView) {
+        await this.refreshState({
+          ...startup,
+          hydrateSelectedSession: false,
+          markSelectedSessionViewed: false,
+        });
+      }
       // Startup GC of leaked pi/* worktrees and branches; self-contained and
       // error-swallowing, so fire-and-forget without blocking initialization.
       void this.workspaceOwner.reconcileWorktrees().catch((error: unknown) => {
@@ -4055,7 +4067,7 @@ export class DesktopAppStore {
     ) {
       return state.selectedSessionId;
     }
-    return workspace.sessions[0]?.id ?? "";
+    return workspace.sessions.find((session) => !session.archivedAt)?.id ?? "";
   }
 
   sessionFromState(sessionRef: SessionRef) {
@@ -5150,22 +5162,4 @@ function resolveSelectedWorkspaceIdFromCatalog(
     return preferredWorkspaceId;
   }
   return workspaces[0]?.workspaceId ?? "";
-}
-
-function resolveSelectedSessionIdFromCatalog(
-  workspaceId: string,
-  preferredSessionId: string,
-  sessions: readonly SessionCatalogEntry[],
-): string {
-  const workspaceSessions = sessions.filter((session) => session.workspaceId === workspaceId);
-  if (!workspaceSessions.length) {
-    return "";
-  }
-  if (
-    preferredSessionId &&
-    workspaceSessions.some((session) => session.sessionRef.sessionId === preferredSessionId)
-  ) {
-    return preferredSessionId;
-  }
-  return workspaceSessions[0]?.sessionRef.sessionId ?? "";
 }
