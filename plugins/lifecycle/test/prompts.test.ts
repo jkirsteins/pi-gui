@@ -73,6 +73,15 @@ test("the lead is told to record the backlog task id with set_stage", () => {
   assert.match(read("backlog.md"), /`set_stage`/);
 });
 
+test("the lead treats the merge card as the go-ahead and does not ask in prose", () => {
+  const monitor = section(read("lead.md"), "Monitor");
+  assert.match(monitor, /merge card/i);
+  assert.match(monitor, /`merge-approved` message is the user telling you to merge/);
+  assert.match(monitor, /do not ask in prose whether to merge/i);
+  assert.match(monitor, /typing "merge" still counts/i);
+  assert.match(monitor, /merge only when the user says so/);
+});
+
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
   const text = read("implementer.md");
   assert.match(
