@@ -84,6 +84,7 @@ test("Stop preserves the live identity while already-enqueued host events are de
   const owner = createConversationOwner({
     initialize: async () => undefined,
     driver: { cancelCurrentRun: async () => undefined },
+    closePendingQuestions: async () => undefined,
     conversationState: {
       activeAssistantMessageBySession: h.state.activeAssistantMessageBySession,
       sessionErrorsBySession: new Map(),

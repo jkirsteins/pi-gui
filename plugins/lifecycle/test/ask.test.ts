@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { answerText, askError, codeSpan, designSummary, mayAskUser } from "../src/ask.ts";
+
+function change(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "lifecycle-ask-"));
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(join(dir, rel, ".."), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  return dir;
+}
+
+test("a question needs text and two to four distinct options", () => {
+  assert.equal(askError("Which way?", ["Lazy picker", "Add everything"]), undefined);
+  assert.match(askError("  ", ["A", "B"]) ?? "", /question/);
+  assert.match(askError("Which way?", ["Only one"]) ?? "", /2 to 4/);
+  assert.match(askError("Which way?", ["A", "B", "C", "D", "E"]) ?? "", /2 to 4/);
+  assert.match(askError("Which way?", ["A", " a "]) ?? "", /different/);
+  assert.match(askError("Which way?", ["A", "  "]) ?? "", /empty/);
+  assert.match(askError("Which way?", "A, B") ?? "", /2 to 4/);
+});
+
+test("a chosen option is reported back in the user's name", () => {
+  assert.equal(
+    answerText("Which way?", "Lazy picker"),
+    'The user answered "Which way?" with: Lazy picker',
+  );
+});
+
+test("a closed question tells the agent to act on the user's own reply or wait", () => {
+  const text = answerText("Which way?", undefined);
+  assert.match(text, /without picking an option/);
+  assert.match(text, /reply .* follows/);
+  assert.match(text, /end your turn/);
+  assert.match(text, /Do not ask the same question again/);
+});
+
+test("the approval summary shows what changes and every scenario with its check", () => {
+  const dir = change({
+    "proposal.md": `## Why
+
+Threads started in the main folder change it directly.
+
+## What Changes
+
+- New threads start in a worktree by default.
+- The choice is remembered per project.
+
+## Impact
+
+None.
+`,
+    "specs/new-thread/spec.md": `## ADDED Requirements
+
+### Requirement: Worktree by default
+The system SHALL preselect Worktree.
+
+#### Scenario: First thread in a project
+- **WHEN** the New thread screen opens
+- **THEN** Worktree is selected
+- **Verified by:** \`pnpm test:unit new-thread\`
+
+#### Scenario: Remembered choice
+- **WHEN** the user picked Local last time
+- **THEN** Local is selected
+- **Verified by:** \`pnpm test:unit remembered\`
+`,
+  });
+
+  const summary = designSummary(dir, "default-to-worktree");
+  assert.match(summary, /New threads start in a worktree by default\./);
+  assert.match(summary, /The choice is remembered per project\./);
+  assert.doesNotMatch(summary, /Threads started in the main folder/);
+  assert.match(summary, /\*\*Worktree by default\*\*/);
+  assert.match(summary, /- First thread in a project\s+`pnpm test:unit new-thread`/);
+  assert.match(summary, /- Remembered choice\s+`pnpm test:unit remembered`/);
+  assert.match(summary, /openspec\/changes\/default-to-worktree\//);
+  assert.match(summary, /2 scenarios/);
+});
+
+test("a change without a proposal still lists its scenarios, and a long proposal is cut", () => {
+  const spec = `## ADDED Requirements
+
+### Requirement: Greeting
+The system SHALL greet.
+
+#### Scenario: Known user
+- **WHEN** Ann opens the app
+- **THEN** it says hello
+- **Verified by:** \`node --test greeting\`
+`;
+  const bare = designSummary(change({ "specs/greeting/spec.md": spec }), "greeting");
+  assert.match(bare, /- Known user\s+`node --test greeting`/);
+  assert.match(bare, /1 scenario\b/);
+
+  const long = designSummary(
+    change({
+      "proposal.md": `## What Changes\n\n${"A very long sentence about the change. ".repeat(80)}\n`,
+      "specs/greeting/spec.md": spec,
+    }),
+    "greeting",
+  );
+  assert.match(long, /\.\.\. \(more in proposal\.md\)/);
+  assert.ok(long.length < 2400, `summary is ${long.length} characters`);
+});
+
+test("a proposal cut inside a code block does not swallow the rest of the summary", () => {
+  const fenced = `## What Changes\n\n${"Some text about the change. ".repeat(30)}\n\n\`\`\`ts\n${"const value = 1;\n".repeat(40)}\`\`\`\n`;
+  const summary = designSummary(
+    change({
+      "proposal.md": fenced,
+      "specs/greeting/spec.md": `## ADDED Requirements
+
+### Requirement: Greeting
+The system SHALL greet.
+
+#### Scenario: Known user
+- **WHEN** Ann opens the app
+- **THEN** it says hello
+- **Verified by:** \`node --test greeting\`
+`,
+    }),
+    "greeting",
+  );
+  const beforeCriteria = summary.slice(0, summary.indexOf("**Acceptance criteria**"));
+  assert.equal((beforeCriteria.match(/```/g) ?? []).length % 2, 0, "code fences are balanced");
+  assert.match(summary, /\(more in proposal\.md\)/);
+});
+
+test("a check that contains a backtick is still shown as code", () => {
+  assert.equal(codeSpan("node --test greeting"), "`node --test greeting`");
+  assert.equal(codeSpan("echo `date`"), "`` echo `date` ``");
+});
+
+test("only leads and ordinary threads may ask the user", () => {
+  assert.equal(mayAskUser(true, { kind: "role", role: "lead" }), true);
+  assert.equal(mayAskUser(false, { kind: "none" }), true);
+  assert.equal(mayAskUser(false, { kind: "role", role: "implementer" }), true);
+  assert.equal(mayAskUser(true, { kind: "role", role: "implementer" }), false);
+  assert.equal(mayAskUser(true, { kind: "role", role: "reviewer" }), false);
+  assert.equal(mayAskUser(true, { kind: "blocked", error: "bad brief" }), false);
+});

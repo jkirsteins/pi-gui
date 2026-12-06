@@ -122,6 +122,7 @@ import type {
   McpServersSnapshot,
   NewMcpServerInput,
 } from "../../contracts/ipc";
+import { pendingQuestion, splitDialogsOnLeave } from "../../contracts/question-dialogs";
 import { resolveRepoWorkspaceId } from "../../contracts/workspace-roots";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 import { composerImageSavedSkipMessage } from "../../contracts/composer-attachments";
@@ -341,6 +342,12 @@ export class DesktopAppStore {
       },
       runtimeForWorkspace: (workspaceId) => this.runtimeByWorkspace.get(workspaceId),
       initialize: () => this.initialize(),
+      hasPendingQuestion: (sessionRef) =>
+        pendingQuestion(
+          this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
+        ) !== undefined,
+      closePendingQuestions: (sessionRef) =>
+        this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -3068,9 +3075,9 @@ export class DesktopAppStore {
 
   async cancelPendingDialogsForSession(
     sessionRef: SessionRef,
-    options: { readonly force?: boolean } = {},
+    options: { readonly force?: boolean; readonly questions?: boolean } = {},
   ): Promise<void> {
-    if (!options.force && this.shouldKeepSessionDialogs(sessionRef)) {
+    if (!options.force && !options.questions && this.shouldKeepSessionDialogs(sessionRef)) {
       return;
     }
     const key = sessionKey(sessionRef);
@@ -3079,8 +3086,14 @@ export class DesktopAppStore {
       return;
     }
 
-    const pendingDialogs = [...uiState.pendingDialogs];
-    uiState.pendingDialogs = [];
+    // Leaving a thread closes its text prompts only. Questions wait for an answer; `questions`
+    // closes those instead, for a reply typed in the composer.
+    const { kept, cancelled } = splitDialogsOnLeave(uiState.pendingDialogs);
+    const pendingDialogs = options.questions ? kept : cancelled;
+    if (pendingDialogs.length === 0) {
+      return;
+    }
+    uiState.pendingDialogs = options.questions ? cancelled : kept;
     for (const dialog of pendingDialogs) {
       this.clearExtensionDialogTimeout(sessionRef, dialog.requestId);
     }
