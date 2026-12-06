@@ -16,7 +16,7 @@ import type {
   WorkspaceRecord,
 } from "../../contracts/desktop-state";
 import { resolvePackagedAppExecutable } from "./packaged-app";
-import { TINY_PNG_BASE64 } from "./native-input";
+import { TINY_PNG_BASE64, desktopShortcut } from "./native-input";
 
 export {
   copyAppBundle,
@@ -2266,4 +2266,23 @@ export async function rejectIpcInvokes(
   sentinel = HYDRATE_TEST_SENTINEL,
 ): Promise<void> {
   await installIpcInvokeControl(harness, channel, { mode: "reject", sentinel });
+}
+
+async function runPaletteAction(window: Page, title: "Skills" | "Extensions"): Promise<void> {
+  const palette = window.getByTestId("command-palette");
+  await window.keyboard.press(desktopShortcut("K"));
+  await expect(palette).toBeVisible();
+  await window.keyboard.type(title);
+  await palette.getByRole("option", { name: new RegExp(`^${title}`) }).first().click();
+  await expect(palette).toHaveCount(0);
+}
+
+export async function openSkillsViaPalette(window: Page): Promise<void> {
+  await runPaletteAction(window, "Skills");
+  await expect(window.getByTestId("skills-surface")).toBeVisible();
+}
+
+export async function openExtensionsViaPalette(window: Page): Promise<void> {
+  await runPaletteAction(window, "Extensions");
+  await expect(window.getByTestId("extensions-surface")).toBeVisible();
 }
