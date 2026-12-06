@@ -94,3 +94,9 @@ test("a state file can carry the fingerprint of the approved spec", () => {
   writeState(dir, { stage: "build", change: "c1", approvedSpec: "abc123" });
   assert.equal(readState(dir)?.approvedSpec, "abc123");
 });
+
+test("a task kept open after the archive offer is remembered in the state", () => {
+  const dir = repo();
+  writeState(dir, { stage: "done", taskName: "bump pi", archiveOffer: "kept" });
+  assert.deepEqual(readState(dir), { stage: "done", taskName: "bump pi", archiveOffer: "kept" });
+});

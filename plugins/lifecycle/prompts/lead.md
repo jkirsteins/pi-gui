@@ -52,6 +52,5 @@ You own this task from the first conversation to a merged pull request. You talk
 
 ## Done
 
-- Tell the user in a few lines what was merged, then suggest closing the task. Closing has two parts, and you propose both:
-  1. Archiving the worker threads. Ask, and call `archive_child_threads` only after the user says yes.
-  2. Archiving this thread. You cannot archive your own thread, so tell the user to do it from the sidebar (Archive thread) once the workers are archived.
+- Tell the user in a few lines what was merged.
+- The app offers to archive the task when your turn ends. Do not ask the user about archiving.

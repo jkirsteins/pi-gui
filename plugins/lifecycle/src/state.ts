@@ -17,6 +17,8 @@ export interface TaskState {
   change?: string;
   /** Fingerprint of the change's delta specs when the user approved the design. */
   approvedSpec?: string;
+  /** The user chose "Keep open" on the archive card; the card is not shown again. */
+  archiveOffer?: "kept";
 }
 export interface Checkout {
   /** Top folder of this checkout. */
@@ -56,6 +58,7 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.taskName === "string" ? { taskName: raw.taskName } : {}),
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
+      ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
     };
   } catch {
     return undefined;
