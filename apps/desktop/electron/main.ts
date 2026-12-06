@@ -192,6 +192,13 @@ const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
+    archiveTask: async (ctx) => {
+      await store.initialize();
+      const sessionRef = sessionRefFromExtensionContext(ctx);
+      // Run inside a window's action so that window moves off the archived thread.
+      const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
+      await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
+    },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
       return store.archiveChildThreadsToolResult(sessionRefFromExtensionContext(ctx), threadIds);

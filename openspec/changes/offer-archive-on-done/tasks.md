@@ -8,8 +8,8 @@
 
 ## 2. App
 
-- [ ] 2.1 Write `apps/desktop/tests/unit/archive-task-request.spec.ts`, then make the built-in orchestration extension listen for `pi-gui:archive-task` and call a new `archiveTask` on the orchestration bridge only for its own session id; verify with the spec's command
-- [ ] 2.2 Implement `archiveTask` in `apps/desktop/electron/main.ts`: user archive of the thread inside a window state action for the window showing it (else the active window); verified by 3.1
+- [x] 2.1 Write `apps/desktop/tests/unit/archive-task-request.spec.ts`, then make the built-in orchestration extension listen for `pi-gui:archive-task` and call a new `archiveTask` on the orchestration bridge only for its own session id; verify with the spec's command
+- [x] 2.2 Implement `archiveTask` in `apps/desktop/electron/main.ts`: user archive of the thread inside a window state action for the window showing it (else the active window); verified by 3.1
 - [x] 2.3 Add "archiving a thread closes its open questions" to `apps/desktop/tests/core/question-cards.spec.ts`, then close pending questions for every thread `archiveSession` archives; verify with the spec's command
 
 ## 3. End to end
