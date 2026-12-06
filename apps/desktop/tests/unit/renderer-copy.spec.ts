@@ -41,6 +41,7 @@ const translatedSurfaces = [
   "features/settings",
   "app/secondary-surface.tsx",
   "app/secondary-surfaces.tsx",
+  "features/conversation/mcp-card.tsx",
 ];
 
 async function surfaceFiles(): Promise<readonly string[]> {

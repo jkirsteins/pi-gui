@@ -34,6 +34,7 @@ import type {
 import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
 import { ExtensionNotices } from "../extensions/extension-notices";
+import { McpComposerBlockedNotice } from "./mcp-card";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 
@@ -45,6 +46,8 @@ interface ComposerPanelProps {
   readonly usage?: SessionUsageSnapshot;
   /** Flag values this thread's pi session started with. */
   readonly extensionFlags?: ExtensionFlagValues;
+  /** The thread's MCP card has an open row, so a message cannot be sent yet. */
+  readonly mcpSendBlocked?: boolean;
   readonly activeSlashCommand?: ComposerSlashCommand;
   readonly activeSlashCommandMeta?: string;
   readonly composerDraft: string;
@@ -114,6 +117,7 @@ export function ComposerPanel({
   attachments,
   queuedMessages,
   editingQueuedMessageId,
+  mcpSendBlocked = false,
   provider,
   modelId,
   thinkingLevel,
@@ -249,7 +253,9 @@ export function ComposerPanel({
                     type="button"
                     disabled={
                       !primaryActionIsStop &&
-                      (!hasComposerInput || modelOnboarding.requiresModelSelection)
+                      (!hasComposerInput ||
+                        modelOnboarding.requiresModelSelection ||
+                        mcpSendBlocked)
                     }
                     onClick={onSubmit}
                   >
@@ -260,6 +266,7 @@ export function ComposerPanel({
             </div>
           }
         />
+        {mcpSendBlocked ? <McpComposerBlockedNotice /> : null}
       </div>
       {preparingTaskDraft ? (
         <div className="composer__footer-row">
