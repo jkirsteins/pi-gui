@@ -12,7 +12,12 @@ import {
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
 } from "electron";
-import { isValidHttpBaseUrl } from "@pi-gui/pi-sdk-driver";
+import {
+  BUNDLED_CLAUDE_BRIDGE_NAME,
+  bundledClaudeBridge,
+  findClaudeExecutable,
+  isValidHttpBaseUrl,
+} from "@pi-gui/pi-sdk-driver";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -28,6 +33,7 @@ import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
+import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
@@ -108,6 +114,7 @@ let store: DesktopAppStore;
 let extensionViewOwner: DesktopExtensionViewOwner | undefined;
 let windowOwner: WindowOwner;
 let mcpStatusOwner: McpStatusOwner | undefined;
+let claudeCodeCheck: ClaudeCodeCheck | undefined;
 const themeManager = new ThemeManager();
 const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
@@ -162,7 +169,7 @@ async function runScheduledTaskRuntimeToolForTest(
   input: ScheduledTaskRuntimeToolTestInput,
 ): Promise<AgentToolResult<unknown>> {
   await store.initialize();
-  const tool = createScheduledTaskRuntimeTools(bridge, () => input.sessionRef.workspaceId).find(
+  const tool = createScheduledTaskRuntimeTools(bridge, () => input.sessionRef).find(
     (entry) => entry.name === input.toolName,
   );
   if (!tool) {
@@ -202,6 +209,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
       const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
       await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
     },
+    standDownTask: async (ctx) => {
+      await store.initialize();
+      await store.standDownTask(sessionRefFromExtensionContext(ctx));
+    },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
       return store.archiveChildThreadsToolResult(sessionRefFromExtensionContext(ctx), threadIds);
@@ -221,6 +232,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     sendMessageToThread: async (ctx, input) => {
       await store.initialize();
       return store.sendMessageToThreadToolResult(sessionRefFromExtensionContext(ctx), input);
+    },
+    stopChildThread: async (ctx, input) => {
+      await store.initialize();
+      return store.stopChildThreadToolResult(sessionRefFromExtensionContext(ctx), input);
     },
   };
 }
@@ -944,6 +959,13 @@ if (augmentedPath.changed && !(appTestMode && process.env.PI_APP_TEST_EXACT_PATH
 
 app.setName("pi");
 
+// The bundled Claude bridge stays out of tests, which keep their model lists, unless one asks for it.
+const claudeBridgeBundled =
+  !process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_CLAUDE_BRIDGE === "1";
+
+const reportClaudeCodeCheckFailure = (error: unknown) =>
+  console.error("[main] Claude Code check failed", error);
+
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
 
@@ -1057,7 +1079,7 @@ app
           description: "Lets pi create and update local pi-gui scheduled tasks",
           factory: createScheduledTaskRuntimeExtension(scheduledTaskRuntimeBridge, (ctx) => {
             try {
-              return sessionRefFromExtensionContext(ctx).workspaceId;
+              return sessionRefFromExtensionContext(ctx);
             } catch {
               return undefined;
             }
@@ -1070,6 +1092,7 @@ app
             appPath: app.getAppPath(),
           }),
         ),
+        ...(claudeBridgeBundled ? [bundledClaudeBridge()] : []),
       ],
     };
     store = new DesktopAppStore({
@@ -1079,6 +1102,10 @@ app
       shouldKeepSessionDialogs: (sessionRef) =>
         windowOwner?.isSessionVisibleInAnotherWindow(sessionRef) ?? false,
       driverOptions,
+      onBuiltinExtensionToggled: (name) => {
+        if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
+          claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
+      },
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
       pickWorkspaceIconOverride: async (workspace, options) =>
@@ -1116,6 +1143,19 @@ app
       { staleAfterMs: mcpStaleAfterMs() },
     );
     store.attachMcpStatus(mcpStatusOwner);
+    claudeCodeCheck = new ClaudeCodeCheck({
+      isBridgeActive: () =>
+        claudeBridgeBundled && store.isBuiltinExtensionEnabled(BUNDLED_CLAUDE_BRIDGE_NAME),
+      findClaude: () => findClaudeExecutable(),
+      publish: (status) => {
+        for (const window of windowOwner.allWindows()) {
+          if (canPublishToWindow(window)) {
+            window.webContents.send(desktopIpc.claudeCodeStatusChanged, status);
+          }
+        }
+      },
+    });
+    claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
@@ -1232,6 +1272,7 @@ app
         settings: store,
         mcp: mcpStatusOwner,
         mcpCards: store,
+        claudeCode: claudeCodeCheck,
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {

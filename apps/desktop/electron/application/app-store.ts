@@ -155,11 +155,13 @@ import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
+import { descendantThreads } from "../workspace/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
+import { flagsForOpening } from "../orchestration/child-parent-flag";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
   createOrchestrationOwner,
@@ -198,6 +200,8 @@ export interface DesktopAppStoreOptions {
   readonly initialWorkspacePaths: readonly string[];
   readonly getWindow?: () => BrowserWindow | null;
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
+  /** A built-in extension was switched on or off in Settings. */
+  readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
   readonly driverOptions?: Pick<
     PiSdkDriverConfig,
     | "builtinExtensions"
@@ -321,6 +325,7 @@ export class DesktopAppStore {
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
+  private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
 
@@ -332,7 +337,12 @@ export class DesktopAppStore {
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       extensionFlagValuesForSession: (sessionRef) =>
-        this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
+        flagsForOpening(
+          sessionRef,
+          this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
+          this.state.orchestrationChildren,
+          (name) => !this.disabledBuiltinExtensions.has(name),
+        ),
       ...(options.generateThreadTitleOverride
         ? { generateThreadTitleOverride: options.generateThreadTitleOverride }
         : {}),
@@ -369,6 +379,7 @@ export class DesktopAppStore {
     this.initialWorkspacePaths = options.initialWorkspacePaths;
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
+    this.onBuiltinExtensionToggled = options.onBuiltinExtensionToggled;
 
     this.mcpCards = new McpThreadCards(
       {
@@ -544,6 +555,11 @@ export class DesktopAppStore {
       ensureSessionReady: (sessionRef) => this.ensureSessionReady(sessionRef),
       cancelPendingDialogsForSession: (sessionRef, options) =>
         this.cancelPendingDialogsForSession(sessionRef, options),
+      stopThreadRunIfBusy: async (sessionRef, stopOptions) => {
+        await this.stopThreadRunIfBusy(sessionRef, stopOptions);
+      },
+      pauseScheduledTasksForArchivedThreads: (threads) =>
+        this.scheduledTaskOwner.pauseScheduledTasksForArchivedThreads(threads),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
@@ -573,6 +589,8 @@ export class DesktopAppStore {
       archiveIdleSession: async (ref, expect) => {
         await this.workspaceOwner.archiveIdleSession(ref, expect);
       },
+      stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
+      appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
       orchestrationChildren: () => this.state.orchestrationChildren,
       replaceOrchestrationChildren: (children) => {
         this.state = { ...this.state, ...this.orchestrationChildrenState([...children]) };
@@ -588,6 +606,7 @@ export class DesktopAppStore {
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
         const key = sessionKey(snapshot.ref);
@@ -1303,6 +1322,29 @@ export class DesktopAppStore {
     return this.conversationOwner.steerQueuedComposerMessage(sessionRef, messageId);
   }
 
+  /**
+   * The Stop button's steps (close questions, end the run, drop the queue) for a thread that
+   * is running or has queued messages. Returns whether there was anything to stop.
+   * `dropNotice` forgets the completion notice its parent would get for the stopped run.
+   */
+  private async stopThreadRunIfBusy(
+    sessionRef: SessionRef,
+    options: { readonly dropNotice?: boolean } = {},
+  ): Promise<boolean> {
+    if (options.dropNotice) {
+      await this.orchestrationOwner.dropChildNotice(sessionRef);
+    }
+    const session = this.sessionFromState(sessionRef);
+    if (
+      !session ||
+      (session.status !== "running" && this.getQueuedComposerMessages(sessionRef).length === 0)
+    ) {
+      return false;
+    }
+    await this.conversationOwner.cancelCurrentRun(sessionRef);
+    return true;
+  }
+
   async cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState> {
     await this.initialize();
     if (!sessionRef || !this.sessionFromState(sessionRef)) {
@@ -1387,10 +1429,44 @@ export class DesktopAppStore {
 
   async sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string },
+    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
   ) {
     await this.initialize();
     return this.orchestrationOwner.sendMessageToThreadToolResult(parentRef, input);
+  }
+
+  /**
+   * A lead's task entered done: every thread it started, directly or further down, stops with
+   * a note, and the scheduled tasks created by or targeting the lead or those threads complete.
+   * The lead's own run goes on; it is the one that moved the task to done.
+   */
+  /** A note in a stopped thread's transcript saying who stopped it and why; it starts no turn. */
+  private appendStopNote(sessionRef: SessionRef, text: string): Promise<void> {
+    return this.driver.appendThreadNote(sessionRef, { customType: "pi-gui-thread-stopped", text });
+  }
+
+  async standDownTask(leadRef: SessionRef): Promise<void> {
+    await this.initialize();
+    const descendants = descendantThreads(this.state.childThreadLinks, leadRef);
+    for (const thread of descendants) {
+      // The lead is done with them, so it is owed no notice that their runs ended.
+      if (await this.stopThreadRunIfBusy(thread, { dropNotice: true })) {
+        await this.appendStopNote(thread, "Stopped: the task is done.").catch((error: unknown) => {
+          console.warn("[app-store] stand-down note failed:", error);
+        });
+      }
+    }
+    await this.scheduledTaskOwner.completeScheduledTasksOfThreads([leadRef, ...descendants]);
+    await this.workspaceOwner.archiveDescendants(leadRef);
+    await this.refreshState({ markSelectedSessionViewed: false });
+  }
+
+  async stopChildThreadToolResult(
+    parentRef: SessionRef,
+    input: { readonly threadId: string; readonly reason: string },
+  ) {
+    await this.initialize();
+    return this.orchestrationOwner.stopChildThreadToolResult(parentRef, input);
   }
 
   async setChildSupervisionLoop(input: SetChildSupervisionLoopInput): Promise<DesktopAppState> {
@@ -1908,6 +1984,10 @@ export class DesktopAppStore {
     );
   }
 
+  isBuiltinExtensionEnabled(name: string): boolean {
+    return !this.disabledBuiltinExtensions.has(name);
+  }
+
   /** pi-gui owns built-in extensions, so their switch is app-wide rather than in pi's settings. */
   private async setBuiltinExtensionEnabled(
     workspaceId: string,
@@ -1932,6 +2012,7 @@ export class DesktopAppStore {
       setDisabled(wasDisabled);
       return this.withError(error);
     }
+    this.onBuiltinExtensionToggled?.(name, enabled);
 
     return this.withErrorHandling(async () => {
       const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);

@@ -9,6 +9,11 @@ export type {
   ExtensionUiWidgetState,
 } from "./extension-ui-state.js";
 export type { BuiltinExtension } from "./builtin-extensions.js";
+export {
+  BUNDLED_CLAUDE_BRIDGE_NAME,
+  bundledClaudeBridge,
+  findClaudeExecutable,
+} from "./bundled-claude-bridge.js";
 export type { PiSdkDriverConfig } from "./pi-sdk-driver.js";
 export { createPiSdkDriver, PiSdkDriver } from "./pi-sdk-driver.js";
 export {

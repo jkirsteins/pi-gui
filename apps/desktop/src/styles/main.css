@@ -2967,13 +2967,69 @@
 }
 
 .question-card__body {
-  max-height: min(38vh, 360px);
+  max-height: min(45vh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 4px;
   color: var(--muted-strong);
   font-size: 13.5px;
   line-height: 1.55;
+}
+
+/* Sized for the card: browser defaults would make a spec's h1 twice the text size. */
+.question-card__body :is(h1, h2, h3, h4) {
+  margin: 0;
+  color: var(--text-strong);
+  font-weight: 620;
+  line-height: 1.3;
+}
+
+.question-card__body :is(h1, h2):not(:first-child) {
+  margin-top: 6px;
+}
+
+.question-card__body h1 {
+  font-size: 18px;
+}
+
+.question-card__body h2 {
+  font-size: 16px;
+}
+
+.question-card__body h3 {
+  font-size: 15px;
+}
+
+.question-card__body h4 {
+  font-size: 1em;
+}
+
+.question-card__tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.question-card__tab {
+  flex: none;
+  margin-bottom: -1px;
+  padding: 6px 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: var(--font-medium, 500);
+  white-space: nowrap;
+}
+
+.question-card__tab:hover {
+  color: var(--muted-strong);
+}
+
+.question-card__tab--active {
+  border-bottom-color: var(--text-strong);
+  color: var(--text-strong);
 }
 
 .question-card__options {

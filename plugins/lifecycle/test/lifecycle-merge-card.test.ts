@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { test } from "node:test";
+import lifecycle from "../extensions/lifecycle.ts";
+import type { Stage } from "../src/stages.ts";
+import { writeState } from "../src/state.ts";
+
+const TITLE = "PR #21 is ready. Merge it?";
+
+type Handler = (event: unknown, ctx: unknown) => unknown;
+
+interface SelectCall {
+  title: string;
+  options: string[];
+  signal: AbortSignal | undefined;
+  answer: (choice: string | undefined) => void;
+}
+
+interface Sent {
+  message: { customType?: string; content?: unknown; display?: boolean };
+  options: { triggerTurn?: boolean } | undefined;
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function prJson(isDraft: boolean): string {
+  return JSON.stringify({
+    number: 21,
+    state: "OPEN",
+    isDraft,
+    mergeable: "MERGEABLE",
+    statusCheckRollup: [],
+  });
+}
+
+/** A task worktree in `stage`, a fake `gh` first on PATH and the lifecycle extension loaded. */
+async function setUp(
+  options: { stage?: Stage; role?: string; hasUI?: boolean; draft?: boolean } = {},
+) {
+  const { stage = "monitor", role = "lead", hasUI = true, draft = false } = options;
+  const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-")));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  git(main, "init", "-q", "-b", "main");
+  writeFileSync(join(main, "README.md"), "x\n");
+  git(main, "add", ".");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
+  const wt = `${main}-wt`;
+  git(main, "worktree", "add", "-q", wt, "-b", "pi/ship");
+  mkdirSync(join(wt, "openspec"), { recursive: true });
+  writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
+  writeState(wt, { stage, taskName: "ship it" });
+
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
+  writeFileSync(join(bin, "reply.json"), prJson(draft));
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat "${join(bin, "reply.json")}"\n`);
+  chmodSync(join(bin, "gh"), 0o755);
+
+  const handlers = new Map<string, Handler[]>();
+  const selects: SelectCall[] = [];
+  const sent: Sent[] = [];
+  let name: string | undefined;
+  const entries = [
+    { type: "custom", customType: "lifecycle-role", data: { kind: "role", role, task: "ship it" } },
+  ];
+  const fakePi = {
+    on: (event: string, handler: Handler) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    getSessionName: () => name,
+    setSessionName: (value: string) => {
+      name = value;
+    },
+    sendMessage: (message: Sent["message"], opts: Sent["options"]) => {
+      sent.push({ message, options: opts });
+    },
+    appendEntry: () => {},
+    registerTool: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+  };
+  const ctx = {
+    cwd: wt,
+    hasUI,
+    sessionManager: { getEntries: () => entries, getSessionId: () => "s" },
+    ui: {
+      select: (title: string, opts: string[], dialog?: { signal?: AbortSignal }) =>
+        new Promise<string | undefined>((resolve) => {
+          selects.push({ title, options: opts, signal: dialog?.signal, answer: resolve });
+        }),
+      setStatus: () => {},
+    },
+  };
+
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${oldPath}`;
+  lifecycle(fakePi as never);
+  const fire = async (event: string) => {
+    for (const handler of handlers.get(event) ?? []) await handler({}, ctx);
+    await tick();
+  };
+  await fire("session_start");
+  const restore = () => {
+    process.env.PATH = oldPath;
+  };
+  return { fire, selects, sent, restore };
+}
+
+test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
+  const t = await setUp();
+  try {
+    // The fake select never answers; the handler must return anyway.
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 1);
+    assert.equal(t.selects[0]?.title, TITLE);
+    assert.deepEqual(t.selects[0]?.options, ["Merge", "Not yet"]);
+    assert.equal(t.sent.length, 0);
+  } finally {
+    t.restore();
+  }
+});
+
+test("no merge card when the pull request is not ready, outside monitor, for a worker, or without a UI", async () => {
+  const cases = [
+    { draft: true },
+    { stage: "review" as const },
+    { role: "implementer" },
+    { hasUI: false },
+  ];
+  for (const options of cases) {
+    const t = await setUp(options);
+    try {
+      await t.fire("agent_settled");
+      assert.equal(t.selects.length, 0, JSON.stringify(options));
+    } finally {
+      t.restore();
+    }
+  }
+});
+
+test("merge sends a displayed merge-approved message that starts a turn, not yet and closing send nothing", async () => {
+  const t = await setUp();
+  try {
+    await t.fire("agent_settled");
+    t.selects[0]?.answer("Merge");
+    await tick();
+    assert.equal(t.sent.length, 1);
+    const [only] = t.sent;
+    assert.equal(only?.message.customType, "merge-approved");
+    assert.equal(only?.message.display, true);
+    assert.match(String(only?.message.content), /PR #21/);
+    assert.equal(only?.options?.triggerTurn, true);
+
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 2);
+    t.selects[1]?.answer("Not yet");
+    await tick();
+
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 3);
+    t.selects[2]?.answer(undefined);
+    await tick();
+
+    assert.equal(t.sent.length, 1);
+  } finally {
+    t.restore();
+  }
+});
+
+test("one merge card at a time, and a new run closes it", async () => {
+  const t = await setUp();
+  try {
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 1);
+    const first = t.selects[0];
+    assert.equal(first?.signal?.aborted, false);
+
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 1);
+
+    await t.fire("agent_start");
+    assert.equal(first?.signal?.aborted, true);
+
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 2);
+    assert.equal(t.selects[1]?.signal?.aborted, false);
+  } finally {
+    t.restore();
+  }
+});

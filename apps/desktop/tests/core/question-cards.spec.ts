@@ -112,6 +112,168 @@ test("a question is a card above the composer and leaves the thread usable", asy
   }
 });
 
+test("a confirmation with tabs opens on the first tab and switches between them", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-tabs")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+
+    await ask(harness, sessionRef, {
+      kind: "confirm",
+      requestId: "approve-tabs",
+      title: "Approve design: Tabs",
+      message: "The fallback summary",
+      tabs: [
+        { label: "Proposal", markdown: "Proposal text about worktrees" },
+        { label: "Specs (2 scenarios)", markdown: "Specs text with scenarios" },
+        { label: "Design", markdown: "Design text with decisions" },
+      ],
+    });
+
+    const card = window.locator("[data-question-card]");
+    const tabs = card.getByRole("tab");
+    await expect(tabs).toHaveText(["Proposal", "Specs (2 scenarios)", "Design"]);
+    await expect(card.getByRole("tab", { name: "Proposal" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const panel = card.getByRole("tabpanel");
+    await expect(panel).toContainText("Proposal text about worktrees");
+    await expect(card).not.toContainText("The fallback summary");
+
+    await card.getByRole("tab", { name: "Design" }).click();
+    await expect(panel).toContainText("Design text with decisions");
+    await expect(card).not.toContainText("Proposal text about worktrees");
+
+    await window.keyboard.press("ArrowLeft");
+    await expect(card.getByRole("tab", { name: "Specs (2 scenarios)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(panel).toContainText("Specs text with scenarios");
+
+    await card.getByTestId("extension-dialog-confirm").click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("tab markdown is formatted, with headings sized for the card", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-markdown")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+
+    await ask(harness, sessionRef, {
+      kind: "confirm",
+      requestId: "approve-markdown",
+      title: "Approve design: Markdown",
+      message: "The fallback summary",
+      tabs: [
+        {
+          label: "Specs (1 scenario)",
+          markdown: [
+            "# design-gate",
+            "## ADDED Requirements",
+            "### Requirement: Tabs",
+            "#### Scenario: Switching tabs",
+            "- **WHEN** the card opens",
+            "- **THEN** the first tab is selected",
+            "- **Verified by:** `pnpm test tabs`",
+          ].join("\n\n"),
+        },
+      ],
+    });
+
+    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    for (const [level, name] of [
+      [1, "design-gate"],
+      [2, "ADDED Requirements"],
+      [3, "Requirement: Tabs"],
+      [4, "Scenario: Switching tabs"],
+    ] as const) {
+      await expect(panel.getByRole("heading", { level, name })).toBeVisible();
+    }
+    await expect(panel.getByRole("listitem")).toHaveCount(3);
+    await expect(panel.locator("strong").first()).toHaveText("WHEN");
+    await expect(panel.locator("code")).toHaveText("pnpm test tabs");
+
+    const text = await panel.innerText();
+    expect(text).not.toContain("#");
+    expect(text).not.toContain("**");
+    expect(text).not.toContain("`");
+
+    const sizes = await panel.evaluate((element) => {
+      const px = (el: Element) => Number.parseFloat(getComputedStyle(el).fontSize);
+      return {
+        text: px(element.querySelector("li") ?? element),
+        headings: [...element.querySelectorAll("h1, h2, h3, h4")].map(px),
+      };
+    });
+    expect(sizes.headings).toHaveLength(4);
+    for (const size of sizes.headings) {
+      expect(size).toBeGreaterThanOrEqual(sizes.text);
+      expect(size).toBeLessThanOrEqual(18);
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a question's context under its first line renders as scrollable markdown", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-context")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    const tradeoffs = Array.from(
+      { length: 40 },
+      (_, index) => `- Tradeoff ${index + 1}: costs time, saves rework.`,
+    ).join("\n");
+
+    await ask(harness, sessionRef, {
+      kind: "select",
+      requestId: "pick-task",
+      title: `Which task should this thread pick up?\n\n## What I found\n\n| Task | What it is |\n| --- | --- |\n| TASK-88 | Warn about unpushed work |\n\n${tradeoffs}`,
+      options: ["TASK-88 (recommended)", "TASK-125"],
+    });
+
+    const card = window.locator("[data-question-card]");
+    await expect(card.locator(".question-card__title")).toHaveText(
+      "Which task should this thread pick up?",
+    );
+    const body = card.getByTestId("question-card-body");
+    await expect(body.getByRole("heading", { name: "What I found" })).toBeVisible();
+    await expect(body.getByRole("cell", { name: "Warn about unpushed work" })).toBeVisible();
+    await expect(body.getByRole("listitem")).toHaveCount(40);
+    expect(await body.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+      true,
+    );
+    await expect(card.getByRole("button", { name: "TASK-125", exact: true })).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a question survives switching threads and marks its thread as waiting", async () => {
   test.setTimeout(60_000);
   const harness = await launchDesktop(await makeUserDataDir(), {

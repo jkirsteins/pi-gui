@@ -31,8 +31,13 @@ interface BridgeCalls {
   readonly createChildThread: string[];
   readonly listThreads: { readonly workspace?: string }[];
   readonly readThread: string[];
-  readonly sendMessageToThread: { readonly threadId: string; readonly message: string }[];
+  readonly sendMessageToThread: {
+    readonly threadId: string;
+    readonly message: string;
+    readonly urgent?: boolean;
+  }[];
   readonly archiveChildThreads: (readonly string[])[];
+  readonly stopChildThread: { readonly threadId: string; readonly reason: string }[];
   readonly createScheduledTask: CreateScheduledTaskInput[];
   readonly updateScheduledTask: ScheduledTaskToolUpdate[];
 }
@@ -44,17 +49,20 @@ function recordingTools() {
     readThread: [],
     sendMessageToThread: [],
     archiveChildThreads: [],
+    stopChildThread: [],
     createScheduledTask: [],
     updateScheduledTask: [],
   };
   const done = { content: [{ type: "text" as const, text: "ok" }], details: {} as never };
   const orchestration: OrchestrationRuntimeBridge = {
     archiveTask: async () => undefined,
+    standDownTask: async () => undefined,
     createChildThread: async (_ctx, input) => (calls.createChildThread.push(input.prompt), done),
     listThreads: async (_ctx, input) => (calls.listThreads.push(input), done),
     readThread: async (_ctx, threadId) => (calls.readThread.push(threadId), done),
     sendMessageToThread: async (_ctx, input) => (calls.sendMessageToThread.push(input), done),
     archiveChildThreads: async (_ctx, ids) => (calls.archiveChildThreads.push(ids), done),
+    stopChildThread: async (_ctx, input) => (calls.stopChildThread.push(input), done),
   };
   const scheduled: ScheduledTaskRuntimeBridge = {
     createScheduledTask: async (_ctx, input) => (calls.createScheduledTask.push(input), done),
@@ -63,7 +71,7 @@ function recordingTools() {
   };
   const tools: readonly ToolDefinition<any, unknown>[] = [
     ...createOrchestrationRuntimeTools(orchestration),
-    ...createScheduledTaskRuntimeTools(scheduled, () => "ws-1"),
+    ...createScheduledTaskRuntimeTools(scheduled, () => ({ workspaceId: "ws-1" })),
   ];
 
   /** Runs one model tool call the way pi does: check the arguments, then execute the tool. */
@@ -94,6 +102,7 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
     "list_threads",
     "read_thread",
     "send_message_to_thread",
+    "stop_child_thread",
     "update_scheduled_task",
   ]);
 
@@ -101,7 +110,9 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
   await call("list_threads", { workspace: "*" });
   await call("read_thread", { thread_id: "child-1" });
   await call("send_message_to_thread", { thread_id: "child-1", message: "Also docs" });
+  await call("send_message_to_thread", { thread_id: "child-2", message: "Stop", urgent: true });
   await call("archive_child_threads", { thread_ids: ["child-1", "child-2"] });
+  await call("stop_child_thread", { thread_id: "child-1", reason: "PR merged" });
   await call("create_scheduled_task", {
     title: "Standup",
     instruction: "Summarize yesterday",
@@ -116,8 +127,12 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
   expect(calls.createChildThread).toEqual(["Write the tests"]);
   expect(calls.listThreads).toEqual([{ workspace: "*" }]);
   expect(calls.readThread).toEqual(["child-1"]);
-  expect(calls.sendMessageToThread).toEqual([{ threadId: "child-1", message: "Also docs" }]);
+  expect(calls.sendMessageToThread).toEqual([
+    { threadId: "child-1", message: "Also docs" },
+    { threadId: "child-2", message: "Stop", urgent: true },
+  ]);
   expect(calls.archiveChildThreads).toEqual([["child-1", "child-2"]]);
+  expect(calls.stopChildThread).toEqual([{ threadId: "child-1", reason: "PR merged" }]);
   expect(calls.createScheduledTask[0]?.schedule).toEqual({
     kind: "weekly",
     days: [1, 3],
@@ -166,6 +181,7 @@ test("pi rejects calls missing what a pi-gui tool requires, and the tool never r
     ["read_thread", { threadId: "child-1" }, "thread_id"],
     ["send_message_to_thread", { thread_id: "child-1" }, "message"],
     ["archive_child_threads", { thread_ids: [] }, "thread_ids"],
+    ["stop_child_thread", { thread_id: "child-1" }, "reason"],
     ["create_scheduled_task", { title: "No schedule", instruction: "x" }, "repeat"],
     [
       "create_scheduled_task",

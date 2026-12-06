@@ -126,6 +126,12 @@ export interface McpServerStatus {
  * always reads; `check-again` (the button, or a change made in the app) always reads and makes
  * every other folder's state count as out of date.
  */
+/** What `claude auth status` found for the bundled Claude bridge. `off` while the bridge is switched off. */
+export interface ClaudeCodeStatus {
+  readonly state: "off" | "ok" | "missing" | "logged-out" | "failed";
+  readonly detail?: string;
+}
+
 export type McpRefreshMode = "unless-recent" | "folder-shown" | "check-again";
 
 /** A sign-in in progress: the CLI started, or it printed the link and waits for the browser. */
@@ -247,6 +253,9 @@ export const desktopIpc = {
   cancelMcpSignIn: "pi-gui:cancel-mcp-sign-in",
   signOutMcpServer: "pi-gui:sign-out-mcp-server",
   mcpStatusChanged: "pi-gui:mcp-status-changed",
+  getClaudeCodeStatus: "pi-gui:get-claude-code-status",
+  checkClaudeCode: "pi-gui:check-claude-code",
+  claudeCodeStatusChanged: "pi-gui:claude-code-status-changed",
   runMcpCardAction: "pi-gui:run-mcp-card-action",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
@@ -909,6 +918,10 @@ export interface PiDesktopApi {
     name: string,
   ): Promise<McpWorkspaceStatus>;
   onMcpStatusChanged(listener: (status: McpWorkspaceStatus) => void): () => void;
+  getClaudeCodeStatus(): Promise<ClaudeCodeStatus>;
+  /** Runs `claude auth status` again; the result also arrives through `onClaudeCodeStatusChanged`. */
+  checkClaudeCode(): Promise<ClaudeCodeStatus>;
+  onClaudeCodeStatusChanged(listener: (status: ClaudeCodeStatus) => void): () => void;
   /** A button on a thread's MCP card. Check again resolves when pi has answered. */
   runMcpCardAction(request: McpCardActionRequest): Promise<void>;
   setCodemodeAlwaysOn(workspaceId: string, alwaysOn: boolean): Promise<DesktopAppState>;
