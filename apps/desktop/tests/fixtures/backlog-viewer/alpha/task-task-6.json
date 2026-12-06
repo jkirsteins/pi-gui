@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "kind": "task-view",
+  "task": {
+    "id": "TASK-6",
+    "title": "Remove dead code",
+    "status": "Done",
+    "archived": false,
+    "type": null,
+    "priority": "medium",
+    "project": null,
+    "assignees": [],
+    "reporter": null,
+    "labels": [],
+    "milestone": null,
+    "parentTaskId": null,
+    "acceptanceCriteriaCompleted": 0,
+    "acceptanceCriteriaCount": 0,
+    "dependencies": [],
+    "references": [],
+    "modifiedFiles": [],
+    "ordinal": 6000,
+    "createdAt": "2026-12-06T23:02:41Z",
+    "updatedAt": "2026-12-06T23:02:42Z",
+    "dueDate": null,
+    "isReady": false,
+    "path": "backlog/tasks/task-6 - Remove-dead-code.md",
+    "description": "Done already.",
+    "dependencyGraph": {
+      "root": "TASK-6",
+      "nodes": [
+        {
+          "id": "TASK-6",
+          "title": "Remove dead code",
+          "status": "Done",
+          "state": "resolved",
+          "completed": true,
+          "dependencyDepth": 0,
+          "dependentDepth": 0
+        }
+      ],
+      "edges": []
+    },
+    "readiness": {
+      "isReady": false,
+      "isBlocked": false,
+      "blockingDependencies": [],
+      "missingDependencies": []
+    },
+    "documentation": [],
+    "subtasks": [],
+    "acceptanceCriteria": [],
+    "definitionOfDone": [],
+    "implementationPlan": null,
+    "implementationNotes": null,
+    "comments": [],
+    "finalSummary": null
+  }
+}

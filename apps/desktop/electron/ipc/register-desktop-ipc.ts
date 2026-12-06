@@ -27,6 +27,7 @@ import type { PendingComposerDraftFlusher } from "../windows/pending-draft-flush
 import { WorkbenchRequests, type WorkbenchOwner } from "./workbench-requests";
 import type { DesktopExtensionViewOwner } from "../extensions/extension-view-owner";
 import { registerExtensionViewRequests } from "./extension-view-requests";
+import { registerBacklogRequests, type BacklogRequestsOwner } from "./backlog-requests";
 import { registerReviewRequests, type ReviewRequestsOwner } from "./review-requests";
 import { mainFrameHandler } from "./main-frame-ipc";
 import { assertComposerAttachmentPixels } from "./composer-attachment-pixels";
@@ -179,6 +180,7 @@ export interface DesktopIpcOwners {
   readonly state: StateOwner;
   readonly workbench: WorkbenchOwner;
   readonly review: ReviewRequestsOwner;
+  readonly backlog: BacklogRequestsOwner;
   readonly extensionViews: DesktopExtensionViewOwner;
   readonly workspace: WorkspaceOwner;
   readonly conversation: ConversationOwner;
@@ -249,6 +251,7 @@ export function registerDesktopIpc({
 }: RegisterDesktopIpcOptions): void {
   const handleMainFrame = mainFrameHandler(windows);
   registerReviewRequests(handleMainFrame, owners.review);
+  registerBacklogRequests(handleMainFrame, owners.backlog);
   registerExtensionViewRequests(handleMainFrame, windows, owners.extensionViews);
   const workbench = new WorkbenchRequests(owners.workbench);
   const workbenchSenders = new WeakSet<Electron.WebContents>();

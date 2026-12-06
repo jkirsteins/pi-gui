@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "kind": "task-view",
+  "task": {
+    "id": "TASK-5",
+    "title": "Tidy the changelog",
+    "status": "To Do",
+    "archived": false,
+    "type": null,
+    "priority": "low",
+    "project": null,
+    "assignees": [],
+    "reporter": null,
+    "labels": [],
+    "milestone": null,
+    "parentTaskId": null,
+    "acceptanceCriteriaCompleted": 0,
+    "acceptanceCriteriaCount": 0,
+    "dependencies": [],
+    "references": [],
+    "modifiedFiles": [],
+    "ordinal": 5000,
+    "createdAt": "2026-12-06T23:02:41Z",
+    "updatedAt": null,
+    "dueDate": null,
+    "isReady": true,
+    "path": "backlog/tasks/task-5 - Tidy-the-changelog.md",
+    "description": "Low priority cleanup.",
+    "dependencyGraph": {
+      "root": "TASK-5",
+      "nodes": [
+        {
+          "id": "TASK-5",
+          "title": "Tidy the changelog",
+          "status": "To Do",
+          "state": "resolved",
+          "completed": false,
+          "dependencyDepth": 0,
+          "dependentDepth": 0
+        }
+      ],
+      "edges": []
+    },
+    "readiness": {
+      "isReady": true,
+      "isBlocked": false,
+      "blockingDependencies": [],
+      "missingDependencies": []
+    },
+    "documentation": [],
+    "subtasks": [],
+    "acceptanceCriteria": [],
+    "definitionOfDone": [],
+    "implementationPlan": null,
+    "implementationNotes": null,
+    "comments": [],
+    "finalSummary": null
+  }
+}

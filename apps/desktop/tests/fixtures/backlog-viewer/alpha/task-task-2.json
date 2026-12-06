@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "kind": "task-view",
+  "task": {
+    "id": "TASK-2",
+    "title": "Sidebar polish",
+    "status": "To Do",
+    "archived": false,
+    "type": null,
+    "priority": "high",
+    "project": null,
+    "assignees": [],
+    "reporter": null,
+    "labels": [
+      "ui",
+      "sidebar",
+      "a11y"
+    ],
+    "milestone": null,
+    "parentTaskId": null,
+    "acceptanceCriteriaCompleted": 1,
+    "acceptanceCriteriaCount": 3,
+    "dependencies": [
+      "TASK-1"
+    ],
+    "references": [],
+    "modifiedFiles": [],
+    "ordinal": 2000,
+    "createdAt": "2026-12-06T23:02:38Z",
+    "updatedAt": "2026-12-06T23:02:39Z",
+    "dueDate": null,
+    "isReady": false,
+    "path": "backlog/tasks/task-2 - Sidebar-polish.md",
+    "description": "Tidy the sidebar rows.",
+    "dependencyGraph": {
+      "root": "TASK-2",
+      "nodes": [
+        {
+          "id": "TASK-2",
+          "title": "Sidebar polish",
+          "status": "To Do",
+          "state": "resolved",
+          "completed": false,
+          "dependencyDepth": 0,
+          "dependentDepth": 0
+        },
+        {
+          "id": "TASK-1",
+          "title": "Write the onboarding copy",
+          "status": "To Do",
+          "state": "resolved",
+          "completed": false,
+          "dependencyDepth": 1,
+          "dependentDepth": null
+        }
+      ],
+      "edges": [
+        {
+          "from": "TASK-2",
+          "to": "TASK-1"
+        }
+      ]
+    },
+    "readiness": {
+      "isReady": false,
+      "isBlocked": true,
+      "blockingDependencies": [
+        "TASK-1"
+      ],
+      "missingDependencies": []
+    },
+    "documentation": [],
+    "subtasks": [],
+    "acceptanceCriteria": [
+      {
+        "index": 1,
+        "text": "Row spacing matches the design",
+        "checked": true
+      },
+      {
+        "index": 2,
+        "text": "Keyboard focus is visible",
+        "checked": false
+      },
+      {
+        "index": 3,
+        "text": "Badges align",
+        "checked": false
+      }
+    ],
+    "definitionOfDone": [],
+    "implementationPlan": null,
+    "implementationNotes": null,
+    "comments": [],
+    "finalSummary": null
+  }
+}

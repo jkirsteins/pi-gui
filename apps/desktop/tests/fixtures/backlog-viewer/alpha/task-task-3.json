@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "kind": "task-view",
+  "task": {
+    "id": "TASK-3",
+    "title": "Ship the release notes",
+    "status": "In Progress",
+    "archived": false,
+    "type": "feature",
+    "priority": "high",
+    "project": null,
+    "assignees": [],
+    "reporter": null,
+    "labels": [
+      "docs",
+      "release"
+    ],
+    "milestone": "m-0",
+    "parentTaskId": null,
+    "acceptanceCriteriaCompleted": 1,
+    "acceptanceCriteriaCount": 2,
+    "dependencies": [],
+    "references": [
+      "https://example.com/release-notes",
+      "docs/releasing.md"
+    ],
+    "modifiedFiles": [],
+    "ordinal": 3000,
+    "createdAt": "2026-12-06T23:02:39Z",
+    "updatedAt": "2026-12-06T23:02:40Z",
+    "dueDate": null,
+    "isReady": true,
+    "path": "backlog/tasks/task-3 - Ship-the-release-notes.md",
+    "description": "Write **release notes** for the next version.",
+    "dependencyGraph": {
+      "root": "TASK-3",
+      "nodes": [
+        {
+          "id": "TASK-3",
+          "title": "Ship the release notes",
+          "status": "In Progress",
+          "state": "resolved",
+          "completed": false,
+          "dependencyDepth": 0,
+          "dependentDepth": 0
+        }
+      ],
+      "edges": []
+    },
+    "readiness": {
+      "isReady": true,
+      "isBlocked": false,
+      "blockingDependencies": [],
+      "missingDependencies": []
+    },
+    "documentation": [],
+    "subtasks": [],
+    "acceptanceCriteria": [
+      {
+        "index": 1,
+        "text": "Notes list every change",
+        "checked": true
+      },
+      {
+        "index": 2,
+        "text": "Notes are reviewed",
+        "checked": false
+      }
+    ],
+    "definitionOfDone": [],
+    "implementationPlan": "1. Collect the changes\n2. Write the notes",
+    "implementationNotes": "Started from the changelog.",
+    "comments": [
+      {
+        "index": 1,
+        "body": "First comment: drafted the outline.",
+        "createdAt": "2026-12-06T23:02:40Z",
+        "author": "ann"
+      },
+      {
+        "index": 2,
+        "body": "Second comment: waiting for review.",
+        "createdAt": "2026-12-06T23:02:40Z",
+        "author": null
+      }
+    ],
+    "finalSummary": "Notes drafted and linked."
+  }
+}

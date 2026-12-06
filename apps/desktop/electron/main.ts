@@ -28,6 +28,7 @@ import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { WindowOwner } from "./windows/window-owner";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
 import { TurnCheckpointStore } from "./workbench/checkpoint-store";
@@ -1194,11 +1195,26 @@ app
       stopUpdateChecker = initUpdateChecker();
     }
 
+    const backlogOwner = new BacklogOwner({
+      repositories: () =>
+        store
+          .snapshot()
+          .workspaces.filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
+      onChanged: (webContentsId, repositoryId) => {
+        const target = windowOwner
+          .allWindows()
+          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
+        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
+      },
+    });
+
     registerDesktopIpc({
       windows: windowOwner,
       owners: {
         state: store,
         workbench: store,
+        backlog: backlogOwner,
         extensionViews,
         review: new ReviewOwner({
           checkpoints,
