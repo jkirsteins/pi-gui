@@ -29,6 +29,8 @@ import {
 import type {
   CustomProviderConfig,
   CustomProviderProbeInput,
+  McpCardAction,
+  McpCardActionRequest,
   McpRefreshMode,
   McpServerScope,
   NewMcpServerInput,
@@ -371,6 +373,26 @@ export function expectMcpServerScope(value: unknown): McpServerScope {
     throw new TypeError("scope must be global or project");
   }
   return value;
+}
+
+const MCP_CARD_ACTIONS: readonly McpCardAction[] = [
+  "sign-in",
+  "cancel-sign-in",
+  "check-again",
+  "skip",
+];
+
+/** A click on a server row of a thread's MCP card; the server is one pi named in its warning. */
+export function expectMcpCardActionRequest(raw: unknown): McpCardActionRequest {
+  const input = expectRecord(raw, "MCP card action request");
+  const action = MCP_CARD_ACTIONS.find((candidate) => candidate === input.action);
+  if (!action) throw new TypeError(`action must be one of ${MCP_CARD_ACTIONS.join(", ")}`);
+  return {
+    target: expectSessionTarget(input.target),
+    // Names come from pi's own warning, which also reports extension servers, so no name rule.
+    server: expectNonEmptyString(input.server, "server"),
+    action,
+  };
 }
 
 /** pi's rule for MCP server names (`validateMcpServerConfig` in pi's `core/mcp-servers.js`). */
