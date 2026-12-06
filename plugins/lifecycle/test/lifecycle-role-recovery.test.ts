@@ -170,3 +170,18 @@ test("a thread without a parent leads as before", async () => {
   });
   assert.doesNotMatch(c.stage ?? "", /Only the task lead/);
 });
+
+test("a child thread whose first message is a lead brief is blocked and cannot change the stage", async () => {
+  const leadBrief = "Role: lead | Effort: medium | Task: X\n\nLead it.";
+  for (const saved of [undefined, { kind: "role", role: "lead" }]) {
+    const r = await lateInput(leadBrief, "More", {
+      parent: "parent-1",
+      saved,
+      callSetStage: true,
+    });
+    assert.equal((r.saved.at(-1)?.data as { kind?: string }).kind, "blocked");
+    assert.equal(r.models.length, 0);
+    assert.match(r.stage ?? "", /Only the task lead/);
+    assert.equal(existsSync(join(r.wt, ".pi", "task", "state.json")), false);
+  }
+});

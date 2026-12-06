@@ -344,14 +344,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       input,
       roleTable,
     );
-    if (isChild && next.kind === "role" && !brief) {
+    if (isChild && next.kind === "role" && (!brief || next.role === "lead")) {
       next = {
         kind: "blocked",
-        error:
-          "This thread was started by another thread without a valid brief, so it has no role.",
+        error: brief
+          ? "This thread was started by another thread and cannot be the lead, so it has no role."
+          : "This thread was started by another thread without a valid brief, so it has no role.",
       };
+      brief = undefined;
     }
     if (next === assignment) return;
+    if (next.kind === "blocked" && assignment.kind === "blocked" && next.error === assignment.error)
+      return;
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
       const target = resolveRole(brief.role, roleTable, brief.effort);
