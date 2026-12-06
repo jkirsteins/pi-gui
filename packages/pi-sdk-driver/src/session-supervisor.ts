@@ -120,6 +120,7 @@ import {
   type RunOutcome,
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
+import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
 import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
@@ -1738,6 +1739,22 @@ export class SessionSupervisor {
     this.whenIdle(record);
   }
 
+  /**
+   * Adds a note to the thread's transcript that the user sees and the model reads on its next
+   * turn, without starting one. A note sent during a run lands when that turn ends.
+   */
+  async appendThreadNote(
+    sessionRef: SessionRef,
+    note: { readonly customType: string; readonly text: string },
+  ): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const session = this.requireSession(record);
+    await session.sendCustomMessage(
+      { customType: note.customType, content: note.text, display: true },
+      { triggerTurn: false },
+    );
+  }
+
   async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = record.session;
@@ -2529,8 +2546,9 @@ export class SessionSupervisor {
                 ? response.value
                 : undefined,
         ),
-      confirm: (title, message, opts) =>
-        createDialogPromise(
+      confirm: (title, message, opts) => {
+        const tabs = confirmTabs(opts);
+        return createDialogPromise(
           opts,
           false,
           (requestId) => ({
@@ -2538,6 +2556,7 @@ export class SessionSupervisor {
             requestId,
             title,
             message,
+            ...(tabs ? { tabs } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
           (response) =>
@@ -2546,7 +2565,8 @@ export class SessionSupervisor {
               : "confirmed" in response
                 ? response.confirmed
                 : false,
-        ),
+        );
+      },
       input: (title, placeholder, opts) =>
         createDialogPromise(
           opts,

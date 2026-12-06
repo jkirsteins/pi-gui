@@ -16,6 +16,8 @@ export const sendMessageToThreadToolName = "send_message_to_thread";
 export const sendMessageToThreadAction = "pi_gui_send_message_to_thread";
 export const archiveChildThreadsToolName = "archive_child_threads";
 export const archiveChildThreadsAction = "pi_gui_archive_child_threads";
+export const stopChildThreadToolName = "stop_child_thread";
+export const stopChildThreadAction = "pi_gui_stop_child_thread";
 
 /** Every pi-gui thread tool. Their names are not file or search tools, whatever they contain. */
 export const orchestrationToolNames: ReadonlySet<string> = new Set([
@@ -24,7 +26,17 @@ export const orchestrationToolNames: ReadonlySet<string> = new Set([
   readThreadToolName,
   sendMessageToThreadToolName,
   archiveChildThreadsToolName,
+  stopChildThreadToolName,
 ]);
+
+export interface StopChildThreadToolDetails {
+  readonly action: typeof stopChildThreadAction;
+  readonly threadId: string;
+  readonly reason: string;
+  /** Whether the child had a run or queued messages to stop. */
+  readonly stopped?: boolean;
+  readonly error?: string;
+}
 
 export interface ArchiveChildThreadsToolDetails {
   readonly action: typeof archiveChildThreadsAction;
@@ -114,11 +126,22 @@ export const notificationsMutedEvent = "pi-gui:notifications-muted";
 /** Event on the bus: an extension asks for a notification with `body` for the thread it runs in. */
 export const notifyEvent = "pi-gui:notify";
 
+/**
+ * Event on pi's extension event bus: a lead's task entered the done stage, so the threads it
+ * started and their scheduled tasks stand down.
+ */
+export const taskDoneEvent = "pi-gui:task-done";
+
 export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
   readonly notify: (ctx: ExtensionContext, body: string) => Promise<void>;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
+  /**
+   * The lead `ctx` belongs to entered done: stops every thread it started, directly or further
+   * down, and completes the scheduled tasks created by or targeting it or them.
+   */
+  readonly standDownTask: (ctx: ExtensionContext) => Promise<void>;
   readonly archiveChildThreads: (
     ctx: ExtensionContext,
     threadIds: readonly string[],
@@ -137,8 +160,12 @@ export interface OrchestrationRuntimeBridge {
   ) => Promise<AgentToolResult<ReadThreadToolDetails>>;
   readonly sendMessageToThread: (
     ctx: ExtensionContext,
-    input: { readonly threadId: string; readonly message: string },
+    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
   ) => Promise<AgentToolResult<SendMessageToThreadToolDetails>>;
+  readonly stopChildThread: (
+    ctx: ExtensionContext,
+    input: { readonly threadId: string; readonly reason: string },
+  ) => Promise<AgentToolResult<StopChildThreadToolDetails>>;
 }
 
 type OrchestrationToolDetails =
@@ -146,7 +173,8 @@ type OrchestrationToolDetails =
   | CreateChildThreadToolDetails
   | ListThreadsToolDetails
   | ReadThreadToolDetails
-  | SendMessageToThreadToolDetails;
+  | SendMessageToThreadToolDetails
+  | StopChildThreadToolDetails;
 
 function createCreateChildThreadTool(
   bridge: OrchestrationRuntimeBridge,
@@ -264,6 +292,7 @@ function createSendMessageToThreadTool(
     promptGuidelines: [
       "Use send_message_to_thread to follow up with an existing child, sibling, or other-project pi-gui thread.",
       "Use a thread id returned by list_threads or create_child_thread.",
+      "Set urgent only when a running thread must read the message before it continues; it arrives after the thread's current tool calls finish instead of after its run ends.",
     ],
     parameters: {
       type: "object",
@@ -275,6 +304,11 @@ function createSendMessageToThreadTool(
         message: {
           type: "string",
           description: "Follow-up message to send.",
+        },
+        urgent: {
+          type: "boolean",
+          description:
+            "Deliver to a running thread after its current tool calls finish, before its next model call. Default false.",
         },
       },
       required: ["thread_id", "message"],
@@ -295,7 +329,8 @@ function createSendMessageToThreadTool(
           },
         };
       }
-      return bridge.sendMessageToThread(ctx, { threadId, message });
+      const urgent = isRecord(params) && params.urgent === true;
+      return bridge.sendMessageToThread(ctx, { threadId, message, ...(urgent ? { urgent } : {}) });
     },
   };
 }
@@ -358,6 +393,53 @@ function createArchiveChildThreadsTool(
   };
 }
 
+function createStopChildThreadTool(
+  bridge: OrchestrationRuntimeBridge,
+): ToolDefinition<any, OrchestrationToolDetails> {
+  return {
+    name: stopChildThreadToolName,
+    label: "Stop child thread",
+    description:
+      "Stop a direct child thread whose work must end now, for example because its pull request was merged: its run ends, its queued messages are dropped, and its transcript notes who stopped it and why.",
+    promptSnippet: "stop_child_thread: stop a direct child thread whose work must end now.",
+    promptGuidelines: [
+      "Use stop_child_thread only when a child's work must end now, for example because its pull request was merged. It is not a way to make a child eligible for archive_child_threads.",
+      "Always give the reason; the child's transcript shows it.",
+    ],
+    parameters: {
+      type: "object",
+      properties: {
+        thread_id: {
+          type: "string",
+          description: "Direct child thread id returned by create_child_thread or list_threads.",
+        },
+        reason: {
+          type: "string",
+          description: "Why the child is stopped, shown in its transcript.",
+        },
+      },
+      required: ["thread_id", "reason"],
+    },
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const threadId = threadIdFromParams(params);
+      const reason = isRecord(params) ? stringParam(params, "reason") : undefined;
+      if (!threadId || !reason) {
+        const error = "stop_child_thread requires thread_id and reason.";
+        return {
+          content: [{ type: "text", text: error }],
+          details: {
+            action: stopChildThreadAction,
+            threadId: threadId ?? "",
+            reason: reason ?? "",
+            error,
+          },
+        };
+      }
+      return bridge.stopChildThread(ctx, { threadId, reason });
+    },
+  };
+}
+
 export function createOrchestrationRuntimeTools(
   bridge: OrchestrationRuntimeBridge,
 ): readonly ToolDefinition<any, OrchestrationToolDetails>[] {
@@ -367,6 +449,7 @@ export function createOrchestrationRuntimeTools(
     createReadThreadTool(bridge),
     createSendMessageToThreadTool(bridge),
     createArchiveChildThreadsTool(bridge),
+    createStopChildThreadTool(bridge),
   ];
 }
 
@@ -381,34 +464,37 @@ export function createOrchestrationRuntimeExtension(
     pi.on("session_start", (_event, ctx) => {
       threadContext = ctx;
     });
-    pi.events.on(archiveTaskEvent, (data) => {
+    // The bus is shared by the session's extensions; only this thread's own requests count.
+    const ownContext = (data: unknown) => {
       const ctx = threadContext;
-      if (!ctx || !isRecord(data) || data.sessionId !== ctx.sessionManager.getSessionId()) {
-        return;
-      }
+      return ctx && isRecord(data) && data.sessionId === ctx.sessionManager.getSessionId()
+        ? ctx
+        : undefined;
+    };
+    pi.events.on(archiveTaskEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx) return;
       bridge.archiveTask(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive request failed:", error);
       });
     });
     pi.events.on(notificationsMutedEvent, (data) => {
-      const ctx = threadContext;
-      if (!ctx || !isRecord(data) || data.sessionId !== ctx.sessionManager.getSessionId()) {
-        return;
-      }
+      const ctx = ownContext(data);
+      if (!ctx) return;
       bridge.muteNotifications(ctx);
     });
     pi.events.on(notifyEvent, (data) => {
-      const ctx = threadContext;
-      if (
-        !ctx ||
-        !isRecord(data) ||
-        data.sessionId !== ctx.sessionManager.getSessionId() ||
-        typeof data.body !== "string"
-      ) {
-        return;
-      }
+      const ctx = ownContext(data);
+      if (!ctx || !isRecord(data) || typeof data.body !== "string") return;
       bridge.notify(ctx, data.body).catch((error: unknown) => {
         console.error("[orchestration] notification request failed:", error);
+      });
+    });
+    pi.events.on(taskDoneEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx) return;
+      bridge.standDownTask(ctx).catch((error: unknown) => {
+        console.error("[orchestration] task stand-down failed:", error);
       });
     });
   };

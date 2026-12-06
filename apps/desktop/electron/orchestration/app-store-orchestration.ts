@@ -47,6 +47,7 @@ import {
   sendMessageToThreadAction,
   sendMessageToThreadFromToolOutput,
   sendMessageToThreadToolName,
+  stopChildThreadAction,
 } from "./orchestration-runtime";
 import type {
   ArchiveChildThreadsToolDetails,
@@ -55,6 +56,7 @@ import type {
   OrchestrationThreadListEntry,
   ReadThreadToolDetails,
   SendMessageToThreadToolDetails,
+  StopChildThreadToolDetails,
 } from "./orchestration-runtime";
 
 const CHILD_TITLE_LIMIT = 56;
@@ -69,6 +71,11 @@ const CHILD_START_TIMEOUT_MS = 10_000;
 const CHILD_RUNNING_FAILURE_GRACE_MS = 1_000;
 const pendingCreateChildThreadToolCalls = new Set<string>();
 const launchingChildren = new Set<string>();
+/**
+ * Children their parent stopped with stop_child_thread, by session key, until they run again.
+ * Such a child counts as finished for archive_child_threads whatever its last run's outcome.
+ */
+const stoppedByParent = new Set<string>();
 const execFileAsync = promisify(execFile);
 
 interface OrchestrationStateView {
@@ -106,8 +113,18 @@ interface OrchestrationOwnerHost {
    */
   archiveIdleSession(
     sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome: SessionRunOutcome },
+    expect: { readonly lastRunOutcome?: SessionRunOutcome },
   ): Promise<void>;
+  /**
+   * The Stop button's steps for a thread that is running or has queued messages; returns
+   * whether there was anything to stop. `dropNotice` forgets the notice owed to its parent.
+   */
+  stopThreadRunIfBusy(
+    sessionRef: SessionRef,
+    options?: { readonly dropNotice?: boolean },
+  ): Promise<boolean>;
+  /** A note shown in the thread's transcript and read by its model, starting no turn. */
+  appendThreadNote(sessionRef: SessionRef, text: string): Promise<void>;
   ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
   subscribeToSessionEvents(
     listener: (event: SessionDriverEvent, state: DesktopAppState) => void | Promise<void>,
@@ -134,7 +151,7 @@ interface OrchestrationOwnerHost {
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
     text: string,
-    options: { readonly rollbackOnError: true },
+    options: { readonly rollbackOnError: true; readonly deliverAs?: "steer" | "followUp" },
   ): Promise<string | undefined>;
 }
 
@@ -149,6 +166,11 @@ export interface OrchestrationOwner {
   /** At startup, reports runs the parent started that the app quit before they ended. */
   reportInterruptedChildRuns(): Promise<void>;
   cancelChildRunsForParent(parentRef: SessionRef): Promise<void>;
+  /**
+   * Forgets the completion notice owed for a child thread, for a stop whose parent needs no
+   * report: the parent asked for it, or is being archived or finished with it.
+   */
+  dropChildNotice(childRef: SessionRef): Promise<void>;
   sendChildThreadFollowUp(input: SendChildThreadFollowUpInput): Promise<DesktopAppState>;
   setChildSupervisionLoopGate(input: SetChildSupervisionLoopInput): Promise<DesktopAppState>;
   hydrateOrchestrationChildren(): Promise<void>;
@@ -178,8 +200,12 @@ export interface OrchestrationOwner {
   ): Promise<AgentToolResult<ReadThreadToolDetails>>;
   sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string },
+    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
   ): Promise<AgentToolResult<SendMessageToThreadToolDetails>>;
+  stopChildThreadToolResult(
+    parentRef: SessionRef,
+    input: { readonly threadId: string; readonly reason: string },
+  ): Promise<AgentToolResult<StopChildThreadToolDetails>>;
 }
 
 export function createOrchestrationOwner(store: OrchestrationOwnerHost): OrchestrationOwner {
@@ -190,6 +216,7 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     handleChildSessionEvent: (event) => handleChildSessionEvent(store, event),
     reportInterruptedChildRuns: () => reportInterruptedChildRuns(store),
     cancelChildRunsForParent: (parentRef) => cancelChildRunsForParent(store, parentRef),
+    dropChildNotice: (childRef) => dropChildNotice(store, childRef),
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
     setChildSupervisionLoopGate: (input) => setChildSupervisionLoopGate(store, input),
     hydrateOrchestrationChildren: () => hydrateOrchestrationChildren(store),
@@ -210,6 +237,8 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     readThreadToolResult: (parentRef, threadId) => readThreadToolResult(store, parentRef, threadId),
     sendMessageToThreadToolResult: (parentRef, input) =>
       sendMessageToThreadToolResult(store, parentRef, input),
+    stopChildThreadToolResult: (parentRef, input) =>
+      stopChildThreadToolResult(store, parentRef, input),
   };
 }
 
@@ -569,6 +598,16 @@ async function cancelChildRunsForParent(
   await Promise.all(children.map((child) => cancelChildRun(store, child)));
 }
 
+async function dropChildNotice(store: OrchestrationOwnerHost, childRef: SessionRef): Promise<void> {
+  const key = sessionKey(childRef);
+  const owed = store
+    .orchestrationChildren()
+    .filter((child) => child.noticeDue && sessionKey(childSessionRef(child)) === key);
+  if (owed.length === 0) return;
+  for (const child of owed) setNoticeDue(store, child.id, undefined);
+  await store.persistUiState();
+}
+
 async function createChildThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
@@ -705,11 +744,53 @@ async function archiveChildThreadsToolResult(
   };
 }
 
+async function stopChildThreadToolResult(
+  store: OrchestrationOwnerHost,
+  parentRef: SessionRef,
+  input: { readonly threadId: string; readonly reason: string },
+): Promise<AgentToolResult<StopChildThreadToolDetails>> {
+  await store.initialize();
+  const base = {
+    action: stopChildThreadAction,
+    threadId: input.threadId,
+    reason: input.reason,
+  } as const;
+  try {
+    const child = ownDirectChild(store, parentRef, input.threadId, "stopped");
+    const ref = childSessionRef(child);
+    if (!store.sessionFromState(ref)) throw new Error("Child thread was not found.");
+    await store.ensureSessionReady(ref);
+    // The parent asked for this stop, so it is owed no notice that the run ended.
+    const stopped = await store.stopThreadRunIfBusy(ref, { dropNotice: true });
+    const parentTitle = store.sessionFromState(parentRef)?.title ?? parentRef.sessionId;
+    await store.appendThreadNote(ref, `Stopped by parent thread "${parentTitle}": ${input.reason}`);
+    stoppedByParent.add(sessionKey(ref));
+    updateChildSupervisionLoop(store, child.id, "stop", `Stopped by parent: ${input.reason}`);
+    await store.persistUiState();
+    store.emit();
+    return {
+      content: [
+        {
+          type: "text",
+          text: stopped
+            ? `Stopped child thread ${child.id}: its run ended and its queued messages were dropped. It is idle and can be archived.`
+            : `Child thread ${child.id} was already idle; its transcript now notes the stop.`,
+        },
+      ],
+      details: { ...base, threadId: child.id, stopped },
+    };
+  } catch (error) {
+    const message = errorMessage(error);
+    return { content: [{ type: "text", text: message }], details: { ...base, error: message } };
+  }
+}
+
 /** Resolves an id only among the caller's own children, never the UI selection. */
 function ownDirectChild(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
   threadId: string,
+  action: "archived" | "stopped" = "archived",
 ): OrchestrationChildThread {
   const child = store
     .orchestrationChildren()
@@ -722,7 +803,7 @@ function ownDirectChild(
           sessionKey(childSessionRef(entry)) === threadId),
     );
   if (!child || sessionKey(childSessionRef(child)) === sessionKey(parentRef)) {
-    throw new Error("Only direct child threads of this thread can be archived.");
+    throw new Error(`Only direct child threads of this thread can be ${action}.`);
   }
   return child;
 }
@@ -745,7 +826,9 @@ async function archiveFinishedChild(
   const unfinished = unfinishedChildReason(store, ref);
   if (unfinished) throw new Error(`${unfinished}; it was not archived.`);
   // The app's copy of the outcome can trail the runtime; the driver re-checks it at the write.
-  await store.archiveIdleSession(ref, { lastRunOutcome: "completed" });
+  await store.archiveIdleSession(ref, {
+    lastRunOutcome: stoppedByParent.has(sessionKey(ref)) ? store.lastRunOutcome(ref) : "completed",
+  });
 }
 
 function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): void {
@@ -774,6 +857,8 @@ function unfinishedChildReason(store: OrchestrationOwnerHost, ref: SessionRef): 
     return "Child thread is running or has queued messages";
   if (status === "queued") return "Child thread has not started its work";
   if (status === "failed") return "Child thread's last run failed";
+  // Its parent ended this child's work on purpose; how the cut-off run ended does not matter.
+  if (stoppedByParent.has(sessionKey(ref))) return undefined;
   const outcome = store.lastRunOutcome(ref);
   if (outcome === "stopped") return "Child thread's last run was stopped before it finished";
   if (outcome === "incomplete") return "Child thread's last turn did not end with a reply";
@@ -856,7 +941,7 @@ async function readThreadToolResult(
 async function sendMessageToThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
-  input: { readonly threadId: string; readonly message: string },
+  input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
 ): Promise<AgentToolResult<SendMessageToThreadToolDetails>> {
   const target = resolveThreadTarget(store, parentRef, input.threadId);
   if (typeof target === "string") {
@@ -899,12 +984,18 @@ async function sendMessageToThreadToolResult(
         input.message,
       )
     : input.message;
+  // An urgent message steers a running recipient: pi hands it over once the current tool
+  // calls finish, before the next model call. For an idle recipient it makes no difference.
+  const deliverAs = input.urgent ? "steer" : "followUp";
   // Another project's thread may be mid-edit by the user; leave its composer alone.
   const deliver = () =>
     crossProject
-      ? store.deliverBackgroundInstruction(target.sessionRef, delivered, { rollbackOnError: true })
+      ? store.deliverBackgroundInstruction(target.sessionRef, delivered, {
+          rollbackOnError: true,
+          deliverAs,
+        })
       : store.submitComposerToSession(target.sessionRef, input.message, [], {
-          deliverAs: "followUp",
+          deliverAs,
           allowCommands: false,
         });
   try {
@@ -1160,6 +1251,9 @@ function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDr
     return;
   }
   const key = sessionKey(event.sessionRef);
+  if (stoppedByParent.has(key) && store.sessionFromState(event.sessionRef)?.status === "running") {
+    stoppedByParent.delete(key);
+  }
   const child = store
     .orchestrationChildren()
     .find((entry) => entry.noticeDue && sessionKey(childSessionRef(entry)) === key);

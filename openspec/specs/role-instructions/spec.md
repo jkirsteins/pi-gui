@@ -111,3 +111,63 @@ The lead's instructions SHALL tell the lead that a brief with an effort above th
 - **WHEN** the Build section of the lead's instructions is read
 - **THEN** it says an effort above the role's default needs a `Reason:` line right after the header, and that a brief without it is refused
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead adds a Reason line when it raises effort"`
+
+### Requirement: The babysitter never pushes to a finished pull request
+
+The babysitter's instructions SHALL tell it to re-check the pull request's state immediately before every push, and to push nothing, stop its scheduled task and report to the lead if the pull request is merged or closed.
+
+#### Scenario: Re-check before push
+
+- **WHEN** the babysitter's instructions are read
+- **THEN** they require a pull request state check immediately before every push, and say to push nothing and stop when it is merged or closed
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter re-checks the pull request before every push"`
+
+### Requirement: The babysitter targets its own thread as current
+
+The babysitter's instructions SHALL tell it to create its wake-up with `session_id: "current"`.
+
+#### Scenario: Wake-up target
+
+- **WHEN** the babysitter's instructions are read
+- **THEN** the step that creates the wake-up names `session_id: "current"` as the target
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter creates its wake-up with session_id current"`
+
+### Requirement: The lead stops the babysitter before merging
+
+The lead's Monitor instructions SHALL tell it, before running the merge, to stop the PR Babysitter with `stop_child_thread` unless it is idle.
+
+#### Scenario: Merge steps
+
+- **WHEN** the lead's Monitor instructions are read
+- **THEN** a merge step that comes before `gh pr merge` says to stop the PR Babysitter with `stop_child_thread` unless it is idle
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead stops the babysitter before merging"`
+
+### Requirement: The merge card is the user's go-ahead
+
+The lead's Monitor instructions SHALL say that the app shows a merge card when the pull request is ready, that a `merge-approved` message counts as the user telling the lead to merge, and that the lead does not ask in prose whether to merge. The rule that the lead merges only on the user's word SHALL stay.
+
+#### Scenario: Lead Monitor instructions
+
+- **WHEN** the Monitor section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** it mentions `merge-approved` as the user telling the lead to merge, tells the lead not to ask in prose whether to merge, and still says to merge only when the user says so
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead treats the merge card as the go-ahead and does not ask in prose"`
+
+### Requirement: The lead starts each worker once
+
+The lead's instructions SHALL tell it to start each worker role at most once per task and to send every later piece of work for a role (a failed gate, added scenarios, review fixes) to that role's existing thread with `send_message_to_thread`. They SHALL say workers are listed under Task state, a second thread for a role is refused, and an unknown (archived) worker may be replaced.
+
+#### Scenario: Later work goes to the same worker
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** the Build section says the implementer is started once and later work for it goes to the same thread with `send_message_to_thread`, says workers are listed under Task state and a second thread for a role is refused, explains when a worker may be replaced, and does not contain "one implementer at a time"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts each worker role once and sends later work to the same thread"`
+
+### Requirement: The babysitter does not start an implementer
+
+The babysitter's instructions SHALL tell it to send a fix that changes behaviour to the lead with `send_message_to_thread`, so the lead hands it to the task's implementer. They SHALL NOT tell the babysitter to call `create_child_thread` or to write an implementer brief.
+
+#### Scenario: Behaviour fixes go through the lead
+
+- **WHEN** the babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
+- **THEN** they say a behaviour-changing fix goes to the lead with `send_message_to_thread`, and they contain neither `create_child_thread` nor `Role: implementer`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter sends behaviour fixes to the lead and starts no implementer"`

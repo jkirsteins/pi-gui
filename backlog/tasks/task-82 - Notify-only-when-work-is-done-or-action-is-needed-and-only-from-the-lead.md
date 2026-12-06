@@ -1,9 +1,10 @@
 ---
 id: TASK-82
 title: Notify only when work is done or action is needed, and only from the lead
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T13:04:36Z'
+updated_date: '2026-12-06T21:35:11Z'
 labels:
   - notifications
   - lifecycle
@@ -51,3 +52,9 @@ Related: TASK-22 (parent told when a child finishes) - once the lead is woken by
 - [ ] #5 Notification policy lives outside the fork's notification manager, which only applies a per-session signal
 - [ ] #6 apps/desktop/tests/core/notifications.spec.ts covers the worker-silent and lead-notifies cases and pnpm check exits 0
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: quiet-notifications. Decided in discuss: workers notify for nothing (dialogs included); the lead notifies only for its cards, its failures, reaching monitor (once) and done (through the archive offer card), never on a turn end; threads without a role keep failures and dialogs but lose finished-run notifications; the Background completion setting is removed.
+<!-- SECTION:NOTES:END -->

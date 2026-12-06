@@ -6,6 +6,7 @@ import {
   pendingModalDialog,
   pendingQuestion,
   splitDialogsOnLeave,
+  splitQuestionTitle,
 } from "../../contracts/question-dialogs";
 
 const confirm: SessionExtensionDialogRecord = {
@@ -72,5 +73,13 @@ test("without an open question a message is queued as the window asked, a follow
   expect(composerDelivery({ requested: "steer", userSubmit: true, hasQuestion: false })).toEqual({
     deliverAs: "steer",
     closesQuestions: false,
+  });
+});
+
+test("a question's first line is its heading and the lines after it are its context", () => {
+  expect(splitQuestionTitle("Which way?")).toEqual({ heading: "Which way?", context: "" });
+  expect(splitQuestionTitle("Which way?\n\n## Found\n\n- one\n- two\n")).toEqual({
+    heading: "Which way?",
+    context: "## Found\n\n- one\n- two",
   });
 });

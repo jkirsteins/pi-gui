@@ -5,12 +5,14 @@ The sidebar row for a lead thread currently has three places that can carry stat
 ## Goals / Non-Goals
 
 **Goals:**
+
 - One status mark per row, one colour per meaning.
 - Running rolls up from nested threads; waiting keeps rolling up and wins.
 - Fix the chevron-to-status spacing and the off-centre, overlapping hover actions.
 - Show when a task's pull request is ready to merge, as a "needs you" signal distinct from an open question.
 
 **Non-Goals:**
+
 - Rolling up nested failed or unseen state. A failed or finished worker wakes its lead; the lead's own state is what the user acts on.
 - Changing the stage badge, the waiting mark's look, or the tree indentation step.
 
