@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T20:10:12Z'
-updated_date: '2026-12-06T20:12:38Z'
+updated_date: '2026-12-06T20:13:44Z'
 labels:
   - lifecycle
   - plugin
@@ -66,4 +66,26 @@ At 19:48:20 UTC the lead thread of "Bundle lifecycle" (session 01a24c6e-5fb6-742
 - Immediate: relaunch from a build of jk (which has the built-in and Resources/lifecycle), or restore the settings entry until then.
 - AC #3: the failure is silent because nothing checks that the lifecycle is present. pi-gui (main or driver), not the plugin, should check at session start whether the cwd is a task worktree with openspec/config.yaml but no lifecycle extension loaded, under either name (built-in <inline:pi-gui-lifecycle> or a package). If so it should warn visibly in the thread and the dock. The plugin cannot warn about its own absence. The same check covers the built-in being switched off in Settings (disabledBuiltinExtensions), which fails the same silent way.
 - AC #4: a regression test can start a session in a task-worktree fixture with openspec/config.yaml and no lifecycle loaded (no package entry, built-in absent or disabled), then assert that the warning appears. Today it does not.
+
+## Follow-up: the state.json and provider split (checked after a334588c)
+
+The split does not change the root cause. Both halves follow from where each thread came from.
+
+**The state files in 4494ef, ae35d2, e3e470 and af1955 were written by the lifecycle, but in older lead threads that loaded it before 19:48:20 UTC.** Each of these worktrees has a lead session started before the cutoff (18:27, 18:06, 19:36 and 18:00 UTC). Each lead has a lifecycle-role lead entry and still has the plugin in memory. Each state.json was created (birth time) before the cutoff: 18:27:38, 18:06:37, 19:36:23 and 18:00:39. The last write after the cutoff matches a set_stage result in that pre-cutoff lead to the second:
+
+- 4494ef: mtime 19:54:06, set_stage review at 19:54:05/06
+- ae35d2: mtime 19:55:01, set_stage build returned at 19:55:01 (called 19:45:06, then waited for design approval)
+- e3e470: mtime 19:55:51, set_stage build returned at 19:55:51
+- af1955: mtime 19:58:34, set_stage review at 19:58:33/34
+
+The post-cutoff threads in those worktrees did not write the files. They are worker children those leads created with create_child_thread: 4494ef reviewer at 19:54:11, ae35d2 implementer at 19:55:22, e3e470 implementer at 19:56:02, af1955 reviewer at 19:58:41. All four have no lifecycle-role entry. They ran without the lifecycle while their leads still had it. The four worktrees without a state.json have only post-cutoff threads, and these are user-started. So no lead with the plugin loaded ever ran there.
+
+**The provider split is a symptom, not a cause.** The "anthropic only" threads are exactly those worker children. A new thread starts on anthropic/claude-opus-5-5 high. Before the cutoff, the lifecycle's input handler then switched a worker to its roles.json model, in the same millisecond as it wrote the lifecycle-role entry:
+
+- 4494ef implementer at 19:44:34.450-.451: claude-bridge/claude-sonnet-5-5, medium
+- af1955 implementer at 19:44:24.461: same switch
+
+After the cutoff no handler ran, so the children stayed on anthropic/claude-opus-5-5 high. That ignores their briefs; for example, e3e470's "Effort: medium" implementer ran at high. The claude-bridge threads are user-started. The app switches them to the default provider in settings.json (claude-bridge) about 60 ms after creation, before any message and with no role entry. For example, b99474 switched at 19:52:22.232. That happens with or without the lifecycle.
+
+Side effect worth noting for the fix: an active lead keeps the lifecycle for its whole session, but every thread it creates is built from current settings. One task can therefore run partly with and partly without the lifecycle. Here the implementers and reviewers of four tasks ran without role prompts, model or effort, which is another reason for the visible warning in AC #3.
 <!-- SECTION:NOTES:END -->
