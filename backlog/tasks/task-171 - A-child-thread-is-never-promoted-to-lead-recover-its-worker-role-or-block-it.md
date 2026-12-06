@@ -4,6 +4,7 @@ title: 'A child thread is never promoted to lead: recover its worker role or blo
 status: In Progress
 assignee: []
 created_date: '2026-12-06T22:14:19Z'
+updated_date: '2026-12-06T22:22:21Z'
 labels:
   - lifecycle
   - plugin
@@ -42,3 +43,9 @@ Related: TASK-90 (one worker per role; blocks Role: lead briefs), TASK-146 (life
 - [ ] #3 create_child_thread without a Role header is refused in an active task
 - [ ] #4 A thread already saved as lead but whose first user message is a brief is corrected
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: Picked up as OpenSpec change single-lead-per-task (worktree is-any-backlog-tas-d8a280, draft PR #39). User decisions: also record the lead's session id and block any other lead; no takeover path, the lead is fixed for the task's life. Commit 1420973d on jk already reads the role from the first saved message for threads with no saved role; this change adds correction of saved leads, the lead record (.pi/task/lead.json) and refusing unbriefed create_child_thread in a task.
+<!-- SECTION:NOTES:END -->
