@@ -38,11 +38,17 @@ import {
   type TaskState,
 } from "../src/state.ts";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const packageRoot = resolve(here, "..");
-const prompt = (name: string) =>
-  readFileSync(join(packageRoot, "prompts", `${name}.md`), "utf8").trim();
-const roleTable = JSON.parse(readFileSync(join(packageRoot, "roles.json"), "utf8")) as RoleTable;
+interface Assets {
+  prompt: (name: string) => string;
+  roleTable: RoleTable;
+}
+
+function loadAssets(root: string): Assets {
+  return {
+    prompt: (name) => readFileSync(join(root, "prompts", `${name}.md`), "utf8").trim(),
+    roleTable: JSON.parse(readFileSync(join(root, "roles.json"), "utf8")) as RoleTable,
+  };
+}
 
 const ROLE_ENTRY = "lifecycle-role";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
@@ -96,7 +102,7 @@ function showStage(ctx: ExtensionContext, stage: Stage): void {
   ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
 }
 
-export default function lifecycle(pi: ExtensionAPI) {
+function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
   let announced = false;
@@ -612,4 +618,14 @@ export default function lifecycle(pi: ExtensionAPI) {
       return text(report.join("\n"));
     },
   });
+}
+
+/** Creates the lifecycle extension reading its prompts and roles table from `root`. */
+export function createLifecycle(root: string) {
+  return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root));
+}
+
+// The root comes from the file's own location, so this works when pi loads the plugin as a package.
+export default function standaloneLifecycle(pi: ExtensionAPI) {
+  createLifecycle(resolve(dirname(fileURLToPath(import.meta.url)), ".."))(pi);
 }
