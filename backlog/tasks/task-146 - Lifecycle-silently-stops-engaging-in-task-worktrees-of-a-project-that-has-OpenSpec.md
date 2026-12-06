@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T20:10:12Z'
-updated_date: '2026-12-06T21:25:01Z'
+updated_date: '2026-12-06T21:25:22Z'
 labels:
   - lifecycle
   - plugin
@@ -35,6 +35,8 @@ Not yet known: whether the extension stopped loading, place.active became false,
 - [ ] #2 A thread started in a task worktree of a project with openspec/config.yaml always runs under the lifecycle, including after the conditions that caused this failure
 - [ ] #3 When the lifecycle should apply but cannot (load failure, unreadable state, or similar), the thread and the user are told so visibly instead of the thread silently running without it
 - [ ] #4 A regression test reproduces the root cause and fails without the fix
+- [ ] #5 A thread with earlier turns that first meets the lifecycle (for example after a relaunch) is not silently restarted at stage discuss: it is told it ran without the lifecycle and the user decides how to continue
+- [ ] #6 A thread that has a parent thread is never made a task lead by a plain message, even when it has no saved role
 <!-- AC:END -->
 
 ## Implementation Notes
