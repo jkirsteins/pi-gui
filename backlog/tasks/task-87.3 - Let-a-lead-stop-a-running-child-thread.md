@@ -1,9 +1,10 @@
 ---
 id: TASK-87.3
 title: Let a lead stop a running child thread
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T14:43:36Z'
+updated_date: '2026-12-06T20:07:21Z'
 labels:
   - orchestration
   - lifecycle
@@ -34,3 +35,9 @@ Constraint to reconcile in design: the archive_child_threads tool guidance says 
 - [ ] #5 A parent can send a message that reaches a running child before the child's current turn ends
 - [ ] #6 An Electron or core test covers stopping a child mid-tool-call and then archiving it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06 as part of OpenSpec change stop-babysitter-after-merge (with all of TASK-87).
+<!-- SECTION:NOTES:END -->
