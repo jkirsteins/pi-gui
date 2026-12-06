@@ -30,6 +30,10 @@ up.
   terminal pi.
 - Attachments in the composer are not consumed by a shell command. They stay for the next
   message.
+- Only the user's own composer runs shell commands: a message starting with `!` that an agent
+  sends to a thread, or that a scheduled task delivers, is refused.
+- When an agent reads a thread, its shell commands are included: command and output for `!`,
+  the command alone for `!!`.
 
 ## Capabilities
 

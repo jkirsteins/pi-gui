@@ -14,6 +14,11 @@
 - [x] 2.3 Timeline Shell card (command, streaming output, exit code, cancelled, not-shared marker), i18n strings; verify with the run, failure, streaming, new-thread, context, stop, history and restart tests.
 - [x] 2.4 Queued message row for a shell command without the steer action; verify with "shell command sent mid-turn is queued without steer".
 
+## 4. Agent and scheduled messages
+
+- [ ] 4.1 Tests for the `!` guard on agent messages and scheduled instructions; verify with "agent message starting with bang is refused" and "scheduled instruction starting with bang is refused".
+- [ ] 4.2 Test for shell commands in the read-thread transcript; verify with "read thread shows shell commands and hides double bang output".
+
 ## 3. Integration
 
 - [x] 3.1 Run every scenario's `Verified by` command and `pnpm check`; fix what fails.

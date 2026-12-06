@@ -149,3 +149,33 @@ returned operations are used to run it.
 - **WHEN** an extension returns operations for `user_bash` whose execution prints `via-operations`, and the user sends `!echo local`
 - **THEN** the Shell card shows `via-operations` and not `local`
 - **Verified by:** `pnpm build:shared && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/shell-commands.test.mts "user_bash extension operations run the command"`
+
+### Requirement: Only the user's composer runs shell commands
+
+The system SHALL run a `!` or `!!` message as a shell command only when the user sends it from
+the composer, and SHALL refuse, with an error that says so, a message starting with `!` that an
+agent sends to a thread or that a scheduled task delivers, without running it or sending it to
+the model.
+
+#### Scenario: An agent cannot run a shell command in another thread
+
+- **WHEN** an agent sends `!touch agent-ran` to another thread with the send-message-to-thread tool
+- **THEN** the tool returns an error saying shell commands run only from the composer, the file `agent-ran` is not created, and the target thread shows no Shell card and no new message
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:shell-commands -g "agent message starting with bang is refused"`
+
+#### Scenario: A scheduled task cannot run a shell command
+
+- **WHEN** a scheduled task whose instruction is `!touch scheduled-ran` runs
+- **THEN** the file `scheduled-ran` is not created, no Shell card appears, and no request reaches the model
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:shell-commands -g "scheduled instruction starting with bang is refused"`
+
+### Requirement: Agents reading a thread see its shell commands
+
+The system SHALL include each shell command in the thread transcript an agent reads, as the
+command and its output for `!`, and as the command alone for `!!`.
+
+#### Scenario: read_thread shows shared output and hides private output
+
+- **WHEN** a thread holds `!echo shared-out` and `!!echo private-out`, and an agent reads that thread with the read-thread tool
+- **THEN** the text it gets contains both commands and `shared-out`, and does not contain `private-out`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:shell-commands -g "read thread shows shell commands and hides double bang output"`
