@@ -1,10 +1,10 @@
 ---
 id: TASK-115
 title: Offer lifecycle setup when a thread starts in a git project without OpenSpec
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T17:47:31Z'
-updated_date: '2026-12-06T20:10:01Z'
+updated_date: '2026-12-06T20:18:46Z'
 labels:
   - lifecycle
   - plugin
@@ -45,3 +45,9 @@ Decided by the user (2026-12-06, later): be opinionated. Setup is the recommende
 - [ ] #9 Projects that are not git repositories, and the primary checkout itself, are not offered the setup
 - [ ] #10 Tests in plugins/lifecycle/test cover the offer, the decline memory, and the setup against a real temporary git repository, including AGENTS.md creation, idempotent section update, and the CLAUDE.md cases (missing, already a symlink, regular file with extra content); an Electron test asserts the no-lifecycle marker
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: lifecycle-setup-offer (branch pi/we-had-an-agent-im-262744). In design, awaiting the user's approval.
+<!-- SECTION:NOTES:END -->
