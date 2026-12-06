@@ -1,4 +1,6 @@
 import { access, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
@@ -472,5 +474,67 @@ test("a switched off bundled server stays off after a restart", async () => {
   } finally {
     await second.close();
     await oauth.close();
+  }
+});
+
+test("a thread reads a local page through the bundled chrome devtools server", async () => {
+  test.setTimeout(180_000);
+  const knownText = "Bundled Chrome Page 4821";
+  const page = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(`<!doctype html><title>${knownText}</title><h1>${knownText}</h1>`);
+  });
+  await new Promise<void>((resolve) => page.listen(0, "127.0.0.1", resolve));
+  const pageUrl = `http://127.0.0.1:${(page.address() as AddressInfo).port}/`;
+  const prompt = "Open the local page and read it";
+  const newPage = "mcp__chrome_devtools__new_page";
+  const snapshot = "mcp__chrome_devtools__take_snapshot";
+  // Find new_page, open the page, find take_snapshot, take it of that page, then answer with what
+  // it read.
+  const model = await startScriptedOpenAiServer((request): ScriptedReply => {
+    const asked = request.messages.findLastIndex((message) => message.role === "user");
+    if (request.messages[asked]?.content !== prompt) return { text: "Thread title" };
+    const results = request.messages.slice(asked).filter((message) => message.role === "tool");
+    switch (results.length) {
+      case 0:
+        return { tool: "tool_search", args: { query: "new_page" } };
+      case 1:
+        return request.toolNames.includes(newPage)
+          ? { tool: newPage, args: { url: pageUrl } }
+          : { text: `Search found no ${newPage}: ${results[0]?.content}` };
+      case 2:
+        return { tool: "tool_search", args: { query: "take_snapshot" } };
+      case 3: {
+        // Page tools take the id of their page, which new_page lists as the selected one.
+        const pageId = /^(\d+): .*\[selected\]/m.exec(results[1]?.content ?? "")?.[1];
+        return request.toolNames.includes(snapshot)
+          ? { tool: snapshot, args: { pageId: Number(pageId) } }
+          : { text: `Search found no ${snapshot}: ${results[2]?.content}` };
+      }
+      default:
+        return { text: `Snapshot read: ${results.at(-1)?.content}` };
+    }
+  });
+  const fixture = await setUp({ bundled: { "chrome-devtools": true }, model });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await openMcpSettings(window);
+    const chromeRow = row(window, "chrome-devtools");
+    await expect(chromeRow.getByTestId("mcp-server-bundled")).toBeVisible();
+    const state = chromeRow.getByTestId("mcp-server-state");
+    await expect(state).toHaveAttribute("data-state", "connected", { timeout: 60_000 });
+    await expect(state).toHaveText(/^Connected, \d+ tools$/);
+    await backToApp(window);
+
+    await createNamedThread(window, "Chrome DevTools thread");
+    await send(window, prompt);
+    const answer = window.getByTestId("transcript").getByText(/^Snapshot read:/);
+    await expect(answer).toContainText(knownText, { timeout: 90_000 });
+  } finally {
+    await harness.close();
+    await model.close();
+    page.closeAllConnections();
+    await new Promise<void>((resolve) => page.close(() => resolve()));
   }
 });
