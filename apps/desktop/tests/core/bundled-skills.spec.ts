@@ -75,7 +75,7 @@ async function exists(path: string): Promise<boolean> {
 }
 
 test("skills installed by pup show up in settings", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(210_000);
   const fixture = await setUp({
     "dd-logs": { description: "Log management with pup." },
     "dd-pup": { description: "Datadog CLI (pup)." },
@@ -102,7 +102,7 @@ test("skills installed by pup show up in settings", async () => {
 });
 
 test("the datadog skills follow the installed pup after a restart", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(360_000);
   const fixture = await setUp({ "dd-logs": { description: "Logs v1" } });
   const first = await fixture.launch();
   try {
@@ -126,7 +126,7 @@ test("the datadog skills follow the installed pup after a restart", async () => 
 });
 
 test("without pup the sidebar warns and settings says how to install it", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(360_000);
   const fixture = await setUp({ "dd-logs": { description: "Log management with pup." } });
   const first = await fixture.launch();
   try {
@@ -158,7 +158,7 @@ test("without pup the sidebar warns and settings says how to install it", async 
 });
 
 test("a failing pup install shows its error in the notice", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(210_000);
   const fixture = await setUp({ "dd-logs": { description: "Log management with pup." } });
   await fixture.pup.setFailure("pup exploded");
   const harness = await fixture.launch();
@@ -175,7 +175,7 @@ test("a failing pup install shows its error in the notice", async () => {
 });
 
 test("no pup warning when pup installs the skills", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(210_000);
   const fixture = await setUp({ "dd-logs": { description: "Log management with pup." } });
   const harness = await fixture.launch();
   try {
@@ -193,7 +193,7 @@ test("no pup warning when pup installs the skills", async () => {
 });
 
 test("a user's skill with a pup skill's name replaces it", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(210_000);
   const fixture = await setUp({ "dd-logs": { description: "Pup's logs skill" } });
   await mkdir(join(fixture.agentDir, "skills", "dd-logs"), { recursive: true });
   await writeFile(

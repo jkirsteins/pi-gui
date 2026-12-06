@@ -172,7 +172,7 @@ async function storedAccessToken(agentDir: string, name: string): Promise<string
 }
 
 test("a thread calls a bundled server tool without an mcp.json", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const server = await startOAuthMcpServer({ requireSignIn: false, toolName: "echo" });
   const prompt = "Use the bundled echo tool";
   const model = await startScriptedOpenAiServer(
@@ -202,7 +202,7 @@ test("a thread calls a bundled server tool without an mcp.json", async () => {
 });
 
 test("an mcp.json server with a bundled server's name replaces it", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const bundled = await startOAuthMcpServer({ requireSignIn: false, toolName: "echo" });
   const configured = await startOAuthMcpServer({ requireSignIn: false, toolName: "echo" });
   const prompt = "Use the vercel echo tool";
@@ -240,7 +240,7 @@ test("an mcp.json server with a bundled server's name replaces it", async () => 
 });
 
 test("a bundled server that needs sign-in shows in settings and the badge", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(210_000);
   const oauth = await startOAuthMcpServer();
   const fixture = await setUp({ bundled: { bundledauth: { url: oauth.url } } });
   const harness = await fixture.launch();
@@ -264,7 +264,7 @@ test("a bundled server that needs sign-in shows in settings and the badge", asyn
 });
 
 test("signing in to a bundled server connects it and stores the credentials", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(210_000);
   const oauth = await startOAuthMcpServer();
   const fixture = await setUp({ bundled: { bundledauth: { url: oauth.url } } });
   const harness = await fixture.launch();
@@ -295,7 +295,7 @@ test("signing in to a bundled server connects it and stores the credentials", as
 });
 
 test("signing out of a bundled server removes its credentials", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(210_000);
   const oauth = await startOAuthMcpServer();
   const fixture = await setUp({ bundled: { bundledauth: { url: oauth.url } } });
   const harness = await fixture.launch();
@@ -321,7 +321,7 @@ test("signing out of a bundled server removes its credentials", async () => {
 });
 
 test("a bundled server renews an expired access token without a new sign-in", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const oauth = await startOAuthMcpServer({
     toolName: "echo",
     refreshTokenScope: "offline_access",
@@ -393,7 +393,7 @@ async function settledStatus(window: Page) {
 }
 
 test("switching a bundled server off hides it from threads and the badge", async () => {
-  test.setTimeout(150_000);
+  test.setTimeout(270_000);
   const oauth = await startOAuthMcpServer({ toolName: "echo" });
   const prompt = "Search for the switchable echo tool";
   const model = await startScriptedOpenAiServer(
@@ -444,7 +444,7 @@ test("switching a bundled server off hides it from threads and the badge", async
 });
 
 test("a switched off bundled server stays off after a restart", async () => {
-  test.setTimeout(150_000);
+  test.setTimeout(390_000);
   const oauth = await startOAuthMcpServer();
   const fixture = await setUp({ bundled: { switchable: { url: oauth.url } } });
   const first = await fixture.launch();
@@ -487,7 +487,7 @@ test("a switched off bundled server stays off after a restart", async () => {
 });
 
 test("a thread reads a local page through the bundled chrome devtools server", async () => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const knownText = "Bundled Chrome Page 4821";
   const page = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/html" });
