@@ -620,7 +620,7 @@ function indicatorsFor(
   );
 }
 
-test("idle parent shows children-running while a child runs", () => {
+test("idle parent shows running while a child runs", () => {
   const indicators = indicatorsFor(
     [
       session("parent", "Parent", { updatedAt: isoDaysAgo(0) }),
@@ -629,7 +629,7 @@ test("idle parent shows children-running while a child runs", () => {
     ],
     [link("a", "parent", "idle"), link("b", "parent", "busy")],
   );
-  expect(indicators).toEqual({ parent: "children-running", idle: "none", busy: "running" });
+  expect(indicators).toEqual({ parent: "running", idle: "none", busy: "running" });
 });
 
 test("running grandchild rolls up to every ancestor", () => {
@@ -641,8 +641,8 @@ test("running grandchild rolls up to every ancestor", () => {
     ],
     [link("a", "parent", "mid"), link("b", "mid", "leaf")],
   );
-  expect(indicators.parent).toBe("children-running");
-  expect(indicators.mid).toBe("children-running");
+  expect(indicators.parent).toBe("running");
+  expect(indicators.mid).toBe("running");
   expect(indicators.leaf).toBe("running");
 });
 
@@ -650,7 +650,11 @@ test("archived or pinned children do not roll up", () => {
   const indicators = indicatorsFor(
     [
       session("parent", "Parent", { updatedAt: isoDaysAgo(0) }),
-      session("pin", "Pinned", { updatedAt: isoDaysAgo(0), status: "running", pinnedAt: isoDaysAgo(0) }),
+      session("pin", "Pinned", {
+        updatedAt: isoDaysAgo(0),
+        status: "running",
+        pinnedAt: isoDaysAgo(0),
+      }),
       session("arch", "Archived", {
         updatedAt: isoDaysAgo(0),
         status: "running",
@@ -671,8 +675,8 @@ test("status mark priority with nested threads", () => {
   }> = [
     { parent: { status: "running" }, child: { status: "running" }, expected: "running" },
     { parent: { status: "running" }, child: {}, childAsks: true, expected: "waiting" },
-    { parent: { status: "failed" }, child: { status: "running" }, expected: "children-running" },
-    { parent: { hasUnseenUpdate: true }, child: { status: "running" }, expected: "children-running" },
+    { parent: { status: "failed" }, child: { status: "running" }, expected: "running" },
+    { parent: { hasUnseenUpdate: true }, child: { status: "running" }, expected: "running" },
     { parent: {}, child: { status: "failed" }, expected: "none" },
     { parent: {}, child: { hasUnseenUpdate: true }, expected: "none" },
   ];

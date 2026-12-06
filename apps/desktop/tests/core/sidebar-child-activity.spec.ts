@@ -73,6 +73,11 @@ async function openScene(name: string): Promise<Scene> {
     scrubProviderEnv: true,
   });
   const window = await harness.firstWindow();
+  // Parents start collapsed; open this one so the worker row exists.
+  await window
+    .getByRole("button", { name: `Expand children of ${PARENT_TITLE}`, exact: true })
+    .click();
+  await expect(window.locator(`.session-row[data-session-id="${child.sessionId}"]`)).toBeVisible();
   return {
     harness,
     window,
@@ -119,52 +124,61 @@ async function collapseParent(scene: Scene): Promise<void> {
   await expect(row(scene, scene.childRef.sessionId)).toHaveCount(0);
 }
 
-test("parent shows children working while a child runs", async () => {
+test("parent shows the running spinner while a child runs", async () => {
   test.setTimeout(60_000);
   const scene = await openScene("run");
   try {
     const parent = row(scene, scene.parentId);
+    const mark = parent.locator(".session-row__leading .session-row__status--running");
     await expect(parent).toHaveAttribute("data-sidebar-indicator", "none");
 
     await setChildStatus(scene, "running", "child-run");
-    await expect(parent).toHaveAttribute("data-sidebar-indicator", "children-running");
-    await expect(parent.locator(".session-row__status--children-running")).toHaveCount(1);
-    await expect(parent.locator(".session-row__status--children-running")).toHaveAttribute(
-      "title",
-      "A child thread is working",
-    );
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "running");
+    await expect(parent.locator(".session-row__status--running")).toHaveCount(1);
+    await expect(mark).toHaveCount(1);
 
     await collapseParent(scene);
-    await expect(parent).toHaveAttribute("data-sidebar-indicator", "children-running");
-    await expect(parent.locator(".session-row__status--children-running")).toHaveCount(1);
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "running");
+    await expect(parent.locator(".session-row__status--running")).toHaveCount(1);
+    await expect(mark).toHaveCount(1);
 
     await setChildStatus(scene, "idle", "child-run");
-    await expect(parent).not.toHaveAttribute("data-sidebar-indicator", "children-running");
-    await expect(parent.locator(".session-row__status--children-running")).toHaveCount(0);
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "none");
+    await expect(parent.locator(".session-row__status--running")).toHaveCount(0);
   } finally {
     await scene.harness.close();
   }
 });
 
-test("children working mark differs from the running spinner", async () => {
+test("lead and worker spinners look the same", async () => {
   test.setTimeout(60_000);
   const scene = await openScene("look");
   try {
     await setChildStatus(scene, "running", "child-run");
-    const childMark = row(scene, scene.childRef.sessionId).locator(
-      ".session-row__status--running",
-    );
-    const parentMark = row(scene, scene.parentId).locator(
-      ".session-row__status--children-running",
-    );
+    const childMark = row(scene, scene.childRef.sessionId).locator(".session-row__status--running");
+    const parentMark = row(scene, scene.parentId).locator(".session-row__status--running");
     await expect(childMark).toHaveCount(1);
     await expect(parentMark).toHaveCount(1);
     const borderTop = (locator: typeof childMark) =>
       locator.evaluate((element) => getComputedStyle(element).borderTopColor);
     const running = await borderTop(childMark);
-    const childrenRunning = await borderTop(parentMark);
     expect(running).not.toBe("");
-    expect(childrenRunning).not.toBe(running);
+    expect(await borderTop(parentMark)).toBe(running);
+  } finally {
+    await scene.harness.close();
+  }
+});
+
+test("a collapsed busy parent shows one mark", async () => {
+  test.setTimeout(60_000);
+  const scene = await openScene("one");
+  try {
+    const parent = row(scene, scene.parentId);
+    await setChildStatus(scene, "running", "child-run");
+    await collapseParent(scene);
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "running");
+    await expect(parent.locator(".session-row__status")).toHaveCount(1);
+    await expect(parent.locator(".session-row__workers")).toHaveCount(0);
   } finally {
     await scene.harness.close();
   }
