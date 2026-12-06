@@ -1,0 +1,117 @@
+import { execFile } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { expect, test } from "@playwright/test";
+import {
+  launchDesktop,
+  makeGitWorkspace,
+  makeUserDataDir,
+  seedAgentDir,
+  startThreadFromSurface,
+  waitForWorkspaceByPath,
+  writeProjectExtension,
+} from "../helpers/electron-app";
+
+const run = promisify(execFile);
+const QUESTION =
+  "This project has no OpenSpec, so the task lifecycle is off in this thread: no stages, no edit guard and no always-push. Set up OpenSpec and the lifecycle now? This initialises OpenSpec and adds agent instructions in the primary checkout, and commits only those files.";
+const SETUP_OPTION = "Set up OpenSpec and the lifecycle (recommended)";
+const CONTINUE_OPTION = "Continue without the lifecycle";
+const OFF_STATUS = "Lifecycle off: no OpenSpec in this project";
+
+// Only model streaming is scripted; the app's built-in lifecycle plugin runs in the thread.
+const providerSource = String.raw`
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+
+export default function scriptedProvider(pi) {
+  pi.registerProvider("setup-offer-test", {
+    baseUrl: "http://127.0.0.1:9/never-contact",
+    apiKey: "LOCAL_TEST_CANARY",
+    api: "setup-offer-test",
+    models: [{
+      id: "scripted",
+      name: "Scripted",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128000,
+      maxTokens: 4096,
+    }],
+    streamSimple(model) {
+      const text = "Working without the lifecycle.";
+      const message = {
+        role: "assistant",
+        content: [{ type: "text", text }],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: {
+          input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: Date.now(),
+      };
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "start", partial: { ...message, content: [] } });
+      stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: message });
+      stream.push({ type: "done", reason: "stop", message });
+      return stream;
+    },
+  });
+}
+`;
+
+test("a task-worktree thread without OpenSpec shows Lifecycle off and the setup card", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const repo = await makeGitWorkspace("lifecycle-setup-offer");
+  const worktree = `${repo}-task`;
+  await run("git", ["worktree", "add", "-b", "task", worktree], { cwd: repo });
+  await writeProjectExtension(worktree, "provider.ts", providerSource);
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "setup-offer-test",
+      defaultModel: "scripted",
+      enabledModels: ["setup-offer-test/scripted"],
+      packages: [],
+      cacheWarming: "off",
+      compaction: { enabled: false },
+    }),
+  );
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [worktree],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, worktree);
+    await startThreadFromSurface(window, { prompt: "Add a dark mode toggle." });
+
+    const card = window.getByRole("region", { name: QUESTION });
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    const options = card.locator(".question-card__option");
+    await expect(options).toHaveText([SETUP_OPTION, CONTINUE_OPTION]);
+    await expect(options.first()).toHaveText(SETUP_OPTION);
+    await expect(window.getByTestId("extension-dock-summary")).toHaveText(OFF_STATUS);
+
+    await options.filter({ hasText: CONTINUE_OPTION }).click();
+    await expect(card).toHaveCount(0);
+    await expect(window.locator(".timeline-item--assistant .message__content")).toHaveText([
+      "Working without the lifecycle.",
+    ]);
+    await expect(window.getByTestId("extension-dock-summary")).toHaveText(OFF_STATUS);
+    const config = await run("git", ["config", "--local", "--get", "lifecycle.setup"], {
+      cwd: repo,
+    });
+    expect(config.stdout.trim()).toBe("declined");
+  } finally {
+    await harness.close();
+  }
+});
