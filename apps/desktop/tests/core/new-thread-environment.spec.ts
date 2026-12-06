@@ -160,28 +160,34 @@ test("switching the folder picker between git and non-git folders updates the en
     const git2 = await waitForWorkspaceByPath(window, git2Path);
     const plain = await waitForWorkspaceByPath(window, plainPath);
     await openNewThread(window);
-    const picker = window.locator(".new-thread__workspace");
+    const pickFolder = async (name: string) => {
+      await window.getByTestId("new-thread-project-picker").click();
+      await window
+        .getByRole("menu", { name: "Project" })
+        .getByRole("menuitemradio", { name, exact: true })
+        .click();
+    };
 
-    await picker.selectOption({ label: git.name });
+    await pickFolder(git.name);
     await expectSelected(window, "worktree");
     await expect(worktreeButton(window)).toBeEnabled();
 
-    await picker.selectOption({ label: plain.name });
+    await pickFolder(plain.name);
     await expectSelected(window, "local");
     await expect(worktreeButton(window)).toBeDisabled();
 
-    await picker.selectOption({ label: git.name });
+    await pickFolder(git.name);
     await expectSelected(window, "worktree");
     await expect(worktreeButton(window)).toBeEnabled();
 
     await localButton(window).click();
     await expectSelected(window, "local");
-    await picker.selectOption({ label: plain.name });
-    await picker.selectOption({ label: git.name });
+    await pickFolder(plain.name);
+    await pickFolder(git.name);
     await expectSelected(window, "worktree");
 
     await localButton(window).click();
-    await picker.selectOption({ label: git2.name });
+    await pickFolder(git2.name);
     await expectSelected(window, "worktree");
     await expect(worktreeButton(window)).toBeEnabled();
   } finally {
