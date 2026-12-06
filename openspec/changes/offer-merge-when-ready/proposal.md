@@ -8,7 +8,7 @@ In the monitor stage the lead says in prose "I won't merge until you tell me to 
 - Merge adds a visible `merge-approved` message to the lead's thread and starts a turn with it, so the lead runs its existing merge steps (re-check, merge commit, update the primary checkout, set_stage done).
 - Not yet and Dismiss do nothing. The card is offered again the next time a lead turn settles while the pull request is still ready.
 - A new run in the lead's thread (a typed message, a worker's report) closes an open merge card first, so a stale card never sits next to a newer conversation.
-- The lead prompt's Monitor section no longer has the lead ask in prose, and says that a `merge-approved` message is the user telling it to merge. Typing "merge" still works.
+- The lead prompt's Monitor section gains one line: the app shows a merge card, so do not ask in prose whether to merge; a `merge-approved` message is the user telling it to merge; typing "merge" still works. Nothing is removed: the old prompt never told the lead to ask in prose ("I won't merge until you tell me to" was the model's own wording), so the new line is what stops it.
 
 ## Capabilities
 
