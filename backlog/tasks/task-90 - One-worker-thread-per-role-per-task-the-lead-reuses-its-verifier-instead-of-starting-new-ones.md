@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:06:34Z'
+updated_date: '2026-12-06T15:06:40Z'
 labels:
   - lifecycle
   - plugin
@@ -61,4 +62,11 @@ Open question for design: how a lead replaces a worker that is genuinely unusabl
 - [ ] #8 There is a defined, tested way to replace a worker that can no longer be used (archived or blocked), and it does not silently allow a second live worker of the same role
 - [ ] #9 Tests in plugins/lifecycle/test cover: first brief per role allowed, second brief for the same role blocked with the existing thread id, different roles independent, record restored from state.json, and the replacement path
 - [ ] #10 Replaying the 2026-12-06 Sidebar hierarchy sequence (three implementer reports, scope added twice mid-build) in a test produces exactly one verifier thread
+- [ ] #11 The one-per-role rule holds across parents: a PR Babysitter cannot start a second implementer when the task already has one; babysitter.md routes behaviour fixes to the existing implementer
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Second path to duplicates, found during the analysis: plugins/lifecycle/prompts/babysitter.md says "A fix that changes behaviour goes to an implementer: start one with create_child_thread whose first line is Role: implementer | ...". That creates a second implementer for the same task, parented to the babysitter instead of the lead, so a per-parent check would not catch it. The per-role record must be per task (keyed by the task worktree, .pi/task/state.json), not per parent thread, and the babysitter should instead ask the lead to send the fix to the existing implementer, or send it there itself.
+<!-- SECTION:NOTES:END -->
