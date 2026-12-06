@@ -195,11 +195,9 @@ test("a ready monitor lead is offered the merge card, and Merge sends merge-appr
 
     await card.getByRole("button", { name: "Merge", exact: true }).click();
 
-    const approval = window
-      .getByTestId("timeline-custom-message")
-      .filter({
-        has: window.locator(".timeline-item__custom-type", { hasText: "merge-approved" }),
-      });
+    const approval = window.getByTestId("timeline-custom-message").filter({
+      has: window.locator(".timeline-item__custom-type", { hasText: "merge-approved" }),
+    });
     await expect(approval).toHaveCount(1);
     await expect(approval).toContainText(APPROVAL);
     await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
