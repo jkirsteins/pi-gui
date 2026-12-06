@@ -76,10 +76,10 @@ function loadedBridgePaths(runtime: AgentSessionRuntime): string[] {
     .extensions.map((extension) => extension.resolvedPath)
     .filter((path) => {
       try {
-        const name = JSON.parse(
+        const manifest = JSON.parse(
           readFileSync(join(dirname(dirname(path)), "package.json"), "utf8"),
-        ).name;
-        return name === "pi-claude-bridge";
+        ) as { name?: string };
+        return manifest.name === "pi-claude-bridge";
       } catch {
         return false;
       }

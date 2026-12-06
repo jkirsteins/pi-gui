@@ -961,6 +961,9 @@ app.setName("pi");
 const claudeBridgeBundled =
   !process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_CLAUDE_BRIDGE === "1";
 
+const reportClaudeCodeCheckFailure = (error: unknown) =>
+  console.error("[main] Claude Code check failed", error);
+
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
 
@@ -1091,7 +1094,8 @@ app
         windowOwner?.isSessionVisibleInAnotherWindow(sessionRef) ?? false,
       driverOptions,
       onBuiltinExtensionToggled: (name) => {
-        if (name === BUNDLED_CLAUDE_BRIDGE_NAME) void claudeCodeCheck?.check();
+        if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
+          claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
@@ -1136,7 +1140,7 @@ app
         }
       },
     });
-    void claudeCodeCheck.check();
+    claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);

@@ -18,5 +18,5 @@
 
 ## 4. Checks
 
-- [ ] 4.1 Run `pnpm lint`, `pnpm check:architecture`, `pnpm typecheck` and `pnpm test:baseline`, and confirm they pass.
+- [x] 4.1 Run `pnpm lint`, `pnpm check:architecture`, `pnpm typecheck` and `pnpm test:baseline`, and confirm they pass.
 - [ ] 4.2 In the dev app with a fresh profile and the real `claude`, pick a `claude-bridge` model and send one short prompt. Confirm a reply arrives and no badge shows. Attach a screenshot to the PR.

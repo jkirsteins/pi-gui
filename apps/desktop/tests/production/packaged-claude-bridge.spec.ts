@@ -35,9 +35,7 @@ test("The packaged app carries the pinned Claude bridge without the native binar
 
   try {
     const packaged = await harness.electronApp.evaluate(({ app }) => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const fs = process.mainModule!.require("node:fs") as typeof import("node:fs");
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const path = process.mainModule!.require("node:path") as typeof import("node:path");
       const modules = path.join(app.getAppPath(), "node_modules");
       const bridge = JSON.parse(
