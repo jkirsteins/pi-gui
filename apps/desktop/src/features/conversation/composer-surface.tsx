@@ -7,7 +7,9 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { shellDraftMode } from "@pi-gui/session-driver";
 import type { ComposerAttachment } from "../../../contracts/desktop-state";
+import { useTranslation } from "../../i18n";
 import type { MentionOption } from "./hooks/use-mention-menu";
 import type {
   ComposerSlashCommand,
@@ -26,6 +28,7 @@ import {
   SkillIcon,
   SparkIcon,
   StatusIcon,
+  TerminalIcon,
 } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { QueuedComposerMessages } from "./queued-composer-messages";
@@ -128,8 +131,10 @@ export function ComposerSurface({
   footer,
   annotationChip,
 }: ComposerSurfaceProps) {
+  const { t } = useTranslation();
   const [isDragActive, setIsDragActive] = useState(false);
   const dragDepthRef = useRef(0);
+  const shellMode = shellDraftMode(composerDraft);
 
   const clearDragState = () => {
     dragDepthRef.current = 0;
@@ -264,6 +269,20 @@ export function ComposerSurface({
         </div>
       ) : null}
       <div className="composer__editor">
+        {shellMode ? (
+          <div
+            className="composer__shell-mode"
+            data-testid="composer-shell-mode"
+            data-mode={shellMode}
+          >
+            <span className="composer__shell-mode-icon" aria-hidden="true">
+              <TerminalIcon />
+            </span>
+            <span>
+              {shellMode === "shared" ? t("shell.composer.shared") : t("shell.composer.notShared")}
+            </span>
+          </div>
+        ) : null}
         {topNotice}
         {showMentionMenu ? (
           <div className="composer__menus">

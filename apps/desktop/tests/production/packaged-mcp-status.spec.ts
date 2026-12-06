@@ -1,0 +1,67 @@
+import { constants } from "node:fs";
+import { access, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
+import { expect, test } from "@playwright/test";
+import {
+  desktopShortcut,
+  launchPackagedDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  seedAgentDir,
+} from "../helpers/electron-app";
+import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
+
+// Only system directories: no Homebrew or npm-global one, where a separately installed `pi` lives.
+const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter);
+
+async function commandOnPath(command: string, path: string): Promise<boolean> {
+  for (const directory of path.split(delimiter)) {
+    try {
+      await access(join(directory, command), constants.X_OK);
+      return true;
+    } catch {
+      // Not in this directory.
+    }
+  }
+  return false;
+}
+
+test("packaged app reads MCP server state through its bundled pi", async () => {
+  test.setTimeout(120_000);
+  expect(await commandOnPath("pi", SYSTEM_PATH)).toBe(false);
+
+  const userDataDir = await makeUserDataDir("pi-gui-packaged-mcp-");
+  const workspacePath = await makeWorkspace("packaged-mcp-status");
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir);
+  const server = await startOAuthMcpServer();
+  await writeFile(
+    join(agentDir, "mcp.json"),
+    JSON.stringify({ mcpServers: { oauth: { url: server.url } } }),
+  );
+  const harness = await launchPackagedDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    testMode: "background",
+    envOverrides: { PATH: SYSTEM_PATH, PI_APP_TEST_EXACT_PATH: "1" },
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await expect(window.getByTestId("mcp-attention-badge")).toHaveText(
+      "1 MCP server needs attention",
+    );
+
+    await window.keyboard.press(desktopShortcut(","));
+    await window.getByRole("button", { name: "MCP servers", exact: true }).click();
+    const row = window
+      .getByTestId("settings-surface")
+      .locator('[data-testid="mcp-server-row"][data-server-name="oauth"]');
+    await expect(row.getByTestId("mcp-server-state")).toHaveAttribute("data-state", "needs-auth");
+    await expect(row.getByRole("button", { name: "Sign in" })).toBeVisible();
+  } finally {
+    await harness.close();
+    await server.close();
+  }
+});

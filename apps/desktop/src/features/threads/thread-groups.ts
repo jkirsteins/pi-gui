@@ -35,12 +35,30 @@ export interface ThreadListEntry {
   readonly awaitingAnswer?: boolean;
 }
 
-export type ThreadIndicator = "waiting" | "running" | "failed" | "unseen" | "none";
+export type ThreadIndicator =
+  | "waiting"
+  | "running"
+  | "children-running"
+  | "failed"
+  | "unseen"
+  | "none";
 
-/** The one status mark a thread's row shows. Waiting for the user outranks running. */
+function anyNested(
+  thread: ThreadListEntry,
+  predicate: (entry: ThreadListEntry) => boolean,
+): boolean {
+  return (thread.children ?? []).some((child) => predicate(child) || anyNested(child, predicate));
+}
+
+/**
+ * The one status mark a thread's row shows. First match wins: own question, nested
+ * question, own run, nested run, own failure, own unseen update.
+ */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   if (thread.awaitingAnswer) return "waiting";
+  if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
   if (thread.session.status === "running") return "running";
+  if (anyNested(thread, (entry) => entry.session.status === "running")) return "children-running";
   if (thread.session.status === "failed") return "failed";
   if (thread.session.hasUnseenUpdate) return "unseen";
   return "none";

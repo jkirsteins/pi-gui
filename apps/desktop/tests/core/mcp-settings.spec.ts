@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -100,6 +100,14 @@ test("adds, switches and removes an MCP server from Settings, editing mcp.json i
     await surface.getByLabel("Server name").fill("");
     await surface.getByLabel("Server command").fill("");
     expect(await readFile(mcpPath, "utf8")).toMatch(/^ {4}"autoEnableCodemode"/m);
+
+    // Settings connects to the server itself to read its state; only a marker written after
+    // that proves the thread starts it.
+    await expect(row("fixture").getByTestId("mcp-server-state")).toHaveAttribute(
+      "data-state",
+      "connected",
+    );
+    await rm(join(markerDir, "initialized.txt"), { force: true });
 
     // A thread starts the servers in mcp.json, the same file terminal pi reads.
     await createNamedThread(window, "MCP thread");

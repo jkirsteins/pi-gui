@@ -1,5 +1,9 @@
 import { isCardEntryItem, sessionKey } from "@pi-gui/session-driver";
-import type { SessionTranscriptItem, SessionTranscriptPin } from "@pi-gui/session-driver";
+import type {
+  SessionTranscriptItem,
+  SessionTranscriptPin,
+  SessionTranscriptShell,
+} from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
 import type { TranscriptMessage } from "../../contracts/desktop-state";
 import {
@@ -322,6 +326,13 @@ export function applyTimelineEvent(
         upsertPin(transcript, event.item);
         break;
       }
+      // A running command's row grows with its output and is replaced by its recorded entry;
+      // it sits where the command started, after whatever came before.
+      if (event.item.kind === "shell") {
+        upsertShell(transcript, event.item);
+        clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
+        break;
+      }
       // Same id as the persisted entry, so a transcript reload replaces rather than duplicates it.
       // A keyed card (or a pin's error row) that is already shown updates where it is, as the
       // session file projects it.
@@ -371,6 +382,19 @@ export function applyTimelineEvent(
 
 function sameItems(a: readonly TranscriptMessage[], b: readonly TranscriptMessage[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+/** Replaces a shell row with its update, or its recorded entry if a reload already brought it in. */
+function upsertShell(transcript: TranscriptMessage[], shell: SessionTranscriptShell): void {
+  const index = transcript.findIndex(
+    (item) =>
+      item.kind === "shell" &&
+      (item.id === shell.id ||
+        (shell.sourceMessageId !== undefined &&
+          (item.id === shell.sourceMessageId || item.sourceMessageId === shell.sourceMessageId))),
+  );
+  if (index >= 0) transcript[index] = shell;
+  else transcript.push(shell);
 }
 
 /** Replaces a pin's earlier write, as the projection does; a pin written after removal is new. */

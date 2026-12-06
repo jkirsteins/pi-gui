@@ -1,0 +1,212 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
+import type { OrchestrationChildThread } from "../../contracts/desktop-state";
+import {
+  emitTestSessionEvent,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  seedAgentDir,
+  seedNamedTextSessionFixture,
+  selectSession,
+} from "../helpers/electron-app";
+
+type Harness = Awaited<ReturnType<typeof launchDesktop>>;
+
+const PARENT_TITLE = "Lead task";
+const CHILD_TITLE = "Worker task";
+
+interface Scene {
+  readonly harness: Harness;
+  readonly window: Page;
+  readonly parentId: string;
+  readonly childRef: SessionRef;
+  readonly workspacePath: string;
+}
+
+async function openScene(name: string): Promise<Scene> {
+  const userDataDir = await makeUserDataDir(`pi-child-activity-${name}-`);
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace(`child-activity-${name}`);
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  const parent = await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: PARENT_TITLE,
+    userText: "Plan the work",
+    assistantText: "Started a worker",
+  });
+  const child = await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: CHILD_TITLE,
+    userText: "Do the work",
+    assistantText: "Working on it",
+  });
+  const now = new Date().toISOString();
+  const link: OrchestrationChildThread = {
+    id: "child-link",
+    parentWorkspaceId: workspacePath,
+    parentSessionId: parent.sessionId,
+    childWorkspaceId: workspacePath,
+    childSessionId: child.sessionId,
+    title: child.title,
+    goal: "Do the work",
+    status: "complete",
+    latestTranscript: "fixture",
+    transcript: [],
+    evidence: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  await writeFile(
+    join(userDataDir, "ui-state.json"),
+    JSON.stringify({
+      version: 19,
+      selectedWorkspaceId: workspacePath,
+      selectedSessionId: parent.sessionId,
+      orchestrationChildren: [link],
+    }),
+  );
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+    scrubProviderEnv: true,
+  });
+  const window = await harness.firstWindow();
+  return {
+    harness,
+    window,
+    parentId: parent.sessionId,
+    childRef: { workspaceId: workspacePath, sessionId: child.sessionId },
+    workspacePath,
+  };
+}
+
+function row(scene: Scene, sessionId: string) {
+  return scene.window.locator(`.session-row[data-session-id="${sessionId}"]`);
+}
+
+async function setChildStatus(
+  scene: Scene,
+  status: "running" | "idle",
+  runId: string,
+): Promise<void> {
+  const timestamp = new Date().toISOString();
+  const snapshot = {
+    ref: scene.childRef,
+    workspace: {
+      workspaceId: scene.workspacePath,
+      path: scene.workspacePath,
+      displayName: "workspace",
+    },
+    title: CHILD_TITLE,
+    status,
+    updatedAt: timestamp,
+    preview: status === "running" ? "Working" : "Done",
+    ...(status === "running" ? { runningRunId: runId } : {}),
+  };
+  const event: SessionDriverEvent =
+    status === "running"
+      ? { type: "sessionUpdated", sessionRef: scene.childRef, timestamp, runId, snapshot }
+      : { type: "runCompleted", sessionRef: scene.childRef, timestamp, runId, snapshot };
+  await emitTestSessionEvent(scene.harness, event);
+}
+
+async function collapseParent(scene: Scene): Promise<void> {
+  await scene.window
+    .getByRole("button", { name: `Collapse children of ${PARENT_TITLE}`, exact: true })
+    .click();
+  await expect(row(scene, scene.childRef.sessionId)).toHaveCount(0);
+}
+
+test("parent shows children working while a child runs", async () => {
+  test.setTimeout(60_000);
+  const scene = await openScene("run");
+  try {
+    const parent = row(scene, scene.parentId);
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "none");
+
+    await setChildStatus(scene, "running", "child-run");
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "children-running");
+    await expect(parent.locator(".session-row__status--children-running")).toHaveCount(1);
+    await expect(parent.locator(".session-row__status--children-running")).toHaveAttribute(
+      "title",
+      "A child thread is working",
+    );
+
+    await collapseParent(scene);
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "children-running");
+    await expect(parent.locator(".session-row__status--children-running")).toHaveCount(1);
+
+    await setChildStatus(scene, "idle", "child-run");
+    await expect(parent).not.toHaveAttribute("data-sidebar-indicator", "children-running");
+    await expect(parent.locator(".session-row__status--children-running")).toHaveCount(0);
+  } finally {
+    await scene.harness.close();
+  }
+});
+
+test("children working mark differs from the running spinner", async () => {
+  test.setTimeout(60_000);
+  const scene = await openScene("look");
+  try {
+    await setChildStatus(scene, "running", "child-run");
+    const childMark = row(scene, scene.childRef.sessionId).locator(
+      ".session-row__status--running",
+    );
+    const parentMark = row(scene, scene.parentId).locator(
+      ".session-row__status--children-running",
+    );
+    await expect(childMark).toHaveCount(1);
+    await expect(parentMark).toHaveCount(1);
+    const borderTop = (locator: typeof childMark) =>
+      locator.evaluate((element) => getComputedStyle(element).borderTopColor);
+    const running = await borderTop(childMark);
+    const childrenRunning = await borderTop(parentMark);
+    expect(running).not.toBe("");
+    expect(childrenRunning).not.toBe(running);
+  } finally {
+    await scene.harness.close();
+  }
+});
+
+test("a waiting child marks its parent as waiting", async () => {
+  test.setTimeout(60_000);
+  const scene = await openScene("ask");
+  try {
+    const parent = row(scene, scene.parentId);
+    await emitTestSessionEvent(scene.harness, {
+      type: "hostUiRequest",
+      sessionRef: scene.childRef,
+      timestamp: new Date().toISOString(),
+      request: {
+        kind: "select",
+        requestId: "which-way",
+        title: "Which way should this go?",
+        options: ["Lazy picker", "Add everything"],
+      },
+    });
+    await expect(row(scene, scene.childRef.sessionId)).toHaveAttribute(
+      "data-sidebar-indicator",
+      "waiting",
+    );
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "waiting");
+
+    await collapseParent(scene);
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "waiting");
+
+    await selectSession(scene.window, CHILD_TITLE).catch(async () => {
+      await scene.window
+        .getByRole("button", { name: `Expand children of ${PARENT_TITLE}`, exact: true })
+        .click();
+      await selectSession(scene.window, CHILD_TITLE);
+    });
+    const card = scene.window.locator("[data-question-card]");
+    await expect(card).toContainText("Which way should this go?");
+    await card.getByRole("button", { name: "Lazy picker", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await expect(parent).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+  } finally {
+    await scene.harness.close();
+  }
+});

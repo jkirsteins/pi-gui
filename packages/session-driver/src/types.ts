@@ -3,6 +3,7 @@ import type {
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
   SessionTranscriptPin,
+  SessionTranscriptShell,
 } from "./transcript.js";
 
 export type WorkspaceId = string;
@@ -217,12 +218,18 @@ export interface AssistantMessagePersistedEvent extends SessionEventBase {
 }
 
 /**
- * A persisted transcript item that arrives outside the assistant stream: an extension's custom
- * message, card or pin. `item.id` matches the item a later reload projects.
+ * A transcript item that arrives outside the assistant stream: an extension's custom message,
+ * card or pin, or a shell command. A custom message, card or pin has the `id` a later reload
+ * projects. A shell item is sent again each time its output grows and once more when it is
+ * recorded, with the same `id` each time; the recorded one also carries `sourceMessageId`.
  */
 export interface TranscriptItemAppendedEvent extends SessionEventBase {
   readonly type: "transcriptItemAppended";
-  readonly item: SessionTranscriptCustomMessage | SessionTranscriptCard | SessionTranscriptPin;
+  readonly item:
+    | SessionTranscriptCustomMessage
+    | SessionTranscriptCard
+    | SessionTranscriptPin
+    | SessionTranscriptShell;
 }
 
 export interface QueuedMessageStartedEvent extends SessionEventBase {

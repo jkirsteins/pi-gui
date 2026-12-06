@@ -894,6 +894,24 @@
   font-size: 12px;
 }
 
+.composer__shell-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+
+.composer__shell-mode[data-mode="not-shared"] {
+  color: var(--muted-soft);
+}
+
+.composer__shell-mode-icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+}
+
 .composer__slash-intent-clear {
   margin-left: auto;
   width: 24px;
@@ -2310,6 +2328,38 @@
 
 .theme-mode-tile input:checked ~ .theme-mode-tile__label {
   color: var(--text-strong);
+}
+
+.mcp-state--connected {
+  color: var(--text-strong);
+}
+
+.mcp-error {
+  font-size: 12px;
+}
+
+.mcp-sign-in {
+  display: grid;
+  gap: 4px;
+}
+
+.mcp-sign-in__link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcp-sign-in__link code {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .settings-warning {

@@ -116,9 +116,34 @@ export interface SessionTranscriptPin {
   readonly card: ExtensionCard | null;
 }
 
+/**
+ * A shell command the user ran with `!cmd` or `!!cmd`, from pi's `bashExecution` message.
+ * While it runs, one live item holds the output so far; the recorded entry replaces it.
+ */
+export interface SessionTranscriptShell {
+  readonly kind: "shell";
+  /** The pi session entry id, or a live id while the command runs. */
+  readonly id: string;
+  /** The recorded entry's id once known, so a live row and its reloaded row match. */
+  readonly sourceMessageId?: string;
+  readonly createdAt: string;
+  readonly command: string;
+  readonly output: string;
+  /** Absent while running, and when the command was cancelled or did not report one. */
+  readonly exitCode?: number;
+  readonly cancelled: boolean;
+  /** Pi kept only the tail of the output. */
+  readonly truncated: boolean;
+  /** `!!`: the output is not part of the agent's context. */
+  readonly excludeFromContext: boolean;
+  readonly status: "running" | "done";
+  readonly fullOutputPath?: string;
+}
+
 export type SessionTranscriptItem =
   | SessionTranscriptMessage
   | SessionTranscriptToolCall
+  | SessionTranscriptShell
   | SessionTranscriptCustomMessage
   | SessionTranscriptCard
   | SessionTranscriptPin;
