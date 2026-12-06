@@ -2,8 +2,8 @@
 
 ## 1. The setup itself
 
-- [ ] 1.1 Write `plugins/lifecycle/test/lifecycle-setup.test.ts` with every scenario named in the `lifecycle-setup` spec for the setup and instruction-file requirements, using real git in temporary repositories and a stand-in `openspec` through `Exec`. Verify they fail before 1.2.
-- [ ] 1.2 Add `plugins/lifecycle/src/setup.ts`: preflight, `openspec init --tools none --no-animation`, the root `AGENTS.md` section between markers, the `CLAUDE.md` symlinks with paragraph merge, and the pathspec commit. Verify with `node --test plugins/lifecycle/test/lifecycle-setup.test.ts`.
+- [x] 1.1 Write `plugins/lifecycle/test/lifecycle-setup.test.ts` with every scenario named in the `lifecycle-setup` spec for the setup and instruction-file requirements, using real git in temporary repositories and a stand-in `openspec` through `Exec`. Verify they fail before 1.2.
+- [x] 1.2 Add `plugins/lifecycle/src/setup.ts`: preflight, `openspec init --tools none --no-animation`, the root `AGENTS.md` section between markers, the `CLAUDE.md` symlinks with paragraph merge, and the pathspec commit. Verify with `node --test plugins/lifecycle/test/lifecycle-setup.test.ts`.
 
 ## 2. The offer, the tool and the marker
 
