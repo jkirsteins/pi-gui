@@ -1,0 +1,286 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
+import {
+  createNamedThread,
+  emitTestSessionEvent,
+  getDesktopState,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  selectSession,
+} from "../helpers/electron-app";
+
+type Harness = Awaited<ReturnType<typeof launchDesktop>>;
+
+async function selectedSessionRef(window: Page): Promise<SessionRef> {
+  const state = await getDesktopState(window);
+  return { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId };
+}
+
+async function pendingDialogCount(window: Page, sessionRef: SessionRef): Promise<number> {
+  const state = await getDesktopState(window);
+  const key = `${sessionRef.workspaceId}:${sessionRef.sessionId}`;
+  return state.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0;
+}
+
+async function ask(
+  harness: Harness,
+  sessionRef: SessionRef,
+  request: Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"],
+): Promise<void> {
+  await emitTestSessionEvent(harness, {
+    type: "hostUiRequest",
+    sessionRef,
+    timestamp: new Date().toISOString(),
+    request,
+  });
+}
+
+async function markRunning(harness: Harness, window: Page, sessionRef: SessionRef): Promise<void> {
+  const state = await getDesktopState(window);
+  const workspace = state.workspaces.find((entry) => entry.id === sessionRef.workspaceId);
+  const session = workspace?.sessions.find((entry) => entry.id === sessionRef.sessionId);
+  if (!workspace || !session) throw new Error("Expected the session to exist");
+  const timestamp = new Date().toISOString();
+  await emitTestSessionEvent(harness, {
+    type: "sessionUpdated",
+    sessionRef,
+    timestamp,
+    runId: "question-cards-run",
+    snapshot: {
+      ref: sessionRef,
+      workspace: {
+        workspaceId: workspace.id,
+        path: workspace.path,
+        displayName: workspace.name,
+      },
+      title: session.title,
+      status: "running",
+      updatedAt: timestamp,
+      preview: "Working",
+      runningRunId: "question-cards-run",
+      queuedMessages: [],
+    },
+  });
+}
+
+function sidebarRow(window: Page, title: string) {
+  return window.locator("[data-sidebar-indicator]").filter({ hasText: title });
+}
+
+test("a question is a card above the composer and leaves the thread usable", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-card")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+
+    await ask(harness, sessionRef, {
+      kind: "confirm",
+      requestId: "approve-design",
+      title: "Approve design: Default to worktree",
+      message:
+        "## What changes\n\nNew threads start in a worktree.\n\n- Scenario: default is worktree",
+    });
+
+    const card = window.locator("[data-question-card]");
+    await expect(card).toContainText("Approve design: Default to worktree");
+    await expect(card.getByRole("heading", { name: "What changes" })).toBeVisible();
+    await expect(card.getByRole("listitem")).toContainText("Scenario: default is worktree");
+    await expect(window.locator(".extension-dialog-backdrop")).toHaveCount(0);
+    await expect(window.getByRole("dialog")).toHaveCount(0);
+
+    // The card sits in the composer footer and does not take the keyboard.
+    await expect(window.locator("footer.composer [data-question-card]")).toHaveCount(1);
+    const composer = window.getByTestId("composer");
+    await composer.click();
+    await window.keyboard.type("still typing");
+    await expect(composer).toHaveValue("still typing");
+    await expect(card).toBeVisible();
+
+    await card.getByTestId("extension-dialog-confirm").click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+    await expect(composer).toHaveValue("still typing");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a question survives switching threads and marks its thread as waiting", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-switch")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Other thread");
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+
+    await ask(harness, sessionRef, {
+      kind: "select",
+      requestId: "which-way",
+      title: "Which way should this go?",
+      options: ["Lazy picker", "Add everything"],
+    });
+    const card = window.locator("[data-question-card]");
+    await expect(card).toContainText("Which way should this go?");
+    await expect(sidebarRow(window, "Asking thread")).toHaveAttribute(
+      "data-sidebar-indicator",
+      "waiting",
+    );
+
+    await selectSession(window, "Other thread");
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(1);
+    await expect(sidebarRow(window, "Asking thread")).toHaveAttribute(
+      "data-sidebar-indicator",
+      "waiting",
+    );
+    await expect(sidebarRow(window, "Other thread")).not.toHaveAttribute(
+      "data-sidebar-indicator",
+      "waiting",
+    );
+
+    await selectSession(window, "Asking thread");
+    await expect(card).toContainText("Which way should this go?");
+    await card.getByRole("button", { name: "Lazy picker", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+    await expect(sidebarRow(window, "Asking thread")).not.toHaveAttribute(
+      "data-sidebar-indicator",
+      "waiting",
+    );
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a text prompt is still a modal", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-modal")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Prompting thread");
+    const sessionRef = await selectedSessionRef(window);
+
+    await ask(harness, sessionRef, {
+      kind: "input",
+      requestId: "paste-url",
+      title: "Paste the redirect URL",
+    });
+    await expect(window.getByRole("dialog", { name: "Paste the redirect URL" })).toBeVisible();
+    await expect(window.locator("[data-question-card]")).toHaveCount(0);
+
+    await window.getByTestId("extension-dialog-cancel").click();
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("typing a reply while a question is open closes it and steers the running turn", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-reply")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    await markRunning(harness, window, sessionRef);
+    await ask(harness, sessionRef, {
+      kind: "select",
+      requestId: "which-way",
+      title: "Which way should this go?",
+      options: ["Lazy picker", "Add everything"],
+    });
+    const card = window.locator("[data-question-card]");
+    await expect(card).toBeVisible();
+
+    const composer = window.getByTestId("composer");
+    await composer.click();
+    await window.keyboard.type("Neither: only list repos I opened this month");
+    await window.keyboard.press("Enter");
+
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+    // A steer is shown in the thread at once; a follow-up would wait as a queued card.
+    await expect(window.getByTestId("transcript")).toContainText(
+      "Neither: only list repos I opened this month",
+    );
+    await expect(window.getByTestId("queued-composer-message")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("stopping a run closes its open question", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-stop")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    await markRunning(harness, window, sessionRef);
+    await ask(harness, sessionRef, {
+      kind: "select",
+      requestId: "which-way",
+      title: "Which way should this go?",
+      options: ["Lazy picker", "Add everything"],
+    });
+    const card = window.locator("[data-question-card]");
+    await expect(card).toBeVisible();
+
+    await window.getByRole("button", { name: "Stop run" }).click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a confirmation without a message still draws, and the reply hint shows only while running", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-bare")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    await ask(harness, sessionRef, {
+      kind: "confirm",
+      requestId: "bare",
+      title: "Proceed?",
+    } as never);
+    const card = window.locator("[data-question-card]");
+    await expect(card).toContainText("Proceed?");
+    await expect(card).not.toContainText("or type a reply below");
+
+    await markRunning(harness, window, sessionRef);
+    await expect(card).toContainText("or type a reply below");
+  } finally {
+    await harness.close();
+  }
+});

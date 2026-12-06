@@ -69,6 +69,7 @@ import {
   recencyHistoryExpansionKey,
   flattenThreadTrees,
   sessionThreadKey,
+  threadIndicator,
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
@@ -1565,21 +1566,6 @@ function SortablePinnedThreadRow({
   );
 }
 
-function sessionIndicatorVariant(
-  thread: ThreadListEntry,
-): "running" | "failed" | "unseen" | "none" {
-  if (thread.session.status === "running") {
-    return "running";
-  }
-  if (thread.session.status === "failed") {
-    return "failed";
-  }
-  if (thread.session.hasUnseenUpdate) {
-    return "unseen";
-  }
-  return "none";
-}
-
 interface ThreadSessionRowProps {
   readonly active: boolean;
   readonly archived?: boolean;
@@ -1615,7 +1601,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     },
     ref,
   ) {
-    const indicatorVariant = sessionIndicatorVariant(thread);
+    const indicatorVariant = threadIndicator(thread);
     const tree = useContext(ThreadListContext);
     const threadKey = sessionThreadKey(thread);
     const children = thread.children ?? [];
@@ -1688,6 +1674,12 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             {...dragListeners}
           >
             <span className="session-row__leading" aria-hidden="true">
+              {indicatorVariant === "waiting" ? (
+                <span
+                  className="session-row__status session-row__status--waiting"
+                  title="Waiting for your answer"
+                />
+              ) : null}
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
               ) : null}
