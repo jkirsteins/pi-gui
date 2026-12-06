@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { answerText, askError, designSummary, mayAskUser } from "../src/ask.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
@@ -229,6 +230,7 @@ export default function lifecycle(pi: ExtensionAPI) {
     // A backlog may have been created since this thread started, by this thread or another.
     await registerBacklog(place);
     const backlogPrompt = place.hasBacklog ? "backlog" : "no-backlog";
+    if (ctx.hasUI && mayAskUser(place.active, assignment)) add("ask");
     if (place.active) {
       const state = stateOf(place);
       add("always");
@@ -392,6 +394,50 @@ export default function lifecycle(pi: ExtensionAPI) {
     },
   });
 
+  pi.registerTool({
+    name: "ask_user",
+    label: "Ask the user",
+    description:
+      "Ask the user to decide between 2 to 4 concrete options. The question appears as a card with one button per option above their message box; they can also type their own reply instead. Use it whenever you need a decision from the user before you can go on. Do not use it for open questions that have no natural options.",
+    parameters: {
+      type: "object",
+      properties: {
+        question: {
+          type: "string",
+          description:
+            "The question, in one or two plain sentences. It must make sense on its own.",
+        },
+        options: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 2,
+          maxItems: 4,
+          description:
+            "The answers to choose from, each a few words. Put the one you recommend first and end it with (recommended).",
+        },
+      },
+      required: ["question", "options"],
+    } as never,
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      const { question, options } = params as { question?: unknown; options?: unknown };
+      place ??= await locate(ctx);
+      if (!mayAskUser(place?.active === true, assignment))
+        return text(
+          "Workers do not ask the user. Put the question to your lead with send_message_to_thread and end your turn.",
+        );
+      const error = askError(question, options);
+      if (error) return text(error);
+      if (!ctx.hasUI)
+        return text(
+          "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
+        );
+      const labels = (options as string[]).map((option) => option.trim());
+      // The signal closes the card when the run is stopped.
+      const answer = await ctx.ui.select((question as string).trim(), labels, { signal });
+      return text(answerText((question as string).trim(), answer));
+    },
+  });
+
   const stageParam = { type: "string", enum: [...STAGES], description: "The stage to move to." };
 
   pi.registerTool({
@@ -434,7 +480,7 @@ export default function lifecycle(pi: ExtensionAPI) {
       },
       required: ["stage"],
     } as never,
-    async execute(_id, params, _signal, _onUpdate, ctx) {
+    async execute(_id, params, signal, _onUpdate, ctx) {
       place ??= await locate(ctx);
       if (!place?.active) return text("The task lifecycle is not active in this folder.");
       if (assignment.kind !== "role" || assignment.role !== "lead")
@@ -474,13 +520,15 @@ export default function lifecycle(pi: ExtensionAPI) {
           const verdict = await gateAgent(ctx, "design", readTree(dir, root));
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+          // The signal closes the card when the run is stopped.
           const approved = await ctx.ui.confirm(
             `Approve design: ${next.taskName}`,
-            `The change openspec/changes/${next.change}/ passed its checks. Approve it to start building?`,
+            designSummary(dir, next.change),
+            { signal },
           );
           if (!approved)
             return text(
-              `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. Ask what to change.`,
+              `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
             );
           if (specFingerprint(root, next.change) !== fingerprint)
             return text(

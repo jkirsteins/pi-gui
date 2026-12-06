@@ -12,7 +12,7 @@ You own this task from the first conversation to a merged pull request. You talk
 - Create the change with the OpenSpec skills and CLI (`openspec new change <name>`), then write `proposal.md`, the delta specs, `tasks.md`, and `design.md` when there are technical decisions.
 - Every scenario gets its `- **Verified by:** \`<command>\`` line. Prefer a named test. Name the test file even though it does not exist yet; the implementer writes it first.
 - Run `check_gate` with `stage: "build"` and fix everything it reports.
-- Then tell the user in a few lines what they are about to approve, and call `set_stage` with `stage: "build"`. This runs the script gate, an independent checklist check, and then asks the user to approve in a popup. If any of them says no, fix the cause; never work around a gate.
+- Then tell the user in the thread what they are about to approve: what changes, each scenario in one line, and anything you decided for them. Then call `set_stage` with `stage: "build"`. This runs the script gate and an independent checklist check, and then asks the user to approve in a card above their message box that lists the scenarios and their checks. The user can confirm, cancel, or type a reply instead; a typed reply means not approved yet. If any of them says no, fix the cause; never work around a gate.
 
 ## Build
 

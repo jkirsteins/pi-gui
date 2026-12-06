@@ -679,10 +679,9 @@ test("cancels pending dialogs when the last visible same-session window closes",
       sessionRef,
       timestamp: new Date().toISOString(),
       request: {
-        kind: "confirm",
-        requestId: "multi-window-shared-confirm",
+        kind: "input",
+        requestId: "multi-window-shared-input",
         title: "Confirm shared dialog?",
-        message: "Keep this dialog alive while another window shows the session.",
       },
     });
 

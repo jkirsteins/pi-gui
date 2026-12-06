@@ -1845,7 +1845,7 @@ export async function openNewThread(window: Page): Promise<void> {
 export async function expectNewThreadWorkspace(window: Page, workspacePath: string): Promise<void> {
   const workspace = await waitForWorkspaceByPath(window, workspacePath);
   await expect(window.getByTestId("new-thread-composer")).toBeVisible({ timeout: 15_000 });
-  await expect(window.locator(".new-thread__workspace")).toHaveValue(workspace.id);
+  await expect(window.getByTestId("new-thread-project-picker")).toHaveText(workspace.name);
 }
 
 export async function startThreadFromSurface(
@@ -1860,7 +1860,11 @@ export async function startThreadFromSurface(
 
   await openNewThread(window);
   if (workspaceName) {
-    await window.locator(".new-thread__workspace").selectOption({ label: workspaceName });
+    await window.getByTestId("new-thread-project-picker").click();
+    await window
+      .getByRole("menu", { name: "Project" })
+      .getByRole("menuitemradio", { name: workspaceName, exact: true })
+      .click();
   }
   if (environment === "worktree") {
     await window.getByRole("button", { name: "Worktree", exact: true }).click();

@@ -12,6 +12,7 @@ import {
   flattenThreadTrees,
   recencyHistoryExpansionKey,
   sessionThreadKey,
+  threadIndicator,
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
@@ -538,4 +539,37 @@ test("malformed cycles cannot hide sessions or loop during hierarchy traversal",
   const visible = flattenThreadTrees(model.recencySections.flatMap((section) => section.threads));
   expect(new Set(visible.map(sessionThreadKey)).size).toBe(3);
   expect(visible).toHaveLength(3);
+});
+
+test("a thread with an open question is marked as waiting, ahead of running", () => {
+  const model = buildThreadSidebarModel(
+    state(
+      [
+        workspace("alpha", "Alpha", [
+          session("asking", "Asking thread", { updatedAt: isoDaysAgo(0), status: "running" }),
+          session("busy", "Busy thread", { updatedAt: isoDaysAgo(0), status: "running" }),
+          session("new", "New thread", { updatedAt: isoDaysAgo(0), hasUnseenUpdate: true }),
+        ]),
+      ],
+      {
+        sessionExtensionUiBySession: {
+          "alpha:asking": {
+            statuses: [],
+            widgets: [],
+            notices: [],
+            pendingDialogs: [
+              { kind: "select", requestId: "q", title: "Which way?", options: ["One", "Two"] },
+            ],
+          },
+          "alpha:busy": { statuses: [], widgets: [], notices: [], pendingDialogs: [] },
+        },
+      },
+    ),
+    nowMs,
+  );
+
+  const indicators = Object.fromEntries(
+    model.recencyOrder.map((thread) => [thread.session.id, threadIndicator(thread)]),
+  );
+  expect(indicators).toEqual({ asking: "waiting", busy: "running", new: "unseen" });
 });
