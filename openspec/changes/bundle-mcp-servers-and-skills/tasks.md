@@ -44,6 +44,6 @@ Write each scenario's named test first, see it fail, then make it pass. Commit a
 
 ## 7. Wrap-up
 
-- [ ] 7.1 Run the repository baseline checks from `docs/ci-baseline.md` (typecheck, lint, existing MCP and skills tests) and make sure existing core tests are unaffected by the bundled list (empty in test mode) and the pup step (skipped in test mode)
-- [ ] 7.2 Verify on the real Electron app per `.agents/skills/verify-pi-gui/SKILL.md`: Settings shows the four bundled servers and a thread uses Chrome DevTools
-- [ ] 7.3 Mention the bundled servers and skills in `apps/desktop/README.md`
+- [x] 7.1 Run the repository baseline checks from `docs/ci-baseline.md` (typecheck, lint, existing MCP and skills tests) and make sure existing core tests are unaffected by the bundled list (empty in test mode) and the pup step (skipped in test mode)
+- [x] 7.2 Verify on the real Electron app per `.agents/skills/verify-pi-gui/SKILL.md`: Settings shows the four bundled servers and a thread uses Chrome DevTools
+- [x] 7.3 Mention the bundled servers and skills in `apps/desktop/README.md`
