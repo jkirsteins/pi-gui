@@ -480,8 +480,8 @@ export class DesktopAppStore {
       selectedSessionRef: () => this.selectedSessionRef(),
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
       ensureSessionReady: (sessionRef) => this.ensureSessionReady(sessionRef),
-      cancelPendingDialogsForSession: (sessionRef) =>
-        this.cancelPendingDialogsForSession(sessionRef),
+      cancelPendingDialogsForSession: (sessionRef, options) =>
+        this.cancelPendingDialogsForSession(sessionRef, options),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),

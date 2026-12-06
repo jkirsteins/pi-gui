@@ -284,3 +284,47 @@ test("a confirmation without a message still draws, and the reply hint shows onl
     await harness.close();
   }
 });
+
+test("archiving a thread closes its open questions", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("question-cards-archive")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Other thread");
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    await ask(harness, sessionRef, {
+      kind: "select",
+      requestId: "which-way",
+      title: "Which way should this go?",
+      options: ["Lazy picker", "Add everything"],
+    });
+    const card = window.locator("[data-question-card]");
+    await expect(card).toBeVisible();
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(1);
+
+    const row = window.locator(".session-list > .session-row", { hasText: "Asking thread" });
+    await row.click({ button: "right" });
+    await row.getByRole("menu").getByRole("button", { name: "Archive thread" }).click();
+    await expect(row).toHaveCount(0);
+    await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+
+    await window.locator(".archived-thread-group__toggle").click();
+    const archivedRow = window.locator(".session-list--archived .session-row", {
+      hasText: "Asking thread",
+    });
+    await archivedRow.hover();
+    await archivedRow.getByLabel("Restore Asking thread").click();
+    await expect(row).toHaveCount(1);
+    await row.click();
+    await expect(window.locator(".chat-header__title")).toHaveText("Asking thread");
+    await expect(card).toHaveCount(0);
+    expect(await pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
