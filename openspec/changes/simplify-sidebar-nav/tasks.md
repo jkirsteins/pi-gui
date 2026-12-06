@@ -14,4 +14,4 @@
 
 ## 4. Desktop check
 
-- [ ] 4.1 Run the app, confirm on the real Electron window that the sidebar shows New thread, Scheduled and Settings only, and save a screenshot of the sidebar to the PR. Verify: screenshot attached.
+- [x] 4.1 Run the app, confirm on the real Electron window that the sidebar shows New thread, Scheduled and Settings only, and save a screenshot of the sidebar to the PR. Verify: screenshot attached.
