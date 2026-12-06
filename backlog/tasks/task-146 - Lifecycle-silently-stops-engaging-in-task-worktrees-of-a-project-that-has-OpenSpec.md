@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T20:10:12Z'
-updated_date: '2026-12-06T20:13:44Z'
+updated_date: '2026-12-06T21:25:01Z'
 labels:
   - lifecycle
   - plugin
@@ -88,4 +88,19 @@ The post-cutoff threads in those worktrees did not write the files. They are wor
 After the cutoff no handler ran, so the children stayed on anthropic/claude-opus-5-5 high. That ignores their briefs; for example, e3e470's "Effort: medium" implementer ran at high. The claude-bridge threads are user-started. The app switches them to the default provider in settings.json (claude-bridge) about 60 ms after creation, before any message and with no role entry. For example, b99474 switched at 19:52:22.232. That happens with or without the lifecycle.
 
 Side effect worth noting for the fix: an active lead keeps the lifecycle for its whole session, but every thread it creates is built from current settings. One task can therefore run partly with and partly without the lifecycle. Here the implementers and reviewers of four tasks ran without role prompts, model or effort, which is another reason for the visible warning in AC #3.
+
+## Follow-up: the lifecycle reappeared in we-had-an-agent-im-262744 (session 01a24cf4) at 21:22:58 UTC
+
+The app was restarted on a new build, which matches the root cause.
+
+- ~/Downloads/pi-gui.app was rebuilt: app.asar and the new Contents/Resources/lifecycle folder are both dated 20:49:42 UTC. The new main.js contains "pi-gui-lifecycle", unlike the 17:58 build. The latest jk commit before that time is 46a19a27 (20:47:52 UTC), which includes PR #20 (merge 2182d37b).
+- The main pi-gui process (pid 50988) started at 21:21:29 UTC. The app was relaunched.
+- ~/.pi/agent/settings.json has not changed since 19:48:20 UTC, and its packages still list only npm:pi-claude-bridge. The lifecycle now comes from the bundled built-in, not from the package entry.
+- Session 01a24cf4 has user messages at 20:23, 20:55, 21:07 and 21:14 UTC with no lifecycle-role entry. The next user message ("approve") came at 21:22:59. In the same second the input handler wrote lifecycle-role lead (21:22:58.501) and created .pi/task/state.json (birth 21:22:58, stage discuss). The system prompt then listed mcp__backlog for the first time, and the announcement said "stage Discuss". set_stage then moved the stage to design and build within about 80 s (state.json mtime 21:24:21).
+
+This confirms the earlier conclusion: the silent period from 19:48:20 to 21:21:29 UTC was the plugin being absent from the running app. When pi-gui relaunched with the built-in, sessions that were reopened loaded it, and the role was assigned on the next input.
+
+Two side effects to cover in the fix:
+- A thread restored after a relaunch gets the lifecycle in the middle of a task, starting in stage discuss, whatever it had already done. Here the lead had already run a whole change (implementer report, review rounds) without the lifecycle.
+- A worker child created while the lifecycle was missing has no lifecycle-role entry, so on its next input after the relaunch it is assigned lead. The investigator child of this task (session 01a24cfa, created 20:10:38 UTC without a Role: header) now reports "role Lead, stage Build" for TASK-115, a task it does not lead. nextAssignment should not make a thread lead when it has a parent or when earlier turns exist.
 <!-- SECTION:NOTES:END -->
