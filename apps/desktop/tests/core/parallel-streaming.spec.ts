@@ -181,6 +181,8 @@ test("24 parallel children keep drafts and final states without per-token full-s
       )
       .toEqual(["complete", "failed"]);
     const active = snapshots[10]!;
+    // Parents start collapsed; open this one so its workers can be selected.
+    await window.getByRole("button", { name: "Expand children of Parallel parent" }).click();
     await selectSession(window, active.title);
     await expect(window.getByTestId("transcript")).toContainText("片段39");
     await selectSession(window, parent.title);
@@ -200,6 +202,7 @@ test("24 parallel children keep drafts and final states without per-token full-s
     await expect.poll(() => harness.electronApp.windows().length).toBe(2);
     const second = harness.electronApp.windows().find((candidate) => !existing.has(candidate))!;
     await second.waitForLoadState("domcontentloaded");
+    await second.getByRole("button", { name: "Expand children of Parallel parent" }).click();
     await selectSession(second, active.title);
     await second.evaluate(() => {
       const record = globalThis as typeof globalThis & { pushedTranscripts?: string[] };
