@@ -9,6 +9,7 @@ import { join, resolve, sep } from "node:path";
 import {
   applyHostUiRequestToExtensionUiState,
   type GenerateThreadTitleOptions,
+  type PickWorkspaceIconOptions,
   isExtensionUiDialogRequest,
   type McpCliResult,
   PiSdkDriver,
@@ -98,6 +99,8 @@ import {
   writePersistedUiState,
 } from "../persistence/app-store-persistence";
 import { AttachmentStore } from "../persistence/attachment-store";
+import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
+import { WorkspaceIconOwner } from "../workspace/workspace-icons/owner";
 import {
   type PendingRuntimeCommandExecution,
   getLearnedCommandCompatibility,
@@ -207,6 +210,13 @@ export interface DesktopAppStoreOptions {
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
   ) => Promise<string | null | undefined>;
+  /** Tests answer the icon choice here instead of asking a model; undefined falls through. */
+  readonly pickWorkspaceIconOverride?: (
+    workspace: WorkspaceRef,
+    options: PickWorkspaceIconOptions,
+  ) => Promise<string | null | undefined>;
+  /** Called when a workspace icon scan of this project folder starts. */
+  readonly onWorkspaceIconScan?: (projectPath: string) => void;
 }
 
 export class DesktopAppStore {
@@ -272,6 +282,7 @@ export class DesktopAppStore {
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
+  private readonly workspaceIcons: WorkspaceIconOwner;
   private readonly sessionState = new SessionStateMap();
   private readonly mcpCards: McpThreadCards;
   private mcpStatus:
@@ -324,6 +335,9 @@ export class DesktopAppStore {
       ...(options.generateThreadTitleOverride
         ? { generateThreadTitleOverride: options.generateThreadTitleOverride }
         : {}),
+      ...(options.pickWorkspaceIconOverride
+        ? { pickWorkspaceIconOverride: options.pickWorkspaceIconOverride }
+        : {}),
     };
 
     this.driver = new PiSdkDriver(driverOptions);
@@ -336,6 +350,21 @@ export class DesktopAppStore {
     this.uiStateFilePath = join(options.userDataDir, "ui-state.json");
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
+    this.workspaceIcons = new WorkspaceIconOwner({
+      userDataDir: options.userDataDir,
+      pick: (workspace, request, signal) =>
+        this.driver.pickWorkspaceIcon(
+          { workspaceId: workspace.id, path: workspace.path, displayName: workspace.name },
+          { projectName: request.projectName, candidates: request.candidatePaths, signal },
+        ),
+      onChanged: () => {
+        void this.refreshState().catch((error: unknown) => {
+          console.warn("[app-store] refresh after a workspace icon change failed", error);
+        });
+      },
+      rasterFallback: decodeWithElectron,
+      ...(options.onWorkspaceIconScan ? { onScan: options.onWorkspaceIconScan } : {}),
+    });
     this.initialWorkspacePaths = options.initialWorkspacePaths;
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
@@ -498,6 +527,10 @@ export class DesktopAppStore {
         this.sessionState.pinnedSessionOrder = this.sessionState.pinnedSessionOrder.filter(
           (entry) => entry !== key,
         );
+      },
+      workspaceIcons: {
+        detect: (workspaceId) => this.workspaceIcons.detect(this.iconWorkspace(workspaceId)),
+        hide: (workspaceId) => this.workspaceIcons.hide(this.iconWorkspace(workspaceId).id),
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
@@ -942,6 +975,29 @@ export class DesktopAppStore {
   }
 
   /* ── Workspace methods (delegated) ─────────────────────── */
+
+  /** Serves `pi-workspace-icon:` requests from the stored icons. */
+  workspaceIconResponse(url: string): Promise<Response> {
+    return this.workspaceIcons.iconResponse(url);
+  }
+
+  async hideWorkspaceIcon(workspaceId: string): Promise<DesktopAppState> {
+    return this.workspaceOwner.hideWorkspaceIcon(workspaceId);
+  }
+
+  async detectWorkspaceIcon(workspaceId: string): Promise<DesktopAppState> {
+    return this.workspaceOwner.detectWorkspaceIcon(workspaceId);
+  }
+
+  /** The project a workspace shows its icon for: a worktree uses its root project. */
+  private iconWorkspace(workspaceId: string): { id: string; path: string; name: string } {
+    const record = this.state.workspaces.find((entry) => entry.id === workspaceId);
+    const root = record?.rootWorkspaceId
+      ? this.state.workspaces.find((entry) => entry.id === record.rootWorkspaceId)
+      : record;
+    if (!root) throw new Error(`Unknown workspace: ${workspaceId}`);
+    return { id: root.id, path: root.path, name: root.name };
+  }
 
   async addWorkspace(path: string): Promise<DesktopAppState> {
     return this.workspaceOwner.addWorkspace(path);
@@ -2277,6 +2333,7 @@ export class DesktopAppStore {
       return;
     }
     this.persistenceReadiness = "ready";
+    await this.workspaceIcons.initialize();
 
     try {
       const loadedTasks = await readScheduledTasksFile(this.scheduledTasksFilePath);
@@ -2587,6 +2644,12 @@ export class DesktopAppStore {
         this.sessionState.lastViewedAtBySession,
         this.sessionState.lastInteractedAtBySession,
         this.sessionState.pinnedAtBySession,
+        (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
+      );
+      this.workspaceIcons.ensureDetected(
+        workspaces
+          .filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, path: workspace.path, name: workspace.name })),
       );
       const worktreesByWorkspace = buildWorktreeRecords(
         workspacesSnapshot.workspaces,

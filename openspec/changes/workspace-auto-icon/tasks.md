@@ -12,9 +12,9 @@
 
 ## 3. Normalize, store and serve
 
-- [ ] 3.1 Add `normalize.ts` (PNG/JPEG via `nativeImage` to max 64x64 PNG, SVG copied as-is, ICO largest PNG entry, ICNS via `sips` on macOS only) and `store.ts` (`workspace-icons.json` v1 with strict decode and the shared atomic writer, files under `userData/workspace-icons/`); verify with `apps/desktop/tests/unit/workspace-icon-store.spec.ts` covering "a raster icon is stored as a small PNG", round-trip, corrupt-file rejection without overwrite, and that no file is written inside the project folder
-- [ ] 3.2 Add `WorkspaceIconOwner` with a serial detection queue, wire it in `app-store.ts` (detect after startup sync and after workspace add for primary workspaces with no entry; never for worktrees) and register the `pi-workspace-icon:` privileged protocol in `main.ts` resolving only stored ids; verify `pnpm --dir apps/desktop typecheck` passes and `node scripts/check-host-boundary.mjs` plus `scripts/state-owner-boundary.test.mjs` stay green
-- [ ] 3.3 Add optional `iconUrl` to `WorkspaceRecord` and set it in `buildWorkspaceRecords` from the owner lookup; add a test-mode icon-picker override in `main.ts` next to `generateThreadTitleOverride`; verify `apps/desktop/tests/unit/desktop-app-state.spec.ts` still passes
+- [x] 3.1 Add `normalize.ts` (PNG/JPEG via `nativeImage` to max 64x64 PNG, SVG copied as-is, ICO largest PNG entry, ICNS via `sips` on macOS only) and `store.ts` (`workspace-icons.json` v1 with strict decode and the shared atomic writer, files under `userData/workspace-icons/`); verify with `apps/desktop/tests/unit/workspace-icon-store.spec.ts` covering "a raster icon is stored as a small PNG", round-trip, corrupt-file rejection without overwrite, and that no file is written inside the project folder
+- [x] 3.2 Add `WorkspaceIconOwner` with a serial detection queue, wire it in `app-store.ts` (detect after startup sync and after workspace add for primary workspaces with no entry; never for worktrees) and register the `pi-workspace-icon:` privileged protocol in `main.ts` resolving only stored ids; verify `pnpm --dir apps/desktop typecheck` passes and `node scripts/check-host-boundary.mjs` plus `scripts/state-owner-boundary.test.mjs` stay green
+- [x] 3.3 Add optional `iconUrl` to `WorkspaceRecord` and set it in `buildWorkspaceRecords` from the owner lookup; add a test-mode icon-picker override in `main.ts` next to `generateThreadTitleOverride`; verify `apps/desktop/tests/unit/desktop-app-state.spec.ts` still passes
 
 ## 4. Sidebar and menu
 

@@ -26,6 +26,7 @@ import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
+import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
@@ -86,7 +87,7 @@ import type {
   ComposerImageAttachment,
 } from "../contracts/desktop-state";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
-import type { GenerateThreadTitleOptions } from "@pi-gui/pi-sdk-driver";
+import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 
 protocol.registerSchemesAsPrivileged([
@@ -95,6 +96,7 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
   { scheme: TOOL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: WORKSPACE_ICON_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
@@ -984,6 +986,13 @@ app
           options: GenerateThreadTitleOptions,
         ) => Promise<string | null | undefined>)
       | undefined;
+    let pickWorkspaceIconOverride:
+      | ((
+          workspace: WorkspaceRef,
+          options: PickWorkspaceIconOptions,
+        ) => Promise<string | null | undefined>)
+      | undefined;
+    const workspaceIconScans: string[] = [];
     let deferredThreadTitle:
       | {
           resolve: (title: string | null) => void;
@@ -1072,8 +1081,14 @@ app
       driverOptions,
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
+      pickWorkspaceIconOverride: async (workspace, options) =>
+        pickWorkspaceIconOverride?.(workspace, options),
+      ...(appTestMode
+        ? { onWorkspaceIconScan: (projectPath: string) => workspaceIconScans.push(projectPath) }
+        : {}),
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
+    protocol.handle(WORKSPACE_ICON_SCHEME, (request) => store.workspaceIconResponse(request.url));
     windowOwner = new WindowOwner(store, {
       onActiveWindowChanged: (window) => {
         mainWindow = window;
@@ -1142,6 +1157,10 @@ app
                 deferredThreadTitle = { resolve, reject };
               });
           },
+          setWorkspaceIconPick: (answer: string | null) => {
+            pickWorkspaceIconOverride = async () => answer;
+          },
+          workspaceIconScans: () => [...workspaceIconScans],
           hasDeferredThreadTitle: () => Boolean(deferredThreadTitle),
           resolveDeferredThreadTitle: (title: string) => {
             if (!deferredThreadTitle) {

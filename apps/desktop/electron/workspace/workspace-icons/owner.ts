@@ -1,0 +1,133 @@
+import { workspaceIconUrl, workspaceIdFromIconUrl } from "../../../contracts/workspace-icon";
+import { chooseWorkspaceIcons, type WorkspaceIconPickRequest } from "./choose";
+import { normalizeIcon, type NormalizeIconOptions } from "./normalize";
+import { scanWorkspaceIcons } from "./scan";
+import { WorkspaceIconStore } from "./store";
+
+export interface IconWorkspace {
+  readonly id: string;
+  readonly path: string;
+  readonly name: string;
+}
+
+export interface WorkspaceIconOwnerOptions {
+  readonly userDataDir: string;
+  /** Asks the title model to choose among several candidates; null when it cannot. */
+  readonly pick: (
+    workspace: IconWorkspace,
+    request: WorkspaceIconPickRequest,
+    signal: AbortSignal,
+  ) => Promise<string | null>;
+  /** Called after an outcome changes, so the window can show it. */
+  readonly onChanged: () => void;
+  /** Called when a scan of a project folder starts. */
+  readonly onScan?: (projectPath: string) => void;
+  readonly rasterFallback?: NormalizeIconOptions["rasterFallback"];
+}
+
+const PICK_TIMEOUT_MS = 20_000;
+
+/** Finds, stores and serves each project's icon. Detection runs one project at a time. */
+export class WorkspaceIconOwner {
+  private readonly store: WorkspaceIconStore;
+  private readonly queued = new Set<string>();
+  private queue: Promise<void> = Promise.resolve();
+  private usable = false;
+
+  constructor(private readonly options: WorkspaceIconOwnerOptions) {
+    this.store = new WorkspaceIconStore(options.userDataDir);
+  }
+
+  /** Loads saved outcomes. When the saved file is invalid, icons stay off and it is left as is. */
+  async initialize(): Promise<void> {
+    try {
+      await this.store.load();
+      this.usable = true;
+    } catch (error) {
+      console.error("[workspace-icons] saved icons are unavailable", error);
+    }
+  }
+
+  iconUrlFor(workspaceId: string): string | undefined {
+    const entry = this.usable ? this.store.get(workspaceId) : undefined;
+    return entry?.status === "icon" && entry.file
+      ? workspaceIconUrl(workspaceId, entry.file.replace(/\.[a-z]+$/, ""))
+      : undefined;
+  }
+
+  /** Queues detection for projects that have no saved outcome. */
+  ensureDetected(workspaces: readonly IconWorkspace[]): void {
+    if (!this.usable) return;
+    for (const workspace of workspaces) {
+      if (this.store.get(workspace.id) || this.queued.has(workspace.id)) continue;
+      void this.enqueue(workspace);
+    }
+  }
+
+  /** Runs a fresh scan and choice, replacing the saved outcome. */
+  detect(workspace: IconWorkspace): Promise<void> {
+    return this.usable ? this.enqueue(workspace) : Promise.resolve();
+  }
+
+  async hide(workspaceId: string): Promise<void> {
+    if (!this.usable) return;
+    await this.store.setHidden(workspaceId);
+    this.options.onChanged();
+  }
+
+  async iconResponse(url: string): Promise<Response> {
+    const workspaceId = workspaceIdFromIconUrl(url);
+    const icon = workspaceId && this.usable ? await this.store.readIcon(workspaceId) : undefined;
+    if (!icon) return new Response("Not found", { status: 404 });
+    return new Response(new Uint8Array(icon.bytes), {
+      headers: {
+        "content-type": icon.contentType,
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
+  private enqueue(workspace: IconWorkspace): Promise<void> {
+    this.queued.add(workspace.id);
+    const run = this.queue.then(async () => {
+      try {
+        await this.detectNow(workspace);
+        this.options.onChanged();
+      } catch (error) {
+        console.warn(`[workspace-icons] detection failed for ${workspace.path}`, error);
+      } finally {
+        this.queued.delete(workspace.id);
+      }
+    });
+    this.queue = run;
+    return run;
+  }
+
+  private async detectNow(workspace: IconWorkspace): Promise<void> {
+    this.options.onScan?.(workspace.path);
+    const candidates = await scanWorkspaceIcons(workspace.path);
+    const ordered = await chooseWorkspaceIcons(candidates, {
+      projectName: workspace.name,
+      pick: async (request) => {
+        const abort = new AbortController();
+        const timer = setTimeout(() => abort.abort(), PICK_TIMEOUT_MS);
+        try {
+          return await this.options.pick(workspace, request, abort.signal);
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+    });
+    for (const candidate of ordered) {
+      const icon = await normalizeIcon(candidate.absolutePath, {
+        ...(this.options.rasterFallback ? { rasterFallback: this.options.rasterFallback } : {}),
+      });
+      if (icon) {
+        await this.store.setIcon(workspace.id, icon, candidate.path);
+        return;
+      }
+    }
+    await this.store.setNone(workspace.id);
+  }
+}

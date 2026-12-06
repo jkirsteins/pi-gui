@@ -415,6 +415,8 @@ export interface WorkspaceRecord {
   readonly name: string;
   readonly path: string;
   readonly lastOpenedAt: string;
+  /** App-owned URL of the project's icon; a linked worktree carries its root project's. */
+  readonly iconUrl?: string;
   readonly kind: WorkspaceKind;
   readonly isGitRepository: boolean;
   readonly rootWorkspaceId?: string;
