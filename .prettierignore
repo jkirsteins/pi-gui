@@ -67,4 +67,4 @@ patches/
 /.agents/skills/.openspec-target
 
 # captured CLI output, rewritten by capture.mjs
-apps/desktop/tests/fixtures/backlog-viewer/*/
+/apps/desktop/tests/fixtures/backlog-viewer/*/
