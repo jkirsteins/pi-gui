@@ -3,9 +3,10 @@ id: TASK-77
 title: >-
   Fix pnpm check on jk: prettier and import-guard failures from the
   picker-add-folder change
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T12:52:17Z'
+updated_date: '2026-12-06T17:12:26Z'
 labels:
   - ci
   - desktop
@@ -30,3 +31,9 @@ Both came in with the new-thread picker "add folder" change (TASK-54). Every bra
 - [ ] #2 `pnpm test:baseline` exits 0 on jk
 - [ ] #3 `pnpm check` exits 0 on jk
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06 as OpenSpec change fix-jk-pnpm-check. Rechecked on jk 63cee2a6: Prettier now flags 6 files (thread-groups.ts, new-thread-project-picker.spec.ts, sidebar-child-activity.spec.ts, unit/thread-groups.spec.ts, and the design.md of the new-thread-picker-add-folder and parent-thread-child-activity archives). The import guard still fails on new-thread-project-picker.spec.ts. Lint, architecture check, typecheck and every other baseline suite pass.
+<!-- SECTION:NOTES:END -->
