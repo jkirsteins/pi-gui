@@ -16,8 +16,8 @@
 
 ## 4. Agent and scheduled messages
 
-- [ ] 4.1 Tests for the `!` guard on agent messages and scheduled instructions; verify with "agent message starting with bang is refused" and "scheduled instruction starting with bang is refused".
-- [ ] 4.2 Test for shell commands in the read-thread transcript; verify with "read thread shows shell commands and hides double bang output".
+- [x] 4.1 Tests for the `!` guard on agent messages and scheduled instructions; verify with "agent message starting with bang is refused" and "scheduled instruction starting with bang is refused".
+- [x] 4.2 Test for shell commands in the read-thread transcript; verify with "read thread shows shell commands and hides double bang output".
 
 ## 3. Integration
 

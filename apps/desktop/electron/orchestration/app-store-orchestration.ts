@@ -865,10 +865,14 @@ async function sendMessageToThreadToolResult(
       return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
     }
   } else {
-    await store.submitComposerToSession(target.sessionRef, input.message, [], {
-      deliverAs: "followUp",
-      allowCommands: false,
-    });
+    try {
+      await store.submitComposerToSession(target.sessionRef, input.message, [], {
+        deliverAs: "followUp",
+        allowCommands: false,
+      });
+    } catch (error) {
+      return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
+    }
   }
   if (target.child) {
     updateChildSupervisionLoop(

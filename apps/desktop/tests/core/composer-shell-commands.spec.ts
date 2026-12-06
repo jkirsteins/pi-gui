@@ -1,4 +1,4 @@
-import { appendFile, readFile, realpath, writeFile } from "node:fs/promises";
+import { access, appendFile, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -9,7 +9,9 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  fireDueScheduledTasks,
   pasteTinyPng,
+  runOrchestrationRuntimeTool,
   seedAgentDir,
   selectSession,
   startThreadFromSurface,
@@ -541,6 +543,124 @@ test("shell card survives a restart", async () => {
     await expect(card).toHaveAttribute("data-state", "success");
   } finally {
     await second.close();
+    await server.close();
+  }
+});
+
+async function fileExists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+function sessionKeyOf(ref: SessionRef): string {
+  return `${ref.workspaceId}:${ref.sessionId}`;
+}
+
+test("agent message starting with bang is refused", async () => {
+  test.setTimeout(60_000);
+  const { server, workspacePath, harness } = await launchWithScriptedModel("shell-agent-bang");
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Bang target");
+    const target = await selectedSessionRef(window);
+    await createNamedThread(window, "Bang sender");
+    const sender = await selectedSessionRef(window);
+
+    const result = await runOrchestrationRuntimeTool(harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: sender,
+      params: { thread_id: sessionKeyOf(target), message: "!touch agent-ran" },
+    });
+
+    const error = String(result.details?.error ?? "");
+    expect(error).toMatch(/shell command/i);
+    expect(error).toMatch(/composer/i);
+    expect(result.content[0]?.text).toBe(error);
+
+    // The send is done by the time the tool returns, so nothing more is on its way.
+    await selectSession(window, "Bang target");
+    await expect(shellCards(window)).toHaveCount(0);
+    expect((await getSelectedTranscript(window))?.transcript).toEqual([]);
+    expect(await fileExists(join(workspacePath, "agent-ran"))).toBe(false);
+    expect(server.requests).toHaveLength(0);
+  } finally {
+    await harness.close();
+    await server.close();
+  }
+});
+
+test("scheduled instruction starting with bang is refused", async () => {
+  test.setTimeout(60_000);
+  const { server, workspacePath, harness } = await launchWithScriptedModel("shell-scheduled-bang");
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Scheduled bang target");
+    const target = await selectedSessionRef(window);
+    await window.evaluate(async (ref) => {
+      const app = globalThis.window.piApp;
+      if (!app) throw new Error("piApp IPC bridge is unavailable");
+      await app.createScheduledTask({
+        title: "Bang task",
+        instruction: "!touch scheduled-ran",
+        schedule: { kind: "interval", everyMs: 60_000 },
+        target: { kind: "existing-thread", workspaceId: ref.workspaceId, sessionId: ref.sessionId },
+      });
+    }, target);
+    await expect.poll(async () => (await getDesktopState(window)).scheduledTasks).toHaveLength(1);
+
+    await fireDueScheduledTasks(harness, new Date(Date.now() + 10 * 60_000).toISOString());
+
+    // The run's recorded outcome is what the task list shows once delivery has ended.
+    await expect
+      .poll(async () => (await getDesktopState(window)).scheduledTasks[0]?.runs[0]?.outcome)
+      .toBe("failed");
+    const run = (await getDesktopState(window)).scheduledTasks[0]?.runs[0];
+    expect(run?.error).toMatch(/shell command/i);
+    expect(run?.error).toMatch(/composer/i);
+    await expect(shellCards(window)).toHaveCount(0);
+    expect((await getSelectedTranscript(window))?.transcript).toEqual([]);
+    expect(await fileExists(join(workspacePath, "scheduled-ran"))).toBe(false);
+    expect(server.requests).toHaveLength(0);
+  } finally {
+    await harness.close();
+    await server.close();
+  }
+});
+
+test("read thread shows shell commands and hides double bang output", async () => {
+  test.setTimeout(60_000);
+  const { server, harness } = await launchWithScriptedModel("shell-read-thread");
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Read target");
+    const target = await selectedSessionRef(window);
+    await sendFromComposer(window, "!echo shared-out");
+    await expect(shellCards(window)).toHaveCount(1);
+    await expect(shellCards(window).nth(0)).toHaveAttribute("data-state", "success");
+    await sendFromComposer(window, "!!echo private-out");
+    await expect(shellCards(window)).toHaveCount(2);
+    await expect(shellCards(window).nth(1)).toHaveAttribute("data-state", "success");
+    await createNamedThread(window, "Read sender");
+    const sender = await selectedSessionRef(window);
+
+    const result = await runOrchestrationRuntimeTool(harness, {
+      toolName: "read_thread",
+      sessionRef: sender,
+      params: { thread_id: sessionKeyOf(target) },
+    });
+
+    expect(result.details?.error).toBeUndefined();
+    const text = result.content.map((part) => part.text ?? "").join("\n");
+    expect(text).toContain("echo shared-out");
+    expect(text).toContain("shared-out");
+    expect(text).toContain("echo private-out");
+    expect(text.replace("echo private-out", "")).not.toContain("private-out");
+    expect(text.indexOf("echo shared-out")).toBeLessThan(text.indexOf("echo private-out"));
+    expect(server.requests).toHaveLength(0);
+  } finally {
+    await harness.close();
     await server.close();
   }
 });
