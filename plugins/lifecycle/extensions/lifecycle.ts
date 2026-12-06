@@ -315,7 +315,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
   pi.on("input", async (event, ctx) => {
     place ??= await locate(ctx);
-    if (place) await assignRole(ctx, place, event.text ?? "");
+    if (place) await assignRole(ctx, place, firstUserText(ctx) ?? event.text ?? "");
     return { action: "continue" as const };
   });
 
@@ -930,6 +930,25 @@ export function createLifecycle(root: string, options: LifecycleOptions = {}) {
 }
 
 // The root comes from the file's own location, so this works when pi loads the plugin as a package.
+// Input handlers run before the message is saved, so the saved entries never include the current one.
+function firstUserText(ctx: ExtensionContext): string | undefined {
+  for (const entry of ctx.sessionManager.getEntries() as {
+    type?: string;
+    message?: { role?: string; content?: unknown };
+  }[]) {
+    if (entry.type !== "message" || entry.message?.role !== "user") continue;
+    const content = entry.message.content;
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) {
+      return content
+        .map((part) => (part?.type === "text" && typeof part.text === "string" ? part.text : ""))
+        .join("");
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
 export default function standaloneLifecycle(pi: ExtensionAPI) {
   createLifecycle(resolve(dirname(fileURLToPath(import.meta.url)), ".."))(pi);
 }
