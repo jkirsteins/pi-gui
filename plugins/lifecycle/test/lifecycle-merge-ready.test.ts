@@ -51,6 +51,8 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
     },
     appendEntry: () => {},
     registerTool: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };

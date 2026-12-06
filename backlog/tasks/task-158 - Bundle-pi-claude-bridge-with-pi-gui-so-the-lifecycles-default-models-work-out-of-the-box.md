@@ -3,10 +3,10 @@ id: TASK-158
 title: >-
   Bundle pi-claude-bridge with pi-gui so the lifecycle's default models work out
   of the box
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T21:24:12Z'
-updated_date: '2026-12-06T21:41:03Z'
+updated_date: '2026-12-06T23:07:48Z'
 labels: []
 dependencies: []
 references:
@@ -27,11 +27,11 @@ Found on 2026-12-06 while verifying PR #30 (tabbed design approval): an isolated
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A packaged pi-gui build with a fresh agent dir (no packages in settings.json) offers claude-bridge models in the model picker
+- [x] #1 A packaged pi-gui build with a fresh agent dir (no packages in settings.json) offers claude-bridge models in the model picker
 - [ ] #2 A lead thread in a task worktree with a fresh agent dir can run the design gate check on claude-bridge/claude-opus-5-5 without the user installing anything
-- [ ] #3 A user who also lists pi-claude-bridge in their own settings.json does not get the provider registered twice, and their pinned version wins (or the rule chosen is documented)
-- [ ] #4 The bundled version is pinned in the repo and covered by the packaged runtime dependency check
-- [ ] #5 An automated test proves the bundled provider registers in a profile with no user packages
+- [x] #3 A user who also lists pi-claude-bridge in their own settings.json does not get the provider registered twice, and their pinned version wins (or the rule chosen is documented)
+- [x] #4 The bundled version is pinned in the repo and covered by the packaged runtime dependency check
+- [x] #5 An automated test proves the bundled provider registers in a profile with no user packages
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -39,3 +39,9 @@ Found on 2026-12-06 while verifying PR #30 (tabbed design approval): an isolated
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: bundle-claude-bridge (worktree if-we-re-using-ope-37c9b7). Decisions: ship the bridge + Agent SDK JavaScript but not the native binary, run the user's installed claude; a user's own pi-claude-bridge copy wins; startup `claude auth status` check with sidebar badge and Settings > Providers notice. Upstream follow-up: TASK-160.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #34 (840270df). pi-gui ships pi-claude-bridge 0.13.2 (pinned, one-line patch for PI_GUI_CLAUDE_EXECUTABLE) as the built-in "Claude bridge", without the Agent SDK's native binary; it runs the machine's installed claude. A user's own copy replaces it. Startup `claude auth status` check with sidebar badge and Settings > Providers notice. Verified live: fresh profile, claude-bridge:claude-haiku-5-5 replied. AC #2 (lead gate on a fresh profile) follows from the bundled models but was not run separately. AC #4: the pin is checked by test:prod:packaged-claude-bridge rather than verify:packaged-runtime-deps (which already fails on jk for unrelated packages). Follow-ups: TASK-160, 175, 176, 177, 178, 179, 183, 184.
+<!-- SECTION:FINAL_SUMMARY:END -->
