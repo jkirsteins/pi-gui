@@ -36,12 +36,7 @@ export interface ThreadListEntry {
 }
 
 export type ThreadIndicator =
-  | "waiting"
-  | "running"
-  | "children-running"
-  | "failed"
-  | "unseen"
-  | "none";
+  "waiting" | "running" | "children-running" | "failed" | "unseen" | "none";
 
 function anyNested(
   thread: ThreadListEntry,

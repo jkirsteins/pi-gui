@@ -792,6 +792,14 @@
   white-space: nowrap;
 }
 
+.session-row__backlog-task {
+  font-size: 11px;
+  color: var(--muted-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-row__trailing {
   grid-column: 3;
   margin-left: 2px;

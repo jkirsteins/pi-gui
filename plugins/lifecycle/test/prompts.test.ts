@@ -55,3 +55,11 @@ test("the reviewer does not re-run the change's checks except to reproduce a fin
   assert.match(text, /do not re-run them/i);
   assert.match(text, /only to reproduce a finding/i);
 });
+
+test("the lead is told to record the backlog task id with set_stage", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  assert.match(discuss, /`backlog_task`/);
+  assert.match(discuss, /`set_stage`/);
+  assert.match(read("backlog.md"), /`backlog_task`/);
+  assert.match(read("backlog.md"), /`set_stage`/);
+});

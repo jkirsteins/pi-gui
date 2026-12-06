@@ -6,6 +6,14 @@ import { themePresets, themeTokensFor } from "../../contracts/theme";
 const stylesDir = join(__dirname, "../../src/styles");
 
 test("stage badge rules only use defined CSS variables", async () => {
+  await expectDefinedVariables(".session-row__stage");
+});
+
+test("backlog task subtitle uses only defined theme variables", async () => {
+  await expectDefinedVariables(".session-row__backlog-task");
+});
+
+async function expectDefinedVariables(selector: string): Promise<void> {
   const files = (await readdir(stylesDir)).filter((name) => name.endsWith(".css"));
   const sources = await Promise.all(files.map((name) => readFile(join(stylesDir, name), "utf8")));
 
@@ -29,7 +37,10 @@ test("stage badge rules only use defined CSS variables", async () => {
   );
 
   const sidebar = await readFile(join(stylesDir, "sidebar.css"), "utf8");
-  const badgeRules = [...sidebar.matchAll(/([^{}]*\.session-row__stage[^{}]*)\{([^}]*)\}/g)];
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const badgeRules = [
+    ...sidebar.matchAll(new RegExp(`([^{}]*${escaped}[^{}]*)\\{([^}]*)\\}`, "g")),
+  ];
   expect(badgeRules.length).toBeGreaterThan(0);
 
   const undefinedNames = new Set<string>();
@@ -42,6 +53,6 @@ test("stage badge rules only use defined CSS variables", async () => {
       }
     }
   }
-  expect([...undefinedNames], "undefined CSS variables in .session-row__stage rules").toEqual([]);
+  expect([...undefinedNames], `undefined CSS variables in ${selector} rules`).toEqual([]);
   expect(themeNames.size).toBeGreaterThan(0);
-});
+}

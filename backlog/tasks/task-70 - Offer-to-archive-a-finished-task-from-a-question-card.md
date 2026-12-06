@@ -1,10 +1,10 @@
 ---
 id: TASK-70
 title: Offer to archive a finished task from a question card
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T11:22:20Z'
-updated_date: '2026-12-06T14:36:55Z'
+updated_date: '2026-12-06T17:48:35Z'
 labels: []
 dependencies: []
 priority: high
@@ -39,3 +39,9 @@ Out of scope: archiving without asking, and deleting worktrees or branches of th
 - [ ] #5 No thread is left running or waiting after the archive, and no pending dialog remains
 - [ ] #6 Every scenario in the OpenSpec change has a runnable check, including an end-to-end one in the app
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06. OpenSpec change: offer-archive-on-done (worktree pi/this-question-is-m-e93f03, draft PR #19). Scope also removes the lead's worker-only archive question. Spike results are in the change's design.md.
+<!-- SECTION:NOTES:END -->

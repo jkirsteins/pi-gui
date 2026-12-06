@@ -7,10 +7,12 @@
 ## Goals / Non-Goals
 
 **Goals:**
+
 - Roll nested running and waiting state up into the parent row's single mark.
 - Keep the mark a pure function of the already-built `ThreadListEntry` tree.
 
 **Non-Goals:**
+
 - No change to the thread header, notifications, window badge or command palette.
 - No count of how many children are busy.
 - Failed and unseen states of nested threads do not roll up.

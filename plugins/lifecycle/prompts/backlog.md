@@ -6,3 +6,4 @@ Ideas, follow-ups, review notes and anything outside the current change go to th
 - When the user says something like "by the way, I had an idea", create a task right away with enough context to understand it later, and say which task you created.
 - Before your first backlog change in a thread, read the resource `backlog://workflow/overview` from the `backlog` server.
 - Picking a backlog task up means starting its OpenSpec change; put the change name in the task's notes.
+- When the work you are doing comes from a backlog task, pass its ID as `backlog_task` to `set_stage` (for example `TASK-77`), so the thread title and the sidebar show which task it is.
