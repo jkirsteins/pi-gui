@@ -1,4 +1,12 @@
-import { EFFORTS, parseBrief, ROLES, type Brief, type Effort, type Role } from "./roles.ts";
+import {
+  EFFORTS,
+  parseBrief,
+  ROLES,
+  type Brief,
+  type Effort,
+  type Role,
+  type RoleTable,
+} from "./roles.ts";
 import { STAGES } from "./stages.ts";
 import type { TaskState } from "./state.ts";
 
@@ -19,11 +27,21 @@ export type Assignment =
 export function nextAssignment(
   current: Assignment,
   input: string,
+  table: RoleTable,
 ): { assignment: Assignment; brief?: Brief } {
   if (current.kind === "role") return { assignment: current };
   const brief = parseBrief(input);
   if (brief && "error" in brief) return { assignment: { kind: "blocked", error: brief.error } };
   if (brief) {
+    const base = table[brief.role].effort;
+    if (brief.effort && !brief.reason && EFFORTS.indexOf(brief.effort) > EFFORTS.indexOf(base)) {
+      return {
+        assignment: {
+          kind: "blocked",
+          error: `Effort "${brief.effort}" is above the ${brief.role} default "${base}". Put "Reason: <why>" on the line right after the header.`,
+        },
+      };
+    }
     return {
       assignment: {
         kind: "role",

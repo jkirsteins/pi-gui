@@ -53,10 +53,14 @@ async function startThread(thread: Thread) {
     join(worktree, ".pi", "task", "state.json"),
     JSON.stringify({ stage: thread.stage ?? "done", taskName: "Task" }),
   );
-  const handlers = new Map<string, Handler>();
+  const handlers = new Map<string, Handler[]>();
+  const emit = async (event: string, payload: unknown, ctx: unknown) => {
+    for (const handler of handlers.get(event) ?? []) await handler(payload, ctx);
+  };
   const emitted: { channel: string; data: unknown }[] = [];
   const pi = {
-    on: (name: string, handler: Handler) => handlers.set(name, handler),
+    on: (name: string, handler: Handler) =>
+      handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: () => undefined,
     registerMcpServer: () => undefined,
     unregisterMcpServer: () => undefined,
@@ -87,15 +91,15 @@ async function startThread(thread: Thread) {
     },
   };
   lifecycle(pi as never);
-  await handlers.get("session_start")?.({}, ctx);
+  await emit("session_start", {}, ctx);
   // A thread nobody briefed leads the task, as soon as the user's first message arrives.
-  if (thread.role === "lead") await handlers.get("input")?.({ text: "The PR is merged." }, ctx);
+  if (thread.role === "lead") await emit("input", { text: "The PR is merged." }, ctx);
   return {
     worktree,
     cards,
     emitted,
     settle: async (aborted = false) => {
-      await handlers.get("agent_settled")?.({ aborted }, ctx);
+      await emit("agent_settled", { aborted }, ctx);
       await new Promise((resolve) => setImmediate(resolve));
     },
   };

@@ -1,10 +1,10 @@
 ---
 id: TASK-22
 title: Tell a parent thread when a child finishes
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:03:53Z'
-updated_date: '2026-12-06T17:53:03Z'
+updated_date: '2026-12-06T19:36:28Z'
 labels:
   - fork
   - plugin
@@ -67,3 +67,9 @@ Second incident 2026-12-06 (task "Archived thread on startup", PR #16, worktree 
 
 Decision 2026-12-06 (user): an automatic notice is sent only for child runs the parent started, meaning the run from create_child_thread's brief and every run started by the parent's send_message_to_thread. Scheduled-task runs (PR Babysitter wake-ups) and runs started by the user typing in the child thread produce no notice. Reason: babysitter wake-ups every 10 minutes would otherwise start a lead run each time, mostly to read "nothing changed". The worker reporting instructions in the role prompts stay, because the babysitter's scheduled runs still rely on them; AC #8 prevents a double report. OpenSpec change: child-completion-notice.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #21 (merge commit fac28e6a) as OpenSpec change child-completion-notice, now openspec/specs/child-completion-notice/spec.md. When a child run that its parent started (create_child_thread brief or the parent's send_message_to_thread) ends and the child did not message its parent, the app delivers one notice to the parent with title, child thread id, status (completed, failed, stopped, incomplete, interrupted) and the final reply cut at 4000 characters. Scheduled runs and user-typed runs send no notice. A persisted noticeDue marker keeps it at most once per request across restarts. AC #6 (waiting-for-input notice) was dropped by design. Follow-ups from review: TASK-137, TASK-138, TASK-139.
+<!-- SECTION:FINAL_SUMMARY:END -->
