@@ -196,6 +196,11 @@ export interface OrchestrationChildThread {
   readonly transcript: readonly OrchestrationChildTranscriptMessage[];
   readonly evidence: readonly OrchestrationEvidenceRecord[];
   readonly supervisionLoop?: OrchestrationSupervisionLoop;
+  /**
+   * Set while the parent is owed a notice for a run it started in this child. `runSeen` turns
+   * true once the child is seen running, so a stale idle event is not read as the run's end.
+   */
+  readonly noticeDue?: { readonly requestedAt: string; readonly runSeen: boolean };
   readonly createdAt: string;
   readonly updatedAt: string;
 }
