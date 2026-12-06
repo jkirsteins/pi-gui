@@ -1,10 +1,10 @@
 ---
 id: TASK-70
 title: Offer to archive a finished task from a question card
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T11:22:20Z'
-updated_date: '2026-12-06T17:48:35Z'
+updated_date: '2026-12-06T19:50:32Z'
 labels: []
 dependencies: []
 priority: high
@@ -32,12 +32,12 @@ Out of scope: archiving without asking, and deleting worktrees or branches of th
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When a lead's task reaches Done and its turn ends, a question card offers to archive the task, without the lead being told to ask
-- [ ] #2 Accepting archives the lead and all threads it started and shows the New thread screen, the same result as Archive in the sidebar
-- [ ] #3 Keep archives nothing and the question is not raised again for that task
-- [ ] #4 The question is not raised for workers, for threads outside the lifecycle, or before the stage is done
-- [ ] #5 No thread is left running or waiting after the archive, and no pending dialog remains
-- [ ] #6 Every scenario in the OpenSpec change has a runnable check, including an end-to-end one in the app
+- [x] #1 When a lead's task reaches Done and its turn ends, a question card offers to archive the task, without the lead being told to ask
+- [x] #2 Accepting archives the lead and all threads it started and shows the New thread screen, the same result as Archive in the sidebar
+- [x] #3 Keep archives nothing and the question is not raised again for that task
+- [x] #4 The question is not raised for workers, for threads outside the lifecycle, or before the stage is done
+- [x] #5 No thread is left running or waiting after the archive, and no pending dialog remains
+- [x] #6 Every scenario in the OpenSpec change has a runnable check, including an end-to-end one in the app
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,3 +45,9 @@ Out of scope: archiving without asking, and deleting worktrees or branches of th
 <!-- SECTION:NOTES:BEGIN -->
 Picked up 2026-12-06. OpenSpec change: offer-archive-on-done (worktree pi/this-question-is-m-e93f03, draft PR #19). Scope also removes the lead's worker-only archive question. Spike results are in the change's design.md.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #19 (merge commit f36de887), OpenSpec change offer-archive-on-done (archived 2026-12-06, new spec task-archive). When a lead's task is at Done and its turn settles, the lifecycle plugin shows "Task done. Archive this thread and its worker threads?" (Archive task / Keep open). Archive task emits pi-gui:archive-task on the extension event bus. The app archives only the thread that sent it, plus its descendants, the same way as the sidebar's Archive, and shows New thread. Keep open is stored in task state. Dismiss lets the card come back after the next turn. Archiving a thread now closes its open questions. The lead's Done step no longer asks about archiving. Follow-ups from review: TASK-126, TASK-127, TASK-128.
+<!-- SECTION:FINAL_SUMMARY:END -->
