@@ -4,6 +4,7 @@ title: Question cards above the composer, waiting mark, and the ask_user tool
 status: Done
 assignee: []
 created_date: '2026-12-06T10:22:30Z'
+updated_date: '2026-12-06T10:22:36Z'
 labels: []
 dependencies: []
 ordinal: 61000
@@ -17,9 +18,9 @@ A confirmation or choice from an agent or extension was a modal over the whole t
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A confirm or select prompt is a card above the composer, not a modal
-- [ ] #2 A question survives switching threads and its thread shows a waiting mark
-- [ ] #3 A typed reply closes the question and reaches the running turn
-- [ ] #4 ask_user validates its input and reports the answer
-- [ ] #5 The design approval request lists what changes and every scenario with its check
+- [x] #1 A confirm or select prompt is a card above the composer, not a modal
+- [x] #2 A question survives switching threads and its thread shows a waiting mark
+- [x] #3 A typed reply closes the question and reaches the running turn
+- [x] #4 ask_user validates its input and reports the answer
+- [x] #5 The design approval request lists what changes and every scenario with its check
 <!-- AC:END -->
