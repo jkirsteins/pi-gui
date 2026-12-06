@@ -7,7 +7,15 @@ import type {
   ExtensionContext,
   ExtensionUIDialogOptions,
 } from "@earendil-works/pi-coding-agent";
-import { answerText, askError, designSummary, designTabs, mayAskUser } from "../src/ask.ts";
+import {
+  answerText,
+  askError,
+  designSummary,
+  designTabs,
+  mayAskUser,
+  oneLine,
+  questionTitle,
+} from "../src/ask.ts";
 import {
   ARCHIVE_OPTION,
   ARCHIVE_QUESTION,
@@ -632,14 +640,25 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     name: "ask_user",
     label: "Ask the user",
     description:
-      "Ask the user to decide between 2 to 4 concrete options. The question appears as a card with one button per option above their message box; they can also type their own reply instead. Use it whenever you need a decision from the user before you can go on. Do not use it for open questions that have no natural options.",
+      "Ask the user to decide between 2 to 4 concrete options. The question appears as a card above their message box, with your context as scrollable markdown and one button per option; they can also type their own reply instead. The user has not read your tool calls or reasoning: the context is all they see. Use it whenever you need a decision from the user before you can go on. Do not use it for open questions that have no natural options.",
     parameters: {
       type: "object",
       properties: {
         question: {
           type: "string",
           description:
-            "The question, in one or two plain sentences. It must make sense on its own.",
+            "The question, in one plain sentence. It is the card's heading and the text of the notification.",
+        },
+        context: {
+          type: "string",
+          description: [
+            "Markdown shown under the question, in a scrollable box. Give everything the user needs to decide without reading the thread; there is no length limit.",
+            "Write in simplified technical English: short sentences, common words, one idea per sentence.",
+            "Say what you found and why you are asking.",
+            "For each option, explain what the user gets, what it costs, and what it risks or leaves out. Then compare the options directly and say why you recommend one.",
+            "Explain every task, issue, file or name you refer to that the user has not seen in this card: what it is and its current state. Do not rely on bare ids like TASK-87.",
+            "Use headings, lists, tables and code spans where they help.",
+          ].join(" "),
         },
         options: {
           type: "array",
@@ -650,25 +669,30 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
             "The answers to choose from, each a few words. Put the one you recommend first and end it with (recommended).",
         },
       },
-      required: ["question", "options"],
+      required: ["question", "context", "options"],
     } as never,
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const { question, options } = params as { question?: unknown; options?: unknown };
+      const { question, context, options } = params as {
+        question?: unknown;
+        context?: unknown;
+        options?: unknown;
+      };
       place ??= await locate(ctx);
       if (!mayAskUser(place?.active === true, assignment))
         return text(
           "Workers do not ask the user. Put the question to your lead with send_message_to_thread and end your turn.",
         );
-      const error = askError(question, options);
+      const error = askError(question, context, options);
       if (error) return text(error);
       if (!ctx.hasUI)
         return text(
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
         );
       const labels = (options as string[]).map((option) => option.trim());
+      const title = questionTitle(question as string, context as string);
       // The signal closes the card when the run is stopped.
-      const answer = await ctx.ui.select((question as string).trim(), labels, { signal });
-      return text(answerText((question as string).trim(), answer));
+      const answer = await ctx.ui.select(title, labels, { signal });
+      return text(answerText(oneLine(question as string), answer));
     },
   });
 

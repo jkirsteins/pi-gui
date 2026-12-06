@@ -1,7 +1,11 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import type { HostUiResponse, HostUiTab } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../../contracts/desktop-state";
-import { pendingModalDialog, pendingQuestion } from "../../../contracts/question-dialogs";
+import {
+  pendingModalDialog,
+  pendingQuestion,
+  splitQuestionTitle,
+} from "../../../contracts/question-dialogs";
 import { MessageMarkdown } from "../conversation/message-markdown";
 import { ExtensionDialog } from "./extension-session-ui";
 
@@ -48,6 +52,10 @@ export function QuestionCard({
   if (dialog.kind !== "confirm" && dialog.kind !== "select") {
     return null;
   }
+  const { heading, context } = splitQuestionTitle(dialog.title);
+  const body = [context, dialog.kind === "confirm" ? dialog.message?.trim() : ""]
+    .filter(Boolean)
+    .join("\n\n");
 
   return (
     <section
@@ -57,13 +65,13 @@ export function QuestionCard({
       data-question-card={dialog.kind}
     >
       <div className="question-card__title" id={titleId}>
-        {dialog.title}
+        {heading}
       </div>
       {dialog.kind === "confirm" && dialog.tabs?.length ? (
         <QuestionTabs tabs={dialog.tabs} />
-      ) : dialog.kind === "confirm" && dialog.message?.trim() ? (
-        <div className="question-card__body" data-testid="question-card-body">
-          <MessageMarkdown text={dialog.message} />
+      ) : body ? (
+        <div className="question-card__body" data-testid="question-card-body" tabIndex={0}>
+          <MessageMarkdown text={body} />
         </div>
       ) : null}
       {dialog.kind === "select" ? (
