@@ -46,6 +46,7 @@ Spike (2026-12-06, `openspec` 2.3.0): `openspec init --tools none .` in an empty
 
 - Behaviour changes start as an OpenSpec change in `openspec/changes/` and are built only after the change is approved. This holds for every agent and tool, inside or outside the task lifecycle.
 - The living specs are in `openspec/specs/`. Read the spec for an area before changing it, and keep its scenarios and their checks in step with the code.
+
 <!-- lifecycle:end -->
 ```
 
