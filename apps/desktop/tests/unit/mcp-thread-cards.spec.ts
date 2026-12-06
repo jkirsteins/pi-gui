@@ -120,7 +120,7 @@ test("a card whose anchor is gone, or was never read, goes to the end", () => {
   ]);
 });
 
-test("a card at the start stays before every item, and cards on one anchor keep their order", () => {
+test("a card at the start stays before every item, and cards on one anchor keep their order", async () => {
   const { cards } = setUp();
   cards.acceptWarning(sessionA, warning({ name: "first", kind: "failed" }), "start");
   const transcript = [message("m1")];
@@ -130,7 +130,7 @@ test("a card at the start stays before every item, and cards on one anchor keep 
   ]);
 
   cards.acceptWarning(sessionB, warning({ name: "one", kind: "failed" }), { after: "m1" });
-  void cards.run(sessionB, "one", "skip");
+  await cards.run(sessionB, "one", "skip");
   cards.acceptWarning(sessionB, warning({ name: "two", kind: "failed" }), { after: "m1" });
   const placed = cardsIn(cards.placeInto(sessionB, transcript, true));
   expect(placed.map((card) => card.rows.map((row) => row.name))).toEqual([["one"], ["two"]]);
