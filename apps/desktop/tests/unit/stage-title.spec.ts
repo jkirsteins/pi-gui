@@ -23,3 +23,22 @@ test("titles without a known stage tag are left alone", () => {
     expect(splitStageTitle(title)).toEqual({ title });
   }
 });
+
+test("backlog task ids are split out of lead, worker and plain titles", () => {
+  expect(splitStageTitle("[Build] TASK-77: Fix pnpm check on jk")).toEqual({
+    stage: "Build",
+    backlogTask: "TASK-77",
+    title: "Fix pnpm check on jk",
+  });
+  expect(splitStageTitle("Implementer: TASK-87.1: Fix x")).toEqual({
+    backlogTask: "TASK-87.1",
+    title: "Implementer: Fix x",
+  });
+  expect(splitStageTitle("TASK-5: Plain")).toEqual({ backlogTask: "TASK-5", title: "Plain" });
+  expect(splitStageTitle("Fix TASK-77 later")).toEqual({ title: "Fix TASK-77 later" });
+  expect(splitStageTitle("[Build] check-specs command")).toEqual({
+    stage: "Build",
+    title: "check-specs command",
+  });
+  expect(splitStageTitle("Implementer: Fix x")).toEqual({ title: "Implementer: Fix x" });
+});

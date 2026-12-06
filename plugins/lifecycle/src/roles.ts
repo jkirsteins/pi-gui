@@ -72,7 +72,16 @@ export function roleLabel(role: Role): string {
 }
 
 /** What the thread is called in the sidebar. */
-export function sessionName(role: Role, task: string, stage?: Stage): string {
-  if (role === "lead") return stage ? `[${stageLabel(stage)}] ${task}` : task;
-  return `${ROLE_LABELS[role]}: ${task}`;
+export function sessionName(role: Role, task: string, stage?: Stage, backlogTask?: string): string {
+  const named = backlogTask ? `${backlogTask}: ${task}` : task;
+  if (role === "lead") return stage ? `[${stageLabel(stage)}] ${named}` : named;
+  return `${ROLE_LABELS[role]}: ${named}`;
+}
+
+const BACKLOG_TASK = /^[A-Za-z]+-\d+(\.\d+)*$/;
+
+/** The upper-cased ID, or undefined when the text is not `<PREFIX>-<number>` with optional `.<number>` parts. */
+export function parseBacklogTask(value: string): string | undefined {
+  const id = value.trim();
+  return BACKLOG_TASK.test(id) ? id.toUpperCase() : undefined;
 }
