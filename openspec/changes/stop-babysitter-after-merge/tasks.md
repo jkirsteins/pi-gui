@@ -29,7 +29,7 @@ Write each named test first, see it fail, then implement. Commit and push after 
 
 ## 6. Instructions (spec: role-instructions)
 
-- [ ] 6.1 Add "the babysitter re-checks the pull request before every push", "the babysitter creates its wake-up with session_id current" and "the lead stops the babysitter before merging" to `plugins/lifecycle/test/prompts.test.ts`; then edit `plugins/lifecycle/prompts/babysitter.md` and the Monitor section of `plugins/lifecycle/prompts/lead.md`
+- [x] 6.1 Add "the babysitter re-checks the pull request before every push", "the babysitter creates its wake-up with session_id current" and "the lead stops the babysitter before merging" to `plugins/lifecycle/test/prompts.test.ts`; then edit `plugins/lifecycle/prompts/babysitter.md` and the Monitor section of `plugins/lifecycle/prompts/lead.md`
 
 ## 7. Wrap-up
 

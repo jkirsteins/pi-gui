@@ -121,3 +121,28 @@ test("the lead adds a Reason line when it raises effort", () => {
   assert.match(build, /above the role's default needs a second line, `Reason: /);
   assert.match(build, /The plugin refuses a brief without it/);
 });
+
+test("the babysitter re-checks the pull request before every push", () => {
+  const text = read("babysitter.md");
+  assert.match(
+    text,
+    /^- Immediately before every push, run `gh pr view --json state`\. If it is merged or closed, push nothing, complete your scheduled task, report to the lead and stop\.$/m,
+  );
+});
+
+test("the babysitter creates its wake-up with session_id current", () => {
+  const text = read("babysitter.md");
+  const wakeUp = text.split("\n").find((line) => line.includes("create_scheduled_task")) ?? "";
+  assert.match(wakeUp, /`session_id: "current"`/);
+  assert.doesNotMatch(wakeUp, /this thread as the existing thread/);
+});
+
+test("the lead stops the babysitter before merging", () => {
+  const monitor = section(read("lead.md"), "Monitor");
+  const stop = monitor.search(
+    /^ {2}\d+\. Stop the PR Babysitter with `stop_child_thread` \(reason: merging\) unless it is idle\./m,
+  );
+  const merge = monitor.indexOf("gh pr merge");
+  assert.notEqual(stop, -1, "missing the step that stops the babysitter");
+  assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
+});
