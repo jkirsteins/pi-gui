@@ -1907,6 +1907,50 @@ export class DesktopAppStore {
     return this.bundledMcpServerSwitches.get(name) ?? true;
   }
 
+  /**
+   * The switch is pi-gui's own (saved in ui-state), so it reaches every folder. Open threads reload
+   * so they register only the servers that are on; a thread mid-turn reloads when the turn ends.
+   */
+  async setBundledMcpServerEnabled(
+    workspaceId: string,
+    name: string,
+    enabled: boolean,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.workspaceRefFromState(workspaceId)) {
+      return this.withError(`Unknown workspace: ${workspaceId}`);
+    }
+    this.requireBundledMcpServer(name);
+    const previous = this.bundledMcpServerSwitches.get(name);
+    const restore = () =>
+      previous === undefined
+        ? this.bundledMcpServerSwitches.delete(name)
+        : this.bundledMcpServerSwitches.set(name, previous);
+    if (enabled) {
+      this.bundledMcpServerSwitches.delete(name);
+    } else {
+      this.bundledMcpServerSwitches.set(name, false);
+    }
+    try {
+      await this.persistUiState();
+    } catch (error) {
+      // New threads read the switch directly, so an unsaved change must not stay in effect.
+      restore();
+      return this.withError(error);
+    }
+    return this.withErrorHandling(async () => {
+      const workspaceIds = this.state.workspaces.map((workspace) => workspace.id);
+      const reloaded = await this.reloadOpenSessions(workspaceIds);
+      await Promise.all(workspaceIds.map((id) => this.refreshSessionCommandsForWorkspace(id)));
+      const state = await this.refreshState({ clearLastError: true });
+      return reloaded
+        ? state
+        : this.withError(
+            "Some open threads could not reload; they pick up the MCP change when reopened.",
+          );
+    });
+  }
+
   async listMcpServers(workspaceId: string): Promise<McpServersSnapshot> {
     await this.initialize();
     const ws = this.workspaceRefFromState(workspaceId);
@@ -2392,6 +2436,10 @@ export class DesktopAppStore {
     this.disabledBuiltinExtensions.clear();
     for (const name of persisted.disabledBuiltinExtensions ?? []) {
       this.disabledBuiltinExtensions.add(name);
+    }
+    this.bundledMcpServerSwitches.clear();
+    for (const [name, enabled] of Object.entries(persisted.bundledMcpServerSwitches ?? {})) {
+      this.bundledMcpServerSwitches.set(name, enabled);
     }
     this.taskWorkbenchTemplatesBySession.clear();
     for (const [key, template] of Object.entries(persisted.taskWorkbenchTemplatesBySession ?? {})) {
@@ -4281,6 +4329,7 @@ export class DesktopAppStore {
         this.disabledBuiltinExtensions.size > 0
           ? [...this.disabledBuiltinExtensions].sort()
           : undefined,
+      bundledMcpServerSwitches: mapToRecord(this.bundledMcpServerSwitches),
       integratedTerminalShell: this.state.integratedTerminalShell || undefined,
       lastViewedAtBySession: mapToRecord(this.sessionState.lastViewedAtBySession),
       lastInteractedAtBySession: mapToRecord(this.sessionState.lastInteractedAtBySession),

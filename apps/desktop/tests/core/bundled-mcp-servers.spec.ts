@@ -9,6 +9,7 @@ import {
   makeWorkspace,
   seedAgentDir,
   type DesktopHarness,
+  type PiAppWindow,
 } from "../helpers/electron-app";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import {
@@ -101,17 +102,14 @@ function searchThenCall(
   args: Record<string, unknown>,
 ): (request: ScriptedChatRequest) => ScriptedReply {
   return (request) => {
-    if (!request.messages.some((message) => message.content === prompt)) {
-      return { text: "Thread title" };
-    }
-    const last = request.messages[request.messages.length - 1];
-    if (last?.role === "tool" && request.messages.at(-2)?.role === "assistant") {
-      const searched = request.messages.filter((message) => message.role === "tool").length === 1;
-      if (searched && request.toolNames.includes(tool)) return { tool, args };
-      if (searched) return { text: `Search found no ${tool}: ${last.content}` };
-      return { text: `Tool answered: ${last.content}` };
-    }
-    return { tool: "tool_search", args: { query } };
+    const asked = request.messages.findLastIndex((message) => message.role === "user");
+    if (request.messages[asked]?.content !== prompt) return { text: "Thread title" };
+    const results = request.messages.slice(asked).filter((message) => message.role === "tool");
+    const last = results.at(-1);
+    if (!last) return { tool: "tool_search", args: { query } };
+    if (results.length === 1 && request.toolNames.includes(tool)) return { tool, args };
+    if (results.length === 1) return { text: `Search found no ${tool}: ${last.content}` };
+    return { text: `Tool answered: ${last.content}` };
   };
 }
 
@@ -360,5 +358,119 @@ test("a bundled server renews an expired access token without a new sign-in", as
   } finally {
     await harness.close();
     await Promise.all([oauth.close(), model.close()]);
+  }
+});
+
+/** The system prompt of the newest model request that carried `prompt`. */
+function systemPromptFor(model: ScriptedOpenAiServer, prompt: string): string {
+  const request = [...model.requests]
+    .reverse()
+    .find((candidate) => candidate.messages.some((message) => message.content === prompt));
+  return request?.messages.find((message) => message.role === "system")?.content ?? "";
+}
+
+async function settledStatus(window: Page) {
+  await expect
+    .poll(() =>
+      window.evaluate(async () => {
+        const app = (globalThis.window as PiAppWindow).piApp;
+        const state = await app?.getState();
+        const id = state?.selectedWorkspaceId;
+        return id ? (await app?.getMcpStatus(id))?.checking : undefined;
+      }),
+    )
+    .toBe(false);
+}
+
+test("switching a bundled server off hides it from threads and the badge", async () => {
+  test.setTimeout(150_000);
+  const oauth = await startOAuthMcpServer({ toolName: "echo" });
+  const before = "Say hello";
+  const prompt = "Search for the switchable echo tool";
+  const model = await startScriptedOpenAiServer((request) => {
+    const lastUser = request.messages.filter((message) => message.role === "user").at(-1);
+    if (lastUser?.content === before) return { text: "Hello there." };
+    return searchThenCall(prompt, "echo", "mcp__switchable__echo", { text: "hi" })(request);
+  });
+  const fixture = await setUp({ bundled: { switchable: { url: oauth.url } }, model });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Open while switching");
+    await send(window, before);
+    await expect(window.getByTestId("transcript")).toContainText("Hello there.");
+    expect(systemPromptFor(model, before)).toContain("switchable");
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+
+    await openMcpSettings(window);
+    const switchableRow = row(window, "switchable");
+    const toggle = switchableRow.getByRole("switch", { name: "Enable switchable" });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    const state = switchableRow.getByTestId("mcp-server-state");
+    await expect(state).toHaveAttribute("data-state", "disabled");
+    await expect(state).toHaveText("Off");
+    await expect(switchableRow.getByRole("button", { name: "Sign in" })).toHaveCount(0);
+    await settledStatus(window);
+    const requestsAfterSwitch = oauth.mcpRequests();
+
+    await backToApp(window);
+    await expect(window.locator("aside.sidebar")).toBeVisible();
+    await expect(badge(window)).toHaveCount(0);
+    await window.getByRole("button", { name: "Open while switching" }).first().click();
+    await send(window, prompt);
+    await expect(window.getByTestId("transcript")).toContainText(
+      "Search found no mcp__switchable__echo",
+    );
+    expect(systemPromptFor(model, prompt)).not.toContain("switchable");
+    expect(oauth.toolCalls).toHaveLength(0);
+    expect(oauth.mcpRequests()).toBe(requestsAfterSwitch);
+  } finally {
+    await harness.close();
+    await Promise.all([oauth.close(), model.close()]);
+  }
+});
+
+test("a switched off bundled server stays off after a restart", async () => {
+  test.setTimeout(150_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ bundled: { switchable: { url: oauth.url } } });
+  const first = await fixture.launch();
+  try {
+    const window = await first.firstWindow();
+    await openMcpSettings(window);
+    const toggle = row(window, "switchable").getByRole("switch", { name: "Enable switchable" });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(row(window, "switchable").getByTestId("mcp-server-state")).toHaveAttribute(
+      "data-state",
+      "disabled",
+    );
+  } finally {
+    await first.close();
+  }
+
+  const requestsBeforeRestart = oauth.mcpRequests();
+  const second = await fixture.launch();
+  try {
+    const window = await second.firstWindow();
+    await openMcpSettings(window);
+    const switchableRow = row(window, "switchable");
+    await expect(
+      switchableRow.getByRole("switch", { name: "Enable switchable" }),
+    ).not.toBeChecked();
+    await expect(switchableRow.getByTestId("mcp-server-state")).toHaveAttribute(
+      "data-state",
+      "disabled",
+    );
+    await settledStatus(window);
+    await backToApp(window);
+    await expect(window.locator("aside.sidebar")).toBeVisible();
+    await expect(badge(window)).toHaveCount(0);
+    expect(oauth.mcpRequests()).toBe(requestsBeforeRestart);
+  } finally {
+    await second.close();
+    await oauth.close();
   }
 });

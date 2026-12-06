@@ -25,9 +25,9 @@ Write each scenario's named test first, see it fail, then make it pass. Commit a
 
 ## 4. Switch
 
-- [ ] 4.1 Store the per-server switch in pi-gui user data (default on); IPC to read and set it; switch control on bundled rows
-- [ ] 4.2 On change: re-read MCP status and reload open threads the way an `mcp.json` change does
-- [ ] 4.3 Core tests "switching a bundled server off hides it from threads and the badge" and "a switched off bundled server stays off after a restart"
+- [x] 4.1 Store the per-server switch in pi-gui user data (default on); IPC to read and set it; switch control on bundled rows
+- [x] 4.2 On change: re-read MCP status and reload open threads the way an `mcp.json` change does
+- [x] 4.3 Core tests "switching a bundled server off hides it from threads and the badge" and "a switched off bundled server stays off after a restart"
 
 ## 5. Chrome DevTools
 

@@ -432,6 +432,13 @@ contextBridge.exposeInMainWorld("piApp", {
       name,
       enabled,
     ) as Promise<DesktopAppState>,
+  setBundledMcpServerEnabled: (workspaceId: string, name: string, enabled: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.setBundledMcpServerEnabled,
+      workspaceId,
+      name,
+      enabled,
+    ) as Promise<DesktopAppState>,
   getMcpStatus: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.getMcpStatus, workspaceId) as Promise<McpWorkspaceStatus>,
   refreshMcpStatus: (workspaceId: string, mode: McpRefreshMode) =>

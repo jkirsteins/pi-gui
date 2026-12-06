@@ -163,6 +163,7 @@ type SettingsOwner = Pick<
   | "addMcpServer"
   | "removeMcpServer"
   | "setMcpServerEnabled"
+  | "setBundledMcpServerEnabled"
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
   | "setIntegratedTerminalShell"
@@ -641,6 +642,17 @@ export function registerDesktopIpc({
           expectNonEmptyString(rawWorkspaceId, "workspaceId"),
           expectMcpServerScope(rawScope),
           expectNonEmptyString(rawName, "name"),
+          expectBoolean(rawEnabled, "enabled"),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.setBundledMcpServerEnabled,
+    (event, rawWorkspaceId: unknown, rawName: unknown, rawEnabled: unknown) =>
+      run(event, () =>
+        owners.settings.setBundledMcpServerEnabled(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectMcpServerName(rawName, "name"),
           expectBoolean(rawEnabled, "enabled"),
         ),
       ),

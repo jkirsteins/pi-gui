@@ -248,6 +248,7 @@ export const desktopIpc = {
   addMcpServer: "pi-gui:add-mcp-server",
   removeMcpServer: "pi-gui:remove-mcp-server",
   setMcpServerEnabled: "pi-gui:set-mcp-server-enabled",
+  setBundledMcpServerEnabled: "pi-gui:set-bundled-mcp-server-enabled",
   getMcpStatus: "pi-gui:get-mcp-status",
   refreshMcpStatus: "pi-gui:refresh-mcp-status",
   signInMcpServer: "pi-gui:sign-in-mcp-server",
@@ -894,6 +895,12 @@ export interface PiDesktopApi {
   setMcpServerEnabled(
     workspaceId: string,
     scope: McpServerScope,
+    name: string,
+    enabled: boolean,
+  ): Promise<DesktopAppState>;
+  /** Switches a server pi-gui ships on or off, in every folder; open threads reload. */
+  setBundledMcpServerEnabled(
+    workspaceId: string,
     name: string,
     enabled: boolean,
   ): Promise<DesktopAppState>;

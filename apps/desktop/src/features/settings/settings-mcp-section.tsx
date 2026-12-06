@@ -22,6 +22,10 @@ export interface McpSettingsActions {
     name: string,
     enabled: boolean,
   ) => Promise<string | undefined>;
+  readonly onSetBundledServerEnabled: (
+    name: string,
+    enabled: boolean,
+  ) => Promise<string | undefined>;
   readonly onSetCodemodeAlwaysOn: (alwaysOn: boolean) => Promise<string | undefined>;
 }
 
@@ -207,6 +211,9 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
                 ?.signOutMcpServer(workspaceId, "global", server.name)
                 .catch((signOutError: unknown) => setError(errorText(signOutError)));
             }}
+            onToggle={(enabled) =>
+              run(() => actions.onSetBundledServerEnabled(server.name, enabled))
+            }
           />
         ))}
       </SettingsGroup>
@@ -319,6 +326,7 @@ function BundledMcpServerRow({
   onSignIn,
   onCancelSignIn,
   onSignOut,
+  onToggle,
 }: {
   readonly server: McpBundledServerRecord;
   readonly connection: McpServerStatus | undefined;
@@ -328,6 +336,7 @@ function BundledMcpServerRow({
   readonly onSignIn: () => void;
   readonly onCancelSignIn: () => void;
   readonly onSignOut: () => void;
+  readonly onToggle: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -352,16 +361,32 @@ function BundledMcpServerRow({
           <div className="settings-row__description">{server.description}</div>
         ) : null}
         <div className="settings-row__description">{server.target}</div>
-        <McpConnectionLine checking={checking} connection={connection} signIn={signIn} />
+        {server.enabled ? (
+          <McpConnectionLine checking={checking} connection={connection} signIn={signIn} />
+        ) : (
+          <div
+            className="settings-row__description mcp-state mcp-state--disabled"
+            data-testid="mcp-server-state"
+            data-state="disabled"
+          >
+            {t("mcp.state.off")}
+          </div>
+        )}
       </div>
       <div className="settings-row__actions">
         <McpSignInButton
-          connection={connection}
+          connection={server.enabled ? connection : undefined}
           disabled={disabled}
           signIn={signIn}
           onCancelSignIn={onCancelSignIn}
           onSignIn={onSignIn}
           onSignOut={onSignOut}
+        />
+        <SettingsSwitch
+          checked={server.enabled}
+          disabled={disabled}
+          label={t("ui.enableValue4", { name: server.name })}
+          onChange={onToggle}
         />
       </div>
     </div>
@@ -436,9 +461,7 @@ function McpConnectionLine({
         ? t("mcp.state.needsAuth")
         : connection.state === "failed"
           ? t("mcp.state.failed")
-          : connection.origin === "bundled"
-            ? t("mcp.state.off")
-            : undefined;
+          : undefined;
   return (
     <>
       {text ? (
