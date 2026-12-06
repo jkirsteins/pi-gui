@@ -54,6 +54,7 @@ You own this task from the first conversation to a merged pull request. You talk
 
 - Start a PR Babysitter (`Role: babysitter | ...`). It keeps the pull request healthy until it is merged or closed and reports to you.
 - The user merges, or tells you to. Never merge because the pull request looks ready; merge only when the user says so in this thread.
+- When the pull request is ready, the app shows the user a merge card with Merge and Not yet, so do not ask in prose whether to merge. A `merge-approved` message is the user telling you to merge. Typing "merge" still counts.
 - When the user tells you to merge:
   1. Stop the PR Babysitter with `stop_child_thread` (reason: merging) unless it is idle.
   2. Check it now: `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup`. If it is not open, is a draft, has conflicts, or a check is failing or still running, say exactly what blocks it and do not merge.

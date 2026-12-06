@@ -159,6 +159,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
   let assignment: Assignment = { kind: "none" };
   let announced = false;
   let backlogRegistered = false;
+  /** The open merge card, aborted when a new run starts. */
+  let mergeCard: AbortController | undefined;
+  /** Counts runs, so a settle whose `gh` call outlived it does not raise a card in a newer run. */
+  let runs = 0;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
@@ -259,6 +263,35 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
 
+  /**
+   * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
+   * until the card is answered. "Merge" starts a turn with a visible `merge-approved` message.
+   */
+  function offerMerge(ctx: ExtensionContext, number: number): void {
+    const card = new AbortController();
+    mergeCard = card;
+    void ctx.ui
+      .select(`PR #${number} is ready. Merge it?`, ["Merge", "Not yet"], { signal: card.signal })
+      .then(
+        (choice) => {
+          if (mergeCard === card) mergeCard = undefined;
+          if (choice !== "Merge" || card.signal.aborted) return;
+          pi.sendMessage(
+            {
+              customType: "merge-approved",
+              content: `The user approved merging PR #${number} from the merge card. Merge it now.`,
+              display: true,
+            },
+            { triggerTurn: true },
+          );
+        },
+        (error: unknown) => {
+          if (mergeCard === card) mergeCard = undefined;
+          console.warn("[lifecycle] merge card failed:", error);
+        },
+      );
+  }
+
   pi.on("session_start", async (_event, ctx) => {
     place = await locate(ctx);
     restoreAssignment(ctx);
@@ -274,13 +307,24 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
-    const wanted = await refreshMergeReady(
+    const run = runs;
+    const { name, ready, number } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
       nodeExec,
     );
-    if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
+    if (pi.getSessionName() !== name) pi.setSessionName(name);
+    if (ready && number !== undefined && ctx.hasUI && !mergeCard && run === runs) {
+      offerMerge(ctx, number);
+    }
+  });
+
+  // A new run in this thread (the user's message, a worker's report) closes an open merge card.
+  pi.on("agent_start", async () => {
+    runs += 1;
+    mergeCard?.abort();
+    mergeCard = undefined;
   });
 
   /** Gives a thread in an active place its role from a message it receives. */
