@@ -3,8 +3,8 @@
 ## 1. Fixtures and test scaffolding
 
 - [x] 1.1 Add a checked-in script under `apps/desktop/tests/fixtures/backlog-viewer/` that builds the fixture backlogs with the real `backlog` CLI (1.57.4) in a temporary folder and captures `task list --json`, `task view <ID> --json` for every task, and `config get statuses` into JSON/text files in that fixture folder. Fixture "alpha": TASK-1 (To Do, description only), TASK-2 (To Do, high, labels ui/sidebar/a11y, 1 of 3 criteria checked, depends on TASK-1), TASK-3 (In Progress, every field, two comments, plan, notes, final summary, two references, one checked and one unchecked criterion), TASK-4 (In Progress, description `Before <img src=x onerror="window.__backlogXss=1"> after`), TASK-5 (To Do, low), two Done tasks, mixed priorities for the sort scenario. Fixture "beta": a few tasks with different titles. Run it and commit its output.
-- [ ] 1.2 Add a fake `backlog` executable helper in `apps/desktop/tests/helpers/` that serves those captured files from the calling repository's `backlog/` folder, logs each call's cwd and arguments to a file named by an environment variable, and fails with a given stderr text when told to. Add a helper that builds the alpha/beta/gamma repositories (plus a pi-gui worktree of alpha whose `backlog/` holds different data) and launches the app with the fake first on PATH and `PI_APP_TEST_EXACT_PATH=1`. Reuse `tests/helpers/electron-app.ts`; do not add a second harness.
-- [ ] 1.3 Add the script `test:core:backlog-viewer` to `apps/desktop/package.json`, modelled on `test:core:sidebar-backlog-task`, pointing at `apps/desktop/tests/core/backlog-viewer.spec.ts`.
+- [x] 1.2 Add a fake `backlog` executable helper in `apps/desktop/tests/helpers/` that serves those captured files from the calling repository's `backlog/` folder, logs each call's cwd and arguments to a file named by an environment variable, and fails with a given stderr text when told to. Add a helper that builds the alpha/beta/gamma repositories (plus a pi-gui worktree of alpha whose `backlog/` holds different data) and launches the app with the fake first on PATH and `PI_APP_TEST_EXACT_PATH=1`. Reuse `tests/helpers/electron-app.ts`; do not add a second harness.
+- [x] 1.3 Add the script `test:core:backlog-viewer` to `apps/desktop/package.json`, modelled on `test:core:sidebar-backlog-task`, pointing at `apps/desktop/tests/core/backlog-viewer.spec.ts`.
 
 ## 2. Main process: reading the backlog
 
@@ -14,8 +14,8 @@
 
 ## 3. Renderer: view model
 
-- [ ] 3.1 Write `apps/desktop/tests/unit/backlog-view-model.spec.ts` first with the tests "groups by configured status order and sorts by ordinal", "sorts by every sort option", "groups by priority milestone and none", "search matches id title and label", "linked threads are matched by the id in the title" and "backlog styles use only defined theme variables" (modelled on the theme-variable test in `tests/unit/sidebar-stage-badge.spec.ts`); confirm they fail.
-- [ ] 3.2 Implement the pure view model under `apps/desktop/src/features/backlog/` and make those tests pass (the styles test passes once 4.1 adds `backlog.css`).
+- [x] 3.1 Write `apps/desktop/tests/unit/backlog-view-model.spec.ts` first with the tests "groups by configured status order and sorts by ordinal", "sorts by every sort option", "groups by priority milestone and none", "search matches id title and label", "linked threads are matched by the id in the title" and "backlog styles use only defined theme variables" (modelled on the theme-variable test in `tests/unit/sidebar-stage-badge.spec.ts`); confirm they fail.
+- [x] 3.2 Implement the pure view model under `apps/desktop/src/features/backlog/` and make those tests pass (the styles test passes once 4.1 adds `backlog.css`).
 
 ## 4. Renderer: Backlog view
 

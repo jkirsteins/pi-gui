@@ -1,0 +1,198 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import type { BacklogTaskSummary } from "../../contracts/backlog";
+import { themePresets, themeTokensFor } from "../../contracts/theme";
+import {
+  filterTasks,
+  groupTasks,
+  isBlocked,
+  linkedThreads,
+  sortTasks,
+} from "../../src/features/backlog/backlog-view-model";
+
+const STATUSES = ["To Do", "In Progress", "Done"];
+
+function task(id: string, patch: Partial<BacklogTaskSummary> = {}): BacklogTaskSummary {
+  return {
+    id,
+    title: `Title ${id}`,
+    status: "To Do",
+    labels: [],
+    dependencies: [],
+    acceptanceCriteriaCompleted: 0,
+    acceptanceCriteriaCount: 0,
+    ...patch,
+  };
+}
+
+const ids = (tasks: readonly BacklogTaskSummary[]) => tasks.map((entry) => entry.id);
+
+test("groups by configured status order and sorts by ordinal", () => {
+  const tasks = [
+    task("TASK-1", { status: "Done", ordinal: 1000 }),
+    task("TASK-2", { status: "To Do", ordinal: 3000 }),
+    task("TASK-3", { status: "To Do" }),
+    task("TASK-4", { status: "In Progress", ordinal: 1000 }),
+    task("TASK-5", { status: "To Do", ordinal: 1000 }),
+  ];
+  const groups = groupTasks(tasks, "status", STATUSES, "manual");
+  expect(groups.map((group) => group.label)).toEqual(["To Do", "In Progress", "Done"]);
+  expect(ids(groups[0]!.tasks)).toEqual(["TASK-5", "TASK-2", "TASK-3"]);
+
+  const unknown = groupTasks(
+    [task("TASK-1", { status: "Review" }), task("TASK-2", { status: "Blocked" }), task("TASK-3")],
+    "status",
+    STATUSES,
+    "manual",
+  );
+  expect(unknown.map((group) => group.label)).toEqual(["To Do", "Review", "Blocked"]);
+});
+
+test("sorts by every sort option", () => {
+  const tasks = [
+    task("TASK-10", {
+      ordinal: 10,
+      priority: "low",
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-03-01T00:00:00Z",
+    }),
+    task("TASK-2", {
+      ordinal: 30,
+      priority: "high",
+      createdAt: "2026-02-01T00:00:00Z",
+    }),
+    task("TASK-3", {
+      ordinal: 20,
+      priority: "high",
+      createdAt: "2026-03-01T00:00:00Z",
+      updatedAt: "2026-01-15T00:00:00Z",
+    }),
+    task("TASK-4", { createdAt: "2026-04-01T00:00:00Z" }),
+    task("TASK-5", { priority: "medium" }),
+  ];
+  expect(ids(sortTasks(tasks, "manual"))).toEqual([
+    "TASK-10",
+    "TASK-3",
+    "TASK-2",
+    "TASK-4",
+    "TASK-5",
+  ]);
+  expect(ids(sortTasks(tasks, "priority"))).toEqual([
+    "TASK-3",
+    "TASK-2",
+    "TASK-5",
+    "TASK-10",
+    "TASK-4",
+  ]);
+  expect(ids(sortTasks(tasks, "updated"))).toEqual([
+    "TASK-4",
+    "TASK-10",
+    "TASK-2",
+    "TASK-3",
+    "TASK-5",
+  ]);
+  expect(ids(sortTasks(tasks, "newest"))).toEqual([
+    "TASK-4",
+    "TASK-3",
+    "TASK-2",
+    "TASK-10",
+    "TASK-5",
+  ]);
+  expect(ids(sortTasks(tasks, "id"))).toEqual(["TASK-2", "TASK-3", "TASK-4", "TASK-5", "TASK-10"]);
+});
+
+test("groups by priority milestone and none", () => {
+  const tasks = [
+    task("TASK-1", { priority: "low", milestone: "m-1" }),
+    task("TASK-2", { priority: "high" }),
+    task("TASK-3", { milestone: "m-0" }),
+    task("TASK-4", { priority: "medium", milestone: "m-1" }),
+    task("TASK-5", { priority: "high", milestone: "m-0" }),
+  ];
+  const byPriority = groupTasks(tasks, "priority", STATUSES, "manual");
+  expect(byPriority.map((group) => group.label)).toEqual(["High", "Medium", "Low", "No priority"]);
+  expect(byPriority.map((group) => ids(group.tasks))).toEqual([
+    ["TASK-2", "TASK-5"],
+    ["TASK-4"],
+    ["TASK-1"],
+    ["TASK-3"],
+  ]);
+  const byMilestone = groupTasks(tasks, "milestone", STATUSES, "manual");
+  expect(byMilestone.map((group) => group.label)).toEqual(["m-1", "m-0", "No milestone"]);
+  expect(ids(byMilestone[2]!.tasks)).toEqual(["TASK-2"]);
+  const none = groupTasks(tasks, "none", STATUSES, "manual");
+  expect(none).toHaveLength(1);
+  expect(ids(none[0]!.tasks)).toEqual(["TASK-1", "TASK-2", "TASK-3", "TASK-4", "TASK-5"]);
+});
+
+test("search matches id title and label", () => {
+  const tasks = [
+    task("TASK-1", { title: "Polish the Sidebar", labels: ["ui"] }),
+    task("TASK-2", { title: "Write docs", labels: ["Docs", "a11y"] }),
+    task("TASK-12", { title: "Other" }),
+  ];
+  expect(ids(filterTasks(tasks, "task-2"))).toEqual(["TASK-2"]);
+  expect(ids(filterTasks(tasks, "SIDEBAR"))).toEqual(["TASK-1"]);
+  expect(ids(filterTasks(tasks, "a11y"))).toEqual(["TASK-2"]);
+  expect(ids(filterTasks(tasks, "docs"))).toEqual(["TASK-2"]);
+  expect(ids(filterTasks(tasks, "  "))).toEqual(["TASK-1", "TASK-2", "TASK-12"]);
+  expect(filterTasks(tasks, "zzz")).toEqual([]);
+});
+
+test("a dependency that is not done blocks a task", () => {
+  const tasks = [
+    task("TASK-1", { status: "To Do" }),
+    task("TASK-2", { dependencies: ["TASK-1"] }),
+    task("TASK-3", { status: "Done" }),
+    task("TASK-4", { dependencies: ["TASK-3"] }),
+    task("TASK-5", { dependencies: ["TASK-404"] }),
+  ];
+  const blocked = (id: string) =>
+    isBlocked(
+      tasks.find((entry) => entry.id === id)!,
+      tasks,
+      STATUSES,
+    );
+  expect([blocked("TASK-1"), blocked("TASK-2"), blocked("TASK-4"), blocked("TASK-5")]).toEqual([
+    false,
+    true,
+    false,
+    false,
+  ]);
+});
+
+test("linked threads are matched by the id in the title", () => {
+  const threads = [
+    { id: "a", title: "[Build] TASK-7: A" },
+    { id: "b", title: "Implementer: TASK-7: A" },
+    { id: "c", title: "[Review] TASK-77: B" },
+    { id: "d", title: "Fix TASK-7 later" },
+  ];
+  expect(linkedThreads("TASK-7", threads).map((thread) => thread.id)).toEqual(["a", "b"]);
+  expect(linkedThreads("task-7", threads).map((thread) => thread.id)).toEqual(["a", "b"]);
+});
+
+test("backlog styles use only defined theme variables", async () => {
+  const stylesDir = join(__dirname, "../../src/styles");
+  const files = (await readdir(stylesDir)).filter((name) => name.endsWith(".css"));
+  const declared = new Set<string>();
+  for (const file of files) {
+    const source = await readFile(join(stylesDir, file), "utf8");
+    for (const match of source.matchAll(/(--[\w-]+)\s*:/g)) declared.add(match[1]!);
+  }
+  const everyVariant = themePresets.flatMap((preset) =>
+    (["light", "dark"] as const).map((variant) => Object.keys(themeTokensFor(preset.id, variant))),
+  );
+  const backlogCss = await readFile(join(stylesDir, "backlog.css"), "utf8");
+  const used = [...backlogCss.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]!);
+  expect(used.length).toBeGreaterThan(0);
+  const undefinedNames = [
+    ...new Set(
+      used.filter(
+        (name) => !everyVariant.every((names) => names.includes(name)) && !declared.has(name),
+      ),
+    ),
+  ];
+  expect(undefinedNames, "undefined CSS variables in backlog.css").toEqual([]);
+});
