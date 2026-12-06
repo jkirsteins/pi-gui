@@ -3,10 +3,10 @@ id: TASK-146
 title: >-
   Lifecycle silently stops engaging in task worktrees of a project that has
   OpenSpec
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T20:10:12Z'
-updated_date: '2026-12-06T20:11:00Z'
+updated_date: '2026-12-06T20:45:50Z'
 labels:
   - lifecycle
   - plugin
@@ -31,10 +31,10 @@ Not yet known: whether the extension stopped loading, place.active became false,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The root cause is identified and recorded in this task's notes, with the evidence that confirms it
-- [ ] #2 A thread started in a task worktree of a project with openspec/config.yaml always runs under the lifecycle, including after the conditions that caused this failure
-- [ ] #3 When the lifecycle should apply but cannot (load failure, unreadable state, or similar), the thread and the user are told so visibly instead of the thread silently running without it
-- [ ] #4 A regression test reproduces the root cause and fails without the fix
+- [x] #1 The root cause is identified and recorded in this task's notes, with the evidence that confirms it
+- [x] #2 A thread started in a task worktree of a project with openspec/config.yaml always runs under the lifecycle, including after the conditions that caused this failure
+- [x] #3 When the lifecycle should apply but cannot (load failure, unreadable state, or similar), the thread and the user are told so visibly instead of the thread silently running without it
+- [x] #4 A regression test reproduces the root cause and fails without the fix
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -56,4 +56,6 @@ Evidence that confirms it:
 - The many pi-gui-session-ext-scope-* sessions in ~/.pi/agent/sessions at 19:30-19:42 come from packages/pi-sdk-driver/test/session-extension-provider-scope.test.mts, which uses a temporary agent dir for settings; they did not touch the real settings.json.
 
 Why it was silent: nothing outside the plugin checks that the lifecycle is running where it should, and the plugin cannot report its own absence.
+
+Fix: OpenSpec change lifecycle-reports-failures (branch pi/implement-task-146-64d8d3). The e2e test 'a thread in a task worktree of an OpenSpec project runs under the lifecycle with no package installed' (apps/desktop/tests/core/extensions.spec.ts) reproduces the root cause: with the lifecycle built-in removed from main.ts it fails because set_stage is missing, as in the affected threads. The plugin now warns in the thread, dock and system prompt when its files cannot be read, git fails in an OpenSpec task worktree, or .pi/task/state.json is unreadable (plugins/lifecycle/test/failures.test.ts). Per the user, nothing outside the plugin checks for a switched-off lifecycle.
 <!-- SECTION:NOTES:END -->
