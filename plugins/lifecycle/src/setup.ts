@@ -45,6 +45,9 @@ export interface SetupResult {
   report: string;
 }
 
+/** Paths from a git command run with `-z`, which prints them unquoted and NUL-separated. */
+const nulList = (stdout: string) => stdout.split("\0").filter(Boolean);
+
 const output = (r: ExecResult) =>
   `${r.stdout}\n${r.stderr}`.trim().split("\n").slice(-8).join("\n");
 
@@ -105,7 +108,7 @@ function writeRegular(path: string, content: string): void {
 async function instructionFolders(dir: string, exec: Exec): Promise<string[]> {
   const listed = await exec("git", ["ls-files", "-z"], { cwd: dir });
   const folders = new Set<string>([""]);
-  for (const path of listed.stdout.split("\0")) {
+  for (const path of nulList(listed.stdout)) {
     const name = basename(path);
     if (name === "AGENTS.md" || name === "CLAUDE.md") {
       const folder = posix.dirname(path);
@@ -201,6 +204,7 @@ export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promis
   const dirty = await run("git", [
     "status",
     "--porcelain",
+    "-z",
     "--untracked-files=all",
     "--",
     "openspec",
@@ -208,7 +212,7 @@ export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promis
     ":(glob)**/CLAUDE.md",
   ]);
   if (dirty.code !== 0) return stop(`git status failed:\n${output(dirty)}`);
-  const pending = dirty.stdout.split("\n").filter((line) => line.trim());
+  const pending = nulList(dirty.stdout);
   if (pending.length > 0)
     return stopBefore(
       "these files have uncommitted changes. Commit or discard them, then run the setup again.",
@@ -217,9 +221,12 @@ export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promis
 
   const folders = await instructionFolders(dir, exec);
   const candidates = folders.flatMap((f) => [inFolder(f, "AGENTS.md"), inFolder(f, "CLAUDE.md")]);
-  const checked = await run("git", ["check-ignore", "--", ...candidates]);
+  const checked = await exec("git", ["check-ignore", "--stdin", "-z"], {
+    cwd: dir,
+    input: `${candidates.join("\0")}\0`,
+  });
   if (checked.code > 1) return stop(`git check-ignore failed:\n${output(checked)}`);
-  const ignored = new Set(checked.stdout.split("\n").filter(Boolean));
+  const ignored = new Set(nulList(checked.stdout));
   const ignoredAgents = candidates.filter((p) => basename(p) === "AGENTS.md" && ignored.has(p));
   if (ignoredAgents.length > 0)
     return stopBefore(
@@ -274,8 +281,8 @@ export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promis
     return stop(
       `The setup files were written but could not be committed; commit them by hand: ${changed.join(", ")}\n${output(commit)}${noteText}`,
     );
-  const files = await run("git", ["show", "--name-only", "--format=", "HEAD"]);
-  const committed = files.stdout.split("\n").filter(Boolean);
+  const files = await run("git", ["show", "-z", "--name-only", "--format=", "HEAD"]);
+  const committed = nulList(files.stdout);
   await clearDecline(dir, exec);
   return {
     ok: true,

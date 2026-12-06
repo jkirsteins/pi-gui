@@ -380,3 +380,26 @@ test("ignored instruction files are never read, replaced or committed", async ()
   assert.ok(!existsSync(join(ignoredAgents, "openspec")));
   assert.ok(!existsSync(join(ignoredAgents, "CLAUDE.md")));
 });
+
+test("instruction files in folders with non-ASCII names are matched by their real paths", async () => {
+  const dir = repo({ ".gitignore": "CLAUDE.md\n", "docs-\u00fc/AGENTS.md": "# Docs\n" });
+  write(dir, "docs-\u00fc/CLAUDE.md", "private notes\n");
+  const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(result.ok, true, result.report);
+  assert.ok(!lstatSync(join(dir, "docs-\u00fc", "CLAUDE.md")).isSymbolicLink());
+  assert.equal(read(dir, "docs-\u00fc/CLAUDE.md"), "private notes\n");
+  assert.equal(read(dir, "docs-\u00fc/AGENTS.md"), "# Docs\n");
+  assert.ok(result.report.includes("docs-\u00fc/CLAUDE.md is ignored by git"), result.report);
+  assert.ok(
+    result.committed.every((file) => !file.startsWith('"')),
+    "committed paths are unquoted",
+  );
+  assert.equal(git(dir, "diff", "--cached", "--name-only"), "");
+  assert.equal(status(dir), "");
+
+  const dirty = repo({ "pkg-\u00e9/AGENTS.md": "# Pkg\n" });
+  write(dirty, "pkg-\u00e9/AGENTS.md", "# Pkg, edited\n");
+  const stopped = await setUpLifecycle({ dir: dirty }, standIn({ calls: [] }));
+  assert.equal(stopped.ok, false);
+  assert.ok(stopped.report.includes("pkg-\u00e9/AGENTS.md"), stopped.report);
+});
