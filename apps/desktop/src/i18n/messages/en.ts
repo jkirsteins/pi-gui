@@ -287,6 +287,16 @@ export const en = {
   "settings.common.remove": "Remove",
   "settings.common.edit": "Edit",
   "settings.common.cancel": "Cancel",
+  "shell.running": "Running",
+  "shell.exitCode": "Exit code {code}",
+  "shell.cancelled": "Cancelled",
+  "shell.failed": "Failed",
+  "shell.notShared": "Not sent to the agent",
+  "shell.notSharedTitle": "The output of this command is not part of the agent's context.",
+  "shell.truncated": "Only the end of the output is shown.",
+  "shell.truncatedFull": "Only the end of the output is shown. The full output is in {path}",
+  "shell.composer.shared": "Shell command - the output is shared with the agent",
+  "shell.composer.notShared": "Shell command - the output is not shared with the agent",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -1143,3 +1143,84 @@
 .timeline-tool__image img {
   object-fit: contain;
 }
+
+/* ---- Shell command card ------------------------------------------------- */
+
+.shell-card {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.shell-card__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface-muted);
+}
+
+.shell-card__glyph {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted-soft);
+}
+
+.shell-card__command {
+  min-width: 0;
+  flex: 1;
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.shell-card__badge {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.shell-card__status {
+  flex: none;
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.shell-card--failed .shell-card__status {
+  color: var(--error-ink);
+}
+
+.shell-card--running .shell-card__status {
+  color: var(--muted-strong);
+}
+
+.shell-card__output {
+  margin: 0;
+  padding: 8px 12px;
+  max-height: 320px;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.shell-card__note {
+  padding: 4px 12px 6px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-soft);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

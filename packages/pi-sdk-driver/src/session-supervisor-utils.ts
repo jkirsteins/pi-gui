@@ -21,6 +21,7 @@ import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptItem,
   SessionTranscriptPin,
+  SessionTranscriptShell,
   SessionRunOutcome,
   SessionUsageSnapshot,
   WorkspaceRef,
@@ -407,6 +408,16 @@ function transcriptFromSources(
       continue;
     }
 
+    if (role === "bashExecution") {
+      const item = shellTranscriptItem(
+        message,
+        typeof message.id === "string" ? message.id : `shell-${index}`,
+        createdAt,
+      );
+      if (item) transcript.push(item);
+      continue;
+    }
+
     if (role === "custom") {
       const item = customMessageTranscriptItem(
         message,
@@ -446,6 +457,31 @@ function transcriptFromSources(
   }
 
   return transcript;
+}
+
+/** A recorded `!` or `!!` command (pi's `bashExecution` message), as the timeline draws it. */
+export function shellTranscriptItem(
+  message: Record<string, unknown>,
+  id: string,
+  createdAt: string,
+): SessionTranscriptShell | undefined {
+  if (message.role !== "bashExecution" || typeof message.command !== "string") return undefined;
+  return {
+    kind: "shell",
+    id,
+    sourceMessageId: id,
+    createdAt,
+    command: message.command,
+    output: typeof message.output === "string" ? message.output : "",
+    ...(typeof message.exitCode === "number" ? { exitCode: message.exitCode } : {}),
+    cancelled: message.cancelled === true,
+    truncated: message.truncated === true,
+    excludeFromContext: message.excludeFromContext === true,
+    status: "done",
+    ...(typeof message.fullOutputPath === "string"
+      ? { fullOutputPath: message.fullOutputPath }
+      : {}),
+  };
 }
 
 /**

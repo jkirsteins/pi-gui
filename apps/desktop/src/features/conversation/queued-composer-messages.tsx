@@ -1,3 +1,4 @@
+import { parseShellCommand } from "@pi-gui/session-driver";
 import type { ComposerAttachment, QueuedComposerMessage } from "../../../contracts/desktop-state";
 import { FileIcon } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
@@ -56,7 +57,8 @@ export function QueuedComposerMessages({
               <div className="queued-composer-message__text">{queuedPreview(message.text)}</div>
             ) : null}
             <div className="queued-composer-message__actions">
-              {message.mode !== "steer" ? (
+              {/* A shell command runs after the turn; it cannot steer it. */}
+              {message.mode !== "steer" && !parseShellCommand(message.text) ? (
                 <button type="button" onClick={() => onSteerMessage(message.id)}>
                   Steer
                 </button>

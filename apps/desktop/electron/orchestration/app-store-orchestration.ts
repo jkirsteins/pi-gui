@@ -865,10 +865,14 @@ async function sendMessageToThreadToolResult(
       return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
     }
   } else {
-    await store.submitComposerToSession(target.sessionRef, input.message, [], {
-      deliverAs: "followUp",
-      allowCommands: false,
-    });
+    try {
+      await store.submitComposerToSession(target.sessionRef, input.message, [], {
+        deliverAs: "followUp",
+        allowCommands: false,
+      });
+    } catch (error) {
+      return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
+    }
   }
   if (target.child) {
     updateChildSupervisionLoop(
@@ -2424,6 +2428,11 @@ function transcriptText(message: TranscriptMessage): string {
       const { title, subtitle } = message.card;
       return subtitle ? `${title}: ${subtitle}` : title;
     }
+    // The output of a `!!` command is kept from agents, so only its command is told.
+    case "shell":
+      return message.excludeFromContext || !message.output
+        ? `$ ${message.command}`
+        : `$ ${message.command}\n${message.output}`;
     case "activity":
     case "tool":
       return message.detail ? `${message.label}: ${message.detail}` : message.label;

@@ -46,6 +46,7 @@ import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptItem,
   SessionTranscriptMessage,
+  SessionTranscriptShell,
   Unsubscribe,
   WorkspaceId,
   WorkspaceRef,
@@ -53,7 +54,8 @@ import type {
 import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types";
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
-import { sessionKey } from "@pi-gui/session-driver";
+import { parseShellCommand, sessionKey } from "@pi-gui/session-driver";
+import type { ParsedShellCommand } from "@pi-gui/session-driver";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
   gatedBuiltinExtensions,
@@ -285,6 +287,23 @@ interface ManagedSessionRecord {
   reloadInFlight: Promise<void> | undefined;
   /** Extension commands (such as `/mcp login`) still running; a reload would end them. */
   extensionCommandsRunning: number;
+  /**
+   * `!` commands between their send and their recorded result, by run id. Stop makes the thread
+   * idle at once, so a stopped command can still be waiting on an extension while the next one
+   * is sent; each run keeps its own cancel flag and live item.
+   */
+  shellRuns: Map<string, ShellRun>;
+}
+
+interface ShellRun {
+  /** Stop arrived for this command, possibly before pi started it. */
+  cancelRequested: boolean;
+  /** The output so far, shown in the transcript while the command runs; set once it starts. */
+  live: SessionTranscriptShell | undefined;
+}
+
+function liveShellItems(record: ManagedSessionRecord): SessionTranscriptShell[] {
+  return [...record.shellRuns.values()].flatMap((run) => (run.live ? [run.live] : []));
 }
 
 type NotifyHostUiRequest = Extract<
@@ -308,6 +327,9 @@ interface PromptTemplateAdapter {
 }
 
 const NEW_THREAD_PLACEHOLDER_TITLE = "New thread";
+
+/** A running `!` command shows at most this much of its newest output. */
+const LIVE_SHELL_OUTPUT_LIMIT = 100_000;
 
 interface SkillAdapter {
   readonly name: string;
@@ -657,9 +679,12 @@ export class SessionSupervisor {
       });
       if (tail) {
         record.transcriptDiskMtimeMs = diskMtimeMs;
-        return this.readTranscriptFromDisk(sessionRef);
+        return [...(await this.readTranscriptFromDisk(sessionRef)), ...liveShellItems(record)];
       }
-      return transcriptFromSession(record.session.sessionManager, record.updatedAt);
+      return [
+        ...transcriptFromSession(record.session.sessionManager, record.updatedAt),
+        ...liveShellItems(record),
+      ];
     }
     return this.readTranscriptFromDisk(sessionRef);
   }
@@ -1101,6 +1126,8 @@ export class SessionSupervisor {
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
+    const shell = parseShellCommand(input.text);
+    if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
       throw new Error(
         "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
@@ -1118,6 +1145,196 @@ export class SessionSupervisor {
         this.whenIdle(record);
       }
     }
+  }
+
+  /**
+   * Runs a `!` or `!!` message through pi's own bash execution, as terminal pi does. The thread
+   * counts as running meanwhile, so Stop shows and further sends queue. The command never
+   * reaches the model; its recorded output does, on the next turn, unless it was `!!`.
+   * Synchronous until the thread counts as busy.
+   */
+  private async sendShellCommand(
+    record: ManagedSessionRecord,
+    session: AgentSession,
+    input: SendInput,
+    shell: ParsedShellCommand,
+  ): Promise<void> {
+    if (isRecordBusy(record)) {
+      throw new Error("The thread is busy. Wait for it to finish or stop it first.");
+    }
+    const runId = crypto.randomUUID();
+    const startedAt = nowIso();
+    const { command, excludeFromContext } = shell;
+    record.runningRunId = runId;
+    const run: ShellRun = { cancelRequested: false, live: undefined };
+    record.shellRuns.set(runId, run);
+    record.status = "running";
+    record.updatedAt = startedAt;
+    // A queued command that is running has started; it must not go back on the queue.
+    record.startingQueuedMessage = undefined;
+    if (input.revivesArchived) record.archivedAt = undefined;
+    record.config = deriveSessionConfig(session.sessionManager);
+    record.preview = truncate(input.text.trim());
+
+    const liveItem: SessionTranscriptShell = {
+      kind: "shell",
+      id: `shell-live:${runId}`,
+      createdAt: startedAt,
+      command,
+      output: "",
+      cancelled: false,
+      truncated: false,
+      excludeFromContext,
+      status: "running",
+    };
+    let recorded: SessionTranscriptShell | undefined;
+    let failure: unknown;
+    try {
+      await this.persistSnapshot(record);
+      await this.emit(record, sessionUpdatedEvent(record));
+
+      // Extensions can take over, as in terminal pi: a returned result is recorded as it is, and
+      // returned operations run the command somewhere else. A handler that throws has been
+      // reported by pi, and the command is not run locally instead.
+      let handled: Awaited<
+        ReturnType<NonNullable<AgentSession["extensionRunner"]>["emitUserBash"]>
+      >;
+      try {
+        handled = await session.extensionRunner?.emitUserBash({
+          type: "user_bash",
+          command,
+          excludeFromContext,
+          cwd: session.sessionManager.getCwd(),
+        });
+      } catch {
+        return;
+      }
+
+      const recordedItem = (
+        result: {
+          readonly output: string;
+          readonly exitCode?: number | undefined;
+          readonly cancelled: boolean;
+          readonly truncated: boolean;
+          readonly fullOutputPath?: string | undefined;
+        },
+        base: SessionTranscriptShell,
+      ): SessionTranscriptShell => {
+        const leaf = session.sessionManager.getLeafEntry();
+        const entryId =
+          leaf?.type === "message" &&
+          leaf.message.role === "bashExecution" &&
+          leaf.message.command === command
+            ? leaf.id
+            : undefined;
+        return {
+          ...base,
+          ...(entryId ? { sourceMessageId: entryId } : {}),
+          output: result.output,
+          ...(result.exitCode !== undefined ? { exitCode: result.exitCode } : {}),
+          cancelled: result.cancelled,
+          truncated: result.truncated,
+          ...(result.fullOutputPath ? { fullOutputPath: result.fullOutputPath } : {}),
+          status: "done",
+        };
+      };
+
+      if (handled?.result) {
+        session.recordBashResult(command, handled.result, { excludeFromContext });
+        recorded = recordedItem(handled.result, liveItem);
+      } else if (run.cancelRequested) {
+        // Stopped before the command started: it is recorded as cancelled, without running.
+        const result = { output: "", exitCode: undefined, cancelled: true, truncated: false };
+        session.recordBashResult(command, result, { excludeFromContext });
+        recorded = recordedItem(result, liveItem);
+      } else {
+        run.live = liveItem;
+        await this.emit(record, this.shellItemEvent(record, liveItem));
+        // A Stop during that announcement found no command to abort. Nothing awaits between this
+        // check and executeBash registering its abort controller, so none can slip past it.
+        const cancelled = run.cancelRequested;
+        const result = cancelled
+          ? { output: "", exitCode: undefined, cancelled: true, truncated: false }
+          : await session.executeBash(
+              command,
+              (chunk) => {
+                const current = run.live;
+                if (!current) return;
+                const grown = current.output + chunk;
+                const next: SessionTranscriptShell = {
+                  ...current,
+                  output:
+                    grown.length > LIVE_SHELL_OUTPUT_LIMIT
+                      ? grown.slice(grown.length - LIVE_SHELL_OUTPUT_LIMIT)
+                      : grown,
+                  truncated: current.truncated || grown.length > LIVE_SHELL_OUTPUT_LIMIT,
+                };
+                run.live = next;
+                this.queueDriverEvents(record, [this.shellItemEvent(record, next)], {
+                  persistSnapshot: false,
+                });
+              },
+              {
+                excludeFromContext,
+                ...(handled?.operations ? { operations: handled.operations } : {}),
+              },
+            );
+        if (cancelled) session.recordBashResult(command, result, { excludeFromContext });
+        recorded = recordedItem(result, run.live ?? liveItem);
+      }
+    } catch (error) {
+      failure = error;
+    } finally {
+      // Stop already made the thread idle, and a newer run may own it by now.
+      if (record.runningRunId === runId) {
+        record.runningRunId = undefined;
+        record.status = "idle";
+      }
+      const last = run.live;
+      record.shellRuns.delete(runId);
+      record.updatedAt = nowIso();
+      const events: SessionDriverEvent[] = [];
+      if (recorded || last) {
+        events.push(
+          this.shellItemEvent(
+            record,
+            recorded ?? {
+              ...last!,
+              output: `${last!.output}\nBash command failed: ${
+                failure instanceof Error ? failure.message : String(failure)
+              }`,
+              status: "done",
+            },
+          ),
+        );
+      }
+      if (failure !== undefined) {
+        events.push({
+          type: "runFailed",
+          sessionRef: record.ref,
+          timestamp: nowIso(),
+          error: toSessionErrorInfo(failure, "SEND_FAILED"),
+          runId,
+        });
+      }
+      events.push(sessionUpdatedEvent(record));
+      this.queueDriverEvents(record, events);
+      this.whenIdle(record);
+    }
+    if (failure !== undefined) throw failure;
+  }
+
+  private shellItemEvent(
+    record: ManagedSessionRecord,
+    item: SessionTranscriptShell,
+  ): SessionDriverEvent {
+    return {
+      type: "transcriptItemAppended",
+      sessionRef: record.ref,
+      timestamp: nowIso(),
+      item,
+      ...(record.runningRunId ? { runId: record.runningRunId } : {}),
+    };
   }
 
   private async sendCheckedMessage(
@@ -1185,13 +1402,19 @@ export class SessionSupervisor {
           );
         if (!session.isStreaming) throw finished();
         // Added to pi's queue as it is, in a queue step so it can't interleave with a change.
+        if (input.deliverAs === "steer" && parseShellCommand(input.text)) {
+          throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
+        }
         const entry = queuedMessageFromInput(input, record.updatedAt);
         let queued = false;
         await this.queueStep(record, async (current) => {
           if (!current.isStreaming) throw finished();
           record.queuedMessages = [...record.queuedMessages, entry];
           try {
-            await this.queuePrompt(current, promptText, input.deliverAs!, images);
+            // A shell command, and what is queued behind it, waits in the app (see queueWithPi).
+            if (heldByPi(record.queuedMessages).includes(entry)) {
+              await this.queuePrompt(current, promptText, input.deliverAs!, images);
+            }
           } catch (error) {
             record.queuedMessages = record.queuedMessages.filter((message) => message !== entry);
             throw error;
@@ -1299,6 +1522,9 @@ export class SessionSupervisor {
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
+    if (messages.some((message) => message.mode === "steer" && parseShellCommand(message.text))) {
+      throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
+    }
     await this.changeQueue(record, (session) => {
       // The app's list can still hold messages pi has delivered; they must not go back to pi.
       forgetDeliveredQueuedMessages(record, session);
@@ -1367,7 +1593,9 @@ export class SessionSupervisor {
     session: AgentSession,
     messages: readonly SessionQueuedMessage[],
   ): Promise<void> {
-    for (const message of messages) {
+    // A shell command never goes to pi's queue, and neither does anything behind it: pi would
+    // run those in the turn, ahead of the command.
+    for (const message of heldByPi(messages)) {
       const images = message.attachments?.flatMap(
         (attachment: NonNullable<SessionQueuedMessage["attachments"]>[number]) =>
           attachment.kind === "image"
@@ -1414,8 +1642,9 @@ export class SessionSupervisor {
             return false;
           }
           const pending = forgetDeliveredQueuedMessages(record, session);
-          // pi delivers steering before follow-ups, so a steer goes first.
-          first = pending.find((message) => message.mode === "steer") ?? pending[0];
+          // pi delivers steering before follow-ups, so a steer goes first, unless a shell command
+          // is ahead of it.
+          first = heldByPi(pending).find((message) => message.mode === "steer") ?? pending[0];
           if (!first) return false;
           const starting = first;
           record.queuedMessages = pending.filter((message) => message !== starting);
@@ -1474,6 +1703,8 @@ export class SessionSupervisor {
     }
 
     record.cancellationRequested = true;
+    for (const run of record.shellRuns.values()) run.cancelRequested = true;
+    record.session.abortBash();
     if (record.runAwaitingSettle) record.stopBeforeSettle = true;
     if (record.promptStarting && !record.session.isStreaming) {
       record.abortOnRunStart = true;
@@ -1879,6 +2110,7 @@ export class SessionSupervisor {
       reloadPending: false,
       reloadInFlight: undefined,
       extensionCommandsRunning: 0,
+      shellRuns: new Map(),
     };
     return record;
   }
@@ -3851,17 +4083,26 @@ function forgetDeliveredQueuedMessages(
   record: ManagedSessionRecord,
   session: AgentSession,
 ): SessionQueuedMessage[] {
-  const steers = record.queuedMessages.filter((message) => message.mode === "steer");
-  const followUps = record.queuedMessages.filter((message) => message.mode === "followUp");
+  // pi holds only the messages before the first shell command; the rest wait in the app.
+  const inPi = heldByPi(record.queuedMessages);
+  const waiting = record.queuedMessages.slice(inPi.length);
+  const steers = inPi.filter((message) => message.mode === "steer");
+  const followUps = inPi.filter((message) => message.mode === "followUp");
   const held = new Set([
     ...steers.slice(Math.max(0, steers.length - session.getSteeringMessages().length)),
     ...followUps.slice(Math.max(0, followUps.length - session.getFollowUpMessages().length)),
   ]);
-  for (const message of record.queuedMessages) {
+  for (const message of inPi) {
     if (!held.has(message)) record.startedQueuedMessageIds.add(message.id);
   }
-  record.queuedMessages = record.queuedMessages.filter((message) => held.has(message));
+  record.queuedMessages = [...inPi.filter((message) => held.has(message)), ...waiting];
   return record.queuedMessages;
+}
+
+/** The messages pi's own queue holds: those before the first queued shell command. */
+function heldByPi(messages: readonly SessionQueuedMessage[]): SessionQueuedMessage[] {
+  const shell = messages.findIndex((message) => parseShellCommand(message.text));
+  return shell === -1 ? [...messages] : messages.slice(0, shell);
 }
 
 /** pi's first user message after a queued message started a turn is that message. */
