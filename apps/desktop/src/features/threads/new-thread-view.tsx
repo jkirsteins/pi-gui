@@ -30,12 +30,14 @@ import type {
 } from "../settings/model-onboarding";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
+import { ProjectPickerMenu } from "./project-picker-menu";
 
 interface NewThreadViewProps {
   readonly workspaces: readonly WorkspaceRecord[];
   readonly selectedWorkspaceId: string;
   readonly runtime?: RuntimeSnapshot;
   readonly environment: NewThreadEnvironment;
+  readonly canUseWorktree: boolean;
   readonly prompt: string;
   readonly attachments: readonly ComposerAttachment[];
   readonly lastError?: string;
@@ -59,6 +61,7 @@ interface NewThreadViewProps {
   readonly onChangePrompt: (prompt: string) => void;
   readonly onSelectEnvironment: (environment: NewThreadEnvironment) => void;
   readonly onSelectWorkspace: (workspaceId: string) => void;
+  readonly onAddFolder: () => void;
   readonly onSetModel: (provider: string, modelId: string) => void;
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
@@ -84,6 +87,7 @@ export function NewThreadView({
   selectedWorkspaceId,
   runtime,
   environment,
+  canUseWorktree,
   prompt,
   attachments,
   lastError,
@@ -107,6 +111,7 @@ export function NewThreadView({
   onChangePrompt,
   onSelectEnvironment,
   onSelectWorkspace,
+  onAddFolder,
   onSetModel,
   onSetThinking,
   extensionFlags,
@@ -165,20 +170,12 @@ export function NewThreadView({
           </div>
           <div className="new-thread__eyebrow">New thread</div>
           <h1 className="new-thread__title">Let&apos;s build</h1>
-          <label className="new-thread__workspace-picker">
-            <span className="sr-only">Workspace</span>
-            <select
-              className="new-thread__workspace"
-              value={workspace.id}
-              onChange={(event) => onSelectWorkspace(event.target.value)}
-            >
-              {workspaces.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ProjectPickerMenu
+            projects={workspaces}
+            selectedId={workspace.id}
+            onSelect={onSelectWorkspace}
+            onAddFolder={onAddFolder}
+          />
         </div>
 
         <div className="new-thread__composer composer">
@@ -229,6 +226,7 @@ export function NewThreadView({
                 <NewThreadComposerFooter
                   runtime={runtime}
                   environment={environment}
+                  canUseWorktree={canUseWorktree}
                   provider={provider}
                   modelId={modelId}
                   thinkingLevel={thinkingLevel}
@@ -252,9 +250,27 @@ export function NewThreadView({
   );
 }
 
+export function NewThreadNoProjects({ onAddFolder }: { readonly onAddFolder: () => void }) {
+  return (
+    <section className="canvas canvas--empty">
+      <div className="empty-panel">
+        <div className="session-header__eyebrow">Workspace</div>
+        <h1>Open a folder to start</h1>
+        <p>Add a project folder before creating a new thread.</p>
+        <div className="empty-panel__actions">
+          <button className="button button--primary" type="button" onClick={onAddFolder}>
+            Add folder...
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 interface NewThreadComposerFooterProps {
   readonly runtime?: RuntimeSnapshot;
   readonly environment: NewThreadEnvironment;
+  readonly canUseWorktree: boolean;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
   readonly thinkingLevel: string | undefined;
@@ -273,6 +289,7 @@ interface NewThreadComposerFooterProps {
 function NewThreadComposerFooter({
   runtime,
   environment,
+  canUseWorktree,
   provider,
   modelId,
   thinkingLevel,
@@ -303,6 +320,7 @@ function NewThreadComposerFooter({
               <button
                 className={`new-thread__environment ${environment === "worktree" ? "new-thread__environment--active" : ""}`}
                 type="button"
+                disabled={!canUseWorktree}
                 onClick={() => onSelectEnvironment("worktree")}
               >
                 <span>Worktree</span>

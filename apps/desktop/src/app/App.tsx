@@ -44,7 +44,7 @@ import { CommandPaletteSurface } from "../features/command-palette/command-palet
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
 import { SecondarySurfaces } from "./secondary-surfaces";
-import { NewThreadView } from "../features/threads/new-thread-view";
+import { NewThreadNoProjects, NewThreadView } from "../features/threads/new-thread-view";
 import {
   buildThreadSidebarModel,
   sessionThreadKey,
@@ -1091,6 +1091,7 @@ export default function App() {
                 selectedWorkspaceId={newThread.rootWorkspaceId || rootWorkspaceOptions[0]?.id || ""}
                 runtime={newThread.runtime}
                 environment={newThread.environment}
+                canUseWorktree={newThread.canUseWorktree}
                 prompt={newThread.prompt}
                 attachments={newThread.attachments}
                 lastError={newThread.composerError}
@@ -1117,6 +1118,7 @@ export default function App() {
                 onChangePrompt={newThread.setPrompt}
                 onSelectEnvironment={newThread.setEnvironment}
                 onSelectWorkspace={newThread.selectWorkspace}
+                onAddFolder={commands.addFolder}
                 onSetModel={(provider, modelId) => {
                   newThread.setProvider(provider);
                   newThread.setModelId(modelId);
@@ -1142,13 +1144,7 @@ export default function App() {
                 onSubmit={newThread.startThread}
               />
             ) : (
-              <section className="canvas canvas--empty">
-                <div className="empty-panel">
-                  <div className="session-header__eyebrow">Workspace</div>
-                  <h1>Open a folder to start</h1>
-                  <p>Add a project folder before creating a new thread.</p>
-                </div>
-              </section>
+              <NewThreadNoProjects onAddFolder={commands.addFolder} />
             )
           ) : selectedWorkspace && selectedSession ? (
             <>

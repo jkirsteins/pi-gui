@@ -442,6 +442,13 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
     };
   }, []);
 
+  const addFolder = useCallback(() => {
+    if (!api) return;
+    void updateSnapshot(setSnapshot, () => api.pickWorkspace()).catch((error: unknown) => {
+      console.error("[renderer] pickWorkspace failed", error);
+    });
+  }, [api, setSnapshot]);
+
   const paletteActions: readonly PaletteAction[] =
     paletteMode && threadSidebarModel && api
       ? buildPaletteActions({
@@ -450,11 +457,7 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
           thread: selectedThread,
           canToggleSidebar: canTogglePrimarySidebar(snapshot?.activeView),
           newThread: openNewThread,
-          openFolder: () => {
-            void updateSnapshot(setSnapshot, () => api.pickWorkspace()).catch((error: unknown) => {
-              console.error("[renderer] pickWorkspace failed", error);
-            });
-          },
+          openFolder: addFolder,
           openSettings: (section) => input.openSettings(selectedRootWorkspaceId, section),
           openSkills: () => input.openSkills(selectedRootWorkspaceId),
           openExtensions: () => input.openExtensions(selectedRootWorkspaceId),
@@ -485,6 +488,7 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
     paletteMode,
     setPaletteMode,
     paletteActions,
+    addFolder,
     toggleSidePanel,
     togglePrimarySidebar,
     collapsePrimarySidebar,

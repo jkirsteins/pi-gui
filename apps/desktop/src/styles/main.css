@@ -2935,6 +2935,17 @@
   line-height: 1.55;
 }
 
+.question-card__options {
+  max-height: min(38vh, 360px);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
 .question-card__actions {
   display: flex;
   flex-wrap: wrap;
@@ -2972,7 +2983,9 @@
 
 .extension-dialog {
   width: min(560px, 100%);
-  display: grid;
+  max-height: calc(100vh - var(--window-titlebar-height) - 48px);
+  display: flex;
+  flex-direction: column;
   gap: 14px;
   padding: 22px;
   border-radius: var(--radius-composer);
@@ -3017,6 +3030,18 @@
   padding: 14px 22px 18px;
   border-top: 1px solid var(--line);
   background: var(--surface);
+}
+
+.extension-dialog__content {
+  min-height: 0;
+  display: grid;
+  flex: 1 1 auto;
+  gap: 14px;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
 }
 
 .extension-dialog__title {
@@ -3064,6 +3089,7 @@
 }
 
 .extension-dialog__actions {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
