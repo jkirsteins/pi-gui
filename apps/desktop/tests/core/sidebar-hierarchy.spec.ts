@@ -102,8 +102,7 @@ async function launchSidebar(
     scrubProviderEnv: true,
   });
   const window = await harness.firstWindow();
-  const row = (title: string) =>
-    window.locator(`.session-row[data-session-id="${idOf(title)}"]`);
+  const row = (title: string) => window.locator(`.session-row[data-session-id="${idOf(title)}"]`);
   await expect(window.locator(".session-row").first()).toBeVisible();
 
   for (const thread of threads.filter((entry) => entry.pin)) {
@@ -123,6 +122,12 @@ async function launchSidebar(
   }
   if (threads.some((entry) => entry.archive)) {
     await window.locator(".archived-thread-group__toggle").click();
+    // The chevron rotates open; a box measured mid-turn is wider than its layout box.
+    await window
+      .locator(".archived-thread-group__chevron")
+      .evaluate((chevron) =>
+        Promise.all(chevron.getAnimations().map((animation) => animation.finished)),
+      );
     for (const thread of threads.filter((entry) => entry.archive)) {
       await expect(
         window.locator(
@@ -273,7 +278,12 @@ test("top-level titles line up in time grouping", async () => {
     { title: "Build child", parent: "[Build] Build parent" },
   ]);
   try {
-    const titles = ["Plain thread", "[Build] Build parent", "[Review] Review parent", "Archived thread"];
+    const titles = [
+      "Plain thread",
+      "[Build] Build parent",
+      "[Review] Review parent",
+      "Archived thread",
+    ];
     const starts = new Map<string, number>();
     for (const title of titles) starts.set(title, await titleStart(row(title)));
     const reference = starts.get("Plain thread")!;

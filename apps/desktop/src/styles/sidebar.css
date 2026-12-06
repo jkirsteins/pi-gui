@@ -31,6 +31,22 @@
 }
 
 .sidebar {
+  /* Thread list columns. Offsets are measured from the left edge of the list. */
+  --thread-indent-step: 16px;
+  --thread-header-inset: 5px;
+  --thread-header-icon: 16px;
+  --thread-header-gap: 7px;
+  --thread-row-inset: 8px;
+  --thread-disclosure-width: 16px;
+  --thread-status-width: 12px;
+  --thread-status-gap: 8px;
+  --thread-label-offset: calc(
+    var(--thread-header-inset) + var(--thread-header-icon) + var(--thread-header-gap)
+  );
+  --thread-title-offset: calc(
+    var(--thread-row-inset) + var(--thread-disclosure-width) + var(--thread-status-width) +
+      var(--thread-status-gap)
+  );
   position: relative;
   /* A remembered width never crowds out the main area on a smaller window. */
   width: min(var(--sidebar-width), 45vw);
@@ -187,7 +203,7 @@
 
 .thread-history-toggle {
   min-height: 28px;
-  padding: 4px 8px 4px 26px;
+  padding: 4px 8px 4px var(--thread-title-offset);
   width: 100%;
   display: flex;
   align-items: center;
@@ -306,7 +322,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   min-width: 0;
-  padding-left: 23px;
+  padding-left: calc(var(--thread-label-offset) - var(--thread-header-inset));
   text-align: left;
   color: inherit;
   position: relative;
@@ -334,8 +350,8 @@
 }
 
 .workspace-row__icon {
-  width: 18px;
-  height: 18px;
+  width: var(--thread-header-icon);
+  height: var(--thread-header-icon);
   display: grid;
   place-items: center;
   color: var(--muted-icon);
@@ -347,8 +363,8 @@
 }
 
 .workspace-row__icon svg {
-  width: 18px;
-  height: 18px;
+  width: var(--thread-header-icon);
+  height: var(--thread-header-icon);
 }
 
 .workspace-row__icon-folder,
@@ -565,7 +581,7 @@
 
 .recency-thread-group__head {
   height: 24px;
-  padding: 0 4px;
+  padding: 0 4px 0 var(--thread-label-offset);
   display: flex;
   align-items: center;
   color: var(--muted-subtle);
@@ -575,10 +591,10 @@
 
 .pinned-thread-group__head {
   height: 24px;
-  padding: 0 4px;
+  padding: 0 4px 0 var(--thread-header-inset);
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--thread-header-gap);
   color: var(--muted-subtle);
   font-size: 11px;
   font-weight: 620;
@@ -587,16 +603,17 @@
 }
 
 .pinned-thread-group__head svg {
-  width: 14px;
-  height: 14px;
+  width: var(--thread-header-icon);
+  height: var(--thread-header-icon);
 }
 
 .session-row {
-  padding: 6px 8px;
+  /* The row's own 1px border sits inside the inset. */
+  padding: 6px 8px 6px calc(var(--thread-row-inset) - 1px);
   border-radius: var(--radius-md);
   min-height: 32px;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px;
+  grid-template-columns: var(--thread-disclosure-width) minmax(0, 1fr) auto;
+  gap: 0;
   position: relative;
   overflow: visible;
 }
@@ -627,27 +644,28 @@
 }
 
 .session-row__select {
+  grid-column: 2;
   width: 100%;
   min-width: 0;
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  padding-left: 18px;
+  grid-template-columns: var(--thread-status-width) minmax(0, 1fr);
+  column-gap: var(--thread-status-gap);
+  padding-left: 0;
   text-align: left;
   color: inherit;
   position: relative;
 }
 
+.session-row__select--staged {
+  grid-template-columns: var(--thread-status-width) minmax(0, 1fr) auto;
+}
+
 .session-row__leading {
-  width: 12px;
-  height: 12px;
+  width: var(--thread-status-width);
+  height: var(--thread-status-width);
   display: grid;
   place-items: center;
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
   pointer-events: none;
 }
 
@@ -686,18 +704,26 @@
 }
 
 .session-tree__children {
-  margin-left: 28px;
-  padding-left: 5px;
-  border-left: 1px solid var(--line);
+  position: relative;
+  margin-left: var(--thread-indent-step);
 }
 
-.session-row--parent {
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+/* The guide line runs under the parent's disclosure chevron. */
+.session-tree__children::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(
+    var(--thread-row-inset) + var(--thread-disclosure-width) / 2 - var(--thread-indent-step)
+  );
+  width: 1px;
+  background: var(--line);
 }
 
 .session-row__tree-toggle {
-  flex: 0 0 18px;
-  width: 18px;
+  grid-column: 1;
+  width: var(--thread-disclosure-width);
   height: 24px;
   display: grid;
   place-items: center;
@@ -713,7 +739,6 @@
   min-width: 0;
   display: flex;
   align-items: baseline;
-  gap: 8px;
 }
 
 .session-row__title {
@@ -732,6 +757,8 @@
 }
 
 .session-row__trailing {
+  grid-column: 3;
+  margin-left: 2px;
   min-width: 0;
   height: 24px;
   position: relative;
@@ -905,19 +932,18 @@
 }
 
 .archived-thread-group {
-  padding-left: 24px;
   display: grid;
   gap: 4px;
 }
 
 .archived-thread-group__toggle {
   min-height: 28px;
-  padding: 2px 8px;
+  padding: 2px 8px 2px var(--thread-header-inset);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--thread-header-gap);
   width: fit-content;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   color: var(--muted-soft);
   font-size: 11px;
   font-weight: 620;
@@ -930,11 +956,16 @@
 }
 
 .archived-thread-group__chevron {
-  width: 14px;
-  height: 14px;
+  width: var(--thread-header-icon);
+  height: var(--thread-header-icon);
   display: grid;
   place-items: center;
   transition: transform var(--motion-base) var(--ease-out);
+}
+
+.archived-thread-group__chevron svg {
+  width: var(--thread-header-icon);
+  height: var(--thread-header-icon);
 }
 
 .archived-thread-group__chevron--open {
@@ -1043,7 +1074,7 @@
   backdrop-filter: var(--glass-blur) var(--glass-saturation);
 }
 
-/* Lifecycle stage of a lead thread, drawn in front of its title. */
+/* Lifecycle stage of a lead thread, drawn after its title and before the time. */
 .session-row__stage {
   flex: none;
   align-self: center;

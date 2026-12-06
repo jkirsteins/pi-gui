@@ -52,7 +52,7 @@ import {
   SkillIcon,
   WorktreeIcon,
 } from "../../ui/icons";
-import { splitStageTitle } from "./stage-title";
+import { splitStageTitle, type ThreadStage } from "./stage-title";
 import {
   getDesktopShortcutLabel,
   THREAD_SHORTCUT_SLOT_COUNT,
@@ -1616,6 +1616,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     ref,
   ) {
     const indicatorVariant = sessionIndicatorVariant(thread);
+    const stageTitle = splitStageTitle(thread.session.title);
     const tree = useContext(ThreadListContext);
     const threadKey = sessionThreadKey(thread);
     const children = thread.children ?? [];
@@ -1630,7 +1631,6 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
       threadMenu.openMenu.sessionId === thread.session.id;
     const classes = [
       "session-row",
-      children.length > 0 && !overlay ? "session-row--parent" : "",
       active ? "session-row--active" : "",
       pinned ? "session-row--pinned" : "",
       dragging ? "session-row--dragging" : "",
@@ -1678,7 +1678,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             </button>
           ) : null}
           <button
-            className="session-row__select"
+            className={`session-row__select ${stageTitle.stage ? "session-row__select--staged" : ""}`}
             onClick={(event) => {
               event.stopPropagation();
               onSelect();
@@ -1700,12 +1700,18 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             </span>
             <span className="session-row__body">
               <span className="session-row__title-line">
-                <StageTitle title={thread.session.title} />
+                <span
+                  className="session-row__title"
+                  title={stageTitle.stage ? thread.session.title : undefined}
+                >
+                  {stageTitle.title}
+                </span>
               </span>
               {showContext ? (
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}
             </span>
+            {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
           </button>
           <span className="session-row__trailing">
             {thread.environment.kind === "worktree" ? (
@@ -1837,23 +1843,14 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
 );
 
 /** A lead thread's `[Stage]` tag drawn as a badge; a finished task gets a green check. */
-function StageTitle({ title }: { readonly title: string }) {
-  const split = splitStageTitle(title);
-  if (!split.stage) {
-    return <span className="session-row__title">{title}</span>;
-  }
+function StageBadge({ stage }: { readonly stage: ThreadStage }) {
   return (
-    <>
-      <span
-        aria-label={`Stage: ${split.stage}`}
-        className={`session-row__stage session-row__stage--${split.stage.toLowerCase()}`}
-        title={`Stage: ${split.stage}`}
-      >
-        {split.stage === "Done" ? <CheckIcon /> : split.stage}
-      </span>
-      <span className="session-row__title" title={title}>
-        {split.title}
-      </span>
-    </>
+    <span
+      aria-label={`Stage: ${stage}`}
+      className={`session-row__stage session-row__stage--${stage.toLowerCase()}`}
+      title={`Stage: ${stage}`}
+    >
+      {stage === "Done" ? <CheckIcon /> : stage}
+    </span>
   );
 }
