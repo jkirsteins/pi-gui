@@ -10,11 +10,13 @@ Evidence for the change: of the 20 implementer threads started so far, 10 began 
 ## Goals / Non-Goals
 
 **Goals:**
+
 - The implementer does not stop partway to check in.
 - Implementers start at `medium`; effort goes up only as an escalation after a worker skipped work.
 - A raised effort is visible and justified in every brief, enforced by the plugin rather than by prompt text alone.
 
 **Non-Goals:**
+
 - Changing the role table defaults (`roles.json`), including the lead's and reviewer's `high`.
 - Judging whether a reason is a good one. The plugin only requires that one is written.
 - App-side notices when a child finishes (TASK-22, PR #21).

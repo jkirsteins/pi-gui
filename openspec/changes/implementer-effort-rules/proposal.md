@@ -5,6 +5,7 @@ The implementer runs on Sonnet 5.5 at medium effort. Anthropic's Sonnet 5.5 guid
 The lead also picks each implementer's effort with one line, "Choose the effort from the difficulty of the work", and no rule. Of the 20 implementer threads started so far, 10 began at `high` on their first attempt, none with a stated reason, although each had an approved design and checked scenarios. Anthropic's guidance is: start agentic coding on well-specified tasks at `medium`, raise effort when the model skipped work, and switch to a stronger model (not more effort) when it was wrong despite full context.
 
 Sources (fetched 2026-12-06):
+
 - https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5 ("Calibrate effort", "Steer initiative and scope")
 - https://platform.claude.com/docs/en/build-with-claude/effort
 - https://claude.com/blog/claude-model-and-effort-level-in-claude-code
