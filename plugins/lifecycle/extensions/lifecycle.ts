@@ -294,13 +294,18 @@ export default function lifecycle(pi: ExtensionAPI) {
     if (typeof path !== "string") return;
     const stage = stateOf(place).stage;
     const target = resolve(ctx.cwd, path);
-    if (editAllowed(stage, target, place.checkout.root)) return;
+    const role = assignment.kind === "role" ? assignment.role : undefined;
+    if (editAllowed(stage, target, place.checkout.root, role)) return;
     const isState = relative(place.checkout.root, target) === join(".pi", "task", "state.json");
     return {
       block: true,
       reason: isState
         ? "The task state file changes only through the set_stage tool."
-        : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
+        : role === "lead"
+          ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
+          : role === "designer"
+            ? "The designer edits only openspec/ in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer."
+            : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
 

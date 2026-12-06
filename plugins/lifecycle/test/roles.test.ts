@@ -53,20 +53,33 @@ test("a malformed header is an error", () => {
 
 test("the implementer runs on Sonnet and every other role on Opus", () => {
   assert.equal(resolveRole("implementer", table).modelId, "claude-sonnet-5-5");
-  for (const role of ["lead", "reviewer", "babysitter", "gate"] as const) {
+  for (const role of ["lead", "designer", "reviewer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
     assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
 });
 
 test("every role runs through the Claude Code bridge, so usage counts against the plan", () => {
-  for (const role of ["lead", "implementer", "reviewer", "babysitter", "gate"] as const) {
+  for (const role of [
+    "lead",
+    "designer",
+    "implementer",
+    "reviewer",
+    "babysitter",
+    "gate",
+  ] as const) {
     assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
 });
 
 test("the lead defaults to high effort", () => {
   assert.equal(resolveRole("lead", table).effort, "high");
+});
+
+test("the designer runs on Opus with high effort by default", () => {
+  const r = resolveRole("designer", table);
+  assert.equal(r.modelId, "claude-opus-5-5");
+  assert.equal(r.effort, "high");
 });
 
 test("a brief's effort replaces the table default but never the model", () => {
@@ -92,8 +105,8 @@ test("a header wrapped in backticks or bold is still read", () => {
   assert.deepEqual(parseBrief("> Role: reviewer | Effort: low | Task: bump pi"), want);
 });
 
-test("the roles are lead, implementer, reviewer and babysitter, with no verifier", () => {
-  assert.deepEqual([...ROLES], ["lead", "implementer", "reviewer", "babysitter"]);
+test("the roles are lead, designer, implementer, reviewer and babysitter, with no verifier", () => {
+  assert.deepEqual([...ROLES], ["lead", "designer", "implementer", "reviewer", "babysitter"]);
   assert.deepEqual(Object.keys(table).sort(), [...ROLES, "gate"].sort());
 });
 

@@ -1,5 +1,6 @@
 {
   "lead": { "model": "claude-bridge/claude-opus-5-5", "effort": "high" },
+  "designer": { "model": "claude-bridge/claude-opus-5-5", "effort": "high" },
   "implementer": { "model": "claude-bridge/claude-sonnet-5-5", "effort": "medium" },
   "reviewer": { "model": "claude-bridge/claude-opus-5-5", "effort": "high" },
   "babysitter": { "model": "claude-bridge/claude-opus-5-5", "effort": "medium" },

@@ -25,7 +25,7 @@ test("scratch files outside the worktree are allowed, so spikes can run before d
 
 test("from build onwards everything can be edited", () => {
   for (const stage of ["build", "pr", "review", "monitor", "done"] as const) {
-    assert.equal(editAllowed(stage, "/repo/wt/src/a.ts", root), true, stage);
+    assert.equal(editAllowed(stage, "/repo/wt/src/a.ts", root, "implementer"), true, stage);
   }
 });
 
@@ -34,4 +34,60 @@ test("the task state file can never be edited directly, at any stage", () => {
     assert.equal(editAllowed(stage, "/repo/wt/.pi/task/state.json", root), false, stage);
   }
   assert.equal(editAllowed("design", "/repo/wt/.pi/task/review-log.md", root), true);
+});
+
+test("the lead cannot edit any file at any stage, inside or outside the worktree", () => {
+  const paths = [
+    "/repo/wt/openspec/changes/x/proposal.md",
+    "/repo/wt/backlog/tasks/task-1.md",
+    "/repo/wt/.pi/task/review-log.md",
+    "/repo/wt/src/a.ts",
+    "/tmp/spike/a.ts",
+  ];
+  for (const stage of ["discuss", "design", "build", "pr", "review", "monitor", "done"] as const) {
+    for (const path of paths) {
+      assert.equal(editAllowed(stage, path, root, "lead"), false, `${stage} ${path}`);
+    }
+  }
+});
+
+test("the designer can edit only openspec/ in the worktree, at every stage", () => {
+  for (const stage of ["discuss", "design", "build", "pr", "review", "monitor", "done"] as const) {
+    assert.equal(
+      editAllowed(stage, "/repo/wt/openspec/changes/x/proposal.md", root, "designer"),
+      true,
+      stage,
+    );
+    assert.equal(editAllowed(stage, "/tmp/spike/a.ts", root, "designer"), true, stage);
+    assert.equal(editAllowed(stage, "/repo/wt/src/a.ts", root, "designer"), false, stage);
+    assert.equal(
+      editAllowed(stage, "/repo/wt/backlog/tasks/task-1.md", root, "designer"),
+      false,
+      stage,
+    );
+    assert.equal(
+      editAllowed(stage, "/repo/wt/.pi/task/review-log.md", root, "designer"),
+      false,
+      stage,
+    );
+    assert.equal(
+      editAllowed(stage, "/repo/wt/.pi/task/state.json", root, "designer"),
+      false,
+      stage,
+    );
+    assert.equal(
+      editAllowed(stage, "/repo/wt/openspec-extra/a.ts", root, "designer"),
+      false,
+      stage,
+    );
+  }
+});
+
+test("other roles and threads without a role keep the stage rules", () => {
+  for (const role of ["implementer", "reviewer", "babysitter", undefined] as const) {
+    assert.equal(editAllowed("design", "/repo/wt/src/a.ts", root, role), false, String(role));
+    assert.equal(editAllowed("design", "/repo/wt/openspec/a.md", root, role), true, String(role));
+    assert.equal(editAllowed("design", "/tmp/spike/a.ts", root, role), true, String(role));
+    assert.equal(editAllowed("build", "/repo/wt/src/a.ts", root, role), true, String(role));
+  }
 });
