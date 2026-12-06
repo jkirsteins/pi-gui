@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answerText, askError, codeSpan, designSummary, mayAskUser } from "../src/ask.ts";
+import {
+  answerText,
+  askError,
+  codeSpan,
+  designSummary,
+  designTabs,
+  mayAskUser,
+} from "../src/ask.ts";
 
 function change(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "lifecycle-ask-"));
@@ -129,6 +136,89 @@ The system SHALL greet.
   const beforeCriteria = summary.slice(0, summary.indexOf("**Acceptance criteria**"));
   assert.equal((beforeCriteria.match(/```/g) ?? []).length % 2, 0, "code fences are balanced");
   assert.match(summary, /\(more in proposal\.md\)/);
+});
+
+function spec(...scenarios: string[]): string {
+  return `## ADDED Requirements
+
+### Requirement: Greeting
+The system SHALL greet.
+${scenarios
+  .map(
+    (name) => `
+#### Scenario: ${name}
+- **WHEN** Ann opens the app
+- **THEN** it says hello
+- **Verified by:** \`node --test ${name}\`
+`,
+  )
+  .join("")}`;
+}
+
+test("the approval tabs are the proposal, the specs under their capability and the design", () => {
+  const proposal = `## Why\n\nBecause.\n\n## What Changes\n\n- Greets.\n\n## Impact\n\nNone.\n`;
+  const design = `## Decisions\n\n- Say hello.\n`;
+  const greeting = spec("known", "unknown");
+  const farewell = spec("leaving");
+  const tabs = designTabs(
+    change({
+      "proposal.md": proposal,
+      "design.md": design,
+      "specs/greeting/spec.md": greeting,
+      "specs/farewell/spec.md": farewell,
+    }),
+  );
+  assert.deepEqual(
+    tabs.map((tab) => tab.label),
+    ["Proposal", "Specs (3 scenarios)", "Design"],
+  );
+  assert.equal(tabs[0]?.markdown, proposal);
+  assert.equal(tabs[2]?.markdown, design);
+  assert.equal(
+    tabs[1]?.markdown,
+    `# farewell\n\n${farewell.trimEnd()}\n\n# greeting\n\n${greeting.trimEnd()}`,
+  );
+});
+
+test("a change without a design has no Design tab", () => {
+  const tabs = designTabs(
+    change({ "proposal.md": "## Why\n\nBecause.\n", "specs/greeting/spec.md": spec("known") }),
+  );
+  assert.deepEqual(
+    tabs.map((tab) => tab.label),
+    ["Proposal", "Specs (1 scenario)"],
+  );
+});
+
+test("a change without a proposal opens on its specs", () => {
+  const tabs = designTabs(
+    change({ "design.md": "## Decisions\n", "specs/greeting/spec.md": spec("known", "unknown") }),
+  );
+  assert.deepEqual(
+    tabs.map((tab) => tab.label),
+    ["Specs (2 scenarios)", "Design"],
+  );
+});
+
+test("a blank proposal or design gets no tab", () => {
+  const tabs = designTabs(
+    change({
+      "proposal.md": "",
+      "design.md": "  \n\n\t\n",
+      "specs/greeting/spec.md": spec("known"),
+    }),
+  );
+  assert.deepEqual(
+    tabs.map((tab) => tab.label),
+    ["Specs (1 scenario)"],
+  );
+});
+
+test("a long proposal is whole in its tab and cut in the summary", () => {
+  const proposal = `## What Changes\n\n${"A very long sentence about the change. ".repeat(80)}\n`;
+  const dir = change({ "proposal.md": proposal, "specs/greeting/spec.md": spec("known") });
+  assert.equal(designTabs(dir)[0]?.markdown, proposal);
+  assert.match(designSummary(dir, "greeting"), /\.\.\. \(more in proposal\.md\)/);
 });
 
 test("a check that contains a backtick is still shown as code", () => {

@@ -1,9 +1,10 @@
 ---
 id: TASK-87.2
 title: Archiving a thread stops its run, its queued messages and its scheduled tasks
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T14:43:36Z'
+updated_date: '2026-12-06T20:07:20Z'
 labels:
   - scheduled-tasks
   - ux
@@ -37,3 +38,9 @@ Decision for design: whether unarchiving a thread turns its scheduled tasks back
 - [ ] #4 Unarchiving a thread does not reactivate its scheduled tasks without the user
 - [ ] #5 An Electron test archives a parent while its child is mid-turn with a queued follow-up and a scheduled task, then asserts the child is idle, the follow-up was not delivered and the schedule is paused
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06 as part of OpenSpec change stop-babysitter-after-merge (with all of TASK-87).
+<!-- SECTION:NOTES:END -->

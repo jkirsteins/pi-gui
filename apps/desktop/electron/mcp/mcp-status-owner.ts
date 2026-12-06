@@ -28,6 +28,8 @@ export interface McpStatusHost {
     workspaceId: string,
   ) => readonly { readonly name: string; readonly scope: McpServerScope }[];
   readonly publish: (status: McpWorkspaceStatus) => void;
+  /** A sign-in ended and the folder's state was read again; `connected` says it worked. */
+  readonly signInFinished?: (result: McpSignInResult) => void;
   readonly now: () => number;
   /** The MCP servers pi-gui ships, read and signed in to in-process; none when omitted. */
   readonly bundled?: BundledMcpHost;
@@ -60,6 +62,13 @@ export interface BundledMcpHost {
     options: { readonly signal: AbortSignal; readonly onUrl: (url: string) => void },
   ) => Promise<void>;
   readonly signOut: (workspaceId: string, name: string) => Promise<void>;
+}
+
+export interface McpSignInResult {
+  readonly workspaceId: string;
+  readonly scope: McpServerScope;
+  readonly name: string;
+  readonly connected: boolean;
 }
 
 export interface McpStatusOptions {
@@ -218,8 +227,26 @@ export class McpStatusOwner {
   private async runSignIn(signIn: RunningSignIn, key: string): Promise<void> {
     if (signIn.origin === "bundled") {
       await this.runBundledSignIn(signIn, key);
-      return;
+    } else {
+      await this.runCliSignIn(signIn, key);
     }
+    if (this.disposed) return;
+    this.markOthersStale(signIn.workspaceId);
+    await this.readAfterChange(signIn.workspaceId);
+    if (this.disposed) return;
+    const server = this.entry(signIn.workspaceId).servers?.find(
+      (candidate) => candidate.name === signIn.name && candidate.scope === signIn.scope,
+    );
+    this.host.signInFinished?.({
+      workspaceId: signIn.workspaceId,
+      scope: signIn.scope,
+      name: signIn.name,
+      connected: server?.state === "connected",
+    });
+  }
+
+  /** Runs `pi mcp login`; the link is published once pi prints it. */
+  private async runCliSignIn(signIn: RunningSignIn, key: string): Promise<void> {
     let output = "";
     try {
       const result = await this.host.runMcp(
@@ -252,9 +279,6 @@ export class McpStatusOwner {
     } finally {
       this.signIns.delete(key);
     }
-    if (this.disposed) return;
-    this.markOthersStale(signIn.workspaceId);
-    await this.readAfterChange(signIn.workspaceId);
   }
 
   /** Signs in to a bundled server in-process; the link is published as soon as pi makes it. */
@@ -276,9 +300,6 @@ export class McpStatusOwner {
     } finally {
       this.signIns.delete(key);
     }
-    if (this.disposed) return;
-    this.markOthersStale(signIn.workspaceId);
-    await this.readAfterChange(signIn.workspaceId);
   }
 
   private requireBundled(): BundledMcpHost {

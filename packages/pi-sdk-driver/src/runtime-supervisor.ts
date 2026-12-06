@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CredentialSynchronizationError,
@@ -984,31 +984,78 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       }),
     );
 
-    // Skills from the app's own folders are not pi settings resources, so pi's package manager
-    // does not list them; pi loaded the ones no user skill of the same name replaces.
-    const listed = new Set(records.map((record) => record.filePath));
-    const bundled = [...loadedSkills.values()]
+    // pi loads the first skill under a name, workspace and user skills come first, and it skips
+    // a switched-off one, so only an enabled record shadows a bundled skill.
+    const listedNames = new Set(
+      records.filter((record) => record.enabled).map((record) => record.name),
+    );
+    const appSkills = this.buildAppSkillRecords(
+      [...loadedSkills.values()],
+      new Set(records.map((record) => record.filePath)),
+    );
+    for (const record of [...appSkills, ...(await this.buildBuiltinSkillRecords())]) {
+      if (listedNames.has(record.name)) continue;
+      listedNames.add(record.name);
+      records.push(record);
+    }
+
+    return records.sort((left: RuntimeSkillRecord, right: RuntimeSkillRecord) =>
+      left.name.localeCompare(right.name),
+    );
+  }
+
+  /**
+   * The skills in the app's own folders (the Datadog skills it takes from pup). They are not pi
+   * settings resources, so pi's package manager does not list them; pi loaded the ones no user
+   * skill of the same name replaces. Like a built-in's skills, they have no switch of their own.
+   */
+  private buildAppSkillRecords(
+    loaded: readonly ReturnType<DefaultResourceLoader["getSkills"]>["skills"][number][],
+    listedPaths: ReadonlySet<string>,
+  ): RuntimeSkillRecord[] {
+    return loaded
       .filter(
         (skill) =>
-          !listed.has(resolve(skill.filePath)) &&
+          !listedPaths.has(resolve(skill.filePath)) &&
           this.additionalSkillPaths.some((dir) => isInside(resolve(skill.filePath), resolve(dir))),
       )
-      .map((skill): RuntimeSkillRecord => ({
+      .map((skill) => ({
         name: skill.name,
         description: skill.description,
         filePath: resolve(skill.filePath),
         baseDir: skill.baseDir,
-        source: "pi-gui",
-        scope: "user",
+        source: "builtin",
+        scope: "temporary",
         enabled: true,
         disableModelInvocation: skill.disableModelInvocation ?? false,
         slashCommand: skillSlashCommand(skill.name),
-        bundled: true,
       }));
+  }
 
-    return [...records, ...bundled].sort((left: RuntimeSkillRecord, right: RuntimeSkillRecord) =>
-      left.name.localeCompare(right.name),
-    );
+  /** The skills pi-gui built-ins ship. Their switch is the built-in's, so they cannot be toggled alone. */
+  private async buildBuiltinSkillRecords(): Promise<RuntimeSkillRecord[]> {
+    const records: RuntimeSkillRecord[] = [];
+    for (const builtin of this.builtinExtensions) {
+      const enabled = this.isBuiltinExtensionEnabled(builtin.name);
+      for (const folder of builtin.skillPaths ?? []) {
+        for (const filePath of await findSkillFiles(resolve(folder))) {
+          const metadata = await readSkillMetadata(filePath);
+          const name = metadata?.name ?? inferSkillName(filePath);
+          records.push({
+            name,
+            description: metadata?.description ?? "No description provided.",
+            filePath,
+            baseDir: dirname(filePath),
+            source: "builtin",
+            scope: "temporary",
+            enabled,
+            disableModelInvocation: metadata?.disableModelInvocation ?? false,
+            slashCommand: skillSlashCommand(name),
+          });
+        }
+      }
+    }
+    return records;
   }
 
   private async buildExtensionRecords(
@@ -1285,6 +1332,28 @@ async function readSkillMetadata(
   } catch {
     return undefined;
   }
+}
+
+/** Every `SKILL.md` under `folder`, not looking inside a folder that has one, as pi does. */
+async function findSkillFiles(folder: string): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(folder, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  if (entries.some((entry) => entry.isFile() && entry.name === "SKILL.md")) {
+    return [join(folder, "SKILL.md")];
+  }
+  const nested = await Promise.all(
+    entries
+      .filter(
+        (entry) =>
+          entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules",
+      )
+      .map((entry) => findSkillFiles(join(folder, entry.name))),
+  );
+  return nested.flat().sort();
 }
 
 function inferSkillName(filePath: string): string {

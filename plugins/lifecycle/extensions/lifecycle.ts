@@ -2,12 +2,23 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { answerText, askError, designSummary, mayAskUser } from "../src/ask.ts";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionUIDialogOptions,
+} from "@earendil-works/pi-coding-agent";
+import { answerText, askError, designSummary, designTabs, mayAskUser } from "../src/ask.ts";
+import {
+  ARCHIVE_OPTION,
+  ARCHIVE_QUESTION,
+  KEEP_OPTION,
+  shouldOfferArchive,
+} from "../src/archive-offer.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec } from "../src/exec.ts";
+import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
   buildToPr,
@@ -37,11 +48,17 @@ import {
   type TaskState,
 } from "../src/state.ts";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const packageRoot = resolve(here, "..");
-const prompt = (name: string) =>
-  readFileSync(join(packageRoot, "prompts", `${name}.md`), "utf8").trim();
-const roleTable = JSON.parse(readFileSync(join(packageRoot, "roles.json"), "utf8")) as RoleTable;
+interface Assets {
+  prompt: (name: string) => string;
+  roleTable: RoleTable;
+}
+
+function loadAssets(root: string): Assets {
+  return {
+    prompt: (name) => readFileSync(join(root, "prompts", `${name}.md`), "utf8").trim(),
+    roleTable: JSON.parse(readFileSync(join(root, "roles.json"), "utf8")) as RoleTable,
+  };
+}
 
 const ROLE_ENTRY = "lifecycle-role";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
@@ -95,7 +112,7 @@ function showStage(ctx: ExtensionContext, stage: Stage): void {
   ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
 }
 
-export default function lifecycle(pi: ExtensionAPI) {
+function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
   let announced = false;
@@ -183,7 +200,13 @@ export default function lifecycle(pi: ExtensionAPI) {
     if (assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(p);
     if (!state.taskName) return;
-    const wanted = sessionName("lead", state.taskName, state.stage, state.backlogTask);
+    const wanted = sessionName(
+      "lead",
+      state.taskName,
+      state.stage,
+      state.backlogTask,
+      state.mergeReady,
+    );
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
 
@@ -193,10 +216,24 @@ export default function lifecycle(pi: ExtensionAPI) {
     if (place) await registerBacklog(place);
   });
 
+  pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
+    place ??= await locate(ctx);
+    if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
+    const state = stateOf(place);
+    if (state.stage !== "monitor" || !state.taskName) return;
+    const wanted = await refreshMergeReady(
+      place.checkout.root,
+      state.taskName,
+      state.stage,
+      nodeExec,
+    );
+    if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
+  });
+
   pi.on("input", async (event, ctx) => {
     place ??= await locate(ctx);
     if (assignment.kind === "role" || !place?.active) return { action: "continue" as const };
-    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "");
+    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "", roleTable);
     if (next === assignment) return { action: "continue" as const };
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
@@ -284,6 +321,42 @@ export default function lifecycle(pi: ExtensionAPI) {
       systemPrompt: `${event.systemPrompt}\n\n${sections.join("\n\n")}`,
       ...(message ? { message: { customType: "lifecycle", content: message, display: true } } : {}),
     };
+  });
+
+  let archiveCardOpen = false;
+
+  // The card is not awaited here: waiting would keep the run going while the user decides.
+  pi.on("agent_settled", async (event, ctx) => {
+    if (event.aborted || !ctx.hasUI || archiveCardOpen) return;
+    place ??= await locate(ctx);
+    if (!place) return;
+    const state = stateOf(place);
+    const offer = shouldOfferArchive({
+      aborted: event.aborted,
+      hasUI: ctx.hasUI,
+      active: place.active,
+      assignment,
+      state,
+      cardOpen: archiveCardOpen,
+    });
+    if (!offer) return;
+    archiveCardOpen = true;
+    const root = place.checkout.root;
+    const sessionId = ctx.sessionManager.getSessionId();
+    void ctx.ui
+      .select(ARCHIVE_QUESTION, [ARCHIVE_OPTION, KEEP_OPTION])
+      .then((answer) => {
+        if (answer === ARCHIVE_OPTION) {
+          pi.events.emit("pi-gui:archive-task", { sessionId });
+        } else if (answer === KEEP_OPTION) {
+          // Read again: set_stage may have written the state while the card was open.
+          writeState(root, { ...(readState(root) ?? state), archiveOffer: "kept" });
+        }
+      })
+      .catch((error: unknown) => console.warn("[lifecycle] archive offer failed:", error))
+      .finally(() => {
+        archiveCardOpen = false;
+      });
   });
 
   pi.on("tool_call", async (event, ctx) => {
@@ -546,11 +619,16 @@ export default function lifecycle(pi: ExtensionAPI) {
           const verdict = await gateAgent(ctx, "design", readTree(dir, root));
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-          // The signal closes the card when the run is stopped.
+          // The signal closes the card when the run is stopped. pi passes the options through to
+          // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
+          const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+            signal,
+            tabs: designTabs(dir),
+          };
           const approved = await ctx.ui.confirm(
             `Approve design: ${next.taskName}`,
             designSummary(dir, next.change),
-            { signal },
+            options,
           );
           if (!approved)
             return text(
@@ -591,4 +669,14 @@ export default function lifecycle(pi: ExtensionAPI) {
       return text(report.join("\n"));
     },
   });
+}
+
+/** Creates the lifecycle extension reading its prompts and roles table from `root`. */
+export function createLifecycle(root: string) {
+  return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root));
+}
+
+// The root comes from the file's own location, so this works when pi loads the plugin as a package.
+export default function standaloneLifecycle(pi: ExtensionAPI) {
+  createLifecycle(resolve(dirname(fileURLToPath(import.meta.url)), ".."))(pi);
 }

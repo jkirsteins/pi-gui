@@ -54,11 +54,6 @@ export interface RuntimeSkillRecord {
   readonly enabled: boolean;
   readonly disableModelInvocation: boolean;
   readonly slashCommand: string;
-  /**
-   * A skill the app provides from its own folder (the Datadog skills it takes from pup), not from
-   * pi's settings, so it has no switch. A user's skill of the same name replaces it.
-   */
-  readonly bundled?: boolean;
 }
 
 export interface RuntimeExtensionDiagnostic {

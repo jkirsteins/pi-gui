@@ -38,6 +38,7 @@ import {
   DESKTOP_EXTENSION_SCHEME,
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
+import { createLifecycleBuiltin, lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -195,6 +196,13 @@ const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
+    archiveTask: async (ctx) => {
+      await store.initialize();
+      const sessionRef = sessionRefFromExtensionContext(ctx);
+      // Run inside a window's action so that window moves off the archived thread.
+      const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
+      await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
+    },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
       return store.archiveChildThreadsToolResult(sessionRefFromExtensionContext(ctx), threadIds);
@@ -1062,6 +1070,13 @@ app
             }
           }),
         },
+        createLifecycleBuiltin(
+          lifecycleRoot({
+            isPackaged: app.isPackaged,
+            resourcesPath: process.resourcesPath,
+            appPath: app.getAppPath(),
+          }),
+        ),
       ],
     };
     store = new DesktopAppStore({
@@ -1099,7 +1114,9 @@ app
               window.webContents.send(desktopIpc.mcpStatusChanged, status);
             }
           }
+          store.mcpStatusChanged(status);
         },
+        signInFinished: (result) => store.mcpSignInFinished(result),
         now: () => Date.now(),
         bundled: {
           servers: () =>
@@ -1116,6 +1133,7 @@ app
       },
       { staleAfterMs: mcpStaleAfterMs() },
     );
+    store.attachMcpStatus(mcpStatusOwner);
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
@@ -1226,6 +1244,7 @@ app
         scheduledTasks: store,
         settings: store,
         mcp: mcpStatusOwner,
+        mcpCards: store,
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {

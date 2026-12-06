@@ -3,14 +3,11 @@ import type { WorkspaceRecord } from "../../../contracts/desktop-state";
 import { titleCase } from "../../lib/string-utils";
 import { SkillIcon } from "../../ui/icons";
 import { SettingsGroup, SettingsRow } from "../settings/settings-utils";
-import { sourceScopeGroupLabel } from "./extension-display";
+import { isPiGuiBuiltinSkill, PI_GUI_SKILLS_LABEL, skillGroupLabel } from "./extension-display";
 import { displayPath, ResourceDetail } from "./resource-detail";
 import { ResourceEmptyState, ResourceList, type ResourceListGroup } from "./resource-list";
 
-/** Skills pi-gui provides, such as the Datadog skills it takes from pup; they have no switch. */
-const BUNDLED_GROUP = "Bundled";
-
-const GROUP_ORDER = ["Workspace", "User", "This session", BUNDLED_GROUP];
+const GROUP_ORDER = ["Workspace", "User", PI_GUI_SKILLS_LABEL, "This session"];
 
 interface SkillsTabProps {
   readonly workspace: WorkspaceRecord;
@@ -83,9 +80,11 @@ export function SkillsTab({
           subtitle={selected.slashCommand}
           title={titleCase(selected.name)}
           onBack={() => onSelect(undefined)}
-          {...(selected.bundled
-            ? {}
-            : { onToggle: (enabled: boolean) => onToggleSkill(selected.filePath, enabled) })}
+          onToggle={
+            isPiGuiBuiltinSkill(selected)
+              ? undefined
+              : (enabled) => onToggleSkill(selected.filePath, enabled)
+          }
         >
           <p className="resource-detail__description">{selected.description}</p>
           <SettingsGroup>
@@ -107,7 +106,7 @@ export function SkillsTab({
                 {selected.disableModelInvocation ? "Slash command only" : "Automatic"}
               </span>
             </SettingsRow>
-            <SettingsRow title="Location" description={sourceScopeGroupLabel(selected.scope)}>
+            <SettingsRow title="Location" description={skillGroupLabel(selected)}>
               <code className="resource-detail__code" title={selected.filePath}>
                 {displayPath(selected.filePath, workspace.path)}
               </code>
@@ -127,15 +126,13 @@ function groupSkills(
   return GROUP_ORDER.map((label) => ({
     label,
     items: skills
-      .filter(
-        (skill) => (skill.bundled ? BUNDLED_GROUP : sourceScopeGroupLabel(skill.scope)) === label,
-      )
+      .filter((skill) => skillGroupLabel(skill) === label)
       .map((skill) => ({
         id: skill.filePath,
         title: titleCase(skill.name),
         description: skill.description,
         enabled: skill.enabled,
-        ...(skill.bundled
+        ...(isPiGuiBuiltinSkill(skill)
           ? {}
           : { onToggle: (enabled: boolean) => onToggleSkill(skill.filePath, enabled) }),
       })),

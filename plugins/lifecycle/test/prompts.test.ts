@@ -56,10 +56,68 @@ test("the reviewer does not re-run the change's checks except to reproduce a fin
   assert.match(text, /only to reproduce a finding/i);
 });
 
+test("the lead's Done step leaves archiving to the app", () => {
+  const done = section(read("lead.md"), "Done");
+  assert.doesNotMatch(done, /archive_child_threads/);
+  assert.doesNotMatch(done, /worker threads/i);
+  assert.doesNotMatch(done, /sidebar/i);
+  assert.match(done, /the app offers (the user )?to archive the task/i);
+  assert.match(done, /do not ask (the user )?about archiving/i);
+});
+
 test("the lead is told to record the backlog task id with set_stage", () => {
   const discuss = section(read("lead.md"), "Discuss");
   assert.match(discuss, /`backlog_task`/);
   assert.match(discuss, /`set_stage`/);
   assert.match(read("backlog.md"), /`backlog_task`/);
   assert.match(read("backlog.md"), /`set_stage`/);
+});
+
+test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
+  const text = read("implementer.md");
+  assert.match(
+    text,
+    /^- Keep working until every scenario in your brief passes and is pushed\. Stop early only when you cannot go on without the lead, or before a risky step, and then report to the lead/m,
+  );
+});
+
+test("the implementer does not stop to confirm a plan or ask what it can answer itself", () => {
+  assert.match(
+    read("implementer.md"),
+    /Do not stop to confirm a plan or to ask a question you can answer yourself/,
+  );
+});
+
+test("the lead starts implementers at medium and uses low for mechanical work", () => {
+  const build = section(read("lead.md"), "Build");
+  assert.match(build, /^\s*- `medium` by default\./m);
+  assert.match(build, /^\s*- `low` for mechanical work/m);
+});
+
+test("the lead raises effort only after a worker skipped work", () => {
+  const build = section(read("lead.md"), "Build");
+  assert.match(
+    build,
+    /^\s*- `high` only when an earlier worker on this task failed a gate or stopped early because it skipped work/m,
+  );
+  assert.match(build, /Not for difficulty or open design up front/);
+  assert.match(build, /^\s*- `xhigh` only when a worker at `high` failed the same way/m);
+});
+
+test("the lead asks the user instead of raising effort when a worker was wrong despite full context", () => {
+  const build = section(read("lead.md"), "Build");
+  assert.match(
+    build,
+    /worker was wrong although it had full context, more effort will not help: ask the user/,
+  );
+});
+
+test("the lead no longer chooses effort from difficulty alone", () => {
+  assert.doesNotMatch(read("lead.md"), /Choose the effort from the difficulty of the work/);
+});
+
+test("the lead adds a Reason line when it raises effort", () => {
+  const build = section(read("lead.md"), "Build");
+  assert.match(build, /above the role's default needs a second line, `Reason: /);
+  assert.match(build, /The plugin refuses a brief without it/);
 });

@@ -7,6 +7,8 @@ export interface BuiltinExtension {
   readonly displayName: string;
   readonly description?: string;
   readonly factory: ExtensionFactory;
+  /** Folders of skills the built-in ships. Sessions get them only while the built-in is on. */
+  readonly skillPaths?: readonly string[];
 }
 
 export type BuiltinExtensionEnabled = (name: string) => boolean;
@@ -24,7 +26,7 @@ export function findBuiltinExtension(
 
 /**
  * Pi runs inline factories again on every reload, so checking the preference inside the factory
- * lets an open session drop or regain a built-in's tools on its next reload.
+ * lets an open session drop or regain a built-in's tools and skills on its next reload.
  */
 export function gatedBuiltinExtensions(
   builtins: readonly BuiltinExtension[],
@@ -32,6 +34,12 @@ export function gatedBuiltinExtensions(
 ): InlineExtension[] {
   return builtins.map((builtin) => ({
     name: builtin.name,
-    factory: (pi) => (isEnabled(builtin.name) ? builtin.factory(pi) : undefined),
+    factory: (pi) => {
+      if (!isEnabled(builtin.name)) return undefined;
+      if (builtin.skillPaths?.length) {
+        pi.on("resources_discover", () => ({ skillPaths: [...(builtin.skillPaths ?? [])] }));
+      }
+      return builtin.factory(pi);
+    },
   }));
 }

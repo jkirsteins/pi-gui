@@ -16,6 +16,7 @@ import {
   type CustomProviderConfig,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type McpCardActionRequest,
   type McpRefreshMode,
   type McpServerScope,
   type McpServersSnapshot,
@@ -472,6 +473,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<McpWorkspaceStatus>,
   onMcpStatusChanged: (listener: (status: McpWorkspaceStatus) => void) =>
     subscribeIpc(desktopIpc.mcpStatusChanged, listener),
+  runMcpCardAction: (request: McpCardActionRequest) =>
+    ipcRenderer.invoke(desktopIpc.runMcpCardAction, request) as Promise<void>,
   setCodemodeAlwaysOn: (workspaceId: string, alwaysOn: boolean) =>
     ipcRenderer.invoke(
       desktopIpc.setCodemodeAlwaysOn,

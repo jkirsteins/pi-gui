@@ -1736,11 +1736,13 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
               ) : null}
-              {indicatorVariant === "children-running" ? (
+              {indicatorVariant === "ready" ? (
                 <span
-                  className="session-row__status session-row__status--children-running"
-                  title="A child thread is working"
-                />
+                  className="session-row__status session-row__status--ready"
+                  title="Ready to merge"
+                >
+                  <CheckIcon />
+                </span>
               ) : null}
               {indicatorVariant === "failed" ? (
                 <span className="session-row__status session-row__status--failed" />
@@ -1767,9 +1769,6 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}
             </span>
-            {children.length > 0 && !childrenOpen && !overlay ? (
-              <WorkerSummary workers={children} />
-            ) : null}
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
           </button>
           <span className="session-row__trailing">
@@ -1910,30 +1909,6 @@ function StageBadge({ stage }: { readonly stage: ThreadStage }) {
       title={`Stage: ${stage}`}
     >
       {stage}
-    </span>
-  );
-}
-
-function countRunning(threads: readonly ThreadListEntry[]): number {
-  return threads.reduce(
-    (total, thread) =>
-      total + (thread.session.status === "running" ? 1 : 0) + countRunning(thread.children ?? []),
-    0,
-  );
-}
-
-/** What a collapsed parent hides: its direct workers, and any of them still running. */
-function WorkerSummary({ workers }: { readonly workers: readonly ThreadListEntry[] }) {
-  const running = countRunning(workers);
-  const noun = workers.length === 1 ? "worker thread" : "worker threads";
-  return (
-    <span
-      aria-label={`${workers.length} ${noun}${running > 0 ? `, ${running} running` : ""}`}
-      className="session-row__workers"
-      role="img"
-    >
-      {workers.length}
-      {running > 0 ? <span className="session-row__status session-row__status--running" /> : null}
     </span>
   );
 }

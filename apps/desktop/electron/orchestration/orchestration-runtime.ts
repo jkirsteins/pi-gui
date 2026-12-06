@@ -105,7 +105,12 @@ export interface SendMessageToThreadToolDetails {
   readonly error?: string;
 }
 
+/** Event on pi's extension event bus: an extension asks for the thread it runs in to be archived. */
+export const archiveTaskEvent = "pi-gui:archive-task";
+
 export interface OrchestrationRuntimeBridge {
+  /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
+  readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
   readonly archiveChildThreads: (
     ctx: ExtensionContext,
     threadIds: readonly string[],
@@ -364,6 +369,19 @@ export function createOrchestrationRuntimeExtension(
     for (const tool of createOrchestrationRuntimeTools(bridge)) {
       pi.registerTool(tool);
     }
+    let threadContext: ExtensionContext | undefined;
+    pi.on("session_start", (_event, ctx) => {
+      threadContext = ctx;
+    });
+    pi.events.on(archiveTaskEvent, (data) => {
+      const ctx = threadContext;
+      if (!ctx || !isRecord(data) || data.sessionId !== ctx.sessionManager.getSessionId()) {
+        return;
+      }
+      bridge.archiveTask(ctx).catch((error: unknown) => {
+        console.error("[orchestration] archive request failed:", error);
+      });
+    });
   };
 }
 

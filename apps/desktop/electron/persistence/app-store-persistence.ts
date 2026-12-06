@@ -396,6 +396,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
           "transcript",
           "evidence",
           "supervisionLoop",
+          "noticeDue",
           "createdAt",
           "updatedAt",
         ],
@@ -490,6 +491,11 @@ function validateUiState(value: unknown): Record<string, unknown> {
         !toPersistedSupervisionLoop(record.supervisionLoop, toOrchestrationStatus(record.status))
       )
         fail(`${path}.supervisionLoop`);
+      if (record.noticeDue !== undefined) {
+        const due = objectRecord(record.noticeDue) ?? fail(`${path}.noticeDue`);
+        knownKeys(due, ["requestedAt", "runSeen"], `${path}.noticeDue`);
+        if (!string(due.requestedAt) || typeof due.runSeen !== "boolean") fail(`${path}.noticeDue`);
+      }
       if (record.supervisionLoop !== undefined) {
         const loop = objectRecord(record.supervisionLoop) ?? fail(`${path}.supervisionLoop`);
         knownKeys(
@@ -609,6 +615,7 @@ function toPersistedOrchestrationChildren(value: unknown): OrchestrationChildThr
     const sourceToolCallId = stringValue(candidate.sourceToolCallId);
     const status = toOrchestrationStatus(candidate.status);
     const supervisionLoop = toPersistedSupervisionLoop(candidate.supervisionLoop, status);
+    const noticeDue = toPersistedNoticeDue(candidate.noticeDue);
     return [
       {
         id,
@@ -625,11 +632,20 @@ function toPersistedOrchestrationChildren(value: unknown): OrchestrationChildThr
         transcript: retainedTranscript,
         evidence: toPersistedEvidence(candidate.evidence, id),
         ...(supervisionLoop ? { supervisionLoop } : {}),
+        ...(noticeDue ? { noticeDue } : {}),
         createdAt,
         updatedAt,
       },
     ];
   });
+}
+
+function toPersistedNoticeDue(value: unknown): OrchestrationChildThread["noticeDue"] {
+  if (!value || typeof value !== "object") return undefined;
+  const { requestedAt, runSeen } = value as Record<string, unknown>;
+  return typeof requestedAt === "string" && requestedAt && typeof runSeen === "boolean"
+    ? { requestedAt, runSeen }
+    : undefined;
 }
 
 function toPersistedEvidence(value: unknown, childThreadId: string): OrchestrationEvidenceRecord[] {

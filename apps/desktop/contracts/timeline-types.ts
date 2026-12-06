@@ -46,12 +46,45 @@ export interface TimelineSummary {
   readonly presentation: TimelineSummaryPresentation;
 }
 
+/** Where one server on the MCP card stands. `needs-auth` and `failed` are what pi reported. */
+export type McpCardRowState =
+  "needs-auth" | "signing-in" | "failed" | "checking" | "connected" | "skipped";
+
+export interface TimelineMcpCardRow {
+  readonly name: string;
+  /** What pi reported when it warned: the server needs sign-in, or failed to connect. */
+  readonly kind: "needs-auth" | "failed";
+  readonly state: McpCardRowState;
+  /** Pi's error for a failed server, or why the last sign-in or check did not work. */
+  readonly error?: string;
+  /** Present while a sign-in runs: the browser link once pi has printed it. */
+  readonly signIn?: { readonly phase: "starting" | "waiting"; readonly url?: string };
+  /** False for a server that does not sign in with OAuth, so only Skip applies. */
+  readonly canSignIn: boolean;
+}
+
+/**
+ * Pi's "MCP servers need attention" warning, as a card in the thread. Main keeps it apart from
+ * pi's session file and places it after the item it followed when the transcript is published.
+ */
+export interface TimelineMcpCard {
+  readonly kind: "mcp-card";
+  readonly id: string;
+  readonly createdAt: string;
+  /** Pi's `config: ...` lines, shown as plain text. */
+  readonly configLines: readonly string[];
+  readonly rows: readonly TimelineMcpCardRow[];
+  /** Every row is connected or skipped, so the thread can send. */
+  readonly resolved: boolean;
+}
+
 export type TranscriptMessage =
   | SessionTranscriptMessage
   | SessionTranscriptCustomMessage
   | SessionTranscriptCard
   | SessionTranscriptPin
   | SessionTranscriptShell
+  | TimelineMcpCard
   | TimelineActivity
   | TimelineToolCall
   | TimelineSummary;

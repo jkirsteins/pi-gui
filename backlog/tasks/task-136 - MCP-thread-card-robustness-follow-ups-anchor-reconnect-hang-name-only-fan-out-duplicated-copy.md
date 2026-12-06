@@ -1,0 +1,27 @@
+---
+id: TASK-136
+title: >-
+  MCP thread card: robustness follow-ups (anchor, reconnect hang, name-only
+  fan-out, duplicated copy)
+status: To Do
+assignee: []
+created_date: '2026-12-06T19:07:09Z'
+labels:
+  - mcp
+  - desktop
+dependencies: []
+priority: low
+type: chore
+ordinal: 136000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+From the review of PR #14 (mcp-inline-sign-in-card), all in apps/desktop/electron/mcp/mcp-thread-cards.ts:
+
+1. Line 181: a card created while the transcript was not loaded (anchor "pending") gets its anchor only at the first publish with a loaded transcript. For a thread nobody opens for a while (a child thread or scheduled task), that can be many turns later, so the card lands after items added since the warning.
+2. Lines 337-350: reconnects in one thread are serialized, and the 5 s REPORT_WAIT_MS starts only after runCommand returns. A `/mcp reconnect` that hangs inside pi holds every later reconnect for that thread, including the sign-in fan-out, with the row stuck on "checking". Consider an overall timeout.
+3. Line 367 (seesServer, used at 225 and 265): the fan-out for a global server runs `/mcp reconnect <name>` in other folders' threads by name only, even where a project server with the same name shadows the global one.
+4. Line 81: MCP_SEND_BLOCKED_MESSAGE duplicates the English `mcpCard.composerBlocked` copy, and the main-process error is English only. Use a single source.
+<!-- SECTION:DESCRIPTION:END -->

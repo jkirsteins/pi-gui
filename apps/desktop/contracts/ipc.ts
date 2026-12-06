@@ -155,6 +155,16 @@ export interface McpSignInProgress {
   readonly url?: string;
 }
 
+/** What a button on a thread's MCP card asks for. */
+export type McpCardAction = "sign-in" | "cancel-sign-in" | "check-again" | "skip";
+
+/** A click on one server's row of a thread's MCP card. */
+export interface McpCardActionRequest {
+  readonly target: SessionRef;
+  readonly server: string;
+  readonly action: McpCardAction;
+}
+
 /** The servers of one folder as pi last reported them, and what the app is doing about them. */
 export interface McpWorkspaceStatus {
   readonly workspaceId: string;
@@ -264,6 +274,7 @@ export const desktopIpc = {
   cancelMcpSignIn: "pi-gui:cancel-mcp-sign-in",
   signOutMcpServer: "pi-gui:sign-out-mcp-server",
   mcpStatusChanged: "pi-gui:mcp-status-changed",
+  runMcpCardAction: "pi-gui:run-mcp-card-action",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
@@ -932,6 +943,8 @@ export interface PiDesktopApi {
     name: string,
   ): Promise<McpWorkspaceStatus>;
   onMcpStatusChanged(listener: (status: McpWorkspaceStatus) => void): () => void;
+  /** A button on a thread's MCP card. Check again resolves when pi has answered. */
+  runMcpCardAction(request: McpCardActionRequest): Promise<void>;
   setCodemodeAlwaysOn(workspaceId: string, alwaysOn: boolean): Promise<DesktopAppState>;
   respondToHostUiRequest(
     workspaceId: string,
