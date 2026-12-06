@@ -151,12 +151,8 @@ test("children working mark differs from the running spinner", async () => {
   const scene = await openScene("look");
   try {
     await setChildStatus(scene, "running", "child-run");
-    const childMark = row(scene, scene.childRef.sessionId).locator(
-      ".session-row__status--running",
-    );
-    const parentMark = row(scene, scene.parentId).locator(
-      ".session-row__status--children-running",
-    );
+    const childMark = row(scene, scene.childRef.sessionId).locator(".session-row__status--running");
+    const parentMark = row(scene, scene.parentId).locator(".session-row__status--children-running");
     await expect(childMark).toHaveCount(1);
     await expect(parentMark).toHaveCount(1);
     const borderTop = (locator: typeof childMark) =>
