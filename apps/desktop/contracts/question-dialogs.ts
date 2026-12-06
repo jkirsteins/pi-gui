@@ -1,0 +1,48 @@
+import type { SessionExtensionDialogRecord } from "./desktop-state";
+
+type Dialogs = readonly SessionExtensionDialogRecord[] | undefined;
+
+/**
+ * A yes/no or pick-one prompt. It is drawn as a card above the composer instead of a modal, and
+ * it stays open until it is answered: leaving the thread does not close it.
+ */
+export function isQuestionDialog(dialog: SessionExtensionDialogRecord): boolean {
+  return dialog.kind === "confirm" || dialog.kind === "select";
+}
+
+export function pendingQuestion(dialogs: Dialogs): SessionExtensionDialogRecord | undefined {
+  return dialogs?.find(isQuestionDialog);
+}
+
+export function pendingModalDialog(dialogs: Dialogs): SessionExtensionDialogRecord | undefined {
+  return dialogs?.find((dialog) => !isQuestionDialog(dialog));
+}
+
+export function splitDialogsOnLeave(dialogs: readonly SessionExtensionDialogRecord[]): {
+  readonly kept: SessionExtensionDialogRecord[];
+  readonly cancelled: SessionExtensionDialogRecord[];
+} {
+  return {
+    kept: dialogs.filter(isQuestionDialog),
+    cancelled: dialogs.filter((dialog) => !isQuestionDialog(dialog)),
+  };
+}
+
+type DeliveryMode = "steer" | "followUp";
+
+/**
+ * How a message sent to a running thread is queued. The user's own reply to an open question
+ * answers it: the question closes and the reply steers the turn, so the agent reads it with the
+ * closed question instead of after the turn. A message from another agent never closes a
+ * question the user has not answered.
+ */
+export function composerDelivery(input: {
+  readonly requested: DeliveryMode | undefined;
+  readonly userSubmit: boolean;
+  readonly hasQuestion: boolean;
+}): { readonly deliverAs: DeliveryMode; readonly closesQuestions: boolean } {
+  if (input.userSubmit && input.hasQuestion) {
+    return { deliverAs: "steer", closesQuestions: true };
+  }
+  return { deliverAs: input.requested ?? "followUp", closesQuestions: false };
+}

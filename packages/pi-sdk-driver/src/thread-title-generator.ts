@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { messageText as sessionMessageText } from "./session-supervisor-utils.js";
+import { THREAD_TITLE_INSTRUCTION, THREAD_TITLE_SYSTEM_PROMPT } from "./thread-title-prompt.js";
 
 export interface GenerateThreadTitleOptions {
   readonly prompt: string;
@@ -23,14 +24,14 @@ interface ThreadTitleGeneratorDeps {
 }
 
 const MAX_THREAD_TITLE_LENGTH = 36;
-const THREAD_TITLE_SYSTEM_PROMPT = [
-  "You generate concise UI thread titles for a coding assistant.",
-  "Return only the title text.",
-  "Keep it short, usually 2 to 5 words.",
-  "Use the same language as the source message.",
-  "Preserve ticket IDs exactly.",
-  "No markdown, quotes, labels, or trailing punctuation.",
-].join("\n");
+const TITLE_FALLBACK_MODELS: readonly SessionModelSelection[] = [
+  { provider: "anthropic", modelId: "claude-haiku-5-5" },
+  { provider: "openai", modelId: "gpt-5.4-mini" },
+  { provider: "google", modelId: "gemini-flash-latest" },
+  { provider: "github-copilot", modelId: "claude-haiku-5.5" },
+];
+
+type TitleModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 
 export async function generateThreadTitle(
   workspace: WorkspaceRef,
@@ -54,6 +55,13 @@ export async function generateThreadTitle(
   });
   await modelRuntime.refresh({ allowNetwork: false });
 
+  const titleModel = await resolveTitleModel(modelRuntime, options.model);
+  if (!titleModel) {
+    const selected = options.model ? `${options.model.provider}/${options.model.modelId}` : "none";
+    console.warn(`Thread title generation skipped: no usable title model (selected: ${selected}).`);
+    return null;
+  }
+
   const createOptions: CreateAgentSessionOptions = {
     cwd: workspace.path,
     agentDir: deps.agentDir,
@@ -62,16 +70,11 @@ export async function generateThreadTitle(
     settingsManager,
     sessionManager: SessionManager.inMemory(),
     tools: [],
+    model: titleModel.model,
   };
-  if (options.model) {
-    const selectedModel = modelRuntime.getModel(options.model.provider, options.model.modelId);
-    if (!selectedModel) {
-      return null;
-    }
-    createOptions.model = selectedModel;
-  }
-  if (options.thinkingLevel) {
-    createOptions.thinkingLevel = options.thinkingLevel as NonNullable<
+  const thinkingLevel = titleModel.isFallback ? "off" : options.thinkingLevel;
+  if (thinkingLevel) {
+    createOptions.thinkingLevel = thinkingLevel as NonNullable<
       CreateAgentSessionOptions["thinkingLevel"]
     >;
   }
@@ -85,13 +88,6 @@ export async function generateThreadTitle(
     if (options.signal?.aborted) {
       return null;
     }
-    if (!session.model) {
-      return null;
-    }
-    const auth = await session.modelRuntime.getAuth(session.model.provider);
-    if (!auth?.auth.apiKey) {
-      return null;
-    }
 
     await session.prompt(buildTitlePrompt(prompt), { source: "interactive" });
     return normalizeThreadTitle(extractLastAssistantText(session));
@@ -99,6 +95,26 @@ export async function generateThreadTitle(
     options.signal?.removeEventListener("abort", handleAbort);
     session.dispose();
   }
+}
+
+async function resolveTitleModel(
+  modelRuntime: ModelRuntime,
+  selected: SessionModelSelection | undefined,
+): Promise<{ readonly model: TitleModel; readonly isFallback: boolean } | undefined> {
+  const candidates = [
+    ...(selected ? [{ selection: selected, isFallback: false }] : []),
+    ...TITLE_FALLBACK_MODELS.map((selection) => ({ selection, isFallback: true })),
+  ];
+  for (const { selection, isFallback } of candidates) {
+    const model = modelRuntime.getModel(selection.provider, selection.modelId);
+    if (!model) {
+      continue;
+    }
+    if (await modelRuntime.checkAuth(model.provider)) {
+      return { model, isFallback };
+    }
+  }
+  return undefined;
 }
 
 function createThreadTitleResourceLoader(): ResourceLoader {
@@ -118,14 +134,7 @@ function createThreadTitleResourceLoader(): ResourceLoader {
 }
 
 function buildTitlePrompt(prompt: string): string {
-  return [
-    "Generate a short UI thread title for the user's first message.",
-    "Return only the title.",
-    "",
-    "<user_message>",
-    prompt,
-    "</user_message>",
-  ].join("\n");
+  return [THREAD_TITLE_INSTRUCTION, "", "<user_message>", prompt, "</user_message>"].join("\n");
 }
 
 function extractLastAssistantText(session: { messages: readonly unknown[] }): string {

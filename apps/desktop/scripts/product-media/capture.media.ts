@@ -415,7 +415,11 @@ test("capture product media from a real run", async () => {
     const runningRows = page.locator('.session-row[data-sidebar-indicator="running"]');
 
     await page.locator(".sidebar").getByRole("button", { name: "New thread", exact: true }).click();
-    await page.locator(".new-thread__workspace").selectOption({ label: "tidy-cart" });
+    await page.getByTestId("new-thread-project-picker").click();
+    await page
+      .getByRole("menu", { name: "Project" })
+      .getByRole("menuitemradio", { name: "tidy-cart", exact: true })
+      .click();
     stopRecording = startScreenRecording(rawVideo);
     await settle(1000);
     const prompt = page.getByLabel("New thread prompt", { exact: true });

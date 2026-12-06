@@ -2891,6 +2891,67 @@
 }
 
 /* Dialog backdrops stay above the narrow-window sidebar drawer (z-index 40). */
+.question-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-composer);
+  border: 1px solid color-mix(in srgb, var(--status-warning) 45%, var(--line));
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.question-card__title {
+  color: var(--text-strong);
+  font-size: 15px;
+  font-weight: 630;
+}
+
+.question-card__body {
+  max-height: min(38vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  color: var(--muted-strong);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.question-card__options {
+  max-height: min(38vh, 360px);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
+.question-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.question-card__option {
+  border-color: var(--line);
+}
+
+.question-card__dismiss {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-strong);
+  font-weight: var(--font-medium, 500);
+}
+
+.question-card__hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .extension-dialog-backdrop {
   position: fixed;
   inset: var(--window-titlebar-height) 0 0;
@@ -2904,7 +2965,9 @@
 
 .extension-dialog {
   width: min(560px, 100%);
-  display: grid;
+  max-height: calc(100vh - var(--window-titlebar-height) - 48px);
+  display: flex;
+  flex-direction: column;
   gap: 14px;
   padding: 22px;
   border-radius: var(--radius-composer);
@@ -2949,6 +3012,18 @@
   padding: 14px 22px 18px;
   border-top: 1px solid var(--line);
   background: var(--surface);
+}
+
+.extension-dialog__content {
+  min-height: 0;
+  display: grid;
+  flex: 1 1 auto;
+  gap: 14px;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
 }
 
 .extension-dialog__title {
@@ -2996,6 +3071,7 @@
 }
 
 .extension-dialog__actions {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   gap: 8px;

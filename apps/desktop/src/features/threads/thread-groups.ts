@@ -31,6 +31,19 @@ export interface ThreadListEntry {
   readonly parentKey?: string;
   /** Child threads drawn nested under this row, most recent first. */
   readonly children?: readonly ThreadListEntry[];
+  /** Set when the thread has a question or prompt open and is waiting for the user. */
+  readonly awaitingAnswer?: boolean;
+}
+
+export type ThreadIndicator = "waiting" | "running" | "failed" | "unseen" | "none";
+
+/** The one status mark a thread's row shows. Waiting for the user outranks running. */
+export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
+  if (thread.awaitingAnswer) return "waiting";
+  if (thread.session.status === "running") return "running";
+  if (thread.session.status === "failed") return "failed";
+  if (thread.session.hasUnseenUpdate) return "unseen";
+  return "none";
 }
 
 export interface WorkspaceThreadGroup {
@@ -70,7 +83,15 @@ export function buildThreadSidebarModel(
   state: DesktopAppState,
   nowMs: number = Date.now(),
 ): ThreadSidebarModel {
-  const entries = nestThreads(collectThreadEntries(state), state.childThreadLinks);
+  const entries = nestThreads(
+    collectThreadEntries(state).map((entry) =>
+      (state.sessionExtensionUiBySession[`${entry.workspaceId}:${entry.session.id}`]?.pendingDialogs
+        .length ?? 0) > 0
+        ? { ...entry, awaitingAnswer: true }
+        : entry,
+    ),
+    state.childThreadLinks,
+  );
   const pinnedThreads = entries
     .filter((entry) => !entry.session.archivedAt && Boolean(entry.session.pinnedAt))
     .sort((left, right) => comparePinnedThreads(left, right, state.pinnedSessionOrder));
