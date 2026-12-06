@@ -72,7 +72,10 @@ export function roleLabel(role: Role): string {
 }
 
 /** What the thread is called in the sidebar. */
-export function sessionName(role: Role, task: string, stage?: Stage): string {
-  if (role === "lead") return stage ? `[${stageLabel(stage)}] ${task}` : task;
+export function sessionName(role: Role, task: string, stage?: Stage, ready?: boolean): string {
+  if (role === "lead") {
+    if (stage === "monitor" && ready) return `[Ready] ${task}`;
+    return stage ? `[${stageLabel(stage)}] ${task}` : task;
+  }
   return `${ROLE_LABELS[role]}: ${task}`;
 }

@@ -19,7 +19,7 @@
 ## 4. Merge-ready signal in the lifecycle plugin
 
 - [x] 4.1 Add "a merge-ready lead is named Ready" to `plugins/lifecycle/test/roles.test.ts` and create `plugins/lifecycle/test/merge-ready.test.ts` with "pull request readiness" and "merge readiness is refreshed only in monitor", and `plugins/lifecycle/test/lifecycle-merge-ready.test.ts` with "a lead turn settling in monitor renames the lead by readiness" (fake `pi` as in `test/usage-warning.test.ts`, temporary worktree as in `test/state.test.ts`, fake `gh` first on `PATH`); confirm they fail.
-- [ ] 4.2 Add `mergeReady?: boolean` to `TaskState`, the `ready` argument to `sessionName`, and `plugins/lifecycle/src/merge-ready.ts` (`isMergeReady`, `refreshMergeReady`) per design.md; make `nameLead` pass the stored flag; on `agent_settled` for a lead in monitor, call `refreshMergeReady` and rename. Verify: the four task-stages checks pass, and `pnpm --filter pi-lifecycle test` passes.
+- [x] 4.2 Add `mergeReady?: boolean` to `TaskState`, the `ready` argument to `sessionName`, and `plugins/lifecycle/src/merge-ready.ts` (`isMergeReady`, `refreshMergeReady`) per design.md; make `nameLead` pass the stored flag; on `agent_settled` for a lead in monitor, call `refreshMergeReady` and rename. Verify: the four task-stages checks pass, and `pnpm --filter pi-lifecycle test` passes.
 
 ## 5. Ready in the sidebar
 

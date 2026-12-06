@@ -8,6 +8,7 @@ import { changeLockError, nextAssignment, toAssignment, type Assignment } from "
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec } from "../src/exec.ts";
+import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
   buildToPr,
@@ -177,7 +178,7 @@ export default function lifecycle(pi: ExtensionAPI) {
     if (assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(p);
     if (!state.taskName) return;
-    const wanted = sessionName("lead", state.taskName, state.stage);
+    const wanted = sessionName("lead", state.taskName, state.stage, state.mergeReady);
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
 
@@ -185,6 +186,20 @@ export default function lifecycle(pi: ExtensionAPI) {
     place = await locate(ctx);
     restoreAssignment(ctx);
     if (place) await registerBacklog(place);
+  });
+
+  pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
+    place ??= await locate(ctx);
+    if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
+    const state = stateOf(place);
+    if (state.stage !== "monitor" || !state.taskName) return;
+    const wanted = await refreshMergeReady(
+      place.checkout.root,
+      state.taskName,
+      state.stage,
+      nodeExec,
+    );
+    if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   });
 
   pi.on("input", async (event, ctx) => {

@@ -17,6 +17,8 @@ export interface TaskState {
   change?: string;
   /** Fingerprint of the change's delta specs when the user approved the design. */
   approvedSpec?: string;
+  /** The task's pull request was ready to merge the last time the monitor stage checked. */
+  mergeReady?: boolean;
 }
 export interface Checkout {
   /** Top folder of this checkout. */
@@ -56,6 +58,7 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.taskName === "string" ? { taskName: raw.taskName } : {}),
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
+      ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
     };
   } catch {
     return undefined;
