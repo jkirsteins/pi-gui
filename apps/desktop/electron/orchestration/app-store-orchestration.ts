@@ -1,3 +1,4 @@
+import { parentFlag } from "./child-parent-flag";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -131,6 +132,7 @@ interface OrchestrationOwnerHost {
   ): () => void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  isBuiltinExtensionEnabled(name: string): boolean;
   getQueuedComposerMessages(
     sessionRef: SessionRef,
   ): readonly import("../../contracts/desktop-state").QueuedComposerMessage[];
@@ -300,8 +302,12 @@ async function createChildThreadRecord(
   }
   try {
     const createOptions = await store.buildCreateSessionOptions(input.parentWorkspaceId);
+    const parentFlags = parentFlag(input.parentSessionId, (name) =>
+      store.isBuiltinExtensionEnabled(name),
+    );
     const session = await store.driver.createSession(workspace, {
       ...createOptions,
+      ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),
       title: titleFromPrompt(prompt),
     });
     const childRef = session.ref;
