@@ -25,9 +25,9 @@
 
 ## 5. Integration
 
-- [ ] 5.1 Run `openspec validate workspace-auto-icon --strict` and the baseline checks in `docs/ci-baseline.md`, and verify they pass
-- [ ] 5.2 Verify on the real Electron surface with the verify-pi-gui skill: add this repo and a Wordlike-like iOS project, confirm both folder rows show their icons in expanded and collapsed states, and capture a screenshot
-- [ ] 5.3 Add a short "Workspace icons" note to `docs/architecture.md` Persistent data (owner, file, protocol) and verify the links resolve
+- [x] 5.1 Run `openspec validate workspace-auto-icon --strict` and the baseline checks in `docs/ci-baseline.md`, and verify they pass
+- [x] 5.2 Verify on the real Electron surface with the verify-pi-gui skill: add this repo and a Wordlike-like iOS project, confirm both folder rows show their icons in expanded and collapsed states, and capture a screenshot
+- [x] 5.3 Add a short "Workspace icons" note to `docs/architecture.md` Persistent data (owner, file, protocol) and verify the links resolve
 
 ## Workflow follow-up
 

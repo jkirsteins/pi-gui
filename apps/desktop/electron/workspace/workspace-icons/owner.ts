@@ -60,7 +60,7 @@ export class WorkspaceIconOwner {
     if (!this.usable) return;
     for (const workspace of workspaces) {
       if (this.store.get(workspace.id) || this.queued.has(workspace.id)) continue;
-      void this.enqueue(workspace);
+      this.enqueue(workspace).catch(() => undefined);
     }
   }
 
