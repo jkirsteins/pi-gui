@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T20:10:12Z'
-updated_date: '2026-12-06T20:11:00Z'
+updated_date: '2026-12-06T20:12:38Z'
 labels:
   - lifecycle
   - plugin
@@ -36,3 +36,34 @@ Not yet known: whether the extension stopped loading, place.active became false,
 - [ ] #3 When the lifecycle should apply but cannot (load failure, unreadable state, or similar), the thread and the user are told so visibly instead of the thread silently running without it
 - [ ] #4 A regression test reproduces the root cause and fails without the fix
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+## Root cause (investigation, 2026-12-06)
+
+The lifecycle extension was not loaded at all in threads started after 19:48:20 UTC. It was not place.active=false and not the input handler.
+
+The running app (~/Downloads/pi-gui.app, app.asar built 17:58 local) predates PR #20 (bundle-lifecycle-plugin, merge 2182d37b at 19:46:25 UTC). That build has no pi-gui-lifecycle built-in: its out/main/main.js has no "pi-gui-lifecycle", "Task lifecycle" or "set_stage", and Contents/Resources has no lifecycle/ folder. In that build the lifecycle came only from the pi package entry "../../Projects/pi-gui/plugins/lifecycle" in `packages` of ~/.pi/agent/settings.json.
+
+At 19:48:20 UTC the lead thread of "Bundle lifecycle" (session 01a24c6e-5fb6-7427-8226-5a6ddc8d8793, worktree why-does-this-list-4a4ef0) removed that entry. The user asked for it ("I literally only needed you to clean up the plugins/lifecycle. I am going to rebuild and relaunch."). The lead had warned at 19:47:43 that removing it would switch the lifecycle off until a build from jk was installed. The app was not rebuilt or relaunched, so every new session from then on loaded pi's settings without the plugin. Sessions that were already running kept their loaded copy.
+
+## Evidence
+
+- ~/.pi/agent/settings.json mtime is 20:48 local (19:48 UTC). Its `packages` now holds only npm:pi-claude-bridge@0.13.2. The lead's backup /tmp/pi-settings.backup.json (20:48) still lists "../../Projects/pi-gui/plugins/lifecycle" as well.
+- The bash call that rewrote settings.json is at 19:48:20 UTC in the 2026-12-06T17-37-11-606Z session file of why-does-this-list-4a4ef0.
+- Every pi-gui worktree session from 19:25 to 19:45:01 UTC has a lifecycle-role custom entry and a lifecycle announcement. Its first system prompt lists mcp__backlog, which only the lifecycle registers in session_start, and several sessions call ask_user, check_gate or set_stage. Every session from 19:52:21 on (11 so far, including this-is-a-legibili-b99474 and the implement-task-146 thread) has no lifecycle-role entry, no announcement and no mcp__backlog. So session_start never ran, which means the extension was absent rather than inactive.
+- The provider (anthropic/claude-bridge) and the app process are the same before and after the cutoff. ui-state.json has no disabled extensions (extensionFlagsByWorkspace/BySession are empty). Neither the primary checkout nor the b99474 worktree has a .pi/settings.json. b99474 has openspec/config.yaml, so locate() would have returned active=true.
+
+## Answers to the open questions
+
+1. The extension was not loaded in sessions after the cutoff. Its package entry was removed from the user's pi settings while the running app had no built-in to replace it. No pi-gui setting or Extensions-page toggle was involved.
+2. Nothing else changed. place.active and the input handler never ran, because the extension's handlers were never registered.
+3. The edit guard is a tool_call handler of the same extension, so it was never registered and nothing could refuse the edits. stateOf() defaulting to discuss never came into play.
+
+## Fix direction
+
+- Immediate: relaunch from a build of jk (which has the built-in and Resources/lifecycle), or restore the settings entry until then.
+- AC #3: the failure is silent because nothing checks that the lifecycle is present. pi-gui (main or driver), not the plugin, should check at session start whether the cwd is a task worktree with openspec/config.yaml but no lifecycle extension loaded, under either name (built-in <inline:pi-gui-lifecycle> or a package). If so it should warn visibly in the thread and the dock. The plugin cannot warn about its own absence. The same check covers the built-in being switched off in Settings (disabledBuiltinExtensions), which fails the same silent way.
+- AC #4: a regression test can start a session in a task-worktree fixture with openspec/config.yaml and no lifecycle loaded (no package entry, built-in absent or disabled), then assert that the warning appears. Today it does not.
+<!-- SECTION:NOTES:END -->
