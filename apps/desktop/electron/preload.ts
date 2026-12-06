@@ -447,7 +447,11 @@ contextBridge.exposeInMainWorld("piApp", {
       name,
     ) as Promise<McpWorkspaceStatus>,
   cancelMcpSignIn: (workspaceId: string, name: string) =>
-    ipcRenderer.invoke(desktopIpc.cancelMcpSignIn, workspaceId, name) as Promise<McpWorkspaceStatus>,
+    ipcRenderer.invoke(
+      desktopIpc.cancelMcpSignIn,
+      workspaceId,
+      name,
+    ) as Promise<McpWorkspaceStatus>,
   signOutMcpServer: (workspaceId: string, scope: McpServerScope, name: string) =>
     ipcRenderer.invoke(
       desktopIpc.signOutMcpServer,

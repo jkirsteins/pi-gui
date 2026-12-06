@@ -178,7 +178,10 @@ export async function startOAuthMcpServer(
             ],
           });
         case "tools/call":
-          toolCalls.push({ name: message.params?.name ?? "", arguments: message.params?.arguments });
+          toolCalls.push({
+            name: message.params?.name ?? "",
+            arguments: message.params?.arguments,
+          });
           return reply({ content: [{ type: "text", text: "echo-result-from-server" }] });
         default:
           return json(200, {

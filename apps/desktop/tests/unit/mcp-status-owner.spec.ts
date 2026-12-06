@@ -1,0 +1,220 @@
+import { expect, test } from "@playwright/test";
+import type { McpWorkspaceStatus } from "../../contracts/ipc";
+import {
+  McpStatusOwner,
+  parseMcpListing,
+  signInUrl,
+  type McpStatusHost,
+} from "../../electron/mcp/mcp-status-owner";
+
+type Run = Awaited<ReturnType<McpStatusHost["runMcp"]>>;
+type RunOptions = Parameters<McpStatusHost["runMcp"]>[2];
+
+interface PendingRun {
+  readonly args: readonly string[];
+  readonly options: RunOptions;
+  readonly finish: (result: Partial<Run>) => void;
+}
+
+/** A host whose `pi mcp` runs end only when the test says so. */
+function fakeHost(oauth: readonly string[] = ["oauth"]) {
+  const runs: PendingRun[] = [];
+  const published: McpWorkspaceStatus[] = [];
+  let clock = 1_000;
+  const host: McpStatusHost = {
+    runMcp: (_workspaceId, args, options) =>
+      new Promise<Run>((resolve) => {
+        const run: PendingRun = {
+          args,
+          options,
+          finish: (result) => resolve({ stdout: "", stderr: "", exitCode: 0, ...result }),
+        };
+        options.signal?.addEventListener("abort", () => run.finish({ exitCode: null }));
+        runs.push(run);
+      }),
+    oauthServers: () => oauth.map((name) => ({ name, scope: "global" as const })),
+    publish: (status) => published.push(status),
+    now: () => clock,
+  };
+  return {
+    host,
+    runs,
+    published,
+    advance: (ms: number) => {
+      clock += ms;
+    },
+  };
+}
+
+function listing(
+  servers: Array<{ name: string; state: string; tools?: string[]; error?: string }>,
+) {
+  return JSON.stringify({
+    servers: servers.map((server) => ({
+      scope: "global",
+      tools: [],
+      enabled: true,
+      ...server,
+    })),
+    errors: [],
+  });
+}
+
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test("the listing pi prints becomes server states, tool counts and errors", () => {
+  const servers = parseMcpListing(
+    listing([
+      { name: "a", state: "connected", tools: ["x", "y"] },
+      { name: "oauth", state: "needs-auth", error: "401" },
+      { name: "off", state: "disabled" },
+    ]),
+    (name) => name === "oauth",
+  );
+  expect(servers).toEqual([
+    { name: "a", scope: "global", state: "connected", toolCount: 2, usesOAuth: false },
+    {
+      name: "oauth",
+      scope: "global",
+      state: "needs-auth",
+      toolCount: 0,
+      error: "401",
+      usesOAuth: true,
+    },
+    { name: "off", scope: "global", state: "disabled", toolCount: 0, usesOAuth: false },
+  ]);
+  expect(parseMcpListing("not json", () => false)).toBeUndefined();
+  expect(
+    parseMcpListing(JSON.stringify({ servers: [{ name: "a", state: "weird" }] }), () => false),
+  ).toBeUndefined();
+});
+
+test("the authorization link is the line after pi's sign-in message", () => {
+  expect(signInUrl('Sign in to MCP server "x" in your browser:\n')).toBeUndefined();
+  expect(
+    signInUrl('Sign in to MCP server "x" in your browser:\nhttps://a.example/auth?x=1&y=2\nmore'),
+  ).toBe("https://a.example/auth?x=1&y=2");
+});
+
+test("reads of one folder run one at a time and a recent read can be skipped", async () => {
+  const { host, runs, advance } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 30_000 });
+  const first = owner.refresh("w", false);
+  const second = owner.refresh("w", false);
+  expect(runs).toHaveLength(1);
+  expect(owner.get("w").checking).toBe(true);
+  runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  const [a, b] = await Promise.all([first, second]);
+  expect(a.servers?.[0]?.state).toBe("needs-auth");
+  expect(b).toEqual(a);
+
+  advance(10_000);
+  await owner.refresh("w", true);
+  expect(runs).toHaveLength(1);
+  advance(21_000);
+  const stale = owner.refresh("w", true);
+  expect(runs).toHaveLength(2);
+  runs[1]!.finish({ stdout: listing([{ name: "oauth", state: "connected", tools: ["t"] }]) });
+  expect((await stale).servers?.[0]?.state).toBe("connected");
+});
+
+test("output that is not the list shows pi's last error line and no servers", async () => {
+  const { host, runs } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
+  const reading = owner.refresh("w", false);
+  runs[0]!.finish({ stdout: "", stderr: "boom\nreal reason\n", exitCode: 2 });
+  const status = await reading;
+  expect(status.servers).toBeUndefined();
+  expect(status.readError).toBe("real reason");
+});
+
+test("a sign-in shows its link while it waits, then reads the state again", async () => {
+  const { host, runs, published } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
+  const reading = owner.refresh("w", false);
+  runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  await reading;
+
+  expect(owner.signIn("w", "global", "oauth").signIns).toEqual([
+    { name: "oauth", phase: "starting" },
+  ]);
+  expect(runs[1]!.args).toEqual(["login", "--", "oauth"]);
+  runs[1]!.options.onStdout?.(
+    'Sign in to MCP server "oauth" in your browser:\nhttp://127.0.0.1:1/authorize',
+  );
+  expect(published.at(-1)?.signIns).toEqual([
+    { name: "oauth", phase: "waiting", url: "http://127.0.0.1:1/authorize" },
+  ]);
+  expect(owner.signIn("w", "global", "oauth").signIns).toHaveLength(1);
+  expect(runs).toHaveLength(2);
+
+  runs[1]!.finish({});
+  await settle();
+  expect(runs[2]!.args).toEqual(["list", "--json"]);
+  runs[2]!.finish({ stdout: listing([{ name: "oauth", state: "connected", tools: ["t"] }]) });
+  await settle();
+  const last = published.at(-1)!;
+  expect(last.signIns).toEqual([]);
+  expect(last.servers?.[0]).toMatchObject({ state: "connected", toolCount: 1 });
+});
+
+test("cancelling ends the sign-in without an error, and a failed one shows the last stderr line", async () => {
+  const { host, runs } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
+  const reading = owner.refresh("w", false);
+  runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  await reading;
+
+  owner.signIn("w", "global", "oauth");
+  const cancelled = owner.cancelSignIn("w", "oauth");
+  expect(cancelled.signIns).toHaveLength(1);
+  expect(runs[1]!.options.signal?.aborted).toBe(true);
+  await settle();
+  runs[2]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  await settle();
+  expect(owner.get("w").servers?.[0]?.error).toBeUndefined();
+  expect(owner.get("w").signIns).toEqual([]);
+
+  owner.signIn("w", "global", "oauth");
+  runs[3]!.finish({ stderr: "noise\nSign-in failed: denied\n", exitCode: 1 });
+  await settle();
+  runs[4]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  await settle();
+  expect(owner.get("w").servers?.[0]?.error).toBe("Sign-in failed: denied");
+});
+
+test("only OAuth servers the last read listed can be signed in or out", async () => {
+  const { host, runs } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
+  expect(() => owner.signIn("w", "global", "oauth")).toThrow("does not sign in with OAuth");
+  const reading = owner.refresh("w", false);
+  runs[0]!.finish({
+    stdout: listing([
+      { name: "plain", state: "connected" },
+      { name: "oauth", state: "connected" },
+    ]),
+  });
+  await reading;
+  expect(() => owner.signIn("w", "global", "plain")).toThrow("does not sign in with OAuth");
+  await expect(owner.signOut("w", "global", "plain")).rejects.toThrow(
+    "does not sign in with OAuth",
+  );
+  const signingOut = owner.signOut("w", "project", "oauth");
+  await expect(signingOut).rejects.toThrow("does not sign in with OAuth");
+});
+
+test("quitting ends running reads and sign-ins and publishes nothing more", async () => {
+  const { host, runs, published } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
+  const reading = owner.refresh("w", false);
+  runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  await reading;
+  owner.signIn("w", "global", "oauth");
+  void owner.refresh("w", false);
+  const before = published.length;
+  owner.dispose();
+  expect(runs[1]!.options.signal?.aborted).toBe(true);
+  expect(runs[2]!.options.signal?.aborted).toBe(true);
+  await settle();
+  expect(published).toHaveLength(before);
+});

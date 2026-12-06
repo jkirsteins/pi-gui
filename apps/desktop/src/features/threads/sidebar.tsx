@@ -52,6 +52,9 @@ import {
   SkillIcon,
   WorktreeIcon,
 } from "../../ui/icons";
+import { useTranslation } from "../../i18n";
+import { useMcpStatus } from "../mcp/use-mcp-status";
+import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle } from "./stage-title";
 import {
   getDesktopShortcutLabel,
@@ -103,7 +106,7 @@ interface SidebarProps {
   readonly onSetActiveView: (view: AppView) => void;
   readonly onOpenSkills: (workspaceId?: string) => void;
   readonly onOpenExtensions: (workspaceId?: string) => void;
-  readonly onOpenSettings: (workspaceId?: string) => void;
+  readonly onOpenSettings: (workspaceId?: string, section?: SettingsSection) => void;
   readonly onArchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSetSessionPinned: (
@@ -167,6 +170,13 @@ export function Sidebar(props: SidebarProps) {
     threadShortcutOrderRef,
   } = props;
 
+  const { t } = useTranslation();
+  const mcpWorkspaceId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
+  const { status: mcpStatus } = useMcpStatus(mcpWorkspaceId);
+  const mcpAttentionCount =
+    mcpStatus?.servers?.filter(
+      (server) => server.state === "needs-auth" || server.state === "failed",
+    ).length ?? 0;
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(
     "pi-gui.sidebar-width",
     SIDEBAR_WIDTH_RANGE,
@@ -732,6 +742,19 @@ export function Sidebar(props: SidebarProps) {
           </DndContext>
         )}
       </div>
+      {mcpAttentionCount > 0 ? (
+        <div className="sidebar__footer">
+          <button
+            className="sidebar__mcp-attention"
+            type="button"
+            data-testid="mcp-attention-badge"
+            onClick={() => onOpenSettings(mcpWorkspaceId, "mcp")}
+          >
+            <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+            <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
+          </button>
+        </div>
+      ) : null}
     </aside>
   );
 }

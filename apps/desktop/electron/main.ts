@@ -1080,7 +1080,7 @@ app
         },
         now: () => Date.now(),
       },
-      { focusRefreshMinMs: mcpFocusRefreshMinMs() },
+      { staleAfterMs: mcpStaleAfterMs() },
     );
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
@@ -1305,9 +1305,9 @@ app.on("window-all-closed", () => {
   }
 });
 
-/** A window focus reads MCP state again at most this often; each read connects to every server. */
-function mcpFocusRefreshMinMs(): number {
-  const configured = Number(process.env.PI_APP_MCP_FOCUS_REFRESH_MIN_MS);
+/** Window focus and showing a folder read MCP state again at most this often: each read connects to every server. */
+function mcpStaleAfterMs(): number {
+  const configured = Number(process.env.PI_APP_MCP_STALE_AFTER_MS);
   return Number.isFinite(configured) && configured >= 0 ? configured : 30_000;
 }
 

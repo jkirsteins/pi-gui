@@ -669,16 +669,13 @@ export function registerDesktopIpc({
       );
     },
   );
-  ipcMain.handle(
-    desktopIpc.cancelMcpSignIn,
-    (event, rawWorkspaceId: unknown, rawName: unknown) => {
-      requireWorkspacePath(event, rawWorkspaceId);
-      return owners.mcp.cancelSignIn(
-        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
-        expectMcpServerName(rawName, "name"),
-      );
-    },
-  );
+  ipcMain.handle(desktopIpc.cancelMcpSignIn, (event, rawWorkspaceId: unknown, rawName: unknown) => {
+    requireWorkspacePath(event, rawWorkspaceId);
+    return owners.mcp.cancelSignIn(
+      expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+      expectMcpServerName(rawName, "name"),
+    );
+  });
   ipcMain.handle(
     desktopIpc.signOutMcpServer,
     (event, rawWorkspaceId: unknown, rawScope: unknown, rawName: unknown) => {

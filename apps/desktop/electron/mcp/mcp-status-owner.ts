@@ -13,7 +13,11 @@ export interface McpStatusHost {
     workspaceId: string,
     args: readonly string[],
     options: { readonly signal?: AbortSignal; readonly onStdout?: (chunk: string) => void },
-  ) => Promise<{ readonly stdout: string; readonly stderr: string; readonly exitCode: number | null }>;
+  ) => Promise<{
+    readonly stdout: string;
+    readonly stderr: string;
+    readonly exitCode: number | null;
+  }>;
   /** The folder's servers that sign in with OAuth, from its `mcp.json` files. */
   readonly oauthServers: (
     workspaceId: string,
@@ -23,8 +27,8 @@ export interface McpStatusHost {
 }
 
 export interface McpStatusOptions {
-  /** A focus-triggered read is skipped when one finished this recently. */
-  readonly focusRefreshMinMs: number;
+  /** A read asked for only if stale is skipped when one finished this recently. */
+  readonly staleAfterMs: number;
 }
 
 interface RunningSignIn {
@@ -57,6 +61,8 @@ export class McpStatusOwner {
   private readonly entries = new Map<string, WorkspaceEntry>();
   private readonly signIns = new Map<string, RunningSignIn>();
   private disposed = false;
+  /** Ends the reads and sign-outs still running when the app quits. */
+  private readonly lifetime = new AbortController();
 
   constructor(
     private readonly host: McpStatusHost,
@@ -67,7 +73,7 @@ export class McpStatusOwner {
   get(workspaceId: string): McpWorkspaceStatus {
     const entry = this.entry(workspaceId);
     if (entry.servers === undefined && entry.readError === undefined && !entry.reading) {
-      void this.read(workspaceId);
+      this.read(workspaceId).catch((error: unknown) => console.error("[mcp] read failed", error));
     }
     return this.status(workspaceId);
   }
@@ -76,7 +82,7 @@ export class McpStatusOwner {
   async refresh(workspaceId: string, onlyIfStale: boolean): Promise<McpWorkspaceStatus> {
     const entry = this.entry(workspaceId);
     const recent =
-      entry.readAt !== undefined && this.host.now() - entry.readAt < this.options.focusRefreshMinMs;
+      entry.readAt !== undefined && this.host.now() - entry.readAt < this.options.staleAfterMs;
     if (!(onlyIfStale && recent)) await this.read(workspaceId);
     return this.status(workspaceId);
   }
@@ -97,7 +103,9 @@ export class McpStatusOwner {
       };
       this.signIns.set(key, signIn);
       this.publishAffected(signIn);
-      void this.runSignIn(signIn, key);
+      this.runSignIn(signIn, key).catch((error: unknown) =>
+        console.error("[mcp] sign-in failed", error),
+      );
     }
     return this.status(workspaceId);
   }
@@ -120,17 +128,23 @@ export class McpStatusOwner {
     const server = this.requireOAuthServer(workspaceId, scope, name);
     const entry = this.entry(workspaceId);
     entry.actionErrors.delete(name);
-    const result = await this.host.runMcp(workspaceId, loginArgs("logout", server.scope, name), {});
+    const result = await this.host.runMcp(workspaceId, loginArgs("logout", server.scope, name), {
+      signal: this.lifetime.signal,
+    });
     if (result.exitCode !== 0) {
-      entry.actionErrors.set(name, lastLine(result.stderr) ?? `Sign-out failed (${result.exitCode})`);
+      entry.actionErrors.set(
+        name,
+        lastLine(result.stderr) ?? `Sign-out failed (${result.exitCode})`,
+      );
     }
     await this.readAfterChange(workspaceId);
     return this.status(workspaceId);
   }
 
-  /** Ends running sign-ins; nothing is published afterwards. */
+  /** Ends running reads and sign-ins; nothing is published afterwards. */
   dispose(): void {
     this.disposed = true;
+    this.lifetime.abort();
     for (const signIn of this.signIns.values()) {
       signIn.cancelled = true;
       signIn.controller.abort();
@@ -262,7 +276,9 @@ export class McpStatusOwner {
           .map((server) => signInKey(workspaceId, server.scope, server.name)),
       );
       // `mcp list --json` exits 1 when a server is not connected, and still prints the list.
-      const result = await this.host.runMcp(workspaceId, ["list", "--json"], {});
+      const result = await this.host.runMcp(workspaceId, ["list", "--json"], {
+        signal: this.lifetime.signal,
+      });
       const servers = parseMcpListing(result.stdout, (name, scope) =>
         oauth.has(signInKey(workspaceId, scope, name)),
       );

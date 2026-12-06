@@ -4,8 +4,11 @@ import type {
   McpServerRecord,
   McpServerScope,
   McpServersSnapshot,
+  McpServerStatus,
+  McpSignInProgress,
   NewMcpServerInput,
 } from "../../../contracts/ipc";
+import { useMcpStatus } from "../mcp/use-mcp-status";
 import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
@@ -85,8 +88,13 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     [apply],
   );
 
+  const { status, checkAgain } = useMcpStatus(workspaceId);
   const servers = snapshot?.servers ?? [];
-  const problems = [...(error ? [error] : []), ...(snapshot?.errors ?? [])];
+  const problems = [
+    ...(error ? [error] : []),
+    ...(snapshot?.errors ?? []),
+    ...(status?.readError === undefined ? [] : [t("mcp.readFailed", { detail: status.readError })]),
+  ];
   const globalConfigPath = snapshot?.globalConfigPath ?? t("mcp.globalConfig");
 
   return (
@@ -111,11 +119,46 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             </span>
           </div>
         ) : null}
+        {servers.length > 0 ? (
+          <div className="settings-row">
+            <span className="settings-row__description">{t("mcp.checkedByPi")}</span>
+            <div className="settings-row__control">
+              <button
+                className="button button--secondary"
+                disabled={status?.checking ?? true}
+                type="button"
+                onClick={checkAgain}
+              >
+                {status?.checking ? t("mcp.checking") : t("mcp.checkAgain")}
+              </button>
+            </div>
+          </div>
+        ) : null}
         {servers.map((server) => (
           <McpServerRow
             disabled={pending}
             key={`${server.scope}:${server.name}`}
             server={server}
+            connection={status?.servers?.find(
+              (candidate) => candidate.name === server.name && candidate.scope === server.scope,
+            )}
+            checked={status?.servers !== undefined}
+            signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
+            onSignIn={() => {
+              window.piApp
+                ?.signInMcpServer(workspaceId, server.scope, server.name)
+                .catch((signInError: unknown) => setError(errorText(signInError)));
+            }}
+            onCancelSignIn={() => {
+              window.piApp
+                ?.cancelMcpSignIn(workspaceId, server.name)
+                .catch((cancelError: unknown) => setError(errorText(cancelError)));
+            }}
+            onSignOut={() => {
+              window.piApp
+                ?.signOutMcpServer(workspaceId, server.scope, server.name)
+                .catch((signOutError: unknown) => setError(errorText(signOutError)));
+            }}
             onRemove={() => {
               if (window.confirm(removeServerQuestion(server, t))) {
                 run(() => actions.onRemoveServer(server.name));
@@ -153,12 +196,26 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
 
 function McpServerRow({
   server,
+  connection,
+  checked,
+  signIn,
   disabled,
+  onSignIn,
+  onCancelSignIn,
+  onSignOut,
   onToggle,
   onRemove,
 }: {
   readonly server: McpServerRecord;
+  /** What pi reported for this server, once a read has finished. */
+  readonly connection: McpServerStatus | undefined;
+  /** A read of the folder's servers has finished at least once. */
+  readonly checked: boolean;
+  readonly signIn: McpSignInProgress | undefined;
   readonly disabled: boolean;
+  readonly onSignIn: () => void;
+  readonly onCancelSignIn: () => void;
+  readonly onSignOut: () => void;
   readonly onToggle: (enabled: boolean) => void;
   readonly onRemove: () => void;
 }) {
@@ -178,8 +235,29 @@ function McpServerRow({
         <div className="settings-row__description">
           {server.scope === "project" ? t("ui.thisProjectValue", { target: target }) : target}
         </div>
+        {server.enabled ? (
+          <McpConnectionLine checked={checked} connection={connection} signIn={signIn} />
+        ) : null}
       </div>
       <div className="settings-row__actions">
+        {signIn ? (
+          <button className="button button--secondary" type="button" onClick={onCancelSignIn}>
+            {t("settings.common.cancel")}
+          </button>
+        ) : connection?.usesOAuth && connection.state === "needs-auth" ? (
+          <button className="button" disabled={disabled} type="button" onClick={onSignIn}>
+            {t("mcp.signIn")}
+          </button>
+        ) : connection?.usesOAuth && connection.state === "connected" ? (
+          <button
+            className="button button--secondary"
+            disabled={disabled}
+            type="button"
+            onClick={onSignOut}
+          >
+            {t("mcp.signOut")}
+          </button>
+        ) : null}
         {server.scope === "global" ? (
           <button
             className="button button--secondary"
@@ -198,6 +276,93 @@ function McpServerRow({
         />
       </div>
     </div>
+  );
+}
+
+/** The server's state as pi reported it, its error, and the link while a sign-in waits. */
+function McpConnectionLine({
+  connection,
+  checked,
+  signIn,
+}: {
+  readonly connection: McpServerStatus | undefined;
+  readonly checked: boolean;
+  readonly signIn: McpSignInProgress | undefined;
+}) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+
+  if (!connection) {
+    return checked ? null : (
+      <div
+        className="settings-row__description"
+        data-testid="mcp-server-state"
+        data-state="checking"
+      >
+        {t("mcp.checking")}
+      </div>
+    );
+  }
+  const text =
+    connection.state === "connected"
+      ? t("mcp.state.connected", { count: connection.toolCount })
+      : connection.state === "needs-auth"
+        ? t("mcp.state.needsAuth")
+        : connection.state === "failed"
+          ? t("mcp.state.failed")
+          : undefined;
+  return (
+    <>
+      {text ? (
+        <div
+          className={`settings-row__description mcp-state mcp-state--${connection.state}`}
+          data-testid="mcp-server-state"
+          data-state={connection.state}
+        >
+          {text}
+        </div>
+      ) : null}
+      {connection.state === "needs-auth" && connection.authProvider ? (
+        <div className="settings-row__description">
+          {t("mcp.providerSignIn", { provider: connection.authProvider })}
+        </div>
+      ) : null}
+      {connection.error && !signIn ? (
+        <div
+          className="settings-row__description settings-warning mcp-error"
+          data-testid="mcp-server-error"
+        >
+          {connection.error}
+        </div>
+      ) : null}
+      {signIn?.phase === "starting" ? (
+        <div className="settings-row__description" data-testid="mcp-sign-in-starting">
+          {t("mcp.signIn.starting")}
+        </div>
+      ) : null}
+      {signIn?.phase === "waiting" && signIn.url ? (
+        <div className="mcp-sign-in" data-testid="mcp-sign-in-waiting">
+          <div className="settings-row__description">{t("mcp.signIn.waiting")}</div>
+          <div className="mcp-sign-in__link">
+            <code data-testid="mcp-sign-in-link">{signIn.url}</code>
+            <button
+              className="button button--secondary"
+              type="button"
+              onClick={() => {
+                navigator.clipboard
+                  .writeText(signIn.url ?? "")
+                  .then(() => setCopied(true))
+                  .catch((copyError: unknown) =>
+                    console.error("[renderer] navigator.clipboard.writeText failed", copyError),
+                  );
+              }}
+            >
+              {copied ? t("mcp.signIn.copied") : t("mcp.signIn.copyLink")}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 

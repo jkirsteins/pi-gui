@@ -66,6 +66,11 @@ async function openMcpSettings(window: Page) {
   await expect(window.locator(".view-header__title")).toHaveText("MCP servers");
 }
 
+async function backToApp(window: Page) {
+  await window.getByRole("button", { name: "Back to app" }).click();
+  await expect(window.getByTestId("settings-surface")).toHaveCount(0);
+}
+
 function badge(window: Page): Locator {
   return window.getByTestId("mcp-attention-badge");
 }
@@ -121,8 +126,9 @@ test("settings shows connected, needs sign-in and failed servers", async () => {
       agentDir: fixture.agentDir,
       cwd: fixture.workspacePath,
     });
-    const piError = (JSON.parse(piList.stdout) as { servers: { name: string; error?: string }[] })
-      .servers.find((server) => server.name === "down")?.error;
+    const piError = (
+      JSON.parse(piList.stdout) as { servers: { name: string; error?: string }[] }
+    ).servers.find((server) => server.name === "down")?.error;
     expect(piError).toBeTruthy();
 
     const connected = row(window, "open").getByTestId("mcp-server-state");
@@ -202,6 +208,8 @@ test("sidebar badge is hidden when every server is connected", async () => {
       "data-state",
       "connected",
     );
+    await backToApp(window);
+    await expect(window.locator("aside.sidebar")).toBeVisible();
     await expect(badge(window)).toHaveCount(0);
   } finally {
     await harness.close();
@@ -213,8 +221,8 @@ test("a sign-in done outside the app shows up when the window gains focus", asyn
   test.setTimeout(90_000);
   const oauth = await startOAuthMcpServer();
   const fixture = await setUp({ oauth: { url: oauth.url } });
-  // The 30 s limit between focus reads is lifted so the test need not wait it out.
-  const harness = await fixture.launch({ PI_APP_MCP_FOCUS_REFRESH_MIN_MS: "0" });
+  // The 30 s limit between reads on focus is lifted so the test need not wait it out.
+  const harness = await fixture.launch({ PI_APP_MCP_STALE_AFTER_MS: "0" });
   try {
     const window = await harness.firstWindow();
     await expect(badge(window)).toHaveText("1 MCP server needs attention");
@@ -250,13 +258,15 @@ test("signing in from settings connects the server and stores the credentials", 
     const state = row(window, "oauth").getByTestId("mcp-server-state");
     await expect(state).toHaveAttribute("data-state", "connected");
     await expect(state).toContainText("1 tool");
-    await expect(badge(window)).toHaveCount(0);
     expect(await storedAccessToken(fixture.agentDir, "oauth")).toBeTruthy();
     expect(oauth.tokensIssued()).toBe(1);
     const opened = await fixture.stub.openedUrls();
     expect(opened).toHaveLength(1);
     expect(opened[0]).toContain(new URL(oauth.url).origin);
     await expect(row(window, "oauth").getByRole("button", { name: "Sign out" })).toBeVisible();
+    await backToApp(window);
+    await expect(window.locator("aside.sidebar")).toBeVisible();
+    await expect(badge(window)).toHaveCount(0);
   } finally {
     await harness.close();
     await oauth.close();
@@ -346,7 +356,6 @@ test("signing out removes the credentials and the server needs sign-in again", a
       "data-state",
       "connected",
     );
-    await expect(badge(window)).toHaveCount(0);
 
     await oauthRow.getByRole("button", { name: "Sign out" }).click();
     await expect(oauthRow.getByTestId("mcp-server-state")).toHaveAttribute(
@@ -354,8 +363,9 @@ test("signing out removes the credentials and the server needs sign-in again", a
       "needs-auth",
     );
     expect(await storedAccessToken(fixture.agentDir, "oauth")).toBeUndefined();
-    await expect(badge(window)).toHaveText("1 MCP server needs attention");
     await expect(oauthRow.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await backToApp(window);
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
   } finally {
     await harness.close();
     await oauth.close();
@@ -412,6 +422,8 @@ test("a thread opened before sign-in calls the server tool on its next turn", as
     );
     expect(oauth.toolCalls).toHaveLength(0);
 
+    await backToApp(window);
+    await expect(badge(window)).toHaveCount(0);
     await window.getByRole("button", { name: "Open before sign-in" }).first().click();
     await window.getByTestId("composer").fill("Use the echo tool");
     await window.getByTestId("composer").press("Enter");

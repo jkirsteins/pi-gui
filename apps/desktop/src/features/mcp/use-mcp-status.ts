@@ -10,8 +10,8 @@ export interface McpStatusView {
 
 /**
  * One folder's live MCP state from pi. Main owns the reads: this asks for one when the folder
- * is shown and when the window regains focus (main skips it when a read is recent), and
- * follows main's pushes after every sign-in, sign-out and read.
+ * is shown and when the window regains focus (main skips it when a read finished in the last
+ * 30 s), and follows main's pushes after every sign-in, sign-out and read.
  */
 export function useMcpStatus(workspaceId: string | undefined): McpStatusView {
   const [latest, setLatest] = useState<McpWorkspaceStatus | undefined>();
@@ -30,7 +30,7 @@ export function useMcpStatus(workspaceId: string | undefined): McpStatusView {
     api
       .getMcpStatus(workspaceId)
       .then(setLatest)
-      .then(() => api.refreshMcpStatus(workspaceId, false))
+      .then(() => api.refreshMcpStatus(workspaceId, true))
       .catch(report("read"));
     return () => {
       stopListening();
