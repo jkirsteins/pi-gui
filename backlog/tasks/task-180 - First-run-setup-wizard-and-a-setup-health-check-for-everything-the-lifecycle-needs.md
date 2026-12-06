@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T22:49:54Z'
+updated_date: '2026-12-06T22:51:45Z'
 labels:
   - onboarding
   - settings
@@ -47,9 +48,21 @@ Related: TASK-31 keeps the install script and new-machine steps; this task repla
 <!-- AC:BEGIN -->
 - [ ] #1 On first launch with no provider signed in, the app shows a setup wizard before the first thread, and it can be skipped
 - [ ] #2 The wizard lists each required item (Anthropic, OpenAI, gh sign-in, git identity, openspec, backlog, claude CLI when claude-bridge is used) with its status and a fix action: a sign-in button for accounts, an install or run command for CLI tools
-- [ ] #3 The list of required providers is derived from plugins/lifecycle/roles.json and the default model; adding a role that uses a new provider makes that provider required without code changes
+- [ ] #3 The list of required providers is derived from the lifecycle's role table (plugins/lifecycle/roles.json, through one function that later role overrides can extend) and the default model; adding a role that uses a new provider makes that provider required without code changes
 - [ ] #4 MCP servers from mcp.json that need sign-in appear in the wizard as optional items, signed in through the same flow as Settings > MCP
 - [ ] #5 A Settings > Setup page shows the same checks at any time, with a Re-check button
 - [ ] #6 While a required item is missing, a dismissible notice names it and its fix (for example 'Sign in to OpenAI: the reviewer role needs it'), and it disappears once the item is fixed
 - [ ] #7 Each check has a unit test with the check's inputs faked (missing, present, signed out), and an Electron test shows the wizard on a fresh profile and not on a configured one
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-06T22:51:45Z
+
+---
+
+2026-12-06: per-role model and effort overrides split out to TASK-181 (depends on this task). Keep the wizard open to an extra step and read required providers through one function, so TASK-181 can plug in without rework.
+
+---
+<!-- COMMENTS:END -->
