@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 export interface ScriptedChatMessage {
@@ -11,14 +11,19 @@ export interface ScriptedChatRequest {
   readonly toolNames: readonly string[];
 }
 
-/** One model reply: plain text, or a single tool call that pi runs before asking again. */
+/**
+ * One model reply: plain text, a single tool call that pi runs before asking again, or
+ * `hang`, which never answers (the request stays pending until the server closes).
+ */
 export type ScriptedReply =
+  | { readonly hang: true }
   | { readonly text: string }
   | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
 
 export interface ScriptedOpenAiServer {
   readonly baseUrl: string;
   readonly requests: readonly ScriptedChatRequest[];
+  readonly pendingRequestCount: () => number;
   readonly close: () => Promise<void>;
 }
 
@@ -31,6 +36,7 @@ export async function startScriptedOpenAiServer(
 ): Promise<ScriptedOpenAiServer> {
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
+  const pending = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk: Buffer) => {
@@ -52,6 +58,11 @@ export async function startScriptedOpenAiServer(
       };
       requests.push(scripted);
       const next = reply(scripted);
+      if ("hang" in next) {
+        pending.add(response);
+        response.on("close", () => pending.delete(response));
+        return;
+      }
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       const chunk = (delta: unknown, finishReason: string | null) =>
         response.write(
@@ -90,6 +101,7 @@ export async function startScriptedOpenAiServer(
   return {
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     requests,
+    pendingRequestCount: () => pending.size,
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
