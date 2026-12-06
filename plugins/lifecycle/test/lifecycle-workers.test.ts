@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { writeState } from "../src/state.ts";
-import { readWorkers } from "../src/workers.ts";
+import { readWorkers, writeWorkers } from "../src/workers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type Verdict = { block?: boolean; reason?: string } | undefined;
@@ -219,10 +219,17 @@ test("a child thread without a brief, or outside a task worktree, is not checked
   const plain = await lead.create("Look into the logs and report.");
   assert.equal(plain.verdict, undefined);
   await plain.answer({ childSessionId: "sess-plain", childThreadId: "thr-plain" });
+  const seeded = { implementer: { sessionId: "sess-seed", threadId: "thr-seed", createdAt: "x" } };
+  writeWorkers(main, seeded);
+  const seededFile = readFileSync(join(main, ".pi", "task", "workers.json"), "utf8");
   const outside = await threadIn(main, "outside");
   const call = await outside.create(IMPLEMENTER);
   assert.equal(call.verdict, undefined);
   await call.answer({ childSessionId: "sess-out", childThreadId: "thr-out" });
+  const bad = await outside.create("Role: wizard | Task: demo\nGo.");
+  assert.equal(bad.verdict, undefined);
+  assert.equal(readFileSync(join(main, ".pi", "task", "workers.json"), "utf8"), seededFile);
+  assert.deepEqual(readWorkers(main), seeded);
   assert.equal(readFileSync(join(wt, ".pi", "task", "workers.json"), "utf8"), before);
 });
 
