@@ -2269,6 +2269,9 @@ export class DesktopAppStore {
       this.startSelectedSessionHydration(restoredSessionRef, { markViewed: false });
       this.scheduleOrchestrationSupervision();
       this.scheduleScheduledTasks();
+      void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
+        console.error("[app-store] reporting interrupted child runs failed", error);
+      });
       this.publishStartupDiagnostics(startupDiagnostics);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -3623,6 +3626,7 @@ export class DesktopAppStore {
       }
       this.markSessionViewedIfActivelyViewed(event.sessionRef);
       this.state = this.syncDerivedSessionState(this.state, event.sessionRef);
+      this.orchestrationOwner.handleChildSessionEvent(event);
       // Defer derived orchestration work as well as IPC. Otherwise token events
       // still rescan parent evidence before the publisher coalesces them.
       if (!deferPublish) {
