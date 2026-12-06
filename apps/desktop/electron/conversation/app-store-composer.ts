@@ -67,6 +67,8 @@ interface ConversationOwnerHost {
   readonly conversationState: ConversationMutableState;
   runtimeForWorkspace(workspaceId: string): RuntimeSnapshot | undefined;
   initialize(): Promise<void>;
+  hasPendingQuestion(sessionRef: SessionRef): boolean;
+  closePendingQuestions(sessionRef: SessionRef): Promise<void>;
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -533,7 +535,10 @@ async function submitComposerToSession(
     }
 
     if (isRunning && !resolvedRuntimeSlashCommand) {
-      const deliverAs = options.deliverAs ?? "followUp";
+      // A reply typed while a question is open answers it: the question closes unanswered and
+      // the reply reaches the agent with that result instead of waiting for the turn to end.
+      const answersQuestion = store.hasPendingQuestion(sessionRef);
+      const deliverAs = options.deliverAs ?? (answersQuestion ? "steer" : "followUp");
       const nextMessage = buildQueuedComposerMessage({
         existing: editingState
           ? store
@@ -572,6 +577,9 @@ async function submitComposerToSession(
       // Hand the message to the driver before any await: the session may settle meanwhile, and
       // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
       await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
+      if (answersQuestion) {
+        await store.closePendingQuestions(sessionRef);
+      }
       await store.persistComposerAttachments(key, []);
       return store.refreshState({
         clearLastError: true,
