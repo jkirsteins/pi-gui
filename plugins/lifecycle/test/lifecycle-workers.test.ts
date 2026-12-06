@@ -43,6 +43,8 @@ async function threadIn(cwd: string, sessionId: string) {
     setThinkingLevel: () => void calls.setThinkingLevel++,
     appendEntry: () => {},
     registerTool: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     events: { emit: () => {} },

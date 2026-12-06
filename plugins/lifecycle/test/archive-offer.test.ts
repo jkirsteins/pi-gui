@@ -62,6 +62,8 @@ async function startThread(thread: Thread) {
     on: (name: string, handler: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: () => undefined,
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => undefined,
     unregisterMcpServer: () => undefined,
     appendEntry: () => undefined,
