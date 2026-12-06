@@ -24,6 +24,14 @@
 - [ ] 5.2 Run `pnpm check` from the repository root. Verify: it exits 0.
 - [ ] 5.3 Take a screenshot of the real Electron sidebar in workspace grouping and in time grouping, with nested threads, stage badges, pinned and archived rows, and attach both to the pull request. Verify: the two image files exist and are linked in the pull request description.
 
+## 6. Worker threads: style, default collapse, summary
+
+- [ ] 6.1 Add the seven new tests to `apps/desktop/tests/core/sidebar-hierarchy.spec.ts`, named exactly as the new scenarios' `--grep` strings, and show each fails on the code before this group for the behavior it names. Verify: `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy` lists them and they fail for that reason.
+- [ ] 6.2 Draw worker titles in `--muted` and selected worker titles at full strength (design decision 7). Verify: `--grep "worker titles are fainter but legible"` and `--grep "selected worker title is full strength"` pass.
+- [ ] 6.3 Make parents start collapsed by tracking expanded parents, keep reveal-on-select and reveal-on-rename, and pass the expanded set to `flattenThreadTrees` and `visibleThreadShortcutOrder` (design decision 8). Update `thread-hierarchy-archive.spec.ts` to expand the parent before it looks at the children, without dropping any other assertion. Verify: `--grep "parents are collapsed at launch"`, `--grep "expanded parent stays expanded"` and `--grep "selecting a hidden child reveals it"` pass, and `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts` passes.
+- [ ] 6.4 Render the worker summary on collapsed parents (design decision 9). Verify: `--grep "collapsed parent shows the worker count"` and `--grep "collapsed parent shows a hidden running worker"` pass.
+- [ ] 6.5 Rerun task 5.1's specs, task 5.2's `pnpm check`, and retake task 5.3's screenshots with one parent collapsed (showing its summary) and one expanded. Verify: all pass and the screenshots are updated.
+
 ## Workflow follow-up
 
 - Archive the change after review: `openspec archive fix-sidebar-thread-hierarchy -y`.

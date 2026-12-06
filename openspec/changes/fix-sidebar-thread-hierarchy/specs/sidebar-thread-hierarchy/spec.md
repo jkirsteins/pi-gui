@@ -83,3 +83,62 @@ The sidebar SHALL draw a lead thread's stage badge, including the Done check, ri
 - **AND** the badge's left edge is at or right of the title's right edge
 - **AND** the badge lies fully inside the row's box
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "long title truncates before the stage badge"`
+
+### Requirement: Worker threads read as secondary
+
+The sidebar SHALL draw the title of a nested child thread (a worker thread) in a fainter color than top-level thread titles, while keeping it legible, in every theme preset in both light and dark mode. The selected child row SHALL draw its title at the same strength as a top-level title.
+
+#### Scenario: Worker titles are fainter but legible
+
+- **WHEN** the sidebar shows an expanded parent with one child, neither selected nor hovered, for each theme preset in the Light and the Dark appearance
+- **THEN** the child title's contrast against the opaque background behind it is at least 4.5:1
+- **AND** the parent title's contrast divided by the child title's contrast is at least 1.4
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "worker titles are fainter but legible"`
+
+#### Scenario: A selected worker is drawn at full strength
+
+- **WHEN** the user selects a child thread in the sidebar and moves the pointer away
+- **THEN** the child title's computed color equals the computed color of an unselected top-level title in the same folder
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "selected worker title is full strength"`
+
+### Requirement: Parents start collapsed
+
+The sidebar SHALL show every thread that has children collapsed when the app starts, so its children are not listed. A parent the user expands SHALL stay expanded while the app runs. Selecting, renaming or opening a child from another surface SHALL still expand its ancestors.
+
+#### Scenario: Parents are collapsed at launch
+
+- **WHEN** the app starts with a parent that has two children and the selected thread is neither of them
+- **THEN** the parent row shows an expand control with `aria-expanded="false"`
+- **AND** no row for either child is present in the sidebar
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "parents are collapsed at launch"`
+
+#### Scenario: An expanded parent stays expanded
+
+- **WHEN** the user expands a collapsed parent, then selects another top-level thread, then a state update arrives (for example the other thread is pinned and unpinned)
+- **THEN** the parent's children are still listed
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "expanded parent stays expanded"`
+
+#### Scenario: Selecting a hidden child reveals it
+
+- **WHEN** the parent is collapsed and the user selects one of its children through the thread switcher (Cmd-K)
+- **THEN** the parent expands and the child's row is visible and marked selected
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "selecting a hidden child reveals it"`
+
+### Requirement: A collapsed parent summarizes its hidden workers
+
+While a parent is collapsed, its row SHALL show how many direct children it hides and SHALL show a running indicator in that summary when any hidden descendant is running. The summary SHALL not be shown while the parent is expanded.
+
+#### Scenario: Collapsed parent shows the worker count
+
+- **WHEN** a parent with three children is collapsed
+- **THEN** its row shows a worker summary whose text is "3" and whose accessible name is "3 worker threads"
+- **AND** after the user expands the parent, the row shows no worker summary
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "collapsed parent shows the worker count"`
+
+#### Scenario: Collapsed parent shows a hidden running worker
+
+- **WHEN** a parent that is not running is collapsed and one of its children starts a run
+- **THEN** the parent row's worker summary contains a running indicator and its accessible name is "3 worker threads, 1 running"
+- **AND** the parent's own status slot shows no running indicator
+- **AND** when the child's run completes, the summary's running indicator disappears
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "collapsed parent shows a hidden running worker"`

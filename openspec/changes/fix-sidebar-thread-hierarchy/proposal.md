@@ -14,13 +14,17 @@ Measured on the current build (workspace grouping): the folder name starts at x=
 - "Show more" lines up with the top-level titles of the list it expands, not with any child level.
 - A lead thread's stage badge moves from in front of the title to the right of it, next to the time. A long title truncates before the badge, and the badge stays fully visible.
 
-Not changing: the grouping modes, the thread count or subtitle text, the badge colors, collapse and expand behavior, drag-and-drop, and which threads nest under which parent.
+- Worker threads (nested children) read as secondary: their titles use a fainter, still legible color, so the main thread is the one that draws the eye. A selected worker is drawn at full strength.
+- Every parent starts collapsed at launch. A parent the user expands stays expanded while the app runs. Selecting a hidden child from elsewhere still reveals it.
+- A collapsed parent shows how many workers it hides, and a running indicator when any hidden worker is running.
+
+Not changing: the grouping modes, the subtitle text, the badge colors, folder collapse behavior, drag-and-drop, and which threads nest under which parent.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `sidebar-thread-hierarchy`: how the sidebar thread list shows its levels (section headers, top-level threads, nested child threads, "Show more") and where a lead thread's stage badge sits in its row.
+- `sidebar-thread-hierarchy`: how the sidebar thread list shows its levels (section headers, top-level threads, nested child threads, "Show more") where a lead thread's stage badge sits in its row, how worker threads are styled, and how parents collapse and summarize their workers.
 
 ### Modified Capabilities
 
@@ -30,4 +34,6 @@ Not changing: the grouping modes, the thread count or subtitle text, the badge c
 
 - `apps/desktop/src/features/threads/sidebar.tsx` (thread row, folder row, pinned, archived and time-section headers, stage badge placement).
 - `apps/desktop/src/styles/sidebar.css` (row slots, indentation, header columns). The in-flight `fix-stage-badge-contrast` change only edits the badge's colors in `.session-row__stage`; this change keeps that class and its modifiers, so the two do not conflict.
+- `apps/desktop/src/features/threads/thread-groups.ts` (`visibleThreadShortcutOrder` and `flattenThreadTrees` take the expanded set instead of the collapsed set, so Cmd-number shortcuts skip hidden workers).
+- `apps/desktop/tests/core/thread-hierarchy-archive.spec.ts` assumes children are listed at launch; it is updated to expand the parent first. Its other assertions stay.
 - New test `apps/desktop/tests/core/sidebar-hierarchy.spec.ts` and script `test:core:sidebar-hierarchy` in `apps/desktop/package.json`.
