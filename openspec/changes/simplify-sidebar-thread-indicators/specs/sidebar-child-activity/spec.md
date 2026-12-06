@@ -1,0 +1,75 @@
+## REMOVED Requirements
+
+### Requirement: A parent row shows when a nested thread is running
+
+**Reason**: It required a separate "children working" mark that looks different from the running spinner. The user wants to know whether anything in a task is being worked on, not whether it is the lead or a worker, and the grey mark read as disabled.
+
+**Migration**: Replaced by "A row's running spinner rolls up from nested threads", which shows the normal running spinner (`data-sidebar-indicator="running"`) for nested runs.
+
+## ADDED Requirements
+
+### Requirement: A row's running spinner rolls up from nested threads
+
+When a thread or any thread nested under its row (at any depth) is running, and no waiting state applies, the sidebar SHALL show the normal running spinner on that row (`data-sidebar-indicator="running"`), expanded or collapsed. Lead and worker activity SHALL look the same. Archived or pinned children SHALL NOT roll up.
+
+#### Scenario: Idle parent with a running child, in the status logic
+
+- **WHEN** the sidebar model holds an idle parent with one idle child and one running child
+- **THEN** the parent's indicator is "running", the running child's indicator is "running", and the idle child's indicator is "none"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "idle parent shows running while a child runs"`
+
+#### Scenario: A running grandchild rolls up to every ancestor
+
+- **WHEN** the sidebar model holds an idle parent, its idle child, and that child's running child
+- **THEN** both the parent and the middle child have the indicator "running"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "running grandchild rolls up to every ancestor"`
+
+#### Scenario: Archived or pinned children do not roll up
+
+- **WHEN** the sidebar model holds an idle parent linked to a running archived child and a running pinned child, and no other children
+- **THEN** the parent's indicator is "none"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "archived or pinned children do not roll up"`
+
+#### Scenario: The spinner appears, survives collapsing, and clears on the real sidebar
+
+- **WHEN** the desktop app shows an idle parent thread with a nested child, the child starts a run, the parent's children are collapsed, and then the child's run completes
+- **THEN** while the child runs the parent row has `data-sidebar-indicator="running"` and exactly one `.session-row__status--running` element, inside its `.session-row__leading` slot, both before and after collapsing
+- **AND** once the child's run completes the parent row has `data-sidebar-indicator="none"` and no `.session-row__status--running` element
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "parent shows the running spinner while a child runs"`
+
+#### Scenario: Lead and worker spinners look the same
+
+- **WHEN** the desktop app shows an expanded idle parent whose child is running
+- **THEN** the parent's and the child's `.session-row__status--running` elements have the same computed `border-top-color`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "lead and worker spinners look the same"`
+
+#### Scenario: No separate children-working mark remains
+
+- **WHEN** the desktop source is searched for the old indicator value
+- **THEN** the string `children-running` appears nowhere under `apps/desktop/src`
+- **Verified by:** `sh -c '! grep -rn "children-running" apps/desktop/src'`
+
+## MODIFIED Requirements
+
+### Requirement: Status marks follow a fixed priority
+
+A row SHALL show exactly one status mark, chosen by this order, first match wins: its own open question or a nested thread's open question ("waiting"), its own run or a nested thread's run ("running"), its own failure ("failed"), its own unseen update ("unseen"), otherwise "none". A nested thread's failed or unseen state SHALL NOT roll up. No other element in the row SHALL show a status spinner or dot.
+
+#### Scenario: Priority between own and nested states
+
+- **WHEN** the status logic is given each of these parent/child pairs: running parent with running child; running parent with waiting child; failed parent with running child; unseen parent with running child; idle parent with failed child; idle parent with unseen child
+- **THEN** the parent's indicator is, in order: "running", "waiting", "running", "running", "none", "none"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "status mark priority with nested threads"`
+
+#### Scenario: Rows without nested threads behave as before
+
+- **WHEN** the existing sidebar model with a waiting, a running and an unseen top-level thread is built
+- **THEN** their indicators are still "waiting", "running" and "unseen"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "a thread with an open question is marked as waiting, ahead of running"`
+
+#### Scenario: A collapsed busy parent shows one mark on the real sidebar
+
+- **WHEN** the desktop app shows an idle parent thread with a nested child, the parent's children are collapsed, and the child is running
+- **THEN** the parent row contains exactly one `.session-row__status` element in total
+- **AND** the parent row contains no `.session-row__workers` element
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "a collapsed busy parent shows one mark"`
