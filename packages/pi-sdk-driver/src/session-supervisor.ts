@@ -269,8 +269,11 @@ interface ManagedSessionRecord {
     }
   >;
   extensionUiState: ExtensionUiState;
-  /** Load diagnostics reported before anyone subscribed; the first subscriber receives them. */
-  undeliveredLoadNotices: NotifyHostUiRequest[];
+  /**
+   * Notices reported before anyone subscribed, such as load diagnostics and the warning pi's MCP
+   * extension sends within moments of a session starting; the first subscriber receives them.
+   */
+  undeliveredNotices: NotifyHostUiRequest[];
   bindingExtensions: boolean;
   sessionCommands: RuntimeCommandRecord[];
   /** Context, cache and usage read from pi at the last turn boundary. */
@@ -330,6 +333,7 @@ const NEW_THREAD_PLACEHOLDER_TITLE = "New thread";
 
 /** A running `!` command shows at most this much of its newest output. */
 const LIVE_SHELL_OUTPUT_LIMIT = 100_000;
+const MAX_UNDELIVERED_NOTICES = 50;
 
 interface SkillAdapter {
   readonly name: string;
@@ -1921,7 +1925,7 @@ export class SessionSupervisor {
     record.listeners.add(listener);
     void Promise.resolve(listener(sessionUpdatedEvent(record))).catch(() => {});
     this.replayExtensionUiState(record, listener);
-    for (const request of record.undeliveredLoadNotices.splice(0)) {
+    for (const request of record.undeliveredNotices.splice(0)) {
       void Promise.resolve(
         listener({ type: "hostUiRequest", sessionRef: record.ref, timestamp: nowIso(), request }),
       ).catch(() => {});
@@ -2100,7 +2104,7 @@ export class SessionSupervisor {
       unsubscribeAgent: undefined,
       pendingHostUiRequests: new Map(),
       extensionUiState: createEmptyExtensionUiState(),
-      undeliveredLoadNotices: [],
+      undeliveredNotices: [],
       bindingExtensions: false,
       sessionCommands: [],
       usage: undefined,
@@ -2753,7 +2757,15 @@ export class SessionSupervisor {
         message: diagnostic.message,
       };
       if (record.listeners.size > 0) this.emitHostUiRequest(record, request);
-      else record.undeliveredLoadNotices.push(request);
+      else this.holdNotice(record, request);
+    }
+  }
+
+  /** Keeps a notice for the first subscriber; a thread nobody opens cannot grow this without bound. */
+  private holdNotice(record: ManagedSessionRecord, request: NotifyHostUiRequest): void {
+    record.undeliveredNotices.push(request);
+    if (record.undeliveredNotices.length > MAX_UNDELIVERED_NOTICES) {
+      record.undeliveredNotices.shift();
     }
   }
 
@@ -3326,6 +3338,14 @@ export class SessionSupervisor {
   }
 
   private async emit(record: ManagedSessionRecord, event: SessionDriverEvent): Promise<void> {
+    if (
+      event.type === "hostUiRequest" &&
+      event.request.kind === "notify" &&
+      record.listeners.size === 0
+    ) {
+      this.holdNotice(record, event.request);
+      return;
+    }
     for (const listener of [...record.listeners]) {
       try {
         await listener(event);

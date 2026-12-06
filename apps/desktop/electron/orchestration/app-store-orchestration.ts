@@ -2632,8 +2632,10 @@ function transcriptText(message: TranscriptMessage): string {
       return message.detail ? `${message.label}: ${message.detail}` : message.label;
     case "summary":
       return message.metadata ? `${message.label}: ${message.metadata}` : message.label;
-    // A pin is extension state above the composer, not something the thread said.
+    // A pin is extension state above the composer, and the MCP card is app state placed in at
+    // publish time, so neither is something the thread said.
     case "pin":
+    case "mcp-card":
       return "";
     default: {
       const unhandled: never = message;

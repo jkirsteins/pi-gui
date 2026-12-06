@@ -1078,11 +1078,14 @@ app
               window.webContents.send(desktopIpc.mcpStatusChanged, status);
             }
           }
+          store.mcpStatusChanged(status);
         },
+        signInFinished: (result) => store.mcpSignInFinished(result),
         now: () => Date.now(),
       },
       { staleAfterMs: mcpStaleAfterMs() },
     );
+    store.attachMcpStatus(mcpStatusOwner);
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
@@ -1193,6 +1196,7 @@ app
         scheduledTasks: store,
         settings: store,
         mcp: mcpStatusOwner,
+        mcpCards: store,
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {

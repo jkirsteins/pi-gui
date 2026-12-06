@@ -75,7 +75,12 @@ export function buildDisplayTimelineItems(
       // An extension can post into the thread long after the run settled, and a keyed card
       // carries its latest write's time; a message steered into the run is already covered
       // by the reply that follows it. A shell command is the person's own, not the agent's work.
-      if (item.kind === "custom" || item.kind === "card" || item.kind === "shell") {
+      if (
+        item.kind === "custom" ||
+        item.kind === "card" ||
+        item.kind === "shell" ||
+        item.kind === "mcp-card"
+      ) {
         continue;
       }
       const itemMs = Date.parse(item.createdAt);
@@ -148,7 +153,14 @@ function turnChangeCardPositions(
 
   function startsAnotherTurn(item: TimelineTranscriptItem | undefined, turn: TurnChangeSummary) {
     // A later extension message or card is not part of the turn's work, so the card stays above it.
-    if (item?.kind === "custom" || item?.kind === "card" || item?.kind === "shell") return true;
+    if (
+      item?.kind === "custom" ||
+      item?.kind === "card" ||
+      item?.kind === "shell" ||
+      item?.kind === "mcp-card"
+    ) {
+      return true;
+    }
     if (item?.kind !== "message") return false;
     const owner = turnByEntry.get(item.sourceMessageId ?? item.id);
     return item.role === "user" || (owner !== undefined && owner !== turn);
