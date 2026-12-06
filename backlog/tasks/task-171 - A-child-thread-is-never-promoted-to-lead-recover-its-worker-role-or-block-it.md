@@ -4,7 +4,7 @@ title: 'A child thread is never promoted to lead: recover its worker role or blo
 status: In Progress
 assignee: []
 created_date: '2026-12-06T22:14:19Z'
-updated_date: '2026-12-06T22:22:21Z'
+updated_date: '2026-12-06T22:30:29Z'
 labels:
   - lifecycle
   - plugin
@@ -48,4 +48,6 @@ Related: TASK-90 (one worker per role; blocks Role: lead briefs), TASK-146 (life
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-06: Picked up as OpenSpec change single-lead-per-task (worktree is-any-backlog-tas-d8a280, draft PR #39). User decisions: also record the lead's session id and block any other lead; no takeover path, the lead is fixed for the task's life. Commit 1420973d on jk already reads the role from the first saved message for threads with no saved role; this change adds correction of saved leads, the lead record (.pi/task/lead.json) and refusing unbriefed create_child_thread in a task.
+
+2026-12-06: Design simplified at the user's request: task rows (no parent) are leads, child threads never are. pi-gui passes extension flag pi-gui-parent-session to child sessions (on create and reopen, from orchestrationChildren); the lifecycle never makes a flagged thread a lead (brief role or blocked, also when saved as lead). The lead record (lead.json) was dropped.
 <!-- SECTION:NOTES:END -->
