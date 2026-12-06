@@ -158,3 +158,71 @@ test("reopens persisted folders and thread state while a saved running session k
     await secondRun.close();
   }
 });
+
+test("reopens to the New thread screen when the saved thread is archived", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("reopen-archived-workspace");
+
+  const firstRun = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  let workspaceId = "";
+  let sessionId = "";
+  try {
+    const window = await firstRun.firstWindow();
+    await createNamedThread(window, "Still open");
+    await createNamedThread(window, "Archived while selected");
+    const state = await getDesktopState(window);
+    workspaceId = state.selectedWorkspaceId;
+    sessionId = state.selectedSessionId;
+    expect(sessionId).toBeTruthy();
+  } finally {
+    await firstRun.close();
+  }
+
+  const catalogsPath = join(userDataDir, "catalogs.json");
+  const catalogs = JSON.parse(await readFile(catalogsPath, "utf8")) as {
+    sessions: Array<{
+      sessionRef: { workspaceId: string; sessionId: string };
+      archivedAt?: string;
+    }>;
+  };
+  catalogs.sessions = catalogs.sessions.map((session) =>
+    session.sessionRef.workspaceId === workspaceId && session.sessionRef.sessionId === sessionId
+      ? { ...session, archivedAt: new Date().toISOString() }
+      : session,
+  );
+  await writeFile(catalogsPath, `${JSON.stringify(catalogs, null, 2)}\n`, "utf8");
+
+  const secondRun = await launchDesktop(userDataDir, { testMode: "background" });
+  try {
+    const window = await secondRun.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return {
+          activeView: state.activeView,
+          selectedWorkspaceId: state.selectedWorkspaceId,
+          selectedSessionId: state.selectedSessionId,
+        };
+      })
+      .toEqual({
+        activeView: "new-thread",
+        selectedWorkspaceId: workspaceId,
+        selectedSessionId: "",
+      });
+    await expect(window.getByTestId("new-thread-logo")).toBeVisible();
+    await expect(window.getByTestId("transcript")).toHaveCount(0);
+    const archivedGroup = window.locator(".archived-thread-group");
+    await expect(archivedGroup).toContainText("Archived");
+    await archivedGroup.locator(".archived-thread-group__toggle").click();
+    await expect(window.locator(".session-list--archived")).toContainText(
+      "Archived while selected",
+    );
+  } finally {
+    await secondRun.close();
+  }
+});
