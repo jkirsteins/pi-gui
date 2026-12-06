@@ -1,10 +1,10 @@
 ---
 id: TASK-54
 title: Add folder... in the New thread project picker
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T20:03:02Z'
-updated_date: '2026-12-06T09:58:25Z'
+updated_date: '2026-12-06T11:35:52Z'
 labels:
   - fork
   - ux
@@ -29,15 +29,23 @@ Scope:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The New thread project picker lists the user's projects and selecting one selects that project
-- [ ] #2 The picker has an Add folder... entry below a divider; choosing a folder adds it as a project and selects it in the picker
-- [ ] #3 Cancelling the folder dialog leaves the selected project unchanged
-- [ ] #4 The picker is keyboard operable and moving through entries never opens the folder dialog by itself
-- [ ] #5 The Open a folder to begin screen has an Add folder... button that adds and selects the chosen folder
+- [x] #1 The New thread project picker lists the user's projects and selecting one selects that project
+- [x] #2 The picker has an Add folder... entry below a divider; choosing a folder adds it as a project and selects it in the picker
+- [x] #3 Cancelling the folder dialog leaves the selected project unchanged
+- [x] #4 The picker is keyboard operable and moving through entries never opens the folder dialog by itself
+- [x] #5 The Open a folder to begin screen has an Add folder... button that adds and selects the chosen folder
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Discussion 2026-12-06: user chose to keep auto-scanning (and the macOS permission question) on the backlog and only allow adding directly from the picker in this task. Follow-ups: TASK-59 (discovery), TASK-60 (Settings > Projects, incl. one-click remove with Undo).
+
+OpenSpec change: new-thread-picker-add-folder
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #3 (merge commit 3c5f0498 on jk). The New thread project picker is now a keyboard-operable menu: projects with the current one checked, a divider, and "Add folder..." (existing pickWorkspace flow; existing paths are reused, cancel changes nothing). The no-projects New thread screen has the same button. OpenSpec change archived as 2026-12-06-new-thread-picker-add-folder; main spec openspec/specs/new-thread-project-picker/spec.md (10 scenarios). Follow-ups: TASK-59, TASK-60, TASK-68, TASK-73.
+<!-- SECTION:FINAL_SUMMARY:END -->

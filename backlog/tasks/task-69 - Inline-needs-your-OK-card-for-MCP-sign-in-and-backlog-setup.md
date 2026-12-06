@@ -1,12 +1,13 @@
 ---
 id: TASK-69
-title: Agent-requested MCP sign-in with an inline Authorize card
+title: Inline "needs your OK" card for MCP sign-in and backlog setup
 status: To Do
 assignee: []
 created_date: '2026-12-06T11:22:00Z'
-updated_date: '2026-12-06T11:25:04Z'
+updated_date: '2026-12-06T11:31:38Z'
 labels:
   - mcp
+  - backlog
 dependencies: []
 references:
   - openspec/changes/mcp-sign-in-ui/design.md
@@ -39,6 +40,9 @@ Open questions: whether the tool blocks the turn while waiting, or ends the turn
 - [ ] #2 Clicking Authorize signs in through the same flow as Settings, and the model gets back that the server is connected and can call its tools in the same turn
 - [ ] #3 Clicking Not now returns a declined result to the model and the server stays signed out
 - [ ] #4 The request is not offered to the model when no server needs sign-in
+- [ ] #5 When a thread's model calls backlog_init in a project with no backlog, the thread shows the same inline card (Set up / Not now) instead of a modal dialog
+- [ ] #6 A request from a worker thread also shows in its lead thread or the sidebar, so it does not wait unseen
+- [ ] #7 backlog_init never creates a backlog without the user's OK, including in a thread with no UI
 <!-- AC:END -->
 
 ## Comments
@@ -53,6 +57,14 @@ Backlog MCP interaction (checked 2026-12-06):
 - The 'set up a backlog' request already exists in this shape: the `backlog_init` tool, which the model calls when the user wants to keep an idea and the project has no backlog (prompt plugins/lifecycle/prompts/no-backlog.md). It asks with `ctx.ui.confirm`, which pi-gui shows as a modal dialog (apps/desktop/src/features/extensions/extension-session-ui.tsx), then runs `backlog init`, commits, and registers the server.
 - Gaps: the ask is a modal, not an inline card; in a worker thread nobody watches, the confirm blocks until someone opens that thread; and with no UI (`!ctx.hasUI`) it sets up the backlog without asking.
 - Option for the TASK-69 design: one inline 'needs your OK' card that MCP sign-in requests and backlog_init both use, with the same routing of worker requests to the lead thread or the sidebar.
+
+---
+
+created: 2026-12-06T11:31:38Z
+
+---
+
+2026-12-06: user agreed to widen this task to one shared inline card for both MCP sign-in requests and backlog_init (replacing its modal confirm), with worker requests surfaced to the lead thread or the sidebar. Acceptance criteria #5-#7 added.
 
 ---
 <!-- COMMENTS:END -->
