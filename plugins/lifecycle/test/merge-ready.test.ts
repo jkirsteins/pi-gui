@@ -67,18 +67,27 @@ function fakeExec(result: { code: number; stdout: string }) {
 test("merge readiness is refreshed only in monitor", async () => {
   const root = taskRoot("monitor");
   const ready = fakeExec({ code: 0, stdout: pr() });
-  assert.equal(await refreshMergeReady(root, "ship it", "monitor", ready.exec), "[Ready] ship it");
+  assert.deepEqual(await refreshMergeReady(root, "ship it", "monitor", ready.exec), {
+    name: "[Ready] ship it",
+    ready: true,
+  });
   assert.equal(readState(root)?.mergeReady, true);
   assert.deepEqual(ready.calls[0].slice(0, 3), ["gh", "pr", "view"]);
 
+  const numbered = fakeExec({ code: 0, stdout: pr({ number: 21 }) });
+  assert.equal((await refreshMergeReady(root, "ship it", "monitor", numbered.exec)).number, 21);
+
   const broken = fakeExec({ code: 1, stdout: "" });
   assert.equal(
-    await refreshMergeReady(root, "ship it", "monitor", broken.exec),
+    (await refreshMergeReady(root, "ship it", "monitor", broken.exec)).name,
     "[Monitor] ship it",
   );
   assert.equal(readState(root)?.mergeReady, false);
 
   const review = fakeExec({ code: 0, stdout: pr() });
-  assert.equal(await refreshMergeReady(root, "ship it", "review", review.exec), "[Review] ship it");
+  assert.equal(
+    (await refreshMergeReady(root, "ship it", "review", review.exec)).name,
+    "[Review] ship it",
+  );
   assert.equal(review.calls.length, 0);
 });

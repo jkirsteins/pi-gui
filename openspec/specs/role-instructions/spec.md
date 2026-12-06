@@ -152,6 +152,16 @@ The lead's instructions SHALL say that when the user decides to drop the task wi
 - **THEN** they contain `outcome: "closed"`, `gh pr close`, the phrase "only when the user decides" and the phrase "never to get past a failing gate"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead closes a task without merging only when the user decides it"`
 
+### Requirement: The merge card is the user's go-ahead
+
+The lead's Monitor instructions SHALL say that the app shows a merge card when the pull request is ready, that a `merge-approved` message counts as the user telling the lead to merge, and that the lead does not ask in prose whether to merge. The rule that the lead merges only on the user's word SHALL stay.
+
+#### Scenario: Lead Monitor instructions
+
+- **WHEN** the Monitor section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** it mentions `merge-approved` as the user telling the lead to merge, tells the lead not to ask in prose whether to merge, and still says to merge only when the user says so
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead treats the merge card as the go-ahead and does not ask in prose"`
+
 ### Requirement: The lead starts each worker once
 
 The lead's instructions SHALL tell it to start each worker role at most once per task and to send every later piece of work for a role (a failed gate, added scenarios, review fixes) to that role's existing thread with `send_message_to_thread`. They SHALL say workers are listed under Task state, a second thread for a role is refused, and an unknown (archived) worker may be replaced.
