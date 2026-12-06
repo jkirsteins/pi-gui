@@ -211,18 +211,27 @@ test("replaying the Sidebar hierarchy sequence creates one implementer", async (
   assert.deepEqual(Object.keys(readWorkers(wt)), ["implementer"]);
 });
 
-test("a child thread without a brief, or outside a task worktree, is not checked", async () => {
-  const { main, wt } = taskWorktree();
+test("a child thread without a brief is refused in a task worktree", async () => {
+  const { wt } = taskWorktree();
   const lead = await threadIn(wt, "lead");
   assert.equal(await lead.created(IMPLEMENTER, "1"), undefined);
   const before = readFileSync(join(wt, ".pi", "task", "workers.json"), "utf8");
-  const plain = await lead.create("Look into the logs and report.");
-  assert.equal(plain.verdict, undefined);
-  await plain.answer({ childSessionId: "sess-plain", childThreadId: "thr-plain" });
+  const plain = await lead.create("Look into the flaky test");
+  assert.equal(plain.verdict?.block, true);
+  assert.match(plain.verdict?.reason ?? "", /Role:/);
+  for (const word of ["implementer", "reviewer", "babysitter"])
+    assert.match(plain.verdict?.reason ?? "", new RegExp(word));
+  assert.equal(readFileSync(join(wt, ".pi", "task", "workers.json"), "utf8"), before);
+});
+
+test("a child thread outside a task worktree is not checked", async () => {
+  const { main } = taskWorktree();
   const seeded = { implementer: { sessionId: "sess-seed", threadId: "thr-seed", createdAt: "x" } };
   writeWorkers(main, seeded);
   const seededFile = readFileSync(join(main, ".pi", "task", "workers.json"), "utf8");
   const outside = await threadIn(main, "outside");
+  const plain = await outside.create("Look into the flaky test");
+  assert.equal(plain.verdict, undefined);
   const call = await outside.create(IMPLEMENTER);
   assert.equal(call.verdict, undefined);
   await call.answer({ childSessionId: "sess-out", childThreadId: "thr-out" });
@@ -230,7 +239,6 @@ test("a child thread without a brief, or outside a task worktree, is not checked
   assert.equal(bad.verdict, undefined);
   assert.equal(readFileSync(join(main, ".pi", "task", "workers.json"), "utf8"), seededFile);
   assert.deepEqual(readWorkers(main), seeded);
-  assert.equal(readFileSync(join(wt, ".pi", "task", "workers.json"), "utf8"), before);
 });
 
 test("a bad brief is refused before the child thread exists", async () => {

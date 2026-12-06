@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 
-async function lateInput(firstMessage: unknown, laterText: string) {
+interface Opts {
+  parent?: string;
+  saved?: unknown;
+  callSetStage?: boolean;
+}
+
+async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = {}) {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-role-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(main, "init", "-q", "-b", "main");
@@ -24,8 +30,10 @@ async function lateInput(firstMessage: unknown, laterText: string) {
   const efforts: unknown[] = [];
   const saved: { customType?: string; data?: unknown }[] = [];
   const entries: unknown[] = [
+    ...(opts.saved ? [{ type: "custom", customType: "lifecycle-role", data: opts.saved }] : []),
     { type: "message", message: { role: "user", content: firstMessage } },
   ];
+  const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) =>
       handlers.set(event, handler),
@@ -41,7 +49,11 @@ async function lateInput(firstMessage: unknown, laterText: string) {
       efforts.push(level);
     },
     appendEntry: (customType: string, data: unknown) => saved.push({ customType, data }),
-    registerTool: () => {},
+    registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
+      tools.set(tool.name, tool),
+    registerFlag: () => {},
+    getFlag: (flag: string) => (flag === "pi-gui-parent-session" ? opts.parent : undefined),
+    events: { emit: () => {} },
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
@@ -54,7 +66,12 @@ async function lateInput(firstMessage: unknown, laterText: string) {
   lifecycle(fakePi as never);
   await handlers.get("session_start")?.({}, ctx);
   await handlers.get("input")?.({ text: laterText }, ctx);
-  return { name, models, efforts, saved };
+  const stage = opts.callSetStage
+    ? ((await tools.get("set_stage")?.execute("t", { stage: "design", task_name: "x" }, undefined, undefined, ctx)) as {
+        content: { text: string }[];
+      })
+    : undefined;
+  return { name, models, efforts, saved, stage: stage?.content[0]?.text, wt };
 }
 
 test("a thread whose first message was a brief takes that role at a later message", async () => {
@@ -89,4 +106,58 @@ test("a thread whose first message was plain leads even if a later message is a 
   assert.equal((saved.at(-1)?.data as { role?: string })?.role, "lead");
   assert.equal(models.length, 0);
   assert.ok(!name?.startsWith("Reviewer"));
+});
+
+const BRIEF = "Role: implementer | Effort: medium | Task: Merge card\n\nBuild it.";
+
+test("a child thread without a brief is blocked and never leads", async () => {
+  const { saved } = await lateInput("Look into the flaky test", "Look into the flaky test", {
+    parent: "parent-1",
+  });
+  const last = saved.at(-1)?.data as { kind?: string; error?: string };
+  assert.equal(last.kind, "blocked");
+  assert.match(last.error ?? "", /started by another thread without a valid brief/);
+  assert.ok(!saved.some((e) => (e.data as { role?: string }).role === "lead"));
+});
+
+test("a child thread saved as lead takes the role from its first brief", async () => {
+  const { name, models, efforts, saved } = await lateInput(
+    BRIEF,
+    "Your turn ended before you finished",
+    { parent: "parent-1", saved: { kind: "role", role: "lead" } },
+  );
+  assert.equal(name, "Implementer: Merge card");
+  assert.equal(models.length, 1);
+  assert.deepEqual(efforts, ["medium"]);
+  assert.deepEqual(saved.at(-1)?.data, {
+    kind: "role",
+    role: "implementer",
+    task: "Merge card",
+    effort: "medium",
+  });
+});
+
+test("a child thread saved as lead without a brief is blocked and cannot change the stage", async () => {
+  const { saved, stage, wt } = await lateInput("Fix the sidebar", "Fix the sidebar", {
+    parent: "parent-1",
+    saved: { kind: "role", role: "lead" },
+    callSetStage: true,
+  });
+  assert.equal((saved.at(-1)?.data as { kind?: string }).kind, "blocked");
+  assert.match(stage ?? "", /Only the task lead/);
+  assert.equal(existsSync(join(wt, ".pi", "task", "state.json")), false);
+});
+
+test("a thread without a parent leads as before", async () => {
+  const a = await lateInput("Fix the sidebar", "Fix the sidebar");
+  assert.equal((a.saved.at(-1)?.data as { role?: string }).role, "lead");
+  const b = await lateInput("Fix the sidebar", "More", {
+    saved: { kind: "role", role: "lead" },
+  });
+  assert.equal(b.saved.length, 0);
+  const c = await lateInput("Fix the sidebar", "More", {
+    saved: { kind: "role", role: "lead" },
+    callSetStage: true,
+  });
+  assert.doesNotMatch(c.stage ?? "", /Only the task lead/);
 });
