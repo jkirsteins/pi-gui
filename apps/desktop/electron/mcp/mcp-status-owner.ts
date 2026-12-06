@@ -88,7 +88,8 @@ export class McpStatusOwner {
    * Reads again, or joins the read already running. A folder whose state is out of date is always
    * read. Otherwise `unless-recent` skips a read that finished in the last 30 s, `folder-shown`
    * reads, and `check-again` reads and makes every other folder count as out of date, since a
-   * global server's state is the same in all of them.
+   * global server's state is the same in all of them. `check-again` follows a change made in the
+   * app, so it never takes the answer of a read that started before it.
    */
   async refresh(workspaceId: string, mode: McpRefreshMode): Promise<McpWorkspaceStatus> {
     const entry = this.entry(workspaceId);
@@ -97,8 +98,12 @@ export class McpStatusOwner {
     if (entry.stale) {
       await this.readAfterChange(workspaceId);
     } else if (mode !== "unless-recent" || !recent) {
-      if (mode === "check-again") this.markOthersStale(workspaceId);
-      await this.read(workspaceId);
+      if (mode === "check-again") {
+        this.markOthersStale(workspaceId);
+        await this.readAfterChange(workspaceId);
+      } else {
+        await this.read(workspaceId);
+      }
     }
     return this.status(workspaceId);
   }
@@ -272,7 +277,7 @@ export class McpStatusOwner {
     }
   }
 
-  /** After a sign-in or sign-out, a read that started earlier may show the old state. */
+  /** After a change made in the app, a read that started earlier may show the old state. */
   private async readAfterChange(workspaceId: string): Promise<void> {
     const running = this.entry(workspaceId).reading;
     if (running) await running;

@@ -109,8 +109,8 @@ test("the authorization link is the line after pi's sign-in message", () => {
 test("reads of one folder run one at a time and a recent read can be skipped", async () => {
   const { host, runs, advance } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 30_000 });
-  const first = owner.refresh("w", "check-again");
-  const second = owner.refresh("w", "check-again");
+  const first = owner.refresh("w", "folder-shown");
+  const second = owner.refresh("w", "folder-shown");
   expect(runs).toHaveLength(1);
   expect(owner.get("w").checking).toBe(true);
   runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
@@ -344,4 +344,28 @@ test("the sign-in and read error paths that throw also lose URL credentials", as
   const error = published.at(-1)?.servers?.[0]?.error;
   expect(error).toBe("connect failed: https://h.example/mcp?\u2026");
   expect(error).not.toContain("SECRET");
+});
+
+test("check again after a config change never takes the answer of a read that started before it", async () => {
+  let configured = ["a"];
+  const { host, runs } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 30_000 });
+  const shown = owner.refresh("w", "folder-shown");
+  expect(runs).toHaveLength(1);
+
+  // Settings adds server b while that read is still running.
+  configured = ["a", "b"];
+  const checked = owner.refresh("w", "check-again");
+  expect(runs).toHaveLength(1);
+
+  runs[0]!.finish({ stdout: listing([{ name: "a", state: "connected", tools: ["t"] }]) });
+  await shown;
+  await settle();
+  expect(runs).toHaveLength(2);
+  runs[1]!.finish({
+    stdout: listing(configured.map((name) => ({ name, state: "connected", tools: ["t"] }))),
+  });
+  const status = await checked;
+  expect(status.servers?.map((server) => server.name)).toEqual(["a", "b"]);
+  expect(runs).toHaveLength(2);
 });
