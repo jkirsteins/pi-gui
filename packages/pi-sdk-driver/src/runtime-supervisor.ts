@@ -108,6 +108,8 @@ interface RuntimeContext {
   readonly settingsManager: SettingsManager;
   readonly packageManager: DefaultPackageManager;
   readonly resourceLoader: DefaultResourceLoader;
+  /** The array the loader holds for built-ins loaded by path; a reload refreshes it in place. */
+  readonly builtinPaths: string[];
   /** `registerProvider()` calls this workspace's extensions made, in call order. */
   extensionProviders: readonly ExtensionProviderRegistration[];
   nativeProviders: readonly ExtensionNativeProviderRegistration[];
@@ -562,17 +564,29 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     ];
   }
 
-  /** Load options for built-ins that ship as packages, which pi loads by path like a user's. */
-  private builtinPathLoaderOptions() {
-    const paths = additionalBuiltinExtensionPaths(this.builtinExtensions);
+  /**
+   * Load options for built-ins that ship as packages, which pi loads by path like a user's. The
+   * paths array is the one the loader holds, so a reload can refresh it in place.
+   */
+  private builtinPathLoaderOptions(paths: string[]) {
     const override = builtinExtensionsOverride(
       this.builtinExtensions,
       this.isBuiltinExtensionEnabled,
     );
     return {
-      ...(paths.length > 0 ? { additionalExtensionPaths: paths } : {}),
+      ...(this.builtinExtensions.some((builtin) => builtin.extensionPath)
+        ? { additionalExtensionPaths: paths }
+        : {}),
       ...(override ? { extensionsOverride: override } : {}),
     };
+  }
+
+  private currentBuiltinPaths(packageManager: DefaultPackageManager): Promise<string[]> {
+    return additionalBuiltinExtensionPaths(
+      this.builtinExtensions,
+      this.isBuiltinExtensionEnabled,
+      packageManager,
+    );
   }
 
   /** Resolves pi's add-ons as `builtin:<name>` resources, like `pi config` does. */
@@ -596,12 +610,13 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
 
     let settingsManager = SettingsManager.create(workspace.path, this.agentDir);
     let packageManager = this.createPackageManager(workspace.path, settingsManager);
+    let builtinPaths = await this.currentBuiltinPaths(packageManager);
     let resourceLoader = new DefaultResourceLoader({
       cwd: workspace.path,
       agentDir: this.agentDir,
       settingsManager,
       extensionFactories: this.inventoryExtensionFactories(),
-      ...this.builtinPathLoaderOptions(),
+      ...this.builtinPathLoaderOptions(builtinPaths),
     });
     try {
       await resourceLoader.reload();
@@ -623,12 +638,13 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
 
       settingsManager = fallbackSettingsManager;
       packageManager = this.createPackageManager(workspace.path, settingsManager);
+      builtinPaths = await this.currentBuiltinPaths(packageManager);
       resourceLoader = new DefaultResourceLoader({
         cwd: workspace.path,
         agentDir: this.agentDir,
         settingsManager,
         extensionFactories: this.inventoryExtensionFactories(),
-        ...this.builtinPathLoaderOptions(),
+        ...this.builtinPathLoaderOptions(builtinPaths),
       });
       await resourceLoader.reload();
     }
@@ -639,6 +655,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       settingsManager,
       packageManager,
       resourceLoader,
+      builtinPaths,
       extensionProviders: applied.accepted,
       nativeProviders: applied.acceptedNative,
       modelRuntime: applied.runtime,
@@ -659,6 +676,13 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   }
 
   private async reloadResources(context: RuntimeContext): Promise<void> {
+    if (this.builtinExtensions.some((builtin) => builtin.extensionPath)) {
+      context.builtinPaths.splice(
+        0,
+        context.builtinPaths.length,
+        ...(await this.currentBuiltinPaths(context.packageManager)),
+      );
+    }
     await context.resourceLoader.reload();
     const applied = await this.applyExtensionProviders(context.resourceLoader);
     context.extensionProviders = applied.accepted;

@@ -1,6 +1,7 @@
 import { access, realpath, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  getAgentDir,
   ModelRegistry,
   ModelRuntime,
   SessionManager,
@@ -65,6 +66,7 @@ import {
 import {
   additionalBuiltinExtensionPaths,
   builtinExtensionsOverride,
+  settingsPackageManager,
 } from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
 import {
@@ -362,7 +364,8 @@ export class SessionSupervisor {
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
   private readonly builtinExtensions: readonly InlineExtension[];
-  private readonly builtinExtensionPaths: readonly string[];
+  private readonly builtinExtensionList: readonly BuiltinExtension[];
+  private readonly isBuiltinEnabled: BuiltinExtensionEnabled;
   private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
@@ -386,13 +389,26 @@ export class SessionSupervisor {
       (options.catalogFilePath
         ? new JsonCatalogStore({ catalogFilePath: options.catalogFilePath })
         : new JsonCatalogStore());
-    this.createAgentSessionRuntimeImpl =
+    const createRuntime =
       options.createAgentSessionRuntimeImpl ?? createAgentSessionRuntimeWithNpmFallback;
+    this.createAgentSessionRuntimeImpl = async (createOptions) => {
+      const loaderOptions = createOptions?.resourceLoaderOptions;
+      if (loaderOptions && this.builtinExtensionList.some((builtin) => builtin.extensionPath)) {
+        const cwd = createOptions.cwd ?? process.cwd();
+        loaderOptions.additionalExtensionPaths = await additionalBuiltinExtensionPaths(
+          this.builtinExtensionList,
+          this.isBuiltinEnabled,
+          settingsPackageManager(cwd, createOptions.agentDir ?? this.agentDir ?? getAgentDir()),
+        );
+      }
+      return createRuntime(createOptions);
+    };
     this.builtinExtensions = gatedBuiltinExtensions(
       options.builtinExtensions ?? [],
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
-    this.builtinExtensionPaths = additionalBuiltinExtensionPaths(options.builtinExtensions ?? []);
+    this.builtinExtensionList = options.builtinExtensions ?? [];
+    this.isBuiltinEnabled = options.isBuiltinExtensionEnabled ?? (() => true);
     this.builtinExtensionsOverride = builtinExtensionsOverride(
       options.builtinExtensions ?? [],
       options.isBuiltinExtensionEnabled ?? (() => true),
@@ -425,9 +441,6 @@ export class SessionSupervisor {
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
       resourceLoaderOptions: {
-        ...(this.builtinExtensionPaths.length > 0
-          ? { additionalExtensionPaths: [...this.builtinExtensionPaths] }
-          : {}),
         ...(this.builtinExtensionsOverride
           ? { extensionsOverride: this.builtinExtensionsOverride }
           : {}),

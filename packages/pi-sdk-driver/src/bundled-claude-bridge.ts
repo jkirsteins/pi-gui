@@ -1,7 +1,11 @@
 import { accessSync, constants, readFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { LoadExtensionsResult } from "@earendil-works/pi-coding-agent";
+import {
+  DefaultPackageManager,
+  SettingsManager,
+  type LoadExtensionsResult,
+} from "@earendil-works/pi-coding-agent";
 import type { BuiltinExtension, BuiltinExtensionEnabled } from "./builtin-extensions.js";
 
 export const BUNDLED_CLAUDE_BRIDGE_NAME = "pi-gui-claude-bridge";
@@ -53,9 +57,42 @@ function packageNameOf(extensionPath: string): string | undefined {
   }
 }
 
-/** Paths pi should load in addition to what the user's settings list. */
-export function additionalBuiltinExtensionPaths(builtins: readonly BuiltinExtension[]): string[] {
-  return builtins.flatMap((builtin) => (builtin.extensionPath ? [builtin.extensionPath] : []));
+/**
+ * Paths pi should load in addition to what the user's settings list. A bundled bridge that is
+ * switched off, or that a user's own copy replaces, is left out so its factory never runs: it
+ * sets a process-wide key that makes the user's copy skip registering its provider.
+ */
+export async function additionalBuiltinExtensionPaths(
+  builtins: readonly BuiltinExtension[],
+  isEnabled: BuiltinExtensionEnabled,
+  packageManager: Pick<DefaultPackageManager, "resolve">,
+): Promise<string[]> {
+  const candidates = builtins.filter((builtin) => builtin.extensionPath && isEnabled(builtin.name));
+  if (candidates.length === 0) return [];
+  let userPaths: string[] = [];
+  try {
+    const resolved = await packageManager.resolve(() => Promise.resolve("skip"));
+    userPaths = resolved.extensions
+      .filter((resource) => resource.enabled)
+      .map((resource) => resource.path);
+  } catch {
+    // The override still drops the bundled copy after loading when a user copy is found.
+  }
+  return candidates.flatMap((builtin) => {
+    const own = builtin.extensionPath as string;
+    const packageName = packageNameOf(own);
+    const replaced = userPaths.some((path) => path !== own && packageNameOf(path) === packageName);
+    return replaced ? [] : [own];
+  });
+}
+
+/** A package manager over the user's settings for a folder, for deciding what to add. */
+export function settingsPackageManager(cwd: string, agentDir: string): DefaultPackageManager {
+  return new DefaultPackageManager({
+    cwd,
+    agentDir,
+    settingsManager: SettingsManager.create(cwd, agentDir),
+  });
 }
 
 /**

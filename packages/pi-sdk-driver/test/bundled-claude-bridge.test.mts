@@ -40,6 +40,8 @@ async function setup(options: {
     await writeFile(join(agentDir, "claude-bridge.json"), JSON.stringify(options.claudeBridgeJson));
   }
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  // Each test stands for a fresh process: the bridge's process-wide key must not carry over.
+  Reflect.deleteProperty(globalThis, Symbol.for("claude-bridge:activeStreamSimple"));
   const created: AgentSessionRuntime[] = [];
   const enabled = options.enabled ?? true;
   const driverOptions = {
@@ -170,7 +172,8 @@ await test("a claude path in the user's claude-bridge.json wins over the one on 
   assert.equal(await readFile(onPath.log, "utf8").catch(() => ""), "");
 });
 
-await test("a user's own pi-claude-bridge replaces the bundled one", async () => {
+/** A package named pi-claude-bridge that follows the real bridge's process-wide key rule. */
+async function userBridgePackage(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-claude-user-pkg-"));
   const pkg = join(root, "my-bridge");
   await mkdir(join(pkg, "src"), { recursive: true });
@@ -184,15 +187,29 @@ await test("a user's own pi-claude-bridge replaces the bundled one", async () =>
   );
   await writeFile(
     join(pkg, "src", "index.ts"),
-    `export default function (pi) {
-  pi.registerProvider("claude-bridge", {
+    `const KEY = Symbol.for("claude-bridge:activeStreamSimple");
+export default function (pi) {
+  const config = {
     baseUrl: "http://127.0.0.1:9", apiKey: "x", api: "openai-completions",
     models: [{ id: "mine", name: "Mine", reasoning: false, input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1000, maxTokens: 100 }],
-  });
+  };
+  const g = globalThis;
+  if (!g[KEY]) {
+    g[KEY] = () => undefined;
+    pi.registerProvider("claude-bridge", config);
+  } else {
+    pi.on("session_start", () => pi.registerProvider("claude-bridge", config));
+  }
+  pi.on("session_shutdown", () => { g[KEY] = undefined; });
 }
 `,
   );
+  return pkg;
+}
+
+await test("a user's own pi-claude-bridge replaces the bundled one", async () => {
+  const pkg = await userBridgePackage();
   const s = await setup({ packages: [pkg] });
   assert.deepEqual(await modelListBridgeModels(s), ["mine"]);
   const { workspace } = await s.driver.syncWorkspace(s.workspacePath);
@@ -215,4 +232,9 @@ await test("a switched-off bundled bridge is not loaded", async () => {
   const snapshot = await s.runtimeSupervisor.refreshRuntime(workspace);
   const record = snapshot.extensions.find((extension) => extension.displayName === "Claude bridge");
   assert.equal(record?.enabled, false);
+
+  const pkg = await userBridgePackage();
+  const withUserCopy = await setup({ enabled: false, packages: [pkg] });
+  assert.deepEqual(await modelListBridgeModels(withUserCopy), ["mine"]);
+  await finish(withUserCopy);
 });
