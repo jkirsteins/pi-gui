@@ -4,14 +4,14 @@ title: Inline "needs your OK" card for MCP sign-in and backlog setup
 status: To Do
 assignee: []
 created_date: '2026-12-06T11:22:00Z'
-updated_date: '2026-12-06T11:31:38Z'
+updated_date: '2026-12-06T14:36:55Z'
 labels:
   - mcp
   - backlog
 dependencies: []
 references:
   - openspec/changes/mcp-sign-in-ui/design.md
-priority: medium
+priority: high
 type: feature
 ordinal: 68000
 ---
