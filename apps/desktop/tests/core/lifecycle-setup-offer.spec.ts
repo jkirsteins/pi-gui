@@ -63,8 +63,7 @@ export default function scriptedProvider(pi) {
 }
 `;
 
-test("a task-worktree thread without OpenSpec shows Lifecycle off and the setup card", async () => {
-  test.setTimeout(120_000);
+async function launchUnsetProject() {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const repo = await makeGitWorkspace("lifecycle-setup-offer");
@@ -83,19 +82,32 @@ test("a task-worktree thread without OpenSpec shows Lifecycle off and the setup 
       compaction: { enabled: false },
     }),
   );
+  const primaryHead = (await run("git", ["rev-parse", "HEAD"], { cwd: repo })).stdout.trim();
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [worktree],
     scrubProviderEnv: true,
     testMode: "background",
   });
-  try {
-    const window = await harness.firstWindow();
-    await waitForWorkspaceByPath(window, worktree);
-    await startThreadFromSurface(window, { prompt: "Add a dark mode toggle." });
+  const window = await harness.firstWindow();
+  await waitForWorkspaceByPath(window, worktree);
+  await startThreadFromSurface(window, { prompt: "Add a dark mode toggle." });
+  const card = window.getByRole("region", { name: QUESTION });
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  const declined = async () =>
+    (
+      await run("git", ["config", "--local", "--get", "lifecycle.setup"], { cwd: repo }).catch(
+        () => ({ stdout: "" }),
+      )
+    ).stdout.trim();
+  const head = async () => (await run("git", ["rev-parse", "HEAD"], { cwd: repo })).stdout.trim();
+  return { harness, window, card, repo, primaryHead, declined, head };
+}
 
-    const card = window.getByRole("region", { name: QUESTION });
-    await expect(card).toBeVisible({ timeout: 30_000 });
+test("a task-worktree thread without OpenSpec shows Lifecycle off and the setup card", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, card, declined } = await launchUnsetProject();
+  try {
     const options = card.locator(".question-card__option");
     await expect(options).toHaveText([SETUP_OPTION, CONTINUE_OPTION]);
     await expect(options.first()).toHaveText(SETUP_OPTION);
@@ -107,10 +119,26 @@ test("a task-worktree thread without OpenSpec shows Lifecycle off and the setup 
       "Working without the lifecycle.",
     ]);
     await expect(window.getByTestId("extension-dock-summary")).toHaveText(OFF_STATUS);
-    const config = await run("git", ["config", "--local", "--get", "lifecycle.setup"], {
-      cwd: repo,
-    });
-    expect(config.stdout.trim()).toBe("declined");
+    expect(await declined()).toBe("declined");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("stop closes the setup card without setting up or declining", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, card, primaryHead, declined, head } = await launchUnsetProject();
+  try {
+    const stop = window.getByRole("button", { name: "Stop run", exact: true });
+    await expect(stop).toBeVisible();
+    await stop.click();
+
+    await expect(card).toHaveCount(0, { timeout: 10_000 });
+    await expect(stop).toHaveCount(0);
+    await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Send message");
+    await expect(window.locator(".timeline-item--assistant")).toHaveCount(0);
+    expect(await head()).toBe(primaryHead);
+    expect(await declined()).toBe("");
   } finally {
     await harness.close();
   }

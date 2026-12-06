@@ -17,5 +17,5 @@
 
 ## 4. Stop closes the setup card
 
-- [ ] 4.1 Add the test "stop closes the setup card without setting up or declining" to `apps/desktop/tests/core/lifecycle-setup-offer.spec.ts` and see it fail: press Stop while the card is open, then assert the card is gone, the run ended, no setup commit exists in the primary checkout and git config has no `lifecycle.setup` key.
+- [x] 4.1 Add the test "stop closes the setup card without setting up or declining" to `apps/desktop/tests/core/lifecycle-setup-offer.spec.ts` and see it fail: press Stop while the card is open, then assert the card is gone, the run ended, no setup commit exists in the primary checkout and git config has no `lifecycle.setup` key.
 - [ ] 4.2 In `packages/pi-sdk-driver`, make `cancelCurrentRun` resolve the session's pending dialog requests as cancelled and dismiss them in the renderer before awaiting `session.abort()`, with a driver test. Verify with the 4.1 test and `pnpm check`.
