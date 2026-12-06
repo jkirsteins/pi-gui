@@ -118,7 +118,7 @@ async function withScriptedApp(
   }
 }
 
-test("returns while an idle same-project recipient's turn is in flight", async () => {
+test("returns while an idle same-project recipients turn is in flight", async () => {
   test.setTimeout(90_000);
   await withScriptedApp(["tmd-same"], async ({ harness, window, pendingRequestCount }) => {
     await createNamedThread(window, "Recipient thread");
@@ -141,7 +141,7 @@ test("returns while an idle same-project recipient's turn is in flight", async (
   });
 });
 
-test("returns while an idle other-project recipient's turn is in flight", async () => {
+test("returns while an idle other-project recipients turn is in flight", async () => {
   test.setTimeout(90_000);
   await withScriptedApp(["tmd-alpha", "tmd-beta"], async ({ harness, window, workspaces }) => {
     await createNamedThread(window, "Recipient thread", { workspaceName: basename(workspaces[1]!) });
