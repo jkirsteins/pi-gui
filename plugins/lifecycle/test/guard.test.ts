@@ -35,3 +35,9 @@ test("the task state file can never be edited directly, at any stage", () => {
   }
   assert.equal(editAllowed("design", "/repo/wt/.pi/task/review-log.md", root), true);
 });
+
+test("the worker record can never be edited directly, at any stage", () => {
+  for (const stage of ["discuss", "design", "build", "review", "done"] as const) {
+    assert.equal(editAllowed(stage, "/repo/wt/.pi/task/workers.json", root), false, stage);
+  }
+});

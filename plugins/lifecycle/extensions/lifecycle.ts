@@ -40,6 +40,14 @@ import {
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
 import { pushGuard } from "../src/push-guard.ts";
+import {
+  createDecision,
+  createdChild,
+  readWorkers,
+  unreachableRole,
+  writeWorkers,
+  type WorkerRole,
+} from "../src/workers.ts";
 import { signalsTaskDone, TASK_DONE_EVENT } from "../src/task-done.ts";
 import {
   parseBacklogTask,
@@ -127,6 +135,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   let assignment: Assignment = { kind: "none" };
   let announced = false;
   let backlogRegistered = false;
+  /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
+  const reserved = new Map<string, WorkerRole>();
 
   async function locate(ctx: ExtensionContext): Promise<Place | undefined> {
     const checkout = await findCheckout(ctx.cwd, nodeExec);
@@ -300,6 +310,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
           `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
           `- Worktree: ${place.checkout.root}`,
           `- Primary checkout: ${place.checkout.primary}`,
+          workersLine(place.checkout.root),
           place.base
             ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
             : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
@@ -369,7 +380,32 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       });
   });
 
+  function workersLine(root: string): string {
+    const workers = Object.entries(readWorkers(root));
+    if (workers.length === 0) return "- Worker threads: there are no worker threads yet.";
+    return [
+      "- Worker threads (send later work to these with send_message_to_thread; a second thread for a role is refused):",
+      ...workers.map(([role, worker]) => `  - ${role}: session id ${worker.sessionId}`),
+    ].join("\n");
+  }
+
   pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName === "create_child_thread") {
+      place ??= await locate(ctx);
+      if (!place?.active) return;
+      const prompt = (event.input as { prompt?: unknown } | undefined)?.prompt;
+      if (typeof prompt !== "string") return;
+      // No await from here to the reservation: a parallel call must see it.
+      const decision = createDecision(
+        readWorkers(place.checkout.root),
+        [...reserved.values()],
+        prompt,
+        roleTable,
+      );
+      if (decision.kind === "block") return { block: true, reason: decision.reason };
+      if (decision.kind === "allow") reserved.set(event.toolCallId, decision.role);
+      return;
+    }
     if (event.toolName === "bash") {
       // No thread of a task pushes to a branch whose pull request is merged or closed.
       const command = (event.input as { command?: unknown } | undefined)?.command;
@@ -387,13 +423,48 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     const stage = stateOf(place).stage;
     const target = resolve(ctx.cwd, path);
     if (editAllowed(stage, target, place.checkout.root)) return;
-    const isState = relative(place.checkout.root, target) === join(".pi", "task", "state.json");
+    const rel = relative(place.checkout.root, target);
     return {
       block: true,
-      reason: isState
-        ? "The task state file changes only through the set_stage tool."
-        : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
+      reason:
+        rel === join(".pi", "task", "state.json")
+          ? "The task state file changes only through the set_stage tool."
+          : rel === join(".pi", "task", "workers.json")
+            ? "The worker record changes only through the lifecycle plugin, when a worker thread is created or can no longer be reached."
+            : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
+  });
+
+  pi.on("tool_result", async (event, ctx) => {
+    if (event.toolName === "create_child_thread") {
+      const role = reserved.get(event.toolCallId);
+      reserved.delete(event.toolCallId);
+      const child = createdChild(event.details);
+      if (!role || !child || event.isError || !place?.active) return;
+      const root = place.checkout.root;
+      writeWorkers(root, {
+        ...readWorkers(root),
+        [role]: { ...child, createdAt: new Date().toISOString() },
+      });
+      return;
+    }
+    if (event.toolName === "send_message_to_thread") {
+      place ??= await locate(ctx);
+      if (!place?.active) return;
+      const target = (event.input as { thread_id?: unknown } | undefined)?.thread_id;
+      if (typeof target !== "string") return;
+      const root = place.checkout.root;
+      const workers = readWorkers(root);
+      const role = unreachableRole(workers, target, event.details);
+      if (!role) return;
+      delete workers[role];
+      writeWorkers(root, workers);
+    }
+  });
+
+  // A call blocked by another extension or aborted skips tool_result; its reservation must not stay.
+  pi.on("tool_execution_end", (event) => {
+    reserved.delete(event.toolCallId);
   });
 
   async function gateAgent(

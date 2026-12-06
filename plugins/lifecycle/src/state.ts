@@ -101,7 +101,7 @@ function sharedGitDir(root: string): string | undefined {
   return existsSync(commonFile) ? resolve(gitDir, readFileSync(commonFile, "utf8").trim()) : gitDir;
 }
 
-function keepOutOfGit(root: string): void {
+export function keepOutOfGit(root: string): void {
   const gitDir = sharedGitDir(root);
   if (!gitDir) return;
   const exclude = join(gitDir, "info", "exclude");
