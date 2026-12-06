@@ -18,7 +18,7 @@ The implementer's instructions SHALL tell it to keep working until every scenari
 
 ### Requirement: The lead chooses implementer effort by a rule
 
-The lead's instructions SHALL give a rule for an implementer's effort: `medium` by default, `low` for mechanical work, `high` only after a worker at lower effort failed a gate or stopped early because it skipped work, or when the brief leaves real design decisions to the worker, and `xhigh` never on a first attempt. They SHALL tell the lead to ask the user, not raise effort, when a worker was wrong despite full context.
+The lead's instructions SHALL give a rule for an implementer's effort: `medium` by default, `low` for mechanical work, `high` only after an earlier worker on the task failed a gate or stopped early because it skipped work, and `xhigh` only after a worker at `high` failed the same way. They SHALL tell the lead to ask the user, not raise effort, when a worker was wrong despite full context.
 
 #### Scenario: Medium by default and low for mechanical work
 
@@ -26,11 +26,11 @@ The lead's instructions SHALL give a rule for an implementer's effort: `medium` 
 - **THEN** it says the implementer's effort is `medium` by default, and `low` for mechanical work
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts implementers at medium and uses low for mechanical work"`
 
-#### Scenario: High only for skipped work or open design, xhigh never first
+#### Scenario: High and xhigh only as escalation after skipped work
 
 - **WHEN** the Build section of the lead's instructions is read
-- **THEN** it says `high` is only for a worker that failed a gate or stopped early because it skipped work, or for a brief that leaves real design decisions to the worker, and that `xhigh` is never used on a first attempt
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead uses high only after skipped work or for open design and never xhigh first"`
+- **THEN** it says `high` is only for after an earlier worker failed a gate or stopped early because it skipped work, that `xhigh` is only for after a worker at `high` failed the same way, and it does not allow either for open design or difficulty up front
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead raises effort only after a worker skipped work"`
 
 #### Scenario: Wrong despite full context goes to the user
 
@@ -44,12 +44,12 @@ The lead's instructions SHALL give a rule for an implementer's effort: `medium` 
 - **THEN** they no longer say "Choose the effort from the difficulty of the work"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead no longer chooses effort from difficulty alone"`
 
-### Requirement: The lead states why effort is not medium
+### Requirement: The lead writes a reason line for raised effort
 
-The lead's instructions SHALL tell the lead to state, in the brief, the reason for any implementer effort other than `medium`.
+The lead's instructions SHALL tell the lead that a brief with an effort above the role's default needs a second line `Reason: <text>` naming what the earlier worker skipped, and that the plugin refuses such a brief without it.
 
-#### Scenario: A non-medium effort comes with a reason
+#### Scenario: The lead is told to add a Reason line
 
 - **WHEN** the Build section of the lead's instructions is read
-- **THEN** it says that for any implementer effort other than `medium`, the brief states why
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead states in the brief why an effort is not medium"`
+- **THEN** it says an effort above the role's default needs a `Reason:` line right after the header, and that a brief without it is refused
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead adds a Reason line when it raises effort"`
