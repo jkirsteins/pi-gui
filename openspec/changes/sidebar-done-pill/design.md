@@ -7,10 +7,12 @@
 ## Goals / Non-Goals
 
 **Goals:**
+
 - Done uses the base pill unchanged, overriding only border and text color.
 - Done text meets 4.5:1 in every preset, light and dark, selected or not.
 
 **Non-Goals:**
+
 - Changing any other stage's look, or the stage parsing in `stage-title.ts`.
 - Transparency mode.
 
