@@ -17,6 +17,7 @@
 - [x] 3.1 Add the tests "the approval tabs are the proposal, the specs under their capability and the design", "a change without a design has no Design tab", "a change without a proposal opens on its specs", "a blank proposal or design gets no tab" and "a long proposal is whole in its tab and cut in the summary" to `plugins/lifecycle/test/ask.test.ts`. Verify they fail before 3.2.
 - [x] 3.2 Add `designTabs(changeDir)` to `plugins/lifecycle/src/ask.ts` as described in design.md. Verify with the five `check.mjs` commands from the design-gate spec, and confirm the existing ask.test.ts tests still pass.
 - [x] 3.3 In `lifecycle.ts` `set_stage`, pass `{ signal, tabs: designTabs(dir) }` to `ctx.ui.confirm`, keeping `designSummary` as the message. Verify with `pnpm check` (the call compiles) and with the real surface check in 4.2.
+- [x] 3.4 Add `plugins/lifecycle/test/lifecycle-approval.test.ts`, which runs the real extension's `set_stage` from design to build with a stubbed `openspec`, a passing gate model and a recording `confirm`. Verify with its `check.mjs` command from the design-gate spec, and that it fails when the tabs are not passed.
 
 ## 4. Real surface check
 
