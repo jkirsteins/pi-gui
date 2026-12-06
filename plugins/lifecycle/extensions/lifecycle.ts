@@ -26,10 +26,20 @@ import {
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
+import {
+  assetsProblem,
+  FAILURE_PREFIX,
+  gitProblem,
+  looksLikeOpenSpecTaskWorktree,
+  problemsSection,
+  stateProblem,
+  unshown,
+} from "../src/failures.ts";
 import { editAllowed } from "../src/guard.ts";
 import {
   parseBacklogTask,
   resolveRole,
+  ROLES,
   roleLabel,
   sessionName,
   type RoleTable,
@@ -37,21 +47,30 @@ import {
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
   findCheckout,
+  loadState,
   readBase,
   readState,
+  stateFile,
   writeState,
   type Checkout,
   type TaskState,
 } from "../src/state.ts";
 
+const PROMPTS = ["always", "ask", "backlog", "no-backlog", "passive", ...ROLES] as const;
+type PromptName = (typeof PROMPTS)[number];
+
 interface Assets {
-  prompt: (name: string) => string;
+  prompt: (name: PromptName) => string;
   roleTable: RoleTable;
 }
 
+/** Reads every asset up front, so a missing file shows at load instead of in some later turn. */
 function loadAssets(root: string): Assets {
+  const prompts = Object.fromEntries(
+    PROMPTS.map((name) => [name, readFileSync(join(root, "prompts", `${name}.md`), "utf8").trim()]),
+  ) as Record<PromptName, string>;
   return {
-    prompt: (name) => readFileSync(join(root, "prompts", `${name}.md`), "utf8").trim(),
+    prompt: (name) => prompts[name],
     roleTable: JSON.parse(readFileSync(join(root, "roles.json"), "utf8")) as RoleTable,
   };
 }
@@ -101,11 +120,49 @@ function readTree(dir: string, base: string): GateFile[] {
 }
 
 /** The stage shares pi-gui's single status line with any warning; see src/dock.ts. */
-function showStage(ctx: ExtensionContext, stage: Stage): void {
+function showDock(ctx: ExtensionContext, text: string): void {
   if (!ctx.hasUI) return;
   const sessionId = ctx.sessionManager.getSessionId();
-  setDockStage(sessionId, `Stage: ${stageLabel(stage)}`);
+  setDockStage(sessionId, text);
   ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
+}
+
+function showStage(ctx: ExtensionContext, stage: Stage): void {
+  showDock(ctx, `Stage: ${stageLabel(stage)}`);
+}
+
+function showProblems(ctx: ExtensionContext): void {
+  showDock(ctx, `${FAILURE_PREFIX} (see the thread)`);
+}
+
+/** A before_agent_start result that tells the model every problem and the user each new one. */
+function problemsResult(
+  ctx: ExtensionContext,
+  systemPrompt: string,
+  problems: string[],
+  shown: Set<string>,
+) {
+  showProblems(ctx);
+  const fresh = unshown(problems, shown);
+  return {
+    systemPrompt: `${systemPrompt}\n\n${problemsSection(problems)}`,
+    ...(fresh.length > 0
+      ? { message: { customType: "lifecycle", content: fresh.join("\n"), display: true } }
+      : {}),
+  };
+}
+
+/** What loads in place of the lifecycle when its own files cannot be read. */
+function lifecycleUnavailable(pi: ExtensionAPI, problem: string) {
+  const shown = new Set<string>();
+  pi.on("before_agent_start", async (event, ctx) => {
+    const checkout = await findCheckout(ctx.cwd, nodeExec);
+    const applies = checkout
+      ? checkout.isTaskWorktree && existsSync(join(checkout.root, "openspec", "config.yaml"))
+      : looksLikeOpenSpecTaskWorktree(ctx.cwd);
+    if (!applies) return;
+    return problemsResult(ctx, event.systemPrompt, [problem], shown);
+  });
 }
 
 function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
@@ -113,10 +170,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   let assignment: Assignment = { kind: "none" };
   let announced = false;
   let backlogRegistered = false;
+  /** Set when git failed where the lifecycle should apply. A failed locate is not kept. */
+  let locateProblem: string | undefined;
+  const shownProblems = new Set<string>();
 
   async function locate(ctx: ExtensionContext): Promise<Place | undefined> {
+    locateProblem = undefined;
     const checkout = await findCheckout(ctx.cwd, nodeExec);
     if (!checkout) {
+      if (looksLikeOpenSpecTaskWorktree(ctx.cwd)) {
+        locateProblem = gitProblem(ctx.cwd);
+        return undefined;
+      }
       // Not a git repository: no lifecycle, but the folder can still keep a backlog.
       const here = { root: ctx.cwd, primary: ctx.cwd, isTaskWorktree: false };
       return {
@@ -251,7 +316,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     }
     if (next.kind === "role") {
       // A thread the user starts in a task worktree leads that task. Its model is the user's choice.
-      if (!readState(place.checkout.root)) writeState(place.checkout.root, { stage: "discuss" });
+      // An unreadable state file is kept for the user to fix, never replaced.
+      if ("missing" in loadState(place.checkout.root))
+        writeState(place.checkout.root, { stage: "discuss" });
     }
     remember(next);
     return { action: "continue" as const };
@@ -259,10 +326,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
 
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
-    if (!place) return;
+    if (!place)
+      return locateProblem
+        ? problemsResult(ctx, event.systemPrompt, [locateProblem], shownProblems)
+        : undefined;
     const sections: string[] = [];
     const files: string[] = [];
-    const add = (name: string) => {
+    const problems: string[] = [];
+    const add = (name: PromptName) => {
       sections.push(prompt(name));
       files.push(`prompts/${name}.md`);
     };
@@ -274,6 +345,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     if (ctx.hasUI && mayAskUser(place.active, assignment)) add("ask");
     if (place.active) {
       const state = stateOf(place);
+      const loaded = loadState(place.checkout.root);
+      if ("error" in loaded)
+        problems.push(stateProblem(stateFile(place.checkout.root), loaded.error));
       add("always");
       if (assignment.kind === "role") add(assignment.role);
       add(backlogPrompt);
@@ -303,6 +377,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       }
       nameLead(place);
       showStage(ctx, state.stage);
+      if (problems.length > 0) {
+        showProblems(ctx);
+        sections.push(problemsSection(problems));
+        message = [...unshown(problems, shownProblems), ...(message ? [message] : [])].join("\n");
+      }
     } else if (
       !place.checkout.isTaskWorktree &&
       existsSync(join(place.checkout.root, "openspec", "config.yaml"))
@@ -525,7 +604,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     parameters: { type: "object", properties: { stage: stageParam }, required: ["stage"] } as never,
     async execute(_id, params, _signal, _onUpdate, ctx) {
       place ??= await locate(ctx);
-      if (!place?.active) return text("The task lifecycle is not active in this folder.");
+      if (!place?.active)
+        return text(locateProblem ?? "The task lifecycle is not active in this folder.");
       const stage = (params as { stage?: unknown }).stage;
       if (!isStage(stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
       const gate = await scriptGate(place, stage, stateOf(place));
@@ -564,9 +644,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     } as never,
     async execute(_id, params, signal, _onUpdate, ctx) {
       place ??= await locate(ctx);
-      if (!place?.active) return text("The task lifecycle is not active in this folder.");
+      if (!place?.active)
+        return text(locateProblem ?? "The task lifecycle is not active in this folder.");
       if (assignment.kind !== "role" || assignment.role !== "lead")
         return text("Only the task lead changes the stage. Report to your parent thread instead.");
+      const loaded = loadState(place.checkout.root);
+      if ("error" in loaded)
+        return text(stateProblem(stateFile(place.checkout.root), loaded.error));
       const input = params as {
         stage?: unknown;
         task_name?: unknown;
@@ -664,7 +748,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
 
 /** Creates the lifecycle extension reading its prompts and roles table from `root`. */
 export function createLifecycle(root: string) {
-  return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root));
+  return (pi: ExtensionAPI) => {
+    let assets: Assets;
+    try {
+      assets = loadAssets(root);
+    } catch (error) {
+      // pi would drop a factory that throws with only a load error, and the thread would run
+      // silently without the lifecycle.
+      lifecycleUnavailable(pi, assetsProblem(error));
+      return;
+    }
+    lifecycle(pi, assets);
+  };
 }
 
 // The root comes from the file's own location, so this works when pi loads the plugin as a package.
