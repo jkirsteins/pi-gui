@@ -4,6 +4,7 @@ title: Deferred tools found by tool_search are uncallable on claude-bridge model
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:44:17Z'
+updated_date: '2026-12-06T15:46:26Z'
 labels:
   - claude-bridge
   - tools
@@ -39,3 +40,9 @@ Possible fix locations: pi-claude-bridge (refresh/restart MCP tool list when con
 - [ ] #2 The name tool_search reports is the name the model must use to call the tool on that provider
 - [ ] #3 Lead threads can read the backlog workflow overview and archive tasks through MCP without falling back to the CLI
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Checked 2026-12-06: on the next user turn the tools loaded by tool_search do show up, but only under the bridge-prefixed name (mcp__custom-tools__mcp__backlog__task_archive). Calling it with a fake ID reached the backlog server ("Task TASK-99999 not found."). So the bug is limited to the same turn: they can't be called in the turn where tool_search runs, and tool_search reports a name that doesn't work. The workaround is to run tool_search, end the turn, and call the tool on the next turn.
+<!-- SECTION:NOTES:END -->
