@@ -4,6 +4,7 @@ title: Offer to merge a ready pull request from a question card
 status: In Progress
 assignee: []
 created_date: '2026-12-06T19:39:25Z'
+updated_date: '2026-12-06T19:51:22Z'
 labels: []
 dependencies: []
 references:
@@ -33,3 +34,9 @@ Shape agreed with the user:
 - [ ] #4 Not yet merges nothing
 - [ ] #5 Every scenario in the OpenSpec change has a runnable check
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06. OpenSpec change: offer-merge-when-ready (worktree pi/can-we-move-these-e3e470, draft PR #25). Spike: pi.sendUserMessage is not drawn in the transcript, so Merge sends a displayed custom message of type merge-approved instead; see the change's design.md.
+<!-- SECTION:NOTES:END -->
