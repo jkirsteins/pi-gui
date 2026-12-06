@@ -70,6 +70,11 @@ export interface ScheduledTaskOwner {
   deleteScheduledTask(id: string): Promise<DesktopAppState>;
   beginScheduledTaskInterview(): Promise<DesktopAppState>;
   fireDueScheduledTasks(now?: Date): Promise<DesktopAppState>;
+  /**
+   * Pauses the active tasks that target any of these threads, because they are being
+   * archived. Records no error and no run; the caller publishes the new state.
+   */
+  pauseScheduledTasksForArchivedThreads(threads: readonly SessionRef[]): Promise<void>;
   createScheduledTaskToolResult(
     parentRef: SessionRef,
     input: CreateScheduledTaskInput,
@@ -206,6 +211,8 @@ export function createScheduledTaskOwner(store: ScheduledTaskOwnerHost): Schedul
     deleteScheduledTask: (id) => enqueueMutation(() => deleteScheduledTask(store, id)),
     beginScheduledTaskInterview: () => enqueueMutation(() => beginScheduledTaskInterview(store)),
     fireDueScheduledTasks: (now) => fireDueScheduledTasks(store, now ?? new Date()),
+    pauseScheduledTasksForArchivedThreads: (threads) =>
+      enqueueMutation(() => pauseScheduledTasksForArchivedThreads(store, threads)),
     createScheduledTaskToolResult: (parentRef, input) =>
       enqueueMutation(() => createScheduledTaskToolResult(store, parentRef, input)),
     listScheduledTasksToolResult: () => enqueueMutation(() => listScheduledTasksToolResult(store)),
@@ -423,6 +430,41 @@ async function updateScheduledTask(
     current.map((task) => (task.id === id ? updated : task)),
     true,
   );
+}
+
+function targetsAnyThread(task: ScheduledTaskRecord, threads: readonly SessionRef[]): boolean {
+  const target = task.target;
+  return (
+    target.kind === "existing-thread" &&
+    threads.some(
+      (thread) =>
+        thread.workspaceId === target.workspaceId && thread.sessionId === target.sessionId,
+    )
+  );
+}
+
+async function pauseScheduledTasksForArchivedThreads(
+  store: ScheduledTaskOwnerHost,
+  threads: readonly SessionRef[],
+): Promise<void> {
+  await store.initialize();
+  const current = store.scheduledTasks();
+  if (
+    !store.canWriteScheduledTasks() ||
+    !current.some((task) => task.status === "active" && targetsAnyThread(task, threads))
+  ) {
+    return;
+  }
+  const updatedAt = nowIso(new Date());
+  store.replaceScheduledTasks(
+    current.map((task) =>
+      task.status === "active" && targetsAnyThread(task, threads)
+        ? { ...cloneTask(task), status: "paused", updatedAt, nextRunAt: undefined }
+        : cloneTask(task),
+    ),
+  );
+  await store.persistScheduledTasks();
+  store.rescheduleScheduledTasks();
 }
 
 async function deleteScheduledTask(

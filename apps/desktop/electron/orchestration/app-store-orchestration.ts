@@ -149,6 +149,11 @@ export interface OrchestrationOwner {
   /** At startup, reports runs the parent started that the app quit before they ended. */
   reportInterruptedChildRuns(): Promise<void>;
   cancelChildRunsForParent(parentRef: SessionRef): Promise<void>;
+  /**
+   * Forgets the completion notice owed for a child thread, for a stop whose parent needs no
+   * report: the parent asked for it, or is being archived or finished with it.
+   */
+  dropChildNotice(childRef: SessionRef): Promise<void>;
   sendChildThreadFollowUp(input: SendChildThreadFollowUpInput): Promise<DesktopAppState>;
   setChildSupervisionLoopGate(input: SetChildSupervisionLoopInput): Promise<DesktopAppState>;
   hydrateOrchestrationChildren(): Promise<void>;
@@ -190,6 +195,7 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     handleChildSessionEvent: (event) => handleChildSessionEvent(store, event),
     reportInterruptedChildRuns: () => reportInterruptedChildRuns(store),
     cancelChildRunsForParent: (parentRef) => cancelChildRunsForParent(store, parentRef),
+    dropChildNotice: (childRef) => dropChildNotice(store, childRef),
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
     setChildSupervisionLoopGate: (input) => setChildSupervisionLoopGate(store, input),
     hydrateOrchestrationChildren: () => hydrateOrchestrationChildren(store),
@@ -567,6 +573,16 @@ async function cancelChildRunsForParent(
         child.parentSessionId === parentRef.sessionId,
     );
   await Promise.all(children.map((child) => cancelChildRun(store, child)));
+}
+
+async function dropChildNotice(store: OrchestrationOwnerHost, childRef: SessionRef): Promise<void> {
+  const key = sessionKey(childRef);
+  const owed = store
+    .orchestrationChildren()
+    .filter((child) => child.noticeDue && sessionKey(childSessionRef(child)) === key);
+  if (owed.length === 0) return;
+  for (const child of owed) setNoticeDue(store, child.id, undefined);
+  await store.persistUiState();
 }
 
 async function createChildThreadToolResult(

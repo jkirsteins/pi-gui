@@ -510,6 +510,11 @@ export class DesktopAppStore {
       ensureSessionReady: (sessionRef) => this.ensureSessionReady(sessionRef),
       cancelPendingDialogsForSession: (sessionRef, options) =>
         this.cancelPendingDialogsForSession(sessionRef, options),
+      stopThreadRunIfBusy: async (sessionRef, stopOptions) => {
+        await this.stopThreadRunIfBusy(sessionRef, stopOptions);
+      },
+      pauseScheduledTasksForArchivedThreads: (threads) =>
+        this.scheduledTaskOwner.pauseScheduledTasksForArchivedThreads(threads),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
@@ -1238,6 +1243,29 @@ export class DesktopAppStore {
     messageId: string,
   ): Promise<DesktopAppState> {
     return this.conversationOwner.steerQueuedComposerMessage(sessionRef, messageId);
+  }
+
+  /**
+   * The Stop button's steps (close questions, end the run, drop the queue) for a thread that
+   * is running or has queued messages. Returns whether there was anything to stop.
+   * `dropNotice` forgets the completion notice its parent would get for the stopped run.
+   */
+  private async stopThreadRunIfBusy(
+    sessionRef: SessionRef,
+    options: { readonly dropNotice?: boolean } = {},
+  ): Promise<boolean> {
+    if (options.dropNotice) {
+      await this.orchestrationOwner.dropChildNotice(sessionRef);
+    }
+    const session = this.sessionFromState(sessionRef);
+    if (
+      !session ||
+      (session.status !== "running" && this.getQueuedComposerMessages(sessionRef).length === 0)
+    ) {
+      return false;
+    }
+    await this.conversationOwner.cancelCurrentRun(sessionRef);
+    return true;
   }
 
   async cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState> {

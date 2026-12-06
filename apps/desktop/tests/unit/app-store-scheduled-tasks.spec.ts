@@ -27,6 +27,8 @@ interface ScheduledTaskTestHost extends ScheduledTaskOwnerHost {
   tasks: ScheduledTaskRecord[];
   deliverCalls: { readonly sessionRef: SessionRef; readonly text: string }[];
   transcripts: Map<string, TranscriptMessage[]>;
+  missingSessionIds: string[];
+  archivedSessionIds: string[];
 }
 
 function sessionRecord(status: SessionRecord["status"] = "idle"): SessionRecord {
@@ -75,6 +77,8 @@ function createHost(
     tasks: [...(options.tasks ?? [])],
     deliverCalls: [],
     transcripts: new Map(),
+    missingSessionIds: [...(options.missingSessionIds ?? [])],
+    archivedSessionIds: [archivedSessionId],
     driver: {
       createSession: async () => {
         throw new Error("createSession should not run in these tests");
@@ -97,23 +101,16 @@ function createHost(
     workspaces: () => [],
     workspaceRefFromState: (id) => (id === workspaceId ? workspaceRef : undefined),
     sessionFromState: (ref) => {
-      if (ref.workspaceId !== workspaceId || options.missingSessionIds?.includes(ref.sessionId)) {
+      if (ref.workspaceId !== workspaceId || host.missingSessionIds.includes(ref.sessionId)) {
         return undefined;
       }
-      if (ref.sessionId === sessionId) {
-        return sessionRecord(options.sessionStatus);
+      if (![sessionId, otherSessionId, archivedSessionId].includes(ref.sessionId)) {
+        return undefined;
       }
-      if (ref.sessionId === otherSessionId) {
-        return { ...sessionRecord(), id: otherSessionId };
-      }
-      if (ref.sessionId === archivedSessionId) {
-        return {
-          ...sessionRecord(),
-          id: archivedSessionId,
-          archivedAt: "2026-09-21T11:30:00.000Z",
-        };
-      }
-      return undefined;
+      const record = { ...sessionRecord(options.sessionStatus), id: ref.sessionId };
+      return host.archivedSessionIds.includes(ref.sessionId)
+        ? { ...record, archivedAt: "2026-09-21T11:30:00.000Z" }
+        : record;
     },
     createForegroundSession: async () => snapshotFrom(host),
     seedSession: (_snapshot: SessionSnapshot) => undefined,
@@ -613,4 +610,41 @@ test("session_id current binds the calling thread in create and update", async (
     workspaceId,
     sessionId: otherSessionId,
   });
+});
+
+test("pausing for archived threads records no error and the task does not fire", async () => {
+  const other = dueIntervalTask({
+    id: "task-2",
+    target: { kind: "existing-thread", workspaceId, sessionId: otherSessionId },
+  });
+  const earlierRun = {
+    id: "run-1",
+    sessionId,
+    workspaceId,
+    firedAt: "2026-09-21T11:50:00.000Z",
+    instruction: "Say ping",
+    outcome: "started" as const,
+  };
+  const host = createHost({
+    tasks: [dueIntervalTask({ nextRunAt: "2026-09-21T12:10:00.000Z", runs: [earlierRun] }), other],
+  });
+  let persisted = 0;
+  host.persistScheduledTasks = async () => {
+    persisted += 1;
+  };
+  const owner = createScheduledTaskOwner(host);
+  await owner.pauseScheduledTasksForArchivedThreads([sessionRef]);
+  expect(persisted).toBe(1);
+  expect(host.tasks[0]).toMatchObject({ status: "paused", runs: [earlierRun] });
+  expect(host.tasks[0]?.nextRunAt).toBeUndefined();
+  expect(host.tasks[0]?.lastError).toBeUndefined();
+  expect(host.tasks[1]).toEqual(other);
+
+  // The thread is archived now; the former next run time passes.
+  host.archivedSessionIds.push(sessionId);
+  await owner.fireDueScheduledTasks(new Date("2026-09-21T12:20:00.000Z"));
+  expect(host.tasks[0]?.status).toBe("paused");
+  expect(host.tasks[0]?.lastError).toBeUndefined();
+  expect(host.tasks[0]?.runs).toEqual([earlierRun]);
+  expect(host.deliverCalls.map((call) => call.sessionRef.sessionId)).toEqual([otherSessionId]);
 });

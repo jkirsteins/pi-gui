@@ -9,8 +9,8 @@ Write each named test first, see it fail, then implement. Commit and push after 
 
 ## 2. Archive stops work (spec: thread-archive)
 
-- [ ] 2.1 Add "pausing for archived threads records no error and the task does not fire" to the unit spec; add the scheduled-task owner method that pauses active existing-thread schedules of given threads without touching `lastError` or `runs`
-- [ ] 2.2 Write `apps/desktop/tests/core/thread-archive-stops-work.spec.ts` with "archiving a parent stops its running child, drops its queued message and pauses its schedule" and "unarchiving a thread leaves its schedule paused"; then make `archiveSession` run the Stop steps for each busy archived thread and pause their schedules
+- [x] 2.1 Add "pausing for archived threads records no error and the task does not fire" to the unit spec; add the scheduled-task owner method that pauses active existing-thread schedules of given threads without touching `lastError` or `runs`
+- [x] 2.2 Write `apps/desktop/tests/core/thread-archive-stops-work.spec.ts` with "archiving a parent stops its running child, drops its queued message and pauses its schedule" and "unarchiving a thread leaves its schedule paused"; then make `archiveSession` run the Stop steps for each busy archived thread and pause their schedules
 
 ## 3. Stop and urgent message (spec: child-thread-control)
 
