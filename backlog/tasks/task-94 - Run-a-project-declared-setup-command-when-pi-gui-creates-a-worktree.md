@@ -4,6 +4,7 @@ title: Run a project-declared setup command when pi-gui creates a worktree
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:21:51Z'
+updated_date: '2026-12-06T15:42:22Z'
 labels:
   - fork
   - desktop
@@ -61,3 +62,9 @@ Related: TASK-29 (worktree cleanup on task close), TASK-31 (new-machine setup, w
 - [ ] #7 The config file format, the environment variable and the approval behaviour are documented in a file under docs/
 - [ ] #8 On the real Electron app, creating a Worktree thread in a fixture repository with a setup command produces the command's marker file in the new worktree (Playwright e2e test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: archived at the user's choice after measuring the problem. Across 58 agent threads in that day's 18 pi-gui worktrees, agents installed on their own (about 11s per install), 8 threads lost a turn or so to a missing-module error first, and none skipped checks. That does not justify a config format, approval prompt and status UI. Replaced by TASK-95, a one-line instruction in AGENTS.md. Restore this task if setup becomes slow (minutes), needs secrets, or is needed across many repositories.
+<!-- SECTION:NOTES:END -->
