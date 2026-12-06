@@ -100,7 +100,7 @@ The system SHALL close a thread's open questions unanswered when the user stops 
 
 ### Requirement: An agent can ask the user to choose
 
-The system SHALL offer agents an `ask_user` tool that takes a question and 2 to 4 distinct options, shows them to the user, and reports the user's choice, or that the question was closed without one. The tool SHALL refuse to ask for a worker of a task, which puts its questions to its lead, and for a thread whose brief could not be read.
+The system SHALL offer agents an `ask_user` tool that takes a question, a context and 2 to 4 distinct options, shows them to the user, and reports the user's choice, or that the question was closed without one. The context is markdown that lets the user decide without reading the agent's tool calls. The tool SHALL refuse to ask for a worker of a task, which puts its questions to its lead, and for a thread whose brief could not be read.
 
 #### Scenario: Who may ask
 
@@ -110,9 +110,21 @@ The system SHALL offer agents an `ask_user` tool that takes a question and 2 to 
 
 #### Scenario: Bad question
 
-- **WHEN** the question is empty, or there are fewer than 2 or more than 4 options, or an option is empty or repeated
+- **WHEN** the question or the context is missing or empty, or there are fewer than 2 or more than 4 options, or an option is empty or repeated
 - **THEN** the tool refuses and says what to fix
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a question needs text and two to four distinct options"`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a question needs text, context and two to four distinct options"`
+
+#### Scenario: Question with context
+
+- **WHEN** an agent asks a question that spans several lines, with a context
+- **THEN** the question is shown as one line, and the context is shown under it
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "the question is one line and the context follows it"`
+
+#### Scenario: What the context must say
+
+- **WHEN** an agent reads how to ask the user
+- **THEN** it is told to write the context in simplified technical English, to say what it found, to give each option's impact on the user, cost and risk, to compare the options and say why it recommends one, and to explain every task or name the user has not seen
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the ask guidance says what a question's context must explain"`
 
 #### Scenario: Option picked
 
@@ -163,3 +175,25 @@ The system SHALL close a thread's open questions unanswered when the user archiv
 - **WHEN** a thread has an open choice and the user archives the thread
 - **THEN** the thread is archived, no question is left open for it, and when the user unarchives it no question card is shown
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "archiving a thread closes its open questions"`
+
+### Requirement: A question shows its context
+
+The system SHALL show the first line of a question's title as the card's heading and the rest of the title as rendered markdown under it, in a box that scrolls inside the card with no length limit. An OS notification for a question SHALL show only the first line.
+
+#### Scenario: Choice with a long markdown context
+
+- **WHEN** a thread is asked to choose, with a title whose first line is the question and whose other lines are markdown with a heading, a table and 40 list items
+- **THEN** the card's heading is only the question, the heading, table and list items are rendered, the context scrolls inside the card, and the options are shown
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a question's context under its first line renders as scrollable markdown"`
+
+#### Scenario: Splitting a title
+
+- **WHEN** a question's title is one line, or one line followed by more lines
+- **THEN** the first line is the heading, and the other lines, trimmed, are the context, which is empty for a one-line title
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/question-dialogs.spec.ts -g "a question's first line is its heading and the lines after it are its context"`
+
+#### Scenario: Notification for a question with context
+
+- **WHEN** a thread that the user is not viewing asks a question with a context
+- **THEN** a notification is logged whose text has the question and none of the context
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/notifications.spec.ts -g "a question's notification shows only the question"`
