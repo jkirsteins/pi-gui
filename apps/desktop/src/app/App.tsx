@@ -723,6 +723,7 @@ export default function App() {
       : undefined,
     threadSidebarModel,
     threadShortcutOrderRef,
+    expandedThreadKeys: expandedThreads[0],
     selectThread: (target) => selectThreadRef.current(target),
     threadSearch,
     workbench,

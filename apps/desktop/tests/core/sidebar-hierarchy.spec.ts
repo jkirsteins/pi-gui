@@ -92,11 +92,15 @@ async function launchSidebar(
         ]
       : [],
   );
-  // The list orders by last interaction, so give each thread its own minute, oldest first.
+  // The list orders by last interaction, so give each thread its own second, oldest first.
+  // Anchored just after local midnight, not before now, so every thread is in "Today"
+  // however early in the local day the test runs; a time after now still counts as today.
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
   const lastInteractedAtBySession = Object.fromEntries(
     threads.map((thread, index) => [
       `${workspacePath}:${idOf(thread.title)}`,
-      new Date(now - (threads.length - index) * 60_000).toISOString(),
+      new Date(startOfToday.getTime() + (index + 1) * 1000).toISOString(),
     ]),
   );
   await writeFile(
@@ -730,6 +734,18 @@ test("hidden workers get no shortcut slot", async () => {
     await expect(row("Hidden worker")).toHaveCount(0);
     await window.keyboard.press(desktopShortcut("2"));
     await expect(row("Next thread")).toHaveClass(/session-row--active/);
+
+    // With the sidebar hidden the shortcut order is built without it; the same slots hold.
+    await row("Parent thread").locator(".session-row__select").click();
+    await expect(row("Parent thread")).toHaveClass(/session-row--active/);
+    await window.keyboard.press(desktopShortcut("B"));
+    await expect(window.locator(".sidebar")).toHaveCount(0);
+    await window.keyboard.press(desktopShortcut("2"));
+    await expect(window.locator(".chat-header__title")).toHaveText("Next thread");
+    await window.keyboard.press(desktopShortcut("B"));
+    await expect(window.locator(".sidebar")).toHaveCount(1);
+    await row("Parent thread").locator(".session-row__select").click();
+    await expect(row("Parent thread")).toHaveClass(/session-row--active/);
 
     await window.getByRole("button", EXPAND("Parent thread")).click();
     await expect(row("Hidden worker")).toBeVisible();

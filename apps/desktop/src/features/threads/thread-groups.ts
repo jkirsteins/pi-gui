@@ -192,7 +192,7 @@ function nestThreads(
   return entries.map((entry) => build(sessionThreadKey(entry)));
 }
 
-/** Lists the rows a tree shows. With no `expanded` set every parent counts as open. */
+/** Lists the rows a tree shows. With no `expanded` set it lists every row, hidden or not. */
 export function flattenThreadTrees(
   roots: readonly ThreadListEntry[],
   expanded?: ReadonlySet<string>,
@@ -318,8 +318,8 @@ export interface VisibleThreadShortcutOptions {
   readonly archivedOpen?: boolean;
   /** Folder groups folded shut in the sidebar; their rows are not on screen. */
   readonly collapsedWorkspaceIds?: readonly string[];
-  /** Parents the sidebar shows open; every parent counts as open when omitted. */
-  readonly expandedThreadKeys?: ReadonlySet<string>;
+  /** Parents the sidebar shows open; the children of any other parent have no slot. */
+  readonly expandedThreadKeys: ReadonlySet<string>;
 }
 
 export function visibleThreadShortcutOrder(
