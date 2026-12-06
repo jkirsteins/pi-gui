@@ -26,6 +26,13 @@ files:
 extraResources:
   - from: resources/icon.png
     to: icon.png
+  # The task lifecycle reads these at runtime; main resolves them from Resources/lifecycle.
+  - from: ../../plugins/lifecycle
+    to: lifecycle
+    filter:
+      - prompts/**
+      - roles.json
+      - skills/**
 
 asar: true
 asarUnpack:

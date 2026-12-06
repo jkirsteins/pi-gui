@@ -19,7 +19,7 @@
 
 ## 4. Packaged app
 
-- [ ] 4.1 Copy `plugins/lifecycle/{prompts,roles.json,skills}` into `Resources/lifecycle` through `extraResources` in `apps/desktop/electron-builder.yml`. Add `apps/desktop/tests/production/packaged-lifecycle.spec.ts` and a `test:prod:packaged-lifecycle` script (`pnpm run package:dir`, then that spec) that checks the "Task lifecycle" row, the seven skills under "pi-gui skills", no load error, and skill paths inside the app's resources. Verify: `pnpm --dir apps/desktop run test:prod:packaged-lifecycle` passes.
+- [x] 4.1 Copy `plugins/lifecycle/{prompts,roles.json,skills}` into `Resources/lifecycle` through `extraResources` in `apps/desktop/electron-builder.yml`. Add `apps/desktop/tests/production/packaged-lifecycle.spec.ts` and a `test:prod:packaged-lifecycle` script (`pnpm run package:dir`, then that spec) that checks the "Task lifecycle" row, the seven skills under "pi-gui skills", no load error, and skill paths inside the app's resources. Verify: `pnpm --dir apps/desktop run test:prod:packaged-lifecycle` passes.
 
 ## 5. Integration
 
