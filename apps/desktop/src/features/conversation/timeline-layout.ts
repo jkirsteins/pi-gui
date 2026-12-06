@@ -30,6 +30,9 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
       const bodyRows = item.card.rows.length + item.card.actions.length;
       return 50 + (bodyRows ? 12 + bodyRows * 34 : 0);
     }
+    case "mcp-card":
+      // The header, pi's config lines, and per server a name line, its note or error, and buttons.
+      return 50 + item.configLines.length * 28 + item.rows.length * 96;
     case "shell":
       // The header, then the output as far as the card shows it (it scrolls past 320px).
       return 40 + (item.output ? 17 + Math.min(item.output.split("\n").length, 14) * 18 : 0);
@@ -81,6 +84,8 @@ export function sameRowContent(a: DisplayTimelineItem, b: DisplayTimelineItem): 
       return b.kind === a.kind && a.customType === b.customType && a.text === b.text;
     case "card":
       return b.kind === a.kind && sameCard(a.card, b.card);
+    case "mcp-card":
+      return b.kind === a.kind && JSON.stringify(a) === JSON.stringify(b);
     case "shell":
       return (
         b.kind === a.kind &&

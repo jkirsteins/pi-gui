@@ -40,6 +40,14 @@ export const en = {
   "mcp.attention": "{count} MCP servers need attention",
   "mcp.attention_one": "{count} MCP server needs attention",
   "mcp.attention_other": "{count} MCP servers need attention",
+  "mcpCard.title": "MCP servers need attention",
+  "mcpCard.open": "Waiting for you",
+  "mcpCard.resolved": "Resolved",
+  "mcpCard.skip": "Skip",
+  "mcpCard.state.connected": "Connected",
+  "mcpCard.state.skipped": "Skipped for this thread",
+  "mcpCard.composerBlocked":
+    "The MCP servers on the card above must be signed in, reconnected or skipped first.",
   "mcp.remove": 'Remove MCP server "{name}"? pi in the terminal stops using it too.',
   "mcp.removeHidden":
     "{question} Its hidden settings (environment variables, headers, sign-in config) are deleted too.",
