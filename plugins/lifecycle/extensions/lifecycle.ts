@@ -30,6 +30,7 @@ import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
   buildToPr,
+  closable,
   changeDir,
   designToBuild,
   merged,
@@ -264,6 +265,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       state.stage,
       state.backlogTask,
       state.mergeReady,
+      state.outcome,
     );
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
@@ -879,6 +881,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           description:
             "ID of the backlog task this work comes from, for example TASK-77. Shown in thread titles and the sidebar. Kept on later calls.",
         },
+        outcome: {
+          type: "string",
+          enum: ["closed"],
+          description:
+            'Only with stage "done": "closed" drops the task without merging, after the user confirms. Needs "reason".',
+        },
+        reason: {
+          type: "string",
+          description: 'Why the task is closed without merging. Required with outcome "closed".',
+        },
       },
       required: ["stage"],
     } as never,
@@ -892,6 +904,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         task_name?: unknown;
         change?: unknown;
         backlog_task?: unknown;
+        outcome?: unknown;
+        reason?: unknown;
       };
       if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
       const target = input.stage;
@@ -916,11 +930,39 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         ...(requestedChange ? { change: requestedChange } : {}),
         ...(backlogTask ? { backlogTask } : {}),
       };
-      const skip = transitionError(current.stage, target);
-      if (skip) return text(skip);
       if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
 
-      const forward = STAGES.indexOf(target) > STAGES.indexOf(current.stage);
+      const closing = input.outcome !== undefined;
+      if (closing) {
+        if (input.outcome !== "closed") return text('Unknown outcome. The only outcome is "closed".');
+        if (target !== "done")
+          return text('An outcome goes only with stage "done". The task state is unchanged.');
+        const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+        if (!reason)
+          return text('Closing needs a "reason". The task state is unchanged.');
+        const gate = await closable(root, nodeExec);
+        if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+        const approved = await ctx.ui.confirm(
+          `Close without merging: ${next.taskName}`,
+          `Reason: ${reason}\n\nThe task moves to Done without a merged pull request. pi-gui stops the threads the lead started and completes their scheduled tasks, and offers to archive the task.`,
+          { signal },
+        );
+        if (!approved)
+          return text(
+            `The user did not confirm closing the task. Stage stays ${current.stage}. If a reply from them follows as a message, act on it.`,
+          );
+        next.outcome = "closed";
+      } else {
+        const skip = transitionError(current.stage, target);
+        if (skip) return text(skip);
+        delete next.outcome;
+      }
+
+      // A closed task at done needs the merged gate to become a merged one.
+      const reopensAsMerged = !closing && target === "done" && current.outcome === "closed";
+      const forward =
+        reopensAsMerged ||
+        (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
       const report: string[] = [];
       if (forward) {
         const gate = await scriptGate(place, target, next);

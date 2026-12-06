@@ -167,6 +167,14 @@ test("the lead stops the babysitter before merging", () => {
   assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
 });
 
+test("the lead closes a task without merging only when the user decides it", () => {
+  const lead = read("lead.md");
+  assert.match(lead, /outcome: "closed"/);
+  assert.match(lead, /gh pr close/);
+  assert.match(lead, /only when the user decides/);
+  assert.match(lead, /never to get past a failing gate/);
+});
+
 test("the lead starts each worker role once and sends later work to the same thread", () => {
   const lead = read("lead.md");
   const build = section(lead, "Build");

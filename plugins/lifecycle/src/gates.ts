@@ -165,3 +165,22 @@ export async function merged(root: string, exec: Exec): Promise<GateResult> {
         ],
   );
 }
+
+/** A task may be closed without merging when its pull request is closed or the branch never had one. */
+export async function closable(root: string, exec: Exec): Promise<GateResult> {
+  const pr = await exec("gh", ["pr", "view", "--json", "state"], { cwd: root });
+  if (pr.code !== 0) {
+    return `${pr.stdout}\n${pr.stderr}`.includes("no pull requests found")
+      ? result([])
+      : result([`The pull request state could not be read, so the task is not closed:\n${tail(pr)}`]);
+  }
+  const state = prState(pr.stdout);
+  if (state === "CLOSED") return result([]);
+  if (state === "OPEN")
+    return result(["The pull request is still open. It must be closed first: gh pr close."]);
+  if (state === "MERGED")
+    return result([
+      "The pull request is merged. Use set_stage with done without an outcome instead.",
+    ]);
+  return result([`The pull request state is not recognised (state: ${state || "unknown"}).`]);
+}
