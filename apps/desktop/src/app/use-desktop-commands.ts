@@ -69,6 +69,8 @@ interface DesktopCommandsInput {
     { readonly actions: readonly ThreadAction[]; readonly canSwitchModel: boolean } | undefined;
   readonly threadSidebarModel: ThreadSidebarModel | undefined;
   readonly threadShortcutOrderRef: RefObject<readonly ThreadListEntry[] | null>;
+  /** Parents the sidebar shows open, for the shortcut order used while it is hidden. */
+  readonly expandedThreadKeys: ReadonlySet<string>;
   /** Opens a thread the way a sidebar click does, saving the current draft and scroll first. */
   readonly selectThread: (target: WorkspaceSessionTarget) => void;
   readonly threadSearch: {
@@ -101,6 +103,7 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
     selectedThread,
     threadSidebarModel,
     threadShortcutOrderRef,
+    expandedThreadKeys,
     threadSearch,
     workbench,
     sidePanelAvailable,
@@ -206,6 +209,7 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
             grouping: snapshot?.threadGrouping ?? "time",
             model: threadSidebarModel,
             collapsedWorkspaceIds: snapshot?.collapsedWorkspaceIds ?? [],
+            expandedThreadKeys,
           })
         : []);
     const thread = threads[index];

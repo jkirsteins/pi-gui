@@ -50,7 +50,7 @@ import {
   sessionThreadKey,
   type ThreadListEntry,
 } from "../features/threads/thread-groups";
-import { Sidebar } from "../features/threads/sidebar";
+import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
 import {
   loadThreadSwitcherOrder,
@@ -102,6 +102,7 @@ export default function App() {
   const snapshot = desktop.snapshot;
   const setSnapshot = desktop.setSnapshot;
   const selectedTranscript = desktop.selectedTranscript;
+  const expandedThreads = useExpandedThreads();
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [settingsWorkspaceId, setSettingsWorkspaceId] = useState("");
   const [skillsWorkspaceId, setSkillsWorkspaceId] = useState("");
@@ -722,6 +723,7 @@ export default function App() {
       : undefined,
     threadSidebarModel,
     threadShortcutOrderRef,
+    expandedThreadKeys: expandedThreads[0],
     selectThread: (target) => selectThreadRef.current(target),
     threadSearch,
     workbench,
@@ -999,6 +1001,7 @@ export default function App() {
           visibleWorkspaces={visibleWorkspaces}
           threadSidebarModel={threadSidebarModel ?? buildThreadSidebarModel(snapshot)}
           threadShortcutOrderRef={threadShortcutOrderRef}
+          expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
           collapsedWorkspaceIds={snapshot.collapsedWorkspaceIds}
           linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}

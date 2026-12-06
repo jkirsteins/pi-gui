@@ -286,13 +286,16 @@ test("numbers shortcut slots pinned first, then visible rows", () => {
 
   expect(model.recencyOrder[0]?.session.title).toBe("Newer send");
   expect(
-    visibleThreadShortcutOrder({ grouping: "time", model }).map((thread) => thread.session.title),
+    visibleThreadShortcutOrder({ grouping: "time", model, expandedThreadKeys: new Set() }).map(
+      (thread) => thread.session.title,
+    ),
   ).toEqual(["Older pin", "Newer send", "Extra 0", "Extra 1", "Extra 2", "Extra 3", "Week thread"]);
   expect(
     visibleThreadShortcutOrder({
       grouping: "time",
       model,
       expandedHistory: new Set([recencyHistoryExpansionKey("today")]),
+      expandedThreadKeys: new Set(),
     }).map((thread) => thread.session.title),
   ).toEqual([
     "Older pin",
@@ -305,8 +308,12 @@ test("numbers shortcut slots pinned first, then visible rows", () => {
     "Week thread",
   ]);
   expect(
-    visibleThreadShortcutOrder({ grouping: "time", model, archivedOpen: true }).at(-1)?.session
-      .title,
+    visibleThreadShortcutOrder({
+      grouping: "time",
+      model,
+      archivedOpen: true,
+      expandedThreadKeys: new Set(),
+    }).at(-1)?.session.title,
   ).toBe("Archived");
 });
 
@@ -335,7 +342,7 @@ test("numbers workspace rows after pins, skipping collapsed overflow", () => {
   );
 
   expect(
-    visibleThreadShortcutOrder({ grouping: "workspace", model }).map(
+    visibleThreadShortcutOrder({ grouping: "workspace", model, expandedThreadKeys: new Set() }).map(
       (thread) => thread.session.title,
     ),
   ).toEqual(["Pinned", "Alpha 0", "Alpha 1", "Alpha 2", "Alpha 3", "Alpha 4", "Beta thread"]);
@@ -344,6 +351,7 @@ test("numbers workspace rows after pins, skipping collapsed overflow", () => {
       grouping: "workspace",
       model,
       expandedHistory: new Set([workspaceHistoryExpansionKey("alpha")]),
+      expandedThreadKeys: new Set(),
     }).map((thread) => thread.session.title),
   ).toEqual([
     "Pinned",
@@ -376,6 +384,7 @@ test("numbers workspace rows only for folders that are open", () => {
       grouping: "workspace",
       model,
       collapsedWorkspaceIds: ["alpha"],
+      expandedThreadKeys: new Set(),
     }).map((thread) => thread.session.title),
   ).toEqual(["Beta thread"]);
   // Time buckets have no folders to fold, so every row stays numbered.
@@ -384,6 +393,7 @@ test("numbers workspace rows only for folders that are open", () => {
       grouping: "time",
       model,
       collapsedWorkspaceIds: ["alpha"],
+      expandedThreadKeys: new Set(),
     }).map((thread) => thread.session.title),
   ).toEqual(["Alpha thread", "Beta thread"]);
 });
@@ -400,7 +410,9 @@ test("numbers visible rows in order when nothing is pinned", () => {
   );
 
   expect(
-    visibleThreadShortcutOrder({ grouping: "time", model }).map((thread) => thread.session.title),
+    visibleThreadShortcutOrder({ grouping: "time", model, expandedThreadKeys: new Set() }).map(
+      (thread) => thread.session.title,
+    ),
   ).toEqual(["Today thread", "Older thread"]);
 });
 
@@ -455,16 +467,18 @@ test("nests children under their parent, even from another workspace, in the par
   expect(parent.children?.map(sessionThreadKey)).toEqual(["other:child"]);
   expect(parent.children?.[0]?.parentKey).toBe("ws:parent");
   expect(model.workspaceGroups[1]?.threads).toEqual([]);
-  expect(visibleThreadShortcutOrder({ grouping: "time", model }).map(sessionThreadKey)).toEqual([
-    "ws:unrelated",
-    "ws:parent",
-    "other:child",
-  ]);
   expect(
     visibleThreadShortcutOrder({
       grouping: "time",
       model,
-      collapsedThreadKeys: new Set(["ws:parent"]),
+      expandedThreadKeys: new Set(["ws:parent"]),
+    }).map(sessionThreadKey),
+  ).toEqual(["ws:unrelated", "ws:parent", "other:child"]);
+  expect(
+    visibleThreadShortcutOrder({
+      grouping: "time",
+      model,
+      expandedThreadKeys: new Set(),
     }).map(sessionThreadKey),
   ).toEqual(["ws:unrelated", "ws:parent"]);
 });
@@ -497,7 +511,12 @@ test("pinned, archived and orphaned children stay reachable as their own rows", 
   );
   expect(model.pinnedThreads.map((thread) => thread.session.id)).toEqual(["pin"]);
   expect(model.archivedThreads.map((thread) => thread.session.id)).toEqual(["archive"]);
-  const visible = visibleThreadShortcutOrder({ grouping: "time", model, archivedOpen: true });
+  const visible = visibleThreadShortcutOrder({
+    grouping: "time",
+    model,
+    archivedOpen: true,
+    expandedThreadKeys: new Set(["ws:parent"]),
+  });
   expect(new Set(visible.map(sessionThreadKey)).size).toBe(5);
   expect(visible).toHaveLength(5);
   expect(
