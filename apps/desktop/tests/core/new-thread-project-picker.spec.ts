@@ -2,17 +2,15 @@ import { basename } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   getDesktopState,
+  getOpenDialogInvocationCount,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
   startThreadFromSurface,
-  waitForWorkspaceByPath,
-} from "../helpers/electron-app";
-import {
-  getOpenDialogInvocationCount,
   stubNextOpenDialog,
   stubNextOpenDialogResult,
-} from "../helpers/native-input";
+  waitForWorkspaceByPath,
+} from "../helpers/electron-app";
 
 function pickerButton(window: Page) {
   return window.getByTestId("new-thread-project-picker");
@@ -65,10 +63,7 @@ async function expectProjectCount(window: Page, count: number) {
 
 test("lists every project and marks the selected one", async () => {
   test.setTimeout(60_000);
-  const { harness, window, paths } = await launchWithProjects([
-    "picker-list-a",
-    "picker-list-b",
-  ]);
+  const { harness, window, paths } = await launchWithProjects(["picker-list-a", "picker-list-b"]);
 
   try {
     await openNewThreadIn(window, paths[0]!);
@@ -102,7 +97,9 @@ test("choosing a project starts the new thread in it", async () => {
   try {
     await openNewThreadIn(window, paths[0]!);
     await pickerButton(window).click();
-    await pickerMenu(window).getByRole("menuitemradio", { name: basename(paths[1]!) }).click();
+    await pickerMenu(window)
+      .getByRole("menuitemradio", { name: basename(paths[1]!) })
+      .click();
 
     await expect(pickerMenu(window)).toHaveCount(0);
     await expect(pickerButton(window)).toHaveText(basename(paths[1]!));
@@ -170,10 +167,7 @@ test("cancelling the folder dialog leaves the selection and projects unchanged",
 
 test("adding a folder that is already a project selects it without a duplicate", async () => {
   test.setTimeout(60_000);
-  const { harness, window, paths } = await launchWithProjects([
-    "picker-dup-a",
-    "picker-dup-b",
-  ]);
+  const { harness, window, paths } = await launchWithProjects(["picker-dup-a", "picker-dup-b"]);
 
   try {
     await openNewThreadIn(window, paths[0]!);
@@ -193,10 +187,7 @@ test("adding a folder that is already a project selects it without a duplicate",
 
 test("arrow keys move through entries without opening the folder dialog", async () => {
   test.setTimeout(60_000);
-  const { harness, window, paths } = await launchWithProjects([
-    "picker-keys-a",
-    "picker-keys-b",
-  ]);
+  const { harness, window, paths } = await launchWithProjects(["picker-keys-a", "picker-keys-b"]);
 
   try {
     await openNewThreadIn(window, paths[0]!);
@@ -255,10 +246,7 @@ test("Escape closes the menu without changing the selection", async () => {
 
 test("Enter on add folder opens the folder dialog and adds the folder", async () => {
   test.setTimeout(60_000);
-  const { harness, window, paths } = await launchWithProjects([
-    "picker-enter-a",
-    "picker-enter-b",
-  ]);
+  const { harness, window, paths } = await launchWithProjects(["picker-enter-a", "picker-enter-b"]);
   const addedPath = await makeWorkspace("picker-enter-new");
 
   try {
