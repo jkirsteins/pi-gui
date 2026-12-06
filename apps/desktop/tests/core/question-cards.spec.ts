@@ -294,7 +294,6 @@ test("archiving a thread closes its open questions", async () => {
 
   try {
     const window = await harness.firstWindow();
-    await createNamedThread(window, "Other thread");
     await createNamedThread(window, "Asking thread");
     const sessionRef = await selectedSessionRef(window);
     await ask(harness, sessionRef, {
