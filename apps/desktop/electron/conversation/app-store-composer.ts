@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sessionKey } from "@pi-gui/session-driver";
+import { parseShellCommand, sessionKey, shellDraftMode } from "@pi-gui/session-driver";
 import type { SessionConfig, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
 import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
@@ -418,7 +418,8 @@ async function steerQueuedComposerMessage(
 
   const current = store.getQueuedComposerMessages(sessionRef);
   const queuedMessage = current.find((message) => message.id === messageId);
-  if (!queuedMessage) {
+  // A shell command runs after the turn; it cannot steer it.
+  if (!queuedMessage || parseShellCommand(queuedMessage.text)) {
     return store.emit();
   }
 
@@ -501,6 +502,14 @@ async function submitComposerToSession(
   const sessionCommands =
     store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)) ?? [];
   const allowCommands = options.allowCommands ?? true;
+  // `!cmd` and `!!cmd` run a shell command. Only the person typing can start one: a message
+  // from an agent or a schedule is never run as a command.
+  const shell = parseShellCommand(text);
+  if (shellDraftMode(text) !== undefined) {
+    if (options.userSubmit !== true) throw new Error(SHELL_FROM_AGENT_ERROR);
+    // Nothing to run: nothing is sent and the draft stays.
+    if (!shell) return store.emit();
+  }
   const runtimeSlashCommand =
     allowCommands && hasRuntimeSlashCommand(text, runtime, sessionCommands);
   const resolvedRuntimeSlashCommand = runtimeSlashCommand
@@ -541,11 +550,15 @@ async function submitComposerToSession(
     }
 
     if (isRunning && !resolvedRuntimeSlashCommand) {
-      const { deliverAs, closesQuestions } = composerDelivery({
+      // A shell command waits its turn as a follow-up. It is no answer to a question, and the
+      // attachments stay in the composer for the next message.
+      const delivery = composerDelivery({
         requested: options.deliverAs,
         userSubmit: options.userSubmit === true,
         hasQuestion: store.hasPendingQuestion(sessionRef),
       });
+      const deliverAs = shell ? "followUp" : delivery.deliverAs;
+      const closesQuestions = shell ? false : delivery.closesQuestions;
       const nextMessage = buildQueuedComposerMessage({
         existing: editingState
           ? store
@@ -553,7 +566,7 @@ async function submitComposerToSession(
               .find((message) => message.id === editingState.messageId)
           : undefined,
         text,
-        attachments,
+        attachments: shell ? [] : attachments,
         mode: deliverAs,
       });
       const nextQueuedMessages = editingState
@@ -565,7 +578,7 @@ async function submitComposerToSession(
         : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
       store.conversationState.composerDraftsBySession.delete(key);
-      store.conversationState.composerAttachmentsBySession.delete(key);
+      if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
       store.setQueuedComposerEditState(sessionRef, undefined);
       const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
       optimisticSteerMessage =
@@ -590,7 +603,7 @@ async function submitComposerToSession(
           console.error("[main] closing the answered question failed", error);
         });
       }
-      await store.persistComposerAttachments(key, []);
+      if (!shell) await store.persistComposerAttachments(key, []);
       return store.refreshState({
         clearLastError: true,
         markSelectedSessionViewed: false,
@@ -748,6 +761,9 @@ async function cancelCurrentRun(
 
 /* ── Internal helpers ───────────────────────────────────── */
 
+const SHELL_FROM_AGENT_ERROR =
+  "A message that starts with ! runs as a shell command, so only the person typing in the composer can send one. Start the message with other text.";
+
 async function deliverBackgroundInstruction(
   store: ComposerStore,
   sessionRef: SessionRef,
@@ -758,6 +774,7 @@ async function deliverBackgroundInstruction(
   if (!instruction) {
     throw new Error("The instruction is empty.");
   }
+  if (shellDraftMode(instruction) !== undefined) throw new Error(SHELL_FROM_AGENT_ERROR);
   await store.ensureSessionReady(sessionRef);
   const session = store.sessionFromState(sessionRef);
   if (!session) {
@@ -827,6 +844,9 @@ async function sendMessageToSession(
 ): Promise<void> {
   const key = sessionKey(sessionRef);
   const rollbackOptimisticMessageOnError = options.rollbackOptimisticMessageOnError ?? true;
+  // A shell command is no chat message: the timeline shows its card instead, and the
+  // attachments stay in the composer for the next message.
+  const shell = parseShellCommand(text) !== undefined;
   if (!store.conversationState.loadedTranscriptKeys.has(key)) {
     await store.ensureSessionReady(sessionRef);
   }
@@ -834,25 +854,39 @@ async function sendMessageToSession(
     await store.driver.unarchiveSession(sessionRef);
   }
   store.recordUserMessageRecency(sessionRef);
-  const optimisticMessageId = appendUserMessage(
-    store.conversationState.transcriptCache,
-    sessionRef,
-    text,
-    toTranscriptAttachments(attachments),
-  );
-  store.publishSelectedTranscriptFor(sessionRef);
+  const optimisticMessageId = shell
+    ? undefined
+    : appendUserMessage(
+        store.conversationState.transcriptCache,
+        sessionRef,
+        text,
+        toTranscriptAttachments(attachments),
+      );
+  if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
   store.conversationState.composerDraftsBySession.delete(key);
-  store.conversationState.composerAttachmentsBySession.delete(key);
-  await store.persistComposerAttachments(key, []);
+  if (!shell) {
+    store.conversationState.composerAttachmentsBySession.delete(key);
+    await store.persistComposerAttachments(key, []);
+  } else if (
+    attachments.length > 0 &&
+    !store.conversationState.composerAttachmentsBySession.get(key)?.length
+  ) {
+    // Attachments from a new thread's surface go to the thread's composer.
+    store.conversationState.composerAttachmentsBySession.set(
+      key,
+      cloneComposerAttachments(attachments),
+    );
+    await store.persistComposerAttachments(key, attachments);
+  }
   try {
     await store.driver.sendUserMessage(sessionRef, {
       text,
-      attachments: toSessionAttachments(attachments),
+      attachments: shell ? [] : toSessionAttachments(attachments),
     });
   } catch (error) {
-    if (rollbackOptimisticMessageOnError) {
+    if (rollbackOptimisticMessageOnError && optimisticMessageId) {
       const transcript = store.conversationState.transcriptCache.get(key) ?? [];
       store.conversationState.transcriptCache.set(
         key,

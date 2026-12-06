@@ -84,6 +84,7 @@ export type {
   SessionTranscriptMessage,
   SessionTranscriptPin,
   SessionTranscriptRole,
+  SessionTranscriptShell,
   SessionTranscriptToolCall,
 } from "./transcript.js";
 
@@ -95,6 +96,8 @@ export {
 export type { ExtensionAction, ExtensionActionType } from "./extension-actions.js";
 export { parseExtensionAction, parseExtensionUrl } from "./extension-actions.js";
 export { sessionKey } from "./identity.js";
+export type { ParsedShellCommand, ShellDraftMode } from "./shell-command.js";
+export { parseShellCommand, shellDraftMode } from "./shell-command.js";
 export type {
   TurnCaptureOpening,
   TurnCaptureClosing,

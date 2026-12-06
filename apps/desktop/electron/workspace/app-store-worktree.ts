@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
+import { parseShellCommand } from "@pi-gui/session-driver";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
 import type {
   CreateWorktreeInput,
@@ -201,7 +202,8 @@ export async function startThread(
           });
         });
     }
-    if (prompt) {
+    // A shell command says nothing the model could title the thread from.
+    if (prompt && !parseShellCommand(prompt)) {
       void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
         prompt,
         requestToken: pendingAutoTitle.requestToken,

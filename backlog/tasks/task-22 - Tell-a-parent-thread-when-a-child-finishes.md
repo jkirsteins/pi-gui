@@ -4,10 +4,12 @@ title: Tell a parent thread when a child finishes
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:03:53Z'
+updated_date: '2026-12-06T14:31:08Z'
 labels:
   - fork
   - plugin
   - lifecycle
+  - orchestration
 milestone: m-1
 dependencies:
   - TASK-11
@@ -16,7 +18,7 @@ references:
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
     design.md
   - /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Build ledger.md
-priority: medium
+priority: high
 type: feature
 ordinal: 22000
 ---
@@ -24,32 +26,36 @@ ordinal: 22000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Why this exists: a lead starts workers and then needs to know when each one is done. Today it is not told. If the worker forgets to report, the lead waits forever or the user has to nudge it.
+Why this exists: a lead starts workers and must learn when each one finishes. Today the parent is told only if the worker remembers to call send_message_to_thread. When it forgets, the task stops silently until the user nudges the lead. The lifecycle must never stop on its own; this is the main hole.
 
-What is known:
-- pi-gui constraint (design): child threads receive only a prompt, and the parent is not told when they finish.
-- Spike result (build ledger): `create_child_thread` returns at once with "initialPrompt: running"; the parent is NOT woken when the child finishes.
-- MVP workaround: every worker's role prompt tells it to report back to the lead with pi-gui's existing message tool. This is instruction-only and not enforced by code.
+Incident 2026-12-06 (task "Parent activity rollup", PR #11): implementer thread 01a24b4f-6080-7308-bbd1-de0d0d5ea442 (claude-sonnet-5-5) finished at 12:29:40 with a plain final reply and no send_message_to_thread call, although prompts/implementer.md was in force (its lifecycle message lists it). The lead 01a24b49-14a0-7308-bbd1-de0607321df2 got nothing and sat idle from 12:23:47 until the user asked "we done?" at 14:27. About 2 hours lost.
 
-What the design wants: when a child's run finishes or stops needing input, the parent thread receives a short automatic message naming the child and its status. The design files this under the minimal fork patch (section 3), with the stated fallback being exactly today's instruction-based reporting if the patch proves too invasive. It is deferred item 2, the first thing to build after the MVP and the pi bump.
+Investigation findings:
+- The only child -> parent path is the worker calling send_message_to_thread, as asked by prompts/implementer.md, verifier.md, reviewer.md and babysitter.md. Nothing in code enforces it.
+- When a report is sent, waking works: lead 01a24ac0-1286-7308-bbd1-dda024c06b89 got a report at 10:52:43 and acted at 10:52:49.
+- The app already detects completion: projectSupervisionLoop in apps/desktop/electron/orchestration/app-store-orchestration.ts sets gate "wake" with reason "Child completed; parent review is ready." Nothing consumes the "wake" gate. It only appears as a label in list_threads output; runOrchestrationSupervisionTick in apps/desktop/electron/application/app-store.ts only persists and emits state.
+- Survey of all 31 worker threads on 2026-12-06: verifier, reviewer and babysitter (claude-opus-5-5) reported at the end of every run. The implementer (claude-sonnet-5-5) skipped the report in 6 of 24 runs, and 4 of 9 implementer threads ended on an unreported run. Skips cluster on follow-up runs (fix rounds, babysitter requests) and on lead briefs that end with "Report back: ...", which the model reads as "answer in your own thread".
+- Conclusion: instruction-only reporting is not reliable. The app must deliver the notice.
 
-Constraints:
-- Plugins first: a fork patch only for what a plugin cannot reach, and no policy in the fork.
-- The design asked to verify first that the notification can be added without touching pi internals. pi-gui already reaches into private pi APIs in three compat files, and every extra patch makes upstream merges dearer.
+Suggested direction (not binding): act on the existing "wake" transition and deliver a notice to the parent with deliverBackgroundInstruction, which leaves the parent's composer draft alone, starts a run when the parent is idle and queues when it is busy. Put the child's final reply in the notice so the lead can act without read_thread. This is pi-gui app code, not a pi runtime patch.
 
 Open questions:
-- Can it be done without a fork patch at all, for example from the plugin running in the child thread? Not tested.
-- What counts as "stops needing input", and which statuses are reported (finished, failed, waiting for the user, stopped by the user)?
-- How to avoid a double report when the worker also reports by instruction. Should the instruction be removed once this works?
-- Should the message wake an idle parent and start a run, or only queue? Upstream added cross-project thread messaging with queue receipts (PR #302), which may be the piece to build on.
+- Keep or drop the reporting instruction in the role prompts once this lands. AC #8 makes both coexist without a double report.
+- Whether lead briefs should stop saying "Report back" in the meantime.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When a child thread's run finishes, its parent receives one message naming the child and its status, and the child's session shows no message tool call that sent it
-- [ ] #2 An idle parent is woken by that message and continues its work without a user message
-- [ ] #3 A child that stops to wait for input produces a message with that status
-- [ ] #4 A child that fails or is stopped produces a message with that status
-- [ ] #5 One finished run produces exactly one message to the parent
-- [ ] #6 pnpm check exits 0, and if a fork patch was needed it is a separate focused commit with a driver test
+- [ ] #1 When a child's run ends with a completed reply and the child sent no message to its parent during that run, the parent receives exactly one message that names the child (title and thread id), its status completed, and the text of the child's final reply
+- [ ] #2 An idle parent starts a run on that message with no user input
+- [ ] #3 A parent that is running when the child finishes gets the message after its current turn as a queued follow-up, and the message is not lost
+- [ ] #4 Delivering the message leaves the text and attachments of a draft in the parent's composer unchanged
+- [ ] #5 A child run that fails, is stopped by the user, or ends without a reply produces the message with status failed, stopped or incomplete respectively
+- [ ] #6 A child that stops with a question or dialog open for the user produces the message with status waiting for input
+- [ ] #7 Every finished run produces its own notice, including follow-up runs started by send_message_to_thread, not only the child's first run
+- [ ] #8 If the child called send_message_to_thread to its parent during that run, no automatic notice is added for that run
+- [ ] #9 One finished run never produces more than one notice, including when the app restarts after the run ended
+- [ ] #10 A child run cut off because the app quit produces a notice with status stopped after the app starts again
+- [ ] #11 No notice is delivered to an archived parent
+- [ ] #12 Each criterion above has a named test in apps/desktop/tests/core/child-completion-notice.spec.ts or a unit spec, and pnpm check exits 0
 <!-- AC:END -->

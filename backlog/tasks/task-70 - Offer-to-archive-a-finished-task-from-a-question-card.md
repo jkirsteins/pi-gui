@@ -4,8 +4,10 @@ title: Offer to archive a finished task from a question card
 status: To Do
 assignee: []
 created_date: '2026-12-06T11:22:20Z'
+updated_date: '2026-12-06T14:36:55Z'
 labels: []
 dependencies: []
+priority: high
 ordinal: 69000
 ---
 

@@ -894,6 +894,24 @@
   font-size: 12px;
 }
 
+.composer__shell-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+
+.composer__shell-mode[data-mode="not-shared"] {
+  color: var(--muted-soft);
+}
+
+.composer__shell-mode-icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+}
+
 .composer__slash-intent-clear {
   margin-left: auto;
   width: 24px;
