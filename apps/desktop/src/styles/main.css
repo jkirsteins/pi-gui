@@ -3019,6 +3019,8 @@
   display: grid;
   flex: 1 1 auto;
   gap: 14px;
+  margin: -4px;
+  padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
