@@ -151,6 +151,7 @@ The lead's Monitor instructions SHALL say that the app shows a merge card when t
 - **WHEN** the Monitor section of `plugins/lifecycle/prompts/lead.md` is read
 - **THEN** it mentions `merge-approved` as the user telling the lead to merge, tells the lead not to ask in prose whether to merge, and still says to merge only when the user says so
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead treats the merge card as the go-ahead and does not ask in prose"`
+
 ### Requirement: The lead starts each worker once
 
 The lead's instructions SHALL tell it to start each worker role at most once per task and to send every later piece of work for a role (a failed gate, added scenarios, review fixes) to that role's existing thread with `send_message_to_thread`. They SHALL say workers are listed under Task state, a second thread for a role is refused, and an unknown (archived) worker may be replaced.
