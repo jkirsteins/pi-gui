@@ -143,7 +143,7 @@ export interface OrchestrationOwner {
     threadIds: readonly string[],
   ): Promise<AgentToolResult<ArchiveChildThreadsToolDetails>>;
   reconcileDueSupervisionLoops(): { readonly changed: boolean };
-  /** Tells a child's parent when a run the parent started there has ended. Never throws. */
+  /** Tells a child's parent when a run the parent started there has ended. */
   handleChildSessionEvent(event: SessionDriverEvent): void;
   /** At startup, reports runs the parent started that the app quit before they ended. */
   reportInterruptedChildRuns(): Promise<void>;
@@ -880,7 +880,7 @@ async function sendMessageToThreadToolResult(
         { rollbackOnError: true },
       );
     } catch (error) {
-      restoreNoticeDue(store, target.child?.id, priorNoticeDue);
+      setNoticeDue(store, target.child?.id, priorNoticeDue);
       return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
     }
   } else {
@@ -890,7 +890,7 @@ async function sendMessageToThreadToolResult(
         allowCommands: false,
       });
     } catch (error) {
-      restoreNoticeDue(store, target.child?.id, priorNoticeDue);
+      setNoticeDue(store, target.child?.id, priorNoticeDue);
       return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
     }
   }
@@ -903,7 +903,7 @@ async function sendMessageToThreadToolResult(
         sessionKey(parentSessionRef(child)) === sessionKey(target.sessionRef),
     );
   if (reporter) {
-    restoreNoticeDue(store, reporter.id, undefined);
+    setNoticeDue(store, reporter.id, undefined);
     await store.persistUiState();
   }
   if (target.child) {
@@ -1103,7 +1103,7 @@ function parentSessionRef(child: OrchestrationChildThread): SessionRef {
 
 type NoticeDue = NonNullable<OrchestrationChildThread["noticeDue"]>;
 
-function restoreNoticeDue(
+function setNoticeDue(
   store: OrchestrationOwnerHost,
   childThreadId: string | undefined,
   due: NoticeDue | undefined,
@@ -1125,7 +1125,7 @@ function expectChildNotice(
   runSeen: boolean,
   requestedAt = new Date().toISOString(),
 ): void {
-  restoreNoticeDue(store, childThreadId, { requestedAt, runSeen });
+  setNoticeDue(store, childThreadId, { requestedAt, runSeen });
   const child = store.orchestrationChildren().find((entry) => entry.id === childThreadId);
   if (child) checkChildNotice(store, child);
 }
@@ -1156,7 +1156,7 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
   const session = store.sessionFromState(ref);
   if (!session) return;
   if (session.status === "running" || store.getQueuedComposerMessages(ref).length > 0) {
-    if (!due.runSeen) restoreNoticeDue(store, child.id, { ...due, runSeen: true });
+    if (!due.runSeen) setNoticeDue(store, child.id, { ...due, runSeen: true });
     return;
   }
   if (!due.runSeen) return;
@@ -1166,22 +1166,29 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
 }
 
 async function reportInterruptedChildRuns(store: OrchestrationOwnerHost): Promise<void> {
-  for (const child of [...store.orchestrationChildren()]) {
-    if (!child.noticeDue) continue;
-    const ref = childSessionRef(child);
-    if (store.sessionFromState(ref)?.status === "running") continue;
-    await sendChildNotice(store, child.id, async (current) => {
-      await store.ensureSessionReady(ref);
-      const outcome = store.lastRunOutcome(ref);
-      const reply = newestReply(store, current);
-      const answeredAfterRequest =
-        reply !== undefined &&
-        Date.parse(reply.createdAt) >= Date.parse(current.noticeDue?.requestedAt ?? "");
-      return answeredAfterRequest && (outcome === "completed" || outcome === "failed")
-        ? outcome
-        : "interrupted";
-    });
-  }
+  // Delivery to an idle parent returns only after its run ends, so each child goes on its own.
+  await Promise.all(
+    store
+      .orchestrationChildren()
+      .filter(
+        (child) =>
+          child.noticeDue && store.sessionFromState(childSessionRef(child))?.status !== "running",
+      )
+      .map((child) =>
+        sendChildNotice(store, child.id, async (current) => {
+          const ref = childSessionRef(current);
+          await store.ensureSessionReady(ref);
+          const outcome = store.lastRunOutcome(ref);
+          const reply = newestReply(store, current);
+          const answeredAfterRequest =
+            reply !== undefined &&
+            Date.parse(reply.createdAt) >= Date.parse(current.noticeDue?.requestedAt ?? "");
+          return answeredAfterRequest && (outcome === "completed" || outcome === "failed")
+            ? outcome
+            : "interrupted";
+        }),
+      ),
+  );
 }
 
 function newestReply(
@@ -1213,7 +1220,7 @@ async function sendChildNotice(
     const child = find();
     if (!child?.noticeDue) return;
     const requestedAt = Date.parse(child.noticeDue.requestedAt);
-    restoreNoticeDue(store, child.id, undefined);
+    setNoticeDue(store, child.id, undefined);
     await store.persistUiState();
     const reply = newestReply(store, child);
     const text = buildChildCompletionNotice({

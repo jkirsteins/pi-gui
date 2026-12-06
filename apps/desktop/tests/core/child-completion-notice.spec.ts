@@ -22,6 +22,11 @@ import {
   type ScriptedReply,
 } from "../helpers/scripted-openai-server";
 
+// The script cannot use cross-env: it strips the apostrophe from --grep "...the parent's draft...".
+process.env.PI_APP_TEST_LANE ??= "core";
+process.env.PI_APP_REAL_AUTH ??= "0";
+process.env.PI_APP_TEST_MODE ??= "background";
+
 const NOTICE = "[Worker run ended]";
 const CHILD = "CHILD:";
 

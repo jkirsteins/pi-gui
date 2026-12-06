@@ -17,7 +17,7 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Run every scenario's "Verified by" command from `specs/child-completion-notice/spec.md`, then `pnpm check`, and verify all exit 0
+- [x] 4.1 Run every scenario's "Verified by" command from `specs/child-completion-notice/spec.md`, then `pnpm check`, and verify all exit 0
 
 ## Workflow follow-up
 
