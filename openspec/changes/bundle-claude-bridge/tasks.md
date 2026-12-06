@@ -2,9 +2,9 @@
 
 ## 1. Bridge dependency, patch and loading
 
-- [ ] 1.1 Add `pi-claude-bridge` at an exact version (0.13.2 unless a newer release is current) to `packages/pi-sdk-driver/package.json`, and `patches/pi-claude-bridge@<version>.patch` to `pnpm-workspace.yaml` `patchedDependencies`, making `bundledClaudeExecutable()` return `process.env.PI_GUI_CLAUDE_EXECUTABLE` first. Verify `pnpm install --frozen-lockfile` applies the patch.
-- [ ] 1.2 Write `packages/pi-sdk-driver/test/bundled-claude-bridge.test.mts` with the five driver tests named in the spec, using stand-in `claude` scripts and temporary agent dirs. Verify they fail before 1.3.
-- [ ] 1.3 Implement D1 and D2: load the bridge by path in `SessionSupervisor` and `RuntimeSupervisor`, drop it when switched off or when another `pi-claude-bridge` package is loaded, and list it as the built-in "Claude bridge". Verify with the five driver commands from the spec and `pnpm --filter @pi-gui/pi-sdk-driver test`.
+- [x] 1.1 Add `pi-claude-bridge` at an exact version (0.13.2 unless a newer release is current) to `packages/pi-sdk-driver/package.json`, and `patches/pi-claude-bridge@<version>.patch` to `pnpm-workspace.yaml` `patchedDependencies`, making `bundledClaudeExecutable()` return `process.env.PI_GUI_CLAUDE_EXECUTABLE` first. Verify `pnpm install --frozen-lockfile` applies the patch.
+- [x] 1.2 Write `packages/pi-sdk-driver/test/bundled-claude-bridge.test.mts` with the five driver tests named in the spec, using stand-in `claude` scripts and temporary agent dirs. Verify they fail before 1.3.
+- [x] 1.3 Implement D1 and D2: load the bridge by path in `SessionSupervisor` and `RuntimeSupervisor`, drop it when switched off or when another `pi-claude-bridge` package is loaded, and list it as the built-in "Claude bridge". Verify with the five driver commands from the spec and `pnpm --filter @pi-gui/pi-sdk-driver test`.
 
 ## 2. Desktop: executable, check, badge and notice
 

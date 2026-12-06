@@ -62,6 +62,10 @@ import {
   type BuiltinExtension,
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
+import {
+  additionalBuiltinExtensionPaths,
+  builtinExtensionsOverride,
+} from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
 import {
   acquireLeaseFile,
@@ -358,6 +362,8 @@ export class SessionSupervisor {
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
   private readonly builtinExtensions: readonly InlineExtension[];
+  private readonly builtinExtensionPaths: readonly string[];
+  private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
@@ -383,6 +389,11 @@ export class SessionSupervisor {
     this.createAgentSessionRuntimeImpl =
       options.createAgentSessionRuntimeImpl ?? createAgentSessionRuntimeWithNpmFallback;
     this.builtinExtensions = gatedBuiltinExtensions(
+      options.builtinExtensions ?? [],
+      options.isBuiltinExtensionEnabled ?? (() => true),
+    );
+    this.builtinExtensionPaths = additionalBuiltinExtensionPaths(options.builtinExtensions ?? []);
+    this.builtinExtensionsOverride = builtinExtensionsOverride(
       options.builtinExtensions ?? [],
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
@@ -414,6 +425,12 @@ export class SessionSupervisor {
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
       resourceLoaderOptions: {
+        ...(this.builtinExtensionPaths.length > 0
+          ? { additionalExtensionPaths: [...this.builtinExtensionPaths] }
+          : {}),
+        ...(this.builtinExtensionsOverride
+          ? { extensionsOverride: this.builtinExtensionsOverride }
+          : {}),
         extensionFactories: [
           ...this.piAddons,
           ...this.builtinExtensions,
