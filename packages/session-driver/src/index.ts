@@ -14,6 +14,7 @@ export type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
   HostUiRequest,
+  HostUiTab,
   HostUiRequestEvent,
   RunCompletedEvent,
   RunFailedEvent,

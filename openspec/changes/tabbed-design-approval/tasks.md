@@ -2,9 +2,9 @@
 
 ## 1. Tabs on the confirm request
 
-- [ ] 1.1 Add `tabs?: readonly { readonly label: string; readonly markdown: string }[]` to the `confirm` variant of `HostUiRequest` in `packages/session-driver/src/types.ts`. Verify with `pnpm --filter @pi-gui/session-driver run typecheck` (or the package's build).
-- [ ] 1.2 Write `packages/pi-sdk-driver/test/confirm-tabs.test.mts` with the tests "tabs given to confirm reach the question" and "malformed tabs are dropped and the message is kept". Use a builtin extension that calls `ctx.ui.confirm(title, message, { tabs })` through pi's real runner, like `extension-flags.test.mts`. Verify they fail before 1.3.
-- [ ] 1.3 In `session-supervisor.ts`, `confirm` reads `opts.tabs`, keeps it only if it is 1 to 8 tabs each with a non-empty string label and string markdown, and adds it to the request. Verify with `pnpm --filter @pi-gui/pi-sdk-driver run build` followed by both `node --test --test-name-pattern ...` commands from the user-questions spec.
+- [x] 1.1 Add `tabs?: readonly { readonly label: string; readonly markdown: string }[]` to the `confirm` variant of `HostUiRequest` in `packages/session-driver/src/types.ts`. Verify with `pnpm --filter @pi-gui/session-driver run typecheck` (or the package's build).
+- [x] 1.2 Write `packages/pi-sdk-driver/test/confirm-tabs.test.mts` with the tests "tabs given to confirm reach the question" and "malformed tabs are dropped and the message is kept". Use a builtin extension that calls `ctx.ui.confirm(title, message, { tabs })` through pi's real runner, like `extension-flags.test.mts`. Verify they fail before 1.3.
+- [x] 1.3 In `session-supervisor.ts`, `confirm` reads `opts.tabs`, keeps it only if it is 1 to 8 tabs each with a non-empty string label and string markdown, and adds it to the request. Verify with `pnpm --filter @pi-gui/pi-sdk-driver run build` followed by both `node --test --test-name-pattern ...` commands from the user-questions spec.
 
 ## 2. Tabbed question card
 
