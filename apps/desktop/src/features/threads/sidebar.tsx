@@ -1737,11 +1737,16 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               <span className="session-row__title-line">
                 <span
                   className="session-row__title"
-                  title={stageTitle.stage ? thread.session.title : undefined}
+                  title={
+                    stageTitle.stage || stageTitle.backlogTask ? thread.session.title : undefined
+                  }
                 >
                   {stageTitle.title}
                 </span>
               </span>
+              {stageTitle.backlogTask ? (
+                <span className="session-row__backlog-task">{stageTitle.backlogTask}</span>
+              ) : null}
               {showContext ? (
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}

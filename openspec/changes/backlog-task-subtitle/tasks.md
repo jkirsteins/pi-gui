@@ -8,9 +8,9 @@
 
 ## 2. Sidebar: show the ID as a subtitle
 
-- [ ] 2.1 Add the test "backlog task ids are split out of lead, worker and plain titles" to `apps/desktop/tests/unit/stage-title.spec.ts`, then extend `splitStageTitle` in `apps/desktop/src/features/threads/stage-title.ts`. Verify with the scenario command and confirm the existing stage-title tests still pass.
-- [ ] 2.2 Add the test "backlog task subtitle uses only defined theme variables" to `apps/desktop/tests/unit/sidebar-stage-badge.spec.ts`, then render `.session-row__backlog-task` under the title in `apps/desktop/src/features/threads/sidebar.tsx`, style it in `apps/desktop/src/styles/sidebar.css`, and set the raw-title tooltip. Verify with the scenario command.
-- [ ] 2.3 Add the script `test:core:sidebar-backlog-task` to `apps/desktop/package.json`, modelled on `test:core:sidebar-stage-badge`. Write `apps/desktop/tests/core/sidebar-backlog-task.spec.ts` with the tests "backlog task id is shown under the title" and "a row without a backlog task id has no subtitle", seeding sessions the way `tests/core/sidebar-stage-badge.spec.ts` does. Verify both scenario commands pass.
+- [x] 2.1 Add the test "backlog task ids are split out of lead, worker and plain titles" to `apps/desktop/tests/unit/stage-title.spec.ts`, then extend `splitStageTitle` in `apps/desktop/src/features/threads/stage-title.ts`. Verify with the scenario command and confirm the existing stage-title tests still pass.
+- [x] 2.2 Add the test "backlog task subtitle uses only defined theme variables" to `apps/desktop/tests/unit/sidebar-stage-badge.spec.ts`, then render `.session-row__backlog-task` under the title in `apps/desktop/src/features/threads/sidebar.tsx`, style it in `apps/desktop/src/styles/sidebar.css`, and set the raw-title tooltip. Verify with the scenario command.
+- [x] 2.3 Add the script `test:core:sidebar-backlog-task` to `apps/desktop/package.json`, modelled on `test:core:sidebar-stage-badge`. Write `apps/desktop/tests/core/sidebar-backlog-task.spec.ts` with the tests "backlog task id is shown under the title" and "a row without a backlog task id has no subtitle", seeding sessions the way `tests/core/sidebar-stage-badge.spec.ts` does. Verify both scenario commands pass.
 
 ## 3. Checks
 
