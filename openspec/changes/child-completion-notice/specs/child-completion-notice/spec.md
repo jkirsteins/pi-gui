@@ -63,6 +63,12 @@ The notice's status SHALL be `completed` when the run ended with a normal reply,
 - **THEN** the parent receives exactly one notice and it contains `Status: stopped`
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice --grep "a stopped worker run is reported as stopped"`
 
+#### Scenario: A worker reply cut off at the token limit is reported as incomplete
+
+- **WHEN** a child's run, started by `create_child_thread`, has made one tool call, and the model server then answers the child's next request with the text "Cut off 2W" and `finish_reason: "length"`
+- **THEN** the parent receives exactly one notice and it contains `Status: incomplete`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice --grep "a worker reply cut off at the token limit is reported as incomplete"`
+
 ### Requirement: The notice respects the parent's state
 
 The app SHALL deliver the notice without changing the parent's composer draft. A parent that is idle SHALL start a run on the notice. A parent that is running SHALL get the notice as a queued follow-up that is handled after its current turn. A parent that is archived SHALL get no notice and SHALL stay archived.
