@@ -23,6 +23,15 @@ export function askError(
   return undefined;
 }
 
+/** Pi shows a dialog by its title's first line; the app draws the rest as the card's context. */
+export function questionTitle(question: string, context: string): string {
+  return `${oneLine(question)}\n\n${context.trim()}`;
+}
+
+export function oneLine(text: string): string {
+  return text.trim().replace(/\s+/g, " ");
+}
+
 export function answerText(question: string, answer: string | undefined): string {
   if (answer !== undefined) return `The user answered "${question}" with: ${answer}`;
   return [

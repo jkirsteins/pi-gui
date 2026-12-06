@@ -3,7 +3,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { answerText, askError, designSummary, mayAskUser } from "../src/ask.ts";
+import {
+  answerText,
+  askError,
+  designSummary,
+  mayAskUser,
+  oneLine,
+  questionTitle,
+} from "../src/ask.ts";
 import {
   ARCHIVE_OPTION,
   ARCHIVE_QUESTION,
@@ -524,12 +531,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
         );
       const labels = (options as string[]).map((option) => option.trim());
-      const heading = (question as string).trim().replace(/\s+/g, " ");
-      // Pi shows a dialog by its title's first line; the app draws the rest as the card's context.
-      const title = `${heading}\n\n${(context as string).trim()}`;
+      const title = questionTitle(question as string, context as string);
       // The signal closes the card when the run is stopped.
       const answer = await ctx.ui.select(title, labels, { signal });
-      return text(answerText(heading, answer));
+      return text(answerText(oneLine(question as string), answer));
     },
   });
 

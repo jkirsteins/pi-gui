@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answerText, askError, codeSpan, designSummary, mayAskUser } from "../src/ask.ts";
+import {
+  answerText,
+  askError,
+  codeSpan,
+  designSummary,
+  mayAskUser,
+  questionTitle,
+} from "../src/ask.ts";
 
 function change(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "lifecycle-ask-"));
@@ -25,6 +32,16 @@ test("a question needs text, context and two to four distinct options", () => {
   assert.match(askError("Which way?", why, ["A", " a "]) ?? "", /different/);
   assert.match(askError("Which way?", why, ["A", "  "]) ?? "", /empty/);
   assert.match(askError("Which way?", why, "A, B") ?? "", /2 to 4/);
+});
+
+test("the question is one line and the context follows it", () => {
+  assert.equal(
+    questionTitle(
+      "  Which task\nshould   this thread pick up? ",
+      "\n## Found\n\n- TASK-88: warn on unpushed work\n",
+    ),
+    "Which task should this thread pick up?\n\n## Found\n\n- TASK-88: warn on unpushed work",
+  );
 });
 
 test("a chosen option is reported back in the user's name", () => {
