@@ -7,8 +7,8 @@
 
 ## 2. Model pick in the driver
 
-- [ ] 2.1 Add `packages/pi-sdk-driver/src/workspace-icon-prompt.ts` and `pickWorkspaceIcon` reusing `resolveTitleModel` and the tool-less session setup from `thread-title-generator.ts` (extract the shared setup rather than duplicating it), exposed on `PiSdkDriver` with an override hook like `generateThreadTitleOverride`; verify with `packages/pi-sdk-driver/test/workspace-icon-picker.test.mts` that the request holds the candidate paths and project name only, an exact candidate answer is returned, and no usable model returns null without a request
-- [ ] 2.2 Run `pnpm --filter "@pi-gui/pi-sdk-driver..." run build` and the existing `thread-title-generator.test.mts` to confirm title generation is unchanged
+- [x] 2.1 Add `packages/pi-sdk-driver/src/workspace-icon-prompt.ts` and `pickWorkspaceIcon` reusing `resolveTitleModel` and the tool-less session setup from `thread-title-generator.ts` (extract the shared setup rather than duplicating it), exposed on `PiSdkDriver` with an override hook like `generateThreadTitleOverride`; verify with `packages/pi-sdk-driver/test/workspace-icon-picker.test.mts` that the request holds the candidate paths and project name only, an exact candidate answer is returned, and no usable model returns null without a request
+- [x] 2.2 Run `pnpm --filter "@pi-gui/pi-sdk-driver..." run build` and the existing `thread-title-generator.test.mts` to confirm title generation is unchanged
 
 ## 3. Normalize, store and serve
 

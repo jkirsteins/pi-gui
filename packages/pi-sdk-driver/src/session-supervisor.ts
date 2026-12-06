@@ -192,6 +192,10 @@ export interface PiSdkDriverOptions {
     workspace: WorkspaceRef,
     options: import("./thread-title-generator.js").GenerateThreadTitleOptions,
   ) => Promise<string | null | undefined>;
+  readonly pickWorkspaceIconOverride?: (
+    workspace: WorkspaceRef,
+    options: import("./workspace-icon-picker.js").PickWorkspaceIconOptions,
+  ) => Promise<string | null | undefined>;
 }
 
 export interface SyncWorkspaceResult {
