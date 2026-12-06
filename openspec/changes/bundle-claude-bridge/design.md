@@ -30,6 +30,7 @@
 - The terminal `pi` CLI getting the bundled bridge.
 - Updating the bridge automatically. A new version is a repo change (pin + patch).
 - Running `claude auth login` from the app. The notice tells the user the command.
+- Falling back to an API key when the plan's limits are spent. Overflow is the Claude account's own extra usage setting, which Claude Code (and so the bridge) honours. Considered and rejected on 2026-12-06: `pi-claude-pro` (no Claude Code, but it sends requests as Claude Code and its README warns it can break Anthropic's Consumer Terms) and pi's own `anthropic` subscription sign-in (billed as extra usage per token, per pi's 0.66.0 changelog).
 - Telling apart a user's own bridge that brings its own binary from one that needs `claude` on `PATH` in the check. The check looks at the machine's `claude` whenever the bundled bridge is switched on.
 
 ## Decisions
