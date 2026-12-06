@@ -70,8 +70,9 @@ async function expectLegibleBadge(variant: ResolvedTheme): Promise<void> {
         await selected.locator(".session-row__select").click();
         await expect(selected).toHaveClass(/session-row--active/);
         await window.mouse.move(1, 1);
-        // Let colour transitions settle before sampling computed styles.
-        await window.waitForTimeout(400);
+        await window.evaluate(() =>
+          Promise.all(document.getAnimations().map((animation) => animation.finished)),
+        );
         const { text, background } = await sampleBadge(window);
         const ratio = contrastRatio(text, background);
         const selectedLabel = selected === badgeRow ? "selected" : "unselected";
