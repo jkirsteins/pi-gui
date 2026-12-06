@@ -17,13 +17,22 @@ interface PendingRun {
 }
 
 /** A host whose `pi mcp` runs end only when the test says so. */
-function fakeHost(oauth: readonly string[] = ["oauth"], enabled = true) {
+function fakeHost(
+  oauth: readonly string[] = ["oauth"],
+  enabled = true,
+  failWith?: (args: readonly string[]) => Error | undefined,
+) {
   const runs: PendingRun[] = [];
   const published: McpWorkspaceStatus[] = [];
   let clock = 1_000;
   const host: McpStatusHost = {
     runMcp: (_workspaceId, args, options) =>
-      new Promise<Run>((resolve) => {
+      new Promise<Run>((resolve, reject) => {
+        const failure = failWith?.(args);
+        if (failure) {
+          reject(failure);
+          return;
+        }
         const run: PendingRun = {
           args,
           options,
@@ -315,21 +324,19 @@ test("showing a folder always reads it, a view showing again does not, and neith
 
 test("the sign-in and read error paths that throw also lose URL credentials", async () => {
   const leaked = "connect failed: https://user:SECRETPW@h.example/mcp?api_key=SECRETQUERY";
-  const readFails = fakeHost();
-  readFails.host.runMcp = () => Promise.reject(new Error(leaked));
+  const readFails = fakeHost(["oauth"], true, () => new Error(leaked));
   const owner = new McpStatusOwner(readFails.host, { staleAfterMs: 0 });
   expect((await owner.refresh("w", "check-again")).readError).toBe(
     "connect failed: https://h.example/mcp?\u2026",
   );
 
-  const { host, runs, published } = fakeHost();
+  const { host, runs, published } = fakeHost(["oauth"], true, (args) =>
+    args[0] === "login" ? new Error(leaked) : undefined,
+  );
   const signIns = new McpStatusOwner(host, { staleAfterMs: 0 });
   const reading = signIns.refresh("w", "check-again");
   runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
   await reading;
-  const real = host.runMcp;
-  host.runMcp = (workspaceId, args, options) =>
-    args[0] === "login" ? Promise.reject(new Error(leaked)) : real(workspaceId, args, options);
   signIns.signIn("w", "global", "oauth");
   await settle();
   runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
