@@ -168,7 +168,7 @@ async function withTitleEnvironment(
   }
 }
 
-test("a usable selected model is used without fallback", async () => {
+await test("a usable selected model is used without fallback", async () => {
   await withTitleEnvironment(["local-selected", "anthropic"], async (context) => {
     const title = await generateThreadTitle(
       context.workspace,
@@ -185,7 +185,7 @@ test("a usable selected model is used without fallback", async () => {
   });
 });
 
-test("an unknown selected model falls back to the first fallback model with credentials", async () => {
+await test("an unknown selected model falls back to the first fallback model with credentials", async () => {
   await withTitleEnvironment(["anthropic", "openai"], async (context) => {
     const title = await generateThreadTitle(
       context.workspace,
@@ -201,7 +201,7 @@ test("an unknown selected model falls back to the first fallback model with cred
   });
 });
 
-test("fallback skips models without credentials", async () => {
+await test("fallback skips models without credentials", async () => {
   await withTitleEnvironment(["openai"], async (context) => {
     const title = await generateThreadTitle(
       context.workspace,
@@ -217,7 +217,7 @@ test("fallback skips models without credentials", async () => {
   });
 });
 
-test("a selected model without credentials falls back", async () => {
+await test("a selected model without credentials falls back", async () => {
   await withTitleEnvironment(["anthropic"], async (context) => {
     const title = await generateThreadTitle(
       context.workspace,
@@ -233,7 +233,7 @@ test("a selected model without credentials falls back", async () => {
   });
 });
 
-test("no usable model returns null and logs the reason", async () => {
+await test("no usable model returns null and logs the reason", async () => {
   await withTitleEnvironment([], async (context) => {
     const title = await generateThreadTitle(
       context.workspace,
@@ -249,7 +249,7 @@ test("no usable model returns null and logs the reason", async () => {
   });
 });
 
-test("the title request uses the guidance from thread-title-prompt", async () => {
+await test("the title request uses the guidance from thread-title-prompt", async () => {
   await withTitleEnvironment(["local-selected"], async (context) => {
     await generateThreadTitle(
       context.workspace,

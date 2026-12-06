@@ -9,10 +9,12 @@ The desktop main process bundles `pi-sdk-driver` from its TypeScript source (`ap
 ## Goals / Non-Goals
 
 **Goals:**
+
 - Pick a usable title model deterministically: selected model if usable, else the first fallback with credentials, else none.
 - Keep the guidance text in one file that contains only prose.
 
 **Non-Goals:**
+
 - Loading extensions or reusing the `RuntimeSupervisor` workspace runtime for titles (user chose the simple fallback).
 - Retrying with a fallback after a request to a usable model fails at the network or provider level.
 - Any UI notice for a missing title model; any user setting to choose the title model.
