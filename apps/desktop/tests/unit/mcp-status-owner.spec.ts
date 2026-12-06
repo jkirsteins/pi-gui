@@ -100,8 +100,8 @@ test("the authorization link is the line after pi's sign-in message", () => {
 test("reads of one folder run one at a time and a recent read can be skipped", async () => {
   const { host, runs, advance } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 30_000 });
-  const first = owner.refresh("w", false);
-  const second = owner.refresh("w", false);
+  const first = owner.refresh("w", "check-again");
+  const second = owner.refresh("w", "check-again");
   expect(runs).toHaveLength(1);
   expect(owner.get("w").checking).toBe(true);
   runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
@@ -110,10 +110,10 @@ test("reads of one folder run one at a time and a recent read can be skipped", a
   expect(b).toEqual(a);
 
   advance(10_000);
-  await owner.refresh("w", true);
+  await owner.refresh("w", "unless-recent");
   expect(runs).toHaveLength(1);
   advance(21_000);
-  const stale = owner.refresh("w", true);
+  const stale = owner.refresh("w", "unless-recent");
   expect(runs).toHaveLength(2);
   runs[1]!.finish({ stdout: listing([{ name: "oauth", state: "connected", tools: ["t"] }]) });
   expect((await stale).servers?.[0]?.state).toBe("connected");
@@ -122,7 +122,7 @@ test("reads of one folder run one at a time and a recent read can be skipped", a
 test("output that is not the list shows pi's last error line and no servers", async () => {
   const { host, runs } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
-  const reading = owner.refresh("w", false);
+  const reading = owner.refresh("w", "check-again");
   runs[0]!.finish({ stdout: "", stderr: "boom\nreal reason\n", exitCode: 2 });
   const status = await reading;
   expect(status.servers).toBeUndefined();
@@ -132,7 +132,7 @@ test("output that is not the list shows pi's last error line and no servers", as
 test("a sign-in shows its link while it waits, then reads the state again", async () => {
   const { host, runs, published } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
-  const reading = owner.refresh("w", false);
+  const reading = owner.refresh("w", "check-again");
   runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
   await reading;
 
@@ -162,7 +162,7 @@ test("a sign-in shows its link while it waits, then reads the state again", asyn
 test("cancelling ends the sign-in without an error, and a failed one shows the last stderr line", async () => {
   const { host, runs } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
-  const reading = owner.refresh("w", false);
+  const reading = owner.refresh("w", "check-again");
   runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
   await reading;
 
@@ -188,7 +188,7 @@ test("only OAuth servers the last read listed can be signed in or out", async ()
   const { host, runs } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
   expect(() => owner.signIn("w", "global", "oauth")).toThrow("does not sign in with OAuth");
-  const reading = owner.refresh("w", false);
+  const reading = owner.refresh("w", "check-again");
   runs[0]!.finish({
     stdout: listing([
       { name: "plain", state: "connected" },
@@ -207,11 +207,11 @@ test("only OAuth servers the last read listed can be signed in or out", async ()
 test("quitting ends running reads and sign-ins and publishes nothing more", async () => {
   const { host, runs, published } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
-  const reading = owner.refresh("w", false);
+  const reading = owner.refresh("w", "check-again");
   runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
   await reading;
   owner.signIn("w", "global", "oauth");
-  const secondRead = owner.refresh("w", false);
+  const secondRead = owner.refresh("w", "check-again");
   const before = published.length;
   owner.dispose();
   expect(runs[1]!.options.signal?.aborted).toBe(true);
@@ -223,7 +223,7 @@ test("quitting ends running reads and sign-ins and publishes nothing more", asyn
 test("a folder with no enabled server is read as an empty list without starting pi", async () => {
   const { host, runs } = fakeHost([], false);
   const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
-  const status = await owner.refresh("w", false);
+  const status = await owner.refresh("w", "check-again");
   expect(status.servers).toEqual([]);
   expect(status.readError).toBeUndefined();
   expect(runs).toHaveLength(0);
@@ -233,12 +233,12 @@ test("a change made in one folder makes every other folder read again, even with
   const { host, runs } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 30_000 });
   for (const folder of ["a", "b"]) {
-    const reading = owner.refresh(folder, false);
+    const reading = owner.refresh(folder, "folder-shown");
     runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
     await reading;
   }
   const readsBefore = runs.length;
-  await owner.refresh("b", true);
+  await owner.refresh("b", "unless-recent");
   expect(runs).toHaveLength(readsBefore);
 
   owner.signIn("a", "global", "oauth");
@@ -247,13 +247,13 @@ test("a change made in one folder makes every other folder read again, even with
   runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "connected", tools: ["t"] }]) });
   await settle();
 
-  const folderB = owner.refresh("b", true);
+  const folderB = owner.refresh("b", "unless-recent");
   expect(runs.at(-1)!.args).toEqual(["list", "--json"]);
   runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "connected", tools: ["t"] }]) });
   expect((await folderB).servers?.[0]?.state).toBe("connected");
 
   const readsAfter = runs.length;
-  await owner.refresh("b", true);
+  await owner.refresh("b", "unless-recent");
   expect(runs).toHaveLength(readsAfter);
 });
 
@@ -262,7 +262,7 @@ test("URLs in pi's error text lose their credentials, user info and query before
     "Request cannot be constructed from a URL that includes credentials: http://user:SECRETPW@127.0.0.1:1/mcp?api_key=SECRETQUERY";
   const { host, runs } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
-  const reading = owner.refresh("w", false);
+  const reading = owner.refresh("w", "check-again");
   runs[0]!.finish({
     stdout: listing([{ name: "oauth", state: "failed", error: leaked }]),
     exitCode: 1,
@@ -273,7 +273,7 @@ test("URLs in pi's error text lose their credentials, user info and query before
   );
   expect(error).not.toContain("SECRET");
 
-  const failedRead = owner.refresh("w", false);
+  const failedRead = owner.refresh("w", "check-again");
   runs[1]!.finish({
     stdout: "",
     stderr: "bad https://a:SECRETPW@h.example/x?t=SECRETQUERY.\n",
@@ -288,4 +288,53 @@ test("URLs in pi's error text lose their credentials, user info and query before
       () => false,
     )?.[0]?.error,
   ).toBe("see https://h.example/docs");
+});
+
+test("showing a folder always reads it, a view showing again does not, and neither marks other folders out of date", async () => {
+  const { host, runs } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 30_000 });
+  for (const folder of ["a", "b"]) {
+    const reading = owner.refresh(folder, "folder-shown");
+    runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+    await reading;
+  }
+  const primed = runs.length;
+
+  await owner.refresh("b", "unless-recent");
+  expect(runs).toHaveLength(primed);
+
+  const shown = owner.refresh("b", "folder-shown");
+  expect(runs).toHaveLength(primed + 1);
+  runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "connected", tools: ["t"] }]) });
+  expect((await shown).servers?.[0]?.state).toBe("connected");
+
+  // Folder a was read a moment ago and nothing changed in the app: showing it again is not a change.
+  await owner.refresh("a", "unless-recent");
+  expect(runs).toHaveLength(primed + 1);
+});
+
+test("the sign-in and read error paths that throw also lose URL credentials", async () => {
+  const leaked = "connect failed: https://user:SECRETPW@h.example/mcp?api_key=SECRETQUERY";
+  const readFails = fakeHost();
+  readFails.host.runMcp = () => Promise.reject(new Error(leaked));
+  const owner = new McpStatusOwner(readFails.host, { staleAfterMs: 0 });
+  expect((await owner.refresh("w", "check-again")).readError).toBe(
+    "connect failed: https://h.example/mcp?\u2026",
+  );
+
+  const { host, runs, published } = fakeHost();
+  const signIns = new McpStatusOwner(host, { staleAfterMs: 0 });
+  const reading = signIns.refresh("w", "check-again");
+  runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  await reading;
+  const real = host.runMcp;
+  host.runMcp = (workspaceId, args, options) =>
+    args[0] === "login" ? Promise.reject(new Error(leaked)) : real(workspaceId, args, options);
+  signIns.signIn("w", "global", "oauth");
+  await settle();
+  runs.at(-1)!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  await settle();
+  const error = published.at(-1)?.servers?.[0]?.error;
+  expect(error).toBe("connect failed: https://h.example/mcp?\u2026");
+  expect(error).not.toContain("SECRET");
 });

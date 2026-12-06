@@ -15,6 +15,8 @@ export interface OAuthMcpServer {
   setAuthorizeMode(mode: "approve" | "deny"): void;
   /** Every `tools/call` that reached the server with a valid token. */
   readonly toolCalls: readonly McpToolCall[];
+  /** How many requests reached the MCP endpoint: every connection pi makes to read or use it. */
+  readonly mcpRequests: () => number;
   /** Number of PKCE-checked code exchanges that issued a token. */
   readonly tokensIssued: () => number;
   readonly close: () => Promise<void>;
@@ -54,6 +56,7 @@ export async function startOAuthMcpServer(
   const toolCalls: McpToolCall[] = [];
   let authorizeMode: "approve" | "deny" = "approve";
   let tokensIssued = 0;
+  let mcpRequests = 0;
 
   const server = createServer((request, response) => {
     handle(request, response).catch((error: unknown) => {
@@ -136,6 +139,7 @@ export async function startOAuthMcpServer(
       });
     }
     if (url.pathname === "/mcp") {
+      mcpRequests += 1;
       const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
       if (requireSignIn && (token === undefined || !accessTokens.has(token))) {
         return json(
@@ -202,6 +206,7 @@ export async function startOAuthMcpServer(
       authorizeMode = mode;
     },
     toolCalls,
+    mcpRequests: () => mcpRequests,
     tokensIssued: () => tokensIssued,
     close: async () => {
       server.closeAllConnections();

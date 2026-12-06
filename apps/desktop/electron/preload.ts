@@ -16,6 +16,7 @@ import {
   type CustomProviderConfig,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type McpRefreshMode,
   type McpServerScope,
   type McpServersSnapshot,
   type McpWorkspaceStatus,
@@ -433,11 +434,11 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   getMcpStatus: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.getMcpStatus, workspaceId) as Promise<McpWorkspaceStatus>,
-  refreshMcpStatus: (workspaceId: string, onlyIfStale: boolean) =>
+  refreshMcpStatus: (workspaceId: string, mode: McpRefreshMode) =>
     ipcRenderer.invoke(
       desktopIpc.refreshMcpStatus,
       workspaceId,
-      onlyIfStale,
+      mode,
     ) as Promise<McpWorkspaceStatus>,
   signInMcpServer: (workspaceId: string, scope: McpServerScope, name: string) =>
     ipcRenderer.invoke(

@@ -1,6 +1,7 @@
 import { redactUrlsInText } from "@pi-gui/pi-sdk-driver/mcp-redact";
 import type {
   McpConnectionState,
+  McpRefreshMode,
   McpServerScope,
   McpServerStatus,
   McpSignInProgress,
@@ -84,19 +85,19 @@ export class McpStatusOwner {
   }
 
   /**
-   * Reads again, or joins the read already running. With `onlyIfStale`, skips a read that
-   * finished recently, unless a change made in the app since then makes it out of date. A read
-   * that is not skippable is a change or a "check again": every other folder then counts as out
-   * of date too, since a global server's state is the same in all of them.
+   * Reads again, or joins the read already running. A folder whose state is out of date is always
+   * read. Otherwise `unless-recent` skips a read that finished in the last 30 s, `folder-shown`
+   * reads, and `check-again` reads and makes every other folder count as out of date, since a
+   * global server's state is the same in all of them.
    */
-  async refresh(workspaceId: string, onlyIfStale: boolean): Promise<McpWorkspaceStatus> {
+  async refresh(workspaceId: string, mode: McpRefreshMode): Promise<McpWorkspaceStatus> {
     const entry = this.entry(workspaceId);
     const recent =
       entry.readAt !== undefined && this.host.now() - entry.readAt < this.options.staleAfterMs;
     if (entry.stale) {
       await this.readAfterChange(workspaceId);
-    } else if (!(onlyIfStale && recent)) {
-      if (!onlyIfStale) this.markOthersStale(workspaceId);
+    } else if (mode !== "unless-recent" || !recent) {
+      if (mode === "check-again") this.markOthersStale(workspaceId);
       await this.read(workspaceId);
     }
     return this.status(workspaceId);
@@ -195,7 +196,7 @@ export class McpStatusOwner {
     } catch (error) {
       this.entry(signIn.workspaceId).actionErrors.set(
         signIn.name,
-        error instanceof Error ? error.message : String(error),
+        redactUrlsInText(error instanceof Error ? error.message : String(error)),
       );
     } finally {
       this.signIns.delete(key);
@@ -325,7 +326,7 @@ export class McpStatusOwner {
       }
     } catch (error) {
       delete entry.servers;
-      entry.readError = error instanceof Error ? error.message : String(error);
+      entry.readError = redactUrlsInText(error instanceof Error ? error.message : String(error));
     }
   }
 }

@@ -5,6 +5,7 @@ import {
   expectCustomProviderConfig,
   expectForkThreadInput,
   expectHostUiResponse,
+  expectMcpRefreshMode,
   expectMcpServerName,
   expectMcpServerScope,
   expectModelSettingsScopeMode,
@@ -288,4 +289,12 @@ test("IPC request validation accepts only pi's MCP server names for sign-in requ
   );
   expect(expectMcpServerScope("project")).toBe("project");
   expect(() => expectMcpServerScope("local")).toThrow("scope must be global or project");
+});
+
+test("IPC request validation allowlists MCP refresh modes", () => {
+  expect(expectMcpRefreshMode("unless-recent")).toBe("unless-recent");
+  expect(expectMcpRefreshMode("folder-shown")).toBe("folder-shown");
+  expect(expectMcpRefreshMode("check-again")).toBe("check-again");
+  expect(() => expectMcpRefreshMode(true)).toThrow("mode must be");
+  expect(() => expectMcpRefreshMode("always")).toThrow("mode must be");
 });

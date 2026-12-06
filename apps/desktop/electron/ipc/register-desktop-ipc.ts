@@ -40,6 +40,7 @@ import {
   expectCustomProviderProbeInput,
   expectForkThreadInput,
   expectHostUiResponse,
+  expectMcpRefreshMode,
   expectMcpServerName,
   expectMcpServerScope,
   expectModelSettingsScopeMode,
@@ -650,11 +651,11 @@ export function registerDesktopIpc({
   });
   ipcMain.handle(
     desktopIpc.refreshMcpStatus,
-    (event, rawWorkspaceId: unknown, rawOnlyIfStale: unknown) => {
+    (event, rawWorkspaceId: unknown, rawMode: unknown) => {
       requireWorkspacePath(event, rawWorkspaceId);
       return owners.mcp.refresh(
         expectNonEmptyString(rawWorkspaceId, "workspaceId"),
-        expectBoolean(rawOnlyIfStale, "onlyIfStale"),
+        expectMcpRefreshMode(rawMode),
       );
     },
   );

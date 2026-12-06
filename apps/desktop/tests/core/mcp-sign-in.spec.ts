@@ -507,3 +507,106 @@ test("a sign-in made in one folder shows in every other folder", async () => {
     await oauth.close();
   }
 });
+
+/** Two folders that share one global OAuth server, both read once; folder A is selected. */
+async function twoFoldersRead(oauth: OAuthMcpServer) {
+  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const otherPath = await makeWorkspace("mcp-sign-in-other-folder");
+  const harness = await launchDesktop(join(fixture.agentDir, ".."), {
+    agentDir: fixture.agentDir,
+    initialWorkspaces: [fixture.workspacePath, otherPath],
+    scrubProviderEnv: true,
+    testMode: "background",
+    envOverrides: fixture.stub.env,
+  });
+  const window = await harness.firstWindow();
+  const folderA = await waitForWorkspaceByPath(window, fixture.workspacePath);
+  const folderB = await waitForWorkspaceByPath(window, otherPath);
+  const selectFolder = (id: string) =>
+    window.evaluate(
+      (target) => (globalThis.window as PiAppWindow).piApp?.selectWorkspace(target),
+      id,
+    );
+  const stateIn = (id: string) =>
+    window.evaluate(
+      async (target) =>
+        (await (globalThis.window as PiAppWindow).piApp?.getMcpStatus(target))?.servers?.[0]?.state,
+      id,
+    );
+  await selectFolder(folderB.id);
+  await expect(badge(window)).toHaveText("1 MCP server needs attention");
+  await selectFolder(folderA.id);
+  await expect(badge(window)).toHaveText("1 MCP server needs attention");
+  return { fixture, harness, window, folderA, folderB, selectFolder, stateIn };
+}
+
+test("a sign-in done outside the app shows when switching to a folder read moments ago", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const { fixture, harness, window, folderB, selectFolder, stateIn } = await twoFoldersRead(oauth);
+  try {
+    const signedInAt = Date.now();
+    await signedInBeforeLaunch(fixture, "oauth");
+    await selectFolder(folderB.id);
+    await expect.poll(() => stateIn(folderB.id)).toBe("connected");
+    await expect(badge(window)).toHaveCount(0);
+    expect(Date.now() - signedInAt).toBeLessThan(30_000);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("switching folders reads the folder that is shown every time", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const { harness, window, folderA, folderB, selectFolder } = await twoFoldersRead(oauth);
+  try {
+    const settled = (id: string) =>
+      expect
+        .poll(() =>
+          window.evaluate(
+            async (target) =>
+              (await (globalThis.window as PiAppWindow).piApp?.getMcpStatus(target))?.checking,
+            id,
+          ),
+        )
+        .toBe(false);
+    await settled(folderA.id);
+    let reads = oauth.mcpRequests();
+    for (const folder of [folderB, folderA, folderB]) {
+      await selectFolder(folder.id);
+      await expect.poll(() => oauth.mcpRequests()).toBeGreaterThan(reads);
+      await settled(folder.id);
+      reads = oauth.mcpRequests();
+    }
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("going back to the app on the same folder starts no new read", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+    await openMcpSettings(window);
+    await expect(row(window, "oauth").getByTestId("mcp-server-state")).toHaveAttribute(
+      "data-state",
+      "needs-auth",
+    );
+    const before = oauth.mcpRequests();
+    await backToApp(window);
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+    // A read would reach the server within milliseconds of the sidebar mounting; this bounds the wait.
+    await window.waitForTimeout(1_500);
+    expect(oauth.mcpRequests()).toBe(before);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});

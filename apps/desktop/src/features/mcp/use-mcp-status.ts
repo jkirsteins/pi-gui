@@ -13,7 +13,14 @@ export interface McpStatusView {
  * is shown and when the window regains focus (main skips it when a read finished in the last
  * 30 s), and follows main's pushes after every sign-in, sign-out and read.
  */
-export function useMcpStatus(workspaceId: string | undefined): McpStatusView {
+/** The folder the sidebar showed last, so a different one is told apart from the sidebar showing again. */
+let lastFolderShown: string | undefined;
+
+export function useMcpStatus(
+  workspaceId: string | undefined,
+  options: { readonly isSelectedFolder?: boolean } = {},
+): McpStatusView {
+  const { isSelectedFolder = false } = options;
   const [latest, setLatest] = useState<McpWorkspaceStatus | undefined>();
 
   useEffect(() => {
@@ -25,23 +32,28 @@ export function useMcpStatus(workspaceId: string | undefined): McpStatusView {
       if (next.workspaceId === workspaceId) setLatest(next);
     });
     const stopFocusRefresh = api.onWindowFocused(() => {
-      api.refreshMcpStatus(workspaceId, true).catch(report("refresh on focus"));
+      api.refreshMcpStatus(workspaceId, "unless-recent").catch(report("refresh on focus"));
     });
+    // The sidebar mounts again on every return from Settings: only another folder is a switch.
+    const folderSwitched = isSelectedFolder && lastFolderShown !== workspaceId;
+    if (isSelectedFolder) lastFolderShown = workspaceId;
     api
       .getMcpStatus(workspaceId)
       .then(setLatest)
-      .then(() => api.refreshMcpStatus(workspaceId, true))
+      .then(() =>
+        api.refreshMcpStatus(workspaceId, folderSwitched ? "folder-shown" : "unless-recent"),
+      )
       .catch(report("read"));
     return () => {
       stopListening();
       stopFocusRefresh();
     };
-  }, [workspaceId]);
+  }, [workspaceId, isSelectedFolder]);
 
   const checkAgain = useCallback(() => {
     if (!workspaceId) return;
     window.piApp
-      ?.refreshMcpStatus(workspaceId, false)
+      ?.refreshMcpStatus(workspaceId, "check-again")
       .catch((error: unknown) => console.error("[renderer] MCP status refresh failed", error));
   }, [workspaceId]);
 

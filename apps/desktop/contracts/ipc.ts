@@ -120,6 +120,14 @@ export interface McpServerStatus {
   readonly authProvider?: string;
 }
 
+/**
+ * Why the state is read again. `unless-recent` (window focus, a view showing again) skips a read
+ * that finished in the last 30 s; `folder-shown` (a different folder became the selected one)
+ * always reads; `check-again` (the button, or a change made in the app) always reads and makes
+ * every other folder's state count as out of date.
+ */
+export type McpRefreshMode = "unless-recent" | "folder-shown" | "check-again";
+
 /** A sign-in in progress: the CLI started, or it printed the link and waits for the browser. */
 export interface McpSignInProgress {
   readonly name: string;
@@ -872,8 +880,7 @@ export interface PiDesktopApi {
   ): Promise<DesktopAppState>;
   /** The last MCP state read for a folder; it starts the first read when there is none. */
   getMcpStatus(workspaceId: string): Promise<McpWorkspaceStatus>;
-  /** Reads the state again. `onlyIfStale` skips the read when one finished in the last 30 s. */
-  refreshMcpStatus(workspaceId: string, onlyIfStale: boolean): Promise<McpWorkspaceStatus>;
+  refreshMcpStatus(workspaceId: string, mode: McpRefreshMode): Promise<McpWorkspaceStatus>;
   /** Starts `pi mcp login`; progress and the result arrive through `onMcpStatusChanged`. */
   signInMcpServer(
     workspaceId: string,

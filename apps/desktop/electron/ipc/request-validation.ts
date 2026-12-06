@@ -29,6 +29,7 @@ import {
 import type {
   CustomProviderConfig,
   CustomProviderProbeInput,
+  McpRefreshMode,
   McpServerScope,
   NewMcpServerInput,
   TerminalSize,
@@ -356,6 +357,13 @@ export function expectCustomProviderConfig(value: unknown): CustomProviderConfig
       };
     }),
   };
+}
+
+export function expectMcpRefreshMode(value: unknown): McpRefreshMode {
+  if (value !== "unless-recent" && value !== "folder-shown" && value !== "check-again") {
+    throw new TypeError("mode must be unless-recent, folder-shown or check-again");
+  }
+  return value;
 }
 
 export function expectMcpServerScope(value: unknown): McpServerScope {

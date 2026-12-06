@@ -173,7 +173,7 @@ export function Sidebar(props: SidebarProps) {
 
   const { t } = useTranslation();
   const mcpWorkspaceId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
-  const { status: mcpStatus } = useMcpStatus(mcpWorkspaceId);
+  const { status: mcpStatus } = useMcpStatus(mcpWorkspaceId, { isSelectedFolder: true });
   const mcpAttentionCount =
     mcpStatus?.servers?.filter(
       (server) => server.state === "needs-auth" || server.state === "failed",
