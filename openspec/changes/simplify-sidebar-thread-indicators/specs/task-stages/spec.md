@@ -31,3 +31,10 @@ The system SHALL re-check readiness with `gh pr view` each time a lead turn sett
 - **WHEN** the refresh is run with a fake command runner, once in the monitor stage with a ready pull request, once in the monitor stage with `gh` exiting non-zero, and once in the review stage
 - **THEN** the first stores ready in the task state and returns the name "[Ready] <task>"; the second stores not ready and returns "[Monitor] <task>"; the third never calls `gh` and returns "[Review] <task>"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "merge readiness is refreshed only in monitor"`
+
+#### Scenario: The extension renames the lead when its turn settles
+
+- **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree whose task state is in the monitor stage with task name "ship it", the session holds the lead role, and a fake `gh` script placed first on `PATH` prints a ready pull request; then `session_start` and `agent_settled` are fired; then the fake `gh` is switched to print a draft pull request and `agent_settled` is fired again
+- **THEN** after the first `agent_settled` the session name is "[Ready] ship it"
+- **AND** after the second it is "[Monitor] ship it"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-ready.test.ts "a lead turn settling in monitor renames the lead by readiness"`
