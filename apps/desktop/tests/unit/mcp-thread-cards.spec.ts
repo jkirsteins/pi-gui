@@ -1,0 +1,416 @@
+import { expect, test } from "@playwright/test";
+import type { SessionRef } from "@pi-gui/session-driver";
+import type { McpWorkspaceStatus } from "../../contracts/ipc";
+import type { TimelineMcpCard, TranscriptMessage } from "../../contracts/timeline-types";
+import {
+  McpThreadCards,
+  MCP_SEND_BLOCKED_MESSAGE,
+  type McpSessionCards,
+  type McpThreadCardsHost,
+} from "../../electron/mcp/mcp-thread-cards";
+
+const sessionA: SessionRef = { workspaceId: "w1", sessionId: "a" };
+const sessionB: SessionRef = { workspaceId: "w1", sessionId: "b" };
+const sessionOther: SessionRef = { workspaceId: "w2", sessionId: "c" };
+
+const message = (id: string): TranscriptMessage => ({
+  kind: "message",
+  id,
+  role: "user",
+  text: id,
+  createdAt: "2026-01-01T00:00:00.000Z",
+});
+
+type Notify = Parameters<McpThreadCards["captureNotify"]>[1];
+const notify = (level: "info" | "warning" | "error", text: string): Notify => ({
+  kind: "notify",
+  requestId: `n:${text}`,
+  level,
+  message: text,
+});
+
+function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
+  const commands: string[] = [];
+  const published: string[] = [];
+  const signIns: string[] = [];
+  const refreshes: string[] = [];
+  const state = { statuses, replies: new Map<string, "ok" | "fail" | "throw">() };
+  const holder: { cards?: McpThreadCards } = {};
+  const host: McpThreadCardsHost = {
+    status: (workspaceId) => {
+      const status = state.statuses[workspaceId];
+      return status ? { workspaceId, checking: false, signIns: [], ...status } : undefined;
+    },
+    refresh: async (workspaceId, mode) => {
+      refreshes.push(`${workspaceId}:${mode}`);
+    },
+    signIn: (workspaceId, scope, name) => {
+      signIns.push(`${workspaceId}:${scope}:${name}`);
+    },
+    cancelSignIn: () => undefined,
+    runCommand: async (sessionRef, command) => {
+      commands.push(`${sessionRef.sessionId}:${command}`);
+      const reply = state.replies.get(sessionRef.sessionId) ?? "ok";
+      if (reply === "throw") throw new Error("could not run it");
+      // pi answers while the command runs, and the app's queue delivers it right after.
+      const name = command.replace("/mcp reconnect ", "");
+      queueMicrotask(() =>
+        holder.cards?.captureNotify(
+          sessionRef,
+          reply === "ok"
+            ? notify("info", `Reconnected to MCP server "${name}" (connected · 1 tool).`)
+            : notify("error", "boom: still down"),
+        ),
+      );
+    },
+    publish: (sessionRef) => {
+      published.push(sessionRef.sessionId);
+    },
+    now: () => "2026-01-01T00:00:00.000Z",
+  };
+  const sessions = new Map<string, McpSessionCards>();
+  const cards = new McpThreadCards(host, sessions);
+  holder.cards = cards;
+  return { cards, sessions, commands, published, signIns, refreshes, state };
+}
+
+const warning = (
+  ...servers: { name: string; kind: "needs-auth" | "failed"; error?: string }[]
+) => ({
+  configLines: [] as string[],
+  servers,
+});
+
+const cardsIn = (items: readonly TranscriptMessage[]) =>
+  items.filter((item): item is TimelineMcpCard => item.kind === "mcp-card");
+
+test("a card is placed after its anchor, and the same input gives the same items", () => {
+  const { cards } = setUp();
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed", error: "e" }), {
+    after: "m1",
+  });
+  const transcript = [message("m1"), message("m2")];
+  const placed = cards.placeInto(sessionA, transcript, true);
+  expect(placed.map((item) => item.id)).toEqual(["m1", expect.stringMatching(/^mcp-card:/), "m2"]);
+  expect(cards.placeInto(sessionA, transcript, true)).toBe(placed);
+  // Nothing on a thread without cards, not even a copy.
+  expect(cards.placeInto(sessionB, transcript, true)).toBe(transcript);
+});
+
+test("a card whose anchor is gone, or was never read, goes to the end", () => {
+  const { cards } = setUp();
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), { after: "gone" });
+  cards.acceptWarning(sessionB, warning({ name: "x", kind: "failed" }), "pending");
+  const transcript = [message("m1"), message("m2")];
+  expect(cards.placeInto(sessionA, transcript, true).map((item) => item.kind)).toEqual([
+    "message",
+    "message",
+    "mcp-card",
+  ]);
+  // Unread transcript: the end for now; once read, the card stays after what was there then.
+  expect(cards.placeInto(sessionB, [], false).map((item) => item.kind)).toEqual(["mcp-card"]);
+  const loaded = cards.placeInto(sessionB, transcript, true);
+  expect(loaded.map((item) => item.kind)).toEqual(["message", "message", "mcp-card"]);
+  const later = [...transcript, message("m3")];
+  expect(cards.placeInto(sessionB, later, true).map((item) => item.kind)).toEqual([
+    "message",
+    "message",
+    "mcp-card",
+    "message",
+  ]);
+});
+
+test("a card at the start stays before every item, and cards on one anchor keep their order", () => {
+  const { cards } = setUp();
+  cards.acceptWarning(sessionA, warning({ name: "first", kind: "failed" }), "start");
+  const transcript = [message("m1")];
+  expect(cards.placeInto(sessionA, transcript, true).map((item) => item.kind)).toEqual([
+    "mcp-card",
+    "message",
+  ]);
+
+  cards.acceptWarning(sessionB, warning({ name: "one", kind: "failed" }), { after: "m1" });
+  void cards.run(sessionB, "one", "skip");
+  cards.acceptWarning(sessionB, warning({ name: "two", kind: "failed" }), { after: "m1" });
+  const placed = cardsIn(cards.placeInto(sessionB, transcript, true));
+  expect(placed.map((card) => card.rows.map((row) => row.name))).toEqual([["one"], ["two"]]);
+});
+
+test("a second warning joins the open card, and starts a new one after the card is resolved", async () => {
+  const { cards } = setUp();
+  cards.acceptWarning(
+    sessionA,
+    { configLines: ["config: a"], servers: [{ name: "x", kind: "failed" }] },
+    "start",
+  );
+  cards.acceptWarning(
+    sessionA,
+    {
+      configLines: ["config: a", "config: b"],
+      servers: [
+        { name: "x", kind: "failed", error: "new" },
+        { name: "y", kind: "needs-auth" },
+      ],
+    },
+    "start",
+  );
+  const [card] = cardsIn(cards.placeInto(sessionA, [], true));
+  expect(card?.configLines).toEqual(["config: a", "config: b"]);
+  expect(card?.rows.map((row) => [row.name, row.error])).toEqual([
+    ["x", "new"],
+    ["y", undefined],
+  ]);
+
+  await cards.run(sessionA, "x", "skip");
+  await cards.run(sessionA, "y", "skip");
+  cards.acceptWarning(sessionA, warning({ name: "z", kind: "failed" }), "end");
+  const all = cardsIn(cards.placeInto(sessionA, [], true));
+  expect(all).toHaveLength(2);
+  expect(all[0]?.resolved).toBe(true);
+  expect(all[1]?.rows.map((row) => row.name)).toEqual(["z"]);
+});
+
+test("a thread is blocked until each row is connected or skipped", async () => {
+  const { cards, state } = setUp({
+    w1: {
+      servers: [
+        { name: "auth", scope: "global", state: "needs-auth", toolCount: 0, usesOAuth: true },
+      ],
+    },
+  });
+  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  cards.acceptWarning(
+    sessionA,
+    warning({ name: "auth", kind: "needs-auth" }, { name: "down", kind: "failed" }),
+    "start",
+  );
+  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+
+  await cards.run(sessionA, "down", "skip");
+  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+
+  state.statuses.w1 = {
+    servers: [{ name: "auth", scope: "global", state: "connected", toolCount: 1, usesOAuth: true }],
+  };
+  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  const [card] = cardsIn(cards.placeInto(sessionA, [], true));
+  expect(card?.resolved).toBe(true);
+  expect(card?.rows.map((row) => row.state)).toEqual(["connected", "skipped"]);
+
+  // Only the config lines: nothing to resolve.
+  cards.acceptWarning(sessionB, { configLines: ["config: bad"], servers: [] }, "start");
+  expect(cards.sendBlock(sessionB)).toBeUndefined();
+});
+
+test("a needs-sign-in row follows the folder's sign-in, error and OAuth support", () => {
+  const { cards, state } = setUp({
+    w1: {
+      servers: [
+        { name: "auth", scope: "global", state: "needs-auth", toolCount: 0, usesOAuth: true },
+      ],
+    },
+  });
+  cards.acceptWarning(sessionA, warning({ name: "auth", kind: "needs-auth" }), "start");
+  const row = () => cardsIn(cards.placeInto(sessionA, [], true))[0]!.rows[0]!;
+  expect(row()).toMatchObject({ state: "needs-auth", canSignIn: true });
+
+  state.statuses.w1 = {
+    servers: [
+      { name: "auth", scope: "global", state: "needs-auth", toolCount: 0, usesOAuth: true },
+    ],
+    signIns: [{ name: "auth", phase: "waiting", url: "https://example.com/authorize" }],
+  };
+  expect(row()).toMatchObject({
+    state: "signing-in",
+    signIn: { phase: "waiting", url: "https://example.com/authorize" },
+  });
+
+  state.statuses.w1 = {
+    servers: [
+      {
+        name: "auth",
+        scope: "global",
+        state: "needs-auth",
+        toolCount: 0,
+        usesOAuth: true,
+        error: "denied",
+      },
+    ],
+  };
+  expect(row()).toMatchObject({ state: "needs-auth", error: "denied" });
+
+  state.statuses.w1 = {
+    servers: [
+      { name: "auth", scope: "global", state: "needs-auth", toolCount: 0, usesOAuth: false },
+    ],
+  };
+  expect(row().canSignIn).toBe(false);
+});
+
+test("an unchanged card keeps its identity, a changed one is a new object", async () => {
+  const { cards } = setUp();
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), "start");
+  const [first] = cardsIn(cards.placeInto(sessionA, [], true));
+  expect(cardsIn(cards.placeInto(sessionA, [message("m")], true))[0]).toBe(first);
+  await cards.run(sessionA, "x", "skip");
+  const [second] = cardsIn(cards.placeInto(sessionA, [], true));
+  expect(second).not.toBe(first);
+  expect(second?.id).toBe(first?.id);
+});
+
+test("sign in starts pi's sign-in for the server in the scope pi listed it with", async () => {
+  const { cards, signIns, refreshes } = setUp({
+    w1: {
+      servers: [
+        { name: "auth", scope: "project", state: "needs-auth", toolCount: 0, usesOAuth: true },
+      ],
+    },
+  });
+  cards.acceptWarning(sessionA, warning({ name: "auth", kind: "needs-auth" }), "start");
+  await cards.run(sessionA, "auth", "sign-in");
+  expect(signIns).toEqual(["w1:project:auth"]);
+  expect(refreshes).toEqual([]);
+
+  // A folder pi has not listed yet is read first; a server it never lists shows why.
+  const missing = setUp({});
+  missing.cards.acceptWarning(sessionA, warning({ name: "auth", kind: "needs-auth" }), "start");
+  await missing.cards.run(sessionA, "auth", "sign-in");
+  expect(missing.refreshes).toEqual(["w1:unless-recent"]);
+  expect(missing.signIns).toEqual([]);
+  expect(cardsIn(missing.cards.placeInto(sessionA, [], true))[0]?.rows[0]?.error).toMatch(
+    /has not listed MCP server "auth"/,
+  );
+});
+
+test("check again reconnects in the thread without a toast, and a success fans out", async () => {
+  const { cards, commands, refreshes } = setUp({
+    w1: {
+      servers: [{ name: "late", scope: "global", state: "failed", toolCount: 0, usesOAuth: false }],
+    },
+  });
+  for (const ref of [sessionA, sessionB, sessionOther]) {
+    cards.acceptWarning(
+      ref,
+      warning({ name: "late", kind: "failed", error: "fetch failed" }),
+      "start",
+    );
+  }
+  // A thread that skipped the server is left alone.
+  cards.acceptWarning(
+    { workspaceId: "w1", sessionId: "skipper" },
+    warning({ name: "late", kind: "failed" }),
+    "start",
+  );
+  await cards.run({ workspaceId: "w1", sessionId: "skipper" }, "late", "skip");
+
+  const stateOf = (ref: SessionRef) => cardsIn(cards.placeInto(ref, [], true))[0]!.rows[0]!.state;
+  expect(stateOf(sessionA)).toBe("failed");
+  await cards.run(sessionA, "late", "check-again");
+  expect(commands.filter((command) => command.startsWith("a:"))).toEqual(["a:/mcp reconnect late"]);
+  expect(stateOf(sessionA)).toBe("connected");
+  expect(refreshes).toContain("w1:check-again");
+
+  await expect.poll(() => stateOf(sessionB)).toBe("connected");
+  await expect.poll(() => stateOf(sessionOther)).toBe("connected");
+  expect(commands.sort()).toEqual([
+    "a:/mcp reconnect late",
+    "b:/mcp reconnect late",
+    "c:/mcp reconnect late",
+  ]);
+});
+
+test("a project server's check reaches only the same folder", async () => {
+  const { cards, commands } = setUp({
+    w1: {
+      servers: [
+        { name: "late", scope: "project", state: "failed", toolCount: 0, usesOAuth: false },
+      ],
+    },
+  });
+  for (const ref of [sessionA, sessionB, sessionOther]) {
+    cards.acceptWarning(ref, warning({ name: "late", kind: "failed" }), "start");
+  }
+  await cards.run(sessionA, "late", "check-again");
+  await expect.poll(() => commands.length).toBe(2);
+  expect(commands.sort()).toEqual(["a:/mcp reconnect late", "b:/mcp reconnect late"]);
+});
+
+test("a failed check keeps the row failed with pi's error and reaches no other thread", async () => {
+  const { cards, state, commands } = setUp();
+  state.replies.set("a", "fail");
+  cards.acceptWarning(sessionA, warning({ name: "late", kind: "failed", error: "old" }), "start");
+  cards.acceptWarning(sessionB, warning({ name: "late", kind: "failed" }), "start");
+  await cards.run(sessionA, "late", "check-again");
+  const row = cardsIn(cards.placeInto(sessionA, [], true))[0]!.rows[0]!;
+  expect(row).toMatchObject({ state: "failed", error: "boom: still down" });
+  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(commands).toEqual(["a:/mcp reconnect late"]);
+
+  state.replies.set("a", "throw");
+  await cards.run(sessionA, "late", "check-again");
+  expect(cardsIn(cards.placeInto(sessionA, [], true))[0]!.rows[0]).toMatchObject({
+    state: "failed",
+    error: "could not run it",
+  });
+});
+
+test("notices are taken only while the app's own reconnect waits for pi's answer", async () => {
+  const { cards } = setUp();
+  const info = notify("info", 'Reconnected to MCP server "late" (connected · 1 tool).');
+  expect(cards.captureNotify(sessionA, info)).toBe(false);
+  expect(cards.captureNotify(sessionA, notify("error", "something"))).toBe(false);
+});
+
+test("a finished sign-in reconnects every thread that lists the server and reads other folders", async () => {
+  const { cards, commands, refreshes } = setUp({
+    w1: {
+      servers: [
+        { name: "auth", scope: "global", state: "connected", toolCount: 1, usesOAuth: true },
+      ],
+    },
+  });
+  for (const ref of [sessionA, sessionB, sessionOther]) {
+    cards.acceptWarning(ref, warning({ name: "auth", kind: "needs-auth" }), "start");
+  }
+  cards.acceptWarning(
+    { workspaceId: "w1", sessionId: "skipper" },
+    warning({ name: "auth", kind: "needs-auth" }),
+    "start",
+  );
+  await cards.run({ workspaceId: "w1", sessionId: "skipper" }, "auth", "skip");
+  cards.acceptWarning(
+    { workspaceId: "w1", sessionId: "unrelated" },
+    warning({ name: "other", kind: "needs-auth" }),
+    "start",
+  );
+
+  cards.signInFinished({ workspaceId: "w1", scope: "global", name: "auth", connected: false });
+  expect(commands).toEqual([]);
+
+  cards.signInFinished({ workspaceId: "w1", scope: "global", name: "auth", connected: true });
+  await expect.poll(() => commands.length).toBe(3);
+  expect(commands.sort()).toEqual([
+    "a:/mcp reconnect auth",
+    "b:/mcp reconnect auth",
+    "c:/mcp reconnect auth",
+  ]);
+  expect(refreshes).toEqual(["w2:unless-recent"]);
+});
+
+test("a thread's cards are forgotten with the thread", () => {
+  const { cards, sessions } = setUp();
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), "start");
+  expect(sessions.size).toBe(1);
+  cards.forget("w1:a");
+  expect(sessions.size).toBe(0);
+  expect(cards.sendBlock(sessionA)).toBeUndefined();
+});
+
+test("a folder's status change publishes the threads in that folder", () => {
+  const { cards, published } = setUp();
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), "start");
+  cards.acceptWarning(sessionOther, warning({ name: "x", kind: "failed" }), "start");
+  published.length = 0;
+  cards.statusChanged({ workspaceId: "w2", checking: false, signIns: [] });
+  expect(published).toEqual(["c"]);
+});
