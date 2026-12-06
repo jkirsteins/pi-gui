@@ -1,8 +1,10 @@
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
+import { contrastRatio, themePresets, type ResolvedTheme } from "../../contracts/theme";
 import {
+  desktopShortcut,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
@@ -10,6 +12,8 @@ import {
   seedNamedTextSessionFixture,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { emitCompletedEvent, emitRunningEvent } from "../helpers/notification-events";
+import type { SessionContext } from "../helpers/session-event-test-helpers";
 
 interface SeedThread {
   readonly title: string;
@@ -27,6 +31,15 @@ interface SidebarFixture {
   readonly workspacePath: string;
   /** The row of the thread with this title, wherever the sidebar draws it. */
   row(title: string): Locator;
+  /** The session as the event helpers address it. */
+  context(title: string): SessionContext;
+}
+
+interface SidebarOptions {
+  /** Parents to open through their chevron, outermost first. */
+  readonly expand?: readonly string[];
+  /** Thread selected at launch. */
+  readonly selected?: string;
 }
 
 /**
@@ -36,6 +49,7 @@ interface SidebarFixture {
 async function launchSidebar(
   grouping: "workspace" | "time",
   threads: readonly SeedThread[],
+  options: SidebarOptions = {},
 ): Promise<SidebarFixture> {
   const userDataDir = await makeUserDataDir("pi-sidebar-hierarchy-");
   const agentDir = join(userDataDir, "agent");
@@ -91,6 +105,7 @@ async function launchSidebar(
       version: 19,
       selectedWorkspaceId: workspacePath,
       threadGrouping: grouping,
+      ...(options.selected ? { selectedSessionId: idOf(options.selected) } : {}),
       orchestrationChildren,
       lastInteractedAtBySession,
     }),
@@ -104,6 +119,18 @@ async function launchSidebar(
   const window = await harness.firstWindow();
   const row = (title: string) => window.locator(`.session-row[data-session-id="${idOf(title)}"]`);
   await expect(window.locator(".session-row").first()).toBeVisible();
+  for (const parent of options.expand ?? []) {
+    // Tests that only need the children listed share this step; the default state itself
+    // is asserted by the "parents are collapsed at launch" test.
+    const expand = window.getByRole("button", {
+      name: `Expand children of ${parent}`,
+      exact: true,
+    });
+    if (await expand.count()) await expand.click();
+    await expect(
+      window.getByRole("button", { name: `Collapse children of ${parent}`, exact: true }),
+    ).toBeVisible();
+  }
 
   for (const thread of threads.filter((entry) => entry.pin)) {
     await row(thread.title).hover();
@@ -137,7 +164,16 @@ async function launchSidebar(
     }
   }
   await window.mouse.move(2, 2);
-  return { harness, window, workspacePath, row };
+  const context = (title: string): SessionContext => ({
+    sessionRef: { workspaceId: workspacePath, sessionId: idOf(title) },
+    workspace: {
+      workspaceId: workspacePath,
+      path: workspacePath,
+      displayName: basename(workspacePath),
+    },
+    title,
+  });
+  return { harness, window, workspacePath, row, context };
 }
 
 /** Left edge of an element's box, in window pixels. */
@@ -299,13 +335,17 @@ test("top-level titles line up in time grouping", async () => {
 
 test("each nesting level indents by the same step", async () => {
   test.setTimeout(90_000);
-  const { harness, row } = await launchSidebar("workspace", [
-    { title: "Plain parent" },
-    { title: "Plain child", parent: "Plain parent" },
-    { title: "[Build] Build parent" },
-    { title: "Build child", parent: "[Build] Build parent" },
-    { title: "Build grandchild", parent: "Build child" },
-  ]);
+  const { harness, row } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Plain parent" },
+      { title: "Plain child", parent: "Plain parent" },
+      { title: "[Build] Build parent" },
+      { title: "Build child", parent: "[Build] Build parent" },
+      { title: "Build grandchild", parent: "Build child" },
+    ],
+    { expand: ["Plain parent", "[Build] Build parent", "Build child"] },
+  );
   try {
     const buildParent = await titleStart(row("[Build] Build parent"));
     const buildChild = await titleStart(row("Build child"));
@@ -323,15 +363,19 @@ test("each nesting level indents by the same step", async () => {
 
 test("show more lines up with top-level titles", async () => {
   test.setTimeout(90_000);
-  const { harness, row, window } = await launchSidebar("workspace", [
-    { title: "Hidden oldest thread" },
-    { title: "Expanded parent" },
-    { title: "Expanded child", parent: "Expanded parent" },
-    { title: "Newer thread one" },
-    { title: "Newer thread two" },
-    { title: "Newer thread three" },
-    { title: "Newer thread four" },
-  ]);
+  const { harness, row, window } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Hidden oldest thread" },
+      { title: "Expanded parent" },
+      { title: "Expanded child", parent: "Expanded parent" },
+      { title: "Newer thread one" },
+      { title: "Newer thread two" },
+      { title: "Newer thread three" },
+      { title: "Newer thread four" },
+    ],
+    { expand: ["Expanded parent"] },
+  );
   try {
     await expect(row("Hidden oldest thread")).toHaveCount(0);
     await expect(row("Expanded child")).toBeVisible();
@@ -403,6 +447,265 @@ test("long title truncates before the stage badge", async () => {
     expect(badgeBox!.x + badgeBox!.width, "badge inside row, right").toBeLessThanOrEqual(
       rowBox!.x + rowBox!.width,
     );
+  } finally {
+    await harness.close();
+  }
+});
+
+/** Colour of the element's text and the opaque colour behind it, as #rrggbb. */
+async function sampleTitle(
+  title: Locator,
+): Promise<{ readonly text: string; readonly background: string }> {
+  return title.evaluate((element) => {
+    type Rgba = [number, number, number, number];
+    const parse = (value: string): Rgba => {
+      const nums = value.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
+      return [nums[0]!, nums[1]!, nums[2]!, nums[3] ?? 1];
+    };
+    const over = (top: Rgba, bottom: Rgba): Rgba => {
+      const alpha = top[3] + bottom[3] * (1 - top[3]);
+      if (alpha === 0) return [0, 0, 0, 0];
+      const mix = (i: 0 | 1 | 2) =>
+        (top[i] * top[3] + bottom[i] * bottom[3] * (1 - top[3])) / alpha;
+      return [mix(0), mix(1), mix(2), alpha];
+    };
+    const hex = (color: Rgba) =>
+      `#${[color[0], color[1], color[2]].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
+    const layers: Rgba[] = [];
+    for (let el: Element | null = element; el; el = el.parentElement) {
+      layers.push(parse(getComputedStyle(el).backgroundColor));
+    }
+    let background: Rgba = [255, 255, 255, 1];
+    for (const layer of layers.reverse()) background = over(layer, background);
+    return {
+      text: hex(over(parse(getComputedStyle(element).color), background)),
+      background: hex(background),
+    };
+  });
+}
+
+async function choosePreset(window: Page, variant: ResolvedTheme, presetId: string, name: string) {
+  await window.keyboard.press(desktopShortcut(","));
+  await expect(window.getByTestId("settings-surface")).toBeVisible();
+  await window.getByRole("button", { name: "Appearance", exact: true }).click();
+  await window
+    .getByRole("radio", { name: variant === "light" ? "Light" : "Dark", exact: true })
+    .click();
+  await window.getByLabel("Color preset").selectOption({ label: name });
+  await expect(window.getByLabel("Color preset")).toHaveValue(presetId);
+  await window.getByRole("button", { name: "Back to app" }).click();
+  await expect(window.locator(".main")).toBeVisible();
+}
+
+test("worker titles are fainter but legible", async () => {
+  test.setTimeout(300_000);
+  const { harness, row, window } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Other thread" },
+      { title: "Parent thread" },
+      { title: "Worker thread", parent: "Parent thread" },
+    ],
+    { expand: ["Parent thread"], selected: "Other thread" },
+  );
+  try {
+    for (const variant of ["light", "dark"] as const) {
+      for (const preset of themePresets) {
+        await choosePreset(window, variant, preset.id, preset.name);
+        await expect(row("Worker thread")).toBeVisible();
+        await window.mouse.move(1, 1);
+        await window.evaluate(() =>
+          Promise.all(document.getAnimations().map((animation) => animation.finished)),
+        );
+        const parent = await sampleTitle(row("Parent thread").locator(".session-row__title"));
+        const worker = await sampleTitle(row("Worker thread").locator(".session-row__title"));
+        const parentRatio = contrastRatio(parent.text, parent.background);
+        const workerRatio = contrastRatio(worker.text, worker.background);
+        const label = `${preset.id} ${variant}: worker ${worker.text} on ${worker.background}, parent ${parent.text}`;
+        expect(workerRatio, `${label}: worker contrast`).toBeGreaterThanOrEqual(4.5);
+        expect(
+          parentRatio / workerRatio,
+          `${label}: parent over worker contrast`,
+        ).toBeGreaterThanOrEqual(1.4);
+      }
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("selected worker title is full strength", async () => {
+  test.setTimeout(90_000);
+  const { harness, row, window } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Other thread" },
+      { title: "Parent thread" },
+      { title: "Worker thread", parent: "Parent thread" },
+    ],
+    { expand: ["Parent thread"] },
+  );
+  try {
+    await row("Worker thread").locator(".session-row__select").click();
+    await expect(row("Worker thread")).toHaveClass(/session-row--active/);
+    await window.mouse.move(1, 1);
+    await window.evaluate(() =>
+      Promise.all(document.getAnimations().map((animation) => animation.finished)),
+    );
+    const color = (title: string) =>
+      row(title)
+        .locator(".session-row__title")
+        .evaluate((el) => getComputedStyle(el).color);
+    expect(await color("Worker thread")).toBe(await color("Other thread"));
+  } finally {
+    await harness.close();
+  }
+});
+
+const EXPAND = (title: string) => ({ name: `Expand children of ${title}`, exact: true });
+const COLLAPSE = (title: string) => ({ name: `Collapse children of ${title}`, exact: true });
+
+test("parents are collapsed at launch", async () => {
+  test.setTimeout(90_000);
+  const { harness, row, window } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Other thread" },
+      { title: "Parent thread" },
+      { title: "Worker one", parent: "Parent thread" },
+      { title: "Worker two", parent: "Parent thread" },
+    ],
+    { selected: "Other thread" },
+  );
+  try {
+    await expect(window.getByRole("button", EXPAND("Parent thread"))).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(row("Worker one")).toHaveCount(0);
+    await expect(row("Worker two")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("expanded parent stays expanded", async () => {
+  test.setTimeout(90_000);
+  const { harness, row, window } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Other thread" },
+      { title: "Parent thread" },
+      { title: "Worker one", parent: "Parent thread" },
+    ],
+    { selected: "Other thread" },
+  );
+  try {
+    await expect(row("Worker one")).toHaveCount(0);
+    await window.getByRole("button", EXPAND("Parent thread")).click();
+    await expect(row("Worker one")).toBeVisible();
+    await row("Other thread").locator(".session-row__select").click();
+    await expect(row("Other thread")).toHaveClass(/session-row--active/);
+    await row("Other thread").hover();
+    await row("Other thread")
+      .getByRole("button", { name: /^Pin Other thread/ })
+      .click();
+    await expect(row("Other thread")).toHaveAttribute("data-session-pinned", "true");
+    await row("Other thread").hover();
+    await row("Other thread")
+      .getByRole("button", { name: /^Unpin Other thread/ })
+      .click();
+    await expect(row("Other thread")).toHaveAttribute("data-session-pinned", "false");
+    await expect(window.getByRole("button", COLLAPSE("Parent thread"))).toBeVisible();
+    await expect(row("Worker one")).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});
+
+test("selecting a hidden child reveals it", async () => {
+  test.setTimeout(90_000);
+  const { harness, row, window } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Other thread" },
+      { title: "Parent thread" },
+      { title: "Hidden worker", parent: "Parent thread" },
+    ],
+    { selected: "Other thread" },
+  );
+  try {
+    await expect(window.getByRole("button", EXPAND("Parent thread"))).toBeVisible();
+    await expect(row("Hidden worker")).toHaveCount(0);
+    await window.keyboard.press(desktopShortcut("K"));
+    await expect(window.getByTestId("command-palette")).toBeVisible();
+    await window.keyboard.type("Hidden worker");
+    await expect(window.getByTestId("command-palette").getByRole("option").first()).toContainText(
+      "Hidden worker",
+    );
+    await window.keyboard.press("Enter");
+    await expect(window.getByRole("button", COLLAPSE("Parent thread"))).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(row("Hidden worker")).toBeVisible();
+    await expect(row("Hidden worker")).toHaveClass(/session-row--active/);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("collapsed parent shows the worker count", async () => {
+  test.setTimeout(90_000);
+  const { harness, row, window } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Other thread" },
+      { title: "Parent thread" },
+      { title: "Worker one", parent: "Parent thread" },
+      { title: "Worker two", parent: "Parent thread" },
+      { title: "Worker three", parent: "Parent thread" },
+    ],
+    { selected: "Other thread" },
+  );
+  try {
+    const summary = row("Parent thread").getByRole("img", { name: "3 worker threads" });
+    await expect(summary).toHaveText("3");
+    await window.getByRole("button", EXPAND("Parent thread")).click();
+    await expect(row("Worker one")).toBeVisible();
+    await expect(row("Parent thread").locator(".session-row__workers")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("collapsed parent shows a hidden running worker", async () => {
+  test.setTimeout(90_000);
+  const { harness, row, context } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Other thread" },
+      { title: "Parent thread" },
+      { title: "Worker one", parent: "Parent thread" },
+      { title: "Worker two", parent: "Parent thread" },
+      { title: "Worker three", parent: "Parent thread" },
+    ],
+    { selected: "Other thread" },
+  );
+  try {
+    const parent = row("Parent thread");
+    const summary = parent.locator(".session-row__workers");
+    await expect(summary).toHaveAttribute("aria-label", "3 worker threads");
+    await expect(summary.locator(".session-row__status--running")).toHaveCount(0);
+    const runId = await emitRunningEvent(harness, context("Worker two"), "Worker two");
+    await expect(summary).toHaveAttribute("aria-label", "3 worker threads, 1 running");
+    await expect(summary.locator(".session-row__status--running")).toBeVisible();
+    await expect(parent.locator(".session-row__leading .session-row__status--running")).toHaveCount(
+      0,
+    );
+    await emitCompletedEvent(harness, context("Worker two"), "Worker two", runId);
+    await expect(summary).toHaveAttribute("aria-label", "3 worker threads");
+    await expect(summary.locator(".session-row__status--running")).toHaveCount(0);
   } finally {
     await harness.close();
   }
