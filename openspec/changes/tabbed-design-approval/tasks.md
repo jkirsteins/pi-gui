@@ -22,4 +22,4 @@
 ## 4. Real surface check
 
 - [x] 4.1 Run `pnpm check` and confirm it passes.
-- [ ] 4.2 In the running Electron app, move a task with a real change (for example this one) from design to build. Confirm that the card opens on Proposal, Specs shows each capability under its heading with formatted WHEN/THEN lines and code, Design appears only when design.md exists, no raw `#` or `**` is visible, and Confirm approves the design. Take a screenshot for the PR.
+- [x] 4.2 In the running Electron app, move a task with a real change (for example this one) from design to build. Confirm that the card opens on Proposal, Specs shows each capability under its heading with formatted WHEN/THEN lines and code, Design appears only when design.md exists, no raw `#` or `**` is visible, and Confirm approves the design. Take a screenshot for the PR.
