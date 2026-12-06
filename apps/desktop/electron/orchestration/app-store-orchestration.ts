@@ -340,7 +340,12 @@ async function createChildThreadRecord(
     setNoticeDue(store, child.id, { requestedAt: new Date().toISOString(), runSeen: false });
     let deliveryStatus: CreatedChildThreadResult["deliveryStatus"];
     try {
-      deliveryStatus = await launchInitialChildPrompt(store, childRef, prompt);
+      deliveryStatus = await launchPromptDelivery(store, childRef, prompt, "child thread", () =>
+        store.submitComposerToSession(childRef, prompt, [], {
+          deliverAs: "followUp",
+          allowCommands: false,
+        }),
+      );
     } catch (error) {
       launchingChildren.delete(child.id);
       setNoticeDue(store, child.id, undefined);
@@ -885,34 +890,34 @@ async function sendMessageToThreadToolResult(
     expectChildNotice(store, target.child.id, false);
     await store.persistUiState();
   }
-  if (crossProject) {
-    // Another project's thread may be mid-edit by the user; leave its composer alone.
-    try {
-      await store.deliverBackgroundInstruction(
-        target.sessionRef,
-        formatCrossProjectMessage(
-          {
-            project: senderProject?.name ?? parentRef.workspaceId,
-            threadId: sessionKey(parentRef),
-          },
-          input.message,
-        ),
-        { rollbackOnError: true },
-      );
-    } catch (error) {
-      setNoticeDue(store, target.child?.id, priorNoticeDue);
-      return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
+  const delivered = crossProject
+    ? formatCrossProjectMessage(
+        {
+          project: senderProject?.name ?? parentRef.workspaceId,
+          threadId: sessionKey(parentRef),
+        },
+        input.message,
+      )
+    : input.message;
+  // Another project's thread may be mid-edit by the user; leave its composer alone.
+  const deliver = () =>
+    crossProject
+      ? store.deliverBackgroundInstruction(target.sessionRef, delivered, { rollbackOnError: true })
+      : store.submitComposerToSession(target.sessionRef, input.message, [], {
+          deliverAs: "followUp",
+          allowCommands: false,
+        });
+  try {
+    if (store.sessionFromState(target.sessionRef)?.status === "running") {
+      // Queued at once; nothing waits on the running turn.
+      await deliver();
+    } else {
+      // An idle recipient's prompt resolves only when its turn ends, so return once it starts.
+      await launchPromptDelivery(store, target.sessionRef, delivered.trim(), "thread", deliver);
     }
-  } else {
-    try {
-      await store.submitComposerToSession(target.sessionRef, input.message, [], {
-        deliverAs: "followUp",
-        allowCommands: false,
-      });
-    } catch (error) {
-      setNoticeDue(store, target.child?.id, priorNoticeDue);
-      return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
-    }
+  } catch (error) {
+    setNoticeDue(store, target.child?.id, priorNoticeDue);
+    return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
   }
   // The delivery above can last as long as the parent's whole run, and in it the parent may
   // have asked this child for more work. That newer request keeps its own marker.
@@ -1260,10 +1265,12 @@ function childSessionRef(child: OrchestrationChildThread): SessionRef {
   };
 }
 
-async function launchInitialChildPrompt(
+async function launchPromptDelivery(
   store: OrchestrationOwnerHost,
   childRef: SessionRef,
   prompt: string,
+  subject: string,
+  deliver: () => Promise<unknown>,
 ): Promise<CreatedChildThreadResult["deliveryStatus"]> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -1271,7 +1278,7 @@ async function launchInitialChildPrompt(
     const timeout = setTimeout(() => {
       finish(
         new Error(
-          `Child thread did not acknowledge its initial prompt within ${CHILD_START_TIMEOUT_MS}ms.`,
+          `The ${subject} did not acknowledge its prompt within ${CHILD_START_TIMEOUT_MS}ms.`,
         ),
       );
     }, CHILD_START_TIMEOUT_MS);
@@ -1280,11 +1287,11 @@ async function launchInitialChildPrompt(
         return;
       }
       if (event.type === "runFailed") {
-        finish(new Error(`Failed to start child thread: ${event.error.message}`));
+        finish(new Error(`Failed to start ${subject}: ${event.error.message}`));
         return;
       }
       if (event.type === "sessionClosed" && event.reason === "failed") {
-        finish(new Error("Failed to start child thread: the child session closed."));
+        finish(new Error(`Failed to start ${subject}: the session closed.`));
         return;
       }
       acknowledgeCurrentState();
@@ -1313,7 +1320,7 @@ async function launchInitialChildPrompt(
 
     function acknowledgeCurrentState(): void {
       try {
-        const status = initialPromptDeliveryStatus(store, childRef, prompt);
+        const status = initialPromptDeliveryStatus(store, childRef, prompt, subject);
         if (status === "responded") {
           finish(status);
         } else if (status === "running" && !runningTimer) {
@@ -1327,10 +1334,8 @@ async function launchInitialChildPrompt(
       }
     }
 
-    const submission = store.submitComposerToSession(childRef, prompt, [], {
-      deliverAs: "followUp",
-      allowCommands: false,
-    });
+    // Observed only here, so a late failure can never become an unhandled rejection.
+    const submission = (async () => deliver())();
     void submission.then(
       () => {
         if (settled) {
@@ -1340,7 +1345,7 @@ async function launchInitialChildPrompt(
         if (!settled && !runningTimer) {
           finish(
             new Error(
-              "Child thread prompt submission completed without starting a run or producing a response.",
+              `The ${subject} prompt submission completed without starting a run or producing a response.`,
             ),
           );
         }
@@ -1368,24 +1373,23 @@ function initialPromptDeliveryStatus(
   store: OrchestrationOwnerHost,
   childRef: SessionRef,
   prompt: string,
+  subject = "child thread",
 ): CreatedChildThreadResult["deliveryStatus"] | undefined {
   const key = sessionKey(childRef);
   const sessionError = store.getSessionError(childRef);
   if (sessionError) {
-    throw new Error(`Failed to start child thread: ${sessionError}`);
+    throw new Error(`Failed to start ${subject}: ${sessionError}`);
   }
 
   const session = store.sessionFromState(childRef);
   if (session?.status === "failed") {
-    throw new Error(
-      `Failed to start child thread: ${session.preview || "the child session failed."}`,
-    );
+    throw new Error(`Failed to start ${subject}: ${session.preview || "the session failed."}`);
   }
 
   const transcript = store.transcriptFor(childRef);
-  const promptIndex = transcript.findIndex(
-    (item) => item.kind === "message" && item.role === "user" && item.text === prompt,
-  );
+  const promptIndex = transcript
+    .map((item) => item.kind === "message" && item.role === "user" && item.text === prompt)
+    .lastIndexOf(true);
   if (promptIndex < 0) {
     return undefined;
   }
