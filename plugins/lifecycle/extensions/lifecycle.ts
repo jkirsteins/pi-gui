@@ -26,7 +26,13 @@ import {
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
-import { resolveRole, roleLabel, sessionName, type RoleTable } from "../src/roles.ts";
+import {
+  parseBacklogTask,
+  resolveRole,
+  roleLabel,
+  sessionName,
+  type RoleTable,
+} from "../src/roles.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
   findCheckout,
@@ -183,7 +189,7 @@ export default function lifecycle(pi: ExtensionAPI) {
     if (assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(p);
     if (!state.taskName) return;
-    const wanted = sessionName("lead", state.taskName, state.stage);
+    const wanted = sessionName("lead", state.taskName, state.stage, state.backlogTask);
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
 
@@ -210,7 +216,9 @@ export default function lifecycle(pi: ExtensionAPI) {
         return { action: "continue" as const };
       }
       pi.setThinkingLevel(target.effort as never);
-      pi.setSessionName(sessionName(brief.role, brief.task));
+      pi.setSessionName(
+        sessionName(brief.role, brief.task, undefined, readState(place.checkout.root)?.backlogTask),
+      );
       remember({ kind: "role", role: brief.role, task: brief.task, effort: target.effort });
       return { action: "continue" as const };
     }
@@ -519,6 +527,11 @@ export default function lifecycle(pi: ExtensionAPI) {
           type: "string",
           description: "OpenSpec change name (kebab-case folder under openspec/changes/).",
         },
+        backlog_task: {
+          type: "string",
+          description:
+            "ID of the backlog task this work comes from, for example TASK-77. Shown in thread titles and the sidebar. Kept on later calls.",
+        },
       },
       required: ["stage"],
     } as never,
@@ -527,13 +540,25 @@ export default function lifecycle(pi: ExtensionAPI) {
       if (!place?.active) return text("The task lifecycle is not active in this folder.");
       if (assignment.kind !== "role" || assignment.role !== "lead")
         return text("Only the task lead changes the stage. Report to your parent thread instead.");
-      const input = params as { stage?: unknown; task_name?: unknown; change?: unknown };
+      const input = params as {
+        stage?: unknown;
+        task_name?: unknown;
+        change?: unknown;
+        backlog_task?: unknown;
+      };
       if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
       const target = input.stage;
       const root = place.checkout.root;
       const current = stateOf(place);
       const requestedChange =
         typeof input.change === "string" && input.change.trim() ? input.change.trim() : undefined;
+      const requestedBacklogTask =
+        typeof input.backlog_task === "string" ? input.backlog_task.trim() : undefined;
+      const backlogTask = requestedBacklogTask ? parseBacklogTask(requestedBacklogTask) : undefined;
+      if (requestedBacklogTask && !backlogTask)
+        return text(
+          `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
+        );
       const locked = changeLockError(current, requestedChange);
       if (locked) return text(locked);
       const next: TaskState = {
@@ -542,6 +567,7 @@ export default function lifecycle(pi: ExtensionAPI) {
           ? { taskName: input.task_name.trim() }
           : {}),
         ...(requestedChange ? { change: requestedChange } : {}),
+        ...(backlogTask ? { backlogTask } : {}),
       };
       const skip = transitionError(current.stage, target);
       if (skip) return text(skip);

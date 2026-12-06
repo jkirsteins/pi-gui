@@ -64,3 +64,11 @@ test("the lead's Done step leaves archiving to the app", () => {
   assert.match(done, /the app offers (the user )?to archive the task/i);
   assert.match(done, /do not ask (the user )?about archiving/i);
 });
+
+test("the lead is told to record the backlog task id with set_stage", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  assert.match(discuss, /`backlog_task`/);
+  assert.match(discuss, /`set_stage`/);
+  assert.match(read("backlog.md"), /`backlog_task`/);
+  assert.match(read("backlog.md"), /`set_stage`/);
+});

@@ -4,7 +4,7 @@ title: Tell a parent thread when a child finishes
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:03:53Z'
-updated_date: '2026-12-06T14:31:08Z'
+updated_date: '2026-12-06T17:53:03Z'
 labels:
   - fork
   - plugin
@@ -59,3 +59,11 @@ Open questions:
 - [ ] #11 No notice is delivered to an archived parent
 - [ ] #12 Each criterion above has a named test in apps/desktop/tests/core/child-completion-notice.spec.ts or a unit spec, and pnpm check exits 0
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Second incident 2026-12-06 (task "Archived thread on startup", PR #16, worktree i-have-this-bug-i-0d48af). Lead 01a24c4e-1355-7427-8226-5a40e7b0c250 sent review fix round 1 to implementer 01a24c53-fcdf-7427-8226-5a4d9683fa7e (claude-sonnet-5-5) at 17:25:50. The implementer's first run did report (send_message_to_thread at 17:20:14), but its fix-round run ended at 17:33:04 with a plain final reply and no send_message_to_thread. The lead's own turn ended at 17:33:23, so the child finished while the lead was still running. The lead sat idle with no spinner anywhere until the user asked "are you stuck?" at 17:42:21. About 9 minutes lost. This matches the follow-up-run pattern (AC #7) and the busy-parent case (AC #3). TASK-85 (stalled mark, Task stalled notification) is the backstop that would have made the idle state visible.
+
+Decision 2026-12-06 (user): an automatic notice is sent only for child runs the parent started, meaning the run from create_child_thread's brief and every run started by the parent's send_message_to_thread. Scheduled-task runs (PR Babysitter wake-ups) and runs started by the user typing in the child thread produce no notice. Reason: babysitter wake-ups every 10 minutes would otherwise start a lead run each time, mostly to read "nothing changed". The worker reporting instructions in the role prompts stay, because the babysitter's scheduled runs still rely on them; AC #8 prevents a double report. OpenSpec change: child-completion-notice.
+<!-- SECTION:NOTES:END -->

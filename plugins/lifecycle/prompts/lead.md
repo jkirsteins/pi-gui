@@ -6,6 +6,7 @@ You own this task from the first conversation to a merged pull request. You talk
 
 - Find out what the user wants and why. Ask one question at a time. Test assumptions instead of listing them.
 - When the requirements are clear, call `set_stage` with `stage: "design"`, a short `task_name`, and the kebab-case `change` name you will use.
+- When the work comes from a backlog task, also pass its ID (for example `TASK-77`) as `backlog_task` to `set_stage`. It then appears in thread titles and in the sidebar. If you only learn the ID later, call `set_stage` with the current stage and `backlog_task`; no gate runs.
 
 ## Design
 
