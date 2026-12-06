@@ -67,6 +67,11 @@ import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
+import { BacklogView, type BacklogOpenRequest } from "../features/backlog/backlog-view";
+import type { BacklogThread } from "../features/backlog/backlog-detail";
+import { useBacklogRepositories } from "../features/backlog/use-backlog-data";
+import { splitStageTitle } from "../features/threads/stage-title";
+import { sessionLastInteractedAt } from "../../contracts/thread-recency";
 import { ScheduledTasksView } from "../features/scheduled-tasks/scheduled-tasks-view";
 import {
   ScheduledTaskEditor,
@@ -119,6 +124,7 @@ export default function App() {
     readonly request: DiffPanelFileRequest;
   } | null>(null);
   const [scheduledEditor, setScheduledEditor] = useState<ScheduledEditorState | null>(null);
+  const [backlogRequest, setBacklogRequest] = useState<BacklogOpenRequest | undefined>();
   const api = window.piApp;
 
   useEffect(() => {
@@ -758,6 +764,66 @@ export default function App() {
     if (!restoreTopmostDialogFocus()) composerRef.current?.focus();
   }, [selectedSessionKey, snapshot?.activeView]);
 
+  const backlogWorkspaceSignature = (snapshot?.workspaces ?? [])
+    .filter((workspace) => workspace.kind === "primary")
+    .map((workspace) => `${workspace.id}:${workspace.path}`)
+    .join("|");
+  const backlogRepositories = useBacklogRepositories(api, backlogWorkspaceSignature);
+  const backlogAvailable = backlogRepositories.some((repository) => repository.hasBacklog);
+  const backlogWorkspaceIds = useMemo(() => {
+    const withBacklog = new Set(
+      backlogRepositories.filter((repository) => repository.hasBacklog).map((entry) => entry.id),
+    );
+    return new Set(
+      (snapshot?.workspaces ?? [])
+        .filter((workspace) => withBacklog.has(workspace.rootWorkspaceId ?? workspace.id))
+        .map((workspace) => workspace.id),
+    );
+  }, [backlogRepositories, snapshot?.workspaces]);
+  const backlogThreads = useMemo<readonly BacklogThread[]>(
+    () =>
+      snapshot?.activeView === "backlog"
+        ? snapshot.workspaces.flatMap((workspace) =>
+            workspace.sessions
+              .filter((session) => !session.archivedAt)
+              .map((session) => ({
+                repositoryId: workspace.rootWorkspaceId ?? workspace.id,
+                workspaceId: workspace.id,
+                sessionId: session.id,
+                title: session.title,
+                lastActiveAt: sessionLastInteractedAt(session),
+              })),
+          )
+        : [],
+    [snapshot?.activeView, snapshot?.workspaces],
+  );
+  useEffect(() => {
+    if (snapshot?.activeView !== "backlog") setBacklogRequest(undefined);
+  }, [snapshot?.activeView]);
+  const openBacklogTask = (workspaceId: string, taskId: string) => {
+    flushComposerDraft();
+    setBacklogRequest((current) => ({
+      repositoryId: snapshot
+        ? (snapshot.workspaces.find((workspace) => workspace.id === workspaceId)?.rootWorkspaceId ??
+          workspaceId)
+        : workspaceId,
+      taskId,
+      nonce: (current?.nonce ?? 0) + 1,
+    }));
+    setActiveView("backlog");
+  };
+  const startThreadFromBacklog = (repositoryId: string, prompt: string) => {
+    newThread.openSurface(repositoryId);
+    newThread.setPrompt(prompt);
+  };
+  const selectedThreadTaskId =
+    snapshot?.activeView === "threads" &&
+    selectedWorkspace &&
+    selectedSession &&
+    backlogWorkspaceIds.has(selectedWorkspace.id)
+      ? splitStageTitle(selectedSession.title).backlogTask
+      : undefined;
+
   if (!api || desktop.view.kind !== "ready" || !snapshot) {
     return (
       <DesktopStartupSurface
@@ -1010,6 +1076,9 @@ export default function App() {
             ),
           )}
           onSetActiveView={setActiveView}
+          backlogAvailable={backlogAvailable}
+          backlogWorkspaceIds={backlogWorkspaceIds}
+          onOpenBacklogTask={sidebarDrawer.thenDismiss(openBacklogTask)}
           onOpenSkills={openSkills}
           onOpenExtensions={openExtensions}
           onOpenSettings={openSettings}
@@ -1043,6 +1112,17 @@ export default function App() {
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
+          {selectedThreadTaskId && selectedWorkspace ? (
+            <button
+              className="topbar__task-chip"
+              type="button"
+              data-testid="topbar-task-chip"
+              title={`Open ${selectedThreadTaskId} in Backlog`}
+              onClick={() => openBacklogTask(selectedWorkspace.id, selectedThreadTaskId)}
+            >
+              {selectedThreadTaskId}
+            </button>
+          ) : null}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions
               actions={selectedThreadActions}
@@ -1071,7 +1151,17 @@ export default function App() {
         ) : null}
 
         <>
-          {snapshot.activeView === "scheduled" ? (
+          {snapshot.activeView === "backlog" ? (
+            <BacklogView
+              api={api}
+              repositories={backlogRepositories}
+              defaultRepositoryId={selectedRootWorkspaceId}
+              request={backlogRequest}
+              threads={backlogThreads}
+              onOpenThread={handleSelectSession}
+              onStartThread={startThreadFromBacklog}
+            />
+          ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}
               lastError={snapshot.lastError}

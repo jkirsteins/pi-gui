@@ -205,3 +205,19 @@ export function linkedThreads<T extends { readonly title: string }>(
     (thread) => splitStageTitle(thread.title).backlogTask?.toLowerCase() === wanted,
   );
 }
+
+/** Threads grouped by the task ID in their title (lower case), each list newest first. */
+export function threadsByTaskId<
+  T extends { readonly title: string; readonly lastActiveAt: string },
+>(threads: readonly T[]): Map<string, T[]> {
+  const byTask = new Map<string, T[]>();
+  for (const thread of threads) {
+    const id = splitStageTitle(thread.title).backlogTask?.toLowerCase();
+    if (!id) continue;
+    byTask.set(id, [...(byTask.get(id) ?? []), thread]);
+  }
+  for (const list of byTask.values()) {
+    list.sort((left, right) => right.lastActiveAt.localeCompare(left.lastActiveAt));
+  }
+  return byTask;
+}

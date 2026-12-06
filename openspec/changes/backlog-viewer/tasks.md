@@ -10,7 +10,7 @@
 
 - [x] 2.1 Write `apps/desktop/tests/unit/backlog-cli.spec.ts` first with the tests "parses output captured from backlog 1.57", "refuses an unknown schema version" and "rejects unknown repositories and malformed task ids"; confirm they fail.
 - [x] 2.2 Add the backlog adapter under `apps/desktop/electron/platform/backlog/`: parse and validate the CLI output into browser-safe contract types in `apps/desktop/contracts/`, run `backlog` with `execFile` and fixed arguments in the repository's primary checkout, map ENOENT to "not found" and other failures to their stderr, and list repositories (root workspaces, backlog presence, counts). Register the IPC requests through the existing validated registration and expose them in preload. Make the unit tests pass.
-- [ ] 2.3 Add the debounced recursive watcher on the shown repository's `backlog/` folder and the change event to the renderer.
+- [x] 2.3 Add the debounced recursive watcher on the shown repository's `backlog/` folder and the change event to the renderer.
 
 ## 3. Renderer: view model
 
@@ -19,13 +19,13 @@
 
 ## 4. Renderer: Backlog view
 
-- [ ] 4.1 Add the `"backlog"` app view, the sidebar "Backlog" navigation item (shown only when a repository has a backlog), and the Backlog view: header with repository picker, toolbar (search, sort menu with grouping and "Show done tasks", list/board toggle), list layout, board layout, detail panel, empty/error/not-found states, keyboard navigation, and `apps/desktop/src/styles/backlog.css` with opaque menu surfaces. Match the prototype screenshots in `openspec/changes/backlog-viewer/prototype/` (the "another-repo" picker entry there is illustrative). Persist layout, sort, grouping and show-done in `localStorage`.
-- [ ] 4.2 Add "Start thread" / "New thread" (open New thread for the repository with the prompt "Pick up <ID>: <title>") and "Open thread" (select the newest linked thread).
-- [ ] 4.3 Add the top-bar task chip for threads whose title carries a task ID, and turn the sidebar row's task ID into its own button labelled "Open <ID> in Backlog" when the repository has a backlog, keeping the `.session-row__backlog-task` class and text.
+- [x] 4.1 Add the `"backlog"` app view, the sidebar "Backlog" navigation item (shown only when a repository has a backlog), and the Backlog view: header with repository picker, toolbar (search, sort menu with grouping and "Show done tasks", list/board toggle), list layout, board layout, detail panel, empty/error/not-found states, keyboard navigation, and `apps/desktop/src/styles/backlog.css` with opaque menu surfaces. Match the prototype screenshots in `openspec/changes/backlog-viewer/prototype/` (the "another-repo" picker entry there is illustrative). Persist layout, sort, grouping and show-done in `localStorage`.
+- [x] 4.2 Add "Start thread" / "New thread" (open New thread for the repository with the prompt "Pick up <ID>: <title>") and "Open thread" (select the newest linked thread).
+- [x] 4.3 Add the top-bar task chip for threads whose title carries a task ID, and turn the sidebar row's task ID into its own button labelled "Open <ID> in Backlog" when the repository has a backlog, keeping the `.session-row__backlog-task` class and text.
 
 ## 5. Core Electron tests
 
-- [ ] 5.1 Write `apps/desktop/tests/core/backlog-viewer.spec.ts` with every core test named in `specs/backlog-viewer/spec.md` and `specs/sidebar-backlog-task/spec.md`, driving the visible UI. Make each scenario command pass.
+- [x] 5.1 Write `apps/desktop/tests/core/backlog-viewer.spec.ts` with every core test named in `specs/backlog-viewer/spec.md` and `specs/sidebar-backlog-task/spec.md`, driving the visible UI. Make each scenario command pass.
 
 ## 6. Checks
 

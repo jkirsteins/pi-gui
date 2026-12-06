@@ -41,6 +41,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  BacklogIcon,
   ClockIcon,
   CustomizeSidebarIcon,
   ExtensionIcon,
@@ -105,6 +106,11 @@ interface SidebarProps {
   ) => Promise<DesktopAppState>;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
+  /** Some registered repository has a Backlog.md backlog. */
+  readonly backlogAvailable: boolean;
+  /** Workspaces (repositories and their worktrees) whose repository has a backlog. */
+  readonly backlogWorkspaceIds: ReadonlySet<string>;
+  readonly onOpenBacklogTask: (workspaceId: string, taskId: string) => void;
   readonly onOpenSkills: (workspaceId?: string) => void;
   readonly onOpenExtensions: (workspaceId?: string) => void;
   readonly onOpenSettings: (workspaceId?: string, section?: SettingsSection) => void;
@@ -512,6 +518,17 @@ export function Sidebar(props: SidebarProps) {
             <ClockIcon />
             <span>Scheduled</span>
           </button>
+          {props.backlogAvailable ? (
+            <button
+              className={`sidebar__nav-item ${activeView === "backlog" ? "sidebar__nav-item--active" : ""}`}
+              type="button"
+              data-testid="sidebar-backlog"
+              onClick={() => onSetActiveView("backlog")}
+            >
+              <BacklogIcon />
+              <span>Backlog</span>
+            </button>
+          ) : null}
           <button
             className="sidebar__nav-item"
             type="button"
@@ -1641,6 +1658,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     const indicatorVariant = threadIndicator(thread);
     const stageTitle = splitStageTitle(thread.session.title);
     const tree = useContext(ThreadListContext);
+    const backlogLinked = Boolean(tree?.props.backlogWorkspaceIds.has(thread.workspaceId));
     const threadKey = sessionThreadKey(thread);
     const children = thread.children ?? [];
     const childrenOpen = Boolean(tree?.expanded.has(threadKey));
@@ -1746,7 +1764,11 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                   {stageTitle.title}
                 </span>
               </span>
-              {stageTitle.backlogTask ? (
+              {stageTitle.backlogTask && backlogLinked ? (
+                <span className="session-row__backlog-spacer" aria-hidden="true">
+                  {stageTitle.backlogTask}
+                </span>
+              ) : stageTitle.backlogTask ? (
                 <span className="session-row__backlog-task">{stageTitle.backlogTask}</span>
               ) : null}
               {showContext ? (
@@ -1755,6 +1777,19 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             </span>
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
           </button>
+          {stageTitle.backlogTask && backlogLinked ? (
+            <button
+              className="session-row__backlog-task session-row__backlog-task--button"
+              type="button"
+              aria-label={`Open ${stageTitle.backlogTask} in Backlog`}
+              onClick={(event) => {
+                event.stopPropagation();
+                tree?.props.onOpenBacklogTask(thread.workspaceId, stageTitle.backlogTask!);
+              }}
+            >
+              {stageTitle.backlogTask}
+            </button>
+          ) : null}
           <span className="session-row__trailing">
             {thread.environment.kind === "worktree" ? (
               <span className="session-row__workspace-icon" aria-hidden="true" title="Worktree">
@@ -1885,7 +1920,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
 );
 
 /** A lead thread's `[Stage]` tag drawn as a badge. */
-function StageBadge({ stage }: { readonly stage: ThreadStage }) {
+export function StageBadge({ stage }: { readonly stage: ThreadStage }) {
   return (
     <span
       aria-label={`Stage: ${stage}`}

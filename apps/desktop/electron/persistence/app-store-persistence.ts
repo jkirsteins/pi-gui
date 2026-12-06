@@ -531,7 +531,6 @@ function toAppView(value: unknown): AppView | undefined {
   return value === "threads" ||
     value === "new-thread" ||
     value === "scheduled" ||
-    value === "backlog" ||
     value === "skills" ||
     value === "extensions" ||
     value === "settings"

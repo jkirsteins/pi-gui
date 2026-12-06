@@ -113,7 +113,7 @@ export async function createBacklogFixture(
       userText: `Synthetic ${title}`,
       assistantText: "Reply",
     });
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 40));
   }
   for (const title of options.betaThreads ?? []) {
     await seedNamedTextSessionFixture(agentDir, beta, {
