@@ -104,7 +104,7 @@ function searchThenCall(
   args: Record<string, unknown>,
 ): (request: ScriptedChatRequest) => ScriptedReply {
   return (request) => {
-    const asked = request.messages.findLastIndex((message) => message.role === "user");
+    const asked = lastUserIndex(request);
     if (request.messages[asked]?.content !== prompt) return { text: "Thread title" };
     const results = request.messages.slice(asked).filter((message) => message.role === "tool");
     const last = results.at(-1);
@@ -113,6 +113,14 @@ function searchThenCall(
     if (results.length === 1) return { text: `Search found no ${tool}: ${last.content}` };
     return { text: `Tool answered: ${last.content}` };
   };
+}
+
+/** Where the newest user message of the request is. */
+function lastUserIndex(request: ScriptedChatRequest): number {
+  for (let index = request.messages.length - 1; index >= 0; index -= 1) {
+    if (request.messages[index]?.role === "user") return index;
+  }
+  return -1;
 }
 
 function row(window: Page, name: string): Locator {
@@ -492,7 +500,7 @@ test("a thread reads a local page through the bundled chrome devtools server", a
   // Find new_page, open the page, find take_snapshot, take it of that page, then answer with what
   // it read.
   const model = await startScriptedOpenAiServer((request): ScriptedReply => {
-    const asked = request.messages.findLastIndex((message) => message.role === "user");
+    const asked = lastUserIndex(request);
     if (request.messages[asked]?.content !== prompt) return { text: "Thread title" };
     const results = request.messages.slice(asked).filter((message) => message.role === "tool");
     switch (results.length) {

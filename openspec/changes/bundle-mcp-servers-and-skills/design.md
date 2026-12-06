@@ -22,10 +22,12 @@
 ## Goals / Non-Goals
 
 **Goals:**
+
 - Bundled servers and skills work on a fresh install with an empty agent directory.
 - Bundled servers behave in Settings the way `mcp.json` servers do, and they share pi's credential store.
 
 **Non-Goals:**
+
 - The terminal `pi` CLI does not get the bundled servers or skills.
 - No per-skill switch for bundled skills. A user turns one off by adding their own skill of that name.
 - No change to how `mcp.json` servers are read, signed in or shown.
@@ -39,12 +41,13 @@
 
 A new inline built-in extension, `bundled-mcp`, is added next to pi's add-ons in both supervisors. At session start it calls `pi.registerMcpServer(name, config)` for each bundled server that is switched on. It gets the list and the switch state from the app through the supervisor options.
 
-- *Why:* `registerMcpServer` is pi's supported way to add servers without touching user files, and pi already gives `mcp.json` precedence on a name clash (required by the spec).
-- *Rejected:* writing the servers into the global `mcp.json` at startup. It edits a user-owned file and fights later user edits. The user chose in-memory registration.
+- _Why:_ `registerMcpServer` is pi's supported way to add servers without touching user files, and pi already gives `mcp.json` precedence on a name clash (required by the spec).
+- _Rejected:_ writing the servers into the global `mcp.json` at startup. It edits a user-owned file and fights later user edits. The user chose in-memory registration.
 
 ### D2. The list lives in the desktop app; tests replace it
 
 `apps/desktop/electron/mcp/bundled-mcp-servers.ts` exports the list. Each entry is a pi `McpServerConfig` (`url` + `oauth.scope`, or `command` + `args` + `env`) with `exposure: "deferred"` and a `description`. The `chrome-devtools` entry is built at runtime:
+
 - command: `process.execPath`
 - env: `ELECTRON_RUN_AS_NODE=1`
 - args: the resolved `chrome-devtools-mcp` bin file, then `--headless --isolated --no-usage-statistics --no-performance-crux`
@@ -58,15 +61,16 @@ When `PI_APP_TEST_MODE` is set, the list is empty unless the test sets `PI_APP_T
 A new `packages/pi-sdk-driver/src/bundled-mcp.ts` exposes `readBundledMcpStatus`, `signInBundledMcpServer` and `signOutBundledMcpServer`. They are built on pi's `McpServerConnection`, `createDefaultTransport`, `McpOAuthCredentialStore` and `signInMcpServer`, loaded from pi's `dist/extensions/mcp/runtime.js`. The module is found next to pi's package entry, the same way `resolveBundledPiCliPath` finds `bundle/cli.js`, because pi's `exports` map does not list it.
 
 Sign-in opens the authorization URL with the platform launcher found on PATH (`open` / `xdg-open` / `start`), as pi's CLI does, so the existing stub browser in tests works unchanged. `McpStatusOwner` gains a second source:
+
 - It merges the bundled rows into the `pi mcp list` rows.
 - It drops any bundled row whose name an `mcp.json` row already has.
 - It routes Sign in, Cancel and Sign out by origin.
 
 Each row gets an origin field (`"config" | "bundled"`) and, for bundled rows, `enabled`. A bundled row that is switched off has state `disabled` and is not connected.
 
-- *Why:* the CLI cannot see registered servers. These are pi's own classes, so connection, refresh, locking and credential format match what threads do. That keeps `pi-sdk-driver` thin; nothing in pi is reimplemented.
-- *Rejected:* a temporary `mcp.json` for the CLI. The CLI reads `mcp.json` and `mcp-auth.json` from the same agent directory, so credentials would land in the wrong place.
-- *Rejected:* asking a live session's `mcp` extension. There may be no session for the folder, and the state would lag.
+- _Why:_ the CLI cannot see registered servers. These are pi's own classes, so connection, refresh, locking and credential format match what threads do. That keeps `pi-sdk-driver` thin; nothing in pi is reimplemented.
+- _Rejected:_ a temporary `mcp.json` for the CLI. The CLI reads `mcp.json` and `mcp-auth.json` from the same agent directory, so credentials would land in the wrong place.
+- _Rejected:_ asking a live session's `mcp` extension. There may be no session for the folder, and the state would lag.
 
 ### D4. The switch is pi-gui state, and threads reload when it changes
 
@@ -79,6 +83,7 @@ The switch state is a map of server name -> boolean in pi-gui's user data (`ui-s
 ### D6. Datadog skills come from the local pup at each start
 
 At startup, the main process:
+
 1. Finds `pup` on the PATH it already builds for threads. That PATH includes the login shell's directories, so Homebrew's `pup` is found when the app is launched from the Dock.
 2. Empties `<userData>/pup-skills`.
 3. Runs `pup skills install --dir <userData>/pup-skills --type skill --yes`, with a timeout.
@@ -91,9 +96,9 @@ The pup state goes to the renderer over IPC, alongside the MCP status. The sideb
 
 Tests put a stand-in `pup` script on PATH, or leave it off, using the same PATH technique as the stub browser. When `PI_APP_TEST_MODE` is set, the pup step is skipped (state `ok`, empty folder) unless the test sets `PI_APP_TEST_PUP=1`. Otherwise existing tests would behave differently on machines with and without a real pup.
 
-- *Why:* the user wants pup to be the source, so skills track the installed pup version, and the warning works like the MCP one.
-- *Rejected:* vendored copies in the repo. They go stale and duplicate what pup already ships.
-- *Rejected:* installing into `~/.pi/agent/skills`. It writes user files, and pi-gui would then own files it cannot tell apart from the user's.
+- _Why:_ the user wants pup to be the source, so skills track the installed pup version, and the warning works like the MCP one.
+- _Rejected:_ vendored copies in the repo. They go stale and duplicate what pup already ships.
+- _Rejected:_ installing into `~/.pi/agent/skills`. It writes user files, and pi-gui would then own files it cannot tell apart from the user's.
 
 ## Risks / Trade-offs
 
