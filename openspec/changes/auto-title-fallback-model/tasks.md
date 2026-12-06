@@ -15,4 +15,4 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Run every "Verified by" command in `specs/thread-auto-title/spec.md` plus `pnpm check` from the repo root (see `docs/ci-baseline.md`), and confirm all pass.
+- [x] 4.1 Run every "Verified by" command in `specs/thread-auto-title/spec.md` plus `pnpm check` from the repo root (see `docs/ci-baseline.md`), and confirm all pass.
