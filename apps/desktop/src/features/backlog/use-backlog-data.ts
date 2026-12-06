@@ -28,8 +28,8 @@ export function useBacklogRepositories(
 ): readonly BacklogRepository[] {
   const [repositories, setRepositories] = useState<readonly BacklogRepository[]>([]);
   const refresh = useCallback(() => {
-    if (!api) return Promise.resolve();
-    return api
+    if (!api) return;
+    api
       .listBacklogRepositories({ counts: false })
       .then(setRepositories)
       .catch((error: unknown) => {
@@ -37,9 +37,9 @@ export function useBacklogRepositories(
       });
   }, [api]);
   useEffect(() => {
-    void refresh();
+    refresh();
   }, [refresh, workspaceSignature]);
-  useEffect(() => api?.onWindowFocused(() => void refresh()), [api, refresh]);
+  useEffect(() => api?.onWindowFocused(refresh), [api, refresh]);
   return repositories;
 }
 
