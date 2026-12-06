@@ -6,15 +6,15 @@
 
 ## 2. Host
 
-- [x] 2.1 Remove the `runCompleted` notification and its dedupe set from `apps/desktop/electron/platform/notification-manager.ts`; add a per-session mute and a `notify(sessionRef, body)` entry point gated by `attentionNeeded` and the actively-viewed check; verify "a finished run in a background thread without a role sends nothing", "a failed run without a role notifies" and "a dialog without a role notifies"
-- [x] 2.2 Listen for `pi-gui:notifications-muted` and `pi-gui:notify` on the extension event bus in a session-scoped host extension, following the `archiveTaskEvent` route, and forward them to the notification manager
+- [x] 2.1 Remove the `runCompleted` notification and its dedupe set from `apps/desktop/electron/platform/notification-manager.ts`; add a per-session mute; verify "a finished run in a background thread without a role sends nothing", "a failed run without a role notifies" and "a dialog without a role notifies"
+- [x] 2.2 Listen for `pi-gui:notifications-muted` on the extension event bus in a session-scoped host extension, following the `archiveTaskEvent` route, and add the session to the muted set the notification manager reads
 - [x] 2.3 Remove `backgroundCompletion` from the preferences contract, defaults, IPC validation, persistence (ignore the old key), the Settings section and i18n messages; update `apps/desktop/tests/unit/ipc-request-validation.spec.ts` and the toggle list in `apps/desktop/tests/core/notification-onboarding.spec.ts`; verify "settings show two notification toggles" and "old saved preferences still load"
 
 ## 3. Lifecycle plugin
 
 - [x] 3.1 Add the pure decision in `plugins/lifecycle/src/notifications.ts`; verify `plugins/lifecycle/test/notifications.test.ts` passes
 - [x] 3.2 Emit `pi-gui:notifications-muted` when a brief assigns a worker role and on `session_start` for a restored worker role; verify the four worker scenarios
-- [x] 3.3 At the end of a lead's run in stage monitor, emit `pi-gui:notify` once and record `notified: "monitor"` in the task state; clear `notified` on every `set_stage` change and keep it in `readState`; verify the lead and monitor scenarios
+- [x] 3.3 Verify the lead scenarios; the monitor stage relies on the existing merge card (see section 5, which replaced the first monitor design)
 
 ## 4. Cleanup and integration
 
