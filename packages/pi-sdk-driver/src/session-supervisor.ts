@@ -287,12 +287,23 @@ interface ManagedSessionRecord {
   reloadInFlight: Promise<void> | undefined;
   /** Extension commands (such as `/mcp login`) still running; a reload would end them. */
   extensionCommandsRunning: number;
-  /** The `!` command running now, with the output so far; the transcript shows it until recorded. */
-  liveShell: SessionTranscriptShell | undefined;
-  /** The `!` command being run, from its start until its result is recorded. */
-  shellRunId: string | undefined;
-  /** Stop arrived for the `!` command, possibly before pi started it. */
-  shellCancelRequested: boolean;
+  /**
+   * `!` commands between their send and their recorded result, by run id. Stop makes the thread
+   * idle at once, so a stopped command can still be waiting on an extension while the next one
+   * is sent; each run keeps its own cancel flag and live item.
+   */
+  shellRuns: Map<string, ShellRun>;
+}
+
+interface ShellRun {
+  /** Stop arrived for this command, possibly before pi started it. */
+  cancelRequested: boolean;
+  /** The output so far, shown in the transcript while the command runs; set once it starts. */
+  live: SessionTranscriptShell | undefined;
+}
+
+function liveShellItems(record: ManagedSessionRecord): SessionTranscriptShell[] {
+  return [...record.shellRuns.values()].flatMap((run) => (run.live ? [run.live] : []));
 }
 
 type NotifyHostUiRequest = Extract<
@@ -668,14 +679,11 @@ export class SessionSupervisor {
       });
       if (tail) {
         record.transcriptDiskMtimeMs = diskMtimeMs;
-        return [
-          ...(await this.readTranscriptFromDisk(sessionRef)),
-          ...(record.liveShell ? [record.liveShell] : []),
-        ];
+        return [...(await this.readTranscriptFromDisk(sessionRef)), ...liveShellItems(record)];
       }
       return [
         ...transcriptFromSession(record.session.sessionManager, record.updatedAt),
-        ...(record.liveShell ? [record.liveShell] : []),
+        ...liveShellItems(record),
       ];
     }
     return this.readTranscriptFromDisk(sessionRef);
@@ -1158,10 +1166,10 @@ export class SessionSupervisor {
     const startedAt = nowIso();
     const { command, excludeFromContext } = shell;
     record.runningRunId = runId;
-    record.shellRunId = runId;
+    const run: ShellRun = { cancelRequested: false, live: undefined };
+    record.shellRuns.set(runId, run);
     record.status = "running";
     record.updatedAt = startedAt;
-    record.shellCancelRequested = false;
     // A queued command that is running has started; it must not go back on the queue.
     record.startingQueuedMessage = undefined;
     if (input.revivesArchived) record.archivedAt = undefined;
@@ -1234,39 +1242,45 @@ export class SessionSupervisor {
       if (handled?.result) {
         session.recordBashResult(command, handled.result, { excludeFromContext });
         recorded = recordedItem(handled.result, liveItem);
-      } else if (record.shellCancelRequested) {
+      } else if (run.cancelRequested) {
         // Stopped before the command started: it is recorded as cancelled, without running.
         const result = { output: "", exitCode: undefined, cancelled: true, truncated: false };
         session.recordBashResult(command, result, { excludeFromContext });
         recorded = recordedItem(result, liveItem);
       } else {
-        record.liveShell = liveItem;
+        run.live = liveItem;
         await this.emit(record, this.shellItemEvent(record, liveItem));
-        const result = await session.executeBash(
-          command,
-          (chunk) => {
-            const current = record.liveShell;
-            if (!current) return;
-            const grown = current.output + chunk;
-            const next: SessionTranscriptShell = {
-              ...current,
-              output:
-                grown.length > LIVE_SHELL_OUTPUT_LIMIT
-                  ? grown.slice(grown.length - LIVE_SHELL_OUTPUT_LIMIT)
-                  : grown,
-              truncated: current.truncated || grown.length > LIVE_SHELL_OUTPUT_LIMIT,
-            };
-            record.liveShell = next;
-            this.queueDriverEvents(record, [this.shellItemEvent(record, next)], {
-              persistSnapshot: false,
-            });
-          },
-          {
-            excludeFromContext,
-            ...(handled?.operations ? { operations: handled.operations } : {}),
-          },
-        );
-        recorded = recordedItem(result, record.liveShell ?? liveItem);
+        // A Stop during that announcement found no command to abort. Nothing awaits between this
+        // check and executeBash registering its abort controller, so none can slip past it.
+        const cancelled = run.cancelRequested;
+        const result = cancelled
+          ? { output: "", exitCode: undefined, cancelled: true, truncated: false }
+          : await session.executeBash(
+              command,
+              (chunk) => {
+                const current = run.live;
+                if (!current) return;
+                const grown = current.output + chunk;
+                const next: SessionTranscriptShell = {
+                  ...current,
+                  output:
+                    grown.length > LIVE_SHELL_OUTPUT_LIMIT
+                      ? grown.slice(grown.length - LIVE_SHELL_OUTPUT_LIMIT)
+                      : grown,
+                  truncated: current.truncated || grown.length > LIVE_SHELL_OUTPUT_LIMIT,
+                };
+                run.live = next;
+                this.queueDriverEvents(record, [this.shellItemEvent(record, next)], {
+                  persistSnapshot: false,
+                });
+              },
+              {
+                excludeFromContext,
+                ...(handled?.operations ? { operations: handled.operations } : {}),
+              },
+            );
+        if (cancelled) session.recordBashResult(command, result, { excludeFromContext });
+        recorded = recordedItem(result, run.live ?? liveItem);
       }
     } catch (error) {
       failure = error;
@@ -1276,10 +1290,8 @@ export class SessionSupervisor {
         record.runningRunId = undefined;
         record.status = "idle";
       }
-      const last = record.liveShell;
-      record.liveShell = undefined;
-      record.shellRunId = undefined;
-      record.shellCancelRequested = false;
+      const last = run.live;
+      record.shellRuns.delete(runId);
       record.updatedAt = nowIso();
       const events: SessionDriverEvent[] = [];
       if (recorded || last) {
@@ -1691,7 +1703,7 @@ export class SessionSupervisor {
     }
 
     record.cancellationRequested = true;
-    if (record.shellRunId) record.shellCancelRequested = true;
+    for (const run of record.shellRuns.values()) run.cancelRequested = true;
     record.session.abortBash();
     if (record.runAwaitingSettle) record.stopBeforeSettle = true;
     if (record.promptStarting && !record.session.isStreaming) {
@@ -2098,9 +2110,7 @@ export class SessionSupervisor {
       reloadPending: false,
       reloadInFlight: undefined,
       extensionCommandsRunning: 0,
-      liveShell: undefined,
-      shellRunId: undefined,
-      shellCancelRequested: false,
+      shellRuns: new Map(),
     };
     return record;
   }

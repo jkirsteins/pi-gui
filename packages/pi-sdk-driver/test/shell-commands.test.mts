@@ -269,3 +269,115 @@ await test("a queued shell command runs after the turn and before the follow-up 
   assert.deepEqual(app.lastSnapshot()?.queuedMessages ?? [], []);
   assert.equal(app.lastSnapshot()?.status, "idle");
 });
+
+await test("stop while the running card is announced cancels the command", async (t) => {
+  const app = await setUp(t);
+  let stopped = false;
+  // The app's listener is still handling the running card when the person presses Stop.
+  app.driver.subscribe(app.ref, async (event) => {
+    if (
+      !stopped &&
+      event.type === "transcriptItemAppended" &&
+      event.item.kind === "shell" &&
+      event.item.status === "running"
+    ) {
+      stopped = true;
+      await app.driver.cancelCurrentRun(app.ref);
+    }
+  });
+
+  await app.driver.sendUserMessage(app.ref, { text: "!sleep 2; touch ran-after-stop" });
+
+  assert.ok(stopped, "Stop was pressed while the card was running");
+  assert.equal(
+    existsSync(join(app.cwd, "ran-after-stop")),
+    false,
+    "the stopped command did not run",
+  );
+  const items = await app.shellItems();
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.cancelled, true, "the card shows cancelled");
+  assert.equal(items[0]?.status, "done");
+  await app.whenListenersIdle();
+  assert.equal(app.lastSnapshot()?.status, "idle");
+});
+
+await test("a second bang send does not revive a stopped command", async (t) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let firstAsked!: () => void;
+  const asked = new Promise<void>((resolve) => {
+    firstAsked = resolve;
+  });
+  const app = await setUp(t, [
+    (pi) => {
+      // Like an extension that runs the command somewhere else: it takes a while to answer.
+      pi.on("user_bash", async (event) => {
+        if (event.command.startsWith("touch first-ran")) {
+          firstAsked();
+          await gate;
+        }
+        return undefined;
+      });
+    },
+  ]);
+  const first = app.driver.sendUserMessage(app.ref, { text: "!touch first-ran" });
+  await asked;
+  await app.driver.cancelCurrentRun(app.ref);
+  // The thread is idle again, so the person can send another command.
+  const second = app.driver.sendUserMessage(app.ref, { text: "!echo second" });
+  await second;
+  release();
+  await first;
+
+  assert.equal(existsSync(join(app.cwd, "first-ran")), false, "the stopped command did not run");
+  const items = await app.shellItems();
+  const byCommand = new Map(items.map((item) => [item.command, item]));
+  assert.equal(byCommand.get("touch first-ran")?.cancelled, true, "the first card shows cancelled");
+  assert.equal(byCommand.get("echo second")?.output.trim(), "second");
+  assert.equal(byCommand.get("echo second")?.exitCode, 0);
+});
+
+await test("stopping a second bang command is not undone by the first one finishing", async (t) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let firstAsked!: () => void;
+  const asked = new Promise<void>((resolve) => {
+    firstAsked = resolve;
+  });
+  const app = await setUp(t, [
+    (pi) => {
+      pi.on("user_bash", async (event) => {
+        if (event.command.startsWith("touch first-ran")) {
+          firstAsked();
+          await gate;
+        }
+        return undefined;
+      });
+    },
+  ]);
+  const first = app.driver.sendUserMessage(app.ref, { text: "!touch first-ran" });
+  await asked;
+  await app.driver.cancelCurrentRun(app.ref);
+  const second = app.driver.sendUserMessage(app.ref, { text: "!sleep 30" });
+  while (!app.runtime().session.isBashRunning) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  // The first run ends while the second is still running; it must not touch the second's state.
+  release();
+  await first;
+  const live = (await app.driver.getTranscript(app.ref)).filter(
+    (item) => item.kind === "shell" && item.status === "running",
+  );
+  assert.equal(live.length, 1, "the second command is still shown as running");
+
+  await app.driver.cancelCurrentRun(app.ref);
+  await second;
+  assert.equal(app.runtime().session.isBashRunning, false);
+  const items = await app.shellItems();
+  assert.equal(items.find((item) => item.command === "sleep 30")?.cancelled, true);
+});
