@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  emitTestSessionEvent,
   getDesktopState,
   launchDesktop,
   makeUserDataDir,
@@ -229,6 +230,47 @@ test("logs an attention-needed notification and blue dot for a focused different
     await expect(
       window.locator(".session-row", { hasText: "Attention Session A" }),
     ).toHaveAttribute("data-sidebar-indicator", "running");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a question's notification shows only the question", async () => {
+  const userDataDir = await makeUserDataDir();
+  const notificationLogPath = join(userDataDir, "notifications-question.jsonl");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [await makeWorkspace("notifications-question-workspace")],
+    notificationLogPath,
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    const asking = await createThread(window, "Question Session A");
+    await createThread(window, "Question Session B");
+    await setSessionVisibilityOverride(harness, "active");
+    await selectSessionByTitle(window, "Question Session B");
+
+    await emitRunningEvent(harness, asking, "Question");
+    await emitTestSessionEvent(harness, {
+      type: "hostUiRequest",
+      sessionRef: asking.sessionRef,
+      timestamp: new Date().toISOString(),
+      request: {
+        kind: "select",
+        requestId: "pick-task",
+        title:
+          "Which task should this thread pick up?\n\n## Found\n\nTASK-88 warns about unpushed work.",
+        options: ["TASK-88", "TASK-125"],
+      },
+    });
+
+    await expect
+      .poll(() => readOptionalLog(notificationLogPath), { timeout: 30_000 })
+      .toContain("Which task should this thread pick up?");
+    const log = await readOptionalLog(notificationLogPath);
+    expect(log).not.toContain("Found");
+    expect(log).not.toContain("unpushed work");
   } finally {
     await harness.close();
   }
