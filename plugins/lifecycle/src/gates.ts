@@ -169,7 +169,9 @@ export async function monitorEntry(root: string, exec: Exec): Promise<GateResult
   const pr = await exec("gh", ["pr", "view", "--json", "isDraft"], { cwd: root });
   const draft = pr.code === 0 ? prDraft(pr.stdout) : undefined;
   if (draft === undefined) {
-    failures.push("The draft state of the pull request could not be read, so monitor cannot start.");
+    failures.push(
+      "The draft state of the pull request could not be read, so monitor cannot start.",
+    );
   } else if (draft) {
     failures.push("The pull request is still a draft. Run: gh pr ready");
   }
@@ -210,7 +212,9 @@ export async function closable(root: string, exec: Exec): Promise<GateResult> {
   if (pr.code !== 0) {
     return `${pr.stdout}\n${pr.stderr}`.includes("no pull requests found")
       ? result([])
-      : result([`The pull request state could not be read, so the task is not closed:\n${tail(pr)}`]);
+      : result([
+          `The pull request state could not be read, so the task is not closed:\n${tail(pr)}`,
+        ]);
   }
   const state = prState(pr.stdout);
   if (state === "CLOSED") return result([]);

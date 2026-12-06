@@ -421,6 +421,7 @@ function areSessionEntriesEqual(left: SessionCatalogEntry, right: SessionCatalog
     left.updatedAt === right.updatedAt &&
     left.archivedAt === right.archivedAt &&
     left.previewSnippet === right.previewSnippet &&
+    left.provider === right.provider &&
     left.sessionFilePath === right.sessionFilePath &&
     left.status === right.status
   );

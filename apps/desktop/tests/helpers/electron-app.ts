@@ -837,6 +837,8 @@ export async function seedNamedTextSessionFixture(
     readonly title: string;
     readonly userText: string;
     readonly assistantText: string;
+    /** Saved as the session's last model selection. */
+    readonly model?: { readonly provider: string; readonly modelId: string };
   },
 ): Promise<{
   readonly sessionId: string;
@@ -850,6 +852,7 @@ export async function seedNamedTextSessionFixture(
           content: string;
           timestamp: number;
         }): string;
+        appendModelChange(provider: string, modelId: string): string;
         appendSessionInfo(name: string): string;
         getSessionId(): string;
       };
@@ -873,6 +876,8 @@ export async function seedNamedTextSessionFixture(
       content: session.assistantText,
       timestamp: nextTimestamp(),
     });
+    if (session.model)
+      sessionManager.appendModelChange(session.model.provider, session.model.modelId);
     sessionManager.appendSessionInfo(session.title);
     return {
       sessionId: sessionManager.getSessionId(),

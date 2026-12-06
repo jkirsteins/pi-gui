@@ -266,7 +266,9 @@ test("closed blocking findings and notes do not block", () => {
   assert.equal(reviewClear(root).ok, true);
 });
 
-const prJson = (extra: string) => ({ "gh pr view": { stdout: `{"number":7,"state":"OPEN"${extra}}` } });
+const prJson = (extra: string) => ({
+  "gh pr view": { stdout: `{"number":7,"state":"OPEN"${extra}}` },
+});
 
 function clearReviewRoot(): string {
   const root = worktree();

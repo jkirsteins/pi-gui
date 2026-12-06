@@ -920,12 +920,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
       const closing = input.outcome !== undefined;
       if (closing) {
-        if (input.outcome !== "closed") return text('Unknown outcome. The only outcome is "closed".');
+        if (input.outcome !== "closed")
+          return text('Unknown outcome. The only outcome is "closed".');
         if (target !== "done")
           return text('An outcome goes only with stage "done". The task state is unchanged.');
         const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-        if (!reason)
-          return text('Closing needs a "reason". The task state is unchanged.');
+        if (!reason) return text('Closing needs a "reason". The task state is unchanged.');
         const gate = await closable(root, nodeExec);
         if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
         const approved = await ctx.ui.confirm(
@@ -947,8 +947,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       // A closed task at done needs the merged gate to become a merged one.
       const reopensAsMerged = !closing && target === "done" && current.outcome === "closed";
       const forward =
-        reopensAsMerged ||
-        (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
+        reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
       const report: string[] = [];
       if (forward) {
         const gate = await scriptGate(place, target, next);

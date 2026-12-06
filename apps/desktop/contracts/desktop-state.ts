@@ -113,6 +113,8 @@ export interface SessionRecord {
   readonly runningSince?: string;
   readonly hasUnseenUpdate: boolean;
   readonly config?: SessionConfig;
+  /** Provider saved in the session file, for a session whose live config is not known yet. */
+  readonly modelProvider?: string;
 }
 
 export type OrchestrationChildThreadStatus =
