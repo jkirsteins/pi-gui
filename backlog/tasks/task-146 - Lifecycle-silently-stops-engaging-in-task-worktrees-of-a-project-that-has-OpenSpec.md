@@ -36,3 +36,24 @@ Not yet known: whether the extension stopped loading, place.active became false,
 - [ ] #3 When the lifecycle should apply but cannot (load failure, unreadable state, or similar), the thread and the user are told so visibly instead of the thread silently running without it
 - [ ] #4 A regression test reproduces the root cause and fails without the fix
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Root cause (found 2026-12-06): the lifecycle extension stopped loading at all. It was not place.active or the input handler.
+
+Sequence (times UTC):
+- 16:58 the running app ~/Downloads/pi-gui.app was built (app.asar mtime 17:58 local). It has no built-in lifecycle: Contents/Resources has no lifecycle folder, and app.asar contains no pi-gui-lifecycle. That build loaded the lifecycle only through the package entry "../../Projects/pi-gui/plugins/lifecycle" in ~/.pi/agent/settings.json.
+- 18:14 commit d4294130 made the lifecycle a pi-gui built-in. PR #20 (bundle-lifecycle-plugin) said: "After merge, remove the plugins/lifecycle entry from packages in ~/.pi/agent/settings.json, or the plugin loads twice."
+- 19:46:25 PR #20 merged (2182d37b).
+- 19:48:20 the lead thread of that task (session 01a24c6e-5fb6-7427-8226-5a6ddc8d8793, worktree why-does-this-list-4a4ef0) ran a node one-liner that filtered that entry out of ~/.pi/agent/settings.json, after copying it to /tmp/pi-settings.backup.json. settings.json mtime is 20:48 local, and the backup still lists the entry.
+- From then on every new session in the running app had neither the package nor the built-in, so the lifecycle loaded nowhere.
+
+Evidence that confirms it:
+- This thread (session 01a24cfb, worktree implement-task-146-64d8d3, started 20:11) has none of the lifecycle's tools (ask_user, check_gate, set_stage, backlog_init), none of its prompt sections, no backlog MCP server although the project has backlog/, and no bundled skills from Resources/lifecycle, while the other built-ins (thread orchestration, scheduled tasks) are present. So the extension did not load; it is not a place/role problem.
+- disabledBuiltinExtensions is not set in ~/Library/Application Support/pi/ui-state.json, so nothing was switched off.
+- The four post-cutoff worktrees that do have .pi/task/state.json each also had a thread started before 19:48 (e.g. can-we-move-these-e3e470 at 19:36, this-shows-only-th-4494ef at 19:44), which wrote the state file. Provider (anthropic vs claude-bridge) is a coincidence.
+- The many pi-gui-session-ext-scope-* sessions in ~/.pi/agent/sessions at 19:30-19:42 come from packages/pi-sdk-driver/test/session-extension-provider-scope.test.mts, which uses a temporary agent dir for settings; they did not touch the real settings.json.
+
+Why it was silent: nothing outside the plugin checks that the lifecycle is running where it should, and the plugin cannot report its own absence.
+<!-- SECTION:NOTES:END -->
