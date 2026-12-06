@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -39,8 +40,9 @@ function standIn(stand: Stand): Exec {
     if (args[0] === "--version") return { code: 0, stdout: "2.3.0\n", stderr: "" };
     if (args[0] !== "init") return { code: 1, stdout: "", stderr: "unexpected openspec call" };
     if (stand.failInit) {
-      mkdirSync(join(options.cwd, "openspec"), { recursive: true });
+      mkdirSync(join(options.cwd, "openspec", "specs"), { recursive: true });
       writeFileSync(join(options.cwd, "openspec", "config.yaml"), "schema: half");
+      writeFileSync(join(options.cwd, "openspec", "specs", ".gitkeep"), "");
       return { code: 1, stdout: "", stderr: "init exploded halfway" };
     }
     for (const file of OPENSPEC_FILES) {
@@ -214,6 +216,18 @@ test("a missing or failing openspec command stops the setup with nothing left be
   assert.equal(status(failing), "");
   assert.ok(!existsSync(join(failing, "openspec")));
   assert.ok(!existsSync(join(failing, "AGENTS.md")));
+
+  // An older OpenSpec layout: the folder exists, but without config.yaml.
+  const legacy = repo({ "openspec/project.md": "# Project context\n" });
+  const sha3 = head(legacy);
+  const r3 = await setUpLifecycle({ dir: legacy }, standIn({ failInit: true, calls: [] }));
+  assert.equal(r3.ok, false);
+  assert.match(r3.report, /init exploded halfway/);
+  assert.equal(head(legacy), sha3);
+  assert.equal(status(legacy), "");
+  assert.deepEqual(readdirSync(join(legacy, "openspec")), ["project.md"]);
+  assert.equal(read(legacy, "openspec/project.md"), "# Project context\n");
+  assert.ok(!existsSync(join(legacy, "AGENTS.md")));
 });
 
 test("an existing AGENTS.md keeps its content and gains the lifecycle section once", async () => {
@@ -292,4 +306,77 @@ test("existing CLAUDE.md symlinks are left alone and a foreign one is reported",
   const files = committedFiles(dir);
   assert.ok(!files.includes("a/CLAUDE.md") && !files.includes("b/CLAUDE.md"));
   assert.equal(read(dir, "b/AGENTS.md"), "# B\n");
+});
+
+test("an AGENTS.md symlink to the CLAUDE.md next to it is turned around without losing text", async () => {
+  const claude = "# Rules\n\nUse tabs.\n";
+  const dir = repo({ "CLAUDE.md": claude }, { "AGENTS.md": "CLAUDE.md" });
+  const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(result.ok, true, result.report);
+  assert.ok(!lstatSync(join(dir, "AGENTS.md")).isSymbolicLink(), "AGENTS.md is a regular file");
+  const agents = read(dir, "AGENTS.md");
+  assert.ok(agents.startsWith(claude), "the former CLAUDE.md text is in AGENTS.md");
+  assert.equal(countOf(agents, LIFECYCLE_SECTION), 1);
+  assertLinkedToAgents(dir, "");
+  assert.match(git(dir, "ls-files", "-s", "--", "AGENTS.md"), /^100644 /);
+  const committed = git(dir, "show", "HEAD:AGENTS.md");
+  assert.ok(committed.startsWith(claude) && committed.includes(LIFECYCLE_SECTION));
+  assert.equal(status(dir), "");
+});
+
+test("an AGENTS.md symlink to any other file stops the setup before anything changes", async () => {
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-shared-")));
+  writeFileSync(join(outside, "shared.md"), "# Shared rules\n");
+  const cases: [string, Record<string, string>, Record<string, string>, string][] = [
+    ["outside the repository", {}, { "AGENTS.md": join(outside, "shared.md") }, "AGENTS.md"],
+    [
+      "another file in the repository",
+      { "docs/AGENTS.md": "# Docs\n" },
+      { "pkg/AGENTS.md": "../docs/AGENTS.md" },
+      "pkg/AGENTS.md",
+    ],
+  ];
+  for (const [name, files, links, file] of cases) {
+    const dir = repo(files, links);
+    const sha = head(dir);
+    const stand: Stand = { calls: [] };
+    const result = await setUpLifecycle({ dir }, standIn(stand));
+    assert.equal(result.ok, false, name);
+    assert.ok(result.report.includes(file), `${name}: the report names ${file}`);
+    assert.equal(head(dir), sha, name);
+    assert.equal(status(dir), "", name);
+    assert.deepEqual(stand.calls, [], name);
+    assert.ok(!existsSync(join(dir, "openspec")), name);
+  }
+  assert.equal(readFileSync(join(outside, "shared.md"), "utf8"), "# Shared rules\n");
+});
+
+test("ignored instruction files are never read, replaced or committed", async () => {
+  const dir = repo({ ".gitignore": "CLAUDE.md\n" });
+  write(dir, "CLAUDE.md", "private notes\n");
+  const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(result.ok, true, result.report);
+  assert.ok(
+    !lstatSync(join(dir, "CLAUDE.md")).isSymbolicLink(),
+    "the ignored CLAUDE.md stays a file",
+  );
+  assert.equal(read(dir, "CLAUDE.md"), "private notes\n");
+  assert.ok(!read(dir, "AGENTS.md").includes("private notes"));
+  assert.deepEqual(committedFiles(dir), ["AGENTS.md", ...OPENSPEC_FILES].sort());
+  assert.match(result.report, /CLAUDE\.md is ignored by git/);
+  assert.equal(git(dir, "diff", "--cached", "--name-only"), "");
+  assert.equal(status(dir), "");
+
+  const ignoredAgents = repo({ ".gitignore": "AGENTS.md\n" });
+  write(ignoredAgents, "AGENTS.md", "private agents\n");
+  const sha = head(ignoredAgents);
+  const stand: Stand = { calls: [] };
+  const stopped = await setUpLifecycle({ dir: ignoredAgents }, standIn(stand));
+  assert.equal(stopped.ok, false);
+  assert.match(stopped.report, /AGENTS\.md is ignored by git/);
+  assert.equal(head(ignoredAgents), sha);
+  assert.equal(read(ignoredAgents, "AGENTS.md"), "private agents\n");
+  assert.deepEqual(stand.calls, []);
+  assert.ok(!existsSync(join(ignoredAgents, "openspec")));
+  assert.ok(!existsSync(join(ignoredAgents, "CLAUDE.md")));
 });

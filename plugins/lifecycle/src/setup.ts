@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, posix } from "node:path";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
 
 export const SECTION_START = "<!-- lifecycle:start -->";
@@ -94,14 +94,15 @@ function exists(path: string): boolean {
   }
 }
 
-/**
- * Makes every folder with a tracked AGENTS.md or CLAUDE.md, and the root, hold both, with CLAUDE.md
- * a symlink to AGENTS.md. Returns the changed paths and anything left for the user.
- */
-async function writeInstructions(
-  dir: string,
-  exec: Exec,
-): Promise<{ changed: string[]; notes: string[] }> {
+/** Replaces `path` itself, never a file a symlink at `path` points to. */
+function writeRegular(path: string, content: string): void {
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, content);
+  renameSync(temp, path);
+}
+
+/** The root, and every folder with a tracked AGENTS.md or CLAUDE.md, relative to `dir`. */
+async function instructionFolders(dir: string, exec: Exec): Promise<string[]> {
   const listed = await exec("git", ["ls-files", "-z"], { cwd: dir });
   const folders = new Set<string>([""]);
   for (const path of listed.stdout.split("\0")) {
@@ -111,18 +112,51 @@ async function writeInstructions(
       folders.add(folder === "." ? "" : folder);
     }
   }
+  return [...folders].sort();
+}
+
+const inFolder = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+
+/** An AGENTS.md symlink is only taken over when it points to a regular CLAUDE.md next to it. */
+function linksToSiblingClaude(dir: string, folder: string, ignored: Set<string>): boolean {
+  const agentsPath = join(dir, folder, "AGENTS.md");
+  const claudePath = join(dir, folder, "CLAUDE.md");
+  if (resolve(dirname(agentsPath), readlinkSync(agentsPath)) !== claudePath) return false;
+  if (ignored.has(inFolder(folder, "CLAUDE.md"))) return false;
+  try {
+    return lstatSync(claudePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Makes every folder in `folders` hold an AGENTS.md and a CLAUDE.md symlink to it. Ignored files
+ * are left alone. Returns the changed paths and anything left for the user.
+ */
+function writeInstructions(
+  dir: string,
+  folders: string[],
+  ignored: Set<string>,
+): { changed: string[]; notes: string[] } {
   const changed: string[] = [];
   const notes: string[] = [];
-  for (const folder of [...folders].sort()) {
-    const rel = (name: string) => (folder ? `${folder}/${name}` : name);
+  for (const folder of folders) {
+    const rel = (name: string) => inFolder(folder, name);
     const agentsPath = join(dir, folder, "AGENTS.md");
     const claudePath = join(dir, folder, "CLAUDE.md");
-    const agentsBefore = readText(agentsPath);
+    // The preflight allowed an AGENTS.md symlink only to the CLAUDE.md next to it, whose text
+    // becomes AGENTS.md below.
+    const agentsIsLink = isLink(agentsPath);
+    const agentsBefore = agentsIsLink ? undefined : readText(agentsPath);
     let agents = agentsBefore;
     let linkClaude = false;
-    if (isLink(claudePath)) {
+    if (ignored.has(rel("CLAUDE.md"))) {
+      if (exists(claudePath))
+        notes.push(`${rel("CLAUDE.md")} is ignored by git. It was left alone.`);
+    } else if (isLink(claudePath)) {
       const target = readlinkSync(claudePath);
-      if (join(dirname(claudePath), target) !== agentsPath)
+      if (resolve(dirname(claudePath), target) !== agentsPath)
         notes.push(`${rel("CLAUDE.md")} links to ${target}, not to AGENTS.md. It was left alone.`);
     } else if (exists(claudePath)) {
       const claude = readFileSync(claudePath, "utf8");
@@ -132,8 +166,8 @@ async function writeInstructions(
       linkClaude = true;
     }
     if (folder === "") agents = withSection(agents);
-    if (agents !== undefined && agents !== agentsBefore) {
-      writeFileSync(agentsPath, agents);
+    if (agents !== undefined && (agentsIsLink || agents !== agentsBefore)) {
+      writeRegular(agentsPath, agents);
       changed.push(rel("AGENTS.md"));
     }
     if (!linkClaude || agents === undefined) continue;
@@ -161,6 +195,8 @@ export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promis
   const { dir } = setup;
   const run = (cmd: string, args: string[]) => exec(cmd, args, { cwd: dir });
   const stop = (report: string): SetupResult => ({ ok: false, committed: [], report });
+  const stopBefore = (why: string, files: string[]) =>
+    stop(`The setup stopped before changing anything: ${why}\n${files.join("\n")}`);
 
   const dirty = await run("git", [
     "status",
@@ -174,8 +210,30 @@ export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promis
   if (dirty.code !== 0) return stop(`git status failed:\n${output(dirty)}`);
   const pending = dirty.stdout.split("\n").filter((line) => line.trim());
   if (pending.length > 0)
-    return stop(
-      `The setup stopped before changing anything: these files have uncommitted changes. Commit or discard them, then run the setup again.\n${pending.join("\n")}`,
+    return stopBefore(
+      "these files have uncommitted changes. Commit or discard them, then run the setup again.",
+      pending,
+    );
+
+  const folders = await instructionFolders(dir, exec);
+  const candidates = folders.flatMap((f) => [inFolder(f, "AGENTS.md"), inFolder(f, "CLAUDE.md")]);
+  const checked = await run("git", ["check-ignore", "--", ...candidates]);
+  if (checked.code > 1) return stop(`git check-ignore failed:\n${output(checked)}`);
+  const ignored = new Set(checked.stdout.split("\n").filter(Boolean));
+  const ignoredAgents = candidates.filter((p) => basename(p) === "AGENTS.md" && ignored.has(p));
+  if (ignoredAgents.length > 0)
+    return stopBefore(
+      "AGENTS.md is ignored by git, so the setup could not commit it. Stop ignoring it, then run the setup again.",
+      ignoredAgents,
+    );
+  const agentsLinks = folders
+    .filter((f) => isLink(join(dir, f, "AGENTS.md")))
+    .filter((f) => !linksToSiblingClaude(dir, f, ignored))
+    .map((f) => `${inFolder(f, "AGENTS.md")} -> ${readlinkSync(join(dir, f, "AGENTS.md"))}`);
+  if (agentsLinks.length > 0)
+    return stopBefore(
+      "these AGENTS.md files are symlinks to another file, which the setup does not change. Make each a regular file, then run the setup again.",
+      agentsLinks,
     );
 
   const changed: string[] = [];
@@ -187,12 +245,17 @@ export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promis
     const init = await run("openspec", ["init", "--tools", "none", "--no-animation", "."]);
     if (init.code !== 0 || !existsSync(join(dir, "openspec", "config.yaml"))) {
       if (!hadFolder) rmSync(join(dir, "openspec"), { recursive: true, force: true });
+      else {
+        // The preflight found openspec/ clean, so whatever is changed or new there came from init.
+        await run("git", ["checkout", "--", "openspec"]);
+        await run("git", ["clean", "-fdq", "--", "openspec"]);
+      }
       return stop(`openspec init failed:\n${output(init)}`);
     }
     changed.push("openspec");
   }
 
-  const instructions = await writeInstructions(dir, exec);
+  const instructions = writeInstructions(dir, folders, ignored);
   changed.push(...instructions.changed);
   const notes = instructions.notes;
   const noteText = notes.length > 0 ? `\nNote:\n${notes.join("\n")}` : "";
