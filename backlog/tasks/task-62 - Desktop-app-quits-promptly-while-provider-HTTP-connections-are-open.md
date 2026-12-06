@@ -4,6 +4,7 @@ title: Desktop app quits promptly while provider HTTP connections are open
 status: To Do
 assignee: []
 created_date: '2026-12-06T10:41:19Z'
+updated_date: '2026-12-06T10:59:08Z'
 labels:
   - desktop
   - tests
@@ -33,3 +34,9 @@ Slow quits make the e2e lane slow and flaky, and a real user whose provider conn
 - [ ] #2 A desktop core test that closes the harness while its scripted provider server is still open passes repeatedly (e.g. --repeat-each 8) without hitting the 30 s quit timeout
 - [ ] #3 The server-before-harness close-order workaround in auto-title-fallback.spec.ts is removed or kept with a stated reason
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Also seen without any provider connection, in apps/desktop/tests/core/sidebar-stage-badge.spec.ts (change fix-stage-badge-contrast, PR #5): 2 of 5 light-mode runs were killed at the 30 s quit limit. Logs reach `[test quit] before-quit` and `will-quit`, then the main process never exits, with only the GPU and NetworkService helpers left, no renderer and no child processes. The flush before quit had already finished. It mostly reproduced under heavy machine load (one burst of 20 parallel runs hung 19/20 at close), but later 20-parallel batches at even higher load passed 20/20, and sequential runs passed 10/10. Host: macOS 27 beta. So the hang may be a general Electron exit hang after will-quit, and the provider connection may not be the only trigger.
+<!-- SECTION:NOTES:END -->
