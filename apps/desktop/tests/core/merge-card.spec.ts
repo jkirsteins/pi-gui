@@ -18,20 +18,10 @@ const run = promisify(execFile);
 const QUESTION = "PR #21 is ready. Merge it?";
 const APPROVAL = "The user approved merging PR #21 from the merge card. Merge it now.";
 const HELD_PROMPT = "Hold this reply";
-const LIFECYCLE_PLUGIN = join(
-  __dirname,
-  "..",
-  "..",
-  "..",
-  "..",
-  "plugins",
-  "lifecycle",
-  "extensions",
-  "lifecycle.ts",
-);
 
-// Only model streaming is scripted; the real lifecycle plugin runs in the thread. Each call logs
-// the last message the model received. A reply to HELD_PROMPT waits until the release file exists.
+// Only model streaming is scripted; the app's built-in lifecycle plugin runs in the thread. Each
+// call logs the last message the model received. A reply to HELD_PROMPT waits until the release
+// file exists.
 const providerSource = (logPath: string, releasePath: string) => String.raw`
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { appendFileSync, existsSync } from "node:fs";
@@ -122,11 +112,6 @@ async function launchMonitorTask() {
   const modelLog = join(userDataDir, "model.log");
   const release = join(userDataDir, "release");
   await writeProjectExtension(worktree, "a-provider.ts", providerSource(modelLog, release));
-  await writeProjectExtension(
-    worktree,
-    "b-lifecycle.ts",
-    `export { default } from ${JSON.stringify(LIFECYCLE_PLUGIN)};\n`,
-  );
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
   await writeFile(
     join(agentDir, "settings.json"),

@@ -7,6 +7,7 @@ import type { DesktopAppState } from "../../contracts/desktop-state";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { getSelectedSession } from "../../contracts/desktop-state";
+import { splitQuestionTitle } from "../../contracts/question-dialogs";
 import { isSessionActivelyViewed } from "../conversation/session-visibility";
 
 const MAX_COMPLETED_RUN_KEYS = 500;
@@ -446,7 +447,7 @@ function hostUiBody(event: Extract<SessionDriverEvent, { type: "hostUiRequest" }
     event.request.kind === "input" ||
     event.request.kind === "select"
   ) {
-    return event.request.title;
+    return splitQuestionTitle(event.request.title).heading;
   }
   return "Needs your input";
 }

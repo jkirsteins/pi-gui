@@ -1,9 +1,10 @@
 ---
 id: TASK-87
 title: PR Babysitter cannot be stopped once its PR is merged
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T14:43:11Z'
+updated_date: '2026-12-06T21:29:01Z'
 labels:
   - lifecycle
   - scheduled-tasks
@@ -51,8 +52,20 @@ Observation, not in scope: the lead's custom babysitter brief replaced prompts/b
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After a lead merges a task's PR and the task reaches Done, no scheduled task created by or targeting any of that task's threads is still active, without any user action
-- [ ] #2 After the merge, the babysitter is idle and archive_child_threads archives it in the same lead turn that merged
-- [ ] #3 No commit is pushed to a PR head branch by the babysitter after that PR's mergedAt
-- [ ] #4 All subtasks of this task are Done
+- [x] #1 After a lead merges a task's PR and the task reaches Done, no scheduled task created by or targeting any of that task's threads is still active, without any user action
+- [x] #2 After the merge, the babysitter is idle and archive_child_threads archives it in the same lead turn that merged
+- [x] #3 No commit is pushed to a PR head branch by the babysitter after that PR's mergedAt
+- [x] #4 All subtasks of this task are Done
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-06 together with all four subtasks. OpenSpec change: stop-babysitter-after-merge (worktree pi/what-s-the-highest-cf575a). User decision: add a code push guard (refuse git push from a task thread when the branch's PR is merged or closed) on top of the prompt rules.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+All four root causes fixed (87.1 to 87.4). Merged in PR #28 (merge commit 478ffd47, 2026-12-06), OpenSpec change stop-babysitter-after-merge (archived 2026-12-06). Each acceptance criterion is covered by a scenario check in openspec/specs (scheduled-tasks, thread-archive, child-thread-control, push-guard, task-stages, role-instructions). All 24 passed in the PR gate and again on the final head. Review notes filed as TASK-155, TASK-156, TASK-157. Note: PR #28 itself was merged under the old app build, so the lead waited for the babysitter to report idle before merging.
+<!-- SECTION:FINAL_SUMMARY:END -->

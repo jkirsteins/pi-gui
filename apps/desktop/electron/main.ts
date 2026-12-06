@@ -36,6 +36,7 @@ import {
   DESKTOP_EXTENSION_SCHEME,
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
+import { createLifecycleBuiltin, lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -159,7 +160,7 @@ async function runScheduledTaskRuntimeToolForTest(
   input: ScheduledTaskRuntimeToolTestInput,
 ): Promise<AgentToolResult<unknown>> {
   await store.initialize();
-  const tool = createScheduledTaskRuntimeTools(bridge, () => input.sessionRef.workspaceId).find(
+  const tool = createScheduledTaskRuntimeTools(bridge, () => input.sessionRef).find(
     (entry) => entry.name === input.toolName,
   );
   if (!tool) {
@@ -192,6 +193,17 @@ const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
+    archiveTask: async (ctx) => {
+      await store.initialize();
+      const sessionRef = sessionRefFromExtensionContext(ctx);
+      // Run inside a window's action so that window moves off the archived thread.
+      const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
+      await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
+    },
+    standDownTask: async (ctx) => {
+      await store.initialize();
+      await store.standDownTask(sessionRefFromExtensionContext(ctx));
+    },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
       return store.archiveChildThreadsToolResult(sessionRefFromExtensionContext(ctx), threadIds);
@@ -211,6 +223,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     sendMessageToThread: async (ctx, input) => {
       await store.initialize();
       return store.sendMessageToThreadToolResult(sessionRefFromExtensionContext(ctx), input);
+    },
+    stopChildThread: async (ctx, input) => {
+      await store.initialize();
+      return store.stopChildThreadToolResult(sessionRefFromExtensionContext(ctx), input);
     },
   };
 }
@@ -1040,12 +1056,19 @@ app
           description: "Lets pi create and update local pi-gui scheduled tasks",
           factory: createScheduledTaskRuntimeExtension(scheduledTaskRuntimeBridge, (ctx) => {
             try {
-              return sessionRefFromExtensionContext(ctx).workspaceId;
+              return sessionRefFromExtensionContext(ctx);
             } catch {
               return undefined;
             }
           }),
         },
+        createLifecycleBuiltin(
+          lifecycleRoot({
+            isPackaged: app.isPackaged,
+            resourcesPath: process.resourcesPath,
+            appPath: app.getAppPath(),
+          }),
+        ),
       ],
     };
     store = new DesktopAppStore({
@@ -1078,11 +1101,14 @@ app
               window.webContents.send(desktopIpc.mcpStatusChanged, status);
             }
           }
+          store.mcpStatusChanged(status);
         },
+        signInFinished: (result) => store.mcpSignInFinished(result),
         now: () => Date.now(),
       },
       { staleAfterMs: mcpStaleAfterMs() },
     );
+    store.attachMcpStatus(mcpStatusOwner);
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
@@ -1193,6 +1219,7 @@ app
         scheduledTasks: store,
         settings: store,
         mcp: mcpStatusOwner,
+        mcpCards: store,
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {

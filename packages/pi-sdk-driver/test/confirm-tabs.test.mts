@@ -1,0 +1,109 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ExtensionAPI, ExtensionUIDialogOptions } from "@earendil-works/pi-coding-agent";
+import type { HostUiRequest, SessionDriverEvent } from "@pi-gui/session-driver";
+import type { BuiltinExtension } from "../dist/builtin-extensions.js";
+import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
+
+type ConfirmRequest = Extract<HostUiRequest, { kind: "confirm" }>;
+
+/** Asks for confirmation through pi's real runner, the way the lifecycle plugin does. */
+function asker(tabs: { current: unknown }): BuiltinExtension {
+  return {
+    name: "pi-gui-confirm-tabs",
+    displayName: "Confirm tabs",
+    description: "Asks to confirm with tabs",
+    factory: (pi: ExtensionAPI) => {
+      pi.registerCommand("ask", {
+        description: "Ask with tabs",
+        handler: async (_args, ctx) => {
+          const opts = { tabs: tabs.current } as ExtensionUIDialogOptions;
+          await ctx.ui.confirm("Approve design", "The summary", opts);
+        },
+      });
+    },
+  };
+}
+
+async function setup(t: test.TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "pi-gui-confirm-tabs-"));
+  const agentDir = join(root, "agent");
+  const workspacePath = join(root, "workspace");
+  await mkdir(agentDir, { recursive: true });
+  await mkdir(workspacePath, { recursive: true });
+  await writeFile(join(agentDir, "auth.json"), "{}");
+  await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages: [] }));
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  t.after(() => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+  });
+
+  const tabs: { current: unknown } = { current: undefined };
+  const driver = new PiSdkDriver({
+    agentDir,
+    catalogFilePath: join(agentDir, "catalogs.json"),
+    builtinExtensions: [asker(tabs)],
+  });
+  const { ref } = await driver.createSession({ workspaceId: "tabs", path: workspacePath });
+  const requests: ConfirmRequest[] = [];
+  const unsubscribe = driver.subscribe(ref, (event: SessionDriverEvent) => {
+    if (event.type === "hostUiRequest" && event.request.kind === "confirm") {
+      requests.push(event.request);
+    }
+  });
+  t.after(async () => {
+    unsubscribe();
+    await driver.closeSession(ref);
+  });
+
+  /** Runs /ask with the given tabs, answers the question, and returns what was asked. */
+  const ask = async (value: unknown): Promise<ConfirmRequest> => {
+    tabs.current = value;
+    const before = requests.length;
+    const command = driver.sendUserMessage(ref, { text: "/ask", extensionCommandOnly: true });
+    const deadline = Date.now() + 5_000;
+    while (requests.length === before && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const request = requests[before];
+    assert.ok(request, "the confirmation was asked");
+    await driver.respondToHostUiRequest(ref, { requestId: request.requestId, confirmed: true });
+    await command;
+    return request;
+  };
+  return { ask };
+}
+
+await test("tabs given to confirm reach the question", async (t) => {
+  const { ask } = await setup(t);
+  const tabs = [
+    { label: "Proposal", markdown: "## Why\n\nBecause." },
+    { label: "Specs (1 scenario)", markdown: "# design-gate\n\n## ADDED Requirements" },
+  ];
+  const request = await ask(tabs);
+  assert.equal(request.title, "Approve design");
+  assert.equal(request.message, "The summary");
+  assert.deepEqual(request.tabs, tabs);
+});
+
+await test("malformed tabs are dropped and the message is kept", async (t) => {
+  const { ask } = await setup(t);
+  const tab = { label: "Proposal", markdown: "Text" };
+  const malformed: [string, unknown][] = [
+    ["not a list", { label: "Proposal", markdown: "Text" }],
+    ["an empty list", []],
+    ["nine tabs", Array.from({ length: 9 }, (_, i) => ({ label: `Tab ${i}`, markdown: "Text" }))],
+    ["a tab with an empty label", [tab, { label: " ", markdown: "Text" }]],
+    ["a tab without markdown", [tab, { label: "Design" }]],
+  ];
+  for (const [name, tabs] of malformed) {
+    const request = await ask(tabs);
+    assert.equal(request.message, "The summary", name);
+    assert.equal("tabs" in request, false, name);
+  }
+});

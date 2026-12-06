@@ -58,7 +58,7 @@ async function setUp(
   writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat "${join(bin, "reply.json")}"\n`);
   chmodSync(join(bin, "gh"), 0o755);
 
-  const handlers = new Map<string, Handler>();
+  const handlers = new Map<string, Handler[]>();
   const selects: SelectCall[] = [];
   const sent: Sent[] = [];
   let name: string | undefined;
@@ -66,7 +66,8 @@ async function setUp(
     { type: "custom", customType: "lifecycle-role", data: { kind: "role", role, task: "ship it" } },
   ];
   const fakePi = {
-    on: (event: string, handler: Handler) => handlers.set(event, handler),
+    on: (event: string, handler: Handler) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;
@@ -95,11 +96,11 @@ async function setUp(
   const oldPath = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${oldPath}`;
   lifecycle(fakePi as never);
-  await handlers.get("session_start")?.({}, ctx);
   const fire = async (event: string) => {
-    await handlers.get(event)?.({}, ctx);
+    for (const handler of handlers.get(event) ?? []) await handler({}, ctx);
     await tick();
   };
+  await fire("session_start");
   const restore = () => {
     process.env.PATH = oldPath;
   };

@@ -24,6 +24,7 @@ import {
 import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
 import { SentAnnotations } from "./annotations/sent-annotations";
 import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";
+import { McpCardItem, type RunMcpCardAction } from "./mcp-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { ShellCard } from "./shell-card";
 import { MessageMarkdown } from "./message-markdown";
@@ -54,6 +55,7 @@ export function TimelineItem({
   workspacePath,
   onOpenWorkspaceFileLine,
   onExtensionAction,
+  onMcpCardAction,
   annotationMarkers,
   onOpenAnnotation,
 }: {
@@ -68,6 +70,7 @@ export function TimelineItem({
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
+  readonly onMcpCardAction?: RunMcpCardAction;
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
 }) {
@@ -110,6 +113,8 @@ export function TimelineItem({
       return <ExtensionCardItem card={item.card} onAction={onExtensionAction} />;
     case "shell":
       return <ShellCard item={item} />;
+    case "mcp-card":
+      return <McpCardItem card={item} onAction={onMcpCardAction} />;
     default:
       return unhandledTimelineItem(item);
   }

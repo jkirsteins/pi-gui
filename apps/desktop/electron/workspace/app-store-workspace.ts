@@ -78,7 +78,20 @@ export interface WorkspaceOwnerHost {
     | { archivedAt?: string; updatedAt: string; title: string; status: string; preview?: string }
     | undefined;
   ensureSessionReady(sessionRef: SessionRef): Promise<SessionSnapshot | undefined>;
-  cancelPendingDialogsForSession(sessionRef: SessionRef): Promise<void>;
+  cancelPendingDialogsForSession(
+    sessionRef: SessionRef,
+    options?: { readonly questions?: boolean },
+  ): Promise<void>;
+  /**
+   * Runs the Stop button's steps for a thread that is running or has queued messages.
+   * `dropNotice` forgets the completion notice its parent would get for the stopped run.
+   */
+  stopThreadRunIfBusy(
+    sessionRef: SessionRef,
+    options?: { readonly dropNotice?: boolean },
+  ): Promise<void>;
+  /** Pauses the active scheduled tasks that target these threads, recording no error. */
+  pauseScheduledTasksForArchivedThreads(threads: readonly SessionRef[]): Promise<void>;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
@@ -119,7 +132,7 @@ export interface WorkspaceOwner {
    */
   archiveIdleSession(
     sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome: SessionRunOutcome },
+    expect: { readonly lastRunOutcome?: SessionRunOutcome },
   ): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
@@ -331,11 +344,23 @@ async function archiveSession(
         ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
       false;
     const children = descendantThreads(before.childThreadLinks ?? [], target).filter(isOpen);
-    for (const thread of [...children.reverse(), target]) {
-      const sessionRef = toSessionRef(thread);
-      store.clearPendingAutoTitle(sessionRef);
-      store.unpinSession(sessionRef);
-      await store.driver.archiveSession(sessionRef);
+    // Nothing in an archived thread keeps going: its run stops, its queue is dropped and
+    // its scheduled tasks pause.
+    const archived: SessionRef[] = [];
+    try {
+      for (const thread of [...children.reverse(), target]) {
+        const sessionRef = toSessionRef(thread);
+        store.clearPendingAutoTitle(sessionRef);
+        store.unpinSession(sessionRef);
+        // A child's parent is archived with it and is owed no notice; the target's own parent
+        // still hears that its run was stopped.
+        await store.stopThreadRunIfBusy(sessionRef, { dropNotice: thread !== target });
+        await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
+        await store.driver.archiveSession(sessionRef);
+        archived.push(sessionRef);
+      }
+    } finally {
+      await store.pauseScheduledTasksForArchivedThreads(archived);
     }
     const targetWorkspace = before.workspaces.find(
       (workspace) => workspace.id === target.workspaceId,
@@ -358,7 +383,7 @@ async function archiveSession(
 async function archiveIdleSession(
   store: WorkspaceOwnerHost,
   sessionRef: SessionRef,
-  expect: { readonly lastRunOutcome: SessionRunOutcome },
+  expect: { readonly lastRunOutcome?: SessionRunOutcome },
 ): Promise<DesktopAppState> {
   await store.initialize();
   // The guarded write comes first: a refused archive leaves pins and titles alone.

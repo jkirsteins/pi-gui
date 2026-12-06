@@ -109,6 +109,6 @@ test("a verifier brief is refused as an unknown role", () => {
   const r = parseBrief("Role: verifier | Effort: medium | Task: x");
   assert.ok(r && "error" in r);
   assert.match(r.error, /verifier/);
-  const a = nextAssignment({ kind: "none" }, "Role: verifier | Effort: medium | Task: x");
+  const a = nextAssignment({ kind: "none" }, "Role: verifier | Effort: medium | Task: x", table);
   assert.equal(a.assignment.kind, "blocked");
 });
