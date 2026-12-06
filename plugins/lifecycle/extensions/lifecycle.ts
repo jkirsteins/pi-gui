@@ -235,7 +235,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   pi.on("input", async (event, ctx) => {
     place ??= await locate(ctx);
     if (assignment.kind === "role" || !place?.active) return { action: "continue" as const };
-    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "", roleTable);
+    const { assignment: next, brief } = nextAssignment(
+      assignment,
+      firstUserText(ctx) ?? event.text ?? "",
+      roleTable,
+    );
     if (next === assignment) return { action: "continue" as const };
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
@@ -693,6 +697,25 @@ export function createLifecycle(root: string) {
 }
 
 // The root comes from the file's own location, so this works when pi loads the plugin as a package.
+// Input handlers run before the message is saved, so the saved entries never include the current one.
+function firstUserText(ctx: ExtensionContext): string | undefined {
+  for (const entry of ctx.sessionManager.getEntries() as {
+    type?: string;
+    message?: { role?: string; content?: unknown };
+  }[]) {
+    if (entry.type !== "message" || entry.message?.role !== "user") continue;
+    const content = entry.message.content;
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) {
+      return content
+        .map((part) => (part?.type === "text" && typeof part.text === "string" ? part.text : ""))
+        .join("");
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
 export default function standaloneLifecycle(pi: ExtensionAPI) {
   createLifecycle(resolve(dirname(fileURLToPath(import.meta.url)), ".."))(pi);
 }
