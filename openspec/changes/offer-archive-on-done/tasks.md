@@ -15,4 +15,4 @@
 ## 3. End to end
 
 - [x] 3.1 Write `apps/desktop/tests/core/archive-finished-task.spec.ts` with the four named tests from the task-archive spec, using the setup in design.md; verify with their commands
-- [ ] 3.2 Run `pnpm check` and the existing `apps/desktop/tests/core/thread-hierarchy-archive.spec.ts` and `question-cards.spec.ts`; both pass
+- [x] 3.2 Run `pnpm check` and the existing `apps/desktop/tests/core/thread-hierarchy-archive.spec.ts` and `question-cards.spec.ts`; both pass
