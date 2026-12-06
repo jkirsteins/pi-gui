@@ -120,6 +120,7 @@ import {
   type RunOutcome,
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
+import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
 import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
@@ -2529,8 +2530,9 @@ export class SessionSupervisor {
                 ? response.value
                 : undefined,
         ),
-      confirm: (title, message, opts) =>
-        createDialogPromise(
+      confirm: (title, message, opts) => {
+        const tabs = confirmTabs(opts);
+        return createDialogPromise(
           opts,
           false,
           (requestId) => ({
@@ -2538,6 +2540,7 @@ export class SessionSupervisor {
             requestId,
             title,
             message,
+            ...(tabs ? { tabs } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
           (response) =>
@@ -2546,7 +2549,8 @@ export class SessionSupervisor {
               : "confirmed" in response
                 ? response.confirmed
                 : false,
-        ),
+        );
+      },
       input: (title, placeholder, opts) =>
         createDialogPromise(
           opts,

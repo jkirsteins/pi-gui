@@ -296,12 +296,19 @@ export type HostUiResponse =
       readonly cancelled: true;
     };
 
+export interface HostUiTab {
+  readonly label: string;
+  readonly markdown: string;
+}
+
 export type HostUiRequest =
   | {
       readonly kind: "confirm";
       readonly requestId: string;
       readonly title: string;
       readonly message: string;
+      /** Shown in place of the message by hosts that can draw tabs. */
+      readonly tabs?: readonly HostUiTab[];
       readonly defaultValue?: boolean;
       readonly timeoutMs?: number;
     }

@@ -1,5 +1,5 @@
-import { useId } from "react";
-import type { HostUiResponse } from "@pi-gui/session-driver";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
+import type { HostUiResponse, HostUiTab } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../../contracts/desktop-state";
 import { pendingModalDialog, pendingQuestion } from "../../../contracts/question-dialogs";
 import { MessageMarkdown } from "../conversation/message-markdown";
@@ -15,7 +15,14 @@ interface PendingDialogsProps {
 /** The thread's oldest open question, as a card. Nothing when there is none. */
 export function PendingQuestionCard({ dialogs, onRespond, canReply }: PendingDialogsProps) {
   const dialog = pendingQuestion(dialogs);
-  return dialog ? <QuestionCard dialog={dialog} onRespond={onRespond} canReply={canReply} /> : null;
+  return dialog ? (
+    <QuestionCard
+      key={dialog.requestId}
+      dialog={dialog}
+      onRespond={onRespond}
+      canReply={canReply}
+    />
+  ) : null;
 }
 
 /** The thread's oldest open text prompt, as a modal. Nothing when there is none. */
@@ -52,7 +59,9 @@ export function QuestionCard({
       <div className="question-card__title" id={titleId}>
         {dialog.title}
       </div>
-      {dialog.kind === "confirm" && dialog.message?.trim() ? (
+      {dialog.kind === "confirm" && dialog.tabs?.length ? (
+        <QuestionTabs tabs={dialog.tabs} />
+      ) : dialog.kind === "confirm" && dialog.message?.trim() ? (
         <div className="question-card__body" data-testid="question-card-body">
           <MessageMarkdown text={dialog.message} />
         </div>
@@ -93,5 +102,67 @@ export function QuestionCard({
         {canReply ? <span className="question-card__hint">or type a reply below</span> : null}
       </div>
     </section>
+  );
+}
+
+function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
+  const baseId = useId();
+  const [selected, setSelected] = useState(0);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const select = (index: number) => {
+    setSelected(index);
+    tabRefs.current[index]?.focus();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next =
+      event.key === "ArrowRight"
+        ? (index + 1) % tabs.length
+        : event.key === "ArrowLeft"
+          ? (index - 1 + tabs.length) % tabs.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? tabs.length - 1
+              : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    select(next);
+  };
+
+  return (
+    <>
+      <div className="question-card__tabs" role="tablist">
+        {tabs.map((tab, index) => (
+          <button
+            aria-controls={`${baseId}-panel`}
+            aria-selected={index === selected}
+            className={`question-card__tab${index === selected ? " question-card__tab--active" : ""}`}
+            id={`${baseId}-tab-${index}`}
+            key={index}
+            onClick={() => select(index)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+            ref={(button) => {
+              tabRefs.current[index] = button;
+            }}
+            role="tab"
+            tabIndex={index === selected ? 0 : -1}
+            type="button"
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div
+        aria-labelledby={`${baseId}-tab-${selected}`}
+        className="question-card__body"
+        data-testid="question-card-body"
+        id={`${baseId}-panel`}
+        key={selected}
+        role="tabpanel"
+      >
+        <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />
+      </div>
+    </>
   );
 }
