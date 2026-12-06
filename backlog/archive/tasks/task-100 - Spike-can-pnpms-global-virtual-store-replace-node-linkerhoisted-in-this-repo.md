@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:22:38Z'
-updated_date: '2026-12-06T15:22:52Z'
+updated_date: '2026-12-06T15:42:23Z'
 labels:
   - fork
   - worktrees
@@ -38,3 +38,9 @@ Output is a written recommendation, not a merged switch. If the answer is yes, t
 - [ ] #3 With the global virtual store, pnpm check, the desktop core e2e suite and the macOS package build are each run, and each result is recorded as pass or fail with the error for failures
 - [ ] #4 The task ends with a recommendation (switch, do not switch, or switch with named workarounds) and, if switching, a follow-up task is created
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: archived at the user's choice. Measured install cost is about 11s per worktree with a warm store, so the possible gain from switching linkers is small next to the risk to electron-builder packaging. Restore this task if per-worktree install time or disk use becomes a real problem.
+<!-- SECTION:NOTES:END -->

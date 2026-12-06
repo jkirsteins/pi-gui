@@ -33,3 +33,5 @@ export type {
   McpServerSummary,
   NewMcpServer,
 } from "./mcp-config.js";
+export { resolveBundledPiCliPath, runMcpCli } from "./mcp-cli.js";
+export type { McpCliResult, RunMcpCliOptions } from "./mcp-cli.js";

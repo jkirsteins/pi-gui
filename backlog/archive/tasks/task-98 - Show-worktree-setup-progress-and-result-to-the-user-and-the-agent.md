@@ -4,6 +4,7 @@ title: Show worktree setup progress and result to the user and the agent
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:22:38Z'
+updated_date: '2026-12-06T15:42:23Z'
 labels:
   - fork
   - desktop
@@ -39,3 +40,9 @@ Open questions for design:
 - [ ] #4 No agent turn starts in a worktree whose setup is still running without the model being told setup is unfinished; either the turn waits for setup or the context says so (test)
 - [ ] #5 A worktree with no setup command shows no setup status and adds nothing to the model context (test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: archived together with TASK-94, which it depends on; see the note there for the measurements. Replaced by TASK-95.
+<!-- SECTION:NOTES:END -->
