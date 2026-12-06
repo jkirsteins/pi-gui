@@ -112,9 +112,20 @@ interface SidebarProps {
   ) => void;
   readonly onUnarchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly threadShortcutOrderRef: MutableRefObject<readonly ThreadListEntry[] | null>;
-  /** Parents the user opened. Owned above the sidebar so it survives full-screen settings. */
-  readonly expandedThreads: ReadonlySet<string>;
-  readonly setExpandedThreads: Dispatch<SetStateAction<ReadonlySet<string>>>;
+  readonly expandedThreads: ExpandedThreadsState;
+}
+
+type ExpandedThreadsState = readonly [
+  ReadonlySet<string>,
+  Dispatch<SetStateAction<ReadonlySet<string>>>,
+];
+
+/**
+ * The parents the user opened; every parent starts collapsed on launch. The caller owns it
+ * so it survives the full-screen settings views, which unmount the sidebar.
+ */
+export function useExpandedThreads(): ExpandedThreadsState {
+  return useState<ReadonlySet<string>>(() => new Set());
 }
 
 const SIDEBAR_WIDTH_RANGE = { min: 200, max: 520 } as const;
@@ -168,8 +179,7 @@ export function Sidebar(props: SidebarProps) {
     onSetSessionPinned,
     onUnarchiveSession,
     threadShortcutOrderRef,
-    expandedThreads,
-    setExpandedThreads,
+    expandedThreads: [expandedThreads, setExpandedThreads],
   } = props;
 
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(

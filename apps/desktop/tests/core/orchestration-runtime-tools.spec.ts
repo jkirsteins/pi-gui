@@ -115,6 +115,11 @@ test("create_child_thread returns after a slow worker starts, before its turn co
     );
     expect(child?.status).toBe("running");
     expect(child?.transcript.length).toBeGreaterThan(0);
+    const parentRow = window
+      .locator(`.session-row[data-session-id="${parentRef.sessionId}"]`)
+      .first();
+    // Parents start collapsed; open this one to see its worker.
+    await parentRow.getByRole("button", { name: /^Expand children of / }).click();
     const childRunningIndicator = window.locator(
       `.session-row[data-session-id="${child?.childSessionId}"] .session-row__status--running`,
     );
@@ -167,9 +172,6 @@ test("create_child_thread returns after a slow worker starts, before its turn co
     await expect(nestedChildRow).toBeVisible();
     const pushesBefore = (await pushes()).length;
     // Pin and unpin the parent: each sends a push. The tree must survive them.
-    const parentRow = window
-      .locator(`.session-row[data-session-id="${parentRef.sessionId}"]`)
-      .first();
     await parentRow.hover();
     await parentRow.getByRole("button", { name: /^Pin / }).click();
     await expect(nestedChildRow).toBeVisible();
