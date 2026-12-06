@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:22:38Z'
+updated_date: '2026-12-06T15:22:52Z'
 labels:
   - fork
   - desktop
@@ -13,7 +14,7 @@ labels:
   - ux
 dependencies:
   - TASK-94
-  - TASK-95
+  - TASK-98
 priority: low
 type: enhancement
 ordinal: 98000
@@ -26,7 +27,7 @@ Why: TASK-94 does nothing for projects with no setup config. That is the right d
 
 Likely mappings to confirm during design: pnpm-lock.yaml -> pnpm install --frozen-lockfile; package-lock.json -> npm ci; yarn.lock -> yarn install --immutable; bun.lock or bun.lockb -> bun install --frozen-lockfile; uv.lock -> uv sync --frozen; poetry.lock -> poetry install; Gemfile.lock -> bundle install; Cargo.lock and go.sum -> probably no suggestion, since cargo and go fetch on first build.
 
-Depends on TASK-95 because the suggestion should appear where setup status is shown.
+Depends on TASK-98 because the suggestion should appear where setup status is shown.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
