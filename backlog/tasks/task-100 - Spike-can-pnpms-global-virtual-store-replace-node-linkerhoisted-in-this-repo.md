@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:22:38Z'
+updated_date: '2026-12-06T15:22:52Z'
 labels:
   - fork
   - worktrees
@@ -23,7 +24,7 @@ ordinal: 100000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Why: the generic fix (TASK-94, TASK-96) brings a new worktree's dependencies up to date, but every worktree still gets its own full node_modules. In this repo that is 1.3 GB and 7.7s per worktree with a warm store (measured 2026-12-06), because .npmrc sets node-linker=hoisted. That setting came in with commit cf9b5b66 on 2026-03-31, "build: switch to pnpm hoisted node-linker for electron-builder compat".
+Why: the generic fix (TASK-94, and TASK-95 for this repo) brings a new worktree's dependencies up to date, but every worktree still gets its own full node_modules. In this repo that is 1.3 GB and 7.7s per worktree with a warm store (measured 2026-12-06), because .npmrc sets node-linker=hoisted. That setting came in with commit cf9b5b66 on 2026-03-31, "build: switch to pnpm hoisted node-linker for electron-builder compat".
 
 pnpm 10 added a global virtual store (the enableGlobalVirtualStore setting, recalled from memory, check the docs). Each project's node_modules then becomes links into one shared store, so a new worktree's install is close to instant and uses almost no disk. It is not compatible with the hoisted linker. This spike finds out whether the electron-builder reason still holds and what switching would cost. It only matters for this repo's speed and is independent of the generic tasks.
 
