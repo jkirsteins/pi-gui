@@ -22,24 +22,21 @@ The lifecycle plugin already talks to the host over pi's extension event bus: it
 
 No thread notifies on `runCompleted` any more, so this is not a role decision; the `runCompleted` branch and its dedupe set are deleted from the notification manager. Alternative considered: keep it and have the plugin silence it per role. Rejected: plain threads must be quiet too, and they may run without the plugin.
 
-### 2. Two plugin -> host events
+### 2. One plugin -> host event
 
 - `pi-gui:notifications-muted` with `{ sessionId }`: the plugin emits it when a thread gets a worker role (on the brief's `input`) and on `session_start` when a restored role is a worker role. The host marks that session as muted for the life of the process; a muted session produces no notification of any kind.
-- `pi-gui:notify` with `{ sessionId, body }`: the plugin emits it for the lead's monitor notification. The host shows it with the thread's title as the notification title, through the same path as other notifications, so the "not for the thread being viewed" rule and click-to-open still apply. It is gated by the `attentionNeeded` preference.
 
-The host listener follows the `archiveTaskEvent` pattern: a session-scoped extension listens on `pi.events`, checks `sessionId` against its own session, and calls into the notification manager through a small bridge (`muteSession(ref)`, `notify(ref, body)`). Alternative considered: a lifecycle-specific setting stored in app state. Rejected: it would put role knowledge in the fork.
+The host listener follows the `archiveTaskEvent` pattern: a session-scoped extension listens on `pi.events`, checks `sessionId` against its own session, and adds the session id to a muted set. The set is owned by `main.ts` and handed to the notification manager, because restored sessions run `session_start` (and emit the mute) during store start-up, before the notification manager exists. Alternative considered: a lifecycle-specific setting stored in app state. Rejected: it would put role knowledge in the fork.
 
 The mute is held in memory only. It is re-sent on every `session_start`, and a session that is not loaded produces no events, so nothing needs persisting.
 
 ### 3. The plugin's decision is one pure function
 
-`plugins/lifecycle/src/notifications.ts` exports a function that takes the thread's assignment, the task state and whether the monitor notification was already sent, and returns `{ muted: boolean, body?: string }`. The extension wiring only calls it and emits the events. This is what `plugins/lifecycle/test/notifications.test.ts` covers.
+`plugins/lifecycle/src/notifications.ts` exports a function that takes the thread's assignment and returns whether the thread is muted. The extension wiring only calls it and emits the event. This is what `plugins/lifecycle/test/notifications.test.ts` covers.
 
-Monitor body: `<task name>: the pull request is ready to merge. Merge it, or tell the lead to.`
+### 4. Monitor relies on the merge card
 
-### 4. Monitor notifies once per entry, remembered in the task state
-
-At the end of a lead's run (the same hook the archive offer uses), if the stage is monitor and the task state has no `notified: "monitor"`, the plugin emits `pi-gui:notify` and writes `notified: "monitor"` to `.pi/task/state.json`. `set_stage` clears `notified` on every stage change, so re-entering monitor notifies again. `readState` must keep the field, like `archiveOffer`.
+The lifecycle plugin already shows a merge card ("PR #N is ready. Merge it?") at the end of a lead's run in stage monitor once `gh` reports the pull request ready. As a dialog it notifies, under "Needs input or approval". An earlier version of this design added a separate "ready to merge" notification; the user chose to drop it so a ready pull request notifies once, and a pull request that is not ready yet does not notify. No `pi-gui:notify` event and no `notified` task-state field exist.
 
 ### 5. Done is announced by the archive offer card
 
