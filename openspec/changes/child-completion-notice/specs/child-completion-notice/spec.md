@@ -21,6 +21,12 @@ When a child thread's run ends, and that run was started by its parent (the brie
 - **THEN** the parent's transcript holds exactly two notices, and the second contains "Second reply 3K"
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice --grep "a follow-up run the parent started gets its own notice"`
 
+#### Scenario: A follow-up sent in answer to the worker's report gets a notice
+
+- **WHEN** a child's run calls `send_message_to_thread` to its idle parent with "Report R1", the parent's run started by that report calls `send_message_to_thread` to the child with "Fix F2 please", and the child's next run ends with the plain reply "Fixed F2 reply" without reporting
+- **THEN** the parent's transcript holds exactly one notice, and it contains "Fixed F2 reply"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice --grep "a follow-up sent in answer to the worker's report gets a notice"`
+
 ### Requirement: Runs the parent did not start send no notice
 
 A child run started by anything other than its parent SHALL NOT produce a notice. This covers a message the user types in the child thread and a scheduled task that runs in the child thread.
