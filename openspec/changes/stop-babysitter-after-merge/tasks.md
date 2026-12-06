@@ -33,4 +33,4 @@ Write each named test first, see it fail, then implement. Commit and push after 
 
 ## 7. Wrap-up
 
-- [ ] 7.1 Run `pnpm check`, `node --test "plugins/lifecycle/test/**/*.test.ts"` and the existing `apps/desktop/tests/core/archive-finished-task.spec.ts`, `thread-hierarchy-archive.spec.ts`, `scheduled-tasks.spec.ts` and `orchestration-runtime-tools.spec.ts`; all pass
+- [x] 7.1 Run `pnpm check`, `node --test "plugins/lifecycle/test/**/*.test.ts"` and the existing `apps/desktop/tests/core/archive-finished-task.spec.ts`, `thread-hierarchy-archive.spec.ts`, `scheduled-tasks.spec.ts` and `orchestration-runtime-tools.spec.ts`; all pass
