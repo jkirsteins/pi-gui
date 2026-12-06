@@ -57,7 +57,8 @@ test("a git folder starts new threads in a worktree by default", async () => {
     expect(owner?.kind).toBe("worktree");
     expect(owner?.rootWorkspaceId).toBe(root.id);
     expect(owner?.path).not.toBe(gitPath);
-    expect(root.sessions).toHaveLength(0);
+    const after = (await getDesktopState(window)).workspaces.find((w) => w.id === root.id);
+    expect(after?.sessions).toHaveLength(0);
   } finally {
     await harness.close();
   }
@@ -146,15 +147,17 @@ test("switching the folder picker between git and non-git folders updates the en
   test.setTimeout(90_000);
   const userDataDir = await makeUserDataDir();
   const gitPath = await makeGitWorkspace("env-picker-git");
+  const git2Path = await makeGitWorkspace("env-picker-git2");
   const plainPath = await makeWorkspace("env-picker-plain");
   const harness = await launchDesktop(userDataDir, {
-    initialWorkspaces: [gitPath, plainPath],
+    initialWorkspaces: [gitPath, git2Path, plainPath],
     testMode: "background",
   });
 
   try {
     const window = await harness.firstWindow();
     const git = await waitForWorkspaceByPath(window, gitPath);
+    const git2 = await waitForWorkspaceByPath(window, git2Path);
     const plain = await waitForWorkspaceByPath(window, plainPath);
     await openNewThread(window);
     const picker = window.locator(".new-thread__workspace");
@@ -168,6 +171,17 @@ test("switching the folder picker between git and non-git folders updates the en
     await expect(worktreeButton(window)).toBeDisabled();
 
     await picker.selectOption({ label: git.name });
+    await expectSelected(window, "worktree");
+    await expect(worktreeButton(window)).toBeEnabled();
+
+    await localButton(window).click();
+    await expectSelected(window, "local");
+    await picker.selectOption({ label: plain.name });
+    await picker.selectOption({ label: git.name });
+    await expectSelected(window, "worktree");
+
+    await localButton(window).click();
+    await picker.selectOption({ label: git2.name });
     await expectSelected(window, "worktree");
     await expect(worktreeButton(window)).toBeEnabled();
   } finally {

@@ -209,6 +209,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const selectWorkspace = useCallback((workspaceId: string) => {
     setPendingWorkspaceId("");
     setRootWorkspaceId(workspaceId);
+    setEnvironment("worktree");
     setAttachments([]);
     setProvider(undefined);
     setModelId(undefined);
