@@ -110,8 +110,7 @@ async function resolveTitleModel(
     if (!model) {
       continue;
     }
-    const auth = await modelRuntime.getAuth(model.provider);
-    if (auth?.auth.apiKey) {
+    if (await modelRuntime.checkAuth(model.provider)) {
       return { model, isFallback };
     }
   }

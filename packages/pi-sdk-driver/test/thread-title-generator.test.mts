@@ -90,6 +90,7 @@ const MODEL_IDS_BY_PROVIDER: Record<string, string[]> = {
   google: ["gemini-flash-latest"],
   "github-copilot": ["claude-haiku-5.5"],
   "local-selected": ["local-model"],
+  "amazon-bedrock": ["bedrock-local"],
 };
 
 /**
@@ -110,6 +111,7 @@ async function createAgentDir(baseUrl: string, credentialed: readonly string[]):
       {
         baseUrl,
         api: "openai-completions",
+        headers: { Authorization: "Bearer local" },
         models: ids.map((id) => ({
           id,
           name: id,
@@ -180,6 +182,25 @@ await test("a usable selected model is used without fallback", async () => {
     assert.deepEqual(
       context.server.requests.map((request) => request.model),
       ["local-model"],
+    );
+    assert.deepEqual(context.warnings, []);
+  });
+});
+
+await test("a selected model with environment credentials is used without fallback", async () => {
+  await withTitleEnvironment(["anthropic"], async (context) => {
+    // Ambient credentials: pi accepts AWS_PROFILE for amazon-bedrock but exposes no API key for it.
+    process.env.AWS_PROFILE = "title-generator-test";
+    const title = await generateThreadTitle(
+      context.workspace,
+      { prompt: FIRST_PROMPT, model: { provider: "amazon-bedrock", modelId: "bedrock-local" } },
+      { agentDir: context.agentDir },
+    );
+
+    assert.equal(title, "Title from bedrock-local");
+    assert.deepEqual(
+      context.server.requests.map((request) => request.model),
+      ["bedrock-local"],
     );
     assert.deepEqual(context.warnings, []);
   });
