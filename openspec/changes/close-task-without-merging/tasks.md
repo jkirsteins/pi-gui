@@ -11,11 +11,11 @@
 
 ## 2. Desktop sidebar
 
-- [ ] 2.1 Parse `[Closed]` in `stage-title.ts`. Verify: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/stage-title.spec.ts --grep "closed tag is split off the title"`
-- [ ] 2.2 Draw the closed badge as "Done" with class `session-row__stage--closed`, its label, and red CSS. Verify: the three `test:core:sidebar-stage-badge` closed checks in `specs/sidebar-stage-badge/spec.md`, plus the existing badge checks still pass.
-- [ ] 2.3 Skip the waiting mark for Done and Closed rows in `threadIndicator`. Verify: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "a finished task's row is never marked waiting"` and the other `thread-groups.spec.ts` checks in `specs/sidebar-child-activity/spec.md`.
-- [ ] 2.4 Update `archive-finished-task.spec.ts`: the Done lead row is not waiting, and add the closed-task case. Verify: both `archive-finished-task.spec.ts` checks in `specs/task-archive/spec.md`.
+- [x] 2.1 Parse `[Closed]` in `stage-title.ts`. Verify: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/stage-title.spec.ts --grep "closed tag is split off the title"`
+- [x] 2.2 Draw the closed badge as "Done" with class `session-row__stage--closed`, its label, and red CSS. Verify: the three `test:core:sidebar-stage-badge` closed checks in `specs/sidebar-stage-badge/spec.md`, plus the existing badge checks still pass.
+- [x] 2.3 Skip the waiting mark for Done and Closed rows in `threadIndicator`. Verify: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "a finished task's row is never marked waiting"` and the other `thread-groups.spec.ts` checks in `specs/sidebar-child-activity/spec.md`.
+- [x] 2.4 Update `archive-finished-task.spec.ts`: the Done lead row is not waiting, and add the closed-task case. Verify: both `archive-finished-task.spec.ts` checks in `specs/task-archive/spec.md`.
 
 ## 3. Wrap-up
 
-- [ ] 3.1 Run `pnpm --dir plugins/lifecycle test` and `pnpm test:desktop-unit`; both pass.
+- [x] 3.1 Run `pnpm --dir plugins/lifecycle test` and `pnpm test:desktop-unit`; both pass.
