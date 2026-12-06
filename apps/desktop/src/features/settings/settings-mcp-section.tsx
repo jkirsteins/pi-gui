@@ -354,7 +354,9 @@ function McpConnectionLine({
         <div className="mcp-sign-in" data-testid="mcp-sign-in-waiting">
           <div className="settings-row__description">{t("mcp.signIn.waiting")}</div>
           <div className="mcp-sign-in__link">
-            <code data-testid="mcp-sign-in-link">{signIn.url}</code>
+            <code data-testid="mcp-sign-in-link" title={signIn.url}>
+              {signIn.url}
+            </code>
             <button
               className="button button--secondary"
               type="button"

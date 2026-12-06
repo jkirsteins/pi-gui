@@ -192,7 +192,9 @@ pnpm --filter @pi-gui/desktop run test:native:paste
 pnpm --filter @pi-gui/desktop run test:native:open-folder
 pnpm --filter @pi-gui/desktop run test:core:attach-image
 pnpm --filter @pi-gui/desktop run test:core:auth-contract
+pnpm --filter @pi-gui/desktop run test:core:mcp-sign-in
 pnpm --filter @pi-gui/desktop run test:prod:packaged-smoke
+pnpm --filter @pi-gui/desktop run test:prod:packaged-mcp-status
 pnpm --filter @pi-gui/desktop run test:prod:applications-relaunch
 pnpm --filter @pi-gui/desktop run test:prod:release-zip-smoke
 pnpm --filter @pi-gui/desktop run test:prod:open-folder-real
@@ -225,6 +227,8 @@ That spec launches the app in development mode, edits isolated probe modules for
 - `pasteTinyPngViaClipboard()` writes an image to the Electron clipboard and presses the platform paste shortcut. It belongs in foreground/native coverage.
 - `tests/production/real-auth-contract.spec.ts` proves the default non-real-auth path still seeds a temporary fake-auth agent dir and keeps real-auth coverage opt-in.
 - `tests/production/packaged-smoke.spec.ts` proves the packaged `.app` bundle launches and can start a thread through the real UI.
+- `tests/core/mcp-sign-in.spec.ts` runs a local OAuth MCP server and a stub browser (`open` and `xdg-open` scripts first on PATH) against the real app: Settings state, Sign in, Cancel, Sign out and the sidebar badge, with no network.
+- `tests/production/packaged-mcp-status.spec.ts` proves the packaged app reads MCP server state through its bundled pi, with no `pi` on the PATH.
 - `tests/production/applications-relaunch.spec.ts` proves an installed copy under `/Applications` launches and relaunches with persisted state.
 - `tests/production/release-zip-smoke.spec.ts` proves the packaged release ZIP can be extracted to a temp download-style path and launched through the real UI before publish.
 - `tests/production/open-folder-real.spec.ts` proves the real macOS open panel can add a workspace through the empty-state button.

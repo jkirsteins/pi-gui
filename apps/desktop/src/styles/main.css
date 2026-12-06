@@ -2338,6 +2338,10 @@
   font-size: 11.5px;
   overflow-wrap: anywhere;
   user-select: text;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .settings-warning {
