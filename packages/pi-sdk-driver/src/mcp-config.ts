@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
+import { redactUrl } from "./mcp-redact.js";
 
 export type McpServerScope = "global" | "project";
 
@@ -330,28 +331,6 @@ function hasContent(value: unknown): boolean {
   return (
     value !== undefined && value !== null && !(isRecord(value) && Object.keys(value).length === 0)
   );
-}
-
-/**
- * User info, query and fragment can carry credentials (`?api_key=…`), so they are dropped;
- * a trailing `?…` says something was left out.
- */
-function redactUrl(url: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    // Nothing tells the secret parts apart; pi refuses this entry anyway.
-    return "(invalid URL)";
-  }
-  const hasUserInfo = parsed.username !== "" || parsed.password !== "";
-  const hasQuery = parsed.search !== "" || parsed.hash !== "";
-  if (!hasUserInfo && !hasQuery) return url;
-  parsed.username = "";
-  parsed.password = "";
-  parsed.search = "";
-  parsed.hash = "";
-  return hasQuery ? `${parsed.toString()}?…` : parsed.toString();
 }
 
 function readMcpServers(path: string): Record<string, unknown> | undefined {

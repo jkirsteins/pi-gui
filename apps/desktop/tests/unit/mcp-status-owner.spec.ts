@@ -256,3 +256,36 @@ test("a change made in one folder makes every other folder read again, even with
   await owner.refresh("b", true);
   expect(runs).toHaveLength(readsAfter);
 });
+
+test("URLs in pi's error text lose their credentials, user info and query before they leave main", async () => {
+  const leaked =
+    "Request cannot be constructed from a URL that includes credentials: http://user:SECRETPW@127.0.0.1:1/mcp?api_key=SECRETQUERY";
+  const { host, runs } = fakeHost();
+  const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
+  const reading = owner.refresh("w", false);
+  runs[0]!.finish({
+    stdout: listing([{ name: "oauth", state: "failed", error: leaked }]),
+    exitCode: 1,
+  });
+  const error = (await reading).servers?.[0]?.error;
+  expect(error).toBe(
+    "Request cannot be constructed from a URL that includes credentials: http://127.0.0.1:1/mcp?\u2026",
+  );
+  expect(error).not.toContain("SECRET");
+
+  const failedRead = owner.refresh("w", false);
+  runs[1]!.finish({
+    stdout: "",
+    stderr: "bad https://a:SECRETPW@h.example/x?t=SECRETQUERY.\n",
+    exitCode: 2,
+  });
+  const readError = (await failedRead).readError;
+  expect(readError).toBe("bad https://h.example/x?\u2026.");
+
+  expect(
+    parseMcpListing(
+      listing([{ name: "oauth", state: "failed", error: "see https://h.example/docs" }]),
+      () => false,
+    )?.[0]?.error,
+  ).toBe("see https://h.example/docs");
+});

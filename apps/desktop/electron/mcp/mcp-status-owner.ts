@@ -1,3 +1,4 @@
+import { redactUrlsInText } from "@pi-gui/pi-sdk-driver/mcp-redact";
 import type {
   McpConnectionState,
   McpServerScope,
@@ -344,12 +345,14 @@ export function signInUrl(stdout: string): string | undefined {
   return match?.[1];
 }
 
+/** The last line of pi's output, with the credentials a URL in it may carry removed. */
 function lastLine(text: string): string | undefined {
-  return text
+  const line = text
     .split("\n")
-    .map((line) => line.trim())
+    .map((candidate) => candidate.trim())
     .filter(Boolean)
     .at(-1);
+  return line === undefined ? undefined : redactUrlsInText(line);
 }
 
 /** Reads `pi mcp list --json`; undefined when the output is not the list pi prints. */
@@ -382,7 +385,7 @@ export function parseMcpListing(
       scope,
       state: state as McpConnectionState,
       toolCount: Array.isArray(tools) ? tools.length : 0,
-      ...(typeof error === "string" && error ? { error } : {}),
+      ...(typeof error === "string" && error ? { error: redactUrlsInText(error) } : {}),
       usesOAuth: usesOAuth(name, scope),
       ...(typeof authProvider === "string" ? { authProvider } : {}),
     });
