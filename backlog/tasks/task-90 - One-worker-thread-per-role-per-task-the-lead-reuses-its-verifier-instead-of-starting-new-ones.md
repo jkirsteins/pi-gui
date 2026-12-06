@@ -3,10 +3,10 @@ id: TASK-90
 title: >-
   One worker thread per role per task: the lead reuses its verifier instead of
   starting new ones
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T15:06:34Z'
-updated_date: '2026-12-06T21:47:20Z'
+updated_date: '2026-12-06T22:04:50Z'
 labels:
   - lifecycle
   - plugin
@@ -84,3 +84,9 @@ created: 2026-12-06T16:32:48Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #36 (merge commit 630c94a7), OpenSpec change one-worker-per-role. The lifecycle plugin records each task's worker threads in .pi/task/workers.json. It blocks a second create_child_thread for a role the task already has (from any thread of the task), and refuses bad briefs and lead briefs before the child exists. A recorded worker is released when send_message_to_thread to it returns "Unknown thread" (archived). The Task state section lists the workers. lead.md says to start each worker once and reuse it; babysitter.md sends behaviour fixes to the lead. The verifier part was obsolete after PR #12. Review notes were filed as TASK-162, TASK-163 and TASK-164.
+<!-- SECTION:FINAL_SUMMARY:END -->
