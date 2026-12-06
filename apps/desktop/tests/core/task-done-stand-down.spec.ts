@@ -11,7 +11,6 @@ import {
   runScheduledTaskRuntimeTool,
   startThreadFromSurface,
   waitForWorkspaceByPath,
-  writeProjectExtension,
 } from "../helpers/electron-app";
 import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
 import {
@@ -29,17 +28,6 @@ import {
 } from "../helpers/stop-work-rig";
 
 const run = promisify(execFile);
-const LIFECYCLE_PLUGIN = join(
-  __dirname,
-  "..",
-  "..",
-  "..",
-  "..",
-  "plugins",
-  "lifecycle",
-  "extensions",
-  "lifecycle.ts",
-);
 const MOVE_TO_DONE = "MOVE TO DONE";
 
 const says = (request: ScriptedChatRequest, marker: string) =>
@@ -79,7 +67,10 @@ function reply(request: ScriptedChatRequest) {
   return { text: "Lead ok" };
 }
 
-/** A lifecycle task worktree in monitor whose pull request gh reports as merged. */
+/**
+ * A lifecycle task worktree in monitor whose pull request gh reports as merged. The app's
+ * built-in lifecycle plugin runs in its threads.
+ */
 async function launchTask(): Promise<{ rig: StopWorkRig; lead: SessionRef }> {
   const repo = await makeGitWorkspace("task-done-stand-down");
   await mkdir(join(repo, "openspec"), { recursive: true });
@@ -92,11 +83,6 @@ async function launchTask(): Promise<{ rig: StopWorkRig; lead: SessionRef }> {
   await writeFile(
     join(worktree, ".pi", "task", "state.json"),
     JSON.stringify({ stage: "monitor", taskName: "Ship it", change: "ship-it" }),
-  );
-  await writeProjectExtension(
-    worktree,
-    "lifecycle.ts",
-    `export { default } from ${JSON.stringify(LIFECYCLE_PLUGIN)};\n`,
   );
   const bin = await mkdtemp(join(tmpdir(), "pi-fake-gh-"));
   await writeFile(
