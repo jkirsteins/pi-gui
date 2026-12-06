@@ -217,7 +217,7 @@ export default function lifecycle(pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
     place ??= await locate(ctx);
     if (assignment.kind === "role" || !place?.active) return { action: "continue" as const };
-    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "");
+    const { assignment: next, brief } = nextAssignment(assignment, event.text ?? "", roleTable);
     if (next === assignment) return { action: "continue" as const };
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
