@@ -177,5 +177,5 @@ command and its output for `!`, and as the command alone for `!!`.
 #### Scenario: read_thread shows shared output and hides private output
 
 - **WHEN** a thread holds `!echo shared-out` and `!!echo private-out`, and an agent reads that thread with the read-thread tool
-- **THEN** the text it gets contains both commands and `shared-out`, and does not contain `private-out`
+- **THEN** the text it gets contains both commands and the output line `shared-out` after `echo shared-out`, and does not contain the output line `private-out`
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:shell-commands -g "read thread shows shell commands and hides double bang output"`
