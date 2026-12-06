@@ -117,13 +117,13 @@ test("keeps no-tool continuation replies separate and completes only after settl
     await window.getByLabel("New thread prompt", { exact: true }).fill("Exercise a continuation.");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 
-    const confirmation = window.getByRole("dialog", { name: "Continue the response?" });
+    const confirmation = window.getByRole("region", { name: "Continue the response?" });
     await expect(confirmation).toBeVisible();
     const assistantRows = window.locator(".timeline-item--assistant .message__content");
     await expect(assistantRows).toHaveText(["First response"]);
     await expect(window.locator(".session-row--active")).toHaveAttribute(
       "data-sidebar-indicator",
-      "running",
+      "waiting",
     );
     await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
     expect(
@@ -132,7 +132,7 @@ test("keeps no-tool continuation replies separate and completes only after settl
 
     await confirmation.getByTestId("extension-dialog-confirm").click();
     await expect(confirmation).toHaveCount(0);
-    const settlement = window.getByRole("dialog", { name: "Finish the run?" });
+    const settlement = window.getByRole("region", { name: "Finish the run?" });
     await expect(settlement).toBeVisible();
     await expect(assistantRows).toHaveText(["First response", "Continued response"]);
     await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");

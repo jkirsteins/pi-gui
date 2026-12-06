@@ -89,6 +89,8 @@ interface ComposerPanelProps {
     option: Extract<MentionOption, { kind: "extension" }>,
   ) => void;
   readonly pinnedCards?: ReactNode;
+  /** An open question for this thread, drawn above the composer. */
+  readonly questionCard?: ReactNode;
   readonly extensionDock?: ExtensionDockModel;
   readonly extensionDockExpanded: boolean;
   readonly onToggleExtensionDock: () => void;
@@ -146,6 +148,7 @@ export function ComposerPanel({
   onSelectMention,
   onEnableMentionExtension,
   pinnedCards,
+  questionCard,
   extensionDock,
   extensionDockExpanded,
   onToggleExtensionDock,
@@ -161,6 +164,7 @@ export function ComposerPanel({
     <footer className="composer" aria-busy={preparingTaskDraft}>
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
         <ExtensionNotices notices={extensionNotices} />
+        {questionCard}
         <ComposerSurface
           lastError={lastError}
           activeSlashCommand={activeSlashCommand}

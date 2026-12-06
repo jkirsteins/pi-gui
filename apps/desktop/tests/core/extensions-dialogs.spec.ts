@@ -158,14 +158,13 @@ test("renders extension dialogs in the Electron surface and routes responses bac
     await composer.fill("/dialog-confirm ");
     await composer.press("Enter");
     const dialog = window.getByTestId("extension-dialog");
-    await expect(window.getByRole("dialog", { name: "Confirm change?" })).toBeVisible();
+    // A confirmation is a question: a card above the composer, not a modal, and it leaves the
+    // keyboard where it was.
+    await expect(window.getByRole("region", { name: "Confirm change?" })).toBeVisible();
+    await expect(window.getByRole("dialog")).toHaveCount(0);
     await expect(dialog).toContainText("Confirm change?");
     await expect(dialog).toContainText("Approve this change.");
-    await expect(dialog.getByTestId("extension-dialog-cancel")).toBeFocused();
-    await dialog.getByTestId("extension-dialog-cancel").press("Shift+Tab");
-    await expect(dialog.getByTestId("extension-dialog-confirm")).toBeFocused();
-    await dialog.getByTestId("extension-dialog-confirm").press("Tab");
-    await expect(dialog.getByTestId("extension-dialog-cancel")).toBeFocused();
+    await expect(dialog.getByTestId("extension-dialog-cancel")).not.toBeFocused();
     await dialog.getByTestId("extension-dialog-confirm").click();
     await expect(dialog).toHaveCount(0);
     await expect(window.getByTestId("extension-notices")).toContainText("Confirm accepted");
@@ -173,7 +172,7 @@ test("renders extension dialogs in the Electron surface and routes responses bac
     await composer.fill("/dialog-confirm-timeout ");
     await expect(composer).toHaveValue("/dialog-confirm-timeout ");
     await composer.press("Enter");
-    await expect(window.getByRole("dialog", { name: "Timeout confirm?" })).toBeVisible();
+    await expect(window.getByRole("region", { name: "Timeout confirm?" })).toBeVisible();
     await expect(dialog).toContainText("This should close itself.");
     await expect(dialog).toHaveCount(0, { timeout: 8_000 });
     await expect(window.getByTestId("extension-notices")).toContainText("Timeout rejected");
@@ -181,15 +180,9 @@ test("renders extension dialogs in the Electron surface and routes responses bac
     await composer.fill("/dialog-select ");
     await composer.press("Enter");
     await expect(dialog).toContainText("Pick an option");
-    await expect(dialog.getByRole("button", { name: "Alpha", exact: true })).toBeFocused();
-    await dialog.getByRole("button", { name: "Alpha", exact: true }).press("Tab");
-    await expect(dialog.getByRole("button", { name: "Beta", exact: true })).toBeFocused();
-    await dialog.getByRole("button", { name: "Beta", exact: true }).press("Tab");
-    await expect(dialog.getByTestId("extension-dialog-cancel")).toBeFocused();
-    await dialog.getByTestId("extension-dialog-cancel").press("Tab");
-    await expect(dialog.getByRole("button", { name: "Alpha", exact: true })).toBeFocused();
-    await dialog.getByRole("button", { name: "Alpha", exact: true }).press("Tab");
-    await expect(dialog.getByRole("button", { name: "Beta", exact: true })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Alpha", exact: true })).toBeVisible();
+    await expect(window.getByRole("dialog")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Beta", exact: true }).focus();
     await dialog.getByRole("button", { name: "Beta", exact: true }).press("Enter");
     await expect(dialog).toHaveCount(0);
     await expect(window.getByTestId("extension-notices")).toContainText("Selected Beta");
