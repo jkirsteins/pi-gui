@@ -22,7 +22,9 @@ async function lateInput(firstMessage: unknown, laterText: string) {
   let name: string | undefined;
   const models: unknown[] = [];
   const saved: { customType?: string; data?: { role?: string } }[] = [];
-  const entries: unknown[] = [{ type: "message", message: { role: "user", content: firstMessage } }];
+  const entries: unknown[] = [
+    { type: "message", message: { role: "user", content: firstMessage } },
+  ];
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) =>
       handlers.set(event, handler),

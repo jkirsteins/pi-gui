@@ -11,10 +11,12 @@ See proposal.md - Why. Evidence from the 2026-12-06 sessions (`~/.pi/agent/sessi
 ## Goals / Non-Goals
 
 **Goals:**
+
 - A thread's role depends only on its first message.
 - Workers leave the sidebar when their task reaches Done, with nothing left running.
 
 **Non-Goals:**
+
 - Repairing threads already saved as leads by mistake. Only 3 exist, all in finished tasks. "A role, once assigned, never changes" stays as it is.
 - One worker per role per task (TASK-90).
 - Archiving workers at earlier stages. The implementer is reused for review fixes and for the babysitter's fixes, and a new one would lose that context.
