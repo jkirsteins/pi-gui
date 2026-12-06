@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:22:38Z'
-updated_date: '2026-12-06T15:22:52Z'
+updated_date: '2026-12-06T15:27:59Z'
 labels:
   - fork
   - desktop
@@ -38,3 +38,9 @@ Depends on TASK-98 because the suggestion should appear where setup status is sh
 - [ ] #4 Dismissing the suggestion stops it appearing for that project (test)
 - [ ] #5 A project with no recognised lockfile sees no suggestion (test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: archived as speculative at the user's choice. The core worktree setup is TASK-94, TASK-95 and TASK-98. Restore this task if projects without a setup config turn out to be a real source of the missing-dependencies problem.
+<!-- SECTION:NOTES:END -->
