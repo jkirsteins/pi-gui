@@ -32,7 +32,7 @@
 - [x] 6.4 Render the worker summary on collapsed parents (design decision 9). Verify: `--grep "collapsed parent shows the worker count"` and `--grep "collapsed parent shows a hidden running worker"` pass.
 - [x] 6.5 Rerun task 5.1's specs, task 5.2's `pnpm check`, and retake task 5.3's screenshots with one parent collapsed (showing its summary) and one expanded. Verify: all pass and the screenshots are updated.
 
-- [ ] 6.6 Add the core test "hidden workers get no shortcut slot" to `sidebar-hierarchy.spec.ts` for the scenario "Hidden workers get no Cmd-number shortcut". The behavior already exists, so prove the test can fail by temporarily passing no expanded set to `visibleThreadShortcutOrder` in the sidebar (every parent then counts as open) and seeing it go red, then restore. Verify: `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "hidden workers get no shortcut slot"` passes.
+- [x] 6.6 Add the core test "hidden workers get no shortcut slot" to `sidebar-hierarchy.spec.ts` for the scenario "Hidden workers get no Cmd-number shortcut". The behavior already exists, so prove the test can fail by temporarily passing no expanded set to `visibleThreadShortcutOrder` in the sidebar (every parent then counts as open) and seeing it go red, then restore. Verify: `pnpm --filter @pi-gui/desktop run test:core:sidebar-hierarchy --grep "hidden workers get no shortcut slot"` passes.
 
 ## Workflow follow-up
 

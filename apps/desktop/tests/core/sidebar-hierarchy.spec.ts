@@ -713,3 +713,29 @@ test("collapsed parent shows a hidden running worker", async () => {
     await harness.close();
   }
 });
+
+test("hidden workers get no shortcut slot", async () => {
+  test.setTimeout(90_000);
+  const { harness, row, window } = await launchSidebar(
+    "workspace",
+    [
+      { title: "Next thread" },
+      { title: "Parent thread" },
+      { title: "Hidden worker", parent: "Parent thread" },
+    ],
+    { selected: "Parent thread" },
+  );
+  try {
+    await expect(row("Parent thread")).toHaveClass(/session-row--active/);
+    await expect(row("Hidden worker")).toHaveCount(0);
+    await window.keyboard.press(desktopShortcut("2"));
+    await expect(row("Next thread")).toHaveClass(/session-row--active/);
+
+    await window.getByRole("button", EXPAND("Parent thread")).click();
+    await expect(row("Hidden worker")).toBeVisible();
+    await window.keyboard.press(desktopShortcut("2"));
+    await expect(row("Hidden worker")).toHaveClass(/session-row--active/);
+  } finally {
+    await harness.close();
+  }
+});
