@@ -14,4 +14,4 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Run `pnpm check`, the `sidebar-stage-badge` core tests, and the sidebar hierarchy badge tests in `apps/desktop/tests/core/sidebar-hierarchy.spec.ts`, and confirm they pass.
+- [x] 3.1 Run `pnpm check`, the `sidebar-stage-badge` core tests, and the sidebar hierarchy badge tests in `apps/desktop/tests/core/sidebar-hierarchy.spec.ts`, and confirm they pass. Resolved: the sidebar-stage-badge (5) and sidebar-hierarchy (16) core tests pass. Every `pnpm check` step passes except `format:check` and `test:guards`, which fail on base `jk` in files this change does not touch.
