@@ -122,6 +122,17 @@ test("the lead adds a Reason line when it raises effort", () => {
   assert.match(build, /The plugin refuses a brief without it/);
 });
 
+test("the ask guidance says what a question's context must explain", () => {
+  const text = read("ask.md");
+  assert.match(text, /`context` field/);
+  assert.match(text, /They have not read your tool calls/);
+  assert.match(text, /simplified technical English/);
+  assert.match(text, /Say what you found/);
+  assert.match(text, /what each option means for the user, what it costs and risks/);
+  assert.match(text, /how the options compare, and why you recommend one/);
+  assert.match(text, /Explain every task or name you mention that they have not seen/);
+});
+
 test("the babysitter re-checks the pull request before every push", () => {
   const text = read("babysitter.md");
   assert.match(
@@ -145,4 +156,25 @@ test("the lead stops the babysitter before merging", () => {
   const merge = monitor.indexOf("gh pr merge");
   assert.notEqual(stop, -1, "missing the step that stops the babysitter");
   assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
+});
+
+test("the lead starts each worker role once and sends later work to the same thread", () => {
+  const lead = read("lead.md");
+  const build = section(lead, "Build");
+  assert.match(build, /Start the implementer once/);
+  assert.match(
+    build,
+    /every later piece of work for it[^\n]*same thread with `send_message_to_thread`/i,
+  );
+  assert.match(build, /listed under Task state/);
+  assert.match(build, /second thread for a role is refused/);
+  assert.match(build, /`Unknown thread`[^\n]*archived[^\n]*start a new one/);
+  assert.doesNotMatch(lead, /one implementer at a time/i);
+});
+
+test("the babysitter sends behaviour fixes to the lead and starts no implementer", () => {
+  const text = read("babysitter.md");
+  assert.match(text, /A fix that changes behaviour goes to the lead with `send_message_to_thread`/);
+  assert.doesNotMatch(text, /create_child_thread/);
+  assert.doesNotMatch(text, /Role: implementer/);
 });

@@ -8,13 +8,13 @@ export interface ExecResult {
 export type Exec = (
   cmd: string,
   args: string[],
-  options: { cwd: string; timeoutMs?: number },
+  options: { cwd: string; timeoutMs?: number; input?: string },
 ) => Promise<ExecResult>;
 
 /** Runs a command and reports its exit code instead of throwing. */
 export const nodeExec: Exec = (cmd, args, options) =>
   new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       cmd,
       args,
       { cwd: options.cwd, timeout: options.timeoutMs ?? 0, maxBuffer: 16 * 1024 * 1024 },
@@ -27,4 +27,5 @@ export const nodeExec: Exec = (cmd, args, options) =>
         });
       },
     );
+    if (options.input !== undefined) child.stdin?.end(options.input);
   });

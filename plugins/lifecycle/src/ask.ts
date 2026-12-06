@@ -6,8 +6,14 @@ import { parseChange, specFiles } from "./spec.ts";
 const PROPOSAL_LIMIT = 900;
 
 /** Why a question cannot be put to the user, or undefined when it can. */
-export function askError(question: unknown, options: unknown): string | undefined {
+export function askError(
+  question: unknown,
+  context: unknown,
+  options: unknown,
+): string | undefined {
   if (typeof question !== "string" || !question.trim()) return "Give the question as text.";
+  if (typeof context !== "string" || !context.trim())
+    return "Give the context: what you found, what each option means for the user, and how the options compare. The user has not read your tool calls.";
   if (!Array.isArray(options) || options.length < 2 || options.length > 4)
     return "Give 2 to 4 options. The user can always type their own reply instead.";
   const labels = options.map((option) => (typeof option === "string" ? option.trim() : ""));
@@ -15,6 +21,15 @@ export function askError(question: unknown, options: unknown): string | undefine
   if (new Set(labels.map((label) => label.toLowerCase())).size !== labels.length)
     return "Two options are the same. Give different options.";
   return undefined;
+}
+
+/** Pi shows a dialog by its title's first line; the app draws the rest as the card's context. */
+export function questionTitle(question: string, context: string): string {
+  return `${oneLine(question)}\n\n${context.trim()}`;
+}
+
+export function oneLine(text: string): string {
+  return text.trim().replace(/\s+/g, " ");
 }
 
 export function answerText(question: string, answer: string | undefined): string {
