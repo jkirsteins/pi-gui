@@ -85,7 +85,7 @@ export default function scriptedProvider(pi) {
       }
       const toolUse = ask && !answered;
       const content = toolUse
-        ? [{ type: "toolCall", id: "ask-" + replies, name: "ask_user", arguments: { question: ask[1], options: ["Yes", "No"] } }]
+        ? [{ type: "toolCall", id: "ask-" + replies, name: "ask_user", arguments: { question: ask[1], context: "Test context.", options: ["Yes", "No"] } }]
         : [{ type: "text", text: "Done, reply " + replies + "." }];
       const message = { ...base, role: "assistant", content, stopReason: toolUse ? "toolUse" : "stop" };
       queueMicrotask(() => {
@@ -432,13 +432,16 @@ test("a lead question notifies once", async () => {
   const { harness, window } = await launchTask(task, "inactive");
   try {
     const lead = await startLead(window, "ASK Pick one 2F?");
-    await expect(window.getByRole("region", { name: "Pick one 2F?" })).toBeVisible({
+    const card = window.getByTestId("extension-dialog").filter({ hasText: "Pick one 2F?" });
+    await expect(card).toBeVisible({
       timeout: 30_000,
     });
     await quietPeriod(window);
     const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.body).toContain("Pick one 2F?");
+    await card.getByRole("button", { name: "Yes", exact: true }).click();
+    await expect.poll(() => sessionStatus(window, lead.sessionId)).toBe("idle");
   } finally {
     await harness.close();
   }
