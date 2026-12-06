@@ -281,6 +281,80 @@ test("shows a worktree icon in the sidebar without a local text badge", async ()
   }
 });
 
+test("row actions clear the worktree icon", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeGitWorkspace("worktree-row-actions");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    const rootWorkspace = await waitForWorkspaceByPath(window, workspacePath);
+    await chooseThreadGrouping(window, "workspace");
+    await window
+      .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
+      .click();
+    await window.getByRole("button", { name: "Create permanent worktree" }).click();
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces.find((workspace) => workspace.id === state.selectedWorkspaceId)
+          ?.kind;
+      })
+      .toBe("worktree");
+    const state = await getDesktopState(window);
+    const worktree = state.workspaces.find(
+      (workspace) => workspace.id === state.selectedWorkspaceId,
+    );
+    assertExists(worktree, "Expected selected worktree workspace");
+    await createSessionViaIpc(window, worktree.id, "Worktree thread");
+
+    const worktreeRow = window.locator(".session-row", { hasText: "Worktree thread" });
+    const measure = () =>
+      worktreeRow.evaluate((rowElement) => {
+        const icon = rowElement.querySelector(".session-row__workspace-icon");
+        if (!icon) throw new Error("Row has no worktree icon");
+        const rowBox = rowElement.getBoundingClientRect();
+        const visible = [...rowElement.querySelectorAll(".session-row__action")]
+          .map((button) => ({
+            box: button.getBoundingClientRect(),
+            style: getComputedStyle(button),
+          }))
+          .filter(({ box, style }) => box.width > 0 && style.visibility !== "hidden");
+        return {
+          iconRight: icon.getBoundingClientRect().right,
+          rowRight: rowBox.right,
+          lefts: visible.map(({ box }) => box.left),
+          rights: visible.map(({ box }) => box.right),
+        };
+      });
+    const expectClear = (measured: Awaited<ReturnType<typeof measure>>, label: string): void => {
+      expect(measured.lefts.length, `${label}: visible actions`).toBeGreaterThan(0);
+      expect(
+        Math.min(...measured.lefts) - measured.iconRight,
+        `${label}: gap`,
+      ).toBeGreaterThanOrEqual(2);
+      expect(Math.max(...measured.rights), `${label}: inside row`).toBeLessThanOrEqual(
+        measured.rowRight + 0.5,
+      );
+    };
+
+    await worktreeRow.hover();
+    await expect(worktreeRow.locator(".session-row__action").first()).toBeVisible();
+    expectClear(await measure(), "hovered");
+
+    await worktreeRow.getByRole("button", { name: /^Pin Worktree thread/ }).click();
+    await window.mouse.move(2, 2);
+    await expect(worktreeRow.getByRole("button", { name: /^Unpin Worktree thread/ })).toBeVisible();
+    expectClear(await measure(), "pinned, not hovered");
+  } finally {
+    await harness.close();
+  }
+});
+
 test("keeps orphaned worktree workspaces visible after removing the root workspace", async () => {
   test.setTimeout(90_000);
   const userDataDir = await makeUserDataDir();

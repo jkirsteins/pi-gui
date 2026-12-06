@@ -21,6 +21,7 @@ import {
 
 const BADGE_TITLE = "[Design] Default to worktree";
 const DONE_TITLE = "[Done] Ship the pill";
+const READY_TITLE = "[Ready] Merge the pill";
 const OTHER_TITLE = "Plain sibling thread";
 
 test("stage badge text is legible in light mode", async () => {
@@ -50,6 +51,11 @@ async function launchWithBadges(name: string) {
     title: DONE_TITLE,
     userText: "Synthetic done thread",
     assistantText: "Done reply",
+  });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: READY_TITLE,
+    userText: "Synthetic ready thread",
+    assistantText: "Ready reply",
   });
   const harness = await launchDesktop(userDataDir, {
     agentDir,
@@ -167,7 +173,11 @@ test("other stage badges keep their neutral colors", async () => {
   await expectBadgeColors("design");
 });
 
-async function expectBadgeColors(stage: "design" | "done"): Promise<void> {
+test("ready badge keeps neutral colors", async () => {
+  await expectBadgeColors("ready");
+});
+
+async function expectBadgeColors(stage: "design" | "done" | "ready"): Promise<void> {
   test.setTimeout(300_000);
   const { harness, window, otherRow } = await launchWithBadges(`stage-badge-colors-${stage}`);
   try {
@@ -188,6 +198,9 @@ async function expectBadgeColors(stage: "design" | "done"): Promise<void> {
             ? mix(tokens["--success"]!, tokens["--text-strong"]!, 0.6)
             : tokens["--muted-strong"]!;
         const label = `${preset.id} ${variant} ${stage}`;
+        if (stage === "ready") {
+          await expect(window.locator(".session-row__stage--ready")).toHaveText("Ready");
+        }
         expectClose(actual.border, expectedBorder, `${label} border`);
         expectClose(actual.text, expectedText, `${label} text`);
         if (stage === "done") {
