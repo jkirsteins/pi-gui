@@ -74,7 +74,7 @@ export default function settledLog(pi) {
 }
 `;
 
-async function launchFinishedTask() {
+async function launchFinishedTask(outcome?: "closed") {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const repo = await makeGitWorkspace("archive-finished-task");
@@ -88,7 +88,12 @@ async function launchFinishedTask() {
   await mkdir(join(worktree, ".pi", "task"), { recursive: true });
   await writeFile(
     stateFile,
-    JSON.stringify({ stage: "done", taskName: "Finished task", change: "finished-task" }),
+    JSON.stringify({
+      stage: "done",
+      taskName: "Finished task",
+      change: "finished-task",
+      ...(outcome ? { outcome } : {}),
+    }),
   );
   const settledLog = join(userDataDir, "settled.log");
   await writeProjectExtension(worktree, "a-provider.ts", providerSource);
@@ -161,10 +166,25 @@ test("a finished task's lead offers to archive the task", async () => {
     const cardBox = await card.boundingBox();
     expect(cardBox && composerBox && cardBox.y + cardBox.height <= composerBox.y).toBe(true);
 
-    await expect(window.locator(".session-row--active")).toHaveAttribute(
+    await expect(window.locator(".session-row--active")).not.toHaveAttribute(
       "data-sidebar-indicator",
       "waiting",
     );
+    await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Send message");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a closed task's lead offers to archive the task", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, card } = await launchFinishedTask("closed");
+  try {
+    await expect(card.getByRole("button", { name: "Archive task", exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Keep open", exact: true })).toBeVisible();
+    const row = window.locator(".session-row--active");
+    await expect(row.locator(".session-row__stage--closed")).toHaveText("Done");
+    await expect(row).not.toHaveAttribute("data-sidebar-indicator", "waiting");
     await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Send message");
   } finally {
     await harness.close();
