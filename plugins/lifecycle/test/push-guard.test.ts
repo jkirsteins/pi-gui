@@ -117,12 +117,22 @@ test("a push to another checkout is judged by that checkout's branch", async () 
 
 test("a push goes ahead when gh cannot answer", async () => {
   assert.deepEqual(await pushVerdict("/repo/wt", fakeExec("pi/ship", [], 1)), { allowed: true });
-  // A timed-out gh is killed and reports no exit code of its own.
-  const timedOut: Exec = async (cmd) =>
-    cmd === "git"
-      ? { code: 0, stdout: "pi/ship\n", stderr: "" }
-      : { code: 1, stdout: "", stderr: "Command failed: timed out" };
-  assert.deepEqual(await pushVerdict("/repo/wt", timedOut), { allowed: true });
+  // A hanging gh: it answers only because the guard bounds the call, and then it is killed and
+  // reports no exit code of its own. Without a bound it would block the push forever.
+  let ghTimeoutMs: number | undefined;
+  const hanging: Exec = async (cmd, _args, options) => {
+    if (cmd === "git") return { code: 0, stdout: "pi/ship\n", stderr: "" };
+    ghTimeoutMs = options.timeoutMs;
+    return { code: 1, stdout: "", stderr: "Command failed: timed out" };
+  };
+  assert.deepEqual(await pushVerdict("/repo/wt", hanging), { allowed: true });
+  assert.ok(
+    typeof ghTimeoutMs === "number" &&
+      Number.isFinite(ghTimeoutMs) &&
+      ghTimeoutMs > 0 &&
+      ghTimeoutMs <= 60_000,
+    `the gh call must carry a finite timeout, got ${String(ghTimeoutMs)}`,
+  );
   // Output that is not the expected list, and a detached HEAD, do not block either.
   assert.deepEqual(await pushVerdict("/repo/wt", fakeExec("pi/ship", "oops")), { allowed: true });
   assert.deepEqual(await pushVerdict("/repo/wt", fakeExec("", [{ number: 1, state: "MERGED" }])), {
