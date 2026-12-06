@@ -4,7 +4,7 @@
 
 Questions (confirm, select) are drawn by `QuestionCard` in the composer footer; text prompts (input, editor) by `ExtensionDialog` as a centered modal. `.question-card__body` is already capped at `min(38vh, 360px)` and scrolls, so long confirmations work. Choice options are rendered inside `.question-card__actions`, a wrapping flex row with no height cap, next to Dismiss. `.extension-dialog` has no height cap and no scroll region.
 
-A spike (throwaway copy of `jk`, Electron window resized to 1000x600) measured the bottom button of each case: long confirmation -> Confirm at y=416 (inside); 80 options -> Dismiss at y=1846 (outside, message box also pushed off); input with a 5600-character title -> Submit at y=2694 (outside); editor with 500 lines -> Submit at y=398 (inside, the textarea scrolls).
+A spike (throwaway copy of `jk`, Electron window resized to 1000x600) measured the bottom button of each case: long confirmation -> Confirm at y=416 (inside); 80 options -> Dismiss at y=1846 (outside, message box also pushed off); input with a 5600-character title -> Submit at y=2694 (outside); editor with 500 lines and a short title -> Submit at y=398 (inside, the textarea scrolls); an editor with a long title overflows the same way as the input, since both share the modal.
 
 ## Goals / Non-Goals
 

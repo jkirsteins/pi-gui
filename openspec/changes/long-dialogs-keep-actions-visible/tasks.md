@@ -1,6 +1,6 @@
 ## 1. Test first
 
-- [ ] 1.1 Write `apps/desktop/tests/core/long-dialogs.spec.ts` with the three scenarios from `specs/user-questions/spec.md`, each resizing the window to 1000x600; confirm the choice and text-prompt tests fail on the current code and the confirmation test passes (run with `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts`)
+- [ ] 1.1 Write `apps/desktop/tests/core/long-dialogs.spec.ts` with the four scenarios from `specs/user-questions/spec.md`, each resizing the window to 1000x600; confirm the choice and both text-prompt tests fail on the current code and the confirmation test passes (run with `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts`)
 
 ## 2. Choice card
 
@@ -8,7 +8,7 @@
 
 ## 3. Text prompt modal
 
-- [ ] 3.1 Cap `.extension-dialog` to the window and scroll its content while the actions stay pinned. Verify with the "a text prompt with a very long title keeps its buttons on screen" test
+- [ ] 3.1 Cap `.extension-dialog` to the window and scroll its content while the actions stay pinned. Verify with the "a text prompt with a very long title keeps its buttons on screen" and "an editor prompt with a very long title and value keeps its buttons on screen" tests
 
 ## 4. No regressions
 
