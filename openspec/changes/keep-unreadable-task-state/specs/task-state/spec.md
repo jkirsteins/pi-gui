@@ -29,3 +29,15 @@ The system SHALL keep a task's stage, name and change in `.pi/task/state.json` i
 - **WHEN** the state file is not valid JSON, or holds an unknown stage
 - **THEN** loading the state reports it as unreadable with a reason, not as missing, and a missing file is reported as missing
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "unreadable task state is reported apart from missing state"`
+
+## ADDED Requirements
+
+### Requirement: Unreadable task state is kept and reported
+
+When `.pi/task/state.json` in a task worktree of an OpenSpec project exists but cannot be read, the lifecycle SHALL NOT write over it, SHALL refuse `set_stage` until it is fixed, SHALL keep guarding edits as in stage discuss, and SHALL tell the user and the model which file cannot be read and why.
+
+#### Scenario: Unreadable task state is reported and kept
+
+- **WHEN** `.pi/task/state.json` in a linked worktree of a repository with `openspec/config.yaml` is not valid JSON, and the user sends a message, the model then calls `set_stage` and tries to edit a file outside `openspec/`, `backlog/` and `.pi/task/`
+- **THEN** the turn's result carries a displayed message that names the state file and says it cannot be read, the system prompt and the dock status carry the same warning, a second turn shows no second message, `set_stage` refuses and says the state file cannot be read, the edit is refused as in stage discuss, and the state file still holds its original bytes
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/unreadable-state.test.ts "unreadable task state is reported and kept"`
