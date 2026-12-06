@@ -56,6 +56,15 @@ test("the reviewer does not re-run the change's checks except to reproduce a fin
   assert.match(text, /only to reproduce a finding/i);
 });
 
+test("the lead's Done step leaves archiving to the app", () => {
+  const done = section(read("lead.md"), "Done");
+  assert.doesNotMatch(done, /archive_child_threads/);
+  assert.doesNotMatch(done, /worker threads/i);
+  assert.doesNotMatch(done, /sidebar/i);
+  assert.match(done, /the app offers (the user )?to archive the task/i);
+  assert.match(done, /do not ask (the user )?about archiving/i);
+});
+
 test("the lead is told to record the backlog task id with set_stage", () => {
   const discuss = section(read("lead.md"), "Discuss");
   assert.match(discuss, /`backlog_task`/);

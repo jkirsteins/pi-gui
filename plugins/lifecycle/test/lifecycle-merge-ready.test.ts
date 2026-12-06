@@ -29,7 +29,10 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
     JSON.stringify({ state: "OPEN", isDraft, mergeable: "MERGEABLE", statusCheckRollup: [] });
   writeFileSync(reply, pr(false));
 
-  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown[]>();
+  const emit = async (event: string, payload: unknown, ctx: unknown) => {
+    for (const handler of handlers.get(event) ?? []) await handler(payload, ctx);
+  };
   let name: string | undefined;
   const entries: unknown[] = [
     {
@@ -40,7 +43,7 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
   ];
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
-      handlers.set(event, handler),
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;
@@ -60,11 +63,11 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
   process.env.PATH = `${bin}${delimiter}${oldPath}`;
   try {
     lifecycle(fakePi as never);
-    await handlers.get("session_start")?.({}, ctx);
-    await handlers.get("agent_settled")?.({}, ctx);
+    await emit("session_start", {}, ctx);
+    await emit("agent_settled", {}, ctx);
     assert.equal(name, "[Ready] ship it");
     writeFileSync(reply, pr(true));
-    await handlers.get("agent_settled")?.({}, ctx);
+    await emit("agent_settled", {}, ctx);
     assert.equal(name, "[Monitor] ship it");
   } finally {
     process.env.PATH = oldPath;

@@ -78,7 +78,10 @@ export interface WorkspaceOwnerHost {
     | { archivedAt?: string; updatedAt: string; title: string; status: string; preview?: string }
     | undefined;
   ensureSessionReady(sessionRef: SessionRef): Promise<SessionSnapshot | undefined>;
-  cancelPendingDialogsForSession(sessionRef: SessionRef): Promise<void>;
+  cancelPendingDialogsForSession(
+    sessionRef: SessionRef,
+    options?: { readonly questions?: boolean },
+  ): Promise<void>;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
@@ -335,6 +338,7 @@ async function archiveSession(
       const sessionRef = toSessionRef(thread);
       store.clearPendingAutoTitle(sessionRef);
       store.unpinSession(sessionRef);
+      await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
       await store.driver.archiveSession(sessionRef);
     }
     const targetWorkspace = before.workspaces.find(
