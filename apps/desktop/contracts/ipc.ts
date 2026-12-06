@@ -93,10 +93,22 @@ export interface McpServerRecord {
   readonly hasHiddenSettings: boolean;
 }
 
+/** A server pi-gui ships, as Settings shows it; its `env` and `oauth` never leave main. */
+export interface McpBundledServerRecord {
+  readonly name: string;
+  readonly description?: string;
+  /** The URL, or what runs for a local server. */
+  readonly target: string;
+  /** The server's switch in Settings; every bundled server starts switched on. */
+  readonly enabled: boolean;
+}
+
 export interface McpServersSnapshot {
   /** The global mcp.json new servers are saved to, with the home directory shown as `~`. */
   readonly globalConfigPath: string;
   readonly servers: readonly McpServerRecord[];
+  /** The servers pi-gui ships, except those an `mcp.json` server of the same name replaces. */
+  readonly bundledServers: readonly McpBundledServerRecord[];
   /** mcp.json files that could not be read, and servers pi skips, with why. */
   readonly errors: readonly string[];
   /** Whether pi's global `defaultTools` switches code mode on. */
@@ -118,6 +130,13 @@ export interface McpServerStatus {
   readonly usesOAuth: boolean;
   /** The provider whose login the server uses instead of OAuth (`auth.provider`). */
   readonly authProvider?: string;
+  /**
+   * Where the server comes from: an `mcp.json` file (`config`, also when omitted) or the servers
+   * pi-gui ships (`bundled`). A bundled server's scope is `global`.
+   */
+  readonly origin?: "config" | "bundled";
+  /** For a bundled server, whether its switch in Settings is on; an off server is `disabled`. */
+  readonly enabled?: boolean;
 }
 
 /**

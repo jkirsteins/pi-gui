@@ -230,3 +230,135 @@ test("an mcp.json server with a bundled server's name replaces it", async () => 
     await Promise.all([bundled.close(), configured.close(), model.close()]);
   }
 });
+
+test("a bundled server that needs sign-in shows in settings and the badge", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ bundled: { bundledauth: { url: oauth.url } } });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+    await badge(window).click();
+    await expect(window.locator(".view-header__title")).toHaveText("MCP servers");
+    const bundledRow = row(window, "bundledauth");
+    await expect(bundledRow).toHaveCount(1);
+    await expect(bundledRow.getByTestId("mcp-server-bundled")).toHaveText("Bundled");
+    const state = bundledRow.getByTestId("mcp-server-state");
+    await expect(state).toHaveAttribute("data-state", "needs-auth");
+    await expect(state).toContainText("Needs sign-in");
+    await expect(bundledRow.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect(window.getByTestId("mcp-servers-empty")).toHaveCount(0);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("signing in to a bundled server connects it and stores the credentials", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ bundled: { bundledauth: { url: oauth.url } } });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+    await openMcpSettings(window);
+    expect(await storedAccessToken(fixture.agentDir, "bundledauth")).toBeUndefined();
+
+    const bundledRow = row(window, "bundledauth");
+    await bundledRow.getByRole("button", { name: "Sign in" }).click();
+    const state = bundledRow.getByTestId("mcp-server-state");
+    await expect(state).toHaveAttribute("data-state", "connected", { timeout: 30_000 });
+    await expect(state).toContainText("1 tool");
+    expect(await storedAccessToken(fixture.agentDir, "bundledauth")).toBeTruthy();
+    expect(oauth.tokensIssued()).toBe(1);
+    const opened = await fixture.stub.openedUrls();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toContain(new URL(oauth.url).origin);
+    await expect(bundledRow.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await backToApp(window);
+    await expect(window.locator("aside.sidebar")).toBeVisible();
+    await expect(badge(window)).toHaveCount(0);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("signing out of a bundled server removes its credentials", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ bundled: { bundledauth: { url: oauth.url } } });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await openMcpSettings(window);
+    const bundledRow = row(window, "bundledauth");
+    const state = bundledRow.getByTestId("mcp-server-state");
+    await bundledRow.getByRole("button", { name: "Sign in" }).click();
+    await expect(state).toHaveAttribute("data-state", "connected", { timeout: 30_000 });
+    expect(await storedAccessToken(fixture.agentDir, "bundledauth")).toBeTruthy();
+
+    await bundledRow.getByRole("button", { name: "Sign out" }).click();
+    await expect(state).toHaveAttribute("data-state", "needs-auth");
+    expect(await storedAccessToken(fixture.agentDir, "bundledauth")).toBeUndefined();
+    await expect(bundledRow.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await backToApp(window);
+    await expect(badge(window)).toHaveText("1 MCP server needs attention");
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("a bundled server renews an expired access token without a new sign-in", async () => {
+  test.setTimeout(120_000);
+  const oauth = await startOAuthMcpServer({
+    toolName: "echo",
+    refreshTokenScope: "offline_access",
+  });
+  const prompt = "Use the renewing echo tool";
+  const model = await startScriptedOpenAiServer(
+    searchThenCall(prompt, "echo", "mcp__renewing__echo", { text: "hi" }),
+  );
+  const fixture = await setUp({
+    bundled: { renewing: { url: oauth.url, oauth: { scope: "openid offline_access" } } },
+    model,
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await openMcpSettings(window);
+    const renewingRow = row(window, "renewing");
+    const state = renewingRow.getByTestId("mcp-server-state");
+    await renewingRow.getByRole("button", { name: "Sign in" }).click();
+    await expect(state).toHaveAttribute("data-state", "connected", { timeout: 30_000 });
+    expect(oauth.authorizeScopes()).toEqual(["openid offline_access"]);
+    const signedInToken = await storedAccessToken(fixture.agentDir, "renewing");
+    expect(signedInToken).toBeTruthy();
+    expect(oauth.refreshRequests()).toBe(0);
+
+    oauth.expireAccessTokens();
+    await backToApp(window);
+    await createNamedThread(window, "Renewing thread");
+    await send(window, prompt);
+    await expect(window.getByTestId("transcript")).toContainText(
+      "Tool answered: echo-result-from-server",
+      { timeout: 30_000 },
+    );
+    expect(oauth.toolCalls).toEqual([{ name: "echo", arguments: { text: "hi" } }]);
+    expect(oauth.refreshRequests()).toBeGreaterThanOrEqual(1);
+    expect(await storedAccessToken(fixture.agentDir, "renewing")).not.toBe(signedInToken);
+    expect(await fixture.stub.openedUrls()).toHaveLength(1);
+
+    await openMcpSettings(window);
+    await window.getByRole("button", { name: "Check again" }).click();
+    await expect(state).toHaveAttribute("data-state", "connected");
+    await expect(state).toContainText("1 tool");
+    expect(await fixture.stub.openedUrls()).toHaveLength(1);
+  } finally {
+    await harness.close();
+    await Promise.all([oauth.close(), model.close()]);
+  }
+});

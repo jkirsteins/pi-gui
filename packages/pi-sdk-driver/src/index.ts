@@ -35,4 +35,11 @@ export type {
   NewMcpServer,
 } from "./mcp-config.js";
 export { resolveBundledPiCliPath, runMcpCli } from "./mcp-cli.js";
+export {
+  BundledMcpSignInCancelledError,
+  readBundledMcpStatus,
+  signInBundledMcpServer,
+  signOutBundledMcpServer,
+} from "./bundled-mcp.js";
+export type { BundledMcpServerState, BundledMcpSignInOptions } from "./bundled-mcp.js";
 export type { McpCliResult, RunMcpCliOptions } from "./mcp-cli.js";

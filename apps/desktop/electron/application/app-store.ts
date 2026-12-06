@@ -9,6 +9,10 @@ import { join, resolve, sep } from "node:path";
 import {
   applyHostUiRequestToExtensionUiState,
   type BundledMcpServer,
+  type BundledMcpServerState,
+  readBundledMcpStatus,
+  signInBundledMcpServer,
+  signOutBundledMcpServer,
   type GenerateThreadTitleOptions,
   isExtensionUiDialogRequest,
   type McpCliResult,
@@ -99,6 +103,7 @@ import {
   writePersistedUiState,
 } from "../persistence/app-store-persistence";
 import { AttachmentStore } from "../persistence/attachment-store";
+import { bundledMcpServerTarget, mcpNamespace } from "../mcp/bundled-mcp-servers";
 import {
   type PendingRuntimeCommandExecution,
   getLearnedCommandCompatibility,
@@ -1909,9 +1914,18 @@ export class DesktopAppStore {
       throw new Error(`Unknown workspace: ${workspaceId}`);
     }
     const listing = this.driver.runtimeSupervisor.listMcpServers(ws);
+    const configured = new Set(listing.servers.map((server) => mcpNamespace(server.name)));
     return {
       globalConfigPath: withHomeAsTilde(listing.globalConfigPath),
       servers: listing.servers.map((server) => ({ ...server })),
+      bundledServers: this.bundledMcpServers
+        .filter((server) => !configured.has(mcpNamespace(server.name)))
+        .map((server) => ({
+          name: server.name,
+          ...(server.config.description ? { description: server.config.description } : {}),
+          target: bundledMcpServerTarget(server),
+          enabled: this.isBundledMcpServerEnabled(server.name),
+        })),
       errors: [...listing.errors],
       codemodeAlwaysOn: await this.driver.runtimeSupervisor.getCodemodeAlwaysOn(ws),
     };
@@ -1929,6 +1943,57 @@ export class DesktopAppStore {
       throw new Error(`Unknown workspace: ${workspaceId}`);
     }
     return this.driver.runtimeSupervisor.runMcpCli(ws, args, options);
+  }
+
+  /** Every server name the folder's `mcp.json` files define, switched on or off. */
+  listMcpServerNames(workspaceId: string): readonly string[] {
+    const ws = this.workspaceRefFromState(workspaceId);
+    return ws
+      ? this.driver.runtimeSupervisor.listMcpServers(ws).servers.map((server) => server.name)
+      : [];
+  }
+
+  /** Connects to the named bundled servers once from the folder, with pi's own MCP classes. */
+  async readBundledMcpStatus(
+    workspaceId: string,
+    names: readonly string[],
+  ): Promise<readonly BundledMcpServerState[]> {
+    const ws = this.requireWorkspaceRef(workspaceId);
+    return readBundledMcpStatus(
+      this.bundledMcpServers.filter((server) => names.includes(server.name)),
+      { cwd: ws.path },
+    );
+  }
+
+  /** Signs in to a bundled server through the browser; open threads use it on their next turn. */
+  async signInBundledMcpServer(
+    workspaceId: string,
+    name: string,
+    options: { readonly signal: AbortSignal; readonly onUrl: (url: string) => void },
+  ): Promise<void> {
+    const ws = this.requireWorkspaceRef(workspaceId);
+    await signInBundledMcpServer(this.requireBundledMcpServer(name), {
+      cwd: ws.path,
+      signal: options.signal,
+      onAuthorizationUrl: options.onUrl,
+    });
+  }
+
+  async signOutBundledMcpServer(workspaceId: string, name: string): Promise<void> {
+    const ws = this.requireWorkspaceRef(workspaceId);
+    await signOutBundledMcpServer(this.requireBundledMcpServer(name), { cwd: ws.path });
+  }
+
+  private requireBundledMcpServer(name: string): BundledMcpServer {
+    const server = this.bundledMcpServers.find((candidate) => candidate.name === name);
+    if (!server) throw new Error(`pi-gui ships no MCP server named "${name}"`);
+    return server;
+  }
+
+  private requireWorkspaceRef(workspaceId: string): WorkspaceRef {
+    const ws = this.workspaceRefFromState(workspaceId);
+    if (!ws) throw new Error(`Unknown workspace: ${workspaceId}`);
+    return ws;
   }
 
   /** Whether the folder's `mcp.json` files hold a server that is switched on. */

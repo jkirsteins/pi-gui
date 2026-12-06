@@ -1086,6 +1086,18 @@ app
           }
         },
         now: () => Date.now(),
+        bundled: {
+          servers: () =>
+            store.listBundledMcpServers().map((server) => ({
+              name: server.name,
+              enabled: store.isBundledMcpServerEnabled(server.name),
+            })),
+          configuredNames: (workspaceId) => store.listMcpServerNames(workspaceId),
+          read: (workspaceId, names) => store.readBundledMcpStatus(workspaceId, names),
+          signIn: (workspaceId, name, options) =>
+            store.signInBundledMcpServer(workspaceId, name, options),
+          signOut: (workspaceId, name) => store.signOutBundledMcpServer(workspaceId, name),
+        },
       },
       { staleAfterMs: mcpStaleAfterMs() },
     );

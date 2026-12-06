@@ -5,7 +5,7 @@ Write each scenario's named test first, see it fail, then make it pass. Commit a
 ## 1. Test scripts and helpers
 
 - [x] 1.1 Add `test:core:bundled-mcp` and `test:core:bundled-skills` scripts to `apps/desktop/package.json`, shaped like `test:core:mcp-sign-in`, running `apps/desktop/tests/core/bundled-mcp-servers.spec.ts` and `apps/desktop/tests/core/bundled-skills.spec.ts`
-- [ ] 1.2 Extend `apps/desktop/tests/helpers/oauth-mcp-server.ts` (without changing current behaviour for existing tests) with options to: issue a refresh token only when the requested scope includes `offline_access`, accept the `refresh_token` grant, expire an access token on demand, and count refresh-token requests
+- [x] 1.2 Extend `apps/desktop/tests/helpers/oauth-mcp-server.ts` (without changing current behaviour for existing tests) with options to: issue a refresh token only when the requested scope includes `offline_access`, accept the `refresh_token` grant, expire an access token on demand, and count refresh-token requests
 
 ## 2. Bundled MCP server list and registration
 
@@ -17,11 +17,11 @@ Write each scenario's named test first, see it fail, then make it pass. Commit a
 
 ## 3. Settings, badge, sign-in, sign-out, refresh
 
-- [ ] 3.1 Add `packages/pi-sdk-driver/src/bundled-mcp.ts` with in-process status read, sign-in (with cancel) and sign-out built on pi's runtime module (design D3)
-- [ ] 3.2 Merge bundled rows into `McpStatusOwner` (origin field, name-clash drop, routing of Sign in / Cancel / Sign out); extend `McpServerStatus` in `contracts/ipc.ts`; cover the merge and routing in `apps/desktop/tests/unit/mcp-status-owner.spec.ts`
-- [ ] 3.3 Mark bundled rows in `settings-mcp-section.tsx` (with `en` and `zh-CN` strings)
-- [ ] 3.4 Core tests "a bundled server that needs sign-in shows in settings and the badge", "signing in to a bundled server connects it and stores the credentials", "signing out of a bundled server removes its credentials"
-- [ ] 3.5 Core test "a bundled server renews an expired access token without a new sign-in"
+- [x] 3.1 Add `packages/pi-sdk-driver/src/bundled-mcp.ts` with in-process status read, sign-in (with cancel) and sign-out built on pi's runtime module (design D3)
+- [x] 3.2 Merge bundled rows into `McpStatusOwner` (origin field, name-clash drop, routing of Sign in / Cancel / Sign out); extend `McpServerStatus` in `contracts/ipc.ts`; cover the merge and routing in `apps/desktop/tests/unit/mcp-status-owner.spec.ts`
+- [x] 3.3 Mark bundled rows in `settings-mcp-section.tsx` (with `en` and `zh-CN` strings)
+- [x] 3.4 Core tests "a bundled server that needs sign-in shows in settings and the badge", "signing in to a bundled server connects it and stores the credentials", "signing out of a bundled server removes its credentials"
+- [x] 3.5 Core test "a bundled server renews an expired access token without a new sign-in"
 
 ## 4. Switch
 

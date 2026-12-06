@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
 
 /** An MCP server pi-gui adds to every thread without an `mcp.json` entry. */
@@ -89,6 +89,20 @@ function realServers(options: BundledMcpServerOptions): BundledMcpServer[] {
       },
     },
   ];
+}
+
+/** What Settings shows a bundled server connects to: its URL, or the program it runs. */
+export function bundledMcpServerTarget(server: BundledMcpServer): string {
+  const { config } = server;
+  if ("url" in config) return config.url;
+  // Local servers run with the app's own executable; the server file names what runs.
+  const [file, ...args] = config.args ?? [];
+  return [file ? basename(file, ".js") : config.command, ...args].join(" ");
+}
+
+/** pi treats server names that differ only in "-" and "_" as one (its tool namespace). */
+export function mcpNamespace(name: string): string {
+  return name.replace(/-/g, "_");
 }
 
 /**

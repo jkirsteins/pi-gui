@@ -1,4 +1,5 @@
 import { redactUrlsInText } from "@pi-gui/pi-sdk-driver/mcp-redact";
+import { mcpNamespace } from "./bundled-mcp-servers";
 import type {
   McpConnectionState,
   McpRefreshMode,
@@ -28,6 +29,37 @@ export interface McpStatusHost {
   ) => readonly { readonly name: string; readonly scope: McpServerScope }[];
   readonly publish: (status: McpWorkspaceStatus) => void;
   readonly now: () => number;
+  /** The MCP servers pi-gui ships, read and signed in to in-process; none when omitted. */
+  readonly bundled?: BundledMcpHost;
+}
+
+/** A bundled server's state as pi's MCP classes report it. */
+export interface BundledMcpRead {
+  readonly name: string;
+  readonly state: "connected" | "needs-auth" | "failed";
+  readonly toolCount: number;
+  readonly error?: string;
+  readonly usesOAuth: boolean;
+}
+
+/** What the owner needs to show and sign in to the servers pi-gui ships. */
+export interface BundledMcpHost {
+  /** Every bundled server, with whether its switch is on. */
+  readonly servers: () => readonly { readonly name: string; readonly enabled: boolean }[];
+  /** Every server name the folder's `mcp.json` files define; such a name replaces a bundled one. */
+  readonly configuredNames: (workspaceId: string) => readonly string[];
+  /** Connects to the named bundled servers once, from the folder. */
+  readonly read: (
+    workspaceId: string,
+    names: readonly string[],
+  ) => Promise<readonly BundledMcpRead[]>;
+  /** Signs in through the browser; rejects when the sign-in fails or is cancelled. */
+  readonly signIn: (
+    workspaceId: string,
+    name: string,
+    options: { readonly signal: AbortSignal; readonly onUrl: (url: string) => void },
+  ) => Promise<void>;
+  readonly signOut: (workspaceId: string, name: string) => Promise<void>;
 }
 
 export interface McpStatusOptions {
@@ -39,6 +71,7 @@ interface RunningSignIn {
   readonly workspaceId: string;
   readonly scope: McpServerScope;
   readonly name: string;
+  readonly origin: "config" | "bundled";
   readonly controller: AbortController;
   phase: "starting" | "waiting";
   url?: string;
@@ -118,6 +151,7 @@ export class McpStatusOwner {
         workspaceId,
         scope: server.scope,
         name,
+        origin: server.origin ?? "config",
         controller: new AbortController(),
         phase: "starting",
         cancelled: false,
@@ -149,14 +183,22 @@ export class McpStatusOwner {
     const server = this.requireOAuthServer(workspaceId, scope, name);
     const entry = this.entry(workspaceId);
     entry.actionErrors.delete(name);
-    const result = await this.host.runMcp(workspaceId, loginArgs("logout", server.scope, name), {
-      signal: this.lifetime.signal,
-    });
-    if (result.exitCode !== 0) {
-      entry.actionErrors.set(
-        name,
-        lastLine(result.stderr) ?? `Sign-out failed (${result.exitCode})`,
-      );
+    if (server.origin === "bundled") {
+      try {
+        await this.requireBundled().signOut(workspaceId, name);
+      } catch (error) {
+        entry.actionErrors.set(name, errorText(error));
+      }
+    } else {
+      const result = await this.host.runMcp(workspaceId, loginArgs("logout", server.scope, name), {
+        signal: this.lifetime.signal,
+      });
+      if (result.exitCode !== 0) {
+        entry.actionErrors.set(
+          name,
+          lastLine(result.stderr) ?? `Sign-out failed (${result.exitCode})`,
+        );
+      }
     }
     this.markOthersStale(workspaceId);
     await this.readAfterChange(workspaceId);
@@ -174,6 +216,10 @@ export class McpStatusOwner {
   }
 
   private async runSignIn(signIn: RunningSignIn, key: string): Promise<void> {
+    if (signIn.origin === "bundled") {
+      await this.runBundledSignIn(signIn, key);
+      return;
+    }
     let output = "";
     try {
       const result = await this.host.runMcp(
@@ -209,6 +255,35 @@ export class McpStatusOwner {
     if (this.disposed) return;
     this.markOthersStale(signIn.workspaceId);
     await this.readAfterChange(signIn.workspaceId);
+  }
+
+  /** Signs in to a bundled server in-process; the link is published as soon as pi makes it. */
+  private async runBundledSignIn(signIn: RunningSignIn, key: string): Promise<void> {
+    try {
+      await this.requireBundled().signIn(signIn.workspaceId, signIn.name, {
+        signal: signIn.controller.signal,
+        onUrl: (url) => {
+          if (signIn.url !== undefined) return;
+          signIn.url = url;
+          signIn.phase = "waiting";
+          this.publishAffected(signIn);
+        },
+      });
+    } catch (error) {
+      if (!signIn.cancelled) {
+        this.entry(signIn.workspaceId).actionErrors.set(signIn.name, errorText(error));
+      }
+    } finally {
+      this.signIns.delete(key);
+    }
+    if (this.disposed) return;
+    this.markOthersStale(signIn.workspaceId);
+    await this.readAfterChange(signIn.workspaceId);
+  }
+
+  private requireBundled(): BundledMcpHost {
+    if (!this.host.bundled) throw new Error("pi-gui ships no MCP servers");
+    return this.host.bundled;
   }
 
   private requireOAuthServer(
@@ -300,40 +375,83 @@ export class McpStatusOwner {
   private async performRead(workspaceId: string, entry: WorkspaceEntry): Promise<void> {
     entry.stale = false;
     try {
-      // Nothing to connect to, so no pi process is started for it.
-      if (!this.host.hasEnabledServers(workspaceId)) {
-        delete entry.readError;
-        entry.servers = [];
-        return;
-      }
-      const oauth = new Set(
-        this.host
-          .oauthServers(workspaceId)
-          .map((server) => signInKey(workspaceId, server.scope, server.name)),
-      );
-      // `mcp list --json` exits 1 when a server is not connected, and still prints the list.
-      const result = await this.host.runMcp(workspaceId, ["list", "--json"], {
-        signal: this.lifetime.signal,
-      });
-      const servers = parseMcpListing(result.stdout, (name, scope) =>
-        oauth.has(signInKey(workspaceId, scope, name)),
-      );
-      if (!servers) {
+      const [configured, bundled] = await Promise.all([
+        this.readConfigured(workspaceId),
+        this.readBundled(workspaceId),
+      ]);
+      if ("readError" in configured) {
         delete entry.servers;
-        entry.readError =
-          lastLine(result.stderr) ?? `pi exited with code ${result.exitCode} and printed no list`;
+        entry.readError = configured.readError;
         return;
       }
       delete entry.readError;
-      entry.servers = servers;
-      for (const server of servers) {
+      entry.servers = [...configured.servers, ...bundled];
+      for (const server of entry.servers) {
         if (server.state === "connected") entry.actionErrors.delete(server.name);
       }
     } catch (error) {
       delete entry.servers;
-      entry.readError = redactUrlsInText(error instanceof Error ? error.message : String(error));
+      entry.readError = errorText(error);
     }
   }
+
+  /**
+   * The bundled servers no `mcp.json` server replaces: those switched on as pi's MCP classes find
+   * them, those switched off as `disabled`, without connecting.
+   */
+  private async readBundled(workspaceId: string): Promise<McpServerStatus[]> {
+    const bundled = this.host.bundled;
+    if (!bundled) return [];
+    const configured = new Set(bundled.configuredNames(workspaceId).map(mcpNamespace));
+    const servers = bundled
+      .servers()
+      .filter((server) => !configured.has(mcpNamespace(server.name)));
+    const enabled = servers.filter((server) => server.enabled).map((server) => server.name);
+    const reads = enabled.length > 0 ? await bundled.read(workspaceId, enabled) : [];
+    return servers.map((server): McpServerStatus => {
+      const read = reads.find((candidate) => candidate.name === server.name);
+      return {
+        name: server.name,
+        scope: "global",
+        origin: "bundled",
+        enabled: server.enabled,
+        state: server.enabled ? (read?.state ?? "failed") : "disabled",
+        toolCount: read?.toolCount ?? 0,
+        ...(read?.error ? { error: redactUrlsInText(read.error) } : {}),
+        usesOAuth: read?.usesOAuth ?? false,
+      };
+    });
+  }
+
+  /** The folder's `mcp.json` servers as `pi mcp list --json` reports them. */
+  private async readConfigured(
+    workspaceId: string,
+  ): Promise<{ readonly servers: McpServerStatus[] } | { readonly readError: string }> {
+    // Nothing to connect to, so no pi process is started for it.
+    if (!this.host.hasEnabledServers(workspaceId)) return { servers: [] };
+    const oauth = new Set(
+      this.host
+        .oauthServers(workspaceId)
+        .map((server) => signInKey(workspaceId, server.scope, server.name)),
+    );
+    // `mcp list --json` exits 1 when a server is not connected, and still prints the list.
+    const result = await this.host.runMcp(workspaceId, ["list", "--json"], {
+      signal: this.lifetime.signal,
+    });
+    const servers = parseMcpListing(result.stdout, (name, scope) =>
+      oauth.has(signInKey(workspaceId, scope, name)),
+    );
+    return servers
+      ? { servers }
+      : {
+          readError:
+            lastLine(result.stderr) ?? `pi exited with code ${result.exitCode} and printed no list`,
+        };
+  }
+}
+
+function errorText(error: unknown): string {
+  return redactUrlsInText(error instanceof Error ? error.message : String(error));
 }
 
 function signInKey(workspaceId: string, scope: McpServerScope, name: string): string {
