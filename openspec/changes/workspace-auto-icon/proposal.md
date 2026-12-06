@@ -8,7 +8,7 @@ In folder grouping every project header looks the same (a chevron and a name), s
 
 - Detect a project icon for each top-level workspace (not per worktree; a worktree uses its root workspace's icon) by scanning the project folder for known icon locations: Xcode `AppIcon.appiconset`, Electron/Tauri build icons, Android launcher icons, web favicons, apple-touch icons and logo files.
 - When the scan finds more than one plausible candidate, ask the same small model already used for thread titles to pick the canonical one from the list of candidate paths (text only, no image upload). With no usable model, the highest-scoring heuristic candidate wins.
-- Normalize the chosen file to a small PNG, at most 128x128 (or keep a sanitized SVG) in the app's user data, and remember the result per workspace, including "no icon found", so detection runs once per workspace, not on every launch.
+- Normalize the chosen file to a small PNG, at most 128x128 (an SVG is copied unchanged and only ever shown as an image, so its scripts never run) in the app's user data, and remember the result per workspace, including "no icon found", so detection runs once per workspace, not on every launch.
 - Show the icon in the folder row directly before the project name ("<icon> Wordlike") in both expanded and collapsed states; a project with no icon looks exactly as it does today.
 - Show the same icon larger (48x48) above the project name on the project's empty page.
 - Add two workspace menu actions: "Detect icon again" (re-runs detection) and "Hide icon" (keeps the current folder look for that workspace until detected again).
