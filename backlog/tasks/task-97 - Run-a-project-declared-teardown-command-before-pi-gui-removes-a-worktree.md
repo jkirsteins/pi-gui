@@ -4,6 +4,7 @@ title: Run a project-declared teardown command before pi-gui removes a worktree
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:22:38Z'
+updated_date: '2026-12-06T15:27:59Z'
 labels:
   - fork
   - desktop
@@ -35,3 +36,9 @@ Open question for design: whether pruning at startup (no UI, possibly many workt
 - [ ] #4 A project with no teardown command is removed exactly as before (test)
 - [ ] #5 Every removal path in worktree-manager.ts either runs teardown or records why it skipped it (test per path)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: archived as speculative at the user's choice. The core worktree setup is TASK-94, TASK-95 and TASK-98. No setup command in use starts anything that outlives the worktree; restore this task if one does.
+<!-- SECTION:NOTES:END -->
