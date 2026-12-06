@@ -10,7 +10,7 @@ When pi reports MCP servers that need attention, the thread's MCP card is placed
 - Once every server on the card is resolved, the card stays after the item that was last when it got resolved. It no longer moves.
 - The grey hint under the composer is replaced by a warning notice attached to the composer. It names each open server and what it needs (sign-in, or a failed connection), and has a "Show card" button that scrolls the card into view.
 - The disabled Send button gets a tooltip that gives the same reason.
-- Pressing Enter (or clicking Send) while blocked scrolls the card into view instead of doing nothing. The typed text stays in the composer, as today.
+- Pressing Enter while blocked scrolls the card into view instead of doing nothing. The typed text stays in the composer, as today.
 - The block message main sends back for a refused send no longer says "the card above".
 
 ## Capabilities

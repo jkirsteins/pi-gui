@@ -69,5 +69,5 @@ While the MCP card in a thread has a row that is neither connected nor skipped, 
 #### Scenario: Composer cannot send while the card is open
 
 - **WHEN** a thread shows an MCP card with a server that needs sign-in, and a message is typed in the composer and Enter is pressed and the send button is clicked
-- **THEN** no user message is added to the transcript, the model receives no request, the composer keeps the typed text, and the composer's notice says the server must be signed in or skipped
+- **THEN** no user message is added to the transcript, the model receives no request, the composer keeps the typed text, the composer's notice says the server must be signed in or skipped, and a send that reaches main directly is refused with a message that names MCP servers and does not say "above"
 - **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "composer cannot send while the card has an open row"`

@@ -17,7 +17,7 @@ Cards live in main (`apps/desktop/electron/mcp/mcp-thread-cards.ts`), not in pi'
 - **Notice built from the card rows in the renderer.** `McpComposerBlockedNotice` takes the open rows of the thread's open card (name and state) from the transcript the renderer already has. No new IPC. "Needs sign-in" covers `needs-auth` and `signing-in`; "failed to connect" covers `failed` and `checking`. Copy goes through i18n with `en` and `zh-CN` entries. The old `mcpCard.composerBlocked` key and its "card above" wording are removed. `MCP_SEND_BLOCKED_MESSAGE` in main is reworded to not say "above".
 - **Warning look.** The notice uses the app's existing warning colour tokens with an icon, attached to the composer, not a grey hint line. It keeps `data-testid="composer-mcp-blocked"` and `role="status"`.
 - **Tooltip via `title`.** A disabled button gets no pointer events, so a custom hover tooltip would not open. The send button's `title` carries the reason while blocked, which Chromium shows on disabled buttons and tests can read.
-- **Scroll to card.** The timeline exposes a way to scroll to an item id, which works with virtualization by scrolling to the item's index rather than calling `scrollIntoView` on a DOM node that may not be rendered. Show card and a blocked submit (Enter or Send click) both call it with the open card's id.
+- **Scroll to card.** The timeline exposes a way to scroll to an item id, which works with virtualization by scrolling to the item's index rather than calling `scrollIntoView` on a DOM node that may not be rendered. Show card and a blocked Enter both call it (the disabled Send button cannot be clicked) with the open card's id.
 
 ## Risks / Trade-offs
 

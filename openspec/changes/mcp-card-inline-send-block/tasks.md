@@ -10,7 +10,7 @@
 
 - [ ] 2.1 Replace `McpComposerBlockedNotice` with a warning notice built from the open card's rows, naming each server and what it needs, with a Show card button; new `en` and `zh-CN` copy, old "card above" key removed, `MCP_SEND_BLOCKED_MESSAGE` reworded. Verify: core tests "the blocked notice names each open server and what it needs" and "composer cannot send while the card has an open row" pass.
 - [ ] 2.2 Give the send button a `title` with the reason while MCP-blocked. Verify: core test "the disabled send button explains why in its tooltip" passes.
-- [ ] 2.3 Add scroll-to-item on the conversation timeline (works with virtualization) and call it from Show card and from a blocked submit. Verify: core tests "show card scrolls the card into view" and "enter while blocked scrolls the card into view" pass.
+- [ ] 2.3 Add scroll-to-item on the conversation timeline (works with virtualization) and call it from Show card and from Enter while blocked. Verify: core tests "show card scrolls the card into view" and "enter while blocked scrolls the card into view" pass.
 
 ## 3. Integration
 
