@@ -643,6 +643,7 @@ export async function seedBranchedTreeSessionFixture(
           role: "user" | "assistant";
           content: string;
           timestamp: number;
+          usage?: unknown;
         }): string;
         appendModelChange(provider: string, modelId: string): string;
         appendSessionInfo(name: string): string;
@@ -875,6 +876,14 @@ export async function seedNamedTextSessionFixture(
       role: "assistant",
       content: session.assistantText,
       timestamp: nextTimestamp(),
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
     });
     if (session.model)
       sessionManager.appendModelChange(session.model.provider, session.model.modelId);
