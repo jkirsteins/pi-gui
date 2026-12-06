@@ -141,3 +141,13 @@ The lead's Monitor instructions SHALL tell it, before running the merge, to stop
 - **WHEN** the lead's Monitor instructions are read
 - **THEN** a merge step that comes before `gh pr merge` says to stop the PR Babysitter with `stop_child_thread` unless it is idle
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead stops the babysitter before merging"`
+
+### Requirement: The lead closes a task without merging only when the user decides it
+
+The lead's instructions SHALL say that when the user decides to drop the task without merging, the lead closes the task's pull request if one is open, with `gh pr close`, and then calls `set_stage` with `stage: "done"`, `outcome: "closed"` and the reason. They SHALL say the lead never does this on its own initiative or to get past a failing gate.
+
+#### Scenario: Close instructions in the lead prompt
+
+- **WHEN** the lead's instructions are read
+- **THEN** they contain `outcome: "closed"`, `gh pr close`, the phrase "only when the user decides" and the phrase "never to get past a failing gate"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead closes a task without merging only when the user decides it"`
