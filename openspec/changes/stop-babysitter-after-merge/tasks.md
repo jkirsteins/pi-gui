@@ -19,8 +19,8 @@ Write each named test first, see it fail, then implement. Commit and push after 
 
 ## 4. Push guard (spec: push-guard)
 
-- [ ] 4.1 Write `plugins/lifecycle/test/push-guard.test.ts` with the five named tests; then add `plugins/lifecycle/src/push-guard.ts`
-- [ ] 4.2 Write `plugins/lifecycle/test/lifecycle-push-guard.test.ts` with "the plugin refuses a git push in a task thread whose pull request is merged"; then call the guard from the plugin's `tool_call` handler for `bash`
+- [x] 4.1 Write `plugins/lifecycle/test/push-guard.test.ts` with the five named tests; then add `plugins/lifecycle/src/push-guard.ts`
+- [x] 4.2 Write `plugins/lifecycle/test/lifecycle-push-guard.test.ts` with "the plugin refuses a git push in a task thread whose pull request is merged"; then call the guard from the plugin's `tool_call` handler for `bash`
 
 ## 5. Done stands the task down (spec: task-stages)
 

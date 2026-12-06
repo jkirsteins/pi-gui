@@ -27,6 +27,7 @@ import {
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
+import { pushGuard } from "../src/push-guard.ts";
 import {
   parseBacklogTask,
   resolveRole,
@@ -356,6 +357,15 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName === "bash") {
+      // No thread of a task pushes to a branch whose pull request is merged or closed.
+      const command = (event.input as { command?: unknown } | undefined)?.command;
+      if (typeof command !== "string") return;
+      place ??= await locate(ctx);
+      if (!place?.active) return;
+      const reason = await pushGuard(command, ctx.cwd, nodeExec);
+      return reason ? { block: true, reason } : undefined;
+    }
     if (event.toolName !== "edit" && event.toolName !== "write") return;
     place ??= await locate(ctx);
     if (!place?.active) return;
