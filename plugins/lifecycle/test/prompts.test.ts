@@ -14,10 +14,13 @@ function section(text: string, heading: string): string {
 
 test("the lead goes from the implementer's report straight to set_stage pr", () => {
   const build = section(read("lead.md"), "Build");
-  assert.match(build, /implementer reports[^\n]*`set_stage`[^\n]*`stage: "pr"`/);
   assert.match(
     build,
-    /(failing|fails)[^\n]*gate[^\n]*implementer|gate[^\n]*(failing|fails)[^\n]*implementer/i,
+    /^- When the implementer reports that its scenarios pass, the next step is `set_stage` with `stage: "pr"`, with nothing in between\./m,
+  );
+  assert.match(
+    build,
+    /^- If the gate fails, send the gate's full output to the implementer with `send_message_to_thread`\. Do not fix it yourself\./m,
   );
 });
 
@@ -37,10 +40,12 @@ test("no prompt mentions a verifier and there is no verifier prompt", () => {
 
 test("the reviewer judges each scenario's test and a weak test is blocking", () => {
   const text = read("reviewer.md");
-  assert.match(text, /each scenario[^\n]*"Verified by"[^\n]*WHEN and THEN/i);
+  const start = text.indexOf("First pass");
+  const end = text.indexOf("Second pass");
+  assert.ok(start !== -1 && end > start, "missing first pass section");
   assert.match(
-    text,
-    /cannot fail[^\n]*weaker[^\n]*BLOCKING|BLOCKING[^\n]*cannot fail[^\n]*weaker/i,
+    text.slice(start, end),
+    /^- Judge each scenario's "Verified by" check against the scenario's WHEN and THEN\. A check that cannot fail, or that tests something weaker than the scenario, is BLOCKING\./m,
   );
 });
 
