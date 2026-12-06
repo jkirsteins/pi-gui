@@ -56,7 +56,7 @@ test("does not log a notification or blue dot for a focused selected session com
   }
 });
 
-test("logs a completion notification and blue dot for a focused different session", async () => {
+test("shows a blue dot but sends no notification for a completion in a focused different session", async () => {
   const userDataDir = await makeUserDataDir();
   const notificationLogPath = join(userDataDir, "notifications.jsonl");
   const workspacePath = await makeWorkspace("notifications-workspace");
@@ -86,12 +86,8 @@ test("logs a completion notification and blue dot for a focused different sessio
       })
       .toBe("idle");
 
-    await expect
-      .poll(() => readOptionalLog(notificationLogPath), { timeout: 30_000 })
-      .toContain("Session A");
-    await expect
-      .poll(() => readOptionalLog(notificationLogPath), { timeout: 30_000 })
-      .toContain('"body":"Agent finished responding"');
+    await window.waitForTimeout(2_000);
+    expect(await readOptionalLog(notificationLogPath)).toBe("");
     await expect(window.locator(".session-row", { hasText: "Session A" })).toHaveAttribute(
       "data-sidebar-indicator",
       "unseen",
@@ -105,7 +101,7 @@ test("logs a completion notification and blue dot for a focused different sessio
   }
 });
 
-test("logs a completion notification and blue dot for a selected session after the window is hidden", async () => {
+test("shows a blue dot but sends no notification for a completion in a selected session after the window is hidden", async () => {
   const userDataDir = await makeUserDataDir();
   const notificationLogPath = join(userDataDir, "notifications-hidden.jsonl");
   const workspacePath = await makeWorkspace("notifications-hidden-selected-workspace");
@@ -136,13 +132,9 @@ test("logs a completion notification and blue dot for a selected session after t
       })
       .toBe("idle");
 
-    await expect
-      .poll(() => readOptionalLog(notificationLogPath), { timeout: 30_000 })
-      .toContain("Selected Session");
-    await expect
-      .poll(() => readOptionalLog(notificationLogPath), { timeout: 30_000 })
-      .toContain('"body":"Agent finished responding"');
     await expect(row).toHaveAttribute("data-sidebar-indicator", "unseen");
+    await window.waitForTimeout(2_000);
+    expect(await readOptionalLog(notificationLogPath)).toBe("");
   } finally {
     await harness.close();
   }

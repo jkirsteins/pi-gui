@@ -9,12 +9,11 @@ import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { getSelectedSession } from "../../contracts/desktop-state";
 import { isSessionActivelyViewed } from "../conversation/session-visibility";
 
-const MAX_COMPLETED_RUN_KEYS = 500;
 // An extension that throws on a frequent event repeats the same error notice; notify once per window.
 const REPEATED_NOTICE_WINDOW_MS = 30_000;
 
 export class NotificationManager {
-  private readonly completedRunKeys = new Set<string>();
+  private readonly mutedSessions = new Set<string>();
   private readonly activeBySession = new Map<string, Electron.Notification>();
   private readonly lastNoticeBySession = new Map<string, { notice: string; at: number }>();
   private latestState: DesktopAppState | undefined;
@@ -121,6 +120,26 @@ export class NotificationManager {
     reevaluateVisibility();
   }
 
+  /** The session sends no notification of any kind until the app restarts. */
+  muteSession(sessionRef: SessionRef): void {
+    this.mutedSessions.add(sessionKey(sessionRef));
+  }
+
+  /** Shows a notification a session asked for, under the same rules as its own attention requests. */
+  async notify(sessionRef: SessionRef, body: string): Promise<void> {
+    if (!Notification.isSupported() || this.mutedSessions.has(sessionKey(sessionRef))) {
+      return;
+    }
+    if (this.latestState?.notificationPreferences.attentionNeeded === false) {
+      return;
+    }
+    const window = this.getWindow();
+    if (window && !window.isDestroyed() && isSessionActivelyViewed(this.latestState, sessionRef, window)) {
+      return;
+    }
+    await this.showNotification(sessionRef, this.titleForSession(sessionRef), body);
+  }
+
   private async handleEvent(event: SessionDriverEvent): Promise<void> {
     if (event.type === "sessionClosed") {
       this.lastNoticeBySession.delete(sessionKey(event.sessionRef));
@@ -128,30 +147,7 @@ export class NotificationManager {
     if (!Notification.isSupported()) {
       return;
     }
-    if (!this.shouldNotify(event)) {
-      return;
-    }
-
-    if (event.type === "runCompleted") {
-      const dedupeKey = `${sessionKey(event.sessionRef)}:${event.runId ?? "completed"}`;
-      if (this.completedRunKeys.has(dedupeKey)) {
-        return;
-      }
-      this.completedRunKeys.add(dedupeKey);
-      // Bound the dedupe set so a long-lived process can't leak it unboundedly;
-      // evict oldest (insertion-ordered) entries past the cap.
-      while (this.completedRunKeys.size > MAX_COMPLETED_RUN_KEYS) {
-        const oldest = this.completedRunKeys.values().next().value;
-        if (oldest === undefined) {
-          break;
-        }
-        this.completedRunKeys.delete(oldest);
-      }
-      await this.showNotification(
-        event.sessionRef,
-        event.snapshot.title,
-        "Agent finished responding",
-      );
+    if (this.mutedSessions.has(sessionKey(event.sessionRef)) || !this.shouldNotify(event)) {
       return;
     }
 
@@ -198,18 +194,11 @@ export class NotificationManager {
   }
 
   private shouldNotify(event: SessionDriverEvent): boolean {
-    if (
-      event.type !== "runCompleted" &&
-      event.type !== "runFailed" &&
-      event.type !== "hostUiRequest"
-    ) {
+    if (event.type !== "runFailed" && event.type !== "hostUiRequest") {
       return false;
     }
 
     const preferences = this.latestState?.notificationPreferences;
-    if (event.type === "runCompleted" && preferences && !preferences.backgroundCompletion) {
-      return false;
-    }
     if (event.type === "runFailed" && preferences && !preferences.backgroundFailure) {
       return false;
     }
@@ -405,11 +394,7 @@ export class NotificationManager {
 
   private notificationPreferencesEnabled(state: DesktopAppState): boolean {
     const preferences = state.notificationPreferences;
-    return (
-      preferences.backgroundCompletion ||
-      preferences.backgroundFailure ||
-      preferences.attentionNeeded
-    );
+    return preferences.backgroundFailure || preferences.attentionNeeded;
   }
 
   private syncWindowTracking(): boolean {

@@ -193,6 +193,10 @@ const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
+    muteNotifications: (ctx) => notificationManager?.muteSession(sessionRefFromExtensionContext(ctx)),
+    notify: async (ctx, body) => {
+      await notificationManager?.notify(sessionRefFromExtensionContext(ctx), body);
+    },
     archiveTask: async (ctx) => {
       await store.initialize();
       const sessionRef = sessionRefFromExtensionContext(ctx);

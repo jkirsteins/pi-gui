@@ -408,7 +408,6 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
         await app.setSessionPinned({ workspaceId: unavailable.id, sessionId: session.id }, true);
         await app.reorderWorkspaces([unavailable.id, healthy.id]);
         await app.setNotificationPreferences({
-          backgroundCompletion: false,
           backgroundFailure: true,
           attentionNeeded: false,
         });
@@ -453,7 +452,6 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
       [sessionKey]: "draft survives unavailable workspace",
     },
     notificationPreferences: {
-      backgroundCompletion: false,
       backgroundFailure: true,
       attentionNeeded: false,
     },
@@ -484,7 +482,6 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
     expect(state.workspaceOrder).toEqual([unavailableWorkspaceId, healthyWorkspaceId]);
     expect(state.pinnedSessionOrder).toEqual([`${unavailableWorkspaceId}:${unavailableSessionId}`]);
     expect(state.notificationPreferences).toEqual({
-      backgroundCompletion: false,
       backgroundFailure: true,
       attentionNeeded: false,
     });

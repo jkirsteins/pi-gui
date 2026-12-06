@@ -234,8 +234,6 @@ export const zhCN: Partial<Messages> = {
   "settings.notifications.groupInApp": "应用内提醒",
   "settings.notifications.groupInApp.description":
     "在 macOS 权限开启后，选择哪些后台事件应该尝试发送通知。",
-  "settings.notifications.completion.title": "后台完成",
-  "settings.notifications.completion.description": "后台会话完成时通知。",
   "settings.notifications.failures.title": "后台失败",
   "settings.notifications.failures.description": "后台会话失败时通知。",
   "settings.notifications.attention.title": "需要输入或确认",

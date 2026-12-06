@@ -14,6 +14,7 @@ import { changeLockError, nextAssignment, toAssignment, type Assignment } from "
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec } from "../src/exec.ts";
+import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
@@ -187,6 +188,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
     }
   }
 
+  function muteIfWorker(ctx: ExtensionContext): void {
+    if (notificationDecision(assignment, { stage: "discuss" }).muted) {
+      pi.events.emit("pi-gui:notifications-muted", { sessionId: ctx.sessionManager.getSessionId() });
+    }
+  }
+
   function remember(next: Assignment): void {
     assignment = next;
     pi.appendEntry(ROLE_ENTRY, next);
@@ -209,6 +216,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
   pi.on("session_start", async (_event, ctx) => {
     place = await locate(ctx);
     restoreAssignment(ctx);
+    muteIfWorker(ctx);
     if (place) await registerBacklog(place);
   });
 
@@ -247,6 +255,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
         sessionName(brief.role, brief.task, undefined, readState(place.checkout.root)?.backlogTask),
       );
       remember({ kind: "role", role: brief.role, task: brief.task, effort: target.effort });
+      muteIfWorker(ctx);
       return { action: "continue" as const };
     }
     if (next.kind === "role") {
@@ -353,6 +362,21 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       .finally(() => {
         archiveCardOpen = false;
       });
+  });
+
+  pi.on("agent_settled", async (event, ctx) => {
+    if (event.aborted) return;
+    place ??= await locate(ctx);
+    if (!place?.active) return;
+    const state = stateOf(place);
+    const decision = notificationDecision(assignment, state);
+    if (!decision.body) return;
+    // Written first, so a second run that settles meanwhile does not notify again.
+    writeState(place.checkout.root, { ...state, notified: "monitor" });
+    pi.events.emit("pi-gui:notify", {
+      sessionId: ctx.sessionManager.getSessionId(),
+      body: decision.body,
+    });
   });
 
   pi.on("tool_call", async (event, ctx) => {
@@ -653,6 +677,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
       }
       // Back in discuss or design the spec is open again, so the old approval no longer stands.
       if (target === "discuss" || target === "design") delete next.approvedSpec;
+      delete next.notified;
       writeState(root, { ...next, stage: target });
       nameLead(place);
       showStage(ctx, target);

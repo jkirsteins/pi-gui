@@ -108,7 +108,15 @@ export interface SendMessageToThreadToolDetails {
 /** Event on pi's extension event bus: an extension asks for the thread it runs in to be archived. */
 export const archiveTaskEvent = "pi-gui:archive-task";
 
+/** Event on the bus: an extension says the thread it runs in must send no notifications. */
+export const notificationsMutedEvent = "pi-gui:notifications-muted";
+
+/** Event on the bus: an extension asks for a notification with `body` for the thread it runs in. */
+export const notifyEvent = "pi-gui:notify";
+
 export interface OrchestrationRuntimeBridge {
+  readonly muteNotifications: (ctx: ExtensionContext) => void;
+  readonly notify: (ctx: ExtensionContext, body: string) => Promise<void>;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
   readonly archiveChildThreads: (
@@ -380,6 +388,27 @@ export function createOrchestrationRuntimeExtension(
       }
       bridge.archiveTask(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive request failed:", error);
+      });
+    });
+    pi.events.on(notificationsMutedEvent, (data) => {
+      const ctx = threadContext;
+      if (!ctx || !isRecord(data) || data.sessionId !== ctx.sessionManager.getSessionId()) {
+        return;
+      }
+      bridge.muteNotifications(ctx);
+    });
+    pi.events.on(notifyEvent, (data) => {
+      const ctx = threadContext;
+      if (
+        !ctx ||
+        !isRecord(data) ||
+        data.sessionId !== ctx.sessionManager.getSessionId() ||
+        typeof data.body !== "string"
+      ) {
+        return;
+      }
+      bridge.notify(ctx, data.body).catch((error: unknown) => {
+        console.error("[orchestration] notification request failed:", error);
       });
     });
   };
