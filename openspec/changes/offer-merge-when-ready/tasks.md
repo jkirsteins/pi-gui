@@ -13,4 +13,4 @@
 ## 3. In the app
 
 - [x] 3.1 Write `apps/desktop/tests/core/merge-card.spec.ts` as described in design.md (Decisions, End-to-end test) and make it pass with `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-card.spec.ts`
-- [x] 3.2 Run `node plugins/lifecycle/bin/check-specs.mjs` and `pnpm --filter ./plugins/lifecycle test`; both pass
+- [x] 3.2 Run `node plugins/lifecycle/bin/check-specs.mjs` and `pnpm --dir plugins/lifecycle test`; both pass
