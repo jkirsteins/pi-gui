@@ -209,8 +209,11 @@ test("the lead marks the pull request ready only after review", () => {
 
 test("the reviewer pins the reviewed commit and edits nothing but the review log", () => {
   const reviewer = read("reviewer.md");
-  assert.match(reviewer, /headRefOid/);
-  assert.match(reviewer, /Edit no file except `\.pi\/task\/review-log\.md`/);
+  assert.match(
+    reviewer,
+    /^- [^\n]*headRefOid[^\n]*write the head commit SHA at the top of `\.pi\/task\/review-log\.md`[^\n]*review that commit only/m,
+  );
+  assert.match(reviewer, /^- Edit no file except `\.pi\/task\/review-log\.md`\./m);
 });
 
 test("the reviewer says whether each blocking reproduction was run or reasoned", () => {
@@ -218,6 +221,12 @@ test("the reviewer says whether each blocking reproduction was run or reasoned",
 });
 
 test("a review on the fallback model is reported to the lead and the user", () => {
-  assert.match(read("reviewer.md"), /fallback model/i);
-  assert.match(read("lead.md"), /fallback model/i);
+  assert.match(
+    read("reviewer.md"),
+    /If your thread says you run on the fallback model[^\n]*?, name the fallback model in the report/,
+  );
+  assert.match(
+    read("lead.md"),
+    /^- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model/m,
+  );
 });
