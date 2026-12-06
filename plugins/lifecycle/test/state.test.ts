@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { nodeExec } from "../src/exec.ts";
-import { findCheckout, readBase, readState, writeState } from "../src/state.ts";
+import { findCheckout, loadState, readBase, readState, writeState } from "../src/state.ts";
 
 function repo(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-state-")));
@@ -68,11 +68,19 @@ test("task state written in a worktree is ignored through the shared git folder"
   assert.equal(status.stdout.trim(), "");
 });
 
-test("unreadable task state counts as absent", () => {
+test("unreadable task state is reported apart from missing state", () => {
   const dir = repo();
-  writeState(dir, { stage: "discuss" });
-  writeFileSync(join(dir, ".pi", "task", "state.json"), "{not json");
+  assert.deepEqual(loadState(dir), { missing: true });
+  writeState(dir, { stage: "build" });
+  assert.deepEqual(loadState(dir), { state: { stage: "build" } });
+  const file = join(dir, ".pi", "task", "state.json");
+  writeFileSync(file, "{not json");
+  const corrupt = loadState(dir);
+  assert.ok("error" in corrupt && corrupt.error.length > 0, JSON.stringify(corrupt));
   assert.equal(readState(dir), undefined);
+  writeFileSync(file, '{"stage": "shipping"}');
+  const unknown = loadState(dir);
+  assert.ok("error" in unknown && unknown.error.includes("shipping"), JSON.stringify(unknown));
 });
 
 test("the pull request base comes from the repository's lifecycle file when it has one", () => {

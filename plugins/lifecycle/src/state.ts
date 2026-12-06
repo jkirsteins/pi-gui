@@ -50,14 +50,26 @@ export async function findCheckout(cwd: string, exec: Exec): Promise<Checkout | 
   return { root, primary, isTaskWorktree: root !== primary };
 }
 
-export function readState(root: string): TaskState | undefined {
+export type LoadedState = { state: TaskState } | { missing: true } | { error: string };
+
+export function stateFile(root: string): string {
+  return join(taskDir(root), "state.json");
+}
+
+/** Reads the task state, telling a missing file apart from one that cannot be used. */
+export function loadState(root: string): LoadedState {
+  const file = stateFile(root);
+  if (!existsSync(file)) return { missing: true };
+  let raw: Record<string, unknown>;
   try {
-    const raw = JSON.parse(readFileSync(join(taskDir(root), "state.json"), "utf8")) as Record<
-      string,
-      unknown
-    >;
-    if (!isStage(raw.stage)) return undefined;
-    return {
+    raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  if (!raw || typeof raw !== "object") return { error: "it does not hold a JSON object" };
+  if (!isStage(raw.stage)) return { error: `unknown stage ${JSON.stringify(raw.stage)}` };
+  return {
+    state: {
       stage: raw.stage,
       ...(typeof raw.taskName === "string" ? { taskName: raw.taskName } : {}),
       ...(typeof raw.backlogTask === "string" ? { backlogTask: raw.backlogTask } : {}),
@@ -65,10 +77,14 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
-    };
-  } catch {
-    return undefined;
-  }
+    },
+  };
+}
+
+/** The task state when it is present and valid. */
+export function readState(root: string): TaskState | undefined {
+  const loaded = loadState(root);
+  return "state" in loaded ? loaded.state : undefined;
 }
 
 /**
@@ -118,5 +134,5 @@ function keepOutOfGit(root: string): void {
 export function writeState(root: string, state: TaskState): void {
   mkdirSync(taskDir(root), { recursive: true });
   keepOutOfGit(root);
-  writeFileSync(join(taskDir(root), "state.json"), `${JSON.stringify(state, null, 2)}\n`);
+  writeFileSync(stateFile(root), `${JSON.stringify(state, null, 2)}\n`);
 }
