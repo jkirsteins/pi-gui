@@ -2,8 +2,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { answerText, askError, designSummary, mayAskUser } from "../src/ask.ts";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionUIDialogOptions,
+} from "@earendil-works/pi-coding-agent";
+import { answerText, askError, designSummary, designTabs, mayAskUser } from "../src/ask.ts";
 import {
   ARCHIVE_OPTION,
   ARCHIVE_QUESTION,
@@ -27,6 +31,8 @@ import {
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
+import { pushGuard } from "../src/push-guard.ts";
+import { signalsTaskDone, TASK_DONE_EVENT } from "../src/task-done.ts";
 import {
   parseBacklogTask,
   parseBrief,
@@ -465,6 +471,15 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
   });
 
   pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName === "bash") {
+      // No thread of a task pushes to a branch whose pull request is merged or closed.
+      const command = (event.input as { command?: unknown } | undefined)?.command;
+      if (typeof command !== "string") return;
+      place ??= await locate(ctx);
+      if (!place?.active) return;
+      const reason = await pushGuard(command, ctx.cwd, nodeExec);
+      return reason ? { block: true, reason } : undefined;
+    }
     if (event.toolName !== "edit" && event.toolName !== "write") return;
     place ??= await locate(ctx);
     if (!place?.active) return;
@@ -757,11 +772,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           const verdict = await gateAgent(ctx, "design", readTree(dir, root));
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-          // The signal closes the card when the run is stopped.
+          // The signal closes the card when the run is stopped. pi passes the options through to
+          // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
+          const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+            signal,
+            tabs: designTabs(dir),
+          };
           const approved = await ctx.ui.confirm(
             `Approve design: ${next.taskName}`,
             designSummary(dir, next.change),
-            { signal },
+            options,
           );
           if (!approved)
             return text(
@@ -799,6 +819,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       nameLead(place);
       showStage(ctx, target);
       report.push(`Stage is now ${target}.`);
+      if (signalsTaskDone(assignment, current.stage, target)) {
+        // pi-gui stops the threads this lead started and completes their scheduled tasks.
+        pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
+        report.push("pi-gui stops the threads you started and completes their scheduled tasks.");
+      }
       return text(report.join("\n"));
     },
   });

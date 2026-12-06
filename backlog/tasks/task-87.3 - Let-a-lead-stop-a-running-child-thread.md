@@ -1,10 +1,10 @@
 ---
 id: TASK-87.3
 title: Let a lead stop a running child thread
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T14:43:36Z'
-updated_date: '2026-12-06T20:07:21Z'
+updated_date: '2026-12-06T21:28:58Z'
 labels:
   - orchestration
   - lifecycle
@@ -28,12 +28,12 @@ Constraint to reconcile in design: the archive_child_threads tool guidance says 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A parent thread can stop a running direct child with one tool call: the child's run ends, its queued messages are dropped and it becomes idle
-- [ ] #2 After that call, archive_child_threads archives the child in the same parent turn
-- [ ] #3 Stopping a thread that is not a direct child of the caller is refused with a clear error
-- [ ] #4 The child's transcript shows that its parent stopped it
-- [ ] #5 A parent can send a message that reaches a running child before the child's current turn ends
-- [ ] #6 An Electron or core test covers stopping a child mid-tool-call and then archiving it
+- [x] #1 A parent thread can stop a running direct child with one tool call: the child's run ends, its queued messages are dropped and it becomes idle
+- [x] #2 After that call, archive_child_threads archives the child in the same parent turn
+- [x] #3 Stopping a thread that is not a direct child of the caller is refused with a clear error
+- [x] #4 The child's transcript shows that its parent stopped it
+- [x] #5 A parent can send a message that reaches a running child before the child's current turn ends
+- [x] #6 An Electron or core test covers stopping a child mid-tool-call and then archiving it
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,3 +41,9 @@ Constraint to reconcile in design: the archive_child_threads tool guidance says 
 <!-- SECTION:NOTES:BEGIN -->
 Picked up 2026-12-06 as part of OpenSpec change stop-babysitter-after-merge (with all of TASK-87).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+New stop_child_thread tool (direct children only, reason shown as a note in the child's transcript, child archivable in the same turn); send_message_to_thread urgent: true steers a running recipient. Tests: apps/desktop/tests/core/stop-child-thread.spec.ts. Follow-up TASK-156 (idle-child loophole, failed note). Merged in PR #28 (merge commit 478ffd47, 2026-12-06), OpenSpec change stop-babysitter-after-merge (archived 2026-12-06). Each acceptance criterion is covered by a scenario check in openspec/specs (scheduled-tasks, thread-archive, child-thread-control, push-guard, task-stages, role-instructions). All 24 passed in the PR gate and again on the final head. Review notes filed as TASK-155, TASK-156, TASK-157.
+<!-- SECTION:FINAL_SUMMARY:END -->
