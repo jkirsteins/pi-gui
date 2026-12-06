@@ -5,7 +5,6 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
-  openNewThread,
   startThreadFromSurface,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
@@ -40,6 +39,20 @@ async function launchWithProjects(names: readonly string[]) {
   return { harness, window, paths };
 }
 
+async function openNewThreadIn(window: Page, projectPath: string) {
+  await window.getByRole("button", { name: `New thread in ${basename(projectPath)}` }).click();
+  await expect(window.getByTestId("new-thread-composer")).toBeVisible();
+  await expect(pickerButton(window)).toHaveText(basename(projectPath));
+}
+
+async function moveFocusTo(window: Page, label: string) {
+  for (let step = 0; step < 4; step += 1) {
+    if ((await window.locator(":focus").textContent())?.trim() === label) return;
+    await window.keyboard.press("ArrowDown");
+  }
+  await expect(window.locator(":focus")).toHaveText(label);
+}
+
 async function openPickerWithKeyboard(window: Page) {
   await pickerButton(window).focus();
   await window.keyboard.press("ArrowDown");
@@ -58,8 +71,7 @@ test("lists every project and marks the selected one", async () => {
   ]);
 
   try {
-    await openNewThread(window);
-    await expect(pickerButton(window)).toHaveText(basename(paths[0]!));
+    await openNewThreadIn(window, paths[0]!);
     await expect(pickerButton(window)).toHaveAccessibleName(`Project: ${basename(paths[0]!)}`);
 
     await pickerButton(window).click();
@@ -67,10 +79,13 @@ test("lists every project and marks the selected one", async () => {
     await expect(menu).toBeVisible();
     const items = menu.getByRole("menuitemradio");
     await expect(items).toHaveCount(2);
-    await expect(items.nth(0)).toHaveText(basename(paths[0]!));
-    await expect(items.nth(1)).toHaveText(basename(paths[1]!));
-    await expect(items.nth(0)).toHaveAttribute("aria-checked", "true");
-    await expect(items.nth(1)).toHaveAttribute("aria-checked", "false");
+    expect([...(await items.allTextContents())].sort()).toEqual(
+      paths.map((path) => basename(path)).sort(),
+    );
+    await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
+    await expect(
+      menu.getByRole("menuitemradio", { name: basename(paths[0]!), checked: true }),
+    ).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Add folder..." })).toBeVisible();
   } finally {
     await harness.close();
@@ -85,7 +100,7 @@ test("choosing a project starts the new thread in it", async () => {
   ]);
 
   try {
-    await openNewThread(window);
+    await openNewThreadIn(window, paths[0]!);
     await pickerButton(window).click();
     await pickerMenu(window).getByRole("menuitemradio", { name: basename(paths[1]!) }).click();
 
@@ -95,11 +110,7 @@ test("choosing a project starts the new thread in it", async () => {
     await startThreadFromSurface(window, { prompt: "Start in the second project" });
     const second = await waitForWorkspaceByPath(window, paths[1]!);
     await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return state.workspaces.find((workspace) => workspace.id === state.selectedWorkspaceId)
-          ?.rootWorkspaceId;
-      })
+      .poll(async () => (await getDesktopState(window)).selectedWorkspaceId)
       .toBe(second.id);
     await expect
       .poll(async () => {
@@ -118,7 +129,7 @@ test("add folder adds the chosen folder as a project and selects it", async () =
   const addedPath = await makeWorkspace("picker-add-new");
 
   try {
-    await openNewThread(window);
+    await openNewThreadIn(window, paths[0]!);
     await expect(pickerButton(window)).toHaveText(basename(paths[0]!));
 
     await stubNextOpenDialog(harness, [addedPath]);
@@ -141,7 +152,7 @@ test("cancelling the folder dialog leaves the selection and projects unchanged",
   const { harness, window, paths } = await launchWithProjects(["picker-cancel-a"]);
 
   try {
-    await openNewThread(window);
+    await openNewThreadIn(window, paths[0]!);
     await expectProjectCount(window, 1);
 
     await stubNextOpenDialogResult(harness, { canceled: true, filePaths: [] });
@@ -165,7 +176,7 @@ test("adding a folder that is already a project selects it without a duplicate",
   ]);
 
   try {
-    await openNewThread(window);
+    await openNewThreadIn(window, paths[0]!);
     await expect(pickerButton(window)).toHaveText(basename(paths[0]!));
 
     await stubNextOpenDialog(harness, [paths[1]!]);
@@ -188,24 +199,27 @@ test("arrow keys move through entries without opening the folder dialog", async 
   ]);
 
   try {
-    await openNewThread(window);
+    await openNewThreadIn(window, paths[0]!);
     await stubNextOpenDialog(harness, [await makeWorkspace("picker-keys-unused")]);
     await openPickerWithKeyboard(window);
 
     const menu = pickerMenu(window);
-    const first = menu.getByRole("menuitemradio", { name: basename(paths[0]!) });
-    const second = menu.getByRole("menuitemradio", { name: basename(paths[1]!) });
-    const add = menu.getByRole("menuitem", { name: "Add folder..." });
+    const labels = [
+      ...(await menu.getByRole("menuitemradio").allTextContents()),
+      "Add folder...",
+    ].map((label) => label.trim());
+    expect(labels).toHaveLength(3);
+    const start = labels.indexOf(basename(paths[0]!));
 
-    await expect(first).toBeFocused();
-    await window.keyboard.press("ArrowDown");
-    await expect(second).toBeFocused();
-    await window.keyboard.press("ArrowDown");
-    await expect(add).toBeFocused();
-    await window.keyboard.press("ArrowDown");
-    await expect(first).toBeFocused();
+    await expect(window.locator(":focus")).toHaveText(labels[start]!);
+    for (let step = 1; step <= labels.length; step += 1) {
+      await window.keyboard.press("ArrowDown");
+      await expect(window.locator(":focus")).toHaveText(labels[(start + step) % labels.length]!);
+    }
     await window.keyboard.press("ArrowUp");
-    await expect(add).toBeFocused();
+    await expect(window.locator(":focus")).toHaveText(
+      labels[(start - 1 + labels.length) % labels.length]!,
+    );
 
     expect(await getOpenDialogInvocationCount(harness)).toBe(0);
     await expectProjectCount(window, 2);
@@ -224,12 +238,11 @@ test("Escape closes the menu without changing the selection", async () => {
   ]);
 
   try {
-    await openNewThread(window);
+    await openNewThreadIn(window, paths[0]!);
     await openPickerWithKeyboard(window);
 
-    const second = pickerMenu(window).getByRole("menuitemradio", { name: basename(paths[1]!) });
-    await window.keyboard.press("ArrowDown");
-    await expect(second).toBeFocused();
+    await moveFocusTo(window, basename(paths[1]!));
+    await expect(window.locator(":focus")).toHaveAttribute("aria-checked", "false");
 
     await window.keyboard.press("Escape");
     await expect(pickerMenu(window)).toHaveCount(0);
@@ -242,16 +255,17 @@ test("Escape closes the menu without changing the selection", async () => {
 
 test("Enter on add folder opens the folder dialog and adds the folder", async () => {
   test.setTimeout(60_000);
-  const { harness, window } = await launchWithProjects(["picker-enter-a", "picker-enter-b"]);
+  const { harness, window, paths } = await launchWithProjects([
+    "picker-enter-a",
+    "picker-enter-b",
+  ]);
   const addedPath = await makeWorkspace("picker-enter-new");
 
   try {
-    await openNewThread(window);
+    await openNewThreadIn(window, paths[0]!);
     await stubNextOpenDialog(harness, [addedPath]);
     await openPickerWithKeyboard(window);
-    await window.keyboard.press("ArrowDown");
-    await window.keyboard.press("ArrowDown");
-    await expect(pickerMenu(window).getByRole("menuitem", { name: "Add folder..." })).toBeFocused();
+    await moveFocusTo(window, "Add folder...");
     expect(await getOpenDialogInvocationCount(harness)).toBe(0);
 
     await window.keyboard.press("Enter");

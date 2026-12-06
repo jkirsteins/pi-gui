@@ -479,6 +479,15 @@ export default function App() {
     );
   };
 
+  const handleAddFolder = () => {
+    if (!api) {
+      return;
+    }
+    void updateSnapshot(setSnapshot, () => api.pickWorkspace()).catch((error: unknown) => {
+      console.error("[renderer] pickWorkspace failed", error);
+    });
+  };
+
   const {
     treeModalState,
     forkModalState,
@@ -1113,6 +1122,7 @@ export default function App() {
                 onChangePrompt={newThread.setPrompt}
                 onSelectEnvironment={newThread.setEnvironment}
                 onSelectWorkspace={newThread.selectWorkspace}
+                onAddFolder={handleAddFolder}
                 onSetModel={(provider, modelId) => {
                   newThread.setProvider(provider);
                   newThread.setModelId(modelId);
@@ -1143,6 +1153,11 @@ export default function App() {
                   <div className="session-header__eyebrow">Workspace</div>
                   <h1>Open a folder to start</h1>
                   <p>Add a project folder before creating a new thread.</p>
+                  <div className="empty-panel__actions">
+                    <button className="button button--primary" type="button" onClick={handleAddFolder}>
+                      Add folder...
+                    </button>
+                  </div>
                 </div>
               </section>
             )

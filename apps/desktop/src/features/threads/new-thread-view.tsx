@@ -30,6 +30,7 @@ import type {
 } from "../settings/model-onboarding";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
+import { ProjectPickerMenu } from "./project-picker-menu";
 
 interface NewThreadViewProps {
   readonly workspaces: readonly WorkspaceRecord[];
@@ -59,6 +60,7 @@ interface NewThreadViewProps {
   readonly onChangePrompt: (prompt: string) => void;
   readonly onSelectEnvironment: (environment: NewThreadEnvironment) => void;
   readonly onSelectWorkspace: (workspaceId: string) => void;
+  readonly onAddFolder: () => void;
   readonly onSetModel: (provider: string, modelId: string) => void;
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
@@ -107,6 +109,7 @@ export function NewThreadView({
   onChangePrompt,
   onSelectEnvironment,
   onSelectWorkspace,
+  onAddFolder,
   onSetModel,
   onSetThinking,
   extensionFlags,
@@ -165,20 +168,12 @@ export function NewThreadView({
           </div>
           <div className="new-thread__eyebrow">New thread</div>
           <h1 className="new-thread__title">Let&apos;s build</h1>
-          <label className="new-thread__workspace-picker">
-            <span className="sr-only">Workspace</span>
-            <select
-              className="new-thread__workspace"
-              value={workspace.id}
-              onChange={(event) => onSelectWorkspace(event.target.value)}
-            >
-              {workspaces.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ProjectPickerMenu
+            projects={workspaces}
+            selectedId={workspace.id}
+            onSelect={onSelectWorkspace}
+            onAddFolder={onAddFolder}
+          />
         </div>
 
         <div className="new-thread__composer composer">
