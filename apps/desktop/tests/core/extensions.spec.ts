@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import {
   createNamedThread,
@@ -855,6 +857,39 @@ test("a new thread has the bundled lifecycle tools, prompts and usage warning wi
       expect(systemPrompt(request)).toContain(`<name>${name}</name>`);
     }
     await expect(window.getByTestId("extension-dock-summary")).toContainText(USAGE_WARNING);
+  } finally {
+    await harness.close();
+    await server.close();
+  }
+});
+
+test("a thread in a task worktree of an OpenSpec project runs under the lifecycle with no package installed", async () => {
+  test.setTimeout(90_000);
+  const git = (cwd: string, ...args: string[]) => promisify(execFile)("git", args, { cwd });
+  const server = await startScriptedOpenAiServer(() => ({ text: "model-reply" }));
+  const userDataDir = await makeUserDataDir();
+  const agentDir = await seedScriptedModelAgentDir(userDataDir, server.baseUrl);
+  const repo = await makeGitWorkspace("lifecycle-task-repo");
+  await mkdir(join(repo, "openspec"), { recursive: true });
+  await writeFile(join(repo, "openspec", "config.yaml"), "schema: spec-driven\n");
+  await git(repo, "add", ".");
+  await git(repo, "commit", "-m", "Use OpenSpec");
+  const worktree = `${repo}-task`;
+  await git(repo, "worktree", "add", "-b", "pi/task", worktree);
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [worktree],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    const request = await sendInNewThread(window, server, "Task thread", "hello task");
+    expect(request.toolNames).toContain("set_stage");
+    expect(systemPrompt(request)).toContain("# Task state\n- Stage: discuss");
+    await expect(window.getByTestId("transcript")).toContainText("Lifecycle: role Lead");
+    const state = await readFile(join(worktree, ".pi", "task", "state.json"), "utf8");
+    expect(JSON.parse(state) as unknown).toMatchObject({ stage: "discuss" });
   } finally {
     await harness.close();
     await server.close();
