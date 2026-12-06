@@ -652,12 +652,15 @@ test("read thread shows shell commands and hides double bang output", async () =
     });
 
     expect(result.details?.error).toBeUndefined();
-    const text = result.content.map((part) => part.text ?? "").join("\n");
-    expect(text).toContain("echo shared-out");
-    expect(text).toContain("shared-out");
-    expect(text).toContain("echo private-out");
-    expect(text.replace("echo private-out", "")).not.toContain("private-out");
-    expect(text.indexOf("echo shared-out")).toBeLessThan(text.indexOf("echo private-out"));
+    const lines = result.content.flatMap((part) => (part.text ?? "").split("\n"));
+    const sharedCommand = lines.findIndex((line) => line.endsWith("$ echo shared-out"));
+    const privateCommand = lines.findIndex((line) => line.endsWith("$ echo private-out"));
+    expect(sharedCommand, "the shared command line").toBeGreaterThanOrEqual(0);
+    expect(privateCommand, "the private command line").toBeGreaterThan(sharedCommand);
+    // The output is a line of its own right after its command; the private output is nowhere.
+    expect(lines[sharedCommand + 1]).toBe("shared-out");
+    expect(lines.filter((line) => line === "private-out")).toEqual([]);
+    expect(lines.filter((line) => line.includes("private-out"))).toEqual([lines[privateCommand]]);
     expect(server.requests).toHaveLength(0);
   } finally {
     await harness.close();
