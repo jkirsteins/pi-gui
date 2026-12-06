@@ -126,6 +126,8 @@ export interface WorkspaceOwner {
   selectSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   renameSession(target: WorkspaceSessionTarget, title: string): Promise<DesktopAppState>;
   archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
+  /** Archives every thread `lead` started, children first, leaving `lead` and the selection alone. */
+  archiveDescendants(lead: WorkspaceSessionTarget): Promise<void>;
   /**
    * Archives only if the driver confirms nothing is in flight and the last run outcome
    * is still the one the caller saw; throws instead of reporting.
@@ -156,6 +158,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     selectSession: (target) => selectSession(store, target),
     renameSession: (target, title) => renameSession(store, target, title),
     archiveSession: (target) => archiveSession(store, target),
+    archiveDescendants: (lead) => archiveDescendants(store, lead),
     archiveIdleSession: (sessionRef, expect) => archiveIdleSession(store, sessionRef, expect),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),
@@ -344,24 +347,7 @@ async function archiveSession(
         ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
       false;
     const children = descendantThreads(before.childThreadLinks ?? [], target).filter(isOpen);
-    // Nothing in an archived thread keeps going: its run stops, its queue is dropped and
-    // its scheduled tasks pause.
-    const archived: SessionRef[] = [];
-    try {
-      for (const thread of [...children.reverse(), target]) {
-        const sessionRef = toSessionRef(thread);
-        store.clearPendingAutoTitle(sessionRef);
-        store.unpinSession(sessionRef);
-        // A child's parent is archived with it and is owed no notice; the target's own parent
-        // still hears that its run was stopped.
-        await store.stopThreadRunIfBusy(sessionRef, { dropNotice: thread !== target });
-        await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
-        await store.driver.archiveSession(sessionRef);
-        archived.push(sessionRef);
-      }
-    } finally {
-      await store.pauseScheduledTasksForArchivedThreads(archived);
-    }
+    await archiveThreads(store, [...children.reverse(), target], target);
     const targetWorkspace = before.workspaces.find(
       (workspace) => workspace.id === target.workspaceId,
     );
@@ -378,6 +364,42 @@ async function archiveSession(
         : selectionAfterArchiving(store.workspaceState(), target),
     );
   });
+}
+
+// Nothing in an archived thread keeps going: its run stops, its queue is dropped and its
+// scheduled tasks pause. A thread other than `notified` is owed no notice that its run was stopped.
+async function archiveThreads(
+  store: WorkspaceOwnerHost,
+  threads: readonly WorkspaceSessionTarget[],
+  notified?: WorkspaceSessionTarget,
+): Promise<void> {
+  const archived: SessionRef[] = [];
+  try {
+    for (const thread of threads) {
+      const sessionRef = toSessionRef(thread);
+      store.clearPendingAutoTitle(sessionRef);
+      store.unpinSession(sessionRef);
+      await store.stopThreadRunIfBusy(sessionRef, { dropNotice: thread !== notified });
+      await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
+      await store.driver.archiveSession(sessionRef);
+      archived.push(sessionRef);
+    }
+  } finally {
+    await store.pauseScheduledTasksForArchivedThreads(archived);
+  }
+}
+
+async function archiveDescendants(
+  store: WorkspaceOwnerHost,
+  lead: WorkspaceSessionTarget,
+): Promise<void> {
+  const state = store.workspaceState();
+  const isOpen = (thread: WorkspaceSessionTarget) =>
+    state.workspaces
+      .find((workspace) => workspace.id === thread.workspaceId)
+      ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ?? false;
+  const workers = descendantThreads(state.childThreadLinks ?? [], lead).filter(isOpen);
+  await archiveThreads(store, workers.reverse());
 }
 
 async function archiveIdleSession(

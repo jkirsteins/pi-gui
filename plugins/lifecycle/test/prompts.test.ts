@@ -166,3 +166,24 @@ test("the lead stops the babysitter before merging", () => {
   assert.notEqual(stop, -1, "missing the step that stops the babysitter");
   assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
 });
+
+test("the lead starts each worker role once and sends later work to the same thread", () => {
+  const lead = read("lead.md");
+  const build = section(lead, "Build");
+  assert.match(build, /Start the implementer once/);
+  assert.match(
+    build,
+    /every later piece of work for it[^\n]*same thread with `send_message_to_thread`/i,
+  );
+  assert.match(build, /listed under Task state/);
+  assert.match(build, /second thread for a role is refused/);
+  assert.match(build, /`Unknown thread`[^\n]*archived[^\n]*start a new one/);
+  assert.doesNotMatch(lead, /one implementer at a time/i);
+});
+
+test("the babysitter sends behaviour fixes to the lead and starts no implementer", () => {
+  const text = read("babysitter.md");
+  assert.match(text, /A fix that changes behaviour goes to the lead with `send_message_to_thread`/);
+  assert.doesNotMatch(text, /create_child_thread/);
+  assert.doesNotMatch(text, /Role: implementer/);
+});
