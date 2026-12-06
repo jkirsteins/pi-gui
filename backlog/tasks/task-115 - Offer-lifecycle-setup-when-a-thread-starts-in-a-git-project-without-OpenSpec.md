@@ -4,7 +4,7 @@ title: Offer lifecycle setup when a thread starts in a git project without OpenS
 status: In Progress
 assignee: []
 created_date: '2026-12-06T17:47:31Z'
-updated_date: '2026-12-06T20:18:46Z'
+updated_date: '2026-12-06T20:23:38Z'
 labels:
   - lifecycle
   - plugin
@@ -49,5 +49,5 @@ Decided by the user (2026-12-06, later): be opinionated. Setup is the recommende
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-OpenSpec change: lifecycle-setup-offer (branch pi/we-had-an-agent-im-262744). In design, awaiting the user's approval.
+OpenSpec change: lifecycle-setup-offer (branch pi/we-had-an-agent-im-262744). Design approved by the user 2026-12-06; build in progress.
 <!-- SECTION:NOTES:END -->
