@@ -669,7 +669,10 @@ test("collapsed parent shows the worker count", async () => {
     { selected: "Other thread" },
   );
   try {
-    const summary = row("Parent thread").getByRole("img", { name: "3 worker threads" });
+    const summary = row("Parent thread").getByRole("img", {
+      name: "3 worker threads",
+      exact: true,
+    });
     await expect(summary).toHaveText("3");
     await window.getByRole("button", EXPAND("Parent thread")).click();
     await expect(row("Worker one")).toBeVisible();
