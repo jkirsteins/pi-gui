@@ -28,6 +28,7 @@ import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { WindowOwner } from "./windows/window-owner";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
 import { TurnCheckpointStore } from "./workbench/checkpoint-store";
@@ -1057,6 +1058,11 @@ app
       driverOptions,
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
+      bundledMcpServers: bundledMcpServers({
+        env: process.env,
+        execPath: process.execPath,
+        chromeDevtoolsBin: resolveChromeDevtoolsMcpBin({ isPackaged: app.isPackaged }),
+      }),
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
     windowOwner = new WindowOwner(store, {

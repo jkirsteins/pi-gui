@@ -11,9 +11,9 @@ Write each scenario's named test first, see it fail, then make it pass. Commit a
 
 - [x] 2.1 Add `chrome-devtools-mcp@1.15.0` (exact) to `apps/desktop` dependencies; add its folder to `asarUnpack` in `electron-builder.yml`
 - [x] 2.2 Create `apps/desktop/electron/mcp/bundled-mcp-servers.ts` with the four entries (design D2), including the test-mode replacement through `PI_APP_TEST_BUNDLED_MCP_SERVERS`; unit test `apps/desktop/tests/unit/bundled-mcp-servers.spec.ts` ("the bundled list names the four servers")
-- [ ] 2.3 Add the `bundled-mcp` built-in extension in `packages/pi-sdk-driver` that registers the switched-on servers with `pi.registerMcpServer`, and wire it into both `session-supervisor.ts` and `runtime-supervisor.ts` through their options
-- [ ] 2.4 Core test "a thread calls a bundled server tool without an mcp.json"
-- [ ] 2.5 Core test "an mcp.json server with a bundled server's name replaces it"
+- [x] 2.3 Add the `bundled-mcp` built-in extension in `packages/pi-sdk-driver` that registers the switched-on servers with `pi.registerMcpServer`, and wire it into both `session-supervisor.ts` and `runtime-supervisor.ts` through their options
+- [x] 2.4 Core test "a thread calls a bundled server tool without an mcp.json"
+- [x] 2.5 Core test "an mcp.json server with a bundled server's name replaces it"
 
 ## 3. Settings, badge, sign-in, sign-out, refresh
 

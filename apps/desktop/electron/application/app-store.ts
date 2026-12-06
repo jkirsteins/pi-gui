@@ -8,6 +8,7 @@ import { homedir, hostname } from "node:os";
 import { join, resolve, sep } from "node:path";
 import {
   applyHostUiRequestToExtensionUiState,
+  type BundledMcpServer,
   type GenerateThreadTitleOptions,
   isExtensionUiDialogRequest,
   type McpCliResult,
@@ -202,6 +203,8 @@ export interface DesktopAppStoreOptions {
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
   ) => Promise<string | null | undefined>;
+  /** MCP servers pi-gui adds to every thread; each can be switched off in Settings. */
+  readonly bundledMcpServers?: readonly BundledMcpServer[];
 }
 
 export class DesktopAppStore {
@@ -301,16 +304,22 @@ export class DesktopAppStore {
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
+  private readonly bundledMcpServers: readonly BundledMcpServer[];
+  /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
+  private readonly bundledMcpServerSwitches = new Map<string, boolean>();
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
 
   constructor(options: DesktopAppStoreOptions) {
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
+    this.bundledMcpServers = options.bundledMcpServers ?? [];
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
     const driverOptions: PiSdkDriverConfig = {
       catalogStorage: this.catalogStore,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
+      bundledMcpServers: () =>
+        this.bundledMcpServers.filter((server) => this.isBundledMcpServerEnabled(server.name)),
       extensionFlagValuesForSession: (sessionRef) =>
         this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
       ...(options.generateThreadTitleOverride
@@ -1883,6 +1892,15 @@ export class DesktopAppStore {
   }
 
   /* ── MCP servers (pi's mcp.json) and code mode ─────────── */
+
+  /** The MCP servers pi-gui ships, whether switched on or off. */
+  listBundledMcpServers(): readonly BundledMcpServer[] {
+    return this.bundledMcpServers;
+  }
+
+  isBundledMcpServerEnabled(name: string): boolean {
+    return this.bundledMcpServerSwitches.get(name) ?? true;
+  }
 
   async listMcpServers(workspaceId: string): Promise<McpServersSnapshot> {
     await this.initialize();

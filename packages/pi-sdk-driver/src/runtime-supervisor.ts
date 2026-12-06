@@ -67,6 +67,7 @@ import {
   piAddonDisplay,
   piAddonExtensions,
 } from "./pi-addon-extensions.js";
+import { bundledMcpExtension, type BundledMcpServers } from "./bundled-mcp-extension.js";
 
 export {
   BUILT_IN_PROVIDER_IDS,
@@ -116,6 +117,8 @@ export interface RuntimeSupervisorOptions {
   readonly builtinExtensions?: readonly BuiltinExtension[];
   readonly isBuiltinExtensionEnabled?: BuiltinExtensionEnabled;
   readonly customProviderStore?: CustomProviderStore;
+  /** MCP servers the app adds to every session (see `bundledMcpExtension`). */
+  readonly bundledMcpServers?: BundledMcpServers;
 }
 
 type ResourceScope = "user" | "project";
@@ -133,6 +136,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   private readonly builtinExtensions: readonly BuiltinExtension[];
   private readonly isBuiltinExtensionEnabled: BuiltinExtensionEnabled;
   private readonly customProviderStore: CustomProviderStore;
+  private readonly bundledMcpServers: BundledMcpServers | undefined;
   private readonly contexts = new Map<string, RuntimeContext>();
 
   constructor(options: RuntimeSupervisorOptions = {}) {
@@ -143,6 +147,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     this.builtinExtensions = options.builtinExtensions ?? [];
     this.isBuiltinExtensionEnabled = options.isBuiltinExtensionEnabled ?? (() => true);
     this.customProviderStore = deps.customProviderStore;
+    this.bundledMcpServers = options.bundledMcpServers;
   }
 
   /** What each extension last registered, by its resolved path. See drainExtensionProviders. */
@@ -552,6 +557,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   private inventoryExtensionFactories(): InlineExtension[] {
     return [
       ...piAddonExtensions(),
+      ...(this.bundledMcpServers ? [bundledMcpExtension(this.bundledMcpServers)] : []),
       ...this.builtinExtensions.map(({ name, factory }) => ({ name, factory })),
     ];
   }

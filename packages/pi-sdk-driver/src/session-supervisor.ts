@@ -63,6 +63,7 @@ import {
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
+import { bundledMcpExtension, type BundledMcpServers } from "./bundled-mcp-extension.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -176,6 +177,8 @@ export interface PiSdkDriverOptions {
   readonly builtinExtensions?: readonly BuiltinExtension[];
   /** Opens MCP sign-in pages; pi opens the platform browser when omitted. */
   readonly openUrl?: (url: string) => void;
+  /** MCP servers the app adds to every session; read each time a session loads or reloads. */
+  readonly bundledMcpServers?: BundledMcpServers;
   /** Read each time a session loads or reloads its extensions; defaults to enabled. */
   readonly isBuiltinExtensionEnabled?: BuiltinExtensionEnabled;
   /**
@@ -354,6 +357,7 @@ export class SessionSupervisor {
   private readonly agentDir: string | undefined;
   private readonly builtinExtensions: readonly InlineExtension[];
   private readonly piAddons: readonly InlineExtension[];
+  private readonly bundledMcp: InlineExtension | undefined;
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
@@ -382,6 +386,9 @@ export class SessionSupervisor {
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
+    this.bundledMcp = options.bundledMcpServers
+      ? bundledMcpExtension(options.bundledMcpServers)
+      : undefined;
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
@@ -411,6 +418,7 @@ export class SessionSupervisor {
       resourceLoaderOptions: {
         extensionFactories: [
           ...this.piAddons,
+          ...(this.bundledMcp ? [this.bundledMcp] : []),
           ...this.builtinExtensions,
           {
             name: "pi-gui-plan-limits",
