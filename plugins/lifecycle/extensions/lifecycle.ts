@@ -190,7 +190,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets) {
 
   function muteIfWorker(ctx: ExtensionContext): void {
     if (notificationDecision(assignment, { stage: "discuss" }).muted) {
-      pi.events.emit("pi-gui:notifications-muted", { sessionId: ctx.sessionManager.getSessionId() });
+      pi.events.emit("pi-gui:notifications-muted", {
+        sessionId: ctx.sessionManager.getSessionId(),
+      });
     }
   }
 

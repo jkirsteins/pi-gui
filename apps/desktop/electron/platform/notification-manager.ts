@@ -13,7 +13,6 @@ import { isSessionActivelyViewed } from "../conversation/session-visibility";
 const REPEATED_NOTICE_WINDOW_MS = 30_000;
 
 export class NotificationManager {
-  private readonly mutedSessions = new Set<string>();
   private readonly activeBySession = new Map<string, Electron.Notification>();
   private readonly lastNoticeBySession = new Map<string, { notice: string; at: number }>();
   private latestState: DesktopAppState | undefined;
@@ -28,6 +27,8 @@ export class NotificationManager {
     private readonly getWindow: () => BrowserWindow | null,
     private readonly notificationPermissionService: NotificationPermissionService,
     private readonly selectSessionInWindow?: (sessionRef: SessionRef) => Promise<void>,
+    /** Ids of sessions that must never notify. Filled by extensions, possibly before this manager exists. */
+    private readonly silentSessionIds: ReadonlySet<string> = new Set(),
   ) {}
 
   start(): () => void {
@@ -120,21 +121,20 @@ export class NotificationManager {
     reevaluateVisibility();
   }
 
-  /** The session sends no notification of any kind until the app restarts. */
-  muteSession(sessionRef: SessionRef): void {
-    this.mutedSessions.add(sessionKey(sessionRef));
-  }
-
   /** Shows a notification a session asked for, under the same rules as its own attention requests. */
   async notify(sessionRef: SessionRef, body: string): Promise<void> {
-    if (!Notification.isSupported() || this.mutedSessions.has(sessionKey(sessionRef))) {
+    if (!Notification.isSupported() || this.silentSessionIds.has(sessionRef.sessionId)) {
       return;
     }
     if (this.latestState?.notificationPreferences.attentionNeeded === false) {
       return;
     }
     const window = this.getWindow();
-    if (window && !window.isDestroyed() && isSessionActivelyViewed(this.latestState, sessionRef, window)) {
+    if (
+      window &&
+      !window.isDestroyed() &&
+      isSessionActivelyViewed(this.latestState, sessionRef, window)
+    ) {
       return;
     }
     await this.showNotification(sessionRef, this.titleForSession(sessionRef), body);
@@ -147,7 +147,7 @@ export class NotificationManager {
     if (!Notification.isSupported()) {
       return;
     }
-    if (this.mutedSessions.has(sessionKey(event.sessionRef)) || !this.shouldNotify(event)) {
+    if (this.silentSessionIds.has(event.sessionRef.sessionId) || !this.shouldNotify(event)) {
       return;
     }
 
