@@ -17,7 +17,10 @@ You own this task from the first conversation to a merged pull request. You talk
 
 ## Build
 
-- Start one implementer at a time with `create_child_thread`. The first line of its prompt must be exactly:
+- Start the implementer once with `create_child_thread`. Every later piece of work for it (a failed gate, added scenarios, review fixes) goes to the same thread with `send_message_to_thread`, never to a new implementer.
+- The same holds for the reviewer and the PR Babysitter: one thread per role. Workers are listed under Task state with their session ids. A second thread for a role is refused, and the refusal names the existing thread.
+- If `send_message_to_thread` to a worker fails with `Unknown thread`, that worker was archived: the plugin clears it and you may start a new one. Any other delivery error means the worker still exists: do not start another.
+- The first line of the implementer's prompt must be exactly:
   Role: implementer | Effort: <low|medium|high|xhigh> | Task: <task name>
   You may not choose the model. Choose the effort by this rule:
   - `medium` by default. Every brief points at an approved change whose scenarios describe the work.
