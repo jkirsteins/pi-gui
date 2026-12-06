@@ -970,9 +970,12 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       }),
     );
 
-    const listedNames = new Set(records.map((record) => record.name));
+    // pi loads the first skill under a name, workspace and user skills come first, and it skips
+    // a switched-off one, so only an enabled record shadows a bundled skill.
+    const listedNames = new Set(
+      records.filter((record) => record.enabled).map((record) => record.name),
+    );
     for (const record of await this.buildBuiltinSkillRecords()) {
-      // pi loads the first skill under a name and workspace and user skills come first.
       if (listedNames.has(record.name)) continue;
       listedNames.add(record.name);
       records.push(record);

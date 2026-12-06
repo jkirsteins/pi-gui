@@ -338,6 +338,54 @@ await test(
   },
 );
 
+await test(
+  "a switched-off workspace skill no longer hides the bundled skill of the same name",
+  { timeout: 15_000 },
+  async (t) => {
+    const { agentDir, workspacePath } = await createDirs();
+    const { builtin, skillFile } = await createSkillBuiltin(workspacePath);
+    const ownFile = await writeSkill(
+      join(workspacePath, ".pi", "skills"),
+      SKILL_NAME,
+      "The workspace's own demo skill",
+    );
+    const supervisor = new RuntimeSupervisor({
+      agentDir,
+      builtinExtensions: [builtin],
+      isBuiltinExtensionEnabled: () => true,
+    });
+    const snapshot = await supervisor.setSkillEnabled(
+      { workspaceId: "workspace-1", path: workspacePath },
+      ownFile,
+      false,
+    );
+    assert.deepEqual(
+      snapshot.skills
+        .filter((skill) => skill.name === SKILL_NAME)
+        .map((skill) => ({ filePath: skill.filePath, enabled: skill.enabled }))
+        .sort((a, b) => a.filePath.localeCompare(b.filePath)),
+      [
+        { filePath: skillFile, enabled: true },
+        { filePath: ownFile, enabled: false },
+      ].sort((a, b) => a.filePath.localeCompare(b.filePath)),
+    );
+
+    const session = await openSession(t, {
+      agentDir,
+      workspacePath,
+      builtin,
+      isEnabled: () => true,
+    });
+    assert.deepEqual(session.skills(), [
+      { name: SKILL_NAME, filePath: skillFile },
+      {
+        name: OTHER_SKILL_NAME,
+        filePath: join(workspacePath, "bundled-skills", OTHER_SKILL_NAME, "SKILL.md"),
+      },
+    ]);
+  },
+);
+
 await test("Settings lists a built-in's skills with its switch, once per name", async () => {
   const { agentDir, workspacePath } = await createDirs();
   const { builtin, skillFile } = await createSkillBuiltin(workspacePath);
