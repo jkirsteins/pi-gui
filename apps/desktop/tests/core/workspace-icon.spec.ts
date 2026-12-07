@@ -1,4 +1,5 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
@@ -15,11 +16,27 @@ import {
   writeTinyPng,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import {
+  badFilterPng,
+  bombPng,
+  deflateZeros,
+  flatPng,
+  makePng,
+  noisyPng,
+} from "../helpers/png-fixture";
+import { pngSize } from "../../electron/workspace/workspace-icons/png";
 
 interface IconHooks {
   workspaceIconScans?(): string[];
   setWorkspaceIconPick?(answer: string | null): void;
   workspaceIconsSettled?(): Promise<void>;
+  normalizeWorkspaceIconProbe?(base64: string, extension: string): Promise<Probe>;
+}
+
+interface Probe {
+  maxDelayMs: number;
+  rssGrowthMb: number;
+  icon: { extension: string; width: number; height: number } | null;
 }
 
 async function writeProjectFile(
@@ -461,6 +478,180 @@ test("an inline svg icon is shown inertly", async () => {
       await window.evaluate(() => (window as { __iconScriptRan?: boolean }).__iconScriptRan),
     ).toBeUndefined();
     expect(requested.filter((url) => url.includes("example.invalid"))).toEqual([]);
+  } finally {
+    await closeApp(harness);
+  }
+});
+
+function probe(harness: DesktopHarness, bytes: Buffer, extension: string): Promise<Probe> {
+  return harness.electronApp.evaluate(
+    (_electron, input) => {
+      const hooks = (globalThis as { __PI_APP_TEST_HOOKS?: IconHooks }).__PI_APP_TEST_HOOKS;
+      if (!hooks?.normalizeWorkspaceIconProbe) throw new Error("Icon probe hook is unavailable");
+      return hooks.normalizeWorkspaceIconProbe(input.base64, input.extension);
+    },
+    { base64: bytes.toString("base64"), extension },
+  );
+}
+
+async function jpegOf(harness: DesktopHarness, png: Buffer): Promise<Buffer> {
+  const base64 = await harness.electronApp.evaluate(({ nativeImage }, input) => {
+    return nativeImage
+      .createFromBuffer(Buffer.from(input, "base64"))
+      .toJPEG(100)
+      .toString("base64");
+  }, png.toString("base64"));
+  return Buffer.from(base64, "base64");
+}
+
+function setJpegSize(jpeg: Buffer, width: number, height: number): Buffer {
+  const copy = Buffer.from(jpeg);
+  for (let offset = 2; offset + 9 < copy.length;) {
+    const marker = copy[offset + 1]!;
+    if (marker >= 0xc0 && marker <= 0xc2) {
+      copy.writeUInt16BE(height, offset + 5);
+      copy.writeUInt16BE(width, offset + 7);
+      return copy;
+    }
+    offset += 2 + copy.readUInt16BE(offset + 2);
+  }
+  throw new Error("no frame header");
+}
+
+async function launchForProbe(): Promise<DesktopHarness> {
+  return launchDesktop(await makeUserDataDir(), { initialWorkspaces: [], testMode: "background" });
+}
+
+test("a 1024 pixel icon normalizes without blocking the app", async () => {
+  test.setTimeout(90_000);
+  const harness = await launchForProbe();
+  try {
+    const png = noisyPng(1024);
+    expect(png.length).toBeGreaterThan(2 * 1024 * 1024);
+    expect(png.length).toBeLessThan(5 * 1024 * 1024);
+    const jpeg = await jpegOf(harness, png);
+    for (const [bytes, extension] of [
+      [png, "png"],
+      [jpeg, "jpg"],
+    ] as const) {
+      const result = await probe(harness, bytes, extension);
+      expect(result.icon?.extension, extension).toBe("png");
+      expect(result.icon!.width, extension).toBeLessThanOrEqual(128);
+      expect(result.icon!.height, extension).toBeLessThanOrEqual(128);
+      expect(result.maxDelayMs, extension).toBeLessThan(100);
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an oversized image is rejected before decoding", async () => {
+  test.setTimeout(120_000);
+  const harness = await launchForProbe();
+  try {
+    const rowBytes = 1 + 8000 * 4;
+    const huge = makePng(8000, 8000, { idat: await deflateZeros(rowBytes * 8000) });
+    expect(huge.length).toBeLessThan(400 * 1024);
+    const jpeg = setJpegSize(await jpegOf(harness, flatPng(64, 64)), 8000, 8000);
+    for (const [bytes, extension] of [
+      [huge, "png"],
+      [jpeg, "jpg"],
+    ] as const) {
+      const result = await probe(harness, bytes, extension);
+      expect(result.icon, extension).toBeNull();
+      expect(result.maxDelayMs, extension).toBeLessThan(100);
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a compression bomb is not inflated", async () => {
+  test.setTimeout(180_000);
+  const harness = await launchForProbe();
+  try {
+    const first = await probe(harness, await bombPng(16_384, 0), "png");
+    expect(first.icon).toBeNull();
+    const second = await probe(harness, await bombPng(1024, 1024 * 1024 * 1024), "png");
+    if (second.icon) {
+      expect(second.icon.extension).toBe("png");
+      expect(second.icon.width).toBeLessThanOrEqual(128);
+      expect(second.icon.height).toBeLessThanOrEqual(128);
+    }
+    for (const result of [first, second]) {
+      expect(result.maxDelayMs).toBeLessThan(100);
+      expect(result.rssGrowthMb).toBeLessThan(100);
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
+async function fileListing(directory: string): Promise<string[]> {
+  const names = (await readdir(directory, { recursive: true })).sort();
+  return Promise.all(
+    names.map(async (name) => {
+      const info = await stat(join(directory, name));
+      const content = info.isFile()
+        ? createHash("sha256")
+            .update(await readFile(join(directory, name)))
+            .digest("hex")
+        : "";
+      return `${name} ${info.size} ${info.mtimeMs} ${content}`;
+    }),
+  );
+}
+
+test("a raster icon is stored as a small PNG", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const project = await makeWorkspace("icon-raster-small");
+  await mkdir(join(project, "build"), { recursive: true });
+  await writeFile(join(project, "build", "icon.png"), noisyPng(1024));
+  const before = await fileListing(project);
+  const { harness, window } = await launchProject(userDataDir, project);
+  try {
+    const { workspace, row } = await showFolderWithThread(window, project, "Raster thread");
+    await expectIconLoaded(projectIcon(row));
+    const entry = await savedOutcome(userDataDir, workspace.id);
+    expect(entry?.sourcePath).toBe("build/icon.png");
+    const files = await readdir(join(userDataDir, "workspace-icons"));
+    expect(files).toHaveLength(1);
+    const size = pngSize(await readFile(join(userDataDir, "workspace-icons", files[0]!)));
+    expect(size).toBeDefined();
+    expect(size!.width).toBeLessThanOrEqual(128);
+    expect(size!.height).toBeLessThanOrEqual(128);
+    expect(await fileListing(project)).toEqual(before);
+  } finally {
+    await closeApp(harness);
+  }
+});
+
+test("a broken first inline icon does not hide a later one", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const project = await makeWorkspace("icon-broken-first");
+  const link = (bytes: Buffer) =>
+    `<link rel="icon" href="data:image/png;base64,${bytes.toString("base64")}">`;
+  await writeProjectFile(
+    project,
+    "index.html",
+    `<html><head>${link(badFilterPng(32, 32))}\n${link(flatPng(32, 32))}</head></html>`,
+  );
+  const { harness, window } = await launchProject(userDataDir, undefined);
+  try {
+    await addWorkspaceViaIpc(window, project);
+    const deadline = Date.now() + 10_000;
+    const { workspace, row } = await showFolderWithThread(window, project, "Broken first thread");
+    await expectIconLoaded(projectIcon(row), deadline);
+    const entry = await savedOutcome(userDataDir, workspace.id);
+    expect(entry?.sourcePath).toBe("index.html#icon-2");
+    const files = await readdir(join(userDataDir, "workspace-icons"));
+    expect(files).toHaveLength(1);
+    expect(pngSize(await readFile(join(userDataDir, "workspace-icons", files[0]!)))).toEqual({
+      width: 32,
+      height: 32,
+    });
   } finally {
     await closeApp(harness);
   }

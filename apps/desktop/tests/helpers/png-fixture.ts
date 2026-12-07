@@ -1,4 +1,5 @@
-import { crc32, deflateSync } from "node:zlib";
+import { randomBytes } from "node:crypto";
+import { createDeflate, crc32, deflateSync } from "node:zlib";
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -62,4 +63,41 @@ export function stubDecodeRaster(bytes: Buffer): Buffer | undefined {
   return bytes.length >= 24 && bytes.subarray(1, 4).toString("latin1") === "PNG"
     ? flatPng(4, 4)
     : undefined;
+}
+
+/** Compresses `total` zero bytes without holding them in memory. */
+export async function deflateZeros(total: number): Promise<Buffer> {
+  const zeros = Buffer.alloc(1 << 20);
+  const deflate = createDeflate({ level: 9 });
+  const parts: Buffer[] = [];
+  deflate.on("data", (part: Buffer) => parts.push(part));
+  const finished = new Promise<void>((resolve) => deflate.on("end", resolve));
+  let remaining = total;
+  while (remaining > 0) {
+    const size = Math.min(remaining, zeros.length);
+    remaining -= size;
+    if (!deflate.write(zeros.subarray(0, size))) {
+      await new Promise<void>((resolve) => deflate.once("drain", resolve));
+    }
+  }
+  deflate.end();
+  await finished;
+  return Buffer.concat(parts);
+}
+
+/** A PNG whose IHDR says `side` x `side` 16-bit RGBA and whose IDAT inflates to `extraZeros` more. */
+export async function bombPng(side: number, extraZeros: number): Promise<Buffer> {
+  const rowBytes = 1 + side * 8;
+  return makePng(side, side, {
+    depth: 16,
+    idat: await deflateZeros(rowBytes * side + extraZeros),
+  });
+}
+
+/** A square 8-bit RGBA PNG of random pixels, which hardly compresses. */
+export function noisyPng(side: number): Buffer {
+  const rowBytes = 1 + side * 4;
+  const raw = randomBytes(rowBytes * side);
+  for (let row = 0; row < side; row += 1) raw[row * rowBytes] = 0;
+  return makePng(side, side, { raw });
 }

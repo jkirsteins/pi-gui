@@ -11,7 +11,7 @@ import {
   normalizeIcon,
   normalizeIconBytes,
 } from "../../electron/workspace/workspace-icons/normalize";
-import { badFilterPng, flatPng, makePng, stubDecodeRaster } from "../helpers/png-fixture";
+import { badFilterPng, bombPng, flatPng, makePng, stubDecodeRaster } from "../helpers/png-fixture";
 
 const DECODE = { decodeRaster: stubDecodeRaster };
 import {
@@ -674,23 +674,8 @@ const svgLink = (svg: string, rel = "icon") =>
 
 test("a compression bomb in index.html is listed without inflating it", async () => {
   test.setTimeout(60_000);
-  const zeros = Buffer.alloc(1 << 20);
   // 16384x16384 needs about 2.8 MB of base64, over the 1 MiB index.html limit; 8192x8192 fits.
-  const side = 8_192;
-  const rowBytes = 1 + side * 8;
-  const idat = (await import("node:zlib")).createDeflate();
-  const parts: Buffer[] = [];
-  idat.on("data", (part: Buffer) => parts.push(part));
-  const finished = new Promise<void>((resolve) => idat.on("end", resolve));
-  let remaining = rowBytes * side;
-  while (remaining > 0) {
-    const size = Math.min(remaining, zeros.length);
-    if (!idat.write(zeros.subarray(0, size))) await new Promise((r) => idat.once("drain", r));
-    remaining -= size;
-  }
-  idat.end();
-  await finished;
-  const bomb = makePng(side, side, { idat: Buffer.concat(parts) });
+  const bomb = await bombPng(8_192, 0);
   expect(bomb.length).toBeLessThan(4 * 1024 * 1024);
   const root = await project({ "index.html": pngLink(bomb) });
   const histogram = monitorEventLoopDelay({ resolution: 5 });
