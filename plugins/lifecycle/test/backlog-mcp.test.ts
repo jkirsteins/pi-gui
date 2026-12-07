@@ -33,20 +33,30 @@ async function startThread(listener?: (offer: Record<string, unknown>) => void) 
   const handlers = new Map<string, Handler[]>();
   const registered: { name: string; config: Record<string, unknown> }[] = [];
   const offers: Record<string, unknown>[] = [];
+  const timeline: string[] = [];
+  const listeners = new Map<string, ((data: unknown) => void)[]>();
   const pi = {
     on: (name: string, handler: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: () => undefined,
     registerFlag: () => {},
     getFlag: () => undefined,
-    registerMcpServer: (name: string, config: Record<string, unknown>) =>
-      registered.push({ name, config }),
-    unregisterMcpServer: () => undefined,
+    registerMcpServer: (name: string, config: Record<string, unknown>) => {
+      registered.push({ name, config });
+      timeline.push(`register ${String(config.url ?? config.command)}`);
+    },
+    unregisterMcpServer: (name: string) => {
+      timeline.push(`unregister ${name}`);
+    },
     appendEntry: () => undefined,
     getSessionName: () => undefined,
     setSessionName: () => undefined,
     events: {
+      on: (channel: string, handler: (data: unknown) => void) => {
+        listeners.set(channel, [...(listeners.get(channel) ?? []), handler]);
+      },
       emit: (channel: string, data: Record<string, unknown>) => {
+        for (const handler of listeners.get(channel) ?? []) handler(data);
         if (channel !== "pi-gui:shared-mcp-server") return;
         offers.push(data);
         listener?.(data);
@@ -61,7 +71,13 @@ async function startThread(listener?: (offer: Record<string, unknown>) => void) 
   };
   lifecycle(pi as never);
   for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
-  return { project, registered, offers };
+  return {
+    project,
+    registered,
+    offers,
+    timeline,
+    emit: (channel: string) => pi.events.emit(channel, {}),
+  };
 }
 
 test("the backlog server goes through the shared MCP hub when the offer is accepted", async () => {
@@ -130,4 +146,39 @@ test("a failed hub address falls back to the local backlog command", async () =>
   assert.deepEqual(config.toolExposure, DIRECT_TOOLS);
   assert.equal("url" in config, false);
   assert.equal("headers" in config, false);
+});
+
+test("when the shared addresses are lost the backlog server is unregistered at once and offered again", async () => {
+  const first: Address = {
+    url: "http://127.0.0.1:4000/mcp/old",
+    headers: { Authorization: "Bearer old" },
+  };
+  const second: Address = {
+    url: "http://127.0.0.1:5000/mcp/new",
+    headers: { Authorization: "Bearer new" },
+  };
+  const answers: Promise<Address>[] = [Promise.resolve(first)];
+  const { registered, offers, timeline, emit } = await startThread((offer) => {
+    const next = answers.shift();
+    if (next) (offer.accept as (given: Promise<Address>) => void)(next);
+  });
+  assert.deepEqual(timeline, [`register ${first.url}`]);
+
+  let release: (address: Address) => void = () => undefined;
+  answers.push(new Promise((resolve) => (release = resolve)));
+  emit("pi-gui:shared-mcp-servers-lost");
+  // The old address is dropped before anything else: no request can go to it.
+  assert.deepEqual(timeline, [`register ${first.url}`, "unregister backlog"]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(offers.length, 2);
+  assert.deepEqual(timeline, [`register ${first.url}`, "unregister backlog"]);
+
+  release(second);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(timeline, [
+    `register ${first.url}`,
+    "unregister backlog",
+    `register ${second.url}`,
+  ]);
+  assert.equal(registered.at(-1)?.config.url, second.url);
 });

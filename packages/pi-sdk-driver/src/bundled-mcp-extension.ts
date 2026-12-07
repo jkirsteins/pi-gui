@@ -42,7 +42,15 @@ export type SharedMcpServer = (
   request: SharedMcpServerRequest,
 ) => Promise<SharedMcpServerAddress> | undefined;
 
+/**
+ * Tells the app when the servers behind its shared addresses are lost, for example when the hub
+ * exits. The listener runs at once and the app then gives new addresses. Returns how to stop listening.
+ */
+export type SharedMcpServersLost = (listener: () => void) => () => void;
+
 export const SHARED_MCP_SERVER_EVENT = "pi-gui:shared-mcp-server";
+/** Emitted on pi's event bus when shared addresses are lost, so an extension that registered one offers it again. */
+export const SHARED_MCP_SERVERS_LOST_EVENT = "pi-gui:shared-mcp-servers-lost";
 
 /**
  * Registers the app's bundled MCP servers with `pi.registerMcpServer()`, so pi's `mcp` extension
@@ -56,6 +64,7 @@ export const SHARED_MCP_SERVER_EVENT = "pi-gui:shared-mcp-server";
 export function bundledMcpExtension(
   servers: BundledMcpServers,
   sharedMcpServer?: SharedMcpServer,
+  onSharedMcpServersLost?: SharedMcpServersLost,
 ): InlineExtension {
   return {
     name: "pi-gui-bundled-mcp",
@@ -86,30 +95,50 @@ export function bundledMcpExtension(
         }
       });
 
-      if (scoped.length === 0) return;
+      const register = async (
+        server: BundledMcpServer,
+        session: { sessionId: string; cwd: string },
+      ) => {
+        const address = await Promise.resolve(
+          sharedMcpServer?.({ name: server.name, session }),
+        ).catch((error: unknown) => {
+          console.warn(`[pi-gui] no shared address for MCP server "${server.name}":`, error);
+          return undefined;
+        });
+        try {
+          pi.registerMcpServer(
+            server.name,
+            address ? sharedConfig(server.config, address) : server.config,
+          );
+        } catch (error) {
+          console.warn(`[pi-gui] bundled MCP server "${server.name}" not registered:`, error);
+        }
+      };
+
+      let stopListening: (() => void) | undefined;
+      pi.on("session_shutdown", () => {
+        stopListening?.();
+        stopListening = undefined;
+      });
       pi.on("session_start", async (_event, ctx) => {
         const session = {
           sessionId: ctx.sessionManager.getSessionId(),
           cwd: ctx.sessionManager.getCwd?.() ?? ctx.cwd,
         };
-        await Promise.all(
-          scoped.map(async (server) => {
-            const address = await Promise.resolve(
-              sharedMcpServer?.({ name: server.name, session }),
-            ).catch((error: unknown) => {
-              console.warn(`[pi-gui] no shared address for MCP server "${server.name}":`, error);
-              return undefined;
-            });
+        stopListening?.();
+        stopListening = onSharedMcpServersLost?.(() => {
+          // Stop using the old addresses now: whatever listens there next must get no request.
+          for (const server of scoped) {
             try {
-              pi.registerMcpServer(
-                server.name,
-                address ? sharedConfig(server.config, address) : server.config,
-              );
+              pi.unregisterMcpServer(server.name);
             } catch (error) {
-              console.warn(`[pi-gui] bundled MCP server "${server.name}" not registered:`, error);
+              console.warn(`[pi-gui] bundled MCP server "${server.name}" not unregistered:`, error);
             }
-          }),
-        );
+          }
+          pi.events.emit(SHARED_MCP_SERVERS_LOST_EVENT, {});
+          Promise.all(scoped.map((server) => register(server, session))).catch(() => undefined);
+        });
+        await Promise.all(scoped.map((server) => register(server, session)));
       });
     },
   };

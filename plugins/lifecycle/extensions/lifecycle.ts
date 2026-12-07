@@ -207,6 +207,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     return readState(p.checkout.root) ?? { stage: "discuss" };
   }
 
+  /** Whether the backlog server is registered by an address an app gave, which it can lose. */
+  let backlogViaApp = false;
+  let listeningForLoss = false;
   /** Connects Backlog.md's MCP server. Its process must be restarted to notice a new backlog. */
   async function registerBacklog(p: Place, restart = false): Promise<void> {
     p.hasBacklog = hasBacklog(p.checkout.primary);
@@ -219,6 +222,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       }
     }
     backlogRegistered = true;
+    backlogViaApp = false;
     // A GUI app started from the Dock has a short PATH, so resolve the binary through a login shell.
     const found = await nodeExec("bash", ["-lc", "command -v backlog"], {
       cwd: p.checkout.primary,
@@ -250,6 +254,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         const { url, headers } = await offer.address;
         const { command: _command, args: _args, env: _env, ...kept } = config;
         registration = { ...kept, url, headers };
+        backlogViaApp = true;
+        if (!listeningForLoss) {
+          listeningForLoss = true;
+          // The app says when its shared addresses are lost: stop using the old one at once and
+          // register again, which waits for the new address or falls back to the local command.
+          pi.events.on("pi-gui:shared-mcp-servers-lost", () => {
+            if (!backlogViaApp) return;
+            registerBacklog(p, true).catch((error: unknown) =>
+              console.warn("[lifecycle] backlog MCP server not registered again:", error),
+            );
+          });
+        }
       } catch (error) {
         console.warn(
           "[lifecycle] shared backlog MCP server unavailable, starting it locally:",

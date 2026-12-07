@@ -111,10 +111,14 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
   const definitions = new Map<string, McpServerDefinition>();
   const copies = new Map<string, Copy>();
   const starting = new Map<string, Promise<Copy>>();
+  /** The server name of each route that has had a copy start. */
+  const routeNames = new Map<string, string>();
   const readers = new Map<string, Promise<SavedAnswers>>();
   const readerCopies = new Set<McpCopyInfo>();
   /** Servers whose process is starting, by name, so a switch-off can end them before they connect. */
   const connecting = new Map<string, Set<StdioTransport>>();
+  /** Processes that only read a server's answers, by name, from their start until they are closed. */
+  const readerProcesses = new Map<string, Set<StdioTransport>>();
   /** Servers switched off: nothing starts for them until a route of the name is defined again. */
   const stopped = new Set<string>();
   const sessions = new Map<string, Session>();
@@ -227,6 +231,9 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
 
   async function readAnswers(definition: McpServerDefinition): Promise<SavedAnswers> {
     const { client, transport, pid } = await connect(definition);
+    const live = readerProcesses.get(definition.name) ?? new Set<StdioTransport>();
+    live.add(transport);
+    readerProcesses.set(definition.name, live);
     const info: McpCopyInfo = { name: definition.name, scopeKey: ANSWERS_SCOPE_KEY, pid };
     readerCopies.add(info);
     publishCopies();
@@ -241,6 +248,7 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
     } finally {
       await client.close().catch(() => undefined);
       await transport.close().catch(() => undefined);
+      live.delete(transport);
       readerCopies.delete(info);
       publishCopies();
     }
@@ -318,6 +326,7 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
     let pending = starting.get(definition.route);
     if (!pending) {
       pending = startCopy(definition).finally(() => starting.delete(definition.route));
+      routeNames.set(definition.route, definition.name);
       starting.set(definition.route, pending);
     }
     return pending;
@@ -576,10 +585,15 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
         if (definition.name === name) definitions.delete(route);
       }
       await Promise.all([
-        ...[...(connecting.get(name) ?? [])].map((transport) =>
-          transport.close().catch(() => undefined),
+        ...[...(connecting.get(name) ?? []), ...(readerProcesses.get(name) ?? [])].map(
+          (transport) => transport.close().catch(() => undefined),
         ),
         stopWhere((copy) => copy.definition.name === name),
+      ]);
+      // Their processes are gone, so the readers and starts that held them end at once.
+      await Promise.allSettled([
+        readers.get(name),
+        ...[...starting].filter(([route]) => routeNames.get(route) === name).map(([, p]) => p),
       ]);
     },
     expireIdle: () => stopWhere((copy) => copy.inflight === 0),

@@ -32,6 +32,11 @@ export interface SharedMcpServersOptions {
     cwd: string,
   ) => Promise<{ readonly key: string; readonly folder: string }>;
   readonly launchHub: () => HubProcess;
+  /**
+   * The `backlog` executable main trusts, found the way the lifecycle finds it. An offer only says
+   * that the backlog server wants a copy; the executable that runs is never the one it names.
+   */
+  readonly resolveBacklog: () => Promise<string>;
   /** How long main waits before it starts a hub again after it exited. */
   readonly restartDelayMs?: number;
   /** Also bounds how long a session waits for the hub's address. */
@@ -42,16 +47,16 @@ const RESTART_DELAY_MS = 1_000;
 const READY_TIMEOUT_MS = 15_000;
 
 /**
- * Whether a backlog offer is the one the lifecycle makes: the `backlog` executable run as
- * `mcp start`, with only `BACKLOG_CWD` set to the offered project. The hub never runs a command
- * an arbitrary extension chose.
+ * Whether a backlog offer has the shape the lifecycle makes: `backlog mcp start` with only
+ * `BACKLOG_CWD` set to the offered project. The offered path is not trusted: main runs the
+ * executable it resolved itself.
  */
 export function isBacklogOffer(offer: {
   readonly name: string;
   readonly scope: string;
   readonly project: unknown;
   readonly config: McpServerConfig;
-}): offer is typeof offer & { project: string; config: { command: string } } {
+}): offer is typeof offer & { project: string } {
   const { config, project } = offer;
   if (offer.name !== "backlog" || offer.scope !== "project") return false;
   if (typeof project !== "string" || !isAbsolute(project)) return false;
@@ -90,6 +95,9 @@ export class SharedMcpServers {
   private markReady: (port: number) => void = () => undefined;
   private readySettled = false;
   private portTaken = false;
+  private everReady = false;
+  private backlogCommand: Promise<string> | undefined;
+  private readonly lostListeners = new Set<() => void>();
   private mirror: readonly McpCopyInfo[] = [];
   private nextAck = 1;
   private disposed = false;
@@ -125,8 +133,17 @@ export class SharedMcpServers {
     }
     const { offer } = request;
     if (!isBacklogOffer(offer)) return undefined;
-    return this.addressOf(
-      this.define(offer.name, `project:${offer.project}`, offer.config, offer.project),
+    const { project } = offer;
+    this.backlogCommand ??= this.options.resolveBacklog();
+    return this.backlogCommand.then((command) =>
+      this.addressOf(
+        this.define(
+          offer.name,
+          `project:${project}`,
+          { command, args: ["mcp", "start"], env: { BACKLOG_CWD: project } },
+          project,
+        ),
+      ),
     );
   }
 
@@ -158,8 +175,17 @@ export class SharedMcpServers {
     return this.mirror;
   }
 
-  hubInfo(): { readonly pid: number | undefined; readonly port: number } {
-    return { pid: this.listening ? this.hub?.pid : undefined, port: this.port };
+  hubInfo(): { readonly pid: number | undefined; readonly port: number; readonly token: string } {
+    return { pid: this.listening ? this.hub?.pid : undefined, port: this.port, token: this.token };
+  }
+
+  /**
+   * Called when the hub exits, before anything else, so a session stops using its address at once:
+   * it asks for a new one, which waits for the next hub. Returns how to stop listening.
+   */
+  onHubLost(listener: () => void): () => void {
+    this.lostListeners.add(listener);
+    return () => this.lostListeners.delete(listener);
   }
 
   dispose(): void {
@@ -247,6 +273,7 @@ export class SharedMcpServers {
         this.port = message.port;
         this.listening = true;
         this.readySettled = true;
+        this.everReady = true;
         for (const definition of this.definitions.values()) {
           hub.postMessage({ type: "define", definition });
         }
@@ -268,11 +295,20 @@ export class SharedMcpServers {
         this.readySettled = false;
         this.ready = new Promise((resolve) => (this.markReady = resolve));
       }
+      // Whatever listens on the old port next may have seen the token, so every hub gets its own.
+      this.token = randomBytes(32).toString("base64url");
       if (this.portTaken) {
-        // Sessions still send the old token to whatever owns the old port, so it dies with it.
-        console.warn(`[pi-gui] mcp hub port ${this.port} is taken; moving with a new access token`);
+        console.warn(`[pi-gui] mcp hub port ${this.port} is taken; moving to another port`);
         this.port = 0;
-        this.token = randomBytes(32).toString("base64url");
+      }
+      if (this.everReady && !this.disposed) {
+        for (const listener of [...this.lostListeners]) {
+          try {
+            listener();
+          } catch (error) {
+            console.error("[pi-gui] mcp hub loss listener failed:", error);
+          }
+        }
       }
       this.mirror = [];
       for (const resolve of this.acks.values()) resolve();

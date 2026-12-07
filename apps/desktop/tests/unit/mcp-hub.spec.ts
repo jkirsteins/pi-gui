@@ -191,6 +191,40 @@ test("the hub refuses requests without its access token", async () => {
         (await request(url, "DELETE", { authorization: `Bearer ${token}`, session })).status,
       ).toBe(200);
     }
+    // A valid session id does not stand in for the token, on any method of either route.
+    for (const url of routes) {
+      const session =
+        (await request(url, "POST", { authorization: `Bearer ${token}` })).headers.get(
+          "mcp-session-id",
+        ) ?? "";
+      expect(session).not.toBe("");
+      for (const method of methods) {
+        for (const authorization of [undefined, "Bearer wrong", `Bearer ${token}x`]) {
+          const refused = await request(url, method, {
+            session,
+            ...(authorization ? { authorization } : {}),
+            body: { jsonrpc: "2.0", id: 3, method: "tools/list" },
+          });
+          expect(refused.status, `${method} ${url} with a valid session and ${authorization}`).toBe(
+            401,
+          );
+        }
+      }
+      // The session still works with the token: the refusals did not end it.
+      const listed = await request(url, "POST", {
+        authorization: `Bearer ${token}`,
+        session,
+        body: { jsonrpc: "2.0", id: 4, method: "tools/list" },
+      });
+      expect(listed.status).toBe(200);
+      const calls = await request(rig.url("pid"), "POST", {
+        session,
+        body: { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "whoami" } },
+      });
+      expect(calls.status).toBe(401);
+    }
+    expect(rig.pidsSeen.size).toBeLessThanOrEqual(1);
+
     // Only the answers were read: nothing a thread uses was started.
     expect(rig.hub.copies()).toEqual([]);
 
@@ -465,5 +499,32 @@ test("a call during a stop waits for the old process to exit before it starts an
     expect(alive(first)).toBe(false);
     await expiring;
     expect(rig.hub.copies().map((copy) => copy.pid)).toEqual([second]);
+  });
+});
+
+test("a switch-off ends an answers reader that is blocked in tools/list", async () => {
+  await withRig(async (rig) => {
+    const dir = await mkdtemp(join(tmpdir(), "mcp-hub-gate-"));
+    const log = join(dir, "starts.log");
+    const gate = join(dir, "gate");
+    rig.define("pid", {
+      env: { PID_MCP_LOG: log, PID_MCP_GATE: gate, PID_MCP_GATE_METHOD: "tools/list" },
+    });
+    const connecting = rig.connect("pid").then(
+      () => "connected",
+      (error: Error) => error.message,
+    );
+    const [reader] = await waitForStarts(log, 1);
+    // The reader finished MCP initialize and now waits inside tools/list.
+    await expect.poll(() => rig.hub.copies().map((copy) => copy.scopeKey)).toEqual(["answers"]);
+    expect(alive(reader!)).toBe(true);
+
+    await rig.hub.stop("pid");
+    expect(alive(reader!)).toBe(false);
+    expect(rig.hub.copies()).toEqual([]);
+    await writeFile(gate, "");
+    expect(await connecting).not.toBe("connected");
+    const saved = await readFile(rig.savedAnswersPath, "utf8").catch(() => "{}");
+    expect(Object.keys(JSON.parse(saved) as object)).not.toContain("pid");
   });
 });

@@ -17,7 +17,7 @@ This change lands before TASK-147 (pi out of Electron main). It does not need pi
 - **Start on first use.** The hub answers a session's connection (`initialize`, `tools/list`) from a saved copy of the server's answers. It starts the server only when a thread uses it: a tool call, or a resource read. A thread that never uses a server starts nothing. A server with no saved answers is started once to read them and then stopped.
 - **Stop when idle.** A copy stops after 10 minutes without use and starts again on the next use.
 - **No Dock icons.** A server whose command is the app's main executable runs with the hub's own executable, the Electron Helper, which macOS treats as a background UI element.
-- **Crashes stay small.** A server that exits fails only the calls waiting on it, with an error that names it, and the next call starts a new copy. Main restarts a crashed hub at the same address with the same token.
+- **Crashes stay small.** A server that exits fails only the calls waiting on it, with an error that names it, and the next call starts a new copy. Main restarts a crashed hub on the same port when it is free, with a new token, and open sessions drop the old address at once and register the new one.
 - **The lifecycle's backlog server** is offered to pi-gui on pi's event bus. pi-gui accepts it as a `project` server. In plain pi nobody accepts, and the lifecycle registers the local `backlog mcp start` command as today, so the lifecycle stays generic and does not import pi-gui.
 - Settings reads a hub server's status from the saved answers, so opening Settings starts no server. Switching a bundled server off also stops its running copies.
 

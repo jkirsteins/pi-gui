@@ -40,6 +40,8 @@ function fakeHubs(options: { readonly autoReady?: (launch: number) => number | u
   return { launches, launchHub };
 }
 
+const TRUSTED_BACKLOG = "/trusted/bin/backlog";
+
 function git(cwd: string, ...args: string[]): void {
   execFileSync("git", args, { cwd, stdio: "pipe" });
 }
@@ -89,6 +91,7 @@ test("scope keys group sessions by app, project and thread", async () => {
     servers: () => servers,
     projectForCwd: projectOf,
     launchHub,
+    resolveBacklog: () => Promise.resolve(TRUSTED_BACKLOG),
   });
   await shared.start();
 
@@ -138,6 +141,7 @@ test("main accepts only the backlog offer", async () => {
     servers: () => [],
     projectForCwd: (cwd) => Promise.resolve({ key: cwd, folder: cwd }),
     launchHub,
+    resolveBacklog: () => Promise.resolve(TRUSTED_BACKLOG),
   });
   await shared.start();
 
@@ -178,15 +182,22 @@ test("main accepts only the backlog offer", async () => {
     definition: {
       name: "backlog",
       scopeKey: "project:/work/p",
-      command: "/opt/homebrew/bin/backlog",
+      command: TRUSTED_BACKLOG,
       args: ["mcp", "start"],
       env: { BACKLOG_CWD: "/work/p" },
       cwd: "/work/p",
     },
   });
-  // A bare command name, which the lifecycle uses when it cannot find the binary, is the same server.
-  expect(shared.sharedMcpServer(offer({ command: "backlog" }))).toBeDefined();
-  expect(defines()).toHaveLength(2);
+  // The offered path is never run: another file named backlog starts the executable main trusts.
+  for (const command of ["backlog", "/tmp/evil/backlog", "/opt/homebrew/bin/backlog"]) {
+    const before = defines().length;
+    expect(await shared.sharedMcpServer(offer({ command }))).toBeDefined();
+    const added = defines().slice(before);
+    expect(added).toHaveLength(1);
+    expect(added[0], command).toMatchObject({
+      definition: { command: TRUSTED_BACKLOG, args: ["mcp", "start"] },
+    });
+  }
 
   const refused = [
     offer({ args: ["serve", "--evil"] }),
@@ -205,10 +216,10 @@ test("main accepts only the backlog offer", async () => {
   for (const request of refused) {
     expect(shared.sharedMcpServer(request), JSON.stringify(request)).toBeUndefined();
   }
-  expect(defines()).toHaveLength(2);
+  expect(defines()).toHaveLength(4);
 });
 
-test("a hub that cannot listen on its old port restarts on a new port with a new access token", async () => {
+test("a restarted hub gets a new access token, on the old port when it is free and on a new one when it is taken", async () => {
   const { launches, launchHub } = fakeHubs({
     autoReady: (launch) => (launch === 1 ? 4321 : undefined),
   });
@@ -219,6 +230,7 @@ test("a hub that cannot listen on its old port restarts on a new port with a new
     servers: () => servers,
     projectForCwd: (cwd) => Promise.resolve({ key: cwd, folder: cwd }),
     launchHub,
+    resolveBacklog: () => Promise.resolve(TRUSTED_BACKLOG),
     wait: restartsOnly,
   });
   await shared.start();
@@ -230,18 +242,20 @@ test("a hub that cannot listen on its old port restarts on a new port with a new
     if (start?.type !== "start") throw new Error("no start");
     return start;
   };
-  // A crash with the old port still free keeps both.
+  // A crash with the old port still free keeps the port; the token still changes, because a
+  // listener that took the port in the meantime may have seen it.
   launches[0]!.exit();
   await expect.poll(() => launches.length).toBe(2);
   expect(started(1).port).toBe(4321);
-  expect(started(1).token).toBe(started(0).token);
+  expect(started(1).token).not.toBe(started(0).token);
 
   // Another program took the port: the hub says so and exits.
   launches[1]!.emit({ type: "port-taken" });
   launches[1]!.exit();
   await expect.poll(() => launches.length).toBe(3);
   expect(started(2).port).toBe(0);
-  expect(started(2).token).not.toBe(started(0).token);
+  expect(started(2).token).not.toBe(started(1).token);
+  expect(new Set([started(0).token, started(1).token, started(2).token]).size).toBe(3);
   launches[2]!.emit({ type: "ready", port: 5555 });
 
   const later = await shared.sharedMcpServer({ name: "app-server", session });
@@ -273,6 +287,7 @@ test("waiters of a hub that exits before it is ready are served by the next hub"
     servers: () => servers,
     projectForCwd: (cwd) => Promise.resolve({ key: cwd, folder: cwd }),
     launchHub,
+    resolveBacklog: () => Promise.resolve(TRUSTED_BACKLOG),
     wait,
   });
   const started = shared.start();
@@ -303,6 +318,7 @@ test("a hub that is never ready fails the waiting address so a session falls bac
     servers: () => servers,
     projectForCwd: (cwd) => Promise.resolve({ key: cwd, folder: cwd }),
     launchHub,
+    resolveBacklog: () => Promise.resolve(TRUSTED_BACKLOG),
     wait,
   });
   shared.start().catch(() => undefined);
@@ -327,6 +343,7 @@ test("a server that is switched off gets no address and its routes are forgotten
     wait: restartsOnly,
     projectForCwd: (cwd) => Promise.resolve({ key: cwd, folder: cwd }),
     launchHub,
+    resolveBacklog: () => Promise.resolve(TRUSTED_BACKLOG),
   });
   await shared.start();
   const session = { sessionId: "s", cwd: "/w" };
@@ -338,4 +355,39 @@ test("a server that is switched off gets no address and its routes are forgotten
   launches[0]!.exit();
   await expect.poll(() => launches.length).toBe(2);
   expect(launches[1]!.sent.filter((message) => message.type === "define")).toHaveLength(0);
+});
+
+test("main tells sessions the moment the hub exits, before the next hub starts", async () => {
+  const { launches, launchHub } = fakeHubs({
+    autoReady: (launch) => (launch === 1 ? 4321 : undefined),
+  });
+  const { waits, wait } = controlledWaits();
+  const shared = new SharedMcpServers({
+    appExecPath: "/app",
+    savedAnswersPath: "/data/servers.json",
+    homeDir: "/home/u",
+    servers: () => servers,
+    projectForCwd: (cwd) => Promise.resolve({ key: cwd, folder: cwd }),
+    launchHub,
+    resolveBacklog: () => Promise.resolve(TRUSTED_BACKLOG),
+    wait,
+  });
+  await shared.start();
+  const lost: number[] = [];
+  const stop = shared.onHubLost(() => lost.push(launches.length));
+  launches[0]!.exit();
+  // The listener ran at once, while only the first hub had been launched.
+  expect(lost).toEqual([1]);
+  // A session that asks again waits for the next hub instead of getting the old port.
+  const again = shared.sharedMcpServer({
+    name: "app-server",
+    session: { sessionId: "s", cwd: "/w" },
+  });
+  waits.find((entry) => entry.ms === 1_000)!.elapse();
+  await expect.poll(() => launches.length).toBe(2);
+  launches[1]!.emit({ type: "ready", port: 4322 });
+  expect((await again)?.url).toContain(":4322/");
+  stop();
+  launches[1]!.exit();
+  expect(lost).toEqual([1]);
 });

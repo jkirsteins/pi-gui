@@ -11,6 +11,7 @@ import {
 function fakePi() {
   const events = new EventEmitter();
   const registered: { name: string; config: McpServerConfig }[] = [];
+  const timeline: string[] = [];
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
   const pi = {
     events: {
@@ -19,9 +20,15 @@ function fakePi() {
     },
     on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) =>
       handlers.set(name, handler),
-    registerMcpServer: (name: string, config: McpServerConfig) => registered.push({ name, config }),
+    registerMcpServer: (name: string, config: McpServerConfig) => {
+      registered.push({ name, config });
+      timeline.push(`register ${name}`);
+    },
+    unregisterMcpServer: (name: string) => {
+      timeline.push(`unregister ${name}`);
+    },
   };
-  return { pi: pi as unknown as ExtensionAPI, registered, handlers };
+  return { pi: pi as unknown as ExtensionAPI, registered, handlers, timeline };
 }
 
 type Extension = ReturnType<typeof bundledMcpExtension>;
@@ -125,4 +132,49 @@ await test("a scoped local server runs as a local command when main gives no add
     { cwd: "/w", sessionManager: { getSessionId: () => "s", getCwd: () => "/w" } },
   );
   assert.deepEqual(registered, [{ name: "browser", config }]);
+});
+
+await test("when the shared addresses are lost a session unregisters them at once and registers the new ones", async () => {
+  const config: McpServerConfig = { command: "/app", args: ["server.js"] };
+  let listener: (() => void) | undefined;
+  let stopped = 0;
+  const addresses: Promise<SharedMcpServerAddress>[] = [Promise.resolve(address)];
+  const extension = bundledMcpExtension(
+    () => [{ name: "browser", config, scope: "thread" }],
+    () => addresses.shift(),
+    (next) => {
+      listener = next;
+      return () => {
+        stopped += 1;
+      };
+    },
+  );
+  const { pi, registered, handlers, timeline } = fakePi();
+  await load(extension, pi);
+  await handlers.get("session_start")?.(
+    {},
+    { cwd: "/w", sessionManager: { getSessionId: () => "s", getCwd: () => "/w" } },
+  );
+  assert.deepEqual(timeline, ["register browser"]);
+  const lostEvents: unknown[] = [];
+  pi.events.on("pi-gui:shared-mcp-servers-lost", (event: unknown) => lostEvents.push(event));
+
+  // The new address does not exist yet: the old registration is gone before anything else happens.
+  let release: (value: SharedMcpServerAddress) => void = () => undefined;
+  addresses.push(new Promise((resolve) => (release = resolve)));
+  listener?.();
+  assert.deepEqual(timeline, ["register browser", "unregister browser"]);
+  assert.equal(lostEvents.length, 1);
+
+  const moved: SharedMcpServerAddress = {
+    url: "http://127.0.0.1:5000/mcp/new",
+    headers: { Authorization: "Bearer new" },
+  };
+  release(moved);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(timeline, ["register browser", "unregister browser", "register browser"]);
+  assert.equal((registered.at(-1)?.config as { url: string }).url, moved.url);
+
+  await handlers.get("session_shutdown")?.({}, {});
+  assert.equal(stopped, 1);
 });

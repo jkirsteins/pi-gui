@@ -2,7 +2,7 @@
 // `hold` waits until `release` is called, and PID_MCP_EXTRA_TOOL=1 adds a tool named `extra`.
 // `holding` reports how many holds wait, `getenv` returns an environment variable, `execpath` the
 // executable running this server. PID_MCP_GATE names a file the server waits for before it answers
-// anything, and PID_MCP_EXIT_DELAY_MS delays its exit after stdin closes.
+// anything (or only a request of PID_MCP_GATE_METHOD), and PID_MCP_EXIT_DELAY_MS delays its exit after stdin closes.
 // PID_MCP_LOG names a file that gets this server's process id on its own line at every start.
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -35,7 +35,9 @@ if (process.env.PID_MCP_LOG) appendFileSync(process.env.PID_MCP_LOG, `${process.
 
 const gate = process.env.PID_MCP_GATE;
 const exitDelay = Number(process.env.PID_MCP_EXIT_DELAY_MS ?? "0");
-const waitForGate = async () => {
+const gateMethod = process.env.PID_MCP_GATE_METHOD;
+const waitForGate = async (line) => {
+  if (gateMethod && JSON.parse(line).method !== gateMethod) return;
   while (gate && !existsSync(gate)) await new Promise((resolve) => setTimeout(resolve, 10));
 };
 let queue = Promise.resolve();
@@ -45,7 +47,7 @@ lines.on("close", () => {
   else process.exit(0);
 });
 lines.on("line", (line) => {
-  queue = queue.then(() => waitForGate()).then(() => handle(line));
+  queue = queue.then(() => waitForGate(line)).then(() => handle(line));
 });
 
 function handle(line) {

@@ -75,6 +75,7 @@ import {
   bundledMcpExtension,
   type BundledMcpServers,
   type SharedMcpServer,
+  type SharedMcpServersLost,
 } from "./bundled-mcp-extension.js";
 
 export {
@@ -130,6 +131,7 @@ export interface RuntimeSupervisorOptions {
   /** MCP servers the app adds to every session (see `bundledMcpExtension`). */
   readonly bundledMcpServers?: BundledMcpServers;
   readonly sharedMcpServer?: SharedMcpServer;
+  readonly onSharedMcpServersLost?: SharedMcpServersLost;
   /** Skill folders the app provides to every session, after the user's own. */
   readonly additionalSkillPaths?: readonly string[];
 }

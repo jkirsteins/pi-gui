@@ -39,6 +39,7 @@ import { McpStatusOwner } from "./mcp/mcp-status-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { projectOf } from "./mcp/project-dir";
+import { resolveBacklogExecutable } from "./mcp/resolve-backlog";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
@@ -1058,6 +1059,7 @@ app
       servers: () => bundledServers,
       isEnabled: (name) => store.isBundledMcpServerEnabled(name),
       projectForCwd: projectOf,
+      resolveBacklog: resolveBacklogExecutable,
       launchHub: launchHubProcess,
     });
     sharedMcpServers = sharedMcp;
@@ -1160,6 +1162,7 @@ app
       bundledMcpServers: bundledServers,
       sharedMcp: {
         sharedMcpServer: (request) => sharedMcp.sharedMcpServer(request),
+        onHubLost: (listener) => sharedMcp.onHubLost(listener),
         statusConfig: (name) => sharedMcp.statusConfig(name),
         stop: (name) => sharedMcp.stop(name),
       },

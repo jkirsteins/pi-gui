@@ -22,6 +22,7 @@ import {
   type PiSdkDriverConfig,
   SessionLeasedError,
   type SharedMcpServer,
+  type SharedMcpServersLost,
 } from "@pi-gui/pi-sdk-driver";
 import type { SessionCatalogEntry } from "@pi-gui/catalogs";
 import {
@@ -236,6 +237,8 @@ export interface DesktopAppStoreOptions {
   readonly sharedMcp?: {
     /** The address of a server for a session, or of an offered one; see `SharedMcpServer`. */
     readonly sharedMcpServer: SharedMcpServer;
+    /** Tells sessions when the hub exits, so they drop its addresses. */
+    readonly onHubLost: SharedMcpServersLost;
     /** Where Settings reads a local server's saved answers; undefined when the hub does not run it. */
     readonly statusConfig: (name: string) => Promise<BundledMcpServer["config"] | undefined>;
     /** Stops every running copy of a server. */
@@ -362,7 +365,12 @@ export class DesktopAppStore {
       catalogStorage: this.catalogStore,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
-      ...(options.sharedMcp ? { sharedMcpServer: options.sharedMcp.sharedMcpServer } : {}),
+      ...(options.sharedMcp
+        ? {
+            sharedMcpServer: options.sharedMcp.sharedMcpServer,
+            onSharedMcpServersLost: options.sharedMcp.onHubLost,
+          }
+        : {}),
       bundledMcpServers: () =>
         this.bundledMcpServers.filter((server) => this.isBundledMcpServerEnabled(server.name)),
       extensionFlagValuesForSession: (sessionRef) =>

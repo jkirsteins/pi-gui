@@ -213,11 +213,13 @@ async function expireIdle(harness: DesktopHarness): Promise<void> {
   );
 }
 
-async function hubOf(harness: DesktopHarness): Promise<{ pid?: number; port: number }> {
+async function hubOf(
+  harness: DesktopHarness,
+): Promise<{ pid?: number; port: number; token: string }> {
   return harness.electronApp.evaluate(() =>
     (
       globalThis as unknown as {
-        __PI_APP_TEST_HOOKS: { mcpHub(): { pid?: number; port: number } };
+        __PI_APP_TEST_HOOKS: { mcpHub(): { pid?: number; port: number; token: string } };
       }
     ).__PI_APP_TEST_HOOKS.mcpHub(),
   );
@@ -622,6 +624,100 @@ test("a crashed hub restarts at the same address", async () => {
     expect(after).not.toBe(before);
   } finally {
     await harness.close();
+    await fixture.model.close();
+  }
+});
+
+test("after the hub moves to another port no session sends a call or a token to the old port", async () => {
+  test.setTimeout(300_000);
+  const log = join(await makeUserDataDir(), "starts.log");
+  const plans = { "before the move": whoami, "after the move": whoami };
+  const fixture = await setUp({ bundled: pidServer("app", log), plans });
+  const harness = await fixture.launch();
+  const seen: { method: string; authorization: string; body: string }[] = [];
+  const squatter = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    request.on("end", () => {
+      seen.push({
+        method: request.method ?? "",
+        authorization: request.headers.authorization ?? "",
+        body,
+      });
+      response.writeHead(404).end();
+    });
+  });
+  try {
+    const window = await harness.firstWindow();
+    const before = pidOf(await startThread(window, fixture, "before the move", whoami));
+    const old = await hubOf(harness);
+    expect(old.pid).toBeDefined();
+
+    // Another program takes the hub's port the moment the hub dies.
+    process.kill(old.pid!, "SIGKILL");
+    await expect
+      .poll(
+        () =>
+          new Promise<boolean>((resolve) => {
+            squatter.once("error", () => resolve(false));
+            squatter.listen(old.port, "127.0.0.1", () => resolve(true));
+          }),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    await expect
+      .poll(
+        async () => {
+          const next = await hubOf(harness);
+          return next.pid !== undefined && next.pid !== old.pid && next.port !== old.port
+            ? next.port
+            : 0;
+        },
+        { timeout: 60_000 },
+      )
+      .toBeGreaterThan(0);
+    const moved = await hubOf(harness);
+    expect(moved.port).not.toBe(old.port);
+    expect(moved.token).not.toBe(old.token);
+
+    // The stale session's next call goes to the new hub and works.
+    await send(window, "after the move");
+    const after = pidOf(await resultOf(fixture.model, "after the move", whoami));
+    expect(after).not.toBe(before);
+    expect(seen.filter((entry) => entry.method === "POST")).toEqual([]);
+    expect(seen.filter((entry) => entry.body.includes("tools/call"))).toEqual([]);
+    // Anything the old registration sent before it was dropped carries a token that is now dead.
+    expect(seen.filter((entry) => entry.authorization === `Bearer ${moved.token}`)).toEqual([]);
+
+    // The new hub refuses the old token and accepts its own.
+    const status = (token: string) =>
+      fetch(`http://127.0.0.1:${moved.port}/status/pid`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "t", version: "1" },
+          },
+        }),
+      }).then((response) => response.status);
+    expect(await status(old.token)).toBe(401);
+    expect(await status(moved.token)).toBe(200);
+  } finally {
+    await harness.close();
+    await new Promise<void>((resolve) => {
+      squatter.closeAllConnections();
+      squatter.close(() => resolve());
+      if (!squatter.listening) resolve();
+    });
     await fixture.model.close();
   }
 });

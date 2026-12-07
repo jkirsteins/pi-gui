@@ -58,8 +58,8 @@ The lifecycle SHALL offer its backlog server on pi's event bus as a `project` se
 
 #### Scenario: Main accepts only the backlog offer
 
-- **WHEN** main is asked for an address for a `backlog` offer with scope `project` that runs `backlog mcp start`, for a `backlog` offer that runs another command, and for an offer with any other name
-- **THEN** it gives a hub address for the first, keyed by the offered project, and declines the other two
+- **WHEN** main is asked for an address for a `backlog` offer with scope `project` that runs `backlog mcp start` from the offered path, for the same offer naming another `backlog` file, for an offer with another command, arguments or environment, and for an offer with any other name
+- **THEN** it gives a hub address for the first two, keyed by the offered project, and both run the `backlog` executable main resolved itself, never the offered path; it declines the rest
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/shared-mcp-servers.spec.ts -g "main accepts only the backlog offer"`
 
 ### Requirement: A shared server starts on first use and stops when idle
@@ -134,7 +134,7 @@ The system SHALL start shared MCP servers so that they do not register as foregr
 
 ### Requirement: Crashes stay inside one server
 
-A shared server that exits SHALL fail only the requests waiting on it, with an error that names the server, and its next use SHALL start a new copy. Other servers SHALL keep running. Main SHALL restart the hub after it exits unexpectedly, at the same address with the same access token, and sessions SHALL reach their servers again without being reopened.
+A shared server that exits SHALL fail only the requests waiting on it, with an error that names the server, and its next use SHALL start a new copy. Other servers SHALL keep running. Main SHALL restart a hub that exits, with a new access token. Open sessions SHALL drop the old address at once and register the new one, without being reopened.
 
 #### Scenario: A server crash fails only its own call, visibly
 
@@ -154,13 +154,19 @@ A shared server that exits SHALL fail only the requests waiting on it, with an e
 - **THEN** the copy the old hub started is gone, main starts a new hub process that listens on the same port, and the thread's next call to the server succeeds with a new process id
 - **Verified by:** `pnpm --dir apps/desktop run test:core:shared-mcp -g "a crashed hub restarts at the same address"`
 
+#### Scenario: A hub that moves to another port is not reached by old registrations
+
+- **WHEN** a thread has called the app-wide test server, the hub process is killed, another program takes the hub's port at once, and the thread then calls the server again
+- **THEN** main starts the hub on another port with a new access token, the call succeeds through it with a new process id, the other program receives no call and no valid token, and the new hub refuses the old token
+- **Verified by:** `pnpm --dir apps/desktop run test:core:shared-mcp -g "after the hub moves to another port no session sends a call or a token to the old port"`
+
 ### Requirement: Only pi-gui can use the hub
 
-The system SHALL listen for hub connections only on `127.0.0.1`, and SHALL refuse every request that does not carry the hub's access token. Main SHALL create the token at startup and give it only to the hub and to the registrations it hands sessions, which send it as an `Authorization` header so pi starts no sign-in for hub servers. The hub SHALL answer only routes main has defined.
+The system SHALL listen for hub connections only on `127.0.0.1`, and SHALL refuse every request that does not carry the hub's access token. Main SHALL create a new token for every hub it starts and give it only to the hub and to the registrations it hands sessions, which send it as an `Authorization` header so pi starts no sign-in for hub servers. The hub SHALL answer only routes main has defined.
 
 #### Scenario: A request without the token is refused
 
-- **WHEN** a client sends an MCP request to a defined hub route without a token, with a wrong token, and with the right token, and sends one with the right token to a route main has not defined
+- **WHEN** a client sends a request of every method to a defined hub route and to a status route without a token, with a wrong token, and with the right token, also while carrying a valid session id, and sends one with the right token to a route main has not defined
 - **THEN** the first two are refused with status 401 and start no server, the third is answered, and the fourth is refused with status 404
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/mcp-hub.spec.ts -g "the hub refuses requests without its access token"`
 

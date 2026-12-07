@@ -17,6 +17,7 @@ export type {
   SharedMcpServerAddress,
   SharedMcpServerOffer,
   SharedMcpServerRequest,
+  SharedMcpServersLost,
 } from "./bundled-mcp-extension.js";
 export {
   BUNDLED_CLAUDE_BRIDGE_NAME,
