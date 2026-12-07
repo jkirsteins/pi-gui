@@ -32,10 +32,10 @@ The designer's instructions SHALL keep "Do not run git commit" and SHALL say tha
 
 ### Requirement: The lead asks the user about work the plugin could not push
 
-The lead's instructions SHALL say that when a report arrives that work could not be pushed at the end of a turn, the lead asks the user how to proceed with `ask_user` and retries, merges or discards nothing before the answer. They SHALL say that the plugin leaves that checkout alone until it is pushed by hand, and how the lead carries out the answer within its rules.
+The lead's instructions SHALL say that when a report arrives that work could not be pushed at the end of a turn, the lead asks the user how to proceed with `ask_user` and retries, merges or discards nothing before the answer. They SHALL say that the lead calls `clear_push_hold` only after the answer has been carried out, and keeps the hold when the user chooses to leave the work local.
 
 #### Scenario: The lead's instructions handle a push report
 
 - **WHEN** `plugins/lifecycle/prompts/lead.md` is read
-- **THEN** it has a section on work the plugin could not push that says to ask the user with `ask_user`, to retry, merge or discard nothing before the answer, that the plugin leaves the checkout alone until it is pushed by hand, and how the answer is carried out
+- **THEN** its section on work the plugin could not push says to ask the user with `ask_user`; to retry, merge or discard nothing before the answer; how the answer is carried out; to call `clear_push_hold` with the checkout, branch and the user's answer only after the answer has been carried out; that the plugin never clears a hold by itself; that holds are listed under Task state; and that when the user chooses to leave the work local the lead keeps the hold, which blocks the gates into pr, monitor and done until the user decides otherwise
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead asks the user about work the plugin could not push"`

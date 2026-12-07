@@ -52,9 +52,15 @@ When a run of any thread in a lifecycle task worktree settles, the lifecycle plu
 
 #### Scenario: A checkout in the middle of a merge
 
-- **WHEN** a thread's run settles while the worktree or the primary checkout has a merge, cherry-pick or revert in progress
+- **WHEN** a thread's run settles while the worktree or the primary checkout has a merge, cherry-pick, revert or rebase in progress, or unmerged index entries
 - **THEN** the plugin commits nothing and pushes nothing in that checkout, reports nothing, and handles it again at the next turn end
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/turn-end-push.test.ts "a checkout in the middle of a merge is left alone"`
+
+#### Scenario: A git operation that starts while gh runs
+
+- **WHEN** the worktree is dirty for an implementer, and in a second case clean but with a commit not on the remote, and a merge, cherry-pick, revert or rebase starts, or the index gets unmerged entries, while the plugin waits for `gh`
+- **THEN** in both cases the plugin runs no `git add`, no `git commit` and no `git push` in that checkout, reports nothing and records no hold; the operation check runs again immediately before the push, after any commit
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/turn-end-push.test.ts "a git operation that starts while gh runs stops the commit and the push"`
 
 #### Scenario: Detached HEAD
 
@@ -96,12 +102,12 @@ The turn-end push SHALL NOT rebase, force-push (no `--force`, `-f`, `--force-wit
 
 ### Requirement: A failed push or commit is reported with its details
 
-When the turn-end push cannot commit or push a checkout, the plugin SHALL keep the local work and produce one report for the task lead. The report SHALL name the thread (title, role and session id), the repository path and which checkout it is, the branch, the remote, the number of commits not on the remote, and git's output, and SHALL say that nothing is to be retried, merged or discarded before the user answers.
+When the turn-end push cannot commit or push a checkout, the plugin SHALL keep the local work and produce one report for the task lead. The report SHALL name the thread (title, role and session id), the repository path and which checkout it is, the branch, the remote, the number of commits not on the remote, and git's output, and SHALL say that the checkout is held until the lead clears the hold and that nothing is to be retried, merged or discarded before the user answers.
 
 #### Scenario: A rejected push keeps the local commits and is reported
 
 - **WHEN** a thread's run settles and the push of the primary checkout's branch is rejected because the remote has a commit the checkout does not
-- **THEN** the checkout's HEAD and commits are unchanged, the remote branch is unchanged, and the report names the thread, the repository path, the branch, the remote, the commit count and git's rejection output
+- **THEN** the checkout's HEAD and commits are unchanged, the remote branch is unchanged, and the report names the thread, the repository path, the branch, the remote, the commit count and git's rejection output, and says the checkout is held until the lead clears the hold with `clear_push_hold`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/turn-end-push-git.test.ts "a rejected push keeps the local commits and reports thread, repository, branch, remote and git's output"`
 
 #### Scenario: A failed commit is reported
@@ -118,17 +124,67 @@ When the turn-end push cannot commit or push a checkout, the plugin SHALL keep t
 
 ### Requirement: Nothing is retried while a failure is held
 
-A report SHALL record a hold for that checkout and branch in the repository's git directory. While it stands, no thread's turn-end push SHALL commit, push or report for that checkout and branch. The hold SHALL end, and the turn-end push resume, at the first turn end where that checkout has nothing left to push (and, for the worktree, nothing uncommitted).
+A report SHALL record a hold for that checkout and branch in the repository's git directory, with the reason, the reporting thread, its task worktree and the time. While the hold stands, no thread's turn-end push SHALL commit, push or report for that checkout and branch, and the plugin SHALL NOT add a message or start a turn for it.
 
 #### Scenario: Nothing is retried while the hold stands
 
-- **WHEN** a push failed and was reported, and later runs of the same thread and of another thread of another task settle while the checkout still has the unpushed commits and a new one
-- **THEN** no further push or commit runs for that checkout and branch and nothing more is reported; after the branch is pushed by hand, the next turn end clears the hold and pushes again normally
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/turn-end-push.test.ts "after a failed push the checkout is left alone until it is pushed by hand"`
+- **WHEN** a push failed and was reported, and later runs of the same thread and of a thread of another task settle while the checkout has the unpushed commits, a new commit and, for the worktree, uncommitted changes
+- **THEN** no `git add`, `git commit`, `git push` or `gh` runs for that checkout and branch, nothing more is reported, and the hold entry is unchanged
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/turn-end-push.test.ts "while a hold stands no thread commits, pushes or reports for that checkout"`
+
+#### Scenario: A standing hold adds no message and starts no turn
+
+- **WHEN** a hold stands on the task worktree's branch and a lead's, and then an implementer's, `agent_before_settle` runs, and a stopped run's `agent_settled` runs
+- **THEN** no handler returns an entry or `continue`, no `pi-gui:report-to-parent` is emitted and `pi.sendMessage` is not called
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-turn-end-push.test.ts "a standing hold adds no message and starts no turn"`
+
+### Requirement: A hold ends only when the lead clears it
+
+The plugin SHALL NOT end a hold by itself, whatever the local or remote state of the checkout. The lifecycle plugin SHALL offer a `clear_push_hold` tool that takes `checkout`, `branch` and `answer` (the user's answer the lead carried out), that only the task lead may call, and that removes that hold. From the next turn end on, that checkout and branch SHALL be handled as if they had never been held.
+
+#### Scenario: No automatic clear after a manual push or a moved remote
+
+- **WHEN** a push of the primary checkout's branch was rejected and held, and then, in three cases, the branch is pushed by hand so the remote and its tracking ref are at the local HEAD, another clone pushes an unrelated commit to the remote branch, or the held commits are removed locally so nothing is left to push, and threads of the task settle after each
+- **THEN** in every case the hold entry is unchanged, no push runs and nothing is reported
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/turn-end-push-git.test.ts "a hold is never cleared automatically, even after a manual push or a moved remote"`
+
+#### Scenario: The lead clears a hold and the next turn end handles the checkout again
+
+- **WHEN** a hold stands on the primary checkout's branch, the remote now accepts pushes, and the lead calls `clear_push_hold` with that checkout, branch and the user's answer
+- **THEN** the tool says the hold is cleared, the hold entry is gone, and at the next turn end the remote branch reaches the primary checkout's HEAD
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-turn-end-push.test.ts "the lead clears a hold and the next turn end pushes the checkout again"`
+
+#### Scenario: Only the lead may clear a hold
+
+- **WHEN** a designer, an implementer, a reviewer, a babysitter, a thread with no role and a thread outside a lifecycle task each call `clear_push_hold` for a standing hold
+- **THEN** each call is refused with a reason (workers are told to report to their lead), and the hold entry is unchanged
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-turn-end-push.test.ts "only the lead may clear a push hold"`
+
+#### Scenario: Clearing a hold that does not exist
+
+- **WHEN** the lead calls `clear_push_hold` with a checkout or branch that has no hold, or without an answer
+- **THEN** no hold changes, and the tool says why and lists the holds that stand
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-turn-end-push.test.ts "clearing an unknown hold or without an answer changes nothing"`
+
+### Requirement: A standing hold is never silent
+
+On every turn of the lead, its Task state SHALL list every hold of the task's repository with its checkout, branch, reason, the date it was reported and whether this task reported it, or say that there are none. The gates into pr, monitor and done, including closing without merging, SHALL fail while a hold stands on the task worktree, naming it and saying it is cleared with `clear_push_hold` after the user has answered.
+
+#### Scenario: Holds are listed in the lead's Task state
+
+- **WHEN** holds stand on the task worktree and, reported by another task's thread, on the primary checkout, and the lead's and then an implementer's run start; and later the lead's run starts with no hold
+- **THEN** the lead's Task state lists both holds with checkout, branch, reason, reported date and which one this task reported; the implementer's has no hold list; with no hold the lead's Task state says there are no push holds
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-turn-end-push.test.ts "the lead's Task state lists every push hold of the repository"`
+
+#### Scenario: Gates fail while a hold stands on the task worktree
+
+- **WHEN** a hold stands on the task worktree and the gates into pr, monitor and done and the close gate run with everything else passing; then the same with only a hold on the primary checkout; then after the worktree hold is cleared
+- **THEN** with the worktree hold each gate fails and names the checkout, branch and reported date and `clear_push_hold`; with only the primary checkout hold, or after clearing, no gate fails because of a hold
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/gates.test.ts "the pr, monitor, done and close gates fail while a push hold stands on the task worktree"`
 
 ### Requirement: Threads settling at the same time push once and report nothing false
 
-The turn-end pushes of all threads in the app SHALL run one at a time per repository. When a push fails and the remote branch already points at the local HEAD, the plugin SHALL count it as pushed and report nothing.
+The turn-end pushes of all threads in the app SHALL run one at a time per repository. When a push fails, the plugin SHALL read the branch's local tip again and count the push as done, with no report and no hold, only when every push destination of the remote has that branch at exactly that commit. Any other result, including an error while checking, SHALL be a failure. This check SHALL NOT read or change holds.
 
 #### Scenario: Two threads settle at once
 
@@ -138,9 +194,9 @@ The turn-end pushes of all threads in the app SHALL run one at a time per reposi
 
 #### Scenario: A failed push whose commits are already on the remote
 
-- **WHEN** a push fails but `git ls-remote` shows the remote branch at the local HEAD (another process pushed the same commits first)
-- **THEN** nothing is reported and no hold is recorded
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/turn-end-push.test.ts "a failed push whose branch is already at HEAD on the remote is not reported"`
+- **WHEN** a push fails while every push URL of the remote has `refs/heads/<branch>` at exactly the local tip read after the failure; and in other cases one push URL has a different commit, only a tag or another branch is at the tip, or `ls-remote` fails
+- **THEN** the first case reports nothing and records no hold; every other case is reported and held
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/turn-end-push.test.ts "a failed push counts as done only when every push destination is exactly at the local tip"`
 
 ### Requirement: Every thread of a task pushes before it settles
 
@@ -203,5 +259,5 @@ The app SHALL let an extension running in a thread send a message to that thread
 #### Scenario: A worker's rejected push reaches its lead
 
 - **WHEN** in the running app, a lead of a task whose remote refuses every push (a `pre-receive` hook that exits 1) starts a child thread with an implementer brief, and the child's run settles while the worktree has a commit that is not on the remote
-- **THEN** the lead's thread receives a message that names the child's session id, the branch and the remote and contains git's rejection output, the lead's next model request contains that message, and the child's own transcript shows the note that its lead was told
+- **THEN** a model request of the lead's thread (told apart by its first prompt) contains the report, whatever other messages, such as the `[Worker run ended]` notice, reach the lead before it; the report names the child's session id, the branch and the remote, contains git's rejection output and tells the lead to ask the user with `ask_user`; no request of the child contains the report; the lead's transcript shows the report and the child's shows the note that its lead was told. The check waits for the lead request that contains the report, so it fails when the report never reaches the lead or reaches another thread
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/push-on-turn-end.spec.ts -g "a worker's rejected push reaches its lead as a message"`
