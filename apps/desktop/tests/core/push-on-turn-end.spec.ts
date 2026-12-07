@@ -88,6 +88,12 @@ test("a worker's rejected push reaches its lead as a message", async () => {
       },
     );
 
+    const REPORT = "Push failed at the end of a turn";
+    const isLeadRequest = (request: ScriptedChatRequest) =>
+      userMessages(request)[0]?.startsWith("Lead this task.") === true;
+    const isChildRequest = (request: ScriptedChatRequest) =>
+      userMessages(request)[0]?.startsWith("Role: implementer") === true;
+    const leadRequestsBefore = rig.server.requests.filter(isLeadRequest).length;
     const created = await createChild(
       rig.harness,
       lead,
@@ -96,23 +102,14 @@ test("a worker's rejected push reaches its lead as a message", async () => {
     const childSessionId = String(created.details?.childSessionId);
     const child = await childOf(rig.window, lead, childSessionId);
 
-    const REPORT = "Push failed at the end of a turn";
-    const isLeadRequest = (request: ScriptedChatRequest) =>
-      userMessages(request)[0]?.startsWith("Lead this task.") === true;
-    const isChildRequest = (request: ScriptedChatRequest) =>
-      userMessages(request)[0]?.startsWith("Role: implementer") === true;
-    // The lead's own next model request carries the report; the child's requests never do.
+    // The lead's first model request after the delivery carries the report; the child's never do.
     await expect
-      .poll(
-        () =>
-          rig.server.requests.some(
-            (request) =>
-              isLeadRequest(request) &&
-              userMessages(request).some((message) => message.includes(REPORT)),
-          ),
-        { timeout: 60_000 },
-      )
-      .toBe(true);
+      .poll(() => rig.server.requests.filter(isLeadRequest).length, { timeout: 60_000 })
+      .toBeGreaterThan(leadRequestsBefore);
+    const firstAfterDelivery = rig.server.requests.filter(isLeadRequest)[leadRequestsBefore];
+    expect(userMessages(firstAfterDelivery!).some((message) => message.includes(REPORT))).toBe(
+      true,
+    );
     const report = rig.server.requests
       .filter(isLeadRequest)
       .flatMap(userMessages)
