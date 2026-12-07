@@ -421,3 +421,293 @@ test("quitting the app ends every runtime process", async () => {
     await tearDown(rig);
   }
 });
+
+function status(window: Page) {
+  return window.getByTestId("runtime-status");
+}
+
+async function startBlocked(rig: Rig, gate: string): Promise<void> {
+  await writeFile(gate, "");
+  await send(rig.window, `tool spin_until_released ${JSON.stringify({ gate })}`);
+}
+
+test("a blocked family's thread shows pi is busy until the extension lets go", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const gate = rig.file("busy-gate");
+  try {
+    await createNamedThread(rig.window, "Busy A");
+    await createNamedThread(rig.window, "Busy B");
+    await selectSession(rig.window, "Busy A");
+    await startBlocked(rig, gate);
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await expect(rig.window.getByRole("button", { name: "Restart pi", exact: true })).toBeVisible();
+    await selectSession(rig.window, "Busy B");
+    await expect(status(rig.window)).toHaveCount(0);
+    await rm(gate);
+    await selectSession(rig.window, "Busy A");
+    await expect(status(rig.window)).toHaveCount(0);
+    await expect(reply(rig.window, "result: released")).toBeVisible();
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("the window keeps reacting while an extension blocks its family's process", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const gate = rig.file("react-gate");
+  try {
+    await createNamedThread(rig.window, "React A");
+    await createNamedThread(rig.window, "React B");
+    await selectSession(rig.window, "React A");
+    await startBlocked(rig, gate);
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await selectSession(rig.window, "React B");
+    await rig.window.getByTestId("composer").fill("typed while A is blocked");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("typed while A is blocked");
+    expect(existsSync(gate)).toBe(true);
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("another family's thread streams a reply while one family is blocked", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const gate = rig.file("stream-gate");
+  try {
+    await createNamedThread(rig.window, "Stream A");
+    await createNamedThread(rig.window, "Stream B");
+    await selectSession(rig.window, "Stream A");
+    await startBlocked(rig, gate);
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await selectSession(rig.window, "Stream B");
+    await send(rig.window, "say streaming");
+    await expect(reply(rig.window, "said: streaming")).toBeVisible();
+    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    expect(existsSync(gate)).toBe(true);
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("opening a thread shows Starting pi until its runtime is ready", async () => {
+  test.setTimeout(150_000);
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  const rig = await setUp({
+    env: { PI_APP_RUNTIME_IDLE_GRACE_MS: "0", PI_APP_TEST_RUNTIME_START_GATE: startGate },
+  });
+  try {
+    await createNamedThread(rig.window, "Start A");
+    await createNamedThread(rig.window, "Start B");
+    await expect
+      .poll(async () => (await processes(rig.harness)).filter((p) => p.kind === "family").length)
+      .toBe(1);
+    await writeFile(startGate, "");
+    await selectSession(rig.window, "Start A");
+    await expect(status(rig.window)).toContainText("Starting pi...");
+    await rm(startGate);
+    await expect(status(rig.window)).toHaveCount(0);
+    await send(rig.window, "say started");
+    await expect(reply(rig.window, "said: started")).toBeVisible();
+  } finally {
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+/** A thread with one completed exchange and a draft typed while its next turn runs. */
+async function withDraft(rig: Rig, title: string, draft: string): Promise<void> {
+  await createNamedThread(rig.window, title);
+  await send(rig.window, "say earlier exchange");
+  await expect(reply(rig.window, "said: earlier exchange")).toBeVisible();
+  void draft;
+}
+
+test("a runtime crash restarts the family and marks the running turn interrupted", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await withDraft(rig, "Crash A", "kept draft");
+    const before = await familyPid(rig, "Crash A");
+    await send(rig.window, "tool crash_runtime");
+    await rig.window.getByTestId("composer").fill("kept draft");
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    await expect(reply(rig.window, "said: earlier exchange")).toBeVisible();
+    await expect(rig.window.getByTestId("composer")).toHaveValue("kept draft");
+    await expect.poll(() => familyPid(rig, "Crash A")).not.toBe(before);
+    await rig.window.getByTestId("composer").fill("say after crash");
+    await rig.window.getByTestId("send").click();
+    await expect(reply(rig.window, "said: after crash")).toBeVisible();
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("after a crash the family shows Restarting pi until its new process is ready", async () => {
+  test.setTimeout(150_000);
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  const rig = await setUp({ env: { PI_APP_TEST_RUNTIME_START_GATE: startGate } });
+  try {
+    await createNamedThread(rig.window, "Restarting A");
+    await createNamedThread(rig.window, "Restarting B");
+    await selectSession(rig.window, "Restarting A");
+    await send(rig.window, "say first");
+    await expect(reply(rig.window, "said: first")).toBeVisible();
+    await writeFile(startGate, "");
+    await send(rig.window, "tool crash_runtime");
+    await expect(status(rig.window)).toContainText("Restarting pi...");
+    await selectSession(rig.window, "Restarting B");
+    await expect(status(rig.window)).toHaveCount(0);
+    await rm(startGate);
+    await selectSession(rig.window, "Restarting A");
+    await expect(status(rig.window)).toHaveCount(0);
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await send(rig.window, "say recovered");
+    await expect(reply(rig.window, "said: recovered")).toBeVisible();
+  } finally {
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("the interrupted notice is saved in the thread and reaches the model", async () => {
+  test.setTimeout(180_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Notice A");
+    await send(rig.window, "say first");
+    await expect(reply(rig.window, "said: first")).toBeVisible();
+    await send(rig.window, "tool crash_runtime");
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await send(rig.window, "say next");
+    await expect(reply(rig.window, "said: next")).toBeVisible();
+    const request = rig.model.requests.findLast((entry) =>
+      entry.messages.some((message) => message.content === "say next"),
+    );
+    expect(JSON.stringify(request?.messages)).toContain(INTERRUPTED);
+    const { userDataDir, agentDir, dir, workspacePath } = rig;
+    await rig.harness.close();
+    const second = await setUp({ userDataDir, dir, workspacePath, reply: directives });
+    try {
+      await selectSession(second.window, "Notice A");
+      await expect(second.window.getByText(INTERRUPTED)).toBeVisible();
+    } finally {
+      await tearDown(second);
+    }
+    void agentDir;
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("Restart pi ends a blocked family's process and recovers it", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const gate = rig.file("restart-gate");
+  try {
+    await createNamedThread(rig.window, "Restart B");
+    await createNamedThread(rig.window, "Restart A");
+    const otherPid = await familyPid(rig, "Restart B");
+    await send(rig.window, "say first");
+    await expect(reply(rig.window, "said: first")).toBeVisible();
+    const before = await familyPid(rig, "Restart A");
+    await startBlocked(rig, gate);
+    await rig.window.getByTestId("composer").fill("draft stays");
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toHaveCount(0);
+    await expect(rig.window.getByTestId("composer")).toHaveValue("draft stays");
+    expect(await familyPid(rig, "Restart A")).not.toBe(before);
+    expect(await familyPid(rig, "Restart B")).toBe(otherPid);
+    await rig.window.getByTestId("composer").fill("say restarted");
+    await rig.window.getByTestId("send").click();
+    await expect(reply(rig.window, "said: restarted")).toBeVisible();
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("after Restart pi the family shows Restarting pi until its new process is ready", async () => {
+  test.setTimeout(150_000);
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  const rig = await setUp({ env: { PI_APP_TEST_RUNTIME_START_GATE: startGate } });
+  const gate = rig.file("restart-gate-2");
+  try {
+    await createNamedThread(rig.window, "Restart2 A");
+    await createNamedThread(rig.window, "Restart2 B");
+    await selectSession(rig.window, "Restart2 A");
+    await startBlocked(rig, gate);
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await writeFile(startGate, "");
+    await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await expect(status(rig.window)).toContainText("Restarting pi...");
+    await expect(status(rig.window)).not.toContainText("pi is busy");
+    await selectSession(rig.window, "Restart2 B");
+    await expect(status(rig.window)).toHaveCount(0);
+    await rm(startGate);
+    await selectSession(rig.window, "Restart2 A");
+    await expect(status(rig.window)).toHaveCount(0);
+    await send(rig.window, "say back");
+    await expect(reply(rig.window, "said: back")).toBeVisible();
+  } finally {
+    await rm(gate, { force: true });
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("a crash in one family leaves another family working", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Isolated B");
+    const bPid = await familyPid(rig, "Isolated B");
+    await createNamedThread(rig.window, "Isolated A");
+    await send(rig.window, "tool crash_runtime");
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await selectSession(rig.window, "Isolated B");
+    await expect(status(rig.window)).toHaveCount(0);
+    expect(await familyPid(rig, "Isolated B")).toBe(bPid);
+    await send(rig.window, "say still here");
+    await expect(reply(rig.window, "said: still here")).toBeVisible();
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a family that keeps crashing stops restarting and offers Restart", async () => {
+  test.setTimeout(180_000);
+  const rig = await setUp();
+  const crashFile = rig.file("crash");
+  try {
+    await createNamedThread(rig.window, "Loop A");
+    await send(rig.window, "say first");
+    await expect(reply(rig.window, "said: first")).toBeVisible();
+    const key = await sessionIdOf(rig.window, "Loop A");
+    await writeFile(crashFile, "");
+    await send(rig.window, "tool crash_runtime");
+    await expect(status(rig.window)).toContainText("The pi runtime keeps crashing");
+    await expect(rig.window.getByRole("button", { name: "Restart", exact: true })).toBeVisible();
+    expect(
+      (await processes(rig.harness)).some((entry) =>
+        entry.sessionKeys.some((sessionKey) => sessionKey.endsWith(`::${key}`)),
+      ),
+    ).toBe(false);
+    await rm(crashFile);
+    await rig.window.getByRole("button", { name: "Restart", exact: true }).click();
+    await expect(status(rig.window)).toHaveCount(0);
+    await send(rig.window, "say recovered");
+    await expect(reply(rig.window, "said: recovered")).toBeVisible();
+  } finally {
+    await rm(crashFile, { force: true });
+    await tearDown(rig);
+  }
+});
