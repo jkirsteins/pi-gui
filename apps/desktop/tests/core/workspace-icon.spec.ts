@@ -542,10 +542,11 @@ test("a 1024 pixel icon normalizes without blocking the app", async () => {
       [ico, "ico"],
     ] as const) {
       const result = await probe(harness, bytes, extension);
-      expect(result.icon?.extension, extension).toBe("png");
-      expect(result.icon!.width, extension).toBeLessThanOrEqual(128);
-      expect(result.icon!.height, extension).toBeLessThanOrEqual(128);
-      expect(result.maxDelayMs, extension).toBeLessThan(100);
+      const label = `${extension} ${JSON.stringify(result)}`;
+      expect(result.icon?.extension, label).toBe("png");
+      expect(result.icon!.width, label).toBeLessThanOrEqual(128);
+      expect(result.icon!.height, label).toBeLessThanOrEqual(128);
+      expect(result.maxDelayMs, label).toBeLessThan(100);
     }
   } finally {
     await harness.close();
