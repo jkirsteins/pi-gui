@@ -1,4 +1,4 @@
-import { access, realpath, stat, unlink } from "node:fs/promises";
+import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   getAgentDir,
@@ -575,6 +575,15 @@ export class SessionSupervisor {
         this.records.get(sessionKey({ workspaceId: workspace.workspaceId, sessionId: info.id })),
         existingByKey.get(sessionKey({ workspaceId: workspace.workspaceId, sessionId: info.id })),
       ),
+    );
+    await Promise.all(
+      nextEntries.map(async (entry, index) => {
+        const info = infos[index];
+        const provider = info
+          ? await this.lastModelProvider(info.path, info.modified.getTime())
+          : undefined;
+        if (provider !== undefined) entry.provider = provider;
+      }),
     );
     const discoveredKeys = new Set(nextEntries.map((entry) => sessionKey(entry.sessionRef)));
     const preservedEntries = (
@@ -3553,6 +3562,34 @@ export class SessionSupervisor {
         this.workspaceMutationQueues.delete(workspaceId);
       }
     }
+  }
+
+  private readonly modelProviderCache = new Map<
+    string,
+    { modifiedMs: number; provider: string | undefined }
+  >();
+
+  /** Provider of the last model_change in a session file; re-read only when the file changed. */
+  private async lastModelProvider(path: string, modifiedMs: number): Promise<string | undefined> {
+    const cached = this.modelProviderCache.get(path);
+    if (cached && cached.modifiedMs === modifiedMs) return cached.provider;
+    let provider: string | undefined;
+    try {
+      const lines = (await readFile(path, "utf8")).split("\n");
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const line = lines[i];
+        if (!line || !line.includes('"model_change"')) continue;
+        const parsed = JSON.parse(line) as { type?: unknown; provider?: unknown };
+        if (parsed.type === "model_change" && typeof parsed.provider === "string") {
+          provider = parsed.provider;
+          break;
+        }
+      }
+    } catch {
+      return cached?.provider;
+    }
+    this.modelProviderCache.set(path, { modifiedMs, provider });
+    return provider;
   }
 
   private sessionEntryFromInfo(

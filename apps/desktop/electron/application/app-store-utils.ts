@@ -284,6 +284,7 @@ function buildSessionRecord(
       transcript,
     ),
     config: sessionConfigBySession.get(key),
+    modelProvider: sessionConfigBySession.get(key)?.provider ?? session.provider,
   };
 }
 

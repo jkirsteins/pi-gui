@@ -8,8 +8,10 @@ import {
   buildToPr,
   designToBuild,
   merged,
+  monitorEntry,
   pushedState,
   reviewClear,
+  reviewEntry,
   specFingerprint,
 } from "../src/gates.ts";
 
@@ -262,4 +264,44 @@ test("closed blocking findings and notes do not block", () => {
     "- [x] **BLOCKING**: fixed\n- [X] BLOCKING: fixed too\n- [ ] NOTE: mentions a blocking call in prose\n",
   );
   assert.equal(reviewClear(root).ok, true);
+});
+
+const prJson = (extra: string) => ({
+  "gh pr view": { stdout: `{"number":7,"state":"OPEN"${extra}}` },
+});
+
+function clearReviewRoot(): string {
+  const root = worktree();
+  mkdirSync(join(root, ".pi/task"), { recursive: true });
+  writeFileSync(join(root, ".pi/task/review-log.md"), "- [x] BLOCKING: done\n");
+  return root;
+}
+
+test("review can start while the pull request is a draft", async () => {
+  const r = await reviewEntry("/r", fake({ ...pushed, ...prJson(',"isDraft":true') }));
+  assert.equal(r.ok, true, r.failures.join("\n"));
+});
+
+test("review cannot start while the pull request is marked ready", async () => {
+  const r = await reviewEntry("/r", fake({ ...pushed, ...prJson(',"isDraft":false') }));
+  assert.equal(r.ok, false);
+  assert.match(r.failures.join("\n"), /draft until review is finished/);
+  assert.match(r.failures.join("\n"), /gh pr ready --undo/);
+});
+
+test("monitor can start only when the pull request is marked ready", async () => {
+  const root = clearReviewRoot();
+  const draft = await monitorEntry(root, fake({ ...pushed, ...prJson(',"isDraft":true') }));
+  assert.equal(draft.ok, false);
+  assert.match(draft.failures.join("\n"), /gh pr ready/);
+  const ready = await monitorEntry(root, fake({ ...pushed, ...prJson(',"isDraft":false') }));
+  assert.equal(ready.ok, true, ready.failures.join("\n"));
+});
+
+test("an unreadable draft state fails the review and monitor gates", async () => {
+  const answers = { ...pushed, ...prJson("") };
+  assert.equal((await reviewEntry("/r", fake(answers))).ok, false);
+  assert.equal((await monitorEntry(clearReviewRoot(), fake(answers))).ok, false);
+  const text = { ...pushed, ...prJson(',"isDraft":"false"') };
+  assert.equal((await reviewEntry("/r", fake(text))).ok, false);
 });

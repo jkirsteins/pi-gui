@@ -51,18 +51,32 @@ test("a malformed header is an error", () => {
   assert.ok(r && "error" in r);
 });
 
-test("the implementer runs on Sonnet and every other role on Opus", () => {
+test("the implementer runs on Sonnet, the reviewer on GPT-6.2 Sol and every other role on Opus", () => {
   assert.equal(resolveRole("implementer", table).modelId, "claude-sonnet-5-5");
-  for (const role of ["lead", "reviewer", "babysitter", "gate"] as const) {
+  const reviewer = resolveRole("reviewer", table);
+  assert.equal(reviewer.provider, "openai-codex");
+  assert.equal(reviewer.modelId, "gpt-6.2-sol");
+  assert.equal(reviewer.effort, "high");
+  for (const role of ["lead", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
-    assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
 });
 
-test("every role runs through the Claude Code bridge, so usage counts against the plan", () => {
-  for (const role of ["lead", "implementer", "reviewer", "babysitter", "gate"] as const) {
+test("every role but the reviewer runs through the Claude Code bridge", () => {
+  for (const role of ["lead", "implementer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
+  assert.equal(resolveRole("reviewer", table).provider, "openai-codex");
+});
+
+test("only the reviewer has a fallback model, and it is Opus on the bridge", () => {
+  for (const role of ["lead", "implementer", "babysitter", "gate"] as const) {
+    assert.equal(resolveRole(role, table).fallback, undefined, role);
+  }
+  assert.deepEqual(resolveRole("reviewer", table).fallback, {
+    provider: "claude-bridge",
+    modelId: "claude-opus-5-5",
+  });
 });
 
 test("the lead defaults to high effort", () => {

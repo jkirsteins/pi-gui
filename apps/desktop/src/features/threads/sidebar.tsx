@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type MutableRefObject,
 } from "react";
+import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -1659,6 +1660,9 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     const actionContext = showContext ? ` in ${thread.contextLabel}` : "";
     const shortcut = tree?.shortcuts?.get(sessionThreadKey(thread));
     const shortcutBadge = overlay ? undefined : shortcut;
+    const mark = thread.parentKey
+      ? modelMark(thread.session.config?.provider ?? thread.session.modelProvider)
+      : undefined;
     const menuOpen =
       !overlay &&
       threadMenu?.openMenu?.surface === "sidebar" &&
@@ -1756,6 +1760,16 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 >
                   {stageTitle.title}
                 </span>
+                {mark ? (
+                  <span
+                    className="session-row__model-mark"
+                    data-model-mark={mark}
+                    role="img"
+                    aria-label={MODEL_MARK_LABEL[mark]}
+                  >
+                    <ModelMarkGlyph mark={mark} />
+                  </span>
+                ) : null}
               </span>
               {stageTitle.backlogTask ? (
                 <span className="session-row__backlog-task">{stageTitle.backlogTask}</span>
@@ -1907,5 +1921,26 @@ function StageBadge({ stage }: { readonly stage: ThreadStage }) {
     >
       {text}
     </span>
+  );
+}
+
+function ModelMarkGlyph({ mark }: { mark: ModelMark }) {
+  return mark === "claude" ? (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="currentColor">
+      <path d="M8 1.5 9.2 6.1 13.4 3.4 10.7 7.6 14.5 8 10.7 8.4 13.4 12.6 9.2 9.9 8 14.5 6.8 9.9 2.6 12.6 5.3 8.4 1.5 8 5.3 7.6 2.6 3.4 6.8 6.1Z" />
+    </svg>
+  ) : (
+    <svg
+      viewBox="0 0 16 16"
+      width="12"
+      height="12"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+    >
+      <path d="M8 2 13.2 5v6L8 14 2.8 11V5Z" />
+      <path d="M8 5.2 10.7 6.8v3.2L8 11.6 5.3 10V6.8Z" />
+    </svg>
   );
 }
