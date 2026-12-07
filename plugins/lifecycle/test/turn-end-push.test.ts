@@ -376,6 +376,16 @@ defineCase("work on a branch whose pull request is merged is reported, not pushe
   assert.deepEqual(repos[WT]!.dirty, [" M a"]);
 });
 
+defineCase("a primary checkout that is only behind is not pushed", async () => {
+  const w = world({
+    [WT]: repo(),
+    [PRIMARY]: repo({ branch: "jk", commits: ["c1"], tracking: ["c1", "c2", "c3"] }),
+  });
+  const { calls, report } = await run(w);
+  assert.equal(ran(calls, "git push").length, 0);
+  assert.equal(report, undefined);
+});
+
 defineCase(
   "while a hold stands no thread commits, pushes or reports for that checkout",
   async () => {
