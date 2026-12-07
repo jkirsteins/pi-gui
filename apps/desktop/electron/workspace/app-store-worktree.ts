@@ -11,8 +11,14 @@ import type {
   RemoveWorktreeInput,
   StartThreadInput,
 } from "../../contracts/desktop-state";
-import type { CreateWorktreeOptions } from "../platform/worktrees/worktree-manager";
-import type { WorkspaceOwnerHost } from "./app-store-workspace";
+import {
+  resolveWorktreeProjectRoot,
+  type CreateWorktreeOptions,
+} from "../platform/worktrees/worktree-manager";
+import {
+  fallbackSelectionAfterWorkspaceRemoval,
+  type WorkspaceOwnerHost,
+} from "./app-store-workspace";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 
 /* ── Public methods ─────────────────────────────────────── */
@@ -66,19 +72,33 @@ export async function removeWorktree(
   input: RemoveWorktreeInput,
 ): Promise<DesktopAppState> {
   await store.initialize();
-  const rootWorkspace = store.workspaceRefFromState(input.workspaceId);
-  if (!rootWorkspace) {
+  const projectInApp = store.workspaceRefFromState(input.workspaceId);
+  const known = await store.catalogStore.worktrees.getWorktree(input.worktreeId);
+  // An orphan worktree's project was removed from the app; the worktree's own repository is the source of truth.
+  const orphanOf =
+    !projectInApp && known?.kind === "linked" && known.workspaceId === input.workspaceId;
+  if (!projectInApp && !orphanOf) {
     return store.withError(`Unknown workspace: ${input.workspaceId}`);
   }
 
   return store.withErrorHandling(async () => {
-    const worktree = await store.catalogStore.worktrees.getWorktree(input.worktreeId);
+    const rootWorkspace: WorkspaceRef = projectInApp ?? {
+      workspaceId: input.workspaceId,
+      path: await resolveWorktreeProjectRoot(known!.path),
+    };
+    const worktree = known;
     await store.worktreeManager.removeWorktree(rootWorkspace, input.worktreeId);
     if (worktree?.path) {
       await store.driver.removeWorkspace(worktree.path).catch(() => undefined);
     }
 
     const state = store.workspaceState();
+    if (state.selectedWorkspaceId === input.worktreeId && !projectInApp) {
+      return store.refreshState({
+        ...fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), input.worktreeId),
+        refreshWorktrees: false,
+      });
+    }
     const selectedWorkspaceId =
       state.selectedWorkspaceId === input.worktreeId
         ? input.workspaceId

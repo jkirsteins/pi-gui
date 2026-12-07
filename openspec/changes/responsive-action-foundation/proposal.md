@@ -12,6 +12,7 @@ A click in the desktop app waits for Electron's main process before anything cha
 - A core e2e test hook that slows, holds or fails main's IPC handlers (one, several or all channels) and counts their calls. It lives only in the test helpers and adds no code to the app.
 - The thread actions (rename, pin and unpin, archive, restore, mark as read, and opening the sidebar before a rename) and the project folder actions (rename, remove, hide icon, detect icon again, create worktree, remove worktree), the thread grouping control, the "Open folder" button in the Threads header and the "Open first folder" button of the empty folder list move to the helper. Thread rename, project rename and pin/unpin are optimistic. The others show pending only.
 - The thread header shows the pending state and inline errors of actions on the open thread, so actions started from the header or a shortcut give feedback when the sidebar is hidden.
+- Fix TASK-210: "Remove worktree" on an orphan worktree row now succeeds. A worktree gets its own folder row only after its project was removed from the app, and that row is the only place offering "Remove worktree". Today main looks the project up among the app's folders, does not find it, and fails with "Unknown workspace: <path>", so the action can never succeed. After the fix, removing it deletes the git worktree from disk, and its row and workspace leave the app.
 
 ## Capabilities
 
@@ -19,10 +20,11 @@ A click in the desktop app waits for Electron's main process before anything cha
 
 - `action-feedback`: how a user action that calls main shows pending, runs once, reports failure inline and applies optimistic changes, and which thread, project and sidebar actions follow it.
 - `slow-main-test-hook`: the test-only control that slows, holds or fails main's IPC handlers in core e2e tests.
+- `worktree-removal`: removing a pi-gui worktree from the app, including a worktree whose project is no longer in the app.
 
 ### Modified Capabilities
 
-None. Existing thread, project and sidebar behaviour (what each action does once it succeeds) is unchanged.
+None. Existing thread, project and sidebar behaviour (what each action does once it succeeds) is unchanged, except that removing an orphan worktree now succeeds (new `worktree-removal` capability; there is no existing worktree spec to modify).
 
 ## Impact
 
@@ -32,4 +34,5 @@ None. Existing thread, project and sidebar behaviour (what each action does once
 - `apps/desktop/contracts/desktop-state.ts`: optional `actionError` on IPC state responses.
 - `apps/desktop/electron/ipc/register-desktop-ipc.ts` and `apps/desktop/electron/application/app-store.ts`: scope errors to the IPC call that caused them.
 - `apps/desktop/tests/helpers/electron-app.ts`: the slow-main control. New unit and core specs.
+- `apps/desktop/electron/workspace/app-store-worktree.ts` (and a small repository lookup in `apps/desktop/electron/platform/worktrees/worktree-manager.ts`): `removeWorktree` works when the worktree's project is no longer in the app (TASK-210). New test in `apps/desktop/tests/core/worktrees.spec.ts`.
 - No new dependencies. The other 58 `updateSnapshot` call sites keep working unchanged until their subtasks (TASK-204.3 to 204.8) migrate them.

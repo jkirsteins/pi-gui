@@ -25,7 +25,7 @@ import {
   selectSessionByTitle,
   setSessionVisibilityOverride,
 } from "../helpers/session-event-test-helpers";
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 const proofDir = process.env.PI_APP_RESPONSIVE_PROOF_DIR;
@@ -550,8 +550,14 @@ test("project actions show progress on the folder row", async () => {
     await holdAndCheck(desktopIpc.removeWorktree, worktreeRow, /^Removing worktree/, () =>
       choose(worktreeWorkspace.name, "Remove worktree"),
     );
-    // Main cannot find the removed project, so it reports a failure for this row.
-    await expect(alertUnder(worktreeRow)).toContainText("Unknown workspace");
+    await expect(worktreeRow).toHaveCount(0);
+    await expect(window.getByRole("alert")).toHaveCount(0);
+    expect(
+      (await getDesktopState(window)).workspaces.some(
+        (entry) => entry.path === worktreeWorkspace.path,
+      ),
+    ).toBe(false);
+    await expect(stat(worktreeWorkspace.path)).rejects.toThrow();
   } finally {
     await harness.close();
   }

@@ -193,13 +193,14 @@ Thread rename ("Renaming..."), pin ("Pinning..."), unpin ("Unpinning..."), archi
 
 ### Requirement: Project actions give feedback on the folder row
 
-Project rename ("Renaming..."), remove ("Removing..."), hide icon ("Hiding icon..."), detect icon again ("Detecting icon...") and create worktree ("Creating worktree...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the project's folder row; remove worktree ("Removing worktree...") SHALL show them on the worktree's own folder row.
+Project rename ("Renaming..."), remove ("Removing..."), hide icon ("Hiding icon..."), detect icon again ("Detecting icon...") and create worktree ("Creating worktree...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the project's folder row; remove worktree ("Removing worktree...") SHALL show them on the worktree's own folder row, which exists once the worktree's project has been removed from the app.
 
 #### Scenario: Project actions show progress on the folder row
 
-- **WHEN** for a git project with a detected icon, main's handler is held in turn for "Hide icon", "Detect icon again", "Create permanent worktree", "Remove worktree" (on the created worktree's row) and "Remove" (on the project), and each is chosen from the folder row's menu
-- **THEN** while each handler is held the affected folder row shows a status whose name starts with "Hiding icon", "Detecting icon", "Creating worktree", "Removing worktree" or "Removing" respectively
-- **AND** after each release the status is gone and the change is shown
+- **WHEN** for a git project with a detected icon, main's handler is held and the item chosen from the folder row's menu, in this order: "Hide icon", "Detect icon again" and "Create permanent worktree" on the project's row, then "Remove" on the project's row (confirming the dialog), then "Remove worktree" on the worktree's own folder row that appears once the project is gone (confirming the dialog)
+- **THEN** while each handler is held the affected folder row shows a status whose name starts with "Hiding icon", "Detecting icon", "Creating worktree", "Removing" or "Removing worktree" respectively
+- **AND** after each release the status is gone and the change is shown: the icon is hidden, the icon is shown again, a worktree exists, the project's row is gone and the worktree's own row is shown
+- **AND** after the "Remove worktree" release no alert is shown, the worktree's folder no longer exists on disk, and neither the worktree's row nor its workspace is in the app
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "project actions show progress on the folder row"`
 
 ### Requirement: Sidebar controls give feedback on the control

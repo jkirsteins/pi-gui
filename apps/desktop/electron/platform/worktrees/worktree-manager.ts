@@ -424,6 +424,14 @@ async function resolveRepositoryRoot(workspacePath: string): Promise<string> {
   return canonicalPath(output.trim());
 }
 
+/** The repository a linked worktree belongs to: the parent of its git common dir. */
+export async function resolveWorktreeProjectRoot(worktreePath: string): Promise<string> {
+  const commonDir = (
+    await runGit(["-C", worktreePath, "rev-parse", "--path-format=absolute", "--git-common-dir"])
+  ).trim();
+  return canonicalPath(dirname(commonDir));
+}
+
 async function inspectGitWorkspace(workspacePath: string): Promise<GitWorkspaceInspection> {
   const canonicalPathValue = await canonicalPath(workspacePath);
   const commonDirPath = (

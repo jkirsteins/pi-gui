@@ -21,6 +21,8 @@ Run in `/tmp/spike-204-2` with the repository's Electron 37.10.3 and Playwright 
 2. Pushes during a held call. With `ok` held, a fast `bump` call made main push state revision 2; the renderer received the push and `bump`'s answer while `ok` was still pending, and `ok` answered revision 3 only after release. Conclusion: in real use, newer states reach the renderer while an action is in flight, so an optimistic value written into `liveSnapshot` would be overwritten (the drag-reorder weakness above). Optimistic values must sit on top of the live state instead.
 3. Error attribution with `AsyncLocalStorage`. Each request ran `als.run(ctx, () => enqueue(action))`; `withError` pushed its message into `als.getStore()`. Four concurrent requests (fail A, ok, fail C, no-op) answered `boom-A`, none, `boom-C`, none, while the no-op's state still held `lastError: "boom-C"`. A `withError` fired from a timer created outside any request during a request was not attributed. Conclusion: attribution is exact under the serial queue, and the `lastError` heuristic used today would have reported the no-op as failed.
 4. A real main failure reachable from the UI. "Create permanent worktree" is offered for every non-worktree folder (`sidebar.tsx` folder menu). In a folder made like `makeWorkspace` (`mktemp -d`), `git -C <dir> rev-parse --show-toplevel` exits 128 ("not a git repository"), which is the first call of `WorktreeManager.createWorktree` (`resolveRepositoryRoot`), inside `withErrorHandling`. Conclusion: this gives a core e2e failure that goes through `withError` with no test hook, so the attribution path is tested end to end.
+5. Orphan worktree removal (TASK-210), read from the code and seen in the real app. `listFolders` (`src/features/threads/thread-groups.ts`) gives a worktree its own folder row only when its project is gone, and `sidebar.tsx` offers "Remove worktree" only on that row (`linkedWorktree`). Removing a project deletes only its workspace catalog entry (`SessionSupervisor.removeWorkspace`). Its worktree catalog entries stay, keyed by the removed project's id, so `buildWorktreeRecords` still reports the worktree with `rootWorkspaceId` = the removed project. The renderer then calls `removeWorktree({ workspaceId: <removed project>, worktreeId })`. Main's first step, `store.workspaceRefFromState(input.workspaceId)`, finds nothing and returns `withError("Unknown workspace: ...")`. The implementer's core test for the old scenario order showed exactly that alert on the orphan row (review log, PR #47). Conclusion: the action can never succeed today, and the fix must not need the project to be in the app.
+6. Finding the repository from the worktree itself. In `/tmp/spike-210.*`, after `git init`, a commit and `git worktree add -b pi/wt-spike <wt>`: `git -C <wt> rev-parse --show-toplevel` returns the worktree path, not the project, so the existing `resolveRepositoryRoot(<worktree>)` would be wrong. `git -C <wt> rev-parse --path-format=absolute --git-common-dir` returns `<project>/.git`, and its parent is the project. `git -C <project> worktree remove <wt>` then exits 0, the folder is gone, `git worktree list` shows only the main checkout, and the `pi/wt-spike` branch remains. The manager deletes that branch itself (`deleteAppWorktreeBranch`). Conclusion: the project can be found from the worktree's own path with no app state, and the existing `WorktreeManager.removeWorktree` can run unchanged once it gets a ref with that path.
 
 ## Goals / Non-Goals
 
@@ -134,6 +136,21 @@ Alternative: a `__PI_APP_TEST_HOOKS.setIpcLatency` in `main.ts` gated on `PI_APP
 - Errors clear on Dismiss or when the same key starts again.
 - New strings go through the existing i18n helper where the surrounding code already uses it.
 
+### Removing an orphan worktree (TASK-210)
+
+The user chose to fix TASK-210 in this change, because the "Remove worktree" progress scenario has to finish with a real removal.
+
+In `removeWorktree` (`electron/workspace/app-store-worktree.ts`):
+
+- When `workspaceRefFromState(input.workspaceId)` finds the project, nothing changes.
+- When it does not, main reads the worktree's catalog entry (`catalogStore.worktrees.getWorktree(input.worktreeId)`). It accepts the request only if that entry exists, is `kind: "linked"` and its `workspaceId` equals `input.workspaceId`; otherwise it keeps the "Unknown workspace" error. The project's ref is `{ workspaceId: input.workspaceId, path: <parent of the worktree's --git-common-dir> }`, found by a small exported helper next to `resolveRepositoryRoot` in `worktree-manager.ts` (spike 6). `WorktreeManager.removeWorktree` then runs unchanged, including its "only worktrees created by pi-gui" guard (`isAppWorktreePath` plus a `pi/*` branch) and the branch deletion.
+- After removal, `driver.removeWorkspace(worktree.path)` removes the orphan's workspace as today.
+- Selection: today, when the removed worktree was selected, the selection falls back to `input.workspaceId`. For an orphan that is the removed project, so the fallback uses `fallbackSelectionAfterWorkspaceRemoval` instead (the first remaining folder, or none).
+
+The manager's refresh after removal rewrites the catalog entries keyed by the removed project's id: a `primary` entry, which creates no row (`buildWorktreeRecords` keeps only `linked` entries, and rows come from the workspace catalog), plus the repository's other pi-gui worktrees, which were already listed there as orphans. So nothing new appears in the sidebar.
+
+Alternatives: (a) take the project path from the worktree's catalog entry or from `input.workspaceId` treated as a path. Workspace ids are paths today, but nothing promises that, and a git lookup from the worktree is the source of truth. Rejected. (b) Hide "Remove worktree" on orphan rows. That leaves the user no way to delete the folder from the app, and the user asked for the fix. Rejected.
+
 ## Call-site survey
 
 68 calls of `updateSnapshot(setSnapshot, ...)` in 10 files (the brief's 69 counted the definition). Patterns:
@@ -173,6 +190,7 @@ Every pattern maps to `runStateAction`/`runAction`, an outcome check and a key. 
 - [`withSessionError` raised by a session event inside a request's scope is attributed to that request] -> correct when the request caused it (for example a failed send); session events from the runtime run outside any request scope (spike 3).
 - [`_invokeHandlers` is a private Electron field] -> already relied on by existing core specs; if Electron renames it, the helper throws "No IPC handler registered" and the suite fails loudly rather than passing silently.
 - [Disabled rename item for a pending rename hides a second rename until main answers] -> deliberate, so a typed rename is never dropped by de-dup.
+- [An orphan worktree whose project folder was deleted or moved on disk] -> the git lookup fails and the row shows the git error inline. This is unchanged from today in effect, and out of scope.
 
 ## Migration Plan
 
