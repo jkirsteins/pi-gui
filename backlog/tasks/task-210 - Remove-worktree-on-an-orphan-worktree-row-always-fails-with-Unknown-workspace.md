@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:18:59Z'
+updated_date: '2026-12-07T12:30:21Z'
 labels:
   - desktop
   - worktrees
@@ -32,3 +33,9 @@ Repro: add a git project, create a permanent worktree, remove the project, then 
 <!-- AC:BEGIN -->
 - [ ] #1 Remove worktree on an orphan worktree row (its project already removed) removes the worktree and its row, covered by a core e2e test
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+User decided on 2026-12-07 to fix this in TASK-204.2 (change responsive-action-foundation, PR #47), because the approved "Remove worktree" progress check there needs removal to succeed.
+<!-- SECTION:NOTES:END -->
