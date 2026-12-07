@@ -6,6 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-07T10:48:42Z'
+updated_date: '2026-12-07T10:48:46Z'
 labels:
   - scheduled-tasks
 dependencies: []
@@ -47,3 +48,9 @@ Follows TASK-87.2, which made a user archive pause the thread's schedules (that 
 - [ ] #6 Unarchiving a thread brings back no scheduled task
 - [ ] #7 Creating a scheduled task that targets an archived thread is refused
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up 2026-12-07 as OpenSpec change delete-schedules-of-archived-threads (openspec/changes/delete-schedules-of-archived-threads/).
+<!-- SECTION:NOTES:END -->
