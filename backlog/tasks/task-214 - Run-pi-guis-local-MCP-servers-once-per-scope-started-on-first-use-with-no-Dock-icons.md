@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:39:04Z'
-updated_date: '2026-12-07T12:39:36Z'
+updated_date: '2026-12-07T12:45:02Z'
 labels:
   - mcp
   - desktop
@@ -16,6 +16,8 @@ references:
   - apps/desktop/electron/mcp/bundled-mcp-servers.ts
   - packages/pi-sdk-driver/src/bundled-mcp-extension.ts
   - plugins/lifecycle/extensions/lifecycle.ts
+documentation:
+  - backlog/docs/doc-2 - Draft-OpenSpec-change-shared-mcp-servers-TASK-214.md
 priority: high
 type: feature
 ordinal: 222000
