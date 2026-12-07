@@ -34,9 +34,10 @@ Out of scope:
 
 ## Impact
 
-- `apps/desktop/electron/orchestration/app-store-orchestration.ts`: `listThreadsInWorkspaces`, `resolveOtherProjectThread`, `listThreadsToolResult`, `sendMessageToThreadToolResult`, `relationshipRank`, `formatThreadList`.
+- `apps/desktop/electron/orchestration/app-store-orchestration.ts`: `listThreadsToolResult`, new `listThreadsWithSiblingWorktrees` and `outsideThreadEntries`, `listThreadsInWorkspaces`, `resolveOtherProjectThread`, `sendMessageToThreadToolResult`, `relationshipRank`, `formatThreadList`.
 - `apps/desktop/electron/orchestration/orchestration-runtime.ts`: `ThreadListEntry.relationship` gains `other_worktree`; a `worktree` field.
 - `apps/desktop/contracts/thread-message.ts`: optional `title` in the origin header.
 - `apps/desktop/src/features/conversation/timeline-item.tsx` and `queued-composer-messages.tsx`: "From thread <title>" label.
+- `apps/desktop/package.json`: scripts `test:core:same-project-thread-messages` and `test:core:cross-project-thread-messages`.
 - `plugins/lifecycle/prompts/always.md`: one new rule.
-- Tests: new `apps/desktop/tests/core/same-project-thread-messages.spec.ts` with a `test:core:same-project-thread-messages` script, extended `apps/desktop/tests/unit/thread-message.spec.ts`, extended `plugins/lifecycle/test/prompts.test.ts`. The existing `apps/desktop/tests/core/cross-project-thread-messages.spec.ts` must keep passing unchanged.
+- Tests: new `apps/desktop/tests/core/same-project-thread-messages.spec.ts` with a `test:core:same-project-thread-messages` script, extended `apps/desktop/tests/unit/thread-message.spec.ts`, extended `apps/desktop/tests/unit/list-threads-all-projects.spec.ts`, extended `plugins/lifecycle/test/prompts.test.ts`. The existing `apps/desktop/tests/core/cross-project-thread-messages.spec.ts` is extended with one assertion that a cross-project message carries no ` titled "` part (task 1.3), and keeps passing; it gets the `test:core:cross-project-thread-messages` script.
