@@ -1659,6 +1659,9 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     const stageTitle = splitStageTitle(thread.session.title);
     const tree = useContext(ThreadListContext);
     const backlogLinked = Boolean(tree?.props.backlogWorkspaceIds.has(thread.workspaceId));
+    const backlogAnchorStyle = {
+      "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
+    } as CSSProperties;
     const threadKey = sessionThreadKey(thread);
     const children = thread.children ?? [];
     const childrenOpen = Boolean(tree?.expanded.has(threadKey));
@@ -1765,7 +1768,11 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 </span>
               </span>
               {stageTitle.backlogTask && backlogLinked ? (
-                <span className="session-row__backlog-spacer" aria-hidden="true">
+                <span
+                  className="session-row__backlog-spacer"
+                  aria-hidden="true"
+                  style={backlogAnchorStyle}
+                >
                   {stageTitle.backlogTask}
                 </span>
               ) : stageTitle.backlogTask ? (
@@ -1781,6 +1788,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             <button
               className="session-row__backlog-task session-row__backlog-task--button"
               type="button"
+              style={backlogAnchorStyle}
               aria-label={`Open ${stageTitle.backlogTask} in Backlog`}
               onClick={(event) => {
                 event.stopPropagation();
