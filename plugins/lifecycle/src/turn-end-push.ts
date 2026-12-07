@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Exec } from "./exec.ts";
 import { pushVerdict } from "./push-guard.ts";
@@ -13,7 +13,17 @@ import { pushVerdict } from "./push-guard.ts";
 const PUSH_TIMEOUT_MS = 120_000;
 const LS_REMOTE_TIMEOUT_MS = 30_000;
 const DETACHED = "(detached HEAD)";
-const IN_PROGRESS = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"];
+const IN_PROGRESS = [
+  "MERGE_HEAD",
+  "CHERRY_PICK_HEAD",
+  "REVERT_HEAD",
+  "REBASE_HEAD",
+  "sequencer",
+  "rebase-merge",
+  "rebase-apply",
+];
+/** Git's own message when another process holds the index lock. */
+const INDEX_LOCK_HELD = /Unable to create '[^']*index\.lock': File exists/;
 const QUEUE = Symbol.for("pi-lifecycle.turn-end-push.queue");
 
 export interface TurnEndInput {
@@ -47,6 +57,8 @@ interface HoldEntry {
   checkout: string;
   branch: string;
   head: string;
+  /** `push` for a push the remote refused, which a manual push by any route can resolve. */
+  kind: "push" | "other";
   reason: string;
   sessionId: string;
   at: string;
@@ -86,16 +98,22 @@ function readHolds(file: string): Record<string, HoldEntry> {
 
 function writeHolds(file: string, holds: Record<string, HoldEntry>): void {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(holds, null, 2)}\n`);
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(holds, null, 2)}\n`);
+  renameSync(temporary, file);
 }
 
 export async function turnEndPush(input: TurnEndInput): Promise<TurnEndResult> {
   const { exec, worktree } = input;
-  const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
-    cwd: worktree,
-  });
-  if (common.code !== 0) return {};
-  const gitDir = common.stdout.trim();
+  const dirs = await exec(
+    "git",
+    ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
+    { cwd: worktree },
+  );
+  if (dirs.code !== 0) return {};
+  const [gitDirOfWorktree, gitDir] = dirs.stdout.trim().split("\n");
+  // Only a linked worktree is a task worktree; a primary checkout is never committed in.
+  if (!gitDir || !gitDirOfWorktree || gitDirOfWorktree === gitDir) return {};
   return enqueue(gitDir, async () => {
     const holdFile = join(gitDir, "pi-lifecycle", "push-holds.json");
     const problems: Problem[] = [];
@@ -104,8 +122,20 @@ export async function turnEndPush(input: TurnEndInput): Promise<TurnEndResult> {
       [input.primary, "the primary checkout"],
     ] as const) {
       if (which === "the primary checkout" && resolve(dir) === resolve(worktree)) continue;
-      const problem = await handleCheckout(input, dir, which, holdFile);
-      if (problem) problems.push(problem);
+      try {
+        const problem = await handleCheckout(input, dir, which, holdFile);
+        if (problem) problems.push(problem);
+      } catch (error) {
+        problems.push({
+          dir,
+          which,
+          branch: "(unknown)",
+          remote: "(unknown)",
+          count: 0,
+          why: "unexpected error",
+          output: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
     return problems.length > 0 ? { report: reportText(input, problems) } : {};
   });
@@ -115,6 +145,35 @@ async function git(exec: Exec, dir: string, args: string[], timeoutMs?: number) 
   return exec("git", args, { cwd: dir, ...(timeoutMs ? { timeoutMs } : {}) });
 }
 
+/** The commit each push destination of `remote` has for `branch`: null when it has none. */
+async function destinationShas(
+  exec: Exec,
+  dir: string,
+  remote: string,
+  branch: string,
+): Promise<(string | null)[] | undefined> {
+  const urls = await git(exec, dir, ["remote", "get-url", "--push", "--all", "--", remote]);
+  if (urls.code !== 0) return undefined;
+  const targets = urls.stdout.split("\n").filter(Boolean);
+  if (targets.length === 0) return undefined;
+  const shas: (string | null)[] = [];
+  for (const target of targets) {
+    const listed = await git(
+      exec,
+      dir,
+      ["ls-remote", "--", target, `refs/heads/${branch}`],
+      LS_REMOTE_TIMEOUT_MS,
+    );
+    if (listed.code !== 0) return undefined;
+    const line = listed.stdout
+      .split("\n")
+      .map((entry) => entry.trim().split(/\s+/))
+      .find(([, ref]) => ref === `refs/heads/${branch}`);
+    shas.push(line?.[0] ?? null);
+  }
+  return shas;
+}
+
 async function handleCheckout(
   input: TurnEndInput,
   dir: string,
@@ -122,64 +181,124 @@ async function handleCheckout(
   holdFile: string,
 ): Promise<Problem | undefined> {
   const { exec } = input;
-  const out = async (args: string[]) => {
+  const read = async (args: string[]) => {
     const result = await git(exec, dir, args);
     return result.code === 0 ? result.stdout.trim() : undefined;
   };
 
-  const remotes = ((await out(["remote"])) ?? "").split("\n").filter(Boolean);
+  const remotes = ((await read(["remote"])) ?? "").split("\n").filter(Boolean);
   if (remotes.length === 0) return undefined;
   for (const name of IN_PROGRESS) {
-    const path = await out(["rev-parse", "--git-path", name]);
+    const path = await read(["rev-parse", "--git-path", name]);
     if (path && existsSync(resolve(dir, path))) return undefined;
   }
+  const unmerged = await read(["ls-files", "--unmerged"]);
+  if (unmerged) return undefined;
 
-  const current = (await out(["branch", "--show-current"])) ?? "";
+  const current = (await read(["branch", "--show-current"])) ?? "";
   const detached = current === "";
   let remote: string | undefined;
-  if (!detached) remote = await out(["config", "--get", `branch.${current}.remote`]);
+  if (!detached) remote = await read(["config", "--get", `branch.${current}.remote`]);
   if (!remote)
     remote = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
   const branchLabel = detached ? DETACHED : current;
+  const source = detached ? "HEAD" : `refs/heads/${current}`;
 
-  const edits = which === "this task's worktree" && EDITING_ROLES.has(input.role);
-  const dirty = edits && ((await out(["status", "--porcelain"])) ?? "") !== "";
-  const countUnpushed = async () =>
-    Number(
-      (await out([
-        "rev-list",
-        "--count",
-        "HEAD",
-        "--not",
-        remote ? `--remotes=${remote}` : "--remotes",
-      ])) ?? "0",
-    ) || 0;
-  const unpushed = await countUnpushed();
-
-  const holds = readHolds(holdFile);
+  const mayCommit = which === "this task's worktree" && EDITING_ROLES.has(input.role);
   const key = holdKey(dir, branchLabel);
-  if (holds[key]) {
-    if (dirty || unpushed > 0) return undefined;
-    delete holds[key];
-    writeHolds(holdFile, holds);
-    return undefined;
-  }
-  if (!dirty && unpushed === 0) return undefined;
-
-  const head = (await out(["rev-parse", "HEAD"])) ?? "";
-  const fail = (why: string, output: string, count = unpushed): Problem => {
-    const latest = readHolds(holdFile);
-    latest[key] = {
-      checkout: dir,
+  let unpushed = 0;
+  const fail = (
+    why: string,
+    output: string,
+    count = unpushed,
+    kind: HoldEntry["kind"] = "other",
+    head = "",
+  ): Problem => {
+    let note = output;
+    try {
+      const latest = readHolds(holdFile);
+      latest[key] = {
+        checkout: dir,
+        branch: branchLabel,
+        head,
+        kind,
+        reason: why,
+        sessionId: input.sessionId,
+        at: new Date().toISOString(),
+      };
+      writeHolds(holdFile, latest);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      note =
+        `${output}\n(The hold could not be saved: ${detail}. The next turn end looks again.)`.trim();
+    }
+    return {
+      dir,
+      which,
       branch: branchLabel,
-      head,
-      reason: why,
-      sessionId: input.sessionId,
-      at: new Date().toISOString(),
+      remote: remote ?? "(none)",
+      count,
+      why,
+      output: note,
     };
-    writeHolds(holdFile, latest);
-    return { dir, which, branch: branchLabel, remote: remote ?? "(none)", count, why, output };
   };
+
+  const status =
+    which === "this task's worktree" ? await read(["status", "--porcelain", "-uall"]) : "";
+  const scanned = await read([
+    "rev-list",
+    "--count",
+    source,
+    "--not",
+    remote ? `--remotes=${remote}` : "--remotes",
+  ]);
+  const held = readHolds(holdFile)[key];
+  if (status === undefined || scanned === undefined || Number.isNaN(Number(scanned))) {
+    // A failed scan is not "nothing to push"; it keeps a hold and is told once otherwise.
+    if (held) return undefined;
+    return fail("could not read the repository state", "git status or git rev-list failed");
+  }
+  const dirty = status !== "";
+  unpushed = Number(scanned);
+
+  const localSha = detached
+    ? ((await read(["rev-parse", "HEAD"])) ?? "")
+    : ((await read(["rev-parse", source])) ?? "");
+  if (held) {
+    let resolved = !dirty && unpushed === 0;
+    if (!resolved && held.kind === "push" && remote && !detached) {
+      const shas = await destinationShas(exec, dir, remote, current);
+      resolved =
+        shas !== undefined &&
+        shas.length > 0 &&
+        (
+          await Promise.all(
+            shas.map(async (sha) => {
+              if (sha === null) return false;
+              if (sha === localSha) return true;
+              if (!held.head) return false;
+              const ancestor = await git(exec, dir, [
+                "merge-base",
+                "--is-ancestor",
+                held.head,
+                sha,
+              ]);
+              return ancestor.code === 0;
+            }),
+          )
+        ).every(Boolean);
+    }
+    if (!resolved) return undefined;
+    try {
+      const latest = readHolds(holdFile);
+      delete latest[key];
+      writeHolds(holdFile, latest);
+    } catch {
+      // The hold stays; the next turn end looks again.
+    }
+  }
+  const commits = mayCommit && dirty;
+  if (!commits && unpushed === 0) return undefined;
 
   if (detached) {
     return unpushed > 0 ? fail("no branch is checked out", "") : undefined;
@@ -188,8 +307,10 @@ async function handleCheckout(
 
   const verdict = await pushVerdict(dir, exec);
   if (!verdict.allowed) return fail(verdict.reason, "");
+  // The checkout may have moved to another branch while `gh` ran; leave it for the next turn end.
+  if ((await read(["branch", "--show-current"])) !== current) return undefined;
 
-  if (dirty) {
+  if (commits) {
     const added = await git(exec, dir, ["add", "-A"]);
     const committed =
       added.code === 0
@@ -201,34 +322,39 @@ async function handleCheckout(
         : added;
     if (committed.code !== 0) {
       const text = `${committed.stdout}\n${committed.stderr}`;
-      if (text.includes("index.lock")) return undefined;
+      if (INDEX_LOCK_HELD.test(text)) return undefined;
       return fail("commit failed", lastLines(text));
     }
   }
 
   const hasUpstream =
-    (await out(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])) !== undefined;
+    (await read(["rev-parse", "--abbrev-ref", "--symbolic-full-name", `${current}@{u}`])) !==
+    undefined;
+  const pushedSha = (await read(["rev-parse", source])) ?? "";
   const pushed = await git(
     exec,
     dir,
-    ["push", "--porcelain", ...(hasUpstream ? [] : ["-u"]), remote, `HEAD:refs/heads/${current}`],
+    [
+      "push",
+      "--porcelain",
+      ...(hasUpstream ? [] : ["-u"]),
+      "--",
+      remote,
+      `${source}:refs/heads/${current}`,
+    ],
     PUSH_TIMEOUT_MS,
   );
   if (pushed.code === 0) return undefined;
 
-  const local = (await out(["rev-parse", "HEAD"])) ?? "";
-  const listed = await git(
-    exec,
-    dir,
-    ["ls-remote", remote, `refs/heads/${current}`],
-    LS_REMOTE_TIMEOUT_MS,
-  );
-  if (listed.code === 0 && local && listed.stdout.trim().split(/\s+/)[0] === local)
-    return undefined;
+  const shas = await destinationShas(exec, dir, remote, current);
+  if (pushedSha && shas !== undefined && shas.every((sha) => sha === pushedSha)) return undefined;
+  const after = await read(["rev-list", "--count", source, "--not", `--remotes=${remote}`]);
   return fail(
     "rejected by the remote",
     lastLines(`${pushed.stdout}\n${pushed.stderr}`),
-    await countUnpushed(),
+    Number.isNaN(Number(after)) || after === undefined ? unpushed : Number(after),
+    "push",
+    pushedSha,
   );
 }
 
