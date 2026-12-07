@@ -9,6 +9,7 @@ export type {
   ExtensionUiWidgetState,
 } from "./extension-ui-state.js";
 export type { BuiltinExtension } from "./builtin-extensions.js";
+export type { BundledMcpServer, BundledMcpServers } from "./bundled-mcp-extension.js";
 export {
   BUNDLED_CLAUDE_BRIDGE_NAME,
   bundledClaudeBridge,
@@ -39,4 +40,11 @@ export type {
   NewMcpServer,
 } from "./mcp-config.js";
 export { resolveBundledPiCliPath, runMcpCli } from "./mcp-cli.js";
+export {
+  BundledMcpSignInCancelledError,
+  readBundledMcpStatus,
+  signInBundledMcpServer,
+  signOutBundledMcpServer,
+} from "./bundled-mcp.js";
+export type { BundledMcpServerState, BundledMcpSignInOptions } from "./bundled-mcp.js";
 export type { McpCliResult, RunMcpCliOptions } from "./mcp-cli.js";

@@ -40,6 +40,8 @@ export interface PersistedUiState {
   readonly notificationPreferences?: Partial<NotificationPreferences>;
   /** Names of pi-gui built-in extensions the user switched off. */
   readonly disabledBuiltinExtensions?: readonly string[];
+  /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
+  readonly bundledMcpServerSwitches?: Record<string, boolean>;
   readonly integratedTerminalShell?: string;
   readonly lastViewedAtBySession?: Record<string, string>;
   readonly lastInteractedAtBySession?: Record<string, string>;
@@ -106,6 +108,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     extensionFlagsBySession: toExtensionFlagRecords(candidate.extensionFlagsBySession),
     notificationPreferences: toNotificationPreferences(candidate.notificationPreferences),
     disabledBuiltinExtensions: toStringArray(candidate.disabledBuiltinExtensions),
+    bundledMcpServerSwitches: toBooleanRecord(candidate.bundledMcpServerSwitches),
     integratedTerminalShell:
       typeof candidate.integratedTerminalShell === "string"
         ? candidate.integratedTerminalShell
@@ -212,6 +215,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "extensionFlagsBySession",
       "notificationPreferences",
       "disabledBuiltinExtensions",
+      "bundledMcpServerSwitches",
       "integratedTerminalShell",
       "lastViewedAtBySession",
       "lastInteractedAtBySession",
@@ -248,6 +252,11 @@ function validateUiState(value: unknown): Record<string, unknown> {
     const r = objectRecord(v);
     return !!r && Object.values(r).every(string);
   };
+  const booleanRecord = (v: unknown) => {
+    const r = objectRecord(v);
+    return !!r && Object.values(r).every(boolean);
+  };
+  optional(root, "bundledMcpServerSwitches", booleanRecord);
   optional(root, "version", (v) => toPersistedVersion(v) !== undefined);
   if (
     root.taskWorkbenchTemplatesBySession !== undefined &&
@@ -820,6 +829,17 @@ function toNotificationPreferences(value: unknown): Partial<NotificationPreferen
       : {}),
   };
   return Object.keys(preferences).length > 0 ? preferences : undefined;
+}
+
+function toBooleanRecord(value: unknown): Record<string, boolean> | undefined {
+  const candidate = objectRecord(value);
+  if (!candidate) {
+    return undefined;
+  }
+  const entries = Object.entries(candidate).filter(
+    (entry): entry is [string, boolean] => Boolean(entry[0]) && typeof entry[1] === "boolean",
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 function toStringRecord(value: unknown): Record<string, string> | undefined {
