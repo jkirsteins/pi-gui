@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { lstat, mkdir, mkdtemp, opendir, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, opendir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { crc32 } from "node:zlib";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -11,7 +12,14 @@ import {
   normalizeIcon,
   normalizeIconBytes,
 } from "../../electron/workspace/workspace-icons/normalize";
-import { badFilterPng, bombPng, flatPng, makePng, stubDecodeRaster } from "../helpers/png-fixture";
+import {
+  badFilterPng,
+  bombPng,
+  flatPng,
+  makePng,
+  pngChunk,
+  stubDecodeRaster,
+} from "../helpers/png-fixture";
 
 const DECODE = { decodeRaster: stubDecodeRaster };
 import {
@@ -456,6 +464,8 @@ test("remote and outside icon links are ignored", async () => {
         '<link rel="icon" href="/missing.png">',
         '<link rel="icon" href="data:image/svg+xml,not-an-svg">',
         '<link rel="icon" href="data:image/gif;base64,R0lGODlhAQABAAAAACw=">',
+        '<link rel="icon" href="data:image/svg+xml,%E0%A4%A">',
+        `<link rel="icon" href="data:image/png,${encodeURIComponent(pngOf(32, 32).toString("latin1"))}">`,
         '<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%2F%3E">',
         `<link rel="icon" href="data:image/png;base64,${tinyPng().subarray(0, 8).toString("base64")}">`,
       ].join("\n"),
@@ -732,4 +742,126 @@ test("svg and index.html files over 1 MiB are skipped", async () => {
   expect(paths((await scanWorkspaceIcons(smallHtml)).candidates)).toEqual(["index.html#icon"]);
   const bigInline = await project({ "index.html": svgLink(padded(1_500_000)) });
   expect((await scanWorkspaceIcons(bigInline)).candidates).toEqual([]);
+  const linkedBrand = '<link rel="icon" href="/brand.svg">';
+  const bigLinked = await project({ "index.html": linkedBrand, "brand.svg": padded(1_500_000) });
+  expect((await scanWorkspaceIcons(bigLinked)).candidates).toEqual([]);
+  const smallLinked = await project({
+    "index.html": linkedBrand,
+    "brand.svg": padded(900 * 1024),
+  });
+  expect(paths((await scanWorkspaceIcons(smallLinked)).candidates)).toEqual(["brand.svg"]);
+});
+
+function adam7Png8(): Buffer {
+  // Adam7 pass sizes of an 8x8 image: (1x1) (1x1) (2x1) (2x2) (4x2) (4x4) (8x4).
+  const passes = [
+    [1, 1],
+    [1, 1],
+    [2, 1],
+    [2, 2],
+    [4, 2],
+    [4, 4],
+    [8, 4],
+  ];
+  const raw = Buffer.alloc(
+    passes.reduce((sum, [w, h]) => sum + h! * (1 + w! * 4), 0),
+    255,
+  );
+  let offset = 0;
+  for (const [w, h] of passes) {
+    for (let row = 0; row < h!; row += 1) {
+      raw[offset] = 0;
+      offset += 1 + w! * 4;
+    }
+  }
+  return makePng(8, 8, { interlace: 1, raw });
+}
+
+/** Rewrites IHDR data and fixes the IHDR CRC, so only the changed value is wrong. */
+function withIhdr(png: Buffer, write: (ihdr: Buffer) => void): Buffer {
+  const copy = Buffer.from(png);
+  write(copy.subarray(16, 29));
+  copy.writeUInt32BE(crc32(copy.subarray(12, 29)), 29);
+  return copy;
+}
+
+test("inline png data with a broken structure is not a candidate", async () => {
+  const valid = pngOf(8, 8);
+  const idatAt = 8 + 25;
+  const badCrc = Buffer.from(valid);
+  const idatLength = badCrc.readUInt32BE(idatAt);
+  badCrc[idatAt + 8 + idatLength] = badCrc[idatAt + 8 + idatLength]! ^ 0xff;
+  const noEnd = valid.subarray(0, valid.length - 12);
+  const emptyIdat = makePng(8, 8, { idat: Buffer.alloc(0) });
+  const textFirst = Buffer.concat([
+    valid.subarray(0, 8),
+    pngChunk("tEXt", Buffer.from("Comment\0x", "latin1")),
+    valid.subarray(8),
+  ]);
+  const zeroWidth = withIhdr(valid, (ihdr) => ihdr.writeUInt32BE(0, 0));
+  const interlace2 = withIhdr(valid, (ihdr) => {
+    ihdr[12] = 2;
+  });
+  const broken = [badCrc, noEnd, emptyIdat, textFirst, zeroWidth, interlace2];
+  const root = await project({
+    "index.html": [...broken, valid, adam7Png8()].map((png) => pngLink(png)).join("\n"),
+  });
+  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual([
+    "index.html#icon-7",
+    "index.html#icon-8",
+  ]);
+  for (const png of broken) {
+    const alone = await project({ "index.html": pngLink(png) });
+    expect((await scanWorkspaceIcons(alone)).candidates).toEqual([]);
+  }
+});
+
+test("the depth and file size limits still hold", async () => {
+  const tooBig = Buffer.alloc(5 * 1024 * 1024 + 1, 1);
+  const root = await project({
+    "a/b/c/d/e/f/favicon.png": pngOf(8, 8),
+    "a/b/c/d/e/f/g/favicon.png": pngOf(8, 8),
+    "public/favicon.png": tooBig,
+    "big.png": tooBig,
+    "index.html": '<link rel="icon" href="/big.png">',
+  });
+  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual(["a/b/c/d/e/f/favicon.png"]);
+});
+
+test("relative and root-relative links resolve", async () => {
+  const root = await project({
+    "public/index.html": '<link rel="icon" href="img/mark.png">',
+    "public/img/mark.png": pngOf(8, 8),
+    "index.html": '<link rel="icon" href="/brand.png">',
+    "brand.png": pngOf(8, 8),
+    "public/brand.png": pngOf(8, 8),
+  });
+  const found = paths((await scanWorkspaceIcons(root)).candidates);
+  expect(found).toContain("public/img/mark.png");
+  expect(found).toContain("brand.png");
+  expect(found).not.toContain("public/brand.png");
+});
+
+test("a failing index.html or Contents.json read makes the scan incomplete", async () => {
+  const set = "App/Assets.xcassets/AppIcon.appiconset";
+  const root = await project({
+    "build/icon.png": pngOf(8, 8),
+    "index.html": svgLink(SVG),
+    [`${set}/Contents.json`]: JSON.stringify({
+      images: [{ size: "1024x1024", scale: "1x", filename: "icon-1024.png" }],
+    }),
+    [`${set}/icon-1024.png`]: pngOf(1024, 1024),
+  });
+  const failing = (name: string) => async (path: string) => {
+    if (path.endsWith(`/${name}`)) throw Object.assign(new Error("EIO"), { code: "EIO" });
+    return readFile(path);
+  };
+  const noHtml = await scanWorkspaceIcons(root, { readFile: failing("index.html") });
+  expect(paths(noHtml.candidates)).toContain("build/icon.png");
+  expect(paths(noHtml.candidates)).not.toContain("index.html#icon");
+  expect(noHtml.incomplete).toBe(true);
+  const noContents = await scanWorkspaceIcons(root, { readFile: failing("Contents.json") });
+  expect(paths(noContents.candidates)).toContain("build/icon.png");
+  expect(paths(noContents.candidates)).toContain("index.html#icon");
+  expect(noContents.incomplete).toBe(true);
 });

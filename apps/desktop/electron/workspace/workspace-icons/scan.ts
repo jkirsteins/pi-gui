@@ -33,6 +33,8 @@ export interface WorkspaceIconScanOptions {
   readonly statFile?: (path: string) => Promise<Stats>;
   /** Runs between the containment check and the open of an index.html; tests use it to swap it. */
   readonly beforeOpen?: (path: string) => Promise<void>;
+  /** Reads index.html and AppIcon Contents.json files; tests replace it to simulate read errors. */
+  readonly readFile?: (path: string) => Promise<Buffer>;
 }
 
 export interface WorkspaceIconScanResult {
@@ -162,6 +164,7 @@ export async function scanWorkspaceIcons(
                 openDirectory,
                 statFile,
                 noteError,
+                readFile: options.readFile,
               });
               if (icon) await add([...relative, icon], "appiconset", join(absolute, icon));
               continue;
@@ -198,6 +201,7 @@ export async function scanWorkspaceIcons(
         usable,
         noteError,
         ...(options.beforeOpen ? { beforeOpen: options.beforeOpen } : {}),
+        ...(options.readFile ? { readFile: options.readFile } : {}),
       })),
     );
   }
@@ -313,9 +317,10 @@ async function resolveAppIcon(
     readonly openDirectory: (path: string) => Promise<Dir>;
     readonly statFile: (path: string) => Promise<Stats>;
     readonly noteError: (error: unknown) => void;
+    readonly readFile?: ((path: string) => Promise<Buffer>) | undefined;
   },
 ): Promise<string | undefined> {
-  const { maxFileBytes, openDirectory, statFile, noteError } = io;
+  const { maxFileBytes, openDirectory, statFile, noteError, readFile: readContents } = io;
   let best: { readonly filename: string; readonly pixels: number } | undefined;
   try {
     const contentsPath = join(setPath, "Contents.json");
@@ -323,7 +328,7 @@ async function resolveAppIcon(
       throw new Error("no Contents.json");
     let text: string;
     try {
-      text = await readFile(contentsPath, "utf8");
+      text = (await (readContents ?? readFile)(contentsPath)).toString("utf8");
     } catch (error) {
       noteError(error);
       throw error;
@@ -503,6 +508,7 @@ async function readHtmlIcons(input: {
   readonly usable: (absolutePath: string) => Promise<boolean>;
   readonly noteError: (error: unknown) => void;
   readonly beforeOpen?: (path: string) => Promise<void>;
+  readonly readFile?: (path: string) => Promise<Buffer>;
 }): Promise<WorkspaceIconCandidate[]> {
   const { projectPath, htmlPath, maxFileBytes, imageExtensions, usable, noteError } = input;
   const htmlAbsolute = join(projectPath, htmlPath);
@@ -516,6 +522,7 @@ async function readHtmlIcons(input: {
       containedIn: projectPath,
       maxBytes: Math.min(maxFileBytes, SCAN_MAX_TEXT_BYTES),
       ...(input.beforeOpen ? { beforeOpen: input.beforeOpen } : {}),
+      ...(input.readFile ? { readFile: input.readFile } : {}),
     });
     if (!bytes) return [];
     html = bytes.toString("utf8");

@@ -8,6 +8,8 @@ export interface ReadPinnedFileOptions {
   readonly maxBytes: number;
   /** Runs between the first containment check and the open; tests use it to swap the file. */
   readonly beforeOpen?: (path: string) => Promise<void>;
+  /** Replaces reading from the verified handle; tests use it to simulate read errors. */
+  readonly readFile?: (path: string) => Promise<Buffer>;
 }
 
 const inside = (path: string, root: string) => path.startsWith(root + sep);
@@ -37,7 +39,7 @@ export async function readPinnedFile(
       const current = await lstat(real);
       if (current.dev !== opened.dev || current.ino !== opened.ino) return undefined;
     }
-    const bytes = await handle.readFile();
+    const bytes = options.readFile ? await options.readFile(path) : await handle.readFile();
     return bytes.length <= options.maxBytes ? bytes : undefined;
   } finally {
     await handle.close();
