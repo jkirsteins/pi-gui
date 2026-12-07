@@ -36,6 +36,7 @@ import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { projectOf } from "./mcp/project-dir";
@@ -1328,11 +1329,26 @@ app
       stopUpdateChecker = initUpdateChecker();
     }
 
+    const backlogOwner = new BacklogOwner({
+      repositories: () =>
+        store
+          .snapshot()
+          .workspaces.filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
+      onChanged: (webContentsId, repositoryId) => {
+        const target = windowOwner
+          .allWindows()
+          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
+        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
+      },
+    });
+
     registerDesktopIpc({
       windows: windowOwner,
       owners: {
         state: store,
         workbench: store,
+        backlog: backlogOwner,
         extensionViews,
         review: new ReviewOwner({
           checkpoints,

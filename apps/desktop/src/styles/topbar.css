@@ -72,6 +72,21 @@
   place-items: center;
 }
 
+.topbar__task-chip {
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  color: var(--muted-strong);
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.topbar__task-chip:hover,
+.topbar__task-chip:focus-visible {
+  background: var(--surface-muted);
+  color: var(--text-strong);
+}
+
 .topbar__icon {
   width: 32px;
   height: 32px;

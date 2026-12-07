@@ -37,3 +37,19 @@ A sidebar row whose title carries a backlog task ID SHALL show the ID as a separ
 - **WHEN** the unit test reads every `var(--name)` used inside `.session-row__backlog-task` rules in `apps/desktop/src/styles/sidebar.css`
 - **THEN** there is at least one such rule, each name is either a key returned by the theme engine for every preset and variant, or a custom property declared in a stylesheet under `apps/desktop/src/styles/`, and the test fails naming any variable that is neither
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/sidebar-stage-badge.spec.ts --grep "backlog task subtitle uses only defined theme variables"`
+
+### Requirement: The task ID under a thread title opens the task
+
+When the thread's repository has a backlog, the task ID shown under a sidebar thread's title SHALL be a keyboard-focusable button labelled "Open <ID> in Backlog". Clicking it SHALL open the Backlog view on the thread's repository with that task selected, without selecting the thread. Clicking anywhere else on the row SHALL still open the thread.
+
+#### Scenario: Clicking the ID opens the task
+
+- **WHEN** the sidebar shows the thread "[Build] TASK-2: Sidebar polish" in alpha, which has a backlog, and the user clicks "TASK-2" under its title
+- **THEN** the Backlog view shows alpha with TASK-2 selected in the list and in the detail panel, and the button had the accessible name "Open TASK-2 in Backlog"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "sidebar task id opens the task in backlog"`
+
+#### Scenario: Clicking the title still opens the thread
+
+- **WHEN** the user clicks the title text "Sidebar polish" of that row
+- **THEN** the thread "[Build] TASK-2: Sidebar polish" is selected and its conversation is shown, not the Backlog view
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "clicking the title of a linked row still opens the thread"`

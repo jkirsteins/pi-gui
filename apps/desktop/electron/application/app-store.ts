@@ -4590,7 +4590,8 @@ export class DesktopAppStore {
       taskWorkbenchTemplatesBySession: Object.fromEntries(this.taskWorkbenchTemplatesBySession),
       selectedWorkspaceId: this.state.selectedWorkspaceId || undefined,
       selectedSessionId: this.state.selectedSessionId || undefined,
-      activeView: this.state.activeView,
+      // Older builds reject a saved view they do not know, so the Backlog view is not saved.
+      activeView: this.state.activeView === "backlog" ? "threads" : this.state.activeView,
       composerDraft: this.state.composerDraft || undefined,
       composerDraftsBySession: mapToRecord(this.sessionState.composerDraftsBySession),
       extensionCommandCompatibilityByWorkspace: serializeCompatibilityByWorkspace(
