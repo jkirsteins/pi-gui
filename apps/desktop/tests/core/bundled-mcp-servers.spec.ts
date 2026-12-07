@@ -145,6 +145,15 @@ function badge(window: Page): Locator {
   return window.getByTestId("mcp-attention-badge");
 }
 
+/**
+ * The sidebar mounts again on every return from Settings and gets its MCP state over IPC after it
+ * does; the badge's absence counts only once that state is loaded and no read is running.
+ */
+async function expectBadgeHidden(window: Page): Promise<void> {
+  await expect(window.locator("aside.sidebar")).toHaveAttribute("data-mcp-status", "ready");
+  await expect(badge(window)).toHaveCount(0);
+}
+
 async function send(window: Page, text: string) {
   await window.getByTestId("composer").fill(text);
   await window.getByTestId("composer").press("Enter");
@@ -287,7 +296,7 @@ test("signing in to a bundled server connects it and stores the credentials", as
     await expect(bundledRow.getByRole("button", { name: "Sign out" })).toBeVisible();
     await backToApp(window);
     await expect(window.locator("aside.sidebar")).toBeVisible();
-    await expect(badge(window)).toHaveCount(0);
+    await expectBadgeHidden(window);
   } finally {
     await harness.close();
     await oauth.close();
@@ -427,7 +436,7 @@ test("switching a bundled server off hides it from threads and the badge", async
 
     await backToApp(window);
     await expect(window.locator("aside.sidebar")).toBeVisible();
-    await expect(badge(window)).toHaveCount(0);
+    await expectBadgeHidden(window);
     await window.getByRole("button", { name: "Open while switching" }).first().click();
     await expect(window.getByTestId("composer-mcp-blocked")).toHaveCount(0);
     await send(window, prompt);
@@ -478,7 +487,7 @@ test("a switched off bundled server stays off after a restart", async () => {
     await settledStatus(window);
     await backToApp(window);
     await expect(window.locator("aside.sidebar")).toBeVisible();
-    await expect(badge(window)).toHaveCount(0);
+    await expectBadgeHidden(window);
     expect(oauth.mcpRequests()).toBe(requestsBeforeRestart);
   } finally {
     await second.close();

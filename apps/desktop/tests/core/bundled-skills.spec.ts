@@ -186,6 +186,8 @@ test("no pup warning when pup installs the skills", async () => {
     await expect(window.getByTestId("pup-skills-notice")).toHaveCount(0);
     await window.getByRole("button", { name: "Back to app" }).click();
     await expect(window.locator("aside.sidebar")).toBeVisible();
+    // The sidebar mounted again on the way back; its pup state must be the loaded one.
+    await expect(window.locator("aside.sidebar")).toHaveAttribute("data-pup-state", "ok");
     await expect(pupBadge(window)).toHaveCount(0);
   } finally {
     await harness.close();

@@ -196,6 +196,10 @@ export function Sidebar(props: SidebarProps) {
     ).length ?? 0;
   const pupSkillsStatus = usePupSkillsStatus();
   const pupNeedsAttention = pupSkillsStatus !== undefined && pupSkillsStatus.state !== "ok";
+  // The sidebar mounts again on every return from Settings, and both states arrive over IPC after
+  // it does, so these say when its badges reflect a loaded state (tests wait on them).
+  const mcpBadgeState =
+    mcpStatus?.servers === undefined ? "loading" : mcpStatus.checking ? "checking" : "ready";
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(
     "pi-gui.sidebar-width",
     SIDEBAR_WIDTH_RANGE,
@@ -476,7 +480,13 @@ export function Sidebar(props: SidebarProps) {
   }
 
   return (
-    <aside className="sidebar" id="primary-sidebar" style={sidebarWidthStyle}>
+    <aside
+      className="sidebar"
+      data-mcp-status={mcpBadgeState}
+      data-pup-state={pupSkillsStatus?.state ?? "loading"}
+      id="primary-sidebar"
+      style={sidebarWidthStyle}
+    >
       <PaneResizeHandle
         className="sidebar__resize-handle"
         label="Sidebar width"

@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
   bundledMcpServers,
@@ -8,8 +10,24 @@ import {
 const execPath = "/Applications/pi-gui.app/Contents/MacOS/pi-gui";
 const bin = "/app/node_modules/chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js";
 
+/** The server file the installed `chrome-devtools-mcp` package declares as its `chrome-devtools-mcp` bin. */
+function shippedChromeDevtoolsBin(): string {
+  const packageJson = createRequire(__filename).resolve("chrome-devtools-mcp/package.json");
+  const manifest = JSON.parse(readFileSync(packageJson, "utf8")) as {
+    readonly bin: Record<string, string>;
+  };
+  const declared = manifest.bin["chrome-devtools-mcp"];
+  if (!declared) throw new Error("chrome-devtools-mcp declares no chrome-devtools-mcp bin");
+  return join(dirname(packageJson), declared);
+}
+
 test("the bundled list names the four servers", () => {
-  const servers = bundledMcpServers({ env: {}, execPath, chromeDevtoolsBin: bin });
+  // Built as the app builds it, with the server file the app ships.
+  const servers = bundledMcpServers({
+    env: {},
+    execPath,
+    chromeDevtoolsBin: resolveChromeDevtoolsMcpBin({ isPackaged: false }),
+  });
   expect(servers.map((server) => server.name)).toEqual([
     "vercel",
     "cloudflare",
@@ -34,7 +52,8 @@ test("the bundled list names the four servers", () => {
     env: { ELECTRON_RUN_AS_NODE: "1", CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" },
   });
   const args = chrome && "args" in chrome ? (chrome.args ?? []) : [];
-  expect(args[0]).toBe(bin);
+  expect(args[0]).toBe(shippedChromeDevtoolsBin());
+  expect(existsSync(args[0] ?? ""), `${args[0]} exists`).toBe(true);
   expect(args).toEqual(
     expect.arrayContaining(["--headless", "--isolated", "--no-usage-statistics"]),
   );
