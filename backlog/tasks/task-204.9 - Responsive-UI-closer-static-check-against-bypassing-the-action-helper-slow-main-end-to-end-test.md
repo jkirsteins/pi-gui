@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T11:15:52Z'
+updated_date: '2026-12-07T11:33:48Z'
 labels:
   - desktop
   - renderer
@@ -40,3 +41,9 @@ Closing subtask of TASK-204. Runs after all other TASK-204 subtasks.
 - [ ] #1 A check in pnpm check fails if a renderer action bypasses the shared action helper or if ipcRenderer.sendSync is used
 - [ ] #2 A core e2e test with main slowed walks send, stream, stop, thread switching, settings, drafts and restart, and asserts instant reaction and pending states
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From TASK-204.2 design: main failures can show both inline (new per-request actionError) and in the global lastError banner in the composer. Decide whether to merge or drop the duplicate banner here.
+<!-- SECTION:NOTES:END -->
