@@ -60,29 +60,31 @@ The system SHALL refuse every message to an archived thread that is not the user
 
 - **WHEN** the driver is given a message that is not marked as the user's own send, for an idle session while a reload of that session is in flight, the session is archived before the reload finishes, and the reload then finishes
 - **THEN** the send fails with "The target thread is archived.", the session is still archived, and no prompt reached the session
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "an archive that lands while a send that is not the user's waits is not undone" packages/pi-sdk-driver/test/archived-send-guard.test.mts`
+- **AND** the same holds when the archive lands after the send passed its first check and before the prompt is given to pi, when the session is being reopened from the catalog while the archive is written (the catalog keeps the archive), and when the message text names a registered extension command (only a card button's explicit extension command is exempt)
+- **Verified by:** `pnpm build:shared && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/archived-send-guard.test.mts "an archive that lands while a send that is not the user's waits is not undone" && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/archived-send-guard.test.mts "an archive that lands after the guard but before the prompt stops a send that is not the user's" && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/archived-send-guard.test.mts "a cold reopen does not overwrite an archive written while the runtime was being built" && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/archived-send-guard.test.mts "a message that is not the user's cannot name an extension command to reach an archived session"`
 
 #### Scenario: A non-user message cannot be queued on an archived thread
 
 - **WHEN** the driver is asked to queue a new message that is not marked as the user's own send, for a running session that is archived
 - **THEN** the call fails with "The target thread is archived.", the session is still archived, and its queue is unchanged
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a queued message that is not the user's is refused for an archived session" packages/pi-sdk-driver/test/archived-send-guard.test.mts`
+- **AND** a late queue replacement for an archived session that reuses the id of a message Stop cleared is refused too, whether or not it is marked as the user's own send, and nothing is started
+- **Verified by:** `pnpm build:shared && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/archived-send-guard.test.mts "a queued message that is not the user's is refused for an archived session" && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/archived-send-guard.test.mts "a late queue replacement that reuses an accepted id cannot restart a stopped archived thread"`
 
 #### Scenario: The user's own send still restores an archived thread
 
 - **WHEN** the driver is given a message marked as the user's own send for an idle archived session, and a new queued message marked the same way for a running archived session
 - **THEN** both sessions are no longer archived, the prompt reaches the first, and the second's queue holds the message
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a send from the user still brings a thread back from the archive" packages/pi-sdk-driver/test/archived-send-guard.test.mts`
+- **Verified by:** `pnpm build:shared && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/archived-send-guard.test.mts "a send from the user still brings a thread back from the archive"`
 
 #### Scenario: The app never unarchives a thread for an agent's message
 
 - **WHEN** a message that is not the user's own submit is delivered, through the agent message path and through the background delivery path, to a thread that the app state shows as archived, once while idle and once while running
 - **THEN** each delivery fails with "The target thread is archived.", and the driver is never asked to unarchive, send or queue anything for that thread
 - **AND** when the same deliveries go to a thread that is not archived, no send or queue call the driver receives is marked as the user's own send, while the user's own composer submit is marked that way
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archived-thread-delivery.spec.ts -g "agent and background messages never unarchive a thread"`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archived-thread-delivery.spec.ts -g "agent and background messages never unarchive a thread" && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archived-thread-delivery.spec.ts -g "only the user's own composer submit is marked as the user's"`
 
 #### Scenario: send_message_to_thread names an archived thread
 
 - **WHEN** thread B is archived, and thread A calls `send_message_to_thread` with B's thread id
-- **THEN** the tool returns an error and does not report the message as sent or queued, B is still archived, and the model server receives no request for B
+- **THEN** the tool returns an error and does not report the message as sent or queued, B is still archived and idle, and the model server receives no agent request at all after the call, whatever its text
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/archived-schedules-removed.spec.ts -g "send_message_to_thread to an archived thread is refused"`

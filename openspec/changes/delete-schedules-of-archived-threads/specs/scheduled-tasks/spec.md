@@ -25,14 +25,15 @@ When a task comes due, the system SHALL check its existing-thread target and its
 #### Scenario: Due task for an archived thread
 
 - **WHEN** firing due tasks finds an active due task whose target thread is archived, and another active due task with a new-thread target whose creating thread is archived
-- **THEN** both tasks are deleted, nothing is delivered, no new thread is created, and no other task changes
+- **THEN** both tasks are deleted, nothing is delivered, no thread is created, and a task that is not due is unchanged, record for record
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/app-store-scheduled-tasks.spec.ts -g "a due task whose target or creator is archived is deleted and never delivered"`
 
 #### Scenario: Thread archived while the run is being delivered
 
 - **WHEN** a due task is claimed for a thread that is not archived, and the thread is archived before delivery, so the delivery fails with "The target thread is archived."
-- **THEN** the task is deleted, with no failed run and no error left behind
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/app-store-scheduled-tasks.spec.ts -g "a run refused because its thread was archived deletes the task"`
+- **THEN** the task is deleted, and what was saved shows the removal and never held a failed run or an error
+- **AND** a run claimed for a live thread is not delivered when the creating thread is archived and its tasks deleted before delivery starts
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/app-store-scheduled-tasks.spec.ts -g "a run refused because its thread was archived deletes the task" && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/app-store-scheduled-tasks.spec.ts -g "a claimed run is not delivered when its creator is archived before delivery"`
 
 ### Requirement: Startup removes the schedules of archived threads
 
@@ -42,4 +43,5 @@ When the app starts, once the session catalog is loaded and before the scheduled
 
 - **WHEN** the app is closed while thread A has a wake-up targeting it and a task with a new-thread target that A created, thread B has a wake-up, and `scheduled-tasks.json` also holds a paused task targeting a session id that is in no catalog; then A is marked archived in `catalogs.json` and the app is started again with the same user data
 - **THEN** both of A's tasks are gone from the app state and from `scheduled-tasks.json`, B's wake-up is still active with its next run time unchanged, and the task for the unknown session id is still present and unchanged
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/archived-schedules-removed.spec.ts -g "startup deletes schedules of archived threads and keeps those of unknown threads"`
+- **AND** an existing-thread target is matched by workspace and session id: an archived thread never takes the schedule of a live or unknown thread with the same session id in another workspace
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/archived-schedules-removed.spec.ts -g "startup deletes schedules of archived threads and keeps those of unknown threads" && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/app-store-scheduled-tasks.spec.ts -g "startup sweep matches targets by workspace and session, creators by session"`

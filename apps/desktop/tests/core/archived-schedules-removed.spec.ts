@@ -17,11 +17,11 @@ import {
   childRef,
   createChild,
   createWakeUp,
+  isTitleRequest,
   scheduledTask,
   selectedRef,
   sessionOf,
   startStopWorkRig,
-  userMessages,
   type StopWorkRig,
 } from "../helpers/stop-work-rig";
 
@@ -225,13 +225,15 @@ test("send_message_to_thread to an archived thread is refused", async () => {
     expect(result.details?.error).toBeTruthy();
     expect(result.details?.status).not.toBe("sent");
     expect(result.details?.status).not.toBe("queued");
-    await rig.window.waitForTimeout(1_500);
-    expect((await sessionOf(rig.window, b))?.archivedAt).toBeTruthy();
+    // A delivery to B would mark it running at once and start a model request, so B's own state
+    // and every agent request the model server saw (whatever its text) show whether B was reached.
+    const after = await sessionOf(rig.window, b);
+    expect(after?.archivedAt).toBeTruthy();
+    expect(after?.status).toBe("idle");
+    expect((await sessionOf(rig.window, a))?.status).toBe("idle");
     expect(
-      rig.server.requests
-        .slice(requestsBefore)
-        .some((request) => userMessages(request).some((m) => m.includes("SHOULD NOT ARRIVE"))),
-    ).toBe(false);
+      rig.server.requests.slice(requestsBefore).filter((request) => !isTitleRequest(request)),
+    ).toEqual([]);
   } finally {
     await rig.close();
   }
