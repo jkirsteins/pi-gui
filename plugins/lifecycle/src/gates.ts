@@ -106,11 +106,11 @@ export async function planToBuild(root: string, exec: Exec): Promise<GateResult>
   );
   const files = status.stdout
     .split("\n")
-    .map((line) => line.slice(3).trim())
-    .filter(Boolean);
+    .filter((line) => line.trim() && !line.slice(0, 2).includes("D"))
+    .map((line) => line.slice(3).trim());
   if (files.length > 0)
     failures.push(
-      `A Plan task has no OpenSpec change, but these files under openspec/ are uncommitted. Delete them or commit them on purpose:\n${files.join("\n")}`,
+      `A Plan task has no OpenSpec change, but these files under openspec/ are uncommitted. Delete them (a deletion of a committed draft is fine) or commit them on purpose:\n${files.join("\n")}`,
     );
   return result(failures);
 }

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import type { Exec, ExecResult } from "../src/exec.ts";
+import { nodeExec } from "../src/exec.ts";
 import { planBuildToPr, planToBuild } from "../src/gates.ts";
 import { planFingerprint } from "../src/plan.ts";
 import { planPath } from "../src/state.ts";
@@ -112,13 +114,60 @@ test("a plan with checks passes the plan gate without running openspec", async (
 });
 
 test("uncommitted files under openspec fail the plan gate", async () => {
-  const r = await planToBuild(
-    worktree(goodPlan),
-    fake({ "git status": { stdout: "?? openspec/changes/greeting/proposal.md\n" } }),
-  );
+  const status = "git status --porcelain --untracked-files=all -- openspec";
+  const exec: Exec = async (cmd, args) =>
+    [cmd, ...args].join(" ") === status
+      ? { ...ok, stdout: "?? openspec/changes/greeting/proposal.md\n" }
+      : ok;
+  const r = await planToBuild(worktree(goodPlan), exec);
   assert.equal(r.ok, false);
   assert.match(r.failures.join("\n"), /openspec\/changes\/greeting\/proposal\.md/);
   assert.match(r.failures.join("\n"), /no OpenSpec change/);
+});
+
+test("the plan gate sees an untracked draft file and a deleted tracked draft in a real repository", async () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" });
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-plan-git-")));
+  git(root, "init", "-q", "-b", "main");
+  mkdirSync(join(root, "openspec/changes/old"), { recursive: true });
+  writeFileSync(join(root, "openspec/changes/old/proposal.md"), "x\n");
+  writeFileSync(join(root, "unrelated.txt"), "x\n");
+  git(root, "add", ".");
+  git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "i");
+  mkdirSync(join(planPath(root), ".."), { recursive: true });
+  writeFileSync(planPath(root), goodPlan);
+  writeFileSync(join(root, "unrelated.txt"), "changed\n");
+  rmSync(join(root, "openspec/changes/old"), { recursive: true });
+  assert.deepEqual(await planToBuild(root, nodeExec), { ok: true, failures: [] });
+
+  mkdirSync(join(root, "openspec/changes/new"), { recursive: true });
+  writeFileSync(join(root, "openspec/changes/new/proposal.md"), "y\n");
+  const r = await planToBuild(root, nodeExec);
+  assert.equal(r.ok, false);
+  assert.match(r.failures.join("\n"), /openspec\/changes\/new\/proposal\.md/);
+  assert.doesNotMatch(r.failures.join("\n"), /unrelated|old\/proposal/);
+});
+
+test("a plan check with an empty command, inside a code fence, or as a numbered item is refused", async () => {
+  const empty = await planToBuild(worktree(goodPlan + "- **Verified by:** `   `\n"), fake({}));
+  assert.equal(empty.ok, false);
+  assert.match(empty.failures.join("\n"), /plan\.md:\d+/);
+  const numbered = await planToBuild(worktree(goodPlan + "1. run it by hand\n"), fake({}));
+  assert.equal(numbered.ok, false);
+  const fenced = await planToBuild(
+    worktree("## Goal\n\nx\n\n## Checks\n~~~md\n- **Verified by:** `true`\n~~~\n"),
+    fake({}),
+  );
+  assert.equal(fenced.ok, false);
+  assert.match(fenced.failures.join("\n"), /has no checks/);
+});
+
+test("the plan fingerprint changes when spaces inside a command change", () => {
+  const quoted = (cmd: string) => `## Checks\n\n- **Verified by:** \`${cmd}\`\n`;
+  const a = worktree(quoted("test 'a b' = 'a  b'"));
+  const b = worktree(quoted("test 'a b' = 'a b'"));
+  assert.notEqual(planFingerprint(a), planFingerprint(b));
 });
 
 test("the plan fingerprint catches wording changes and ignores whitespace", async () => {
