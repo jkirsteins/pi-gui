@@ -14,7 +14,7 @@ import {
   selectSession,
 } from "../helpers/electron-app";
 
-test("children nest under their parent; the archive tool archives only finished own children, keeping history and drafts", async ({}, info) => {
+test("children nest under their parent; the archive tool archives idle own children of any outcome, keeping history and drafts", async ({}, info) => {
   test.setTimeout(60_000);
   const userDataDir = await makeUserDataDir("pi-hierarchy-archive-");
   const agentDir = join(userDataDir, "agent");
@@ -169,21 +169,17 @@ test("children nest under their parent; the archive tool archives only finished 
       body: JSON.stringify(result.details),
       contentType: "application/json",
     });
-    expect(result.details?.archived, JSON.stringify(result.details)).toEqual(["child-0"]);
+    expect(result.details?.archived, JSON.stringify(result.details)).toEqual([
+      "child-0",
+      "child-1",
+      "child-3",
+    ]);
     const notOwn = "Only direct child threads of this thread can be archived.";
     expect(result.details?.skipped).toEqual([
-      {
-        threadId: "child-1",
-        reason: "Child thread's last turn did not end with a reply; it was not archived.",
-      },
       { threadId: "child-2", reason: notOwn },
-      {
-        threadId: "child-3",
-        reason: "Child thread's last run was stopped before it finished; it was not archived.",
-      },
       { threadId: parent.sessionId, reason: notOwn },
     ]);
-    await expect(group.locator(".session-row")).toHaveCount(2);
+    await expect(group.locator(".session-row")).toHaveCount(0);
     // The agent's archive leaves the user's selection, transcript, and draft alone.
     expect((await getDesktopState(window)).selectedSessionId).toBe(done.sessionId);
     await expect(window.getByTestId("composer")).toHaveValue(childDraft);
@@ -208,8 +204,9 @@ test("children nest under their parent; the archive tool archives only finished 
       before.workspaces
         .flatMap((ws) => ws.sessions)
         .filter((s) => s.archivedAt)
-        .map((s) => s.id),
-    ).toEqual([done.sessionId]);
+        .map((s) => s.id)
+        .sort(),
+    ).toEqual([done.sessionId, incomplete.sessionId, stopped.sessionId].sort());
     await harness.close();
     harness = await launch();
     window = await harness.firstWindow();
@@ -227,7 +224,7 @@ test("children nest under their parent; the archive tool archives only finished 
       window
         .getByRole("group", { name: "Children of 主任务 A", exact: true })
         .locator(".session-row"),
-    ).toHaveCount(3);
+    ).toHaveCount(1);
     await selectSession(window, done.title);
     await expect(window.getByTestId("composer")).toHaveValue(childDraft);
     expect(await getSelectedTranscript(window)).toEqual(history);

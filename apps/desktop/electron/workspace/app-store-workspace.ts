@@ -6,7 +6,6 @@ import type {
   ExtensionFlagValues,
   SessionConfig,
   SessionRef,
-  SessionRunOutcome,
   SessionSnapshot,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
@@ -134,14 +133,8 @@ export interface WorkspaceOwner {
   archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   /** Archives every thread `lead` started, children first, leaving `lead` and the selection alone. */
   archiveDescendants(lead: WorkspaceSessionTarget): Promise<void>;
-  /**
-   * Archives only if the driver confirms nothing is in flight and the last run outcome
-   * is still the one the caller saw; throws instead of reporting.
-   */
-  archiveIdleSession(
-    sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome?: SessionRunOutcome },
-  ): Promise<DesktopAppState>;
+  /** Archives only if the driver confirms nothing is in flight; throws instead of reporting. */
+  archiveIdleSession(sessionRef: SessionRef): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
   syncCurrentWorkspace(): Promise<DesktopAppState>;
@@ -169,7 +162,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     renameSession: (target, title) => renameSession(store, target, title),
     archiveSession: (target) => archiveSession(store, target),
     archiveDescendants: (lead) => archiveDescendants(store, lead),
-    archiveIdleSession: (sessionRef, expect) => archiveIdleSession(store, sessionRef, expect),
+    archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),
     syncCurrentWorkspace: () => syncCurrentWorkspace(store),
@@ -427,12 +420,11 @@ async function archiveDescendants(
 async function archiveIdleSession(
   store: WorkspaceOwnerHost,
   sessionRef: SessionRef,
-  expect: { readonly lastRunOutcome?: SessionRunOutcome },
 ): Promise<DesktopAppState> {
   await store.initialize();
   // The guarded write comes first: a refused archive leaves pins and titles alone.
   // An agent asked for this, so the user's selection stays where it is.
-  await store.driver.archiveSessionIfIdle(sessionRef, expect);
+  await store.driver.archiveSessionIfIdle(sessionRef);
   store.clearPendingAutoTitle(sessionRef);
   store.unpinSession(sessionRef);
   return store.refreshState();

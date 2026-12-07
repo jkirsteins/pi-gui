@@ -629,10 +629,7 @@ await test(
     await settling.promise;
     // pi already counts the run as over; the user's Stop ends the visible run.
     await h.driver.cancelCurrentRun(h.ref);
-    await assert.rejects(
-      h.driver.archiveSessionIfIdle(h.ref),
-      /not archived/,
-    );
+    await assert.rejects(h.driver.archiveSessionIfIdle(h.ref), /not archived/);
     finishSettling.release();
     await sending;
     await h.until(() => h.rawEvents.some((event) => event.type === "agent_settled"));

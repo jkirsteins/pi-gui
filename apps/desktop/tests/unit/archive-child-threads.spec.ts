@@ -2,6 +2,10 @@ import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread, TranscriptMessage } from "../../contracts/desktop-state";
 import { createOrchestrationOwner } from "../../electron/orchestration/app-store-orchestration";
+import {
+  createOrchestrationRuntimeTools,
+  type OrchestrationRuntimeBridge,
+} from "../../electron/orchestration/orchestration-runtime";
 
 const timestamp = "2026-10-26T00:00:00.000Z";
 
@@ -27,7 +31,16 @@ const workerReply: readonly TranscriptMessage[] = [
   { kind: "message", id: "reply", role: "assistant", createdAt: timestamp, text: "Done." },
 ];
 
-function fixture(options: { readonly onEnsureSessionReady: () => void }) {
+interface FixtureOptions {
+  readonly onEnsureSessionReady?: () => void;
+  readonly status?: string;
+  readonly lastRunOutcome?: "completed" | "failed" | "stopped" | "incomplete";
+  readonly queuedMessages?: number;
+  readonly transcript?: readonly TranscriptMessage[];
+  readonly archiveIdleSession?: (ref: SessionRef) => Promise<void>;
+}
+
+function fixture(options: FixtureOptions = {}) {
   let children: readonly OrchestrationChildThread[] = [
     link("child", "parent"),
     link("grandchild", "child"),
@@ -43,21 +56,23 @@ function fixture(options: { readonly onEnsureSessionReady: () => void }) {
     },
     sessionFromState: (ref: SessionRef) => ({
       title: ref.sessionId,
-      status: "idle",
+      status: options.status ?? "idle",
       updatedAt: timestamp,
       ...(archivedAt.has(ref.sessionId) ? { archivedAt: archivedAt.get(ref.sessionId) } : {}),
     }),
     ensureSessionReady: async () => {
-      options.onEnsureSessionReady();
+      options.onEnsureSessionReady?.();
       return undefined;
     },
-    lastRunOutcome: () => "completed" as const,
+    lastRunOutcome: () => options.lastRunOutcome ?? ("completed" as const),
     archiveIdleSession: async (ref: SessionRef) => {
+      await options.archiveIdleSession?.(ref);
       archiveWrites.push(sessionKey(ref));
       archivedAt.set(ref.sessionId, timestamp);
     },
-    getQueuedComposerMessages: () => [],
-    transcriptFor: () => workerReply,
+    getQueuedComposerMessages: () =>
+      Array.from({ length: options.queuedMessages ?? 0 }, (_, index) => ({ id: `q${index}` })),
+    transcriptFor: () => options.transcript ?? workerReply,
     persistUiState: async () => undefined,
     emit: () => undefined,
   };
@@ -99,4 +114,114 @@ test("a child the user archived while it opened is not archived again", async ()
     { threadId: "child", reason: "Child thread is already archived." },
   ]);
   expect(f.archiveWrites).toEqual([]);
+});
+
+async function archiveOne(options: FixtureOptions) {
+  const f = fixture(options);
+  const result = await f.owner.archiveChildThreadsToolResult(parentRef, ["child"]);
+  return { ...f, result };
+}
+
+const childKey = sessionKey({ workspaceId: "ws", sessionId: "child" });
+
+for (const [name, options] of [
+  ["a failed idle child is archived", { status: "failed", lastRunOutcome: "failed" }],
+  ["a stopped idle child is archived without stop_child_thread", { lastRunOutcome: "stopped" }],
+  ["an incomplete idle child is archived", { lastRunOutcome: "incomplete" }],
+] as const) {
+  test(name, async () => {
+    const f = await archiveOne(options);
+    expect(f.result.details.archived).toEqual(["child"]);
+    expect(f.result.details.skipped).toEqual([]);
+    expect(f.archiveWrites).toEqual([childKey]);
+  });
+}
+
+for (const [name, options, reason] of [
+  [
+    "a running child is refused",
+    { status: "running" },
+    "Child thread is running or has queued messages; it was not archived.",
+  ],
+  [
+    "a child with queued messages is refused",
+    { queuedMessages: 1 },
+    "Child thread is running or has queued messages; it was not archived.",
+  ],
+  [
+    "a child that has not started is refused",
+    { transcript: [] },
+    "Child thread has not started its work; it was not archived.",
+  ],
+] as const) {
+  test(name, async () => {
+    const f = await archiveOne(options);
+    expect(f.result.details.archived).toEqual([]);
+    expect(f.result.details.skipped).toEqual([{ threadId: "child", reason }]);
+    expect(f.archiveWrites).toEqual([]);
+  });
+}
+
+test("a child that starts a turn before the write is refused", async () => {
+  const reason = "The thread is running, waiting, or has queued messages; it was not archived.";
+  const f = await archiveOne({
+    archiveIdleSession: async () => {
+      throw new Error(reason);
+    },
+  });
+  expect(f.result.details.archived).toEqual([]);
+  expect(f.result.details.skipped).toEqual([{ threadId: "child", reason }]);
+  expect(f.archiveWrites).toEqual([]);
+});
+
+function tools() {
+  const done = { content: [{ type: "text" as const, text: "ok" }], details: {} as never };
+  const bridge = {
+    muteNotifications: () => undefined,
+    archiveTask: async () => undefined,
+    standDownTask: async () => undefined,
+    createChildThread: async () => done,
+    listThreads: async () => done,
+    readThread: async () => done,
+    sendMessageToThread: async () => done,
+    archiveChildThreads: async () => done,
+    stopChildThread: async () => done,
+  } as unknown as OrchestrationRuntimeBridge;
+  const all = createOrchestrationRuntimeTools(bridge);
+  const named = (name: string) => all.find((tool) => tool.name === name)!;
+  return { archive: named("archive_child_threads"), stop: named("stop_child_thread") };
+}
+
+test("the archive tool text says idle, not completed", () => {
+  const { archive } = tools();
+  const properties = (archive.parameters as { properties: Record<string, { description: string }> })
+    .properties;
+  const texts = [
+    archive.label,
+    archive.description,
+    archive.promptSnippet ?? "",
+    ...(archive.promptGuidelines ?? []),
+    properties.thread_ids!.description,
+  ];
+  for (const text of texts) expect(text).not.toContain("completed");
+  expect(archive.label).toContain("idle");
+  expect(archive.description).toContain("idle");
+  expect(
+    (archive.promptGuidelines ?? []).some((line) =>
+      line.includes("after the user explicitly asks"),
+    ),
+  ).toBe(true);
+});
+
+test("the stop tool says an idle child needs no stop before archiving", () => {
+  const guidelines = tools().stop.promptGuidelines ?? [];
+  expect(guidelines.some((line) => line.includes("only when a child's work must end now"))).toBe(
+    true,
+  );
+  expect(
+    guidelines.some((line) =>
+      line.includes("An idle child needs no stop before archive_child_threads."),
+    ),
+  ).toBe(true);
+  expect(guidelines.some((line) => line.includes("eligible"))).toBe(false);
 });
