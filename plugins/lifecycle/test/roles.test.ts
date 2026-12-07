@@ -105,6 +105,19 @@ test("the lead thread is named by stage and task", () => {
   assert.equal(sessionName("lead", "bump pi", "pr"), "[PR] bump pi");
 });
 
+test("the lead at done is named by how the task ended", () => {
+  assert.equal(sessionName("lead", "bump pi", "done"), "[Merged] bump pi");
+  assert.equal(
+    sessionName("lead", "bump pi", "done", undefined, false, "completed"),
+    "[Done] bump pi",
+  );
+  assert.equal(
+    sessionName("lead", "bump pi", "done", undefined, false, "closed"),
+    "[Closed] bump pi",
+  );
+  assert.equal(sessionName("lead", "bump pi", "done", "TASK-9"), "[Merged] TASK-9: bump pi");
+});
+
 test("a merge-ready lead is named Ready", () => {
   assert.equal(sessionName("lead", "bump pi", "monitor", undefined, true), "[Ready] bump pi");
   assert.equal(sessionName("lead", "bump pi", "monitor", undefined, false), "[Monitor] bump pi");

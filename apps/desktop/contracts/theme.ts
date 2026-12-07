@@ -189,6 +189,7 @@ export function deriveThemeTokens(seedValue: ThemeSeed, variant: ResolvedTheme):
     seedValue.removed,
     seedValue.warning,
   ].map((color) => deepenForContrast(color, ink, s, 3)) as [string, string, string, string];
+  const merged = deepenForContrast(light ? "#8250df" : "#a371f7", ink, s, 3);
   const pick = (lightValue: number, darkValue: number): number => (light ? lightValue : darkValue);
   // Text greys are the ink faded toward the surface; lines and fills are the
   // surface tinted toward the ink. Dark "under" surfaces sink toward black.
@@ -239,6 +240,7 @@ export function deriveThemeTokens(seedValue: ThemeSeed, variant: ResolvedTheme):
     "--accent": accent,
     "--error": removed,
     "--error-ink": mix(removed, ink, pick(0.35, 0.3)),
+    "--merged": merged,
     "--success": added,
     "--success-ink": mix(added, ink, pick(0.4, 0.35)),
     "--warning": warning,
