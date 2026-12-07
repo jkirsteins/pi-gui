@@ -33,7 +33,7 @@ The app SHALL store a copy of the chosen icon, at most 128x128 pixels for raster
 - **WHEN** a 1024x1024 PNG candidate is stored as a project's icon
 - **THEN** the stored file is a PNG inside the app's user data folder whose width and height are both at most 128 pixels
 - **AND** no file was created or changed inside the project folder
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-store.spec.ts -g "a raster icon is stored as a small PNG"`
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "a raster icon is stored as a small PNG"`
 
 #### Scenario: A project without icons is not scanned again on restart
 
@@ -122,7 +122,7 @@ An image file whose name without extension is `favicon`, or `favicon` followed b
 
 ### Requirement: Inline icons in index.html are candidates
 
-The scan SHALL read icon links (`rel` token `icon` or `apple-touch-icon`) in the project's root `index.html` and `public/index.html`, in any attribute order and across lines. A `data:image/svg+xml` href (URL-encoded or base64) that decodes to an SVG, or a `data:image/png;base64` href that decodes to a PNG, SHALL be a candidate named `<html path>#icon` or `#apple-touch-icon`. Its SVG SHALL be stored and served like an SVG file.
+The scan SHALL read icon links (`rel` token `icon` or `apple-touch-icon`) in the project's root `index.html` and `public/index.html`, in any attribute order and across lines. A `data:image/svg+xml` href (URL-encoded or base64) or a `data:image/png;base64` href whose decoded data passes the inline data check SHALL be a candidate. Its SVG SHALL be stored and served like an SVG file.
 
 #### Scenario: An inline SVG favicon is found
 
@@ -135,7 +135,7 @@ The scan SHALL read icon links (`rel` token `icon` or `apple-touch-icon`) in the
 
 - **WHEN** a project's only icon is `<link rel="shortcut icon" href="data:image/png;base64,...">` in `public/index.html`, holding a valid 32x32 PNG
 - **THEN** the scan returns exactly one candidate, `public/index.html#icon`
-- **AND** normalizing it yields a PNG
+- **AND** that candidate holds exactly the PNG bytes encoded in the data URI
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a base64 png favicon is found"`
 
 #### Scenario: A base64 SVG favicon is found
@@ -152,6 +152,81 @@ The scan SHALL read icon links (`rel` token `icon` or `apple-touch-icon`) in the
 - **AND** the global is not set in the renderer
 - **AND** no request to `example.invalid` is made
 - **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "an inline svg icon is shown inertly"`
+
+### Requirement: Every inline icon declaration is its own candidate
+
+Each inline icon link that passes the inline data check SHALL be a separate candidate, not only the first one of its kind. The n-th inline `icon` link in a file, counting every `data:` href of that kind in document order, SHALL be named `<html path>#icon` for n = 1 and `<html path>#icon-<n>` otherwise; `apple-touch-icon` links likewise use `#apple-touch-icon`. Candidates of the same rank from one file SHALL keep document order.
+
+#### Scenario: Every inline declaration is listed in order
+
+- **WHEN** a project's root `index.html` declares, in this order, `rel="icon"` links to a base64 PNG with valid chunks and CRCs whose image data uses the invalid row filter 5, a URL-encoded SVG cut off before `</svg>`, and a valid URL-encoded SVG, followed by a `rel="apple-touch-icon"` link to a valid base64 32x32 PNG
+- **THEN** the scan returns, in order, `index.html#apple-touch-icon`, `index.html#icon` and `index.html#icon-3`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "every inline declaration is listed in order"`
+
+#### Scenario: A broken first inline icon does not hide a later one
+
+- **WHEN** a project folder's only icons are two `rel="icon"` links in its root `index.html`: first a base64 PNG with valid chunks and CRCs whose image data uses the invalid row filter 5, then a valid base64 32x32 PNG; and the project is added with one thread
+- **THEN** within 10 seconds the folder row shows the project icon
+- **AND** the stored icon is a 32x32 PNG whose source is `index.html#icon-2`
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "a broken first inline icon does not hide a later one"`
+
+### Requirement: Inline icon data is checked without decoding
+
+The scan SHALL check inline data without decompressing or decoding an image: a PNG passes when it has the PNG signature, IHDR as its first chunk, every chunk complete with a correct CRC, at least one non-empty IDAT and IEND last; an SVG passes the well-formedness check. Scanning an `index.html` SHALL NOT block the app's main thread for more than 100 ms at a time.
+
+#### Scenario: A compression bomb in index.html is listed without inflating it
+
+- **WHEN** a project's root `index.html` has a `rel="icon"` link to a base64 PNG with correct chunks and CRCs whose IHDR says 16384x16384 pixels, 16-bit RGBA, and whose IDAT inflates to 2 GiB of zeros
+- **THEN** the scan returns `index.html#icon`
+- **AND** while the scan runs, the longest event-loop delay measured with `perf_hooks.monitorEventLoopDelay` is under 100 ms
+- **AND** the process resident memory grows by less than 100 MB
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a compression bomb in index.html is listed without inflating it"`
+
+### Requirement: Large SVG and HTML files are skipped
+
+An SVG icon over 1 MiB, either as a file or decoded from a data URI, SHALL NOT be a candidate, and an `index.html` over 1 MiB SHALL NOT be read, so the text checks stay short.
+
+#### Scenario: SVG and index.html files over 1 MiB are skipped
+
+- **WHEN** one project has a well-formed `public/favicon.svg` of 1.5 MiB, and another has a 1.5 MiB root `index.html` whose `rel="icon"` link holds a small valid URL-encoded SVG
+- **THEN** the scan returns no candidates for either project
+- **AND** the same two projects with a 900 KiB SVG and a 900 KiB `index.html` each return one candidate
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "svg and index.html files over 1 MiB are skipped"`
+
+### Requirement: Normalizing an icon does not block the app
+
+Turning a candidate into a stored icon SHALL NOT block Electron's main process for more than 100 ms at a time. A raster image SHALL be decoded only when its PNG IHDR or JPEG frame header gives at most 1,048,576 pixels (1024x1024); a larger or unreadable header SHALL reject the image before any decoding or decompression.
+
+#### Scenario: A 1024 pixel icon normalizes without blocking the app
+
+- **WHEN** the app normalizes a 1024x1024 RGBA PNG of noisy pixels (between 2 and 5 MiB) and a 1024x1024 JPEG at quality 100, each through the main-process test hook that measures the longest event-loop delay with `perf_hooks.monitorEventLoopDelay`
+- **THEN** each yields a PNG whose width and height are at most 128 pixels
+- **AND** for each the longest event-loop delay is under 100 ms
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "a 1024 pixel icon normalizes without blocking the app"`
+
+#### Scenario: An oversized image is rejected before decoding
+
+- **WHEN** the app normalizes an 8000x8000 PNG (about 265 KB, one flat color) and a valid JPEG whose frame header was changed to 8000x8000, through the same main-process test hook
+- **THEN** neither yields an icon
+- **AND** for each the longest event-loop delay is under 100 ms
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "an oversized image is rejected before decoding"`
+
+#### Scenario: A compression bomb is not inflated
+
+- **WHEN** the app normalizes, through the same main-process test hook, an inline PNG whose IHDR says 16384x16384 16-bit RGBA with IDAT inflating to 2 GiB of zeros, and an inline PNG whose IHDR says 1024x1024 16-bit RGBA with IDAT inflating to the image size plus 1 GiB of zeros
+- **THEN** the first yields no icon, and the second yields no icon or a PNG of at most 128x128 pixels
+- **AND** for each the longest event-loop delay is under 100 ms and the main process resident memory grows by less than 100 MB
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "a compression bomb is not inflated"`
+
+### Requirement: Raster icons have one decoder
+
+PNG files, JPEG files, PNG entries of ICO files and the PNG that `sips` makes from an ICNS file SHALL all be decoded and resized by Electron's image decoder. The app SHALL contain no second PNG decoder and SHALL NOT decompress image data itself.
+
+#### Scenario: No hand-written PNG decoder remains
+
+- **WHEN** the workspace icon sources are searched for zlib inflate calls and the old PNG decoder
+- **THEN** none is found
+- **Verified by:** `! grep -rnE "inflate(Raw)?(Sync)?\\(|decodePng|fitWithin|encodePng" apps/desktop/electron/workspace/workspace-icons`
 
 ### Requirement: Icon files linked from index.html are candidates
 
