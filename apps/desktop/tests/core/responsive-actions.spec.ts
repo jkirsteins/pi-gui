@@ -107,7 +107,9 @@ test("archiving twice while pending calls main once", async () => {
     expect(await readMainIpcCalls(harness, desktopIpc.archiveSession)).toBe(1);
 
     await release(harness, desktopIpc.archiveSession);
-    await expect.poll(async () => (await stateThread(window, "Archive me"))?.archivedAt).toBeTruthy();
+    await expect
+      .poll(async () => (await stateThread(window, "Archive me"))?.archivedAt)
+      .toBeTruthy();
     expect(await readMainIpcCalls(harness, desktopIpc.archiveSession)).toBe(1);
   } finally {
     await harness.close();
@@ -192,7 +194,9 @@ test("an unpinned thread leaves Pinned at once", async () => {
     await expect(row.getByRole("status", { name: /^Unpinning/ })).toBeVisible();
 
     await release(harness, desktopIpc.setSessionPinned);
-    await expect.poll(async () => (await stateThread(window, "Unpin me"))?.pinnedAt).toBeUndefined();
+    await expect
+      .poll(async () => (await stateThread(window, "Unpin me"))?.pinnedAt)
+      .toBeUndefined();
     await expect(pinned).toHaveCount(0);
   } finally {
     await harness.close();
@@ -245,7 +249,9 @@ test("a renamed thread keeps its new title when a newer state arrives", async ()
     expect(await stateThread(window, "Old title")).toBeDefined();
 
     await release(harness, desktopIpc.renameSession);
-    await expect.poll(async () => Boolean(await stateThread(window, "Renamed while slow"))).toBe(true);
+    await expect
+      .poll(async () => Boolean(await stateThread(window, "Renamed while slow")))
+      .toBe(true);
     await expect(threadRow(window, "Renamed while slow")).toBeVisible();
     await expect(window.getByRole("status", { name: /^Renaming/ })).toHaveCount(0);
   } finally {
@@ -294,7 +300,9 @@ test("restore and mark as read show progress on the thread row", async () => {
     await expect(archivedRow.getByRole("status", { name: /^Restoring/ })).toBeVisible();
     await release(harness, desktopIpc.unarchiveSession);
     await expect(window.getByRole("status", { name: /^Restoring/ })).toHaveCount(0);
-    await expect.poll(async () => (await stateThread(window, "Restore me"))?.archivedAt).toBeUndefined();
+    await expect
+      .poll(async () => (await stateThread(window, "Restore me"))?.archivedAt)
+      .toBeUndefined();
 
     const unread = await createThread(window, "Unread thread");
     await setSessionVisibilityOverride(harness, "active");
@@ -409,7 +417,9 @@ test("a failure main reports shows under the folder row", async () => {
     expect(((await alert.locator(".action-error__message").textContent()) ?? "").trim()).not.toBe(
       "",
     );
-    expect(Object.values((await getDesktopState(window)).worktreesByWorkspace).flat()).toHaveLength(0);
+    expect(Object.values((await getDesktopState(window)).worktreesByWorkspace).flat()).toHaveLength(
+      0,
+    );
   } finally {
     await harness.close();
   }

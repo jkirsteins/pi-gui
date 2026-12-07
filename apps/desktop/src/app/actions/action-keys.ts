@@ -24,7 +24,10 @@ export const workspaceIconKey = (workspaceId: string) => `workspace-icon:${works
 export const worktreeCreateKey = (workspaceId: string) => `worktree-create:${workspaceId}`;
 export const worktreeRemoveKey = (worktreeId: string) => `worktree-remove:${worktreeId}`;
 
-export const workspaceActionKeys = (workspaceId: string, worktreeId?: string): readonly string[] => [
+export const workspaceActionKeys = (
+  workspaceId: string,
+  worktreeId?: string,
+): readonly string[] => [
   workspaceRenameKey(workspaceId),
   workspaceRemoveKey(workspaceId),
   workspaceIconKey(workspaceId),

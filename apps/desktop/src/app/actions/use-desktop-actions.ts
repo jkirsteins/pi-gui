@@ -1,4 +1,10 @@
-import { useCallback, useMemo, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useMemo,
+  useSyncExternalStore,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
 import { applySnapshotIfNewer, type OptimisticPatch } from "../desktop-app-state";
 import {

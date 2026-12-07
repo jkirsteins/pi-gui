@@ -456,7 +456,10 @@ test("a newer state from main does not undo a pending optimistic change", () => 
   const model = reduceAll([
     { type: "state-patched", snapshot: snapshot(1, { lastError: "old title" }) },
     { type: "optimistic-added", id: 1, patch: retitle("new title") },
-    { type: "state-pushed", state: snapshot(2, { lastError: "old title", composerDraft: "typed" }) },
+    {
+      type: "state-pushed",
+      state: snapshot(2, { lastError: "old title", composerDraft: "typed" }),
+    },
   ]);
   const shown = overlaidSnapshot(model);
   expect(shown?.revision).toBe(2);

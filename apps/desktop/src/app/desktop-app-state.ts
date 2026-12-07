@@ -290,7 +290,10 @@ export function reduceDesktopHydration(
     case "state-patched":
       return withLiveSnapshot(current, event.snapshot);
     case "optimistic-added":
-      return { ...current, optimistic: [...current.optimistic, { id: event.id, patch: event.patch }] };
+      return {
+        ...current,
+        optimistic: [...current.optimistic, { id: event.id, patch: event.patch }],
+      };
     case "action-settled": {
       const optimistic = current.optimistic.filter((entry) => entry.id !== event.id);
       if (!event.state) {

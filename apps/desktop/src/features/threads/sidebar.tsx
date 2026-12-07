@@ -1721,9 +1721,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     ref,
   ) {
     const indicatorVariant = threadIndicator(thread);
-    const actionStatus = useActionStatus(
-      threadActionKeys(thread.workspaceId, thread.session.id),
-    );
+    const actionStatus = useActionStatus(threadActionKeys(thread.workspaceId, thread.session.id));
     const pendingActions = usePendingKeys([
       threadPinKey(thread.workspaceId, thread.session.id),
       threadArchiveKey(thread.workspaceId, thread.session.id),
