@@ -63,11 +63,6 @@ function fixture() {
           if (id === undefined) marks.delete(sessionKey(ref));
           else marks.set(sessionKey(ref), id);
         },
-        archiveSessionUnlessStopped: async (
-          ref: { workspaceId: string; sessionId: string },
-          _archivedAt: string,
-          newestReplyId: string | undefined,
-        ) => newestReplyId === undefined || marks.get(sessionKey(ref)) !== newestReplyId,
       },
     } as never,
   });
@@ -128,9 +123,6 @@ const busyCases: Record<string, (record: ReturnType<typeof fixture>["record"]) =
   "pending dialog": (r) => {
     r.pendingHostUiRequests.set("permission", {});
   },
-  "failed session": (r) => {
-    r.status = "failed";
-  },
 };
 for (const [name, mutate] of Object.entries(busyCases)) {
   await test(`idle archive refuses ${name} without a write or cancellation`, async () => {
@@ -142,6 +134,14 @@ for (const [name, mutate] of Object.entries(busyCases)) {
     assert.equal(f.emitted.length, 0);
   });
 }
+await test("idle archive takes a failed session with nothing in flight", async () => {
+  const f = fixture();
+  f.record.status = "failed";
+  await f.supervisor.archiveSessionIfIdle(f.record.ref);
+  assert.ok(f.record.archivedAt);
+  assert.equal(f.writes.length, 1);
+  assert.deepEqual(f.emitted, ["sessionUpdated"]);
+});
 await test("idle archive checks after awaiting session loading, not an earlier idle snapshot", async () => {
   const f = fixture();
   const promise = f.supervisor.archiveSessionIfIdle(f.record.ref);
@@ -159,19 +159,6 @@ await test("a leftover queue recheck hint after the queue drained does not block
   const f = fixture();
   f.record.queuedStartRecheck = true;
   await f.supervisor.archiveSessionIfIdle(f.record.ref);
-  assert.ok(f.record.archivedAt);
-});
-
-await test("idle archive refuses when the run outcome changed since the caller checked", async () => {
-  const f = fixture();
-  f.record.session.messages = [{ role: "assistant", stopReason: "aborted", content: "partial" }];
-  await assert.rejects(
-    f.supervisor.archiveSessionIfIdle(f.record.ref, { lastRunOutcome: "completed" }),
-    /last run changed/,
-  );
-  assert.equal(f.writes.length, 0);
-  f.record.session.messages = [{ role: "assistant", stopReason: "stop", content: "done" }];
-  await f.supervisor.archiveSessionIfIdle(f.record.ref, { lastRunOutcome: "completed" });
   assert.ok(f.record.archivedAt);
 });
 
@@ -263,7 +250,7 @@ await test("a follow-up queued while an agent archive landed brings the thread b
   const f = queueFixture();
   // The app accepted the follow-up while the child ran, then awaited before queueing it.
   // Meanwhile the child settled and the parent agent archived it.
-  await f.supervisor.archiveSessionIfIdle(f.record.ref, { lastRunOutcome: "completed" });
+  await f.supervisor.archiveSessionIfIdle(f.record.ref);
   assert.ok(f.record.archivedAt);
   await f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "one more thing")]);
   await f.record.piQueueSync;
@@ -300,94 +287,10 @@ await test("a late edit of a message Stop cleared does not undo the user's archi
   assert.equal(f.record.archivedAt, archivedAt);
 });
 
-await test("idle archive refuses a completed reply the catalog marks as stopped", async () => {
+await test("idle archive takes a session whose newest reply a Stop marked", async () => {
   const f = fixture();
   f.marks.set(sessionKey(f.record.ref), "reply-1");
-  await assert.rejects(
-    f.supervisor.archiveSessionIfIdle(f.record.ref, { lastRunOutcome: "completed" }),
-    /last run changed/,
-  );
-  assert.equal(f.record.archivedAt, undefined);
-  f.marks.set(sessionKey(f.record.ref), "an-older-reply");
-  await f.supervisor.archiveSessionIfIdle(f.record.ref, { lastRunOutcome: "completed" });
+  await f.supervisor.archiveSessionIfIdle(f.record.ref);
   assert.ok(f.record.archivedAt);
-});
-
-await test("idle archive refuses while a stopped-run mark write has failed (fail-safe)", async () => {
-  const f = fixture();
-  const sessions = (f.supervisor as unknown as { catalogs: { sessions: Record<string, unknown> } })
-    .catalogs.sessions;
-  let fail = true;
-  Object.assign(sessions, {
-    setStoppedReplyId: async () => {
-      if (fail) throw new Error("disk full");
-    },
-  });
-  const internals = f.supervisor as unknown as {
-    markStoppedReply(record: unknown, replyId: string | undefined): void;
-  };
-  internals.markStoppedReply(f.record, "reply-1");
-  await new Promise((resolve) => setImmediate(resolve));
-  await assert.rejects(
-    f.supervisor.archiveSessionIfIdle(f.record.ref, { lastRunOutcome: "completed" }),
-    /last run changed/,
-  );
-  // A later write that succeeds lets the catalog decide again.
-  fail = false;
-  internals.markStoppedReply(f.record, undefined);
-  await new Promise((resolve) => setImmediate(resolve));
-  await f.supervisor.archiveSessionIfIdle(f.record.ref, { lastRunOutcome: "completed" });
-  assert.ok(f.record.archivedAt);
-});
-
-await test("idle archive waits for a stopped-run mark write in flight, and refuses if it fails", async () => {
-  const f = fixture();
-  const sessions = (f.supervisor as unknown as { catalogs: { sessions: Record<string, unknown> } })
-    .catalogs.sessions;
-  let failWrite!: (error: Error) => void;
-  Object.assign(sessions, {
-    setStoppedReplyId: () =>
-      new Promise<void>((_resolve, reject) => {
-        failWrite = reject;
-      }),
-  });
-  (
-    f.supervisor as unknown as { markStoppedReply(record: unknown, replyId: string): void }
-  ).markStoppedReply(f.record, "reply-1");
-  const archiving = f.supervisor.archiveSessionIfIdle(f.record.ref, {
-    lastRunOutcome: "completed",
-  });
-  failWrite(new Error("disk full"));
-  await assert.rejects(archiving, /last run changed/);
-  assert.equal(f.record.archivedAt, undefined);
-});
-
-await test("idle archive also waits for a Stop mark write queued while it waited on an earlier one", async () => {
-  const f = fixture();
-  const sessions = (f.supervisor as unknown as { catalogs: { sessions: Record<string, unknown> } })
-    .catalogs.sessions;
-  const pending: { resolve: () => void; reject: (error: Error) => void }[] = [];
-  Object.assign(sessions, {
-    setStoppedReplyId: () =>
-      new Promise<void>((resolve, reject) => {
-        pending.push({ resolve, reject });
-      }),
-  });
-  const mark = (
-    f.supervisor as unknown as {
-      markStoppedReply(record: unknown, replyId: string | undefined): void;
-    }
-  ).markStoppedReply.bind(f.supervisor);
-  mark(f.record, undefined);
-  const archiving = f.supervisor.archiveSessionIfIdle(f.record.ref, {
-    lastRunOutcome: "completed",
-  });
-  // The guard is now waiting on the first write; a Stop queues a second one.
-  await new Promise((resolve) => setImmediate(resolve));
-  mark(f.record, "reply-1");
-  pending[0]!.resolve();
-  await new Promise((resolve) => setImmediate(resolve));
-  pending[1]!.reject(new Error("disk full"));
-  await assert.rejects(archiving, /last run changed/);
-  assert.equal(f.record.archivedAt, undefined);
+  assert.deepEqual(f.emitted, ["sessionUpdated"]);
 });
