@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { planPath } from "../src/state.ts";
 import {
   answerText,
   askError,
@@ -10,6 +11,8 @@ import {
   designSummary,
   designTabs,
   mayAskUser,
+  planSummary,
+  planTabs,
   questionTitle,
 } from "../src/ask.ts";
 
@@ -247,4 +250,30 @@ test("only leads and ordinary threads may ask the user", () => {
   assert.equal(mayAskUser(true, { kind: "role", role: "implementer" }), false);
   assert.equal(mayAskUser(true, { kind: "role", role: "reviewer" }), false);
   assert.equal(mayAskUser(true, { kind: "blocked", error: "bad brief" }), false);
+});
+
+test("the plan approval shows the goal and every check, with the whole plan as its tab", () => {
+  const root = mkdtempSync(join(tmpdir(), "lifecycle-ask-plan-"));
+  mkdirSync(join(planPath(root), ".."), { recursive: true });
+  const text = `## Goal
+
+Make the suite fast.
+
+## Steps
+
+1. Split the slow file.
+
+## Checks
+
+- **Verified by:** \`pnpm test:unit\`
+- **Verified by:** \`pnpm lint\`
+`;
+  writeFileSync(planPath(root), text);
+  const summary = planSummary(root);
+  assert.match(summary, /Make the suite fast\./);
+  assert.match(summary, /`pnpm test:unit`/);
+  assert.match(summary, /`pnpm lint`/);
+  assert.match(summary, /plan\.md/);
+  assert.doesNotMatch(summary, /Split the slow file/);
+  assert.deepEqual(planTabs(root), [{ label: "Plan", markdown: text }]);
 });
