@@ -53,6 +53,7 @@ function workspace(
     lastOpenedAt: "2026-01-01T00:00:00.000Z",
     kind: "primary",
     isGitRepository: true,
+    usesOpenSpec: false,
     sessions,
     ...extra,
   };

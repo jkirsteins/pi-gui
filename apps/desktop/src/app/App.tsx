@@ -1144,8 +1144,7 @@ export default function App() {
                   newThread.setModelId(modelId);
                 }}
                 onSetThinking={newThread.setThinkingLevel}
-                extensionFlags={newThread.extensionFlags}
-                onSetExtensionFlag={newThread.setExtensionFlag}
+                {...newThread.flagControls}
                 onOpenModelSettings={(section) => openSettings(newThread.workspace?.id, section)}
                 onComposerKeyDown={newThread.handleComposerKeyDown}
                 onComposerPaste={newThread.handleComposerPaste}

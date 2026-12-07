@@ -30,6 +30,7 @@ import type {
 } from "../settings/model-onboarding";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
+import type { TaskKind } from "./task-kind-choice";
 import { ProjectPickerMenu } from "./project-picker-menu";
 
 interface NewThreadViewProps {
@@ -66,6 +67,9 @@ interface NewThreadViewProps {
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
+  readonly showTaskKindChoice: boolean;
+  readonly taskKind: TaskKind;
+  readonly onSelectTaskKind: (kind: TaskKind) => void;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
@@ -116,6 +120,9 @@ export function NewThreadView({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
+  showTaskKindChoice,
+  taskKind,
+  onSelectTaskKind,
   onOpenModelSettings,
   onComposerKeyDown,
   onComposerPaste,
@@ -238,6 +245,9 @@ export function NewThreadView({
                   onSetThinking={onSetThinking}
                   extensionFlags={extensionFlags}
                   onSetExtensionFlag={onSetExtensionFlag}
+                  showTaskKindChoice={showTaskKindChoice}
+                  taskKind={taskKind}
+                  onSelectTaskKind={onSelectTaskKind}
                   onAddAttachments={onAddAttachments}
                   onSubmit={onSubmit}
                 />
@@ -282,6 +292,9 @@ interface NewThreadComposerFooterProps {
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
+  readonly showTaskKindChoice: boolean;
+  readonly taskKind: TaskKind;
+  readonly onSelectTaskKind: (kind: TaskKind) => void;
   readonly onAddAttachments: (files: File[]) => void;
   readonly onSubmit: () => void;
 }
@@ -301,6 +314,9 @@ function NewThreadComposerFooter({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
+  showTaskKindChoice,
+  taskKind,
+  onSelectTaskKind,
   onAddAttachments,
   onSubmit,
 }: NewThreadComposerFooterProps) {
@@ -340,6 +356,21 @@ function NewThreadComposerFooter({
               onSetModel={onSetModel}
               onSetThinking={onSetThinking}
             />
+            {showTaskKindChoice ? (
+              <div className="new-thread__environment-group" data-testid="task-kind-choice">
+                {(["spec", "plan"] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    aria-pressed={taskKind === kind}
+                    className={`new-thread__environment ${taskKind === kind ? "new-thread__environment--active" : ""}`}
+                    type="button"
+                    onClick={() => onSelectTaskKind(kind)}
+                  >
+                    <span>{kind === "spec" ? "Spec" : "Plan"}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <ExtensionFlagsSelector
               runtime={runtime}
               values={extensionFlags}

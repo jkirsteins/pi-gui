@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { RuntimeExtensionFlag, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
+import { isAppOwnedFlag } from "../../../contracts/extension-flags";
 import { SettingsSwitch } from "../settings/settings-controls";
 
 interface FlagGroup {
@@ -10,14 +11,21 @@ interface FlagGroup {
 
 function flagGroups(runtime: RuntimeSnapshot | undefined): readonly FlagGroup[] {
   return (runtime?.extensions ?? [])
-    .filter((extension) => extension.enabled && extension.flagDetails.length > 0)
-    .map((extension) => ({ title: extension.displayName, flags: extension.flagDetails }));
+    .map((extension) => ({
+      title: extension.displayName,
+      flags: extension.enabled
+        ? extension.flagDetails.filter((flag) => !isAppOwnedFlag(flag.name))
+        : [],
+    }))
+    .filter((group) => group.flags.length > 0);
 }
 
 /** Flags that reach pi: switches that are on and value flags with text. */
 function setFlagEntries(values: ExtensionFlagValues | undefined): [string, true | string][] {
   return Object.entries(values ?? {}).flatMap(([name, value]): [string, true | string][] =>
-    value === true || (typeof value === "string" && value.trim()) ? [[name, value]] : [],
+    !isAppOwnedFlag(name) && (value === true || (typeof value === "string" && value.trim()))
+      ? [[name, value]]
+      : [],
   );
 }
 
