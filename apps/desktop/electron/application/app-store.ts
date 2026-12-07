@@ -176,6 +176,7 @@ import {
 import {
   createScheduledTaskOwner,
   isScheduledTaskInFlight,
+  withoutTasksOfArchivedThreads,
   type ScheduledTaskOwner,
 } from "../scheduled-tasks/app-store-scheduled-tasks";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
@@ -951,6 +952,24 @@ export class DesktopAppStore {
       });
     }, delayMs);
     this.scheduledTaskTimer.unref?.();
+  }
+
+  // Runs inside initializeInternal, so it cannot go through the scheduled-task owner, whose
+  // methods wait for initialization.
+  private async sweepScheduledTasksOfArchivedThreads(): Promise<void> {
+    if (!this.scheduledTasksWritable) {
+      return;
+    }
+    const kept = withoutTasksOfArchivedThreads(this.state.scheduledTasks, this.state.workspaces);
+    if (kept.length === this.state.scheduledTasks.length) {
+      return;
+    }
+    this.state = { ...this.state, scheduledTasks: kept };
+    try {
+      await this.persistScheduledTasks();
+    } catch (error) {
+      console.error("[app-store] saving swept scheduled tasks failed", error);
+    }
   }
 
   private async persistScheduledTasks(): Promise<void> {
@@ -2629,6 +2648,7 @@ export class DesktopAppStore {
       }
       this.startSelectedSessionHydration(restoredSessionRef, { markViewed: false });
       this.scheduleOrchestrationSupervision();
+      await this.sweepScheduledTasksOfArchivedThreads();
       this.scheduleScheduledTasks();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
