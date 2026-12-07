@@ -1460,6 +1460,11 @@ export class DesktopAppStore {
     return this.driver.appendThreadNote(sessionRef, { customType: "pi-gui-thread-stopped", text });
   }
 
+  /** A displayed note in a thread's transcript that starts no turn. */
+  appendThreadNote(sessionRef: SessionRef, customType: string, text: string): Promise<void> {
+    return this.driver.appendThreadNote(sessionRef, { customType, text });
+  }
+
   async standDownTask(leadRef: SessionRef): Promise<void> {
     await this.initialize();
     const descendants = descendantThreads(this.state.childThreadLinks, leadRef);

@@ -54,6 +54,7 @@ import {
   createOrchestrationRuntimeTools,
   type OrchestrationRuntimeBridge,
 } from "./orchestration/orchestration-runtime";
+import { reportToParent } from "./orchestration/report-to-parent";
 import {
   createScheduledTaskRuntimeExtension,
   createScheduledTaskRuntimeTools,
@@ -218,22 +219,26 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     },
     reportToParent: async (ctx, message) => {
       await store.initialize();
-      const childRef = sessionRefFromExtensionContext(ctx);
-      const link = store
-        .snapshot()
-        .orchestrationChildren.find(
-          (child) =>
-            child.childWorkspaceId === childRef.workspaceId &&
-            child.childSessionId === childRef.sessionId,
-        );
-      if (!link) {
-        console.warn("[orchestration] report to parent dropped: thread has no recorded parent");
-        return;
-      }
-      await store.sendMessageToThreadToolResult(childRef, {
-        threadId: `${link.parentWorkspaceId}:${link.parentSessionId}`,
+      await reportToParent(
+        {
+          parentOf: (childRef) => {
+            const link = store
+              .snapshot()
+              .orchestrationChildren.find(
+                (child) =>
+                  child.childWorkspaceId === childRef.workspaceId &&
+                  child.childSessionId === childRef.sessionId,
+              );
+            return link
+              ? { workspaceId: link.parentWorkspaceId, sessionId: link.parentSessionId }
+              : undefined;
+          },
+          send: (childRef, input) => store.sendMessageToThreadToolResult(childRef, input),
+          note: (ref, text) => store.appendThreadNote(ref, "lifecycle-push-undelivered", text),
+        },
+        sessionRefFromExtensionContext(ctx),
         message,
-      });
+      );
     },
     standDownTask: async (ctx) => {
       await store.initialize();
