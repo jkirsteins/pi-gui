@@ -16,11 +16,15 @@ export default defineConfig(({ command }) => {
       plugins: [tsconfigPaths({ projects: [pathsProject] })],
       build: {
         outDir: "out/main",
-        externalizeDeps: { exclude: ["@earendil-works/chord", "@pi-gui/extension-ui"] },
+        // pi-mcp is ES module only, so the hub bundles it instead of requiring it at run time.
+        externalizeDeps: {
+          exclude: ["@earendil-works/chord", "@earendil-works/pi-mcp", "@pi-gui/extension-ui"],
+        },
         emptyOutDir: cleanOutputs,
         rollupOptions: {
           input: {
             main: path.resolve(projectRoot, "electron/main.ts"),
+            "mcp-hub": path.resolve(projectRoot, "electron/mcp/hub/mcp-hub-entry.ts"),
           },
         },
       },

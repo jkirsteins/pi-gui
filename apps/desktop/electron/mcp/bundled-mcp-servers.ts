@@ -1,11 +1,14 @@
 import { createRequire } from "node:module";
 import { basename, dirname, join, sep } from "node:path";
 import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
+import type { SharedMcpScope } from "@pi-gui/pi-sdk-driver";
 
 /** An MCP server pi-gui adds to every thread without an `mcp.json` entry. */
 export interface BundledMcpServer {
   readonly name: string;
   readonly config: McpServerConfig;
+  /** How many copies of a local server run (see the MCP hub); remote servers have none. */
+  readonly scope?: SharedMcpScope;
 }
 
 export interface BundledMcpServerOptions {
@@ -23,16 +26,29 @@ const CHROME_DEVTOOLS_BIN = join("out", "Default", "gen", "src", "bin", "chrome-
  * The servers pi-gui ships. Their tools are found with `tool_search` (`deferred`), so they are not
  * declared in every thread. When `PI_APP_TEST_MODE` is set the list is empty, unless the test sets
  * `PI_APP_TEST_BUNDLED_MCP_SERVERS` to a JSON object of name -> config, where `true` takes the real
- * entry of that name.
+ * entry of that name. A local test server may set `scope`.
  */
 export function bundledMcpServers(options: BundledMcpServerOptions): BundledMcpServer[] {
   const real = realServers(options);
   if (!options.env.PI_APP_TEST_MODE) return real;
   const raw = options.env.PI_APP_TEST_BUNDLED_MCP_SERVERS;
   if (!raw) return [];
-  const parsed = JSON.parse(raw) as Record<string, true | McpServerConfig>;
-  return Object.entries(parsed).flatMap(([name, config]): BundledMcpServer[] => {
-    if (config !== true) return [{ name, config: { exposure: "deferred", ...config } }];
+  const parsed = JSON.parse(raw) as Record<
+    string,
+    true | (McpServerConfig & { readonly scope?: SharedMcpScope })
+  >;
+  return Object.entries(parsed).flatMap(([name, definition]): BundledMcpServer[] => {
+    if (definition !== true) {
+      // A local test server that names no scope gets the one that never shares state.
+      const { scope = "thread", ...config } = definition;
+      return [
+        {
+          name,
+          config: { exposure: "deferred", ...config },
+          ...("command" in config ? { scope } : {}),
+        },
+      ];
+    }
     const entry = real.find((server) => server.name === name);
     if (!entry) throw new Error(`No bundled MCP server named "${name}"`);
     return [entry];
@@ -72,6 +88,8 @@ function realServers(options: BundledMcpServerOptions): BundledMcpServer[] {
     },
     {
       name: "chrome-devtools",
+      // One chrome-devtools-mcp process cannot keep clients apart: it has one selected page.
+      scope: "thread",
       config: {
         command: options.execPath,
         args: [

@@ -817,6 +817,40 @@
   white-space: nowrap;
 }
 
+.session-row {
+  /* Set per row in the markup; links the ID button to the spacer that holds its place. */
+  --backlog-anchor: none;
+}
+
+.session-row__backlog-spacer {
+  anchor-name: var(--backlog-anchor);
+  font-size: 11px;
+  visibility: hidden;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* The ID button is drawn over the spacer that reserves its room, so the select button holds no nested control. */
+.session-row__backlog-task--button {
+  position: absolute;
+  position-anchor: var(--backlog-anchor);
+  top: anchor(top);
+  left: anchor(left);
+  max-width: 96px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+}
+
+.session-row__backlog-task--button:hover,
+.session-row__backlog-task--button:focus-visible {
+  color: var(--text-strong);
+  text-decoration: underline;
+}
+
 .session-row__trailing {
   grid-column: 3;
   margin-left: 2px;

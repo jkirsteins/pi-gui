@@ -86,7 +86,13 @@ export async function startStopWorkRig(options: {
           baseUrl: server.baseUrl,
           api: "openai-completions",
           apiKey: "unused",
-          models: [{ id: "scripted" }],
+          // Pi then names the session on every request, so a test can tell whose request it is.
+          models: [
+            {
+              id: "scripted",
+              compat: { sendSessionAffinityHeaders: true, sessionAffinityFormat: "openrouter" },
+            },
+          ],
         },
       },
     }),

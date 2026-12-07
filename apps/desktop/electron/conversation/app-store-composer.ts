@@ -192,7 +192,10 @@ export interface ConversationOwner {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly ComposerAttachment[],
-    options?: { readonly rollbackOptimisticMessageOnError?: boolean },
+    options?: {
+      readonly rollbackOptimisticMessageOnError?: boolean;
+      readonly restoresArchived?: boolean;
+    },
   ): Promise<void>;
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
@@ -533,6 +536,11 @@ async function submitComposerToSession(
   }
 
   const selectedSession = store.sessionFromState(sessionRef);
+  // Only the user's own submit brings an archived thread back. The driver refuses the rest too,
+  // for an archive that lands after this check.
+  if (selectedSession?.archivedAt && options.userSubmit !== true) {
+    throw new Error(ARCHIVED_THREAD_ERROR);
+  }
   const isRunning = selectedSession?.status === "running";
   const editingState = store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
@@ -605,7 +613,9 @@ async function submitComposerToSession(
       store.recordUserMessageRecency(sessionRef);
       // Hand the message to the driver before any await: the session may settle meanwhile, and
       // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
-      await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
+      await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages, {
+        restoresArchived: options.userSubmit === true,
+      });
       if (closesQuestions) {
         // The reply is queued already, so a failure here must not hand the draft back.
         await store.closePendingQuestions(sessionRef).catch((error: unknown) => {
@@ -625,7 +635,9 @@ async function submitComposerToSession(
       store.setComposerDraftForSession(sessionRef, "", "command");
       await sendExtensionCommand(store, sessionRef, text);
     } else {
-      await sendMessageToSession(store, sessionRef, text, attachments);
+      await sendMessageToSession(store, sessionRef, text, attachments, {
+        restoresArchived: options.userSubmit === true,
+      });
     }
     const runtimeCommandOutcome = resolvedRuntimeSlashCommand
       ? store.finishRuntimeCommandExecution(sessionRef)
@@ -770,6 +782,8 @@ async function cancelCurrentRun(
 
 /* ── Internal helpers ───────────────────────────────────── */
 
+const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
+
 const SHELL_FROM_AGENT_ERROR =
   "A message that starts with ! runs as a shell command, so only the person typing in the composer can send one. Start the message with other text.";
 
@@ -790,7 +804,7 @@ async function deliverBackgroundInstruction(
     throw new Error(`Unknown session: ${sessionRef.workspaceId}:${sessionRef.sessionId}`);
   }
   if (session.archivedAt) {
-    throw new Error("The target thread is archived.");
+    throw new Error(ARCHIVED_THREAD_ERROR);
   }
 
   store.recordUserMessageRecency(sessionRef);
@@ -849,6 +863,8 @@ async function sendMessageToSession(
   attachments: readonly ComposerAttachment[],
   options: {
     readonly rollbackOptimisticMessageOnError?: boolean;
+    /** Set only for the user's own composer submit. */
+    readonly restoresArchived?: boolean;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -860,6 +876,7 @@ async function sendMessageToSession(
     await store.ensureSessionReady(sessionRef);
   }
   if (store.sessionFromState(sessionRef)?.archivedAt) {
+    if (options.restoresArchived !== true) throw new Error(ARCHIVED_THREAD_ERROR);
     await store.driver.unarchiveSession(sessionRef);
   }
   store.recordUserMessageRecency(sessionRef);
@@ -893,6 +910,7 @@ async function sendMessageToSession(
     await store.driver.sendUserMessage(sessionRef, {
       text,
       attachments: shell ? [] : toSessionAttachments(attachments),
+      ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
     });
   } catch (error) {
     if (rollbackOptimisticMessageOnError && optimisticMessageId) {

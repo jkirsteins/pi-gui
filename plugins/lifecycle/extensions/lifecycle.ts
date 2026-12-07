@@ -36,6 +36,8 @@ import {
   designToBuild,
   merged,
   monitorEntry,
+  pushedState,
+  planToBuild,
   reviewEntry,
   specFingerprint,
   type GateResult,
@@ -72,6 +74,7 @@ import {
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
   findCheckout,
+  planPath,
   readBase,
   readState,
   writeState,
@@ -93,6 +96,7 @@ function loadAssets(root: string): Assets {
 
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
+const TASK_KIND_FLAG = "pi-gui-task-kind";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -155,11 +159,18 @@ function showStage(ctx: ExtensionContext, stage: Stage): void {
   showStatus(ctx, `Stage: ${stageLabel(stage)}`);
 }
 
+const kindLabel = (state: TaskState) => (state.kind === "plan" ? "Plan" : "Spec");
+
 const hasOpenSpec = (dir: string) => existsSync(join(dir, "openspec", "config.yaml"));
 
 function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: Exec) {
   pi.registerFlag(PARENT_FLAG, {
     description: "Session id of the thread that started this one. Set by pi-gui for child threads.",
+    type: "string",
+  });
+  pi.registerFlag(TASK_KIND_FLAG, {
+    description:
+      'Kind of the task a new thread starts: "plan", or anything else for a Spec task. Set by pi-gui.',
     type: "string",
   });
   let place: Place | undefined;
@@ -207,6 +218,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     return readState(p.checkout.root) ?? { stage: "discuss" };
   }
 
+  /** Whether the backlog server is registered by an address an app gave, which it can lose. */
+  let backlogViaApp = false;
+  let listeningForLoss = false;
   /** Connects Backlog.md's MCP server. Its process must be restarted to notice a new backlog. */
   async function registerBacklog(p: Place, restart = false): Promise<void> {
     p.hasBacklog = hasBacklog(p.checkout.primary);
@@ -219,20 +233,59 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       }
     }
     backlogRegistered = true;
+    backlogViaApp = false;
     // A GUI app started from the Dock has a short PATH, so resolve the binary through a login shell.
     const found = await nodeExec("bash", ["-lc", "command -v backlog"], {
       cwd: p.checkout.primary,
     });
+    const config = {
+      command: found.stdout.trim() || "backlog",
+      args: ["mcp", "start"],
+      // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
+      env: { BACKLOG_CWD: p.checkout.primary },
+      description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
+      exposure: "deferred",
+      toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
+    };
+    // An app that runs MCP servers once for all its threads takes the offer and gives an address;
+    // plain pi has no listener and starts the local command.
+    const offer: { address?: Promise<{ url: string; headers: Record<string, string> }> } = {};
+    pi.events.emit("pi-gui:shared-mcp-server", {
+      name: "backlog",
+      scope: "project",
+      project: p.checkout.primary,
+      config,
+      accept: (given: Promise<{ url: string; headers: Record<string, string> }>) => {
+        offer.address = given;
+      },
+    });
+    let registration: Record<string, unknown> = config;
+    if (offer.address) {
+      try {
+        const { url, headers } = await offer.address;
+        const { command: _command, args: _args, env: _env, ...kept } = config;
+        registration = { ...kept, url, headers };
+        backlogViaApp = true;
+        if (!listeningForLoss) {
+          listeningForLoss = true;
+          // The app says when its shared addresses are lost: stop using the old one at once and
+          // register again, which waits for the new address or falls back to the local command.
+          pi.events.on("pi-gui:shared-mcp-servers-lost", () => {
+            if (!backlogViaApp) return;
+            registerBacklog(p, true).catch((error: unknown) =>
+              console.warn("[lifecycle] backlog MCP server not registered again:", error),
+            );
+          });
+        }
+      } catch (error) {
+        console.warn(
+          "[lifecycle] shared backlog MCP server unavailable, starting it locally:",
+          error,
+        );
+      }
+    }
     try {
-      pi.registerMcpServer("backlog", {
-        command: found.stdout.trim() || "backlog",
-        args: ["mcp", "start"],
-        // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
-        env: { BACKLOG_CWD: p.checkout.primary },
-        description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
-        exposure: "deferred",
-        toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
-      } as never);
+      pi.registerMcpServer("backlog", registration as never);
     } catch (error) {
       console.warn("[lifecycle] backlog MCP server not registered:", error);
     }
@@ -402,7 +455,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     }
     if (next.kind === "role") {
       // A thread the user starts in a task worktree leads that task. Its model is the user's choice.
-      if (!readState(p.checkout.root)) writeState(p.checkout.root, { stage: "discuss" });
+      if (!readState(p.checkout.root))
+        writeState(p.checkout.root, {
+          stage: "discuss",
+          ...(pi.getFlag(TASK_KIND_FLAG) === "plan" ? { kind: "plan" as const } : {}),
+        });
     }
     remember(next);
   }
@@ -508,7 +565,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           "# Task state",
           `- Stage: ${state.stage}`,
           `- Task: ${task ?? "(not named yet)"}`,
-          `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
+          `- Kind: ${kindLabel(state)}`,
+          state.kind === "plan"
+            ? `- Plan file: ${planPath(place.checkout.root)}`
+            : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
           `- Worktree: ${place.checkout.root}`,
           `- Primary checkout: ${place.checkout.primary}`,
           workersLine(place.checkout.root),
@@ -524,7 +584,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         message = `Lifecycle: ${assignment.error} This thread kept its current model and has no role.`;
       } else if (assignment.kind === "role" && !announced) {
         const model = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown model";
-        message = `Lifecycle: role ${roleLabel(assignment.role)}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
+        message = `Lifecycle: role ${roleLabel(assignment.role)}, kind ${kindLabel(state)}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
         announced = true;
       }
       nameLead(place);
@@ -623,10 +683,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (!place?.active) return;
     const path = (event.input as { path?: unknown } | undefined)?.path;
     if (typeof path !== "string") return;
-    const stage = stateOf(place).stage;
+    const { stage, kind } = stateOf(place);
     const target = resolve(ctx.cwd, path);
     const role = assignment.kind === "role" ? assignment.role : undefined;
-    if (editAllowed(stage, target, place.checkout.root, role)) return;
+    if (editAllowed(stage, target, place.checkout.root, role, kind)) return;
     const rel = relative(place.checkout.root, target);
     return {
       block: true,
@@ -638,7 +698,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
             : role === "lead"
               ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
               : role === "designer"
-                ? "The designer edits only openspec/ in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer."
+                ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
                 : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
@@ -721,8 +781,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     });
     switch (stage) {
       case "build":
+        if (state.kind === "plan") return planToBuild(root);
         return state.change ? designToBuild(root, state.change, nodeExec) : needChange();
       case "pr":
+        if (state.kind === "plan") return pushedState(root, nodeExec);
         return state.change
           ? buildToPr(root, state.change, nodeExec, state.approvedSpec)
           : needChange();
@@ -901,7 +963,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         },
         change: {
           type: "string",
-          description: "OpenSpec change name (kebab-case folder under openspec/changes/).",
+          description:
+            "OpenSpec change name (kebab-case folder under openspec/changes/). For Spec tasks only; a Plan task has no change.",
         },
         backlog_task: {
           type: "string",
@@ -929,6 +992,87 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     },
   });
 
+  pi.registerTool({
+    name: "switch_task_kind",
+    label: "Switch task kind",
+    description:
+      "Ask the user to switch this task to a Plan or back to a Spec, in discuss or design. Shows a confirm card with your reason. Only the user's confirmation switches the kind. The existing designer is reused. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["spec", "plan"], description: "The kind to switch to." },
+        reason: { type: "string", description: "Why the task should switch, shown to the user." },
+      },
+      required: ["kind", "reason"],
+    } as never,
+    execute(_id, params, signal, _onUpdate, ctx) {
+      const run = setStageQueue.then(() => switchTaskKind(params, signal, ctx));
+      setStageQueue = run.catch(() => undefined);
+      return run;
+    },
+  });
+
+  async function switchTaskKind(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionContext,
+  ) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text(
+        "Only the task lead asks to switch the kind. Report to your parent thread instead.",
+      );
+    const { kind, reason } = params as { kind?: unknown; reason?: unknown };
+    if (kind !== "spec" && kind !== "plan")
+      return text("The kind must be `spec` or `plan`. The task state is unchanged.");
+    const root = place.checkout.root;
+    const current = stateOf(place);
+    const toPlan = kind === "plan";
+    const label = (plan: boolean) => (plan ? "Plan" : "Spec");
+    if ((current.kind === "plan") === toPlan)
+      return text(`The task is already a ${label(toPlan)}. The task state is unchanged.`);
+    const beforeBuild = (stage: Stage) => stage === "discuss" || stage === "design";
+    if (!beforeBuild(current.stage))
+      return text(
+        `The design is already approved (stage ${current.stage}), so the kind can no longer change. The task state is unchanged.`,
+      );
+    const why = typeof reason === "string" ? reason.trim() : "";
+    if (!why) return text('A switch needs a "reason". The task state is unchanged.');
+    if (!ctx.hasUI)
+      return text(
+        "Switching the kind needs the user's confirmation in the app, and this thread has no UI. The task state is unchanged.",
+      );
+    const meaning = toPlan
+      ? `A Plan task has no OpenSpec change and nothing goes to \`openspec/specs\`.${current.change ? ` The draft in \`openspec/changes/${current.change}/\` will be folded into the plan and deleted.` : ""}`
+      : "A Spec task gets an OpenSpec change whose specs are merged into `openspec/specs`. The plan file stays on disk as input only.";
+    const approved = await ctx.ui.confirm(
+      `Switch this task to a ${label(toPlan)}?`,
+      `${why}\n\n${meaning}`,
+      { signal },
+    );
+    const stays = label(!toPlan);
+    if (!approved || signal?.aborted)
+      return text(
+        `The user did not switch the task: it stays a ${stays}. Do not ask again unless the user asks you to.`,
+      );
+    // The card can stay open for a while, so the state is read again.
+    const latest = stateOf(place);
+    if ((latest.kind === "plan") !== !toPlan || !beforeBuild(latest.stage))
+      return text("The task changed while the card was open. The task state is unchanged.");
+    const { change: _change, approvedSpec: _spec, kind: _kind, ...kept } = latest;
+    writeState(root, toPlan ? { ...kept, kind: "plan" } : kept);
+    const designer = readWorkers(root).designer;
+    const reuse = designer
+      ? `The existing designer is session id ${designer.sessionId}. Send the switch to it with send_message_to_thread and do not start a second designer.`
+      : "There is no designer yet; start one if the work needs it.";
+    return text(
+      toPlan
+        ? `The user confirmed: the task is now a Plan. The plan file is ${planPath(root)}. ${reuse} The designer writes the plan and deletes the draft change folder. Then call set_stage with stage build.`
+        : `The user confirmed: the task is now a Spec. Call set_stage at the current stage (${latest.stage}) with a \`change\` name. ${reuse} The designer writes the OpenSpec change from the plan, using the plan only as input; the plan file stays on disk and no gate uses it.`,
+    );
+  }
+
   async function setStage(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext) {
     place ??= await locate(ctx);
     if (!place?.active) return text("The task lifecycle is not active in this folder.");
@@ -954,6 +1098,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (requestedBacklogTask && !backlogTask)
       return text(
         `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
+      );
+    if (input.change !== undefined && current.kind === "plan")
+      return text(
+        'A Plan task has no OpenSpec change, so "change" is not accepted. The task state is unchanged. To use an OpenSpec change, ask the user to switch the task to a Spec with switch_task_kind.',
       );
     const locked = changeLockError(current, requestedChange);
     if (locked) return text(locked);
@@ -998,7 +1146,19 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         report.push(gateText(`Script gate into ${target}`, gate));
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
-      if (target === "build" && next.change) {
+      if (target === "build" && next.kind === "plan") {
+        // The whole plan is the card's message; the card scrolls, so no tabs and no model check.
+        const approved = await ctx.ui.confirm(
+          `Execute this plan: ${next.taskName}?`,
+          readFileSync(planPath(root), "utf8"),
+          { signal },
+        );
+        if (!approved)
+          return text(
+            `${report.join("\n")}\nThe user did not approve the plan. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+          );
+        report.push("The user approved the plan.");
+      } else if (target === "build" && next.change) {
         const dir = changeDir(root, next.change);
         // Fingerprinted before the checks, so what the user approves is exactly what was checked.
         const fingerprint = specFingerprint(root, next.change);
@@ -1027,7 +1187,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         next.approvedSpec = fingerprint;
         report.push("The user approved the design.");
       }
-      if (target === "pr" && next.change) {
+      if (target === "pr" && next.kind !== "plan" && next.change) {
         const diff = await nodeExec(
           "git",
           ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
@@ -1049,6 +1209,17 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     // Back in discuss or design the spec is open again, so the old approval no longer stands.
     if (target === "discuss" || target === "design") delete next.approvedSpec;
     if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+    // Another session may have changed the task while a gate or card was open.
+    const latest = stateOf(place);
+    if (
+      latest.stage !== current.stage ||
+      latest.kind !== current.kind ||
+      latest.change !== current.change ||
+      latest.approvedSpec !== current.approvedSpec
+    )
+      return text(
+        `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
+      );
     writeState(root, { ...next, stage: target });
     nameLead(place);
     showStage(ctx, target);

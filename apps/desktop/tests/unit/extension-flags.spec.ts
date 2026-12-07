@@ -63,3 +63,16 @@ test("unknown names, disabled extensions and wrong value types never reach pi or
 test("no runtime means no flags", () => {
   expect(resolveExtensionFlags({ plan: true }, undefined)).toEqual({ chosen: {}, applied: {} });
 });
+
+test("app-owned flags reach pi but are never remembered as workspace defaults", () => {
+  const owned = runtimeWith({
+    enabled: true,
+    flags: [
+      { name: "pi-gui-task-kind", type: "string" },
+      { name: "env", type: "string" },
+    ],
+  });
+  const resolved = resolveExtensionFlags({ "pi-gui-task-kind": "plan", env: "staging" }, owned);
+  expect(resolved.applied).toEqual({ "pi-gui-task-kind": "plan", env: "staging" });
+  expect(resolved.chosen).toEqual({ env: "staging" });
+});

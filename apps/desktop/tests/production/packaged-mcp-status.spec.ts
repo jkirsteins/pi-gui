@@ -1,6 +1,8 @@
 import { constants } from "node:fs";
-import { access, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import {
   desktopShortcut,
@@ -99,6 +101,22 @@ test("packaged app connects the bundled chrome devtools server", async () => {
     const state = row.getByTestId("mcp-server-state");
     await expect(state).toHaveAttribute("data-state", "connected", { timeout: 60_000 });
     await expect(state).toHaveText(/^Connected, \d+ tools$/);
+
+    // The answer came from the packaged hub: its utility process runs, and it saved the server's
+    // answers, which only the hub writes.
+    const hub = await harness.electronApp.evaluate(() =>
+      (
+        globalThis as unknown as { __PI_APP_TEST_HOOKS: { mcpHub(): { pid?: number } } }
+      ).__PI_APP_TEST_HOOKS.mcpHub(),
+    );
+    expect(hub.pid).toBeDefined();
+    const { stdout } = await promisify(execFile)("ps", ["-o", "command=", "-p", String(hub.pid)]);
+    expect(stdout).toContain("--type=utility");
+    expect(stdout).toContain("pi-gui.app/Contents/Frameworks/pi-gui Helper.app");
+    const saved = JSON.parse(
+      await readFile(join(userDataDir, "mcp-hub", "servers.json"), "utf8"),
+    ) as Record<string, { tools: unknown[] }>;
+    expect(saved["chrome-devtools"]?.tools.length).toBeGreaterThan(0);
   } finally {
     await harness.close();
   }

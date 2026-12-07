@@ -194,7 +194,7 @@ await test("a send that started after an archive landed brings the thread back",
   assert.ok(f.record.archivedAt);
   // The fixture has no real pi session, so the prompt itself fails after the send starts.
   await f.supervisor
-    .sendUserMessage(f.record.ref, { text: "one more thing" })
+    .sendUserMessage(f.record.ref, { text: "one more thing", restoresArchived: true })
     .catch(() => undefined);
   assert.equal(f.record.archivedAt, undefined);
 });
@@ -251,7 +251,9 @@ await test("a follow-up queued while an agent archive landed brings the thread b
   // Meanwhile the child settled and the parent agent archived it.
   await f.supervisor.archiveSessionIfIdle(f.record.ref);
   assert.ok(f.record.archivedAt);
-  await f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "one more thing")]);
+  await f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "one more thing")], {
+    restoresArchived: true,
+  });
   await f.record.piQueueSync;
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(f.started, [{ text: "one more thing", archived: false }]);
@@ -282,8 +284,12 @@ await test("a late edit of a message Stop cleared does not undo the user's archi
   f.record.queuedMessages = [];
   await f.supervisor.archiveSession(f.record.ref);
   const archivedAt = f.record.archivedAt;
-  await f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "first, edited")]);
+  await assert.rejects(
+    f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "first, edited")]),
+    /The target thread is archived\./,
+  );
   assert.equal(f.record.archivedAt, archivedAt);
+  assert.deepEqual(f.record.queuedMessages, []);
 });
 
 await test("idle archive takes a session whose newest reply a Stop marked", async () => {

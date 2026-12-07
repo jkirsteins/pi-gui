@@ -1,3 +1,4 @@
+import { isAppOwnedFlag } from "../../contracts/extension-flags";
 import type {
   AppView,
   ExtensionCommandCompatibilityRecord,
@@ -104,7 +105,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     extensionCommandCompatibilityByWorkspace: toPersistedCompatibilityByWorkspace(
       candidate.extensionCommandCompatibilityByWorkspace,
     ),
-    extensionFlagsByWorkspace: toExtensionFlagRecords(candidate.extensionFlagsByWorkspace),
+    extensionFlagsByWorkspace: toExtensionFlagRecords(candidate.extensionFlagsByWorkspace, true),
     extensionFlagsBySession: toExtensionFlagRecords(candidate.extensionFlagsBySession),
     notificationPreferences: toNotificationPreferences(candidate.notificationPreferences),
     disabledBuiltinExtensions: toStringArray(candidate.disabledBuiltinExtensions),
@@ -855,10 +856,20 @@ function toStringRecord(value: unknown): Record<string, string> | undefined {
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
-/** Shape is checked by validateUiState; empty records are dropped. */
-function toExtensionFlagRecords(value: unknown): Record<string, ExtensionFlagValues> | undefined {
+/**
+ * Shape is checked by validateUiState; empty records are dropped. Workspace defaults saved
+ * before app-owned flags were kept out of them lose those flags here.
+ */
+function toExtensionFlagRecords(
+  value: unknown,
+  dropAppOwned = false,
+): Record<string, ExtensionFlagValues> | undefined {
   const entries = Object.entries(objectRecord(value) ?? {}).flatMap(([id, flags]) => {
-    const values = objectRecord(flags);
+    const all = objectRecord(flags);
+    const values =
+      all && dropAppOwned
+        ? Object.fromEntries(Object.entries(all).filter(([name]) => !isAppOwnedFlag(name)))
+        : all;
     return values && Object.keys(values).length > 0
       ? [[id, values as ExtensionFlagValues] as const]
       : [];

@@ -140,6 +140,7 @@ export function expectAppView(value: unknown, name = "view"): AppView {
     value !== "threads" &&
     value !== "new-thread" &&
     value !== "scheduled" &&
+    value !== "backlog" &&
     value !== "skills" &&
     value !== "extensions" &&
     value !== "settings"
