@@ -738,16 +738,21 @@ test("a finished task's row is never marked waiting", () => {
       }),
       session("doneParent", "[Done] Parent", { updatedAt: isoDaysAgo(0) }),
       session("child", "Child", { updatedAt: isoDaysAgo(0) }),
+      session("merged", "[Merged] Land it", { updatedAt: isoDaysAgo(0) }),
+      session("mergedParent", "[Merged] Parent", { updatedAt: isoDaysAgo(0) }),
+      session("mergedChild", "Child of merged", { updatedAt: isoDaysAgo(0) }),
       session("monitor", "[Monitor] Watch it", { updatedAt: isoDaysAgo(0) }),
     ],
-    [link("a", "doneParent", "child")],
-    ["done", "closed", "closedUnseen", "child", "monitor"],
+    [link("a", "doneParent", "child"), link("b", "mergedParent", "mergedChild")],
+    ["done", "closed", "closedUnseen", "child", "merged", "mergedChild", "monitor"],
   );
   expect([
     indicators.done,
     indicators.closed,
     indicators.closedUnseen,
     indicators.doneParent,
+    indicators.merged,
+    indicators.mergedParent,
     indicators.monitor,
-  ]).toEqual(["none", "none", "unseen", "none", "waiting"]);
+  ]).toEqual(["none", "none", "unseen", "none", "none", "none", "waiting"]);
 });

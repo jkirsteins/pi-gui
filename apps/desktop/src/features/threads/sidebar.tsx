@@ -2028,15 +2028,14 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
 
 /** A lead thread's `[Stage]` tag drawn as a badge. */
 function StageBadge({ stage }: { readonly stage: ThreadStage }) {
-  const text = stage === "Closed" ? "Done" : stage;
-  const label = stage === "Closed" ? "Stage: Done, closed without merging" : `Stage: ${stage}`;
+  const label = `Stage: ${stage}`;
   return (
     <span
       aria-label={label}
       className={`session-row__stage session-row__stage--${stage.toLowerCase()}`}
       title={label}
     >
-      {text}
+      {stage}
     </span>
   );
 }
