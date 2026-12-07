@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T11:14:48Z'
-updated_date: '2026-12-07T11:14:58Z'
+updated_date: '2026-12-07T11:33:48Z'
 labels:
   - desktop
   - renderer
@@ -43,3 +43,9 @@ Scope:
 - [ ] #2 A test hook can add latency to main's IPC handlers in core e2e tests and is inert in production
 - [ ] #3 Thread and workspace menu actions use the helper; with main slowed, a core e2e test shows their pending state and that a double click runs once
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: responsive-action-foundation
+<!-- SECTION:NOTES:END -->
