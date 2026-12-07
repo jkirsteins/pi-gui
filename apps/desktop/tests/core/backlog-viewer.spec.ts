@@ -213,12 +213,14 @@ test("missing backlog cli shows an install hint", async () => {
       await openBacklog(window);
       await expect(window.getByText("Backlog.md CLI not found")).toBeVisible();
       await expect(window.getByText("npm i -g backlog.md")).toBeVisible();
-      await window.getByRole("button", { name: "Threads", exact: true }).click();
+      // The sidebar has no "Threads" item any more (jk removed it); a thread row is how the user
+      // goes back to the threads view, as it is from Scheduled.
+      await window
+        .locator(".session-row", { hasText: PLAIN })
+        .locator(".session-row__select")
+        .click();
       await expect(window.getByTestId("backlog-view")).toHaveCount(0);
-      await expect(window.getByRole("button", { name: "Threads", exact: true })).toHaveClass(
-        /sidebar__nav-item--active/,
-      );
-      await expect(window.locator(".session-row", { hasText: PLAIN })).toBeVisible();
+      await expect(window.locator(".chat-header__title")).toHaveText(PLAIN);
     },
     { withoutCli: true },
   );
