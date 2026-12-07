@@ -125,6 +125,7 @@ const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
 const silentSessionIds = new Set<string>();
+const runtimeEntryPath = path.join(__dirname, "runtime.js");
 const signInUrlsOpened: string[] = [];
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
@@ -1096,7 +1097,7 @@ app
     );
     const idleGraceOverride = Number(process.env[IDLE_GRACE_ENV]);
     const spawnRuntime = createRuntimeSpawner({
-      entryPath: path.join(__dirname, "runtime.js"),
+      entryPath: runtimeEntryPath,
       baseConfig: {
         additionalSkillPaths: [pupSkillsDir],
         turnCaptureTimeoutMs: TURN_CAPTURE_BACKSTOP_MS,
@@ -1236,6 +1237,7 @@ app
         __PI_APP_TEST_HOOKS: {
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           runtimeProcesses: () => store.runtimeProcesses(),
+          runtimeEntry: () => runtimeEntryPath,
           signInUrlsOpened: () => [...signInUrlsOpened],
           notificationsMuted: (sessionId: string) =>
             notificationManager?.isMuted(sessionId) ?? silentSessionIds.has(sessionId),

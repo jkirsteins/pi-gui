@@ -425,7 +425,9 @@ export class McpStatusOwner {
   private async readBundled(workspaceId: string): Promise<McpServerStatus[]> {
     const bundled = this.host.bundled;
     if (!bundled) return [];
-    const configured = new Set((await bundled.configuredNames(workspaceId)).map(mcpNamespace));
+    // A host that answers at once adds no wait before the read starts.
+    const names = bundled.configuredNames(workspaceId);
+    const configured = new Set((names instanceof Promise ? await names : names).map(mcpNamespace));
     const servers = bundled
       .servers()
       .filter((server) => !configured.has(mcpNamespace(server.name)));
@@ -451,9 +453,11 @@ export class McpStatusOwner {
     workspaceId: string,
   ): Promise<{ readonly servers: McpServerStatus[] } | { readonly readError: string }> {
     // Nothing to connect to, so no pi process is started for it.
-    if (!(await this.host.hasEnabledServers(workspaceId))) return { servers: [] };
+    const hasEnabled = this.host.hasEnabledServers(workspaceId);
+    if (!(hasEnabled instanceof Promise ? await hasEnabled : hasEnabled)) return { servers: [] };
+    const oauthServers = this.host.oauthServers(workspaceId);
     const oauth = new Set(
-      (await this.host.oauthServers(workspaceId)).map((server) =>
+      (oauthServers instanceof Promise ? await oauthServers : oauthServers).map((server) =>
         signInKey(workspaceId, server.scope, server.name),
       ),
     );
