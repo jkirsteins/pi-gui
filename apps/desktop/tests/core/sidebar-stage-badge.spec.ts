@@ -105,8 +105,10 @@ async function applyTheme(
 
 async function settle(window: Page) {
   await window.mouse.move(1, 1);
+  // A row that re-renders when its thread's runtime reports ready cancels its transitions;
+  // cancelled counts as done here.
   await window.evaluate(() =>
-    Promise.all(document.getAnimations().map((animation) => animation.finished)),
+    Promise.allSettled(document.getAnimations().map((animation) => animation.finished)),
   );
 }
 

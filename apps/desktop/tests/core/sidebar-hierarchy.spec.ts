@@ -581,7 +581,7 @@ test("worker titles are fainter but legible", async () => {
         await expect(row("Worker thread")).toBeVisible();
         await window.mouse.move(1, 1);
         await window.evaluate(() =>
-          Promise.all(document.getAnimations().map((animation) => animation.finished)),
+          Promise.allSettled(document.getAnimations().map((animation) => animation.finished)),
         );
         const parent = await sampleTitle(row("Parent thread").locator(".session-row__title"));
         const worker = await sampleTitle(row("Worker thread").locator(".session-row__title"));
@@ -616,7 +616,7 @@ test("selected worker title is full strength", async () => {
     await expect(row("Worker thread")).toHaveClass(/session-row--active/);
     await window.mouse.move(1, 1);
     await window.evaluate(() =>
-      Promise.all(document.getAnimations().map((animation) => animation.finished)),
+      Promise.allSettled(document.getAnimations().map((animation) => animation.finished)),
     );
     const color = (title: string) =>
       row(title)
