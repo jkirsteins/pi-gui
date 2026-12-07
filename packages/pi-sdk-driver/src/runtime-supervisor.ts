@@ -1160,6 +1160,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       .filter(
         (extension) =>
           extension.path.startsWith("<inline:") &&
+          !extension.hidden &&
           !resolvedRecordPaths.has(extensionPathKey(extension.path)),
       )
       .map((extension) => this.buildInlineExtensionRecord(extension));
