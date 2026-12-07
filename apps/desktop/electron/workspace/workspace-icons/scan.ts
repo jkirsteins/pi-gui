@@ -1,6 +1,7 @@
 import type { Dir } from "node:fs";
 import { lstat, opendir, readFile, realpath } from "node:fs/promises";
-import { isPng } from "./png";
+import { looksLikeSvg } from "./normalize";
+import { decodePng, isPng } from "./png";
 import { basename, dirname, join, relative as relativePath, sep } from "node:path";
 
 export type WorkspaceIconKind =
@@ -372,11 +373,10 @@ function decodeDataIcon(
   }
   if (bytes.length === 0 || bytes.length > maxFileBytes) return undefined;
   if (mediaType === "image/svg+xml") {
-    return /<svg[\s>]/i.test(bytes.toString("utf8", 0, Math.min(bytes.length, 64 * 1024)))
-      ? { extension: "svg", bytes }
-      : undefined;
+    return looksLikeSvg(bytes) ? { extension: "svg", bytes } : undefined;
   }
-  if (mediaType === "image/png" && base64 && isPng(bytes)) return { extension: "png", bytes };
+  if (mediaType === "image/png" && base64 && isPng(bytes) && decodePng(bytes))
+    return { extension: "png", bytes };
   return undefined;
 }
 

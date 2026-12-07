@@ -36,6 +36,12 @@ export async function normalizeIcon(
   }
 }
 
+/** An SVG document needs an opening tag and a closing one (or to be self-closing). */
+export function looksLikeSvg(bytes: Buffer): boolean {
+  const head = bytes.toString("utf8", 0, Math.min(bytes.length, 64 * 1024));
+  return /<svg[\s>]/i.test(head) && (/<\/svg\s*>/i.test(head) || /<svg\b[^>]*\/>/i.test(head));
+}
+
 /** Like `normalizeIcon`, for image bytes that are not in a file (an icon inlined in HTML). */
 export function normalizeIconBytes(
   bytes: Buffer,
@@ -45,9 +51,7 @@ export function normalizeIconBytes(
   try {
     if (bytes.length === 0 || bytes.length > MAX_SOURCE_BYTES) return undefined;
     if (extension === "svg") {
-      return /<svg[\s>]/i.test(bytes.toString("utf8", 0, Math.min(bytes.length, 64 * 1024)))
-        ? { extension: "svg", bytes }
-        : undefined;
+      return looksLikeSvg(bytes) ? { extension: "svg", bytes } : undefined;
     }
     if (extension === "ico") return normalizeRaster(largestPngInIco(bytes), options);
     return normalizeRaster(bytes, options);

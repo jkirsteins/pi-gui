@@ -31,7 +31,7 @@ async function loadDriverPicker(): Promise<PickWorkspaceIcon> {
   return (await native(url)).pickWorkspaceIcon;
 }
 
-async function project(files: Record<string, string>): Promise<string> {
+async function project(files: Record<string, string | Buffer>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "pi-icon-scan-"));
   for (const [relative, contents] of Object.entries(files)) {
     await mkdir(dirname(join(root, relative)), { recursive: true });
@@ -339,7 +339,7 @@ test("named favicon variants are found", async () => {
     "docs/itch/favicon-blackhole-512.png": "png",
     "docs/itch/favicon-monogram-512.png": "png",
     "static/favicon_dark.png": "png",
-    "docs/itch/logo.png": "png",
+    "docs/itch/logo.png": pngOf(1324, 222),
     "docs/itch/cover.png": "png",
     "build/index.html": "<html></html>",
     "build/other.png": "png",
@@ -367,8 +367,12 @@ test("icons of other projects are not taken", async () => {
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>';
 
+function pngOf(width: number, height: number): Buffer {
+  return encodePng({ width, height, data: new Uint8Array(width * height * 4).fill(255) });
+}
+
 function tinyPng(): Buffer {
-  return encodePng({ width: 2, height: 2, data: new Uint8Array(16).fill(255) });
+  return pngOf(32, 32);
 }
 
 test("an inline svg favicon is found", async () => {
@@ -449,6 +453,8 @@ test("remote and outside icon links are ignored", async () => {
         '<link rel="icon" href="/missing.png">',
         '<link rel="icon" href="data:image/svg+xml,not-an-svg">',
         '<link rel="icon" href="data:image/gif;base64,R0lGODlhAQABAAAAACw=">',
+        '<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%2F%3E">',
+        `<link rel="icon" href="data:image/png;base64,${tinyPng().subarray(0, 8).toString("base64")}">`,
       ].join("\n"),
     );
     expect((await scanWorkspaceIcons(root)).candidates).toEqual([]);
