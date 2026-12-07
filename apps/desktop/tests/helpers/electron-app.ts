@@ -2293,10 +2293,7 @@ async function runPaletteAction(window: Page, title: "Skills" | "Extensions"): P
   await window.keyboard.press(desktopShortcut("K"));
   await expect(palette).toBeVisible();
   await window.keyboard.type(title);
-  await palette
-    .getByRole("option", { name: new RegExp(`^${title}`) })
-    .first()
-    .click();
+  await palette.getByRole("option", { name: new RegExp(`^${title}`) }).first().click();
   await expect(palette).toHaveCount(0);
 }
 

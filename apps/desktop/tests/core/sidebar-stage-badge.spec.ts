@@ -249,7 +249,8 @@ async function expectBadgeColors(stage: "design" | "done" | "ready" | "closed"):
           const cs = getComputedStyle(el);
           return { border: cs.borderTopColor, text: cs.color, background: cs.backgroundColor };
         });
-        const accent = stage === "done" ? "--success" : stage === "closed" ? "--error" : undefined;
+        const accent =
+          stage === "done" ? "--success" : stage === "closed" ? "--error" : undefined;
         const expectedBorder = accent ? tokens[accent]! : tokens["--line-strong"]!;
         const expectedText = accent
           ? mix(tokens[accent]!, tokens["--text-strong"]!, 0.6)
