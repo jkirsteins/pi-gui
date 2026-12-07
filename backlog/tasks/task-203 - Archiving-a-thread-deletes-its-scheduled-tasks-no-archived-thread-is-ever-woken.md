@@ -3,10 +3,10 @@ id: TASK-203
 title: >-
   Archiving a thread deletes its scheduled tasks; no archived thread is ever
   woken
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T10:48:42Z'
-updated_date: '2026-12-07T10:48:46Z'
+updated_date: '2026-12-07T17:39:22Z'
 labels:
   - scheduled-tasks
 dependencies: []
@@ -54,3 +54,9 @@ Follows TASK-87.2, which made a user archive pause the thread's schedules (that 
 <!-- SECTION:NOTES:BEGIN -->
 Picked up 2026-12-07 as OpenSpec change delete-schedules-of-archived-threads (openspec/changes/delete-schedules-of-archived-threads/).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #44 (merge commit d177c021, 2026-12-07), OpenSpec change delete-schedules-of-archived-threads (archived). Archiving a thread (user, cascade or archive_child_threads) deletes the schedules that target it or that it created. A startup sweep deletes schedules of archived threads and keeps those of unknown threads. No scheduled run, agent message, queued message or non-user shell command reaches an archived thread; only the user's own composer send restores it. 18 Verified by checks in openspec/specs (thread-archive, scheduled-tasks, task-stages). Review notes are filed as TASK-207 and TASK-233.
+<!-- SECTION:FINAL_SUMMARY:END -->
