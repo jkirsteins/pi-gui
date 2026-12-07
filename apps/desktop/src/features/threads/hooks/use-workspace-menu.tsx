@@ -13,6 +13,15 @@ import type {
   WorktreeRecord,
 } from "../../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
+import {
+  workspaceIconKey,
+  workspaceRemoveKey,
+  workspaceRenameKey,
+  worktreeCreateKey,
+  worktreeRemoveKey,
+} from "../../../app/actions/action-keys";
+import { renameWorkspacePatch } from "../../../app/actions/state-patches";
+import type { RunStateAction } from "../../../app/actions/use-desktop-actions";
 
 interface UseWorkspaceMenuParams {
   readonly api: PiDesktopApi | undefined;
@@ -21,6 +30,7 @@ interface UseWorkspaceMenuParams {
     setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
     action: () => Promise<DesktopAppState>,
   ) => Promise<DesktopAppState>;
+  readonly runStateAction: RunStateAction;
 }
 
 export interface WorkspaceMenuState {
@@ -53,7 +63,7 @@ export interface WorkspaceMenuState {
 }
 
 export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuState {
-  const { api, setSnapshot, updateSnapshot } = params;
+  const { api, setSnapshot, updateSnapshot, runStateAction } = params;
 
   const [workspaceMenuId, setWorkspaceMenuId] = useState<string | null>(null);
   const [workspaceRenameId, setWorkspaceRenameId] = useState<string | null>(null);
@@ -130,11 +140,12 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     if (!api) {
       return;
     }
-    void updateSnapshot(setSnapshot, () => api.renameWorkspace(workspace.id, nextName)).catch(
-      (error: unknown) => {
-        console.error("[renderer] renameWorkspace failed", error);
-      },
-    );
+    void runStateAction({
+      key: workspaceRenameKey(workspace.id),
+      label: "Renaming...",
+      run: () => api.renameWorkspace(workspace.id, nextName),
+      optimistic: renameWorkspacePatch(workspace.id, nextName),
+    });
   };
 
   const cancelRename = () => {
@@ -151,33 +162,33 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     if (!confirmed || !api) {
       return;
     }
-    void updateSnapshot(setSnapshot, () => api.removeWorkspace(workspace.id)).catch(
-      (error: unknown) => {
-        console.error("[renderer] removeWorkspace failed", error);
-      },
-    );
+    void runStateAction({
+      key: workspaceRemoveKey(workspace.id),
+      label: "Removing...",
+      run: () => api.removeWorkspace(workspace.id),
+    });
   };
 
   const hideIcon = (workspace: WorkspaceRecord) => {
     if (!api) {
       return;
     }
-    void updateSnapshot(setSnapshot, () => api.hideWorkspaceIcon(workspace.id)).catch(
-      (error: unknown) => {
-        console.error("[renderer] hideWorkspaceIcon failed", error);
-      },
-    );
+    void runStateAction({
+      key: workspaceIconKey(workspace.id),
+      label: "Hiding icon...",
+      run: () => api.hideWorkspaceIcon(workspace.id),
+    });
   };
 
   const detectIcon = (workspace: WorkspaceRecord) => {
     if (!api) {
       return;
     }
-    void updateSnapshot(setSnapshot, () => api.detectWorkspaceIcon(workspace.id)).catch(
-      (error: unknown) => {
-        console.error("[renderer] detectWorkspaceIcon failed", error);
-      },
-    );
+    void runStateAction({
+      key: workspaceIconKey(workspace.id),
+      label: "Detecting icon...",
+      run: () => api.detectWorkspaceIcon(workspace.id),
+    });
   };
 
   const createWorktree = (
@@ -189,10 +200,10 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     if (!api) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.createWorktree({ workspaceId, fromSessionWorkspaceId, fromSessionId }),
-    ).catch((error: unknown) => {
-      console.error("[renderer] updateSnapshot failed", error);
+    void runStateAction({
+      key: worktreeCreateKey(workspaceId),
+      label: "Creating worktree...",
+      run: () => api.createWorktree({ workspaceId, fromSessionWorkspaceId, fromSessionId }),
     });
   };
 
@@ -203,10 +214,10 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     if (!confirmed || !api) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.removeWorktree({ workspaceId, worktreeId: worktree.id }),
-    ).catch((error: unknown) => {
-      console.error("[renderer] updateSnapshot failed", error);
+    void runStateAction({
+      key: worktreeRemoveKey(worktree.id),
+      label: "Removing worktree...",
+      run: () => api.removeWorktree({ workspaceId, worktreeId: worktree.id }),
     });
   };
 

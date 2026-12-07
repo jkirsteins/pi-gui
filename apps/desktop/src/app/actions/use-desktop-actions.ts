@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useMemo, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
 import { applySnapshotIfNewer, type OptimisticPatch } from "../desktop-app-state";
 import {
@@ -103,6 +103,14 @@ export function useActionStatus(keys: string | readonly string[]): ActionStatus 
   return useSyncExternalStore(desktopActionTracker.subscribe, () =>
     desktopActionTracker.status(keys),
   );
+}
+
+/** Which of the keys are pending now; re-renders when that set changes. */
+export function usePendingKeys(keys: readonly string[]): ReadonlySet<string> {
+  const signature = useSyncExternalStore(desktopActionTracker.subscribe, () =>
+    keys.filter((key) => desktopActionTracker.status(key).phase === "pending").join("\n"),
+  );
+  return useMemo(() => new Set(signature ? signature.split("\n") : []), [signature]);
 }
 
 export function dismissAction(key: string): void {
