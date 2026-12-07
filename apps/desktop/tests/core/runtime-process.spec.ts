@@ -711,3 +711,322 @@ test("a family that keeps crashing stops restarting and offers Restart", async (
     await tearDown(rig);
   }
 });
+
+async function workspaceIdOf(window: Page): Promise<string> {
+  return (await getDesktopState(window)).workspaces[0]!.id;
+}
+
+test("settings read models, MCP servers and skills from the workspace runtime", async () => {
+  test.setTimeout(150_000);
+  const workspacePath = await makeWorkspace("runtime-settings");
+  await mkdir(join(workspacePath, ".pi", "skills", "rt-skill"), { recursive: true });
+  await writeFile(
+    join(workspacePath, ".pi", "skills", "rt-skill", "SKILL.md"),
+    "---\nname: rt-skill\ndescription: A runtime fixture skill.\n---\nDo nothing.\n",
+  );
+  await writeFile(
+    join(workspacePath, ".pi", "mcp.json"),
+    JSON.stringify({ mcpServers: { "rt-server": { command: "node", args: ["-e", "0"] } } }),
+  );
+  const rig = await setUp({ workspacePath });
+  try {
+    await installRuntimeFixtureExtension(
+      workspacePath,
+      require.resolve("@pi-gui/extension-ui"),
+      rig.model.baseUrl,
+    );
+    const id = await workspaceIdOf(rig.window);
+    await rig.window.getByRole("button", { name: "Settings", exact: true }).click();
+    await rig.window.evaluate(
+      (workspaceId) => globalThis.window.piApp!.refreshRuntime(workspaceId),
+      id,
+    );
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(rig.window);
+        const runtime = state.runtimeByWorkspace[id];
+        return {
+          model: runtime?.models.some((model) => model.modelId === "rt-fixture-model") ?? false,
+          skill: runtime?.skills.some((skill) => skill.name === "rt-skill") ?? false,
+        };
+      })
+      .toEqual({ model: true, skill: true });
+    const servers = await rig.window.evaluate(
+      (workspaceId) => globalThis.window.piApp!.listMcpServers(workspaceId),
+      id,
+    );
+    expect(servers.servers.map((server) => server.name)).toContain("rt-server");
+    const running = await processes(rig.harness);
+    expect(running.map((entry) => entry.kind)).toEqual(["workspace"]);
+    expect(running[0]!.pid).not.toBe(await mainPid(rig.harness));
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("switching a built-in off in Settings reaches an open thread's runtime", async () => {
+  test.setTimeout(180_000);
+  const rig = await setUp();
+  try {
+    const id = await workspaceIdOf(rig.window);
+    await createNamedThread(rig.window, "Builtin A");
+    const toggle = (enabled: boolean) =>
+      rig.window.evaluate(
+        ({ workspaceId, on }) =>
+          globalThis.window.piApp!.setExtensionEnabled(
+            workspaceId,
+            "<inline:pi-gui-scheduled-tasks>",
+            on,
+          ),
+        { workspaceId: id, on: enabled },
+      );
+    const offers = (marker: string) =>
+      rig.model.requests.findLast((request) =>
+        request.messages.some((message) => message.content === marker),
+      )?.toolNames;
+    await toggle(false);
+    await send(rig.window, "/reload");
+    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    await send(rig.window, "say off");
+    await expect(reply(rig.window, "said: off")).toBeVisible();
+    expect(offers("say off")).not.toContain("create_scheduled_task");
+    await toggle(true);
+    await send(rig.window, "/reload");
+    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    await send(rig.window, "say on");
+    await expect(reply(rig.window, "said: on")).toBeVisible();
+    expect(offers("say on")).toContain("create_scheduled_task");
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a thread starts a child thread and a scheduled task from its runtime process", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Starter");
+    await send(
+      rig.window,
+      `tool create_child_thread ${JSON.stringify({ prompt: "say hello child" })}`,
+    );
+    await expect(reply(rig.window, "result:").last()).toBeVisible();
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length)
+      .toBe(1);
+    await send(
+      rig.window,
+      `tool create_scheduled_task ${JSON.stringify({ title: "Runtime task", instruction: "do it", repeat: "interval", every_minutes: 60, session_id: "current" })}`,
+    );
+    await expect
+      .poll(async () =>
+        (await getDesktopState(rig.window)).scheduledTasks.map((task) => task.title),
+      )
+      .toContain("Runtime task");
+    const state = await getDesktopState(rig.window);
+    const task = state.scheduledTasks.find((entry) => entry.title === "Runtime task")!;
+    expect(task.originSessionId).toBe(await sessionIdOf(rig.window, "Starter"));
+    const child = state.orchestrationChildren[0]!;
+    expect(child.parentSessionId).toBe(await sessionIdOf(rig.window, "Starter"));
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a turn in a runtime process gets its changes captured by main", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp({ git: true });
+  try {
+    await createNamedThread(rig.window, "Capture A");
+    await send(
+      rig.window,
+      `tool write ${JSON.stringify({ path: "captured.txt", content: "line one\n" })}`,
+    );
+    await expect(reply(rig.window, "result:").last()).toBeVisible();
+    const card = rig.window.getByTestId("turn-changes");
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText("captured.txt");
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a thread's request to mute notifications mutes it in main", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Mute A");
+    await createNamedThread(rig.window, "Mute B");
+    await selectSession(rig.window, "Mute A");
+    await runTool(rig, "Mute A", "mute_notifications");
+    const muted = (title: string) =>
+      sessionIdOf(rig.window, title).then((sessionId) =>
+        rig.harness.electronApp.evaluate(
+          (_electron, id) =>
+            (
+              globalThis as {
+                __PI_APP_TEST_HOOKS?: { notificationsMuted(sessionId: string): boolean };
+              }
+            ).__PI_APP_TEST_HOOKS?.notificationsMuted(id),
+          sessionId,
+        ),
+      );
+    await expect.poll(() => muted("Mute A")).toBe(true);
+    expect(await muted("Mute B")).toBe(false);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("an extension's log line reaches the app's output marked with its runtime", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Log A");
+    await runTool(rig, "Log A", "log_marker", JSON.stringify({ marker: "RT-LOG-MARKER-123" }));
+    await expect
+      .poll(() =>
+        rig.output
+          .join("")
+          .split("\n")
+          .some((line) => line.startsWith("[pi-runtime") && line.includes("RT-LOG-MARKER-123")),
+      )
+      .toBe(true);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("an extension's question in the runtime process is answered in the window", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Question A");
+    await send(rig.window, "tool pick_color");
+    await rig.window.getByRole("button", { name: "blue" }).click();
+    await expect(reply(rig.window, "result: blue")).toBeVisible();
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+async function openRuntimeView(window: Page): Promise<void> {
+  if (!(await window.getByTestId("workbench").isVisible())) {
+    await window.getByTestId("toggle-side-panel").click();
+  }
+  await window.getByTestId("workbench-add-tab").click();
+  await window
+    .getByTestId("workbench-chooser")
+    .getByRole("button", { name: "Runtime view", exact: true })
+    .click();
+}
+
+test("an extension view's backend runs in the thread's runtime process", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "View A");
+    await openRuntimeView(rig.window);
+    const frame = rig.window.frameLocator('[data-testid="extension-view-frame"]');
+    await expect(frame.locator("#info")).toContainText("pid:");
+    const text = (await frame.locator("#info").textContent())!;
+    const pid = Number(/pid:(\d+)/.exec(text)![1]);
+    expect(pid).toBe(await familyPid(rig, "View A"));
+    expect(pid).not.toBe(await mainPid(rig.harness));
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("an extension view's host action runs in main with its runtime backend's data", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "View B");
+    await openRuntimeView(rig.window);
+    const frame = rig.window.frameLocator('[data-testid="extension-view-frame"]');
+    await expect(frame.locator("#info")).toContainText("pid:");
+    const pid = await familyPid(rig, "View B");
+    await frame.getByRole("button", { name: "Prepare draft" }).click();
+    await expect(rig.window.getByTestId("composer")).toHaveValue(new RegExp(`pid ${pid}`));
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("reloading a thread's extensions gives its view a new runtime backend", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "View C");
+    await openRuntimeView(rig.window);
+    const frame = rig.window.frameLocator('[data-testid="extension-view-frame"]');
+    await expect(frame.locator("#info")).toContainText("instance:");
+    const first = (await frame.locator("#info").textContent())!;
+    await send(rig.window, "/reload");
+    await expect
+      .poll(
+        async () =>
+          (await frame
+            .locator("#info")
+            .textContent()
+            .catch(() => first)) ?? first,
+      )
+      .not.toBe(first);
+    const second = (await frame.locator("#info").textContent())!;
+    expect(/pid:(\d+)/.exec(second)![1]).toBe(/pid:(\d+)/.exec(first)![1]);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("send, stream, a tool and stop work through a runtime process", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Flow A");
+    await send(rig.window, "say streamed reply");
+    await expect(reply(rig.window, "said: streamed reply")).toBeVisible();
+    await runTool(rig, "Flow A", "report_pid");
+    await send(rig.window, "hang");
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+    await rig.window.getByTestId("send").click();
+    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("drafts, thread switching and an app restart work with runtime processes", async () => {
+  test.setTimeout(180_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Draft A");
+    await send(rig.window, "say history a");
+    await expect(reply(rig.window, "said: history a")).toBeVisible();
+    await createNamedThread(rig.window, "Draft B");
+    await send(rig.window, "say history b");
+    await expect(reply(rig.window, "said: history b")).toBeVisible();
+    await selectSession(rig.window, "Draft A");
+    await rig.window.getByTestId("composer").fill("a draft in A");
+    await selectSession(rig.window, "Draft B");
+    await expect(reply(rig.window, "said: history b")).toBeVisible();
+    await selectSession(rig.window, "Draft A");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("a draft in A");
+    await expect(reply(rig.window, "said: history a")).toBeVisible();
+    const { userDataDir, dir, workspacePath } = rig;
+    await rig.harness.close();
+    const second = await setUp({ userDataDir, dir, workspacePath });
+    try {
+      await selectSession(second.window, "Draft A");
+      await expect(second.window.getByTestId("composer")).toHaveValue("a draft in A");
+      await expect(reply(second.window, "said: history a")).toBeVisible();
+      await send(second.window, "say after restart");
+      await expect(reply(second.window, "said: after restart")).toBeVisible();
+    } finally {
+      await tearDown(second);
+    }
+  } finally {
+    await tearDown(rig);
+  }
+});
