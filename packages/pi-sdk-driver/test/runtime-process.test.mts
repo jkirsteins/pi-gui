@@ -97,6 +97,7 @@ await test("each session's events reach main in the order the runtime emitted th
   try {
     await started.client.ready;
     await started.client.request("watchSession", [ref("a")]);
+    await started.client.request("watchSession", [ref("b")]);
     await started.client.request("burst", [["a", "b"], 1500]);
     for (const id of ["a", "b"]) {
       const received = started.events
@@ -156,6 +157,7 @@ await test("a held listener for one session does not hold back another session's
   try {
     await started.client.ready;
     await started.client.request("watchSession", [ref("a")]);
+    await started.client.request("watchSession", [ref("b")]);
     const burst = started.client.request("burst", [["a", "b"], 20]);
     await entered.promise;
     await waitUntil(

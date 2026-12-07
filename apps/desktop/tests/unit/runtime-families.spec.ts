@@ -672,6 +672,7 @@ test("a completed turn resets the crash count", async () => {
   current.emit({
     kind: "event",
     seq: 1,
+    subscription: "w::a",
     event: { type: "runCompleted", sessionRef: ref("a"), timestamp: "t", snapshot: {} },
   });
   await flush();

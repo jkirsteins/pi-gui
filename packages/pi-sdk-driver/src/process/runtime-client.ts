@@ -4,7 +4,6 @@ import {
   RuntimeExitedError,
   decodeError,
   encodeError,
-  sessionKeyOf,
   type MainToRuntime,
   type RuntimeConfigUpdate,
   type RuntimeProcessHandle,
@@ -17,7 +16,7 @@ export interface RuntimeClientOptions {
   readonly handle: RuntimeProcessHandle;
   readonly hostHandlers: Readonly<Record<string, HostHandler>>;
   /** Delivered one at a time per session; the runtime sends the next only after this settles. */
-  readonly onEvent?: (event: SessionDriverEvent) => void | Promise<void>;
+  readonly onEvent?: (event: SessionDriverEvent, subscription: string) => void | Promise<void>;
   readonly onPong?: (n: number) => void;
   /** Sees every call from the runtime before its handler runs. */
   readonly onHostCall?: (method: string, params: unknown[]) => void;
@@ -175,7 +174,7 @@ export class RuntimeClient {
         this.hostCalls.get(message.id)?.abort();
         return;
       case "event":
-        this.enqueueEvent(message.seq, message.event);
+        this.enqueueEvent(message.seq, message.event, message.subscription);
         return;
       case "pong":
         this.options.onPong?.(message.n);
@@ -227,12 +226,12 @@ export class RuntimeClient {
     return handler(params, { signal });
   }
 
-  private enqueueEvent(seq: number, event: SessionDriverEvent): void {
-    const key = sessionKeyOf(event.sessionRef);
+  private enqueueEvent(seq: number, event: SessionDriverEvent, subscription: string): void {
+    const key = subscription;
     const previous = this.eventQueues.get(key) ?? Promise.resolve();
     const next = previous.then(async () => {
       try {
-        await this.options.onEvent?.(event);
+        await this.options.onEvent?.(event, subscription);
       } catch (error) {
         this.options.onError?.(error);
       }

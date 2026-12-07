@@ -30,13 +30,11 @@ export class RuntimeConfigState {
   private disabled = new Set<string>();
   private bundled: RuntimeConfigUpdate["bundledMcpServers"] = [];
   private flags: Readonly<Record<string, Readonly<Record<string, boolean | string>>>> = {};
-  private readonly listeners = new Set<(update: RuntimeConfigUpdate) => void>();
 
   apply(update: RuntimeConfigUpdate): void {
     if (update.disabledBuiltins) this.disabled = new Set(update.disabledBuiltins);
     if (update.bundledMcpServers) this.bundled = update.bundledMcpServers;
     if (update.extensionFlagValues) this.flags = { ...this.flags, ...update.extensionFlagValues };
-    for (const listener of this.listeners) listener(update);
   }
 
   isBuiltinEnabled = (name: string): boolean => !this.disabled.has(name);
@@ -47,10 +45,6 @@ export class RuntimeConfigState {
 
   extensionFlagValuesFor(ref: SessionRef): Readonly<Record<string, boolean | string>> | undefined {
     return this.flags[sessionKeyOf(ref)];
-  }
-
-  onChange(listener: (update: RuntimeConfigUpdate) => void): void {
-    this.listeners.add(listener);
   }
 }
 
@@ -201,7 +195,7 @@ export function startRuntimeHost(options: RuntimeHostOptions): RuntimeHost {
       const seq = nextSeq++;
       return new Promise<void>((resolve) => {
         acks.set(seq, resolve);
-        post({ kind: "event", seq, event });
+        post({ kind: "event", seq, event, subscription: key });
       });
     });
     watched.set(key, unsubscribe);

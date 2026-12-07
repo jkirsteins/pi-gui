@@ -62,7 +62,7 @@ export interface RuntimeRouterOptions {
   /** The saved orchestration link: the thread that started `ref`, if any. */
   parentOf(ref: SessionRef): SessionRef | undefined;
   readonly threads: RouterThreads;
-  onEvent(event: SessionDriverEvent): Promise<void>;
+  onEvent(event: SessionDriverEvent, subscription: string): Promise<void>;
   onStatusChanged(): void;
   /** A family's process is gone, with the threads it held open. */
   onProcessLost?(refs: readonly SessionRef[], expected: boolean): void;
@@ -413,8 +413,7 @@ export class RuntimeRouter {
     }
   }
 
-  private async deliver(event: SessionDriverEvent): Promise<void> {
-    const key = sessionKeyOf(event.sessionRef);
+  private async deliver(event: SessionDriverEvent, key: string): Promise<void> {
     for (const listener of [...(this.listeners.get(key) ?? [])]) {
       try {
         await listener(event);
@@ -422,7 +421,7 @@ export class RuntimeRouter {
         this.options.log?.(`an event listener for ${key} failed`, error);
       }
     }
-    await this.options.onEvent(event);
+    await this.options.onEvent(event, key);
   }
 
   // -------------------------------------------------------------- lifecycle
@@ -446,9 +445,9 @@ export class RuntimeRouter {
     (instance as { client: RuntimeClient }).client = new RuntimeClient({
       handle,
       hostHandlers: this.options.hostHandlers,
-      onEvent: async (event) => {
+      onEvent: async (event, subscription) => {
         if (event.type === "runCompleted") family.crashCount = 0;
-        await this.deliver(event);
+        await this.deliver(event, subscription);
       },
       onPong: (n) => this.handlePong(family, instance, n),
       onHostCall: (method, params) => {
@@ -456,7 +455,7 @@ export class RuntimeRouter {
         const target = (params[0] as { target?: SessionRef } | undefined)?.target;
         if (target) this.homes.set(sessionKeyOf(target), family);
       },
-      onExit: (info) => this.handleExit(family, instance, info),
+      onExit: () => this.handleExit(family, instance),
       onError: (error) => this.options.log?.("a runtime call failed", error),
     });
     family.process = instance;
@@ -516,7 +515,7 @@ export class RuntimeRouter {
     instance.heartbeat = undefined;
   }
 
-  private handleExit(family: Family, instance: Instance, _info: unknown): void {
+  private handleExit(family: Family, instance: Instance): void {
     this.stopHeartbeat(instance);
     if (family.process !== instance) return;
     family.process = undefined;

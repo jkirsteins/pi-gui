@@ -28,15 +28,18 @@ if (process.env.FIXTURE_ANNOUNCE_VERSION) {
     port,
     buildDriver: async (services) => {
       viewHost = createRuntimeViewHost(services);
-      const listeners = new Set();
+      const listeners = new Map();
       const emit = async (event) => {
-        for (const listener of listeners) await listener(event);
+        for (const listener of listeners.get(event.sessionRef.sessionId) ?? [])
+          await listener(event);
       };
       const ref = (id) => ({ workspaceId: "w", sessionId: id });
       const fake = {
-        subscribe(_ref, listener) {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
+        subscribe(ref, listener) {
+          const set = listeners.get(ref.sessionId) ?? new Set();
+          listeners.set(ref.sessionId, set);
+          set.add(listener);
+          return () => set.delete(listener);
         },
         async closeAllSessions() {},
         async openSession() {

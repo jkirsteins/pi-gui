@@ -190,10 +190,9 @@ async function toolPids(rig: Rig): Promise<Map<string, number>> {
   return pids;
 }
 
-async function runTool(rig: Rig, title: string, tool: string, args = "{}"): Promise<void> {
+async function runTool(rig: Rig, _title: string, tool: string, args = "{}"): Promise<void> {
   await send(rig.window, `tool ${tool} ${args}`);
   await expect(reply(rig.window, "result:").last()).toBeVisible();
-  void title;
 }
 
 async function mainPid(harness: DesktopHarness): Promise<number> {
@@ -530,18 +529,17 @@ test("opening a thread shows Starting pi until its runtime is ready", async () =
 });
 
 /** A thread with one completed exchange and a draft typed while its next turn runs. */
-async function withDraft(rig: Rig, title: string, draft: string): Promise<void> {
+async function withDraft(rig: Rig, title: string): Promise<void> {
   await createNamedThread(rig.window, title);
   await send(rig.window, "say earlier exchange");
   await expect(reply(rig.window, "said: earlier exchange")).toBeVisible();
-  void draft;
 }
 
 test("a runtime crash restarts the family and marks the running turn interrupted", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();
   try {
-    await withDraft(rig, "Crash A", "kept draft");
+    await withDraft(rig, "Crash A");
     const before = await familyPid(rig, "Crash A");
     await send(rig.window, "tool crash_runtime");
     await rig.window.getByTestId("composer").fill("kept draft");
@@ -600,7 +598,7 @@ test("the interrupted notice is saved in the thread and reaches the model", asyn
       entry.messages.some((message) => message.content === "say next"),
     );
     expect(JSON.stringify(request?.messages)).toContain(INTERRUPTED);
-    const { userDataDir, agentDir, dir, workspacePath } = rig;
+    const { userDataDir, dir, workspacePath } = rig;
     await rig.harness.close();
     const second = await setUp({ userDataDir, dir, workspacePath, reply: directives });
     try {
@@ -609,7 +607,6 @@ test("the interrupted notice is saved in the thread and reaches the model", asyn
     } finally {
       await tearDown(second);
     }
-    void agentDir;
   } finally {
     await tearDown(rig);
   }

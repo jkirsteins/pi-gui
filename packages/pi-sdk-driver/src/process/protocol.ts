@@ -26,7 +26,8 @@ export type RuntimeToMain =
   | { kind: "response"; id: number; ok: false; error: WireError }
   | { kind: "call"; id: number; method: string; params: unknown[]; wantsResponse?: boolean }
   | { kind: "cancel"; id: number }
-  | { kind: "event"; seq: number; event: SessionDriverEvent }
+  /** `subscription` is the key the session was watched under; a session switched in place keeps it. */
+  | { kind: "event"; seq: number; event: SessionDriverEvent; subscription: string }
   | { kind: "pong"; n: number };
 
 /** Values main owns and the driver reads synchronously while a session loads. */
