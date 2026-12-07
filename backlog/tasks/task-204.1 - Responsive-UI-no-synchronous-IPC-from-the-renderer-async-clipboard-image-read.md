@@ -1,11 +1,12 @@
 ---
 id: TASK-204.1
 title: >-
-  Responsive UI 2: no synchronous IPC from the renderer (async clipboard image
+  Responsive UI: no synchronous IPC from the renderer (async clipboard image
   read)
 status: To Do
 assignee: []
 created_date: '2026-12-07T11:14:48Z'
+updated_date: '2026-12-07T11:14:58Z'
 labels:
   - desktop
   - renderer
