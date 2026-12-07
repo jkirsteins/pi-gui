@@ -95,23 +95,28 @@ export function bundledMcpExtension(
         }
       });
 
-      const register = async (
-        server: BundledMcpServer,
-        session: { sessionId: string; cwd: string },
-      ) => {
-        const address = await Promise.resolve(
-          sharedMcpServer?.({ name: server.name, session }),
-        ).catch((error: unknown) => {
-          console.warn(`[pi-gui] no shared address for MCP server "${server.name}":`, error);
-          return undefined;
-        });
+      /** The server as the app's list has it now; undefined when it has been switched off since. */
+      const current = (name: string) =>
+        servers().find((entry) => entry.name === name && entry.scope && "command" in entry.config);
+
+      const register = async (name: string, session: { sessionId: string; cwd: string }) => {
+        if (!current(name)) return;
+        const address = await Promise.resolve(sharedMcpServer?.({ name, session })).catch(
+          (error: unknown) => {
+            console.warn(`[pi-gui] no shared address for MCP server "${name}":`, error);
+            return undefined;
+          },
+        );
+        // A switch-off during the wait makes the app decline: that must not start it as a local command.
+        const server = current(name);
+        if (!server) return;
         try {
           pi.registerMcpServer(
-            server.name,
+            name,
             address ? sharedConfig(server.config, address) : server.config,
           );
         } catch (error) {
-          console.warn(`[pi-gui] bundled MCP server "${server.name}" not registered:`, error);
+          console.warn(`[pi-gui] bundled MCP server "${name}" not registered:`, error);
         }
       };
 
@@ -136,9 +141,11 @@ export function bundledMcpExtension(
             }
           }
           pi.events.emit(SHARED_MCP_SERVERS_LOST_EVENT, {});
-          Promise.all(scoped.map((server) => register(server, session))).catch(() => undefined);
+          Promise.all(scoped.map((server) => register(server.name, session))).catch(
+            () => undefined,
+          );
         });
-        await Promise.all(scoped.map((server) => register(server, session)));
+        await Promise.all(scoped.map((server) => register(server.name, session)));
       });
     },
   };

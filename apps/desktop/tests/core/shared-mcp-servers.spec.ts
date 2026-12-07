@@ -205,6 +205,18 @@ async function runningCopies(harness: DesktopHarness, name: string): Promise<Mcp
   );
 }
 
+async function hubRestarts(harness: DesktopHarness, action: "hold" | "release"): Promise<void> {
+  await harness.electronApp.evaluate((_, which) => {
+    const hooks = (
+      globalThis as unknown as {
+        __PI_APP_TEST_HOOKS: { holdHubRestarts(): void; releaseHubRestarts(): void };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (which === "hold") hooks.holdHubRestarts();
+    else hooks.releaseHubRestarts();
+  }, action);
+}
+
 async function expireIdle(harness: DesktopHarness): Promise<void> {
   await harness.electronApp.evaluate(() =>
     (
@@ -628,10 +640,14 @@ test("a crashed hub restarts at the same address", async () => {
   }
 });
 
-test("after the hub moves to another port no session sends a call or a token to the old port", async () => {
+test("once main has seen the hub exit no session sends a call or a token to the old port", async () => {
   test.setTimeout(300_000);
   const log = join(await makeUserDataDir(), "starts.log");
-  const plans = { "before the move": whoami, "after the move": whoami };
+  const plans = {
+    "before the move": whoami,
+    "during the move": whoami,
+    "after the move": whoami,
+  };
   const fixture = await setUp({ bundled: pidServer("app", log), plans });
   const harness = await fixture.launch();
   const seen: { method: string; authorization: string; body: string }[] = [];
@@ -653,6 +669,8 @@ test("after the hub moves to another port no session sends a call or a token to 
     const old = await hubOf(harness);
     expect(old.pid).toBeDefined();
 
+    // The next hub is held back, so the time between main seeing the exit and the new hub is open.
+    await hubRestarts(harness, "hold");
     // Another program takes the hub's port the moment the hub dies.
     process.kill(old.pid!, "SIGKILL");
     await expect
@@ -665,6 +683,19 @@ test("after the hub moves to another port no session sends a call or a token to 
         { timeout: 30_000 },
       )
       .toBe(true);
+    // Main has seen the exit: no hub listens.
+    await expect.poll(async () => (await hubOf(harness)).pid, { timeout: 30_000 }).toBeUndefined();
+
+    // A call made now finds no registration to the old port and sends nothing to it.
+    await send(window, "during the move");
+    await expect(window.getByTestId("transcript")).toContainText(
+      "Search found no mcp__pid__whoami",
+    );
+    expect(seen.filter((entry) => entry.method === "POST")).toEqual([]);
+    expect(seen.filter((entry) => entry.body.includes("tools/call"))).toEqual([]);
+
+    await hubRestarts(harness, "release");
+    await hubRestarts(harness, "release");
     await expect
       .poll(
         async () => {

@@ -154,11 +154,11 @@ A shared server that exits SHALL fail only the requests waiting on it, with an e
 - **THEN** the copy the old hub started is gone, main starts a new hub process that listens on the same port, and the thread's next call to the server succeeds with a new process id
 - **Verified by:** `pnpm --dir apps/desktop run test:core:shared-mcp -g "a crashed hub restarts at the same address"`
 
-#### Scenario: A hub that moves to another port is not reached by old registrations
+#### Scenario: No session sends to the old port once main has seen the hub exit
 
-- **WHEN** a thread has called the app-wide test server, the hub process is killed, another program takes the hub's port at once, and the thread then calls the server again
-- **THEN** main starts the hub on another port with a new access token, the call succeeds through it with a new process id, the other program receives no call and no valid token, and the new hub refuses the old token
-- **Verified by:** `pnpm --dir apps/desktop run test:core:shared-mcp -g "after the hub moves to another port no session sends a call or a token to the old port"`
+- **WHEN** a thread has called the app-wide test server, the hub process is killed, another program takes the hub's port, main has seen the hub exit, and the thread calls the server before the next hub is ready and again after it is
+- **THEN** the first call reaches the other program as nothing (the thread has no registration to the old port), the second succeeds through the new hub on another port with a new process id, the other program receives no call and no valid token, and the new hub refuses the old token
+- **Verified by:** `pnpm --dir apps/desktop run test:core:shared-mcp -g "once main has seen the hub exit no session sends a call or a token to the old port"`
 
 ### Requirement: Only pi-gui can use the hub
 

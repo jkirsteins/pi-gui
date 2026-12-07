@@ -178,3 +178,60 @@ await test("when the shared addresses are lost a session unregisters them at onc
   await handlers.get("session_shutdown")?.({}, {});
   assert.equal(stopped, 1);
 });
+
+await test("a server switched off while its thread was busy is not started locally when the hub is lost", async () => {
+  const config: McpServerConfig = { command: "/app", args: ["server.js"] };
+  let enabled = true;
+  let listener: (() => void) | undefined;
+  const extension = bundledMcpExtension(
+    () => (enabled ? [{ name: "browser", config, scope: "thread" }] : []),
+    // Main declines a server that is switched off.
+    () => (enabled ? Promise.resolve(address) : undefined),
+    (next) => {
+      listener = next;
+      return () => undefined;
+    },
+  );
+  const { pi, handlers, timeline } = fakePi();
+  await load(extension, pi);
+  await handlers.get("session_start")?.(
+    {},
+    { cwd: "/w", sessionManager: { getSessionId: () => "s", getCwd: () => "/w" } },
+  );
+  assert.deepEqual(timeline, ["register browser"]);
+
+  // The switch goes off but this thread's reload is deferred, so its extension keeps its old list.
+  enabled = false;
+  listener?.();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(timeline, ["register browser", "unregister browser"]);
+});
+
+await test("a switch-off while a new address is awaited registers nothing, not even the local command", async () => {
+  const config: McpServerConfig = { command: "/app", args: ["server.js"] };
+  let enabled = true;
+  let listener: (() => void) | undefined;
+  let answer: Promise<SharedMcpServerAddress> | undefined = Promise.resolve(address);
+  const extension = bundledMcpExtension(
+    () => (enabled ? [{ name: "browser", config, scope: "thread" }] : []),
+    () => answer,
+    (next) => {
+      listener = next;
+      return () => undefined;
+    },
+  );
+  const { pi, handlers, timeline } = fakePi();
+  await load(extension, pi);
+  await handlers.get("session_start")?.(
+    {},
+    { cwd: "/w", sessionManager: { getSessionId: () => "s", getCwd: () => "/w" } },
+  );
+  let release: (value: SharedMcpServerAddress) => void = () => undefined;
+  answer = new Promise((resolve) => (release = resolve));
+  listener?.();
+  enabled = false;
+  // The app, asked before the switch, answers after it with no address.
+  release(undefined as never);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(timeline, ["register browser", "unregister browser"]);
+});

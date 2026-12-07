@@ -123,6 +123,9 @@ let extensionViewOwner: DesktopExtensionViewOwner | undefined;
 let windowOwner: WindowOwner;
 let mcpStatusOwner: McpStatusOwner | undefined;
 let sharedMcpServers: SharedMcpServers | undefined;
+/** Test only: while set, a hub that exited is not started again. */
+let hubRestartGate: Promise<void> | undefined;
+let releaseHubRestarts: () => void = () => undefined;
 let claudeCodeCheck: ClaudeCodeCheck | undefined;
 const themeManager = new ThemeManager();
 const editorService = new EditorService();
@@ -1060,6 +1063,7 @@ app
       isEnabled: (name) => store.isBundledMcpServerEnabled(name),
       projectForCwd: projectOf,
       resolveBacklog: resolveBacklogExecutable,
+      beforeRestart: () => hubRestartGate,
       launchHub: launchHubProcess,
     });
     sharedMcpServers = sharedMcp;
@@ -1245,6 +1249,15 @@ app
           mcpServers: () => sharedMcp.copies(),
           expireIdleMcpServers: () => sharedMcp.expireIdle(),
           mcpHub: () => sharedMcp.hubInfo(),
+          holdHubRestarts: () => {
+            hubRestartGate = new Promise<void>((resolve) => {
+              releaseHubRestarts = () => {
+                hubRestartGate = undefined;
+                resolve();
+              };
+            });
+          },
+          releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           handleWindowActivation: () => {
             if (mainWindow) {

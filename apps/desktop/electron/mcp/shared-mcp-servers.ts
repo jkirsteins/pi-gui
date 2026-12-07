@@ -39,6 +39,8 @@ export interface SharedMcpServersOptions {
   readonly resolveBacklog: () => Promise<string>;
   /** How long main waits before it starts a hub again after it exited. */
   readonly restartDelayMs?: number;
+  /** Awaited after the restart delay and before the next hub starts; tests hold restarts with it. */
+  readonly beforeRestart?: () => Promise<void> | undefined;
   /** Also bounds how long a session waits for the hub's address. */
   readonly wait?: (ms: number) => Promise<void>;
 }
@@ -317,6 +319,7 @@ export class SharedMcpServers {
       console.warn("[pi-gui] mcp hub exited; starting it again");
       const wait = this.options.wait ?? waitFor;
       wait(this.options.restartDelayMs ?? RESTART_DELAY_MS)
+        .then(() => this.options.beforeRestart?.())
         .then(() => {
           if (!this.disposed) this.launch();
         })
