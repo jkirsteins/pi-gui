@@ -1,0 +1,42 @@
+---
+id: TASK-204.9
+title: >-
+  Responsive UI closer: static check against bypassing the action helper,
+  slow-main end-to-end test
+status: To Do
+assignee: []
+created_date: '2026-12-07T11:15:52Z'
+labels:
+  - desktop
+  - renderer
+  - testing
+dependencies:
+  - TASK-204.1
+  - TASK-204.2
+  - TASK-204.3
+  - TASK-204.4
+  - TASK-204.5
+  - TASK-204.6
+  - TASK-204.7
+  - TASK-204.8
+parent_task_id: TASK-204
+priority: medium
+type: task
+ordinal: 210000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Closing subtask of TASK-204. Runs after all other TASK-204 subtasks.
+
+- Add a static check (lint rule or unit test) that fails if renderer code calls main for a user action without the shared action helper (for example a raw updateSnapshot outside the helper), and that no ipcRenderer.sendSync exists.
+- Add a core e2e test that runs with main slowed by the test hook (for example 2 s per IPC handler) and walks the main flows: send, stream, stop, thread switching, settings, drafts and restart. It asserts the UI reacts at once and shows pending states.
+- Close TASK-204 when this lands, checking its acceptance criteria.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A check in pnpm check fails if a renderer action bypasses the shared action helper or if ipcRenderer.sendSync is used
+- [ ] #2 A core e2e test with main slowed walks send, stream, stop, thread switching, settings, drafts and restart, and asserts instant reaction and pending states
+<!-- AC:END -->
