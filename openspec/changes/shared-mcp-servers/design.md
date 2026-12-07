@@ -16,12 +16,12 @@ See proposal.md for why. The facts below come from the code at `3a52809c` and sh
 - pi's MCP client speaks protocol `2025-11-25` to HTTP servers: `initialize` with a session id, then a `GET` event stream for server notifications. `McpServerConnection.withClient` retries a request once on a new session when the server answers 404 for a known session id ("restart, deploy").
 - What a real server answers at `initialize` (measured):
 
-| Server                | Capabilities                                     | Instructions | Tools | `tools/list` size |
-| --------------------- | ------------------------------------------------ | ------------ | ----- | ----------------- |
-| `chrome-devtools-mcp` | `tools` (listChanged), `logging`                 | none         | 33    | 33 KB             |
-| `backlog mcp start`   | `tools`, `resources`, `prompts` (all listChanged), `logging` | 209 chars ("At the beginning of each session, list the available resources and read ...") | 24 | 21 KB |
+| Server                | Capabilities                                                 | Instructions                                                                              | Tools | `tools/list` size |
+| --------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ----- | ----------------- |
+| `chrome-devtools-mcp` | `tools` (listChanged), `logging`                             | none                                                                                      | 33    | 33 KB             |
+| `backlog mcp start`   | `tools`, `resources`, `prompts` (all listChanged), `logging` | 209 chars ("At the beginning of each session, list the available resources and read ...") | 24    | 21 KB             |
 
-  pi uses `instructions` in server summaries and `resources` through its resource tools, which run only when the model calls them. It does not use prompts.
+pi uses `instructions` in server summaries and `resources` through its resource tools, which run only when the model calls them. It does not use prompts.
 
 ## Goals / Non-Goals
 
@@ -50,14 +50,14 @@ Main starts the hub with `utilityProcess.fork` from a second main-bundle entry (
 
 Main and the hub talk over `parentPort` messages:
 
-| Direction    | Message                                                     | Meaning                                                    |
-| ------------ | ----------------------------------------------------------- | ---------------------------------------------------------- |
-| main -> hub  | `start { token, port, appExecPath, savedAnswersPath }`      | Listen on `port` (0 on first start) and use these values.  |
-| hub -> main  | `ready { port }`                                            | Listening. Main keeps the port for restarts.               |
-| main -> hub  | `define { route, name, scopeKey, command, args, env, cwd }` | A route the hub may serve. Re-sent after a restart.        |
-| main -> hub  | `stop { name }`                                             | Stop every copy of that server (switched off).             |
-| main -> hub  | `expireIdle {}`                                             | Test hook: stop every copy with no request in flight.      |
-| hub -> main  | `copies { copies: [{ name, scopeKey, pid }] }`              | Sent on every start and stop of a copy. Main mirrors it.   |
+| Direction   | Message                                                     | Meaning                                                   |
+| ----------- | ----------------------------------------------------------- | --------------------------------------------------------- |
+| main -> hub | `start { token, port, appExecPath, savedAnswersPath }`      | Listen on `port` (0 on first start) and use these values. |
+| hub -> main | `ready { port }`                                            | Listening. Main keeps the port for restarts.              |
+| main -> hub | `define { route, name, scopeKey, command, args, env, cwd }` | A route the hub may serve. Re-sent after a restart.       |
+| main -> hub | `stop { name }`                                             | Stop every copy of that server (switched off).            |
+| main -> hub | `expireIdle {}`                                             | Test hook: stop every copy with no request in flight.     |
+| hub -> main | `copies { copies: [{ name, scopeKey, pid }] }`              | Sent on every start and stop of a copy. Main mirrors it.  |
 
 The hub runs only definitions main sent. Its logic lives in `apps/desktop/electron/mcp/hub/mcp-hub.ts` as `createMcpHub(options)`, with an injected clock, so unit tests run it in the test process. `mcp-hub-entry.ts` is the thin `parentPort` wrapper.
 
@@ -70,11 +70,11 @@ The hub runs only definitions main sent. Its logic lives in `apps/desktop/electr
 
 ### 3. Scopes and scope keys
 
-| Scope     | Key                                                                                     | Server                              | Copy's working folder |
-| --------- | --------------------------------------------------------------------------------------- | ----------------------------------- | --------------------- |
-| `app`     | `app`                                                                                   | test servers                        | the user's home       |
-| `project` | the project folder: for bundled servers the primary checkout that git reports for the session's folder (`git rev-parse --git-common-dir`), the folder itself outside git, which holds before the app has registered a new worktree; for the backlog offer, the primary checkout the lifecycle sends | `backlog`, test servers | the project folder |
-| `thread`  | the session id                                                                          | `chrome-devtools`                   | the session's folder  |
+| Scope     | Key                                                                                                                                                                                                                                                                                                 | Server                  | Copy's working folder |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------- |
+| `app`     | `app`                                                                                                                                                                                                                                                                                               | test servers            | the user's home       |
+| `project` | the project folder: for bundled servers the primary checkout that git reports for the session's folder (`git rev-parse --git-common-dir`), the folder itself outside git, which holds before the app has registered a new worktree; for the backlog offer, the primary checkout the lifecycle sends | `backlog`, test servers | the project folder    |
+| `thread`  | the session id                                                                                                                                                                                                                                                                                      | `chrome-devtools`       | the session's folder  |
 
 - Scope is part of a bundled definition. `chrome-devtools` is `thread`. A local test definition in `PI_APP_TEST_BUNDLED_MCP_SERVERS` may set `scope`; without one it is `thread`, the scope that never shares state. The parser removes `scope` before the config reaches pi.
 - Only local (`command`) definitions go through the hub. Remote (`url`) definitions keep today's path.
@@ -90,7 +90,9 @@ type SharedMcpServerRequest =
   | { name: string; session: { workspaceId: string; sessionId: string; cwd: string } } // a bundled local server
   | { name: string; offer: SharedMcpServerOffer }; // an offer from pi's event bus (decision 5)
 // undefined: main declines. Otherwise the address, once the hub is ready.
-type SharedMcpServer = (request: SharedMcpServerRequest) => Promise<{ url: string; headers: Record<string, string> }> | undefined;
+type SharedMcpServer = (
+  request: SharedMcpServerRequest,
+) => Promise<{ url: string; headers: Record<string, string> }> | undefined;
 ```
 
 - Main computes the scope key, not the driver: only main resolves a session's project. The address is `{ url: <route>, headers: { Authorization: "Bearer <token>" } }`.
@@ -110,7 +112,9 @@ pi.events.emit("pi-gui:shared-mcp-server", {
   scope: "project",
   project: p.checkout.primary,
   config: localConfig, // command, args, env, description, exposure, toolExposure
-  accept: (given) => { address = given; },
+  accept: (given) => {
+    address = given;
+  },
 });
 ```
 
@@ -170,36 +174,36 @@ When a definition's command equals the app's main executable (`appExecPath`, sen
 
 Run in `/tmp/pi-runtime-spike` and `/tmp/shared-mcp-spike`, outside the worktree, against the primary checkout at the same commit: Electron 37.10.3, pi 1.8.0, `@earendil-works/pi-mcp` 1.8.0, `chrome-devtools-mcp` 1.15.0, macOS.
 
-| Question                                                                     | Result                                                                                                                                                                                                                                                       |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Why do browser servers show in the Dock? (re-run today)                      | Launched with the main executable and `ELECTRON_RUN_AS_NODE=1`, `lsappinfo` reports the server as `Foreground`.                                                                                                                                              |
-| Does the Helper executable avoid it? (re-run today)                          | The same server launched with `Electron Helper` is `UIElement`, with no Dock icon, and still lists 33 tools. The headless Chrome it starts is `BackgroundOnly`.                                                                                             |
-| Is a utility process's `execPath` the Helper? (re-run today)                 | Yes: `.../Electron Helper.app/Contents/MacOS/Electron Helper`, and it runs as Node 22.21.1 with `ELECTRON_RUN_AS_NODE=1`.                                                                                                                                    |
-| Can a session's connection be answered without the real server?             | Yes. Real `PiSdkDriver` sessions registered by `url` got `initialize`, `notifications/initialized`, the `GET` stream and `tools/list` from saved answers. No server started (re-run today with the new hub: 0 copies before the first call).                 |
-| Does a real tool call work through the hub, with no OAuth?                   | Yes. In a real pi turn with a scripted model, the model called the tool, the hub started the server on that call, and the result reached the model. The registration carried an `Authorization` header, so pi started no sign-in.                         |
-| Can a server be registered per session?                                      | Yes, from `session_start`, with the session id in the URL.                                                                                                                                                                                                   |
-| Can one `chrome-devtools-mcp` serve several clients apart?                   | No. It speaks stdio only, has one selected page per process, and `list_pages` lists every page of its browser. Two routes with two copies kept pages apart.                                                                                                |
-| Does a list change on the `GET` stream reach pi? (new)                       | Yes. Saved list `whoami, crash`; the started copy reported `extra` too. The hub sent `notifications/tools/list_changed` on the stream, pi listed the tools again, and the model's next request offered `mcp__pid__extra`.                                     |
-| What does pi show when a server exits mid-call? (new)                        | The tool result the model received was exactly the hub's error text, `MCP server "pid" exited before it answered`. The next call started a new copy (new pid).                                                                                               |
-| Does a session survive a hub restart at the same port? (new)                 | Yes. After the hub was killed and a new one started on the same port, pi's next call got 404 for its old session id, sent a new `initialize`, and the call succeeded on a new copy. No session was reopened.                                                  |
-| Is a request without the token refused? (new)                                | Yes, 401.                                                                                                                                                                                                                                                    |
-| Does `pi-mcp` work as the hub's upstream client? (new)                       | Yes. `McpClient` with `StdioTransport` started, listed and called the fixture server, `chrome-devtools-mcp` and `backlog mcp start`, and `onClose` fired when a copy exited.                                                                                 |
-| Do copies exit when their parent is killed? (new)                            | Yes. After SIGKILL of the parent, `chrome-devtools-mcp` with its Chrome (8 processes) and `backlog mcp start` (2 processes) were all gone within 4 s: they exit when their stdin closes.                                                                     |
-| What does one browser copy cost?                                             | 8 processes (node, Chrome and helpers), about 1,040 MB summed RSS with one page open. Summed RSS counts shared memory more than once.                                                                                                                         |
+| Question                                                        | Result                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Why do browser servers show in the Dock? (re-run today)         | Launched with the main executable and `ELECTRON_RUN_AS_NODE=1`, `lsappinfo` reports the server as `Foreground`.                                                                                                                              |
+| Does the Helper executable avoid it? (re-run today)             | The same server launched with `Electron Helper` is `UIElement`, with no Dock icon, and still lists 33 tools. The headless Chrome it starts is `BackgroundOnly`.                                                                              |
+| Is a utility process's `execPath` the Helper? (re-run today)    | Yes: `.../Electron Helper.app/Contents/MacOS/Electron Helper`, and it runs as Node 22.21.1 with `ELECTRON_RUN_AS_NODE=1`.                                                                                                                    |
+| Can a session's connection be answered without the real server? | Yes. Real `PiSdkDriver` sessions registered by `url` got `initialize`, `notifications/initialized`, the `GET` stream and `tools/list` from saved answers. No server started (re-run today with the new hub: 0 copies before the first call). |
+| Does a real tool call work through the hub, with no OAuth?      | Yes. In a real pi turn with a scripted model, the model called the tool, the hub started the server on that call, and the result reached the model. The registration carried an `Authorization` header, so pi started no sign-in.            |
+| Can a server be registered per session?                         | Yes, from `session_start`, with the session id in the URL.                                                                                                                                                                                   |
+| Can one `chrome-devtools-mcp` serve several clients apart?      | No. It speaks stdio only, has one selected page per process, and `list_pages` lists every page of its browser. Two routes with two copies kept pages apart.                                                                                  |
+| Does a list change on the `GET` stream reach pi? (new)          | Yes. Saved list `whoami, crash`; the started copy reported `extra` too. The hub sent `notifications/tools/list_changed` on the stream, pi listed the tools again, and the model's next request offered `mcp__pid__extra`.                    |
+| What does pi show when a server exits mid-call? (new)           | The tool result the model received was exactly the hub's error text, `MCP server "pid" exited before it answered`. The next call started a new copy (new pid).                                                                               |
+| Does a session survive a hub restart at the same port? (new)    | Yes. After the hub was killed and a new one started on the same port, pi's next call got 404 for its old session id, sent a new `initialize`, and the call succeeded on a new copy. No session was reopened.                                 |
+| Is a request without the token refused? (new)                   | Yes, 401.                                                                                                                                                                                                                                    |
+| Does `pi-mcp` work as the hub's upstream client? (new)          | Yes. `McpClient` with `StdioTransport` started, listed and called the fixture server, `chrome-devtools-mcp` and `backlog mcp start`, and `onClose` fired when a copy exited.                                                                 |
+| Do copies exit when their parent is killed? (new)               | Yes. After SIGKILL of the parent, `chrome-devtools-mcp` with its Chrome (8 processes) and `backlog mcp start` (2 processes) were all gone within 4 s: they exit when their stdin closes.                                                     |
+| What does one browser copy cost?                                | 8 processes (node, Chrome and helpers), about 1,040 MB summed RSS with one page open. Summed RSS counts shared memory more than once.                                                                                                        |
 
 ## Acceptance criteria map (TASK-214)
 
-| Criterion                                                                         | Scenarios                                                                                                                                                                                       |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. One process per app-wide server; per-project once per project, worktrees in     | "An app-wide server runs once for threads in several families", "A per-project server runs once per project", "Scope keys", "The lifecycle offers its backlog server to pi-gui", "The driver passes offers between pi's event bus and main", "Main accepts only the backlog offer", "Instructions and resources reach sessions through the hub" |
-| 2. No copy without a call; Settings still shows connected with tool count         | "A thread that never uses a shared server starts none", "A server without saved answers is started once to read them", "A changed tool list reaches connected sessions"                       |
-| 3. Idle stop and start on the next call                                           | "An idle server stops and starts again on the next call", "The idle time counts from the last use"                                                                                               |
-| 4. Browser threads do not see each other's pages, also lead and worker            | "Two threads do not see each other's pages", "Scope keys"                                                                                                                                        |
-| 5. Not Foreground, no Dock icon                                                   | "No shared MCP server is a foreground app on macOS", "Servers defined with the app's executable use the hub's executable"                                                                       |
-| 6. Server crash fails only its calls, names it, restarts; hub restarts same address | "A server crash fails only its own call, visibly", "A server crash leaves other servers running", "The hub restarts at the same address"                                                       |
-| 7. Hub refuses requests without the token                                         | "A request without the token is refused"                                                                                                                                                         |
-| 8. Switch off stops copies; sign-in, cards, mcp.json overrides keep working       | "Switching a shared server off stops its copies", "The switch still hides a bundled server", "Signing in to a bundled server still works", "The MCP card still appears and signs in", "A user's mcp.json server still replaces a bundled one", "The bundled browser server works through the hub and shows in Settings", "The packaged app runs the browser server through its hub" |
-| 9. Plain pi: backlog starts locally as today                                      | "Without pi-gui the backlog server starts locally as before", "A failed hub address falls back to the local backlog server"                                                                     |
+| Criterion                                                                           | Scenarios                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. One process per app-wide server; per-project once per project, worktrees in      | "An app-wide server runs once for threads in several families", "A per-project server runs once per project", "Scope keys", "The lifecycle offers its backlog server to pi-gui", "The driver passes offers between pi's event bus and main", "Main accepts only the backlog offer", "Instructions and resources reach sessions through the hub"                                     |
+| 2. No copy without a call; Settings still shows connected with tool count           | "A thread that never uses a shared server starts none", "A server without saved answers is started once to read them", "A changed tool list reaches connected sessions"                                                                                                                                                                                                             |
+| 3. Idle stop and start on the next call                                             | "An idle server stops and starts again on the next call", "The idle time counts from the last use"                                                                                                                                                                                                                                                                                  |
+| 4. Browser threads do not see each other's pages, also lead and worker              | "Two threads do not see each other's pages", "Scope keys"                                                                                                                                                                                                                                                                                                                           |
+| 5. Not Foreground, no Dock icon                                                     | "No shared MCP server is a foreground app on macOS", "Servers defined with the app's executable use the hub's executable"                                                                                                                                                                                                                                                           |
+| 6. Server crash fails only its calls, names it, restarts; hub restarts same address | "A server crash fails only its own call, visibly", "A server crash leaves other servers running", "The hub restarts at the same address"                                                                                                                                                                                                                                            |
+| 7. Hub refuses requests without the token                                           | "A request without the token is refused"                                                                                                                                                                                                                                                                                                                                            |
+| 8. Switch off stops copies; sign-in, cards, mcp.json overrides keep working         | "Switching a shared server off stops its copies", "The switch still hides a bundled server", "Signing in to a bundled server still works", "The MCP card still appears and signs in", "A user's mcp.json server still replaces a bundled one", "The bundled browser server works through the hub and shows in Settings", "The packaged app runs the browser server through its hub" |
+| 9. Plain pi: backlog starts locally as today                                        | "Without pi-gui the backlog server starts locally as before", "A failed hub address falls back to the local backlog server"                                                                                                                                                                                                                                                         |
 
 ## Risks / Trade-offs
 
