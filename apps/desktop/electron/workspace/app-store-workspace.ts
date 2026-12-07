@@ -182,7 +182,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
   };
 }
 
-function fallbackSelectionAfterWorkspaceRemoval(
+export function fallbackSelectionAfterWorkspaceRemoval(
   state: WorkspaceStateView,
   removedWorkspaceId: string,
 ): RefreshStateOptions {

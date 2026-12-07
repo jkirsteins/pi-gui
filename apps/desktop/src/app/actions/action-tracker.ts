@@ -1,0 +1,125 @@
+export type ActionStatus =
+  | { readonly phase: "idle" }
+  | {
+      readonly phase: "pending";
+      readonly key: string;
+      readonly label: string;
+      readonly indicatorVisible: boolean;
+    }
+  | { readonly phase: "failed"; readonly key: string; readonly error: string };
+
+export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
+
+export interface ActionTicket {
+  readonly key: string;
+  readonly id: number;
+}
+
+export interface ActionTimers {
+  readonly set: (callback: () => void, ms: number) => unknown;
+  readonly clear: (handle: unknown) => void;
+}
+
+export interface ActionTracker {
+  begin(key: string, label: string): ActionTicket | null;
+  settle(ticket: ActionTicket, result: ActionResult): void;
+  status(key: string): ActionStatus;
+  /** The keys that are pending or failed now. */
+  activeKeys(): readonly string[];
+  /** Every pending or failed status among the keys, in key order. */
+  statuses(keys: readonly string[]): readonly ActionStatus[];
+  dismiss(key: string): void;
+  subscribe(listener: () => void): () => void;
+}
+
+export const IDLE_ACTION_STATUS: ActionStatus = { phase: "idle" };
+
+const ELECTRON_INVOKE_PREFIX = /^Error invoking remote method '[^']*': (?:Error: )?/;
+
+/** The message the user should see: Electron's invoke prefix is not part of it. */
+export function describeActionError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw.replace(ELECTRON_INVOKE_PREFIX, "");
+}
+
+export function createActionTracker(
+  options: { readonly indicatorDelayMs?: number; readonly timers?: ActionTimers } = {},
+): ActionTracker {
+  const indicatorDelayMs = options.indicatorDelayMs ?? 150;
+  const timers: ActionTimers = options.timers ?? {
+    set: (callback, ms) => setTimeout(callback, ms),
+    clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  };
+  const statuses = new Map<string, ActionStatus>();
+  const tickets = new Map<string, { id: number; timer: unknown }>();
+  const listeners = new Set<() => void>();
+  let nextId = 1;
+
+  const notify = () => {
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  return {
+    begin(key, label) {
+      if (tickets.has(key)) {
+        return null;
+      }
+      const id = nextId++;
+      const timer = timers.set(() => {
+        const current = statuses.get(key);
+        if (tickets.get(key)?.id === id && current?.phase === "pending") {
+          statuses.set(key, { ...current, indicatorVisible: true });
+          notify();
+        }
+      }, indicatorDelayMs);
+      tickets.set(key, { id, timer });
+      statuses.set(key, { phase: "pending", key, label, indicatorVisible: false });
+      notify();
+      return { key, id };
+    },
+    settle(ticket, result) {
+      const entry = tickets.get(ticket.key);
+      if (!entry || entry.id !== ticket.id) {
+        return;
+      }
+      timers.clear(entry.timer);
+      tickets.delete(ticket.key);
+      if (result.ok) {
+        statuses.delete(ticket.key);
+      } else {
+        statuses.set(ticket.key, {
+          phase: "failed",
+          key: ticket.key,
+          error: describeActionError(result.error),
+        });
+      }
+      notify();
+    },
+    status(key) {
+      return statuses.get(key) ?? IDLE_ACTION_STATUS;
+    },
+    activeKeys() {
+      return [...statuses.keys()];
+    },
+    statuses(keys) {
+      return keys.flatMap((key) => {
+        const status = statuses.get(key);
+        return status ? [status] : [];
+      });
+    },
+    dismiss(key) {
+      if (statuses.get(key)?.phase === "failed") {
+        statuses.delete(key);
+        notify();
+      }
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
