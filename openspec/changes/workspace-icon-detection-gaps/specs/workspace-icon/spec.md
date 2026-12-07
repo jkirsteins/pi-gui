@@ -176,7 +176,7 @@ The scan SHALL check inline data without decompressing or decoding an image: a P
 
 #### Scenario: A compression bomb in index.html is listed without inflating it
 
-- **WHEN** a project's root `index.html` has a `rel="icon"` link to a base64 PNG with correct chunks and CRCs whose IHDR says 16384x16384 pixels, 16-bit RGBA, and whose IDAT inflates to 2 GiB of zeros
+- **WHEN** a project's root `index.html` has a `rel="icon"` link to a base64 PNG with correct chunks and CRCs whose IHDR says 8192x8192 pixels, 16-bit RGBA, and whose IDAT inflates to about 537 MB of zeros (the image size the header implies; about 700 KB of base64, so the `index.html` stays under its 1 MiB limit)
 - **THEN** the scan returns `index.html#icon`
 - **AND** while the scan runs, the longest event-loop delay measured with `perf_hooks.monitorEventLoopDelay` is under 100 ms
 - **AND** the process resident memory grows by less than 100 MB
