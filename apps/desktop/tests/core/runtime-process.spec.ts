@@ -13,6 +13,8 @@ import {
   selectSession,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
+import { createStubBrowser } from "../helpers/stub-browser";
 import { installRuntimeFixtureExtension } from "../helpers/runtime-process-fixture";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import {
@@ -1028,5 +1030,39 @@ test("drafts, thread switching and an app restart work with runtime processes", 
     }
   } finally {
     await tearDown(rig);
+  }
+});
+
+test("an MCP sign-in link from a thread's runtime reaches main's handler", async () => {
+  test.setTimeout(150_000);
+  const oauth = await startOAuthMcpServer();
+  const stub = await createStubBrowser("approve");
+  const rig = await setUp({ env: stub.env });
+  try {
+    await writeFile(
+      join(rig.agentDir, "mcp.json"),
+      JSON.stringify({ mcpServers: { "oauth-server": { url: oauth.url } } }),
+    );
+    await createNamedThread(rig.window, "Sign-in A");
+    // Skipping the card unblocks the composer; `/mcp login` then runs in the thread's runtime.
+    await rig.window
+      .getByTestId("transcript")
+      .getByTestId("mcp-card")
+      .getByRole("button", { name: "Skip" })
+      .click();
+    await send(rig.window, "/mcp login oauth-server");
+    await expect
+      .poll(() =>
+        rig.harness.electronApp.evaluate(
+          () =>
+            (
+              globalThis as { __PI_APP_TEST_HOOKS?: { signInUrlsOpened(): string[] } }
+            ).__PI_APP_TEST_HOOKS?.signInUrlsOpened() ?? [],
+        ),
+      )
+      .toContainEqual(expect.stringContaining(new URL(oauth.url).origin));
+  } finally {
+    await tearDown(rig);
+    await oauth.close();
   }
 });
