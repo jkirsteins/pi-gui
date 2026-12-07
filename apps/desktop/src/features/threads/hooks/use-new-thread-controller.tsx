@@ -487,11 +487,11 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     if (!snapshot) {
       return;
     }
-    if (
-      snapshot.activeView === "new-thread" &&
-      previousActiveViewRef.current !== "new-thread" &&
-      !openedInAppRef.current
-    ) {
+    const entering =
+      snapshot.activeView === "new-thread" && previousActiveViewRef.current !== "new-thread";
+    // Every way into New thread starts on Spec, including main opening it after an archive.
+    if (entering) setTaskKind("spec");
+    if (entering && !openedInAppRef.current) {
       const nextRootWorkspaceId = resolveRepoWorkspaceId(
         snapshot.workspaces,
         selectedWorkspace?.id,
