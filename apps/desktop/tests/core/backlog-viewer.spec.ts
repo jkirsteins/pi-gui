@@ -150,7 +150,7 @@ test("choosing another repository shows its tasks", async () => {
   });
 });
 
-test("backlog opens on the selected threads repository", async () => {
+test("backlog opens on the selected thread repository", async () => {
   await withApp({ betaThreads: ["Beta thread"] }, async ({ window }) => {
     await window
       .locator(".session-row", { hasText: "Beta thread" })
@@ -174,7 +174,7 @@ async function createWorktreeOf(window: Page, repoPath: string) {
   return linked;
 }
 
-test("a worktree shows its repositorys backlog", async () => {
+test("a worktree shows the repository backlog", async () => {
   test.setTimeout(90_000);
   await withApp({}, async ({ fixture, window }) => {
     const linked = await createWorktreeOf(window, fixture.alpha);
@@ -248,7 +248,7 @@ test("list shows status groups with counts", async () => {
   });
 });
 
-test("a list row shows the tasks metadata", async () => {
+test("a list row shows the task metadata", async () => {
   await withApp({ alphaThreads: [BUILD] }, async ({ window }) => {
     await openBacklogOn(window, "alpha");
     const row = taskRow(window, "TASK-2");
