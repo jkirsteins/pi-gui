@@ -171,11 +171,38 @@ function stateLabel(row: TimelineMcpCardRow, t: Translate): string {
 }
 
 /** Why the composer will not send while the thread's MCP card has an open row. */
-export function McpComposerBlockedNotice() {
+export function McpComposerBlockedNotice({
+  rows,
+  onShowCard,
+}: {
+  readonly rows: readonly TimelineMcpCardRow[];
+  readonly onShowCard?: () => void;
+}) {
   const { t } = useTranslation();
   return (
-    <p className="composer__hint" role="status" data-testid="composer-mcp-blocked">
-      {t("mcpCard.composerBlocked")}
-    </p>
+    <div className="mcp-blocked-notice" role="status" data-testid="composer-mcp-blocked">
+      <div className="mcp-blocked-notice__body">
+        <p className="mcp-blocked-notice__title">{t("mcpCard.composerBlocked")}</p>
+        <ul className="mcp-blocked-notice__list">
+          {rows.map((row) => (
+            <li key={row.name} data-testid="composer-mcp-blocked-row" data-server-name={row.name}>
+              <strong>{row.name}</strong>
+              {" - "}
+              {row.state === "needs-auth" || row.state === "signing-in"
+                ? t("mcpCard.blockedNeedsSignIn")
+                : t("mcpCard.blockedFailed")}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <button
+        className="button button--ghost"
+        data-testid="composer-mcp-show-card"
+        type="button"
+        onClick={onShowCard}
+      >
+        {t("mcpCard.showCard")}
+      </button>
+    </div>
   );
 }

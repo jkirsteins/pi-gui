@@ -75,6 +75,7 @@ import {
 import { ScheduledTaskChip } from "../features/scheduled-tasks/scheduled-task-chip";
 import { useSlashMenu } from "../features/conversation/hooks/use-slash-menu";
 import { useMentionMenu } from "../features/conversation/hooks/use-mention-menu";
+import { useMcpOpenCard } from "../features/conversation/hooks/use-mcp-open-card";
 import { useThreadSearch } from "../features/conversation/hooks/use-thread-search";
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
@@ -448,9 +449,7 @@ export default function App() {
   });
 
   const runMcpCardAction = useMcpCardActions(api, workbenchTarget);
-  const mcpSendBlocked = activeTranscript.some(
-    (item) => item.kind === "mcp-card" && !item.resolved,
-  );
+  const mcp = useMcpOpenCard(activeTranscript, viewport.scrollToItem);
 
   const openSettings = (workspaceId?: string, section?: SettingsSection) => {
     if (!api) {
@@ -604,7 +603,8 @@ export default function App() {
     flushComposerDraft,
     composerRef,
     requiresModelSelection: selectedSessionModelOnboarding.requiresModelSelection,
-    mcpSendBlocked,
+    mcpSendBlocked: mcp.sendBlocked,
+    showMcpCard: mcp.showCard,
     openTreeModal,
     handleMentionKeyDown: mentionMenu.handleMentionKeyDown,
     handleSlashKeyDown: slashMenu.handleSlashKeyDown,
@@ -1207,7 +1207,7 @@ export default function App() {
                 attachments={composerAttachments}
                 queuedMessages={queuedComposerMessages}
                 editingQueuedMessageId={editingQueuedMessageId}
-                mcpSendBlocked={mcpSendBlocked}
+                mcp={mcp}
                 composerDraft={composerDraft}
                 composerRef={composerRef}
                 runtime={selectedModelRuntime}

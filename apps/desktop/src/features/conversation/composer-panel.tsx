@@ -7,6 +7,8 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import type { McpOpenCard } from "./hooks/use-mcp-open-card";
+import { useTranslation } from "../../i18n";
 import type { ExtensionFlagValues, SessionUsageSnapshot } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
@@ -47,7 +49,7 @@ interface ComposerPanelProps {
   /** Flag values this thread's pi session started with. */
   readonly extensionFlags?: ExtensionFlagValues;
   /** The thread's MCP card has an open row, so a message cannot be sent yet. */
-  readonly mcpSendBlocked?: boolean;
+  readonly mcp?: McpOpenCard;
   readonly activeSlashCommand?: ComposerSlashCommand;
   readonly activeSlashCommandMeta?: string;
   readonly composerDraft: string;
@@ -117,7 +119,7 @@ export function ComposerPanel({
   attachments,
   queuedMessages,
   editingQueuedMessageId,
-  mcpSendBlocked = false,
+  mcp,
   provider,
   modelId,
   thinkingLevel,
@@ -160,6 +162,20 @@ export function ComposerPanel({
   extensionNotices,
   annotations,
 }: ComposerPanelProps) {
+  const { t } = useTranslation();
+  const namesWhere = (needsSignIn: boolean) =>
+    (mcp?.openRows ?? [])
+      .filter((row) => (row.state === "needs-auth" || row.state === "signing-in") === needsSignIn)
+      .map((row) => row.name)
+      .join(", ");
+  const signInNames = namesWhere(true);
+  const failedNames = namesWhere(false);
+  const blockedTooltip = [
+    signInNames && t("mcpCard.blockedTooltipSignIn", { names: signInNames }),
+    failedNames && t("mcpCard.blockedTooltipFailed", { names: failedNames }),
+  ]
+    .filter(Boolean)
+    .join(" ");
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
@@ -248,6 +264,7 @@ export function ComposerPanel({
                   </button>
                   <button
                     aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
+                    title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
                     className="button button--primary button--cta-icon"
                     data-testid="send"
                     type="button"
@@ -255,7 +272,7 @@ export function ComposerPanel({
                       !primaryActionIsStop &&
                       (!hasComposerInput ||
                         modelOnboarding.requiresModelSelection ||
-                        mcpSendBlocked)
+                        mcp?.sendBlocked)
                     }
                     onClick={onSubmit}
                   >
@@ -266,7 +283,9 @@ export function ComposerPanel({
             </div>
           }
         />
-        {mcpSendBlocked ? <McpComposerBlockedNotice /> : null}
+        {mcp?.sendBlocked ? (
+          <McpComposerBlockedNotice rows={mcp.openRows ?? []} onShowCard={mcp.showCard} />
+        ) : null}
       </div>
       {preparingTaskDraft ? (
         <div className="composer__footer-row">
