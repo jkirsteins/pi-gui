@@ -21,6 +21,8 @@ import {
   PiSdkDriver,
   type PiSdkDriverConfig,
   SessionLeasedError,
+  type SharedMcpServer,
+  type SharedMcpServersLost,
 } from "@pi-gui/pi-sdk-driver";
 import type { SessionCatalogEntry } from "@pi-gui/catalogs";
 import {
@@ -231,6 +233,17 @@ export interface DesktopAppStoreOptions {
   readonly onWorkspaceIconScan?: (projectPath: string) => void;
   /** MCP servers pi-gui adds to every thread; each can be switched off in Settings. */
   readonly bundledMcpServers?: readonly BundledMcpServer[];
+  /** The MCP hub's side of the bundled servers it runs once per scope. */
+  readonly sharedMcp?: {
+    /** The address of a server for a session, or of an offered one; see `SharedMcpServer`. */
+    readonly sharedMcpServer: SharedMcpServer;
+    /** Tells sessions when the hub exits, so they drop its addresses. */
+    readonly onHubLost: SharedMcpServersLost;
+    /** Where Settings reads a local server's saved answers; undefined when the hub does not run it. */
+    readonly statusConfig: (name: string) => Promise<BundledMcpServer["config"] | undefined>;
+    /** Stops every running copy of a server. */
+    readonly stop: (name: string) => Promise<void>;
+  };
 }
 
 export class DesktopAppStore {
@@ -336,6 +349,7 @@ export class DesktopAppStore {
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
   private readonly bundledMcpServers: readonly BundledMcpServer[];
+  private readonly sharedMcp: DesktopAppStoreOptions["sharedMcp"];
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
@@ -345,11 +359,18 @@ export class DesktopAppStore {
   constructor(options: DesktopAppStoreOptions) {
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
+    this.sharedMcp = options.sharedMcp;
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
     const driverOptions: PiSdkDriverConfig = {
       catalogStorage: this.catalogStore,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
+      ...(options.sharedMcp
+        ? {
+            sharedMcpServer: options.sharedMcp.sharedMcpServer,
+            onSharedMcpServersLost: options.sharedMcp.onHubLost,
+          }
+        : {}),
       bundledMcpServers: () =>
         this.bundledMcpServers.filter((server) => this.isBundledMcpServerEnabled(server.name)),
       extensionFlagValuesForSession: (sessionRef) =>
@@ -2111,6 +2132,7 @@ export class DesktopAppStore {
     return this.withErrorHandling(async () => {
       const workspaceIds = this.state.workspaces.map((workspace) => workspace.id);
       const reloaded = await this.reloadOpenSessions(workspaceIds);
+      if (!enabled) await this.sharedMcp?.stop(name);
       await Promise.all(workspaceIds.map((id) => this.refreshSessionCommandsForWorkspace(id)));
       const state = await this.refreshState({ clearLastError: true });
       return reloaded
@@ -2173,10 +2195,16 @@ export class DesktopAppStore {
     names: readonly string[],
   ): Promise<readonly BundledMcpServerState[]> {
     const ws = this.requireWorkspaceRef(workspaceId);
-    return readBundledMcpStatus(
-      this.bundledMcpServers.filter((server) => names.includes(server.name)),
-      { cwd: ws.path },
+    const servers = await Promise.all(
+      this.bundledMcpServers
+        .filter((server) => names.includes(server.name))
+        .map(async (server) => {
+          // A server the hub runs is read from its saved answers, so this starts no copy.
+          const config = await this.sharedMcp?.statusConfig(server.name);
+          return config ? { ...server, config } : server;
+        }),
     );
+    return readBundledMcpStatus(servers, { cwd: ws.path });
   }
 
   /** Signs in to a bundled server through the browser; open threads use it on their next turn. */

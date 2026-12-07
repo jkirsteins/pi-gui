@@ -68,7 +68,12 @@ import {
   settingsPackageManager,
 } from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
-import { bundledMcpExtension, type BundledMcpServers } from "./bundled-mcp-extension.js";
+import {
+  bundledMcpExtension,
+  type BundledMcpServers,
+  type SharedMcpServer,
+  type SharedMcpServersLost,
+} from "./bundled-mcp-extension.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -185,6 +190,10 @@ export interface PiSdkDriverOptions {
   readonly openUrl?: (url: string) => void;
   /** MCP servers the app adds to every session; read each time a session loads or reloads. */
   readonly bundledMcpServers?: BundledMcpServers;
+  /** Gives a bundled server's shared address, and takes `pi-gui:shared-mcp-server` offers. */
+  readonly sharedMcpServer?: SharedMcpServer;
+  /** Tells sessions when their shared addresses are lost, so they stop using them and ask again. */
+  readonly onSharedMcpServersLost?: SharedMcpServersLost;
   /**
    * Skill folders the app provides, loaded after the user's own: pi keeps the first skill of a
    * name, so a user's skill of the same name wins.
@@ -421,7 +430,11 @@ export class SessionSupervisor {
     );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
     this.bundledMcp = options.bundledMcpServers
-      ? bundledMcpExtension(options.bundledMcpServers)
+      ? bundledMcpExtension(
+          options.bundledMcpServers,
+          options.sharedMcpServer,
+          options.onSharedMcpServersLost,
+        )
       : undefined;
     this.additionalSkillPaths = options.additionalSkillPaths ?? [];
     this.desktopExtensions = options.desktopExtensions;

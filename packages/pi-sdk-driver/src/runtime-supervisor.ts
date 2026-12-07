@@ -71,7 +71,12 @@ import {
   piAddonDisplay,
   piAddonExtensions,
 } from "./pi-addon-extensions.js";
-import { bundledMcpExtension, type BundledMcpServers } from "./bundled-mcp-extension.js";
+import {
+  bundledMcpExtension,
+  type BundledMcpServers,
+  type SharedMcpServer,
+  type SharedMcpServersLost,
+} from "./bundled-mcp-extension.js";
 
 export {
   BUILT_IN_PROVIDER_IDS,
@@ -125,6 +130,8 @@ export interface RuntimeSupervisorOptions {
   readonly customProviderStore?: CustomProviderStore;
   /** MCP servers the app adds to every session (see `bundledMcpExtension`). */
   readonly bundledMcpServers?: BundledMcpServers;
+  readonly sharedMcpServer?: SharedMcpServer;
+  readonly onSharedMcpServersLost?: SharedMcpServersLost;
   /** Skill folders the app provides to every session, after the user's own. */
   readonly additionalSkillPaths?: readonly string[];
 }
@@ -145,6 +152,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   private readonly isBuiltinExtensionEnabled: BuiltinExtensionEnabled;
   private readonly customProviderStore: CustomProviderStore;
   private readonly bundledMcpServers: BundledMcpServers | undefined;
+  private readonly sharedMcpServer: SharedMcpServer | undefined;
   private readonly additionalSkillPaths: readonly string[];
   private readonly contexts = new Map<string, RuntimeContext>();
 
@@ -157,6 +165,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     this.isBuiltinExtensionEnabled = options.isBuiltinExtensionEnabled ?? (() => true);
     this.customProviderStore = deps.customProviderStore;
     this.bundledMcpServers = options.bundledMcpServers;
+    this.sharedMcpServer = options.sharedMcpServer;
     this.additionalSkillPaths = options.additionalSkillPaths ?? [];
   }
 
@@ -567,7 +576,9 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   private inventoryExtensionFactories(): InlineExtension[] {
     return [
       ...piAddonExtensions(),
-      ...(this.bundledMcpServers ? [bundledMcpExtension(this.bundledMcpServers)] : []),
+      ...(this.bundledMcpServers
+        ? [bundledMcpExtension(this.bundledMcpServers, this.sharedMcpServer)]
+        : []),
       ...this.builtinExtensions.flatMap(({ name, factory }) =>
         factory ? [{ name, factory }] : [],
       ),
