@@ -44,6 +44,7 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) =>
       handlers.set(event, handler),
+    events: { emit: () => true },
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;

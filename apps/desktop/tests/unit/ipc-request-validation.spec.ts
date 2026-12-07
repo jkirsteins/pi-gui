@@ -79,22 +79,19 @@ test("IPC request validation rejects unknown enum values", () => {
 test("IPC request validation decodes persisted settings records", () => {
   expect(
     expectNotificationPreferences({
-      backgroundCompletion: true,
       backgroundFailure: false,
       attentionNeeded: true,
     }),
   ).toEqual({
-    backgroundCompletion: true,
     backgroundFailure: false,
     attentionNeeded: true,
   });
   expect(() =>
     expectNotificationPreferences({
-      backgroundCompletion: "yes",
-      backgroundFailure: false,
+      backgroundFailure: "yes",
       attentionNeeded: true,
     }),
-  ).toThrow("preferences.backgroundCompletion must be a boolean");
+  ).toThrow("preferences.backgroundFailure must be a boolean");
 
   expect(
     expectCustomProviderConfig({
@@ -154,7 +151,7 @@ test("IPC request validation checks discriminated command records", () => {
 });
 
 test("notification checkbox patches validate only provided fields", () => {
-  for (const key of ["backgroundCompletion", "backgroundFailure", "attentionNeeded"] as const) {
+  for (const key of ["backgroundFailure", "attentionNeeded"] as const) {
     expect(expectNotificationPreferences({ [key]: false })).toEqual({ [key]: false });
     expect(() => expectNotificationPreferences({ [key]: "false" })).toThrow(
       `preferences.${key} must be a boolean`,

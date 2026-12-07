@@ -65,7 +65,6 @@ export type ComposerDraftSyncSource =
   | "queued-message-edit";
 
 export interface NotificationPreferences {
-  readonly backgroundCompletion: boolean;
   readonly backgroundFailure: boolean;
   readonly attentionNeeded: boolean;
 }
@@ -558,7 +557,6 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     childThreadLinks: [],
     scheduledTasks: [],
     notificationPreferences: {
-      backgroundCompletion: true,
       backgroundFailure: true,
       attentionNeeded: true,
     },
