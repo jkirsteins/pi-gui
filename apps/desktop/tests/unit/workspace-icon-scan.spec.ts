@@ -11,7 +11,9 @@ import {
   normalizeIcon,
   normalizeIconBytes,
 } from "../../electron/workspace/workspace-icons/normalize";
-import { badFilterPng, flatPng, makePng } from "../helpers/png-fixture";
+import { badFilterPng, flatPng, makePng, stubDecodeRaster } from "../helpers/png-fixture";
+
+const DECODE = { decodeRaster: stubDecodeRaster };
 import {
   chooseWorkspaceIcons,
   type WorkspaceIconPickRequest,
@@ -386,6 +388,7 @@ test("an inline svg favicon is found", async () => {
   const icon = await normalizeIconBytes(
     candidates[0]!.inline!.bytes,
     candidates[0]!.inline!.extension,
+    DECODE,
   );
   expect(icon?.extension).toBe("svg");
   expect(icon?.bytes.toString("utf8").startsWith("<svg")).toBe(true);
@@ -410,6 +413,7 @@ test("a base64 svg favicon is found", async () => {
   const icon = await normalizeIconBytes(
     candidates[0]!.inline!.bytes,
     candidates[0]!.inline!.extension,
+    DECODE,
   );
   expect(icon?.extension).toBe("svg");
   expect(icon?.bytes.toString("utf8").startsWith("<svg")).toBe(true);
@@ -509,8 +513,10 @@ test("a linked icon swapped for an outside symlink is not read", async () => {
   expect(paths(candidates)).toEqual(["icon.png"]);
   await rm(join(root, "icon.png"));
   await symlink(join(outside, "secret.png"), join(root, "icon.png"));
-  expect(await normalizeIcon(candidates[0]!.absolutePath, { containedIn: root })).toBeUndefined();
-  expect(await normalizeIcon(candidates[0]!.absolutePath)).toBeDefined();
+  expect(
+    await normalizeIcon(candidates[0]!.absolutePath, { ...DECODE, containedIn: root }),
+  ).toBeUndefined();
+  expect(await normalizeIcon(candidates[0]!.absolutePath, DECODE)).toBeDefined();
 });
 
 test("icon links with a > inside a quoted attribute are found and commented ones are not", async () => {
@@ -536,7 +542,7 @@ test("a file swapped between the containment check and the open is not read", as
     await symlink(join(outside, "secret.png"), path);
   };
   expect(
-    await normalizeIcon(join(root, "icon.png"), { containedIn: root, beforeOpen: swap }),
+    await normalizeIcon(join(root, "icon.png"), { ...DECODE, containedIn: root, beforeOpen: swap }),
   ).toBeUndefined();
 
   const html = await project({
@@ -564,7 +570,8 @@ test("svg content is checked whole and must be well formed", async () => {
       '<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd" [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>',
     ),
   ];
-  for (const bytes of accepted) expect(normalizeIconBytes(bytes, "svg")?.extension).toBe("svg");
+  for (const bytes of accepted)
+    expect(normalizeIconBytes(bytes, "svg", DECODE)?.extension).toBe("svg");
   const rejected = [
     Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><g></svg>'),
     Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><g></h></svg>'),
@@ -573,7 +580,7 @@ test("svg content is checked whole and must be well formed", async () => {
     Buffer.from('<svg a="1><g/></svg>'),
     Buffer.from("<html><svg/></html>"),
   ];
-  for (const bytes of rejected) expect(normalizeIconBytes(bytes, "svg")).toBeUndefined();
+  for (const bytes of rejected) expect(normalizeIconBytes(bytes, "svg", DECODE)).toBeUndefined();
 });
 
 test("a <!-- inside an attribute and link text inside script or style are handled", async () => {
@@ -620,9 +627,9 @@ test("a FIFO named like an icon or index.html does not block the scan", async ()
   execFileSync("mkfifo", [join(root, "public", "favicon.png")]);
   const started = Date.now();
   expect((await scanWorkspaceIcons(root)).candidates).toEqual([]);
-  expect(await normalizeIcon(join(root, "public", "favicon.png"), { containedIn: root })).toBe(
-    undefined,
-  );
+  expect(
+    await normalizeIcon(join(root, "public", "favicon.png"), { ...DECODE, containedIn: root }),
+  ).toBe(undefined);
   const linked = await project({ "index.html": '<link rel="icon" href="/icon.png">' });
   execFileSync("mkfifo", [join(linked, "icon.png")]);
   expect((await scanWorkspaceIcons(linked)).candidates).toEqual([]);
@@ -655,9 +662,9 @@ test("png data without image data or an end chunk is not a candidate", async () 
 test("an svg element with a repeated attribute is rejected", async () => {
   const svg = (attributes: string) =>
     Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" ${attributes}/>`);
-  expect(normalizeIconBytes(svg('width="1" width="2"'), "svg")).toBeUndefined();
-  expect(normalizeIconBytes(svg('xmlns:a="x" a:b="1" a:b="2"'), "svg")).toBeUndefined();
-  expect(normalizeIconBytes(svg('href="1" xlink:href="2"'), "svg")?.extension).toBe("svg");
+  expect(normalizeIconBytes(svg('width="1" width="2"'), "svg", DECODE)).toBeUndefined();
+  expect(normalizeIconBytes(svg('xmlns:a="x" a:b="1" a:b="2"'), "svg", DECODE)).toBeUndefined();
+  expect(normalizeIconBytes(svg('href="1" xlink:href="2"'), "svg", DECODE)?.extension).toBe("svg");
 });
 
 const pngLink = (bytes: Buffer, rel = "icon") =>

@@ -56,3 +56,10 @@ export function badFilterPng(width: number, height: number): Buffer {
   raw[0] = 5;
   return makePng(width, height, { raw });
 }
+
+/** A stand-in for Electron's decoder: any PNG with a readable header becomes a fixed 4x4 PNG. */
+export function stubDecodeRaster(bytes: Buffer): Buffer | undefined {
+  return bytes.length >= 24 && bytes.subarray(1, 4).toString("latin1") === "PNG"
+    ? flatPng(4, 4)
+    : undefined;
+}

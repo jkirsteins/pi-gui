@@ -2,13 +2,13 @@ import { lstat, opendir, mkdir, mkdtemp, readFile, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { encodePng } from "../../electron/workspace/workspace-icons/png";
+import { flatPng, stubDecodeRaster } from "../helpers/png-fixture";
 import {
   WorkspaceIconOwner,
   type IconWorkspace,
 } from "../../electron/workspace/workspace-icons/owner";
 
-const png = (): Buffer => encodePng({ width: 4, height: 4, data: new Uint8Array(64).fill(200) });
+const png = (): Buffer => flatPng(4, 4);
 
 async function tempDir(prefix: string): Promise<string> {
   return mkdtemp(join(tmpdir(), prefix));
@@ -31,6 +31,7 @@ function makeOwner(userDataDir: string, retryDelayMs = 500) {
   const owner = new WorkspaceIconOwner({
     userDataDir,
     pick: async () => null,
+    decodeRaster: stubDecodeRaster,
     onChanged: () => undefined,
     onScan: (path) => scans.push(path),
     scanOptions: { openDirectory: failingReader("docs", "EIO") },
@@ -140,6 +141,7 @@ test("old none found outcomes are detected once more", async () => {
     new WorkspaceIconOwner({
       userDataDir: userData,
       pick: async () => null,
+      decodeRaster: stubDecodeRaster,
       onChanged: () => undefined,
       onScan: (path) => scans.push(path),
     });
@@ -180,6 +182,7 @@ test("an unreadable favicon stores nothing and is retried", async () => {
     const owner = new WorkspaceIconOwner({
       userDataDir: userData,
       pick: async () => null,
+      decodeRaster: stubDecodeRaster,
       onChanged: () => undefined,
       onScan: (path) => scans.push(path),
       retryDelayMs: 300,
@@ -219,6 +222,7 @@ test("a corrupt icns is not usable and none is stored once", async () => {
   const owner = new WorkspaceIconOwner({
     userDataDir: userData,
     pick: async () => null,
+    decodeRaster: stubDecodeRaster,
     onChanged: () => undefined,
     onScan: (path) => scans.push(path),
     retryDelayMs: 0,

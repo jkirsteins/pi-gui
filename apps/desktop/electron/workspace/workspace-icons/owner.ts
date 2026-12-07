@@ -26,7 +26,7 @@ export interface WorkspaceIconOwnerOptions {
   readonly onChanged: () => void;
   /** Called when a scan of a project folder starts. */
   readonly onScan?: (projectPath: string) => void;
-  readonly rasterFallback?: NormalizeIconOptions["rasterFallback"];
+  readonly decodeRaster: NormalizeIconOptions["decodeRaster"];
   readonly scanOptions?: WorkspaceIconScanOptions;
   /** Reads candidate image files; tests replace it to simulate read errors. */
   readonly readFile?: NormalizeIconOptions["readFile"];
@@ -152,7 +152,7 @@ export class WorkspaceIconOwner {
     let unreadable = false;
     for (const candidate of ordered) {
       const normalizeOptions: NormalizeIconOptions = {
-        ...(this.options.rasterFallback ? { rasterFallback: this.options.rasterFallback } : {}),
+        decodeRaster: this.options.decodeRaster,
         ...(this.options.readFile ? { readFile: this.options.readFile } : {}),
         containedIn: workspace.path,
         onError: (error) => {

@@ -5,11 +5,13 @@ import { extname, join } from "node:path";
 import { promisify } from "node:util";
 import { readPinnedFile } from "./contained-file";
 import { isWellFormedSvg } from "./svg";
-import { decodePng, encodePng, fitWithin, isPng } from "./png";
+import { isPng, pngSize } from "./png";
 
 const execFileAsync = promisify(execFile);
 
 export const ICON_MAX_PIXELS = 128;
+/** The largest raster image that is decoded, by the size its header declares (1024x1024). */
+export const ICON_MAX_SOURCE_PIXELS = 1024 * 1024;
 const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
 
 export interface NormalizedIcon {
@@ -18,8 +20,8 @@ export interface NormalizedIcon {
 }
 
 export interface NormalizeIconOptions {
-  /** Decodes formats the built-in PNG decoder cannot (JPEG, unusual PNGs) to PNG bytes. */
-  readonly rasterFallback?: (bytes: Buffer, maxPixels: number) => Buffer | undefined;
+  /** Decodes an image and returns it as PNG bytes fitted within `maxSide` pixels per side. */
+  readonly decodeRaster: (bytes: Buffer, maxSide: number) => Buffer | undefined;
   /** When set, the file must resolve (symlinks followed, right before it is read) inside this folder. */
   readonly containedIn?: string;
   /** Called with the error when the file cannot be read, so the caller can tell that from a bad image. */
@@ -33,7 +35,7 @@ export interface NormalizeIconOptions {
 /** Turns a candidate image into the stored form: a PNG of at most 128x128, or an SVG kept as is. */
 export async function normalizeIcon(
   filePath: string,
-  options: NormalizeIconOptions = {},
+  options: NormalizeIconOptions,
 ): Promise<NormalizedIcon | undefined> {
   try {
     const extension = extname(filePath).toLowerCase().slice(1);
@@ -57,7 +59,7 @@ export async function normalizeIcon(
 export function normalizeIconBytes(
   bytes: Buffer,
   extension: string,
-  options: NormalizeIconOptions = {},
+  options: NormalizeIconOptions,
 ): NormalizedIcon | undefined {
   try {
     if (bytes.length === 0 || bytes.length > MAX_SOURCE_BYTES) return undefined;
@@ -76,14 +78,48 @@ function normalizeRaster(
   options: NormalizeIconOptions,
 ): NormalizedIcon | undefined {
   if (!bytes) return undefined;
-  const decoded = isPng(bytes) ? decodePng(bytes) : undefined;
-  if (decoded) return { extension: "png", bytes: encodePng(fitWithin(decoded, ICON_MAX_PIXELS)) };
-  const converted = options.rasterFallback?.(bytes, ICON_MAX_PIXELS);
-  if (!converted) return undefined;
-  const reDecoded = decodePng(converted);
-  return reDecoded
-    ? { extension: "png", bytes: encodePng(fitWithin(reDecoded, ICON_MAX_PIXELS)) }
-    : undefined;
+  const size = isPng(bytes) ? pngSize(bytes) : jpegSize(bytes);
+  if (!size || size.width < 1 || size.height < 1) return undefined;
+  if (size.width * size.height > ICON_MAX_SOURCE_PIXELS) return undefined;
+  let decoded: Buffer | undefined;
+  try {
+    decoded = options.decodeRaster(bytes, ICON_MAX_PIXELS);
+  } catch {
+    return undefined;
+  }
+  const out = decoded && isPng(decoded) ? pngSize(decoded) : undefined;
+  if (!decoded || !out || out.width > ICON_MAX_PIXELS || out.height > ICON_MAX_PIXELS) {
+    return undefined;
+  }
+  return { extension: "png", bytes: decoded };
+}
+
+/** The pixel size from the first JPEG frame header (SOF0 to SOF15), without decoding. */
+function jpegSize(bytes: Buffer): { width: number; height: number } | undefined {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
+  let offset = 2;
+  while (offset + 4 <= bytes.length) {
+    if (bytes[offset] !== 0xff) return undefined;
+    const marker = bytes[offset + 1]!;
+    if (marker === 0xff) {
+      offset += 1;
+      continue;
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      offset += 2;
+      continue;
+    }
+    const length = bytes.readUInt16BE(offset + 2);
+    const isFrame =
+      marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    if (isFrame) {
+      if (offset + 9 > bytes.length) return undefined;
+      return { height: bytes.readUInt16BE(offset + 5), width: bytes.readUInt16BE(offset + 7) };
+    }
+    if (marker === 0xd9 || marker === 0xda || length < 2) return undefined;
+    offset += 2 + length;
+  }
+  return undefined;
 }
 
 /** The largest PNG-encoded entry of an ICO file; BMP-only files yield undefined. */
