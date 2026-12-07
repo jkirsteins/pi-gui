@@ -1123,9 +1123,10 @@ export class SessionSupervisor {
     const archivedAt = nowIso();
     record.archivedAt = archivedAt;
     try {
-      await this.persistSnapshot(record);
+      // One catalog step commits the stamp, so a failure leaves memory and the catalog agreeing.
+      await this.upsertSnapshotEntry(record);
     } catch (error) {
-      // A rejected write must not leave the stamp for a later snapshot to save.
+      // Nothing was committed: the stamp must not stay for a later snapshot to save.
       if (record.archivedAt === archivedAt) record.archivedAt = undefined;
       throw error;
     }
@@ -3397,6 +3398,13 @@ export class SessionSupervisor {
   }
 
   private async persistSnapshot(record: ManagedSessionRecord): Promise<void> {
+    await this.upsertSnapshotEntry(record);
+    if (record.sessionFile) {
+      await this.catalogs.setSessionFile(record.ref, record.sessionFile);
+    }
+  }
+
+  private async upsertSnapshotEntry(record: ManagedSessionRecord): Promise<void> {
     const snapshot = buildSnapshot(record);
     await this.catalogs.sessions.upsertSession({
       sessionRef: snapshot.ref,
@@ -3408,9 +3416,6 @@ export class SessionSupervisor {
       ...(snapshot.preview !== undefined ? { previewSnippet: snapshot.preview } : {}),
       ...(record.sessionFile ? { sessionFilePath: record.sessionFile } : {}),
     });
-    if (record.sessionFile) {
-      await this.catalogs.setSessionFile(record.ref, record.sessionFile);
-    }
   }
 
   private collectSessionCommands(session: AgentSession): RuntimeCommandRecord[] {

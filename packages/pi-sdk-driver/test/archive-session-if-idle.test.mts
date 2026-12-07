@@ -1,4 +1,8 @@
 import test from "node:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import assert from "node:assert/strict";
 import { sessionKey } from "@pi-gui/session-driver";
 import { SessionSupervisor } from "../dist/session-supervisor.js";
@@ -315,4 +319,25 @@ await test("a failed archive write rolls the archive stamp back so a later snaps
   ).persistSnapshot(f.record);
   assert.equal(f.writes.length, 1);
   assert.equal((f.writes[0] as { archivedAt?: string }).archivedAt, undefined);
+});
+
+await test("a failure after the catalog entry committed leaves memory and a fresh catalog reader in agreement", async () => {
+  const f = fixture();
+  const catalogFilePath = join(await mkdtemp(join(tmpdir(), "archive-late-")), "catalogs.json");
+  const real = new JsonCatalogStore({ catalogFilePath });
+  Object.assign(f.record, { sessionFile: "/tmp/archive-probe/session.jsonl" });
+  Object.assign(f.supervisor, {
+    catalogs: Object.assign(Object.create(real) as JsonCatalogStore, {
+      setSessionFile: async () => {
+        throw new Error("disk full");
+      },
+    }),
+  });
+  const outcome = await f.supervisor.archiveSessionIfIdle(f.record.ref).then(
+    () => "archived" as const,
+    () => "rejected" as const,
+  );
+  const stored = await new JsonCatalogStore({ catalogFilePath }).sessions.getSession(f.record.ref);
+  assert.equal(Boolean(f.record.archivedAt), Boolean(stored?.archivedAt));
+  assert.equal(outcome === "archived", Boolean(stored?.archivedAt));
 });
