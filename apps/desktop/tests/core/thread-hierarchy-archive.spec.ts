@@ -152,6 +152,16 @@ test("children nest under their parent; the archive tool archives idle own child
     const history = await getSelectedTranscript(window);
     const childDraft = "中文草稿：归档和恢复后继续复核。";
     await window.getByTestId("composer").fill(childDraft);
+    const otherChildren = [incomplete, stopped].map((child) => ({
+      child,
+      draft: `${child.title} 草稿：归档和恢复后保持不变。`,
+      history: [] as Awaited<ReturnType<typeof getSelectedTranscript>>,
+    }));
+    for (const other of otherChildren) {
+      await selectSession(window, other.child.title);
+      await window.getByTestId("composer").fill(other.draft);
+      other.history = await getSelectedTranscript(window);
+    }
     await selectSession(window, parent.title);
     const parentDraft = "主任务草稿：不要改变正在运行的工作。";
     await window.getByTestId("composer").fill(parentDraft);
@@ -212,22 +222,31 @@ test("children nest under their parent; the archive tool archives idle own child
     window = await harness.firstWindow();
     await expect(window.getByTestId("composer")).toHaveValue(parentDraft);
     await window.locator(".archived-thread-group__toggle").click();
-    const archived = window.locator(
-      `.session-list--archived .session-row[data-session-id="${done.sessionId}"]`,
-    );
-    await expect(archived).toBeVisible();
-    await archived.hover();
-    await archived.getByRole("button", { name: new RegExp(`^Restore ${done.title}`) }).click();
+    for (const restored of [done, incomplete, stopped]) {
+      const archived = window.locator(
+        `.session-list--archived .session-row[data-session-id="${restored.sessionId}"]`,
+      );
+      await expect(archived).toBeVisible();
+      await archived.hover();
+      await archived
+        .getByRole("button", { name: new RegExp(`^Restore ${restored.title}`) })
+        .click();
+    }
     // The relaunch collapsed the parent again.
     await window.getByRole("button", { name: "Expand children of 主任务 A", exact: true }).click();
     await expect(
       window
         .getByRole("group", { name: "Children of 主任务 A", exact: true })
         .locator(".session-row"),
-    ).toHaveCount(1);
+    ).toHaveCount(3);
     await selectSession(window, done.title);
     await expect(window.getByTestId("composer")).toHaveValue(childDraft);
     expect(await getSelectedTranscript(window)).toEqual(history);
+    for (const other of otherChildren) {
+      await selectSession(window, other.child.title);
+      await expect(window.getByTestId("composer")).toHaveValue(other.draft);
+      expect(await getSelectedTranscript(window)).toEqual(other.history);
+    }
     expect((await getDesktopState(window)).orchestrationChildren).toHaveLength(4);
   } finally {
     await harness.close();

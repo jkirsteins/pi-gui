@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread, TranscriptMessage } from "../../contracts/desktop-state";
 import { createOrchestrationOwner } from "../../electron/orchestration/app-store-orchestration";
+import { createWorkspaceOwner } from "../../electron/workspace/app-store-workspace";
 import {
   createOrchestrationRuntimeTools,
   type OrchestrationRuntimeBridge,
@@ -65,11 +66,12 @@ function fixture(options: FixtureOptions = {}) {
       return undefined;
     },
     lastRunOutcome: () => options.lastRunOutcome ?? ("completed" as const),
-    archiveIdleSession: async (ref: SessionRef) => {
-      await options.archiveIdleSession?.(ref);
-      archiveWrites.push(sessionKey(ref));
-      archivedAt.set(ref.sessionId, timestamp);
-    },
+    archiveIdleSession:
+      options.archiveIdleSession ??
+      (async (ref: SessionRef) => {
+        archiveWrites.push(sessionKey(ref));
+        archivedAt.set(ref.sessionId, timestamp);
+      }),
     getQueuedComposerMessages: () =>
       Array.from({ length: options.queuedMessages ?? 0 }, (_, index) => ({ id: `q${index}` })),
     transcriptFor: () => options.transcript ?? workerReply,
@@ -163,15 +165,39 @@ for (const [name, options, reason] of [
 }
 
 test("a child that starts a turn before the write is refused", async () => {
+  // The real app-to-driver path: the orchestration owner's archive goes through the
+  // workspace owner, which must call the driver's idle guard, never the unguarded archive.
   const reason = "The thread is running, waiting, or has queued messages; it was not archived.";
+  let running = false;
+  const guardedWrites: string[] = [];
+  const unguardedWrites: string[] = [];
+  const driver = {
+    archiveSession: async (ref: SessionRef) => {
+      unguardedWrites.push(sessionKey(ref));
+    },
+    archiveSessionIfIdle: async (ref: SessionRef) => {
+      if (running) throw new Error(reason);
+      guardedWrites.push(sessionKey(ref));
+    },
+  };
+  const workspaceOwner = createWorkspaceOwner({
+    driver,
+    initialize: async () => undefined,
+    clearPendingAutoTitle: () => undefined,
+    unpinSession: () => undefined,
+    refreshState: async () => ({}),
+  } as unknown as Parameters<typeof createWorkspaceOwner>[0]);
   const f = await archiveOne({
-    archiveIdleSession: async () => {
-      throw new Error(reason);
+    archiveIdleSession: async (ref) => {
+      // The app's idle check has passed; now the child starts a turn.
+      running = true;
+      await workspaceOwner.archiveIdleSession(ref);
     },
   });
   expect(f.result.details.archived).toEqual([]);
   expect(f.result.details.skipped).toEqual([{ threadId: "child", reason }]);
-  expect(f.archiveWrites).toEqual([]);
+  expect(guardedWrites).toEqual([]);
+  expect(unguardedWrites).toEqual([]);
 });
 
 function tools() {

@@ -1120,8 +1120,15 @@ export class SessionSupervisor {
     }
     // Set before the first await, so a new prompt cannot slip between the busy check and the
     // write (a send in the meantime revives the thread).
-    record.archivedAt = nowIso();
-    await this.persistSnapshot(record);
+    const archivedAt = nowIso();
+    record.archivedAt = archivedAt;
+    try {
+      await this.persistSnapshot(record);
+    } catch (error) {
+      // A rejected write must not leave the stamp for a later snapshot to save.
+      if (record.archivedAt === archivedAt) record.archivedAt = undefined;
+      throw error;
+    }
     await this.emit(record, sessionUpdatedEvent(record));
   }
 

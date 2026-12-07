@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { sessionKey } from "@pi-gui/session-driver";
 import { SessionSupervisor } from "../dist/session-supervisor.js";
+import { sessionRunOutcome } from "../dist/session-supervisor-utils.js";
 
 function fixture() {
   const writes: unknown[] = [];
@@ -51,17 +52,11 @@ function fixture() {
       },
     },
   };
-  // The catalog's stopped-run marks, by session key, as the guarded archive reads them.
-  const marks = new Map<string, string>();
   const supervisor = new SessionSupervisor({
     catalogStorage: {
       sessions: {
         upsertSession: async (value: unknown) => {
           writes.push(value);
-        },
-        setStoppedReplyId: async (ref: { workspaceId: string; sessionId: string }, id?: string) => {
-          if (id === undefined) marks.delete(sessionKey(ref));
-          else marks.set(sessionKey(ref), id);
         },
       },
     } as never,
@@ -70,7 +65,7 @@ function fixture() {
     sessionKey(record.ref),
     record,
   );
-  return { supervisor, record, writes, emitted, marks };
+  return { supervisor, record, writes, emitted };
 }
 
 await test("idle archive preserves history and uses the normal archive/restore persistence path", async () => {
@@ -289,8 +284,35 @@ await test("a late edit of a message Stop cleared does not undo the user's archi
 
 await test("idle archive takes a session whose newest reply a Stop marked", async () => {
   const f = fixture();
-  f.marks.set(sessionKey(f.record.ref), "reply-1");
+  // The mark the catalog loaded into the record, on the branch's newest reply.
+  Object.assign(f.record, { stoppedReplyId: "reply-1" });
+  assert.equal(
+    sessionRunOutcome({ session: f.record.session as never, stoppedReplyId: "reply-1" }),
+    "stopped",
+  );
   await f.supervisor.archiveSessionIfIdle(f.record.ref);
   assert.ok(f.record.archivedAt);
   assert.deepEqual(f.emitted, ["sessionUpdated"]);
+});
+
+await test("a failed archive write rolls the archive stamp back so a later snapshot cannot save it", async () => {
+  const f = fixture();
+  const sessions = (f.supervisor as unknown as { catalogs: { sessions: Record<string, unknown> } })
+    .catalogs.sessions;
+  let fail = true;
+  Object.assign(sessions, {
+    upsertSession: async (value: { archivedAt?: string }) => {
+      if (fail) throw new Error("disk full");
+      f.writes.push(value);
+    },
+  });
+  await assert.rejects(f.supervisor.archiveSessionIfIdle(f.record.ref), /disk full/);
+  assert.equal(f.record.archivedAt, undefined);
+  assert.equal(f.emitted.length, 0);
+  fail = false;
+  await (
+    f.supervisor as unknown as { persistSnapshot(record: unknown): Promise<void> }
+  ).persistSnapshot(f.record);
+  assert.equal(f.writes.length, 1);
+  assert.equal((f.writes[0] as { archivedAt?: string }).archivedAt, undefined);
 });
