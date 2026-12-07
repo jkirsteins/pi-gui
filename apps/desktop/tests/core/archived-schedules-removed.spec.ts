@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
 import {
   createNamedThread,
   getDesktopState,
@@ -22,6 +23,7 @@ import {
   selectedRef,
   sessionOf,
   startStopWorkRig,
+  userMessages,
   type StopWorkRig,
 } from "../helpers/stop-work-rig";
 
@@ -225,14 +227,31 @@ test("send_message_to_thread to an archived thread is refused", async () => {
     expect(result.details?.error).toBeTruthy();
     expect(result.details?.status).not.toBe("sent");
     expect(result.details?.status).not.toBe("queued");
-    // A delivery to B would mark it running at once and start a model request, so B's own state
-    // and every agent request the model server saw (whatever its text) show whether B was reached.
-    const after = await sessionOf(rig.window, b);
-    expect(after?.archivedAt).toBeTruthy();
-    expect(after?.status).toBe("idle");
-    expect((await sessionOf(rig.window, a))?.status).toBe("idle");
+    // Barrier: a message to live thread C goes through the same delivery path after the refused
+    // one. Once its model request has arrived and the threads are idle again, a delivery to B
+    // that was only deferred would have started by now, and any agent request but C's is B's.
+    await createNamedThread(rig.window, "Thread C");
+    const c = await selectedRef(rig.window);
+    const before = rig.server.requests.length;
+    const barrier = await runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: a,
+      params: { thread_id: c.sessionId, message: "BARRIER MESSAGE" },
+    });
+    expect(barrier.details?.error).toBeUndefined();
+    const isBarrier = (request: ScriptedChatRequest) =>
+      userMessages(request).some((message) => message.includes("BARRIER MESSAGE"));
+    await expect
+      .poll(() => rig.server.requests.slice(before).some(isBarrier), { timeout: 30_000 })
+      .toBe(true);
+    for (const ref of [a, b, c]) {
+      await expect.poll(async () => (await sessionOf(rig.window, ref))?.status).toBe("idle");
+    }
+    expect((await sessionOf(rig.window, b))?.archivedAt).toBeTruthy();
     expect(
-      rig.server.requests.slice(requestsBefore).filter((request) => !isTitleRequest(request)),
+      rig.server.requests
+        .slice(requestsBefore)
+        .filter((request) => !isTitleRequest(request) && !isBarrier(request)),
     ).toEqual([]);
   } finally {
     await rig.close();
