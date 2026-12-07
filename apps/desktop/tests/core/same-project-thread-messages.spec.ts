@@ -12,6 +12,7 @@ import {
   makeWorkspace,
   runOrchestrationRuntimeTool,
   seedAgentDir,
+  selectSession,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -91,20 +92,19 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
   };
   const worktreeA = await makeWorktree();
   const worktreeB = await makeWorktree();
-  const refs = new Map<string, SessionRef>();
   const thread = async (workspaceId: string, title: string): Promise<SessionRef> => {
     const state = await window.evaluate((input) => globalThis.window.piApp.createSession(input), {
       workspaceId,
       title,
     });
     const ref = { workspaceId: state.selectedWorkspaceId!, sessionId: state.selectedSessionId! };
-    refs.set(title, ref);
     return ref;
   };
-  const select = async (title: string) => {
-    const ref = refs.get(title)!;
-    await window.evaluate((target) => globalThis.window.piApp.selectSession(target), ref);
-    await expect(window.locator(".chat-header__title")).toHaveText(title);
+  const select = (title: string) => selectSession(window, title);
+  const archive = async (title: string) => {
+    const row = window.locator(".session-row").filter({ hasText: title }).first();
+    await row.hover();
+    await row.getByLabel(`Archive ${title}`).click();
   };
   const otherId = other
     ? (await getDesktopState(window)).workspaces.find((w) => w.path === other)!.id
@@ -121,6 +121,7 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
     worktreeB,
     thread,
     select,
+    archive,
     close: async () => {
       await harness.close();
       await server.close();
@@ -168,15 +169,17 @@ test("default listing shows threads in sibling worktrees and the primary checkou
       [primary, "Primary thread", s.rootName],
       [receiver, RECEIVER_TITLE, s.worktreeB.name],
     ] as const) {
-      const entry = threads.find((thread) => thread.title === title);
-      expect(entry).toMatchObject({
+      expect(threads.find((thread) => thread.title === title)).toMatchObject({
         relationship: "other_worktree",
         threadId: idOf(ref),
         worktree,
       });
-      expect(text).toContain(`${idOf(ref)} (other_worktree`);
-      expect(text).toContain(`[worktree: ${worktree}]`);
+      const line = text.split("\n").find((row) => row.startsWith(`- ${idOf(ref)} `));
+      expect(line).toContain(`(other_worktree, `);
+      expect(line).toContain(`: ${title}`);
+      expect(line).toContain(`[worktree: ${worktree}]`);
     }
+    expect(s.rootName).not.toBe(s.worktreeB.name);
   } finally {
     await s.close();
   }
@@ -215,7 +218,15 @@ test("archived threads in sibling worktrees are not listed", async () => {
     const archived = await s.thread(s.worktreeB.id, "Archived sibling thread");
     const live = await s.thread(s.worktreeB.id, RECEIVER_TITLE);
     const caller = await s.thread(s.worktreeA.id, SENDER_TITLE);
-    await s.window.evaluate((target) => globalThis.window.piApp.archiveSession(target), archived);
+    await s.archive("Archived sibling thread");
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(s.window)).workspaces
+            .flatMap((w) => w.sessions)
+            .find((x) => x.id === archived.sessionId)?.archivedAt,
+      )
+      .toBeTruthy();
     for (const params of [{}, { workspace: s.projectName }, { workspace: "*" }]) {
       const result = await tool(s.harness, caller, "list_threads", params);
       expect(listed(result).find((t) => t.threadId === idOf(live))?.relationship).toBe(
@@ -233,15 +244,28 @@ test("threads in the caller's own worktree keep their relationship", async () =>
   const s = await setup();
   try {
     const { caller } = await threadsInWorktrees(s);
-    await s.thread(s.worktreeA.id, "Same worktree thread");
-    await tool(s.harness, caller, "create_child_thread", { prompt: "Child prompt HANG" });
+    const same = await s.thread(s.worktreeA.id, "Same worktree thread");
+    const created = await tool(s.harness, caller, "create_child_thread", {
+      prompt: "Child prompt HANG",
+    });
+    const childId = created.details?.childThreadId as string;
+    const childSessionId = created.details?.childSessionId as string;
+    expect(childId).toBeTruthy();
     const threads = listed(await tool(s.harness, caller, "list_threads", {}));
     expect(threads.find((t) => t.threadId === caller.sessionId)?.relationship).toBe("current");
     expect(threads.find((t) => t.title === "Same worktree thread")?.relationship).toBe("workspace");
-    expect(threads.filter((t) => t.relationship === "child")).toHaveLength(1);
+    expect(threads.find((t) => t.threadId === childId)?.relationship).toBe("child");
+    const own = new Set([caller.sessionId, childSessionId, same.sessionId]);
     expect(
-      threads.filter((t) => t.relationship === "other_worktree").map((t) => t.title),
-    ).not.toContain("Same worktree thread");
+      threads
+        .filter((t) => own.has(t.sessionId))
+        .map((t) => t.relationship)
+        .sort(),
+    ).toEqual(["child", "current", "workspace"]);
+    const siblingSessions = threads
+      .filter((t) => t.relationship === "other_worktree")
+      .map((t) => t.sessionId);
+    for (const id of own) expect(siblingSessions).not.toContain(id);
   } finally {
     await s.close();
   }
@@ -256,6 +280,8 @@ test("listing every project puts sibling worktrees before other projects", async
     await s.thread(s.otherId!, "Newest foreign thread");
     const threads = listed(await tool(s.harness, caller, "list_threads", { workspace: "*" }));
     const rel = threads.map((t) => t.relationship);
+    expect(threads.find((t) => t.title === "Same worktree thread")?.relationship).toBe("workspace");
+    expect(threads.find((t) => t.title === SENDER_TITLE)?.relationship).toBe("current");
     expect(rel).toContain("other_worktree");
     expect(rel).toContain("other_project");
     const last = (r: string) => rel.lastIndexOf(r);
@@ -363,9 +389,9 @@ test("a message to a running sibling leaves its queued edit alone", async () => 
     await expect(rows).toHaveCount(2);
     await expect(window.getByTestId("queued-composer-editing")).toBeVisible();
     await expect(composer).toHaveValue("Queued note 2W edited");
-    await expect(window.locator(".queued-composer-message--editing")).toContainText(
-      "Queued note 2W",
-    );
+    await expect(
+      window.locator(".queued-composer-message--editing .queued-composer-message__text"),
+    ).toHaveText("Queued note 2W");
     await expect(rows.filter({ hasText: "Hand-over 6R" })).toHaveCount(1);
   } finally {
     await s.close();

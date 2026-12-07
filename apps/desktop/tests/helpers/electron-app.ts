@@ -8,6 +8,7 @@ import { expect, type Page } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { PiDesktopApi } from "../../contracts/ipc";
+import { splitStageTitle } from "../../src/features/threads/stage-title";
 import type {
   DesktopAppState,
   NewThreadEnvironment,
@@ -1859,7 +1860,9 @@ export function reviewScopeButton(window: Page) {
 }
 
 export async function clickSession(window: Page, sessionTitle: string): Promise<void> {
-  await window.locator(".session-row__select", { hasText: sessionTitle }).click();
+  // The sidebar draws a lifecycle title as a stage badge, a task ID and the task name.
+  const rowText = splitStageTitle(sessionTitle).title;
+  await window.locator(".session-row__select", { hasText: rowText }).click();
 }
 
 export async function openNewThread(window: Page): Promise<void> {

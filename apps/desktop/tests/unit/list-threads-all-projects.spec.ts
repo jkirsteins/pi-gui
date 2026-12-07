@@ -65,12 +65,19 @@ test("naming one project is not capped", () => {
 });
 
 test("the cut keeps threads in the caller's other worktrees", () => {
-  const sibling = {
-    ...workspace("home-wt", [session("sibling", 0)]),
-    kind: "worktree",
-    rootWorkspaceId: "home",
-  } as unknown as WorkspaceRecord;
-  const withSibling = [workspaces[0]!, sibling, workspaces[1]!];
+  const linked = (id: string, sessions: readonly SessionRecord[]) =>
+    ({
+      ...workspace(id, sessions),
+      kind: "worktree",
+      rootWorkspaceId: "home",
+    }) as unknown as WorkspaceRecord;
+  const linkedCaller = { workspaceId: "home-a", sessionId: "caller" };
+  const withSibling = [
+    workspace("home", [session("primary", 1)]),
+    linked("home-a", [session("caller", 0)]),
+    linked("home-b", [session("sibling", 2)]),
+    workspaces[1]!,
+  ];
   const host = {
     orchestrationChildren: () => [],
     orchestrationState: () => ({ workspaces: withSibling, orchestrationChildren: [] }),
@@ -82,13 +89,18 @@ test("the cut keeps threads in the caller's other worktrees", () => {
   };
   const result = createOrchestrationOwner(
     host as unknown as Parameters<typeof createOrchestrationOwner>[0],
-  ).listThreadsToolResult(callerRef, "*");
+  ).listThreadsToolResult(linkedCaller, "*");
   const threads = result.details.threads ?? [];
   expect(threads).toHaveLength(MAX_ALL_PROJECT_THREADS);
   expect(threads[0]).toMatchObject({ threadId: "caller", relationship: "current" });
   expect(threads[1]).toMatchObject({
-    threadId: "home-wt:sibling",
+    threadId: "home-b:sibling",
     relationship: "other_worktree",
   });
-  expect(result.details.omittedThreadCount).toBe(52);
+  expect(threads[2]).toMatchObject({
+    threadId: "home:primary",
+    relationship: "other_worktree",
+  });
+  expect(threads.slice(3).every((thread) => thread.relationship === "other_project")).toBe(true);
+  expect(result.details.omittedThreadCount).toBe(53);
 });
