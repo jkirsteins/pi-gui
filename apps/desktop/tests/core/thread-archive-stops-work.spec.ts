@@ -28,9 +28,10 @@ import {
 const FOLLOW_UP = "QUEUED FOLLOW-UP: keep going";
 
 async function savedTaskIds(userDataDir: string): Promise<string[]> {
-  const saved = JSON.parse(await readFile(join(userDataDir, "scheduled-tasks.json"), "utf8"));
-  const tasks: { id: string }[] = Array.isArray(saved) ? saved : (saved.tasks ?? []);
-  return tasks.map((task) => task.id);
+  const saved = JSON.parse(await readFile(join(userDataDir, "scheduled-tasks.json"), "utf8")) as {
+    tasks: { id: string }[];
+  };
+  return saved.tasks.map((task) => task.id);
 }
 
 test("archiving a parent stops its running child, drops its queued message and deletes its schedule", async () => {

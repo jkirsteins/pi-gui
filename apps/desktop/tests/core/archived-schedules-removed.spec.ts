@@ -31,7 +31,7 @@ interface SavedFile {
 }
 
 async function readSaved(userDataDir: string): Promise<SavedFile> {
-  return JSON.parse(await readFile(join(userDataDir, "scheduled-tasks.json"), "utf8"));
+  return JSON.parse(await readFile(join(userDataDir, "scheduled-tasks.json"), "utf8")) as SavedFile;
 }
 
 async function savedTaskIds(userDataDir: string): Promise<string[]> {
