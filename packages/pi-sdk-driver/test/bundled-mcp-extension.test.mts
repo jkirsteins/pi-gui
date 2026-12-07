@@ -24,12 +24,19 @@ function fakePi() {
   return { pi: pi as unknown as ExtensionAPI, registered, handlers };
 }
 
+type Extension = ReturnType<typeof bundledMcpExtension>;
+
+/** Runs the extension's factory, which pi calls with its API when it loads the extension. */
+async function load(extension: Extension, pi: ExtensionAPI): Promise<void> {
+  await (extension.factory as unknown as (api: ExtensionAPI) => unknown)(pi);
+}
+
 const address: SharedMcpServerAddress = {
   url: "http://127.0.0.1:4000/mcp/route",
   headers: { Authorization: "Bearer t" },
 };
 
-test("an offer on the event bus is accepted with the address main gives and left alone when main declines", async () => {
+await test("an offer on the event bus is accepted with the address main gives and left alone when main declines", async () => {
   const requests: SharedMcpServerRequest[] = [];
   let answer: Promise<SharedMcpServerAddress> | undefined = Promise.resolve(address);
   const extension = bundledMcpExtension(
@@ -40,7 +47,7 @@ test("an offer on the event bus is accepted with the address main gives and left
     },
   );
   const { pi } = fakePi();
-  await extension.factory(pi);
+  await load(extension, pi);
 
   const offer = {
     name: "backlog",
@@ -64,7 +71,7 @@ test("an offer on the event bus is accepted with the address main gives and left
   assert.equal(requests.length, 2);
 });
 
-test("a scoped local server is registered by its shared address when the session starts", async () => {
+await test("a scoped local server is registered by its shared address when the session starts", async () => {
   const config: McpServerConfig = {
     command: "/app",
     args: ["server.js"],
@@ -84,7 +91,7 @@ test("a scoped local server is registered by its shared address when the session
     },
   );
   const { pi, registered, handlers } = fakePi();
-  await extension.factory(pi);
+  await load(extension, pi);
   assert.deepEqual(
     registered.map((entry) => entry.name),
     ["remote"],
@@ -105,14 +112,14 @@ test("a scoped local server is registered by its shared address when the session
   });
 });
 
-test("a scoped local server runs as a local command when main gives no address", async () => {
+await test("a scoped local server runs as a local command when main gives no address", async () => {
   const config: McpServerConfig = { command: "/app", args: ["server.js"] };
   const extension = bundledMcpExtension(
     () => [{ name: "browser", config, scope: "thread" }],
     () => undefined,
   );
   const { pi, registered, handlers } = fakePi();
-  await extension.factory(pi);
+  await load(extension, pi);
   await handlers.get("session_start")?.(
     {},
     { cwd: "/w", sessionManager: { getSessionId: () => "s", getCwd: () => "/w" } },
