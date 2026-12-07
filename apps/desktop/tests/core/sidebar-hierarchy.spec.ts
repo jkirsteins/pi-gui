@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
@@ -10,6 +10,7 @@ import {
   makeWorkspace,
   seedAgentDir,
   seedNamedTextSessionFixture,
+  writeTinyPng,
   type DesktopHarness,
 } from "../helpers/electron-app";
 import type { SessionContext } from "../helpers/session-event-test-helpers";
@@ -30,6 +31,8 @@ interface SidebarFixture {
   readonly workspacePath: string;
   /** The row of the thread with this title, wherever the sidebar draws it. */
   row(title: string): Locator;
+  /** The second folder's path when `iconFolders` is set. */
+  readonly plainWorkspacePath?: string;
   /** The session as the event helpers address it. */
   context(title: string): SessionContext;
 }
@@ -39,6 +42,8 @@ interface SidebarOptions {
   readonly expand?: readonly string[];
   /** Thread selected at launch. */
   readonly selected?: string;
+  /** Gives the main folder a project icon, and adds a second folder with a thread and no icon. */
+  readonly iconFolders?: boolean;
 }
 
 /**
@@ -54,6 +59,17 @@ async function launchSidebar(
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("sidebar-hierarchy");
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  let plainWorkspacePath: string | undefined;
+  if (options.iconFolders) {
+    await mkdir(join(workspacePath, "build"), { recursive: true });
+    await writeTinyPng(join(workspacePath, "build", "icon.png"));
+    plainWorkspacePath = await makeWorkspace("sidebar-hierarchy-plain");
+    await seedNamedTextSessionFixture(agentDir, plainWorkspacePath, {
+      title: "Plain folder thread",
+      userText: "hierarchy layout",
+      assistantText: "Plain folder thread reply",
+    });
+  }
   const sessionIds = new Map<string, string>();
   for (const thread of threads) {
     const fixture = await seedNamedTextSessionFixture(agentDir, workspacePath, {
@@ -115,7 +131,7 @@ async function launchSidebar(
   );
   const harness = await launchDesktop(userDataDir, {
     agentDir,
-    initialWorkspaces: [workspacePath],
+    initialWorkspaces: plainWorkspacePath ? [workspacePath, plainWorkspacePath] : [workspacePath],
     testMode: "background",
     scrubProviderEnv: true,
   });
@@ -176,7 +192,14 @@ async function launchSidebar(
     },
     title,
   });
-  return { harness, window, workspacePath, row, context };
+  return {
+    harness,
+    window,
+    workspacePath,
+    ...(plainWorkspacePath ? { plainWorkspacePath } : {}),
+    row,
+    context,
+  };
 }
 
 /** Left edge of an element's box, in window pixels. */
@@ -245,6 +268,46 @@ test("section headers line up in workspace grouping", async () => {
     ];
     expectClose(labelStarts[1]!, labelStarts[0]!, "Pinned label vs folder label");
     expectClose(labelStarts[2]!, labelStarts[0]!, "Archived label vs folder label");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a folder with a project icon lines up with one without", async () => {
+  test.setTimeout(90_000);
+  const { harness, window, workspacePath, plainWorkspacePath } = await launchSidebar(
+    "workspace",
+    [{ title: "Pinned one", pin: true }, { title: "Folder thread one" }],
+    { iconFolders: true },
+  );
+  try {
+    const iconFolder = window.locator(`.workspace-group[data-workspace-id="${workspacePath}"]`);
+    const plainFolder = window.locator(
+      `.workspace-group[data-workspace-id="${plainWorkspacePath}"]`,
+    );
+    const projectIcon = iconFolder.locator(".workspace-row__project-icon");
+    await expect(projectIcon).toBeVisible();
+    await expect
+      .poll(() => projectIcon.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(plainFolder.locator(".workspace-row__project-icon")).toHaveCount(0);
+    await expect(plainFolder.locator(".session-row")).toHaveCount(1);
+
+    const pinnedLabel = window.locator(".pinned-thread-group__head").getByText("Pinned", {
+      exact: true,
+    });
+    const labelStart = await textStart(pinnedLabel);
+    expectClose(await boxLeft(projectIcon), labelStart, "project icon vs Pinned label");
+    expectClose(
+      await textStart(plainFolder.locator(".workspace-row__name")),
+      labelStart,
+      "plain folder name vs Pinned label",
+    );
+    expectClose(
+      await boxLeft(iconFolder.locator(".workspace-row__icon svg:visible")),
+      await boxLeft(plainFolder.locator(".workspace-row__icon svg:visible")),
+      "folder icon starts",
+    );
   } finally {
     await harness.close();
   }

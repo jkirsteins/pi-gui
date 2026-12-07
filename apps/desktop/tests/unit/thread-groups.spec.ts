@@ -726,3 +726,33 @@ test("ready mark priority", () => {
     parent: "none",
   });
 });
+
+test("a finished task's row is never marked waiting", () => {
+  const indicators = indicatorsFor(
+    [
+      session("done", "[Done] Ship it", { updatedAt: isoDaysAgo(0) }),
+      session("closed", "[Closed] Drop it", { updatedAt: isoDaysAgo(0) }),
+      session("closedUnseen", "[Closed] Drop it too", {
+        updatedAt: isoDaysAgo(0),
+        hasUnseenUpdate: true,
+      }),
+      session("doneParent", "[Done] Parent", { updatedAt: isoDaysAgo(0) }),
+      session("child", "Child", { updatedAt: isoDaysAgo(0) }),
+      session("merged", "[Merged] Land it", { updatedAt: isoDaysAgo(0) }),
+      session("mergedParent", "[Merged] Parent", { updatedAt: isoDaysAgo(0) }),
+      session("mergedChild", "Child of merged", { updatedAt: isoDaysAgo(0) }),
+      session("monitor", "[Monitor] Watch it", { updatedAt: isoDaysAgo(0) }),
+    ],
+    [link("a", "doneParent", "child"), link("b", "mergedParent", "mergedChild")],
+    ["done", "closed", "closedUnseen", "child", "merged", "mergedChild", "monitor"],
+  );
+  expect([
+    indicators.done,
+    indicators.closed,
+    indicators.closedUnseen,
+    indicators.doneParent,
+    indicators.merged,
+    indicators.mergedParent,
+    indicators.monitor,
+  ]).toEqual(["none", "none", "unseen", "none", "none", "none", "waiting"]);
+});

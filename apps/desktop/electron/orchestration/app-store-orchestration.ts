@@ -1,3 +1,4 @@
+import { parentFlag } from "./child-parent-flag";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -75,7 +76,6 @@ const launchingChildren = new Set<string>();
  * Children their parent stopped with stop_child_thread, by session key, until they run again.
  * Such a child counts as finished for archive_child_threads whatever its last run's outcome.
  */
-const stoppedByParent = new Set<string>();
 const execFileAsync = promisify(execFile);
 
 interface OrchestrationStateView {
@@ -107,14 +107,8 @@ interface OrchestrationOwnerHost {
   ensureSessionReady(sessionRef: SessionRef): Promise<SessionSnapshot | undefined>;
   /** The driver's report of how the session's newest assistant reply ended. */
   lastRunOutcome(sessionRef: SessionRef): SessionRunOutcome | undefined;
-  /**
-   * Archives only if the driver confirms nothing is in flight and the last run outcome
-   * is still `expect.lastRunOutcome`; throws otherwise.
-   */
-  archiveIdleSession(
-    sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome?: SessionRunOutcome },
-  ): Promise<void>;
+  /** Archives only if the driver confirms nothing is in flight; throws otherwise. */
+  archiveIdleSession(sessionRef: SessionRef): Promise<void>;
   /**
    * The Stop button's steps for a thread that is running or has queued messages; returns
    * whether there was anything to stop. `dropNotice` forgets the notice owed to its parent.
@@ -131,6 +125,7 @@ interface OrchestrationOwnerHost {
   ): () => void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  isBuiltinExtensionEnabled(name: string): boolean;
   getQueuedComposerMessages(
     sessionRef: SessionRef,
   ): readonly import("../../contracts/desktop-state").QueuedComposerMessage[];
@@ -300,8 +295,12 @@ async function createChildThreadRecord(
   }
   try {
     const createOptions = await store.buildCreateSessionOptions(input.parentWorkspaceId);
+    const parentFlags = parentFlag(input.parentSessionId, (name) =>
+      store.isBuiltinExtensionEnabled(name),
+    );
     const session = await store.driver.createSession(workspace, {
       ...createOptions,
+      ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),
       title: titleFromPrompt(prompt),
     });
     const childRef = session.ref;
@@ -718,7 +717,7 @@ async function archiveChildThreadsToolResult(
   for (const threadId of new Set(threadIds)) {
     try {
       const child = ownDirectChild(store, parentRef, threadId);
-      await archiveFinishedChild(store, child);
+      await archiveIdleChild(store, child);
       updateChildSupervisionLoop(store, child.id, "stop", "Child thread archived.");
       archived.push(child.id);
     } catch (error) {
@@ -764,7 +763,6 @@ async function stopChildThreadToolResult(
     const stopped = await store.stopThreadRunIfBusy(ref, { dropNotice: true });
     const parentTitle = store.sessionFromState(parentRef)?.title ?? parentRef.sessionId;
     await store.appendThreadNote(ref, `Stopped by parent thread "${parentTitle}": ${input.reason}`);
-    stoppedByParent.add(sessionKey(ref));
     updateChildSupervisionLoop(store, child.id, "stop", `Stopped by parent: ${input.reason}`);
     await store.persistUiState();
     store.emit();
@@ -809,11 +807,11 @@ function ownDirectChild(
 }
 
 /**
- * The app decides that a child's work is finished; the driver only guarantees that
- * nothing is in flight and the run outcome it saw is unchanged at the moment of the
- * write. A child that starts or stops a turn after the check is refused by the driver.
+ * The app checks that a child is idle whatever its last run outcome; the driver
+ * guarantees nothing is in flight at the moment of the write. A child that starts a
+ * turn after the check is refused by the driver.
  */
-async function archiveFinishedChild(
+async function archiveIdleChild(
   store: OrchestrationOwnerHost,
   child: OrchestrationChildThread,
 ): Promise<void> {
@@ -823,12 +821,9 @@ async function archiveFinishedChild(
   // Opening a cold child awaits; the user may have restored a grandchild or archived the
   // child meanwhile, so every check runs again once the session is ready.
   assertArchivableChild(store, ref);
-  const unfinished = unfinishedChildReason(store, ref);
-  if (unfinished) throw new Error(`${unfinished}; it was not archived.`);
-  // The app's copy of the outcome can trail the runtime; the driver re-checks it at the write.
-  await store.archiveIdleSession(ref, {
-    lastRunOutcome: stoppedByParent.has(sessionKey(ref)) ? store.lastRunOutcome(ref) : "completed",
-  });
+  const busy = busyChildReason(store, ref);
+  if (busy) throw new Error(`${busy}; it was not archived.`);
+  await store.archiveIdleSession(ref);
 }
 
 function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): void {
@@ -846,23 +841,14 @@ function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): 
   if (openDescendant) throw new Error("This child has its own unarchived child threads.");
 }
 
-/**
- * Finished means idle with an empty queue, and the driver reports the newest reply
- * completed normally: not stopped, failed, cut off, or followed by an unanswered message.
- */
-function unfinishedChildReason(store: OrchestrationOwnerHost, ref: SessionRef): string | undefined {
+/** Busy means running, with queued messages, or not yet started; any last run outcome is idle. */
+function busyChildReason(store: OrchestrationOwnerHost, ref: SessionRef): string | undefined {
   const session = store.sessionFromState(ref);
-  const status = session ? toOrchestrationStatus(session.status, ref, store) : "failed";
+  if (!session) return "Child thread was not found";
+  const status = toOrchestrationStatus(session.status, ref, store);
   if (status === "running" || status === "waiting")
     return "Child thread is running or has queued messages";
   if (status === "queued") return "Child thread has not started its work";
-  if (status === "failed") return "Child thread's last run failed";
-  // Its parent ended this child's work on purpose; how the cut-off run ended does not matter.
-  if (stoppedByParent.has(sessionKey(ref))) return undefined;
-  const outcome = store.lastRunOutcome(ref);
-  if (outcome === "stopped") return "Child thread's last run was stopped before it finished";
-  if (outcome === "incomplete") return "Child thread's last turn did not end with a reply";
-  if (outcome !== "completed") return "Child thread's last run did not complete";
   return undefined;
 }
 
@@ -874,7 +860,7 @@ function listThreadsToolResult(
   store.replaceOrchestrationChildren(projectOrchestrationChildren(store));
   const listed = workspace
     ? listThreadsInWorkspaces(store, parentRef, workspace)
-    : listThreadsForContext(store, parentRef);
+    : listThreadsWithSiblingWorktrees(store, parentRef);
   if (typeof listed === "string") {
     return {
       content: [{ type: "text", text: listed }],
@@ -960,6 +946,7 @@ async function sendMessageToThreadToolResult(
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
   const targetProject = projectOf(workspaces, target.sessionRef.workspaceId);
   const crossProject = senderProject?.id !== targetProject?.id;
+  const outsideListing = target.outsideListing === true;
   const reporterBefore = store
     .orchestrationChildren()
     .find(
@@ -975,11 +962,12 @@ async function sendMessageToThreadToolResult(
     expectChildNotice(store, target.child.id, false);
     await store.persistUiState();
   }
-  const delivered = crossProject
+  const delivered = outsideListing
     ? formatCrossProjectMessage(
         {
           project: senderProject?.name ?? parentRef.workspaceId,
           threadId: sessionKey(parentRef),
+          ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
         },
         input.message,
       )
@@ -987,9 +975,9 @@ async function sendMessageToThreadToolResult(
   // An urgent message steers a running recipient: pi hands it over once the current tool
   // calls finish, before the next model call. For an idle recipient it makes no difference.
   const deliverAs = input.urgent ? "steer" : "followUp";
-  // Another project's thread may be mid-edit by the user; leave its composer alone.
+  // A thread outside the caller's worktree may be mid-edit by the user; leave its composer alone.
   const deliver = () =>
-    crossProject
+    outsideListing
       ? store.deliverBackgroundInstruction(target.sessionRef, delivered, {
           rollbackOnError: true,
           deliverAs,
@@ -1251,9 +1239,6 @@ function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDr
     return;
   }
   const key = sessionKey(event.sessionRef);
-  if (stoppedByParent.has(key) && store.sessionFromState(event.sessionRef)?.status === "running") {
-    stoppedByParent.delete(key);
-  }
   const child = store
     .orchestrationChildren()
     .find((entry) => entry.noticeDue && sessionKey(childSessionRef(entry)) === key);
@@ -1808,6 +1793,8 @@ type ThreadListEntry = OrchestrationThreadListEntry;
 interface ResolvedThreadTarget {
   readonly sessionRef: SessionRef;
   readonly child?: OrchestrationChildThread;
+  /** The thread is not in the caller's own listing, so it gets background delivery and a header. */
+  readonly outsideListing?: boolean;
 }
 
 function createChildThreadErrorResult(
@@ -2039,6 +2026,48 @@ function listThreadsForContext(
   return [...entries.values()].sort(compareThreadListEntries);
 }
 
+function listThreadsWithSiblingWorktrees(
+  store: OrchestrationOwnerHost,
+  parentRef: SessionRef,
+): readonly ThreadListEntry[] {
+  const own = listThreadsForContext(store, parentRef);
+  const entries = new Map(own.map((thread) => [sessionKey(thread), thread] as const));
+  const workspaces = store.orchestrationState().workspaces;
+  const callerProject = projectOf(workspaces, parentRef.workspaceId);
+  for (const workspace of workspaces) {
+    if (projectOf(workspaces, workspace.id)?.id !== callerProject?.id) continue;
+    for (const thread of outsideThreadEntries(workspaces, workspace, callerProject)) {
+      if (!entries.has(sessionKey(thread))) entries.set(sessionKey(thread), thread);
+    }
+  }
+  return [...entries.values()].sort(compareThreadListEntries);
+}
+
+/** Non-archived threads of a workspace outside the caller's own listing, by `workspaceId:sessionId`. */
+function outsideThreadEntries(
+  workspaces: DesktopAppState["workspaces"],
+  workspace: DesktopAppState["workspaces"][number],
+  callerProject: DesktopAppState["workspaces"][number] | undefined,
+): readonly ThreadListEntry[] {
+  const project = projectOf(workspaces, workspace.id);
+  const sameProject = project?.id === callerProject?.id;
+  return workspace.sessions
+    .filter((session) => !session.archivedAt)
+    .map((session) => ({
+      threadId: sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+      workspaceId: workspace.id,
+      sessionId: session.id,
+      title: session.title,
+      status: session.status,
+      relationship: sameProject ? "other_worktree" : "other_project",
+      ...(sameProject
+        ? { worktree: workspace.name }
+        : { project: project?.name ?? workspace.name }),
+      updatedAt: session.updatedAt,
+      preview: session.preview ?? "",
+    }));
+}
+
 /**
  * Threads in the projects `workspace` names: a name, path or id, or `*` for all of them.
  * The caller's own project lists exactly as {@link listThreadsForContext} does; other
@@ -2073,34 +2102,16 @@ function listThreadsInWorkspaces(
   }
   const callerProject = projectOf(workspaces, parentRef.workspaceId);
   for (const entry of matches) {
-    const project = projectOf(workspaces, entry.id);
-    // The caller's own project lists only what its default listing shows, as on main.
-    if (project?.id === callerProject?.id) continue;
-    for (const session of entry.sessions) {
-      const ref = { workspaceId: entry.id, sessionId: session.id };
-      const key = sessionKey(ref);
-      if (session.archivedAt || entries.has(key)) {
-        continue;
-      }
-      entries.set(key, {
-        threadId: key,
-        workspaceId: entry.id,
-        sessionId: session.id,
-        title: session.title,
-        status: session.status,
-        relationship: "other_project",
-        project: project?.name ?? entry.name,
-        updatedAt: session.updatedAt,
-        preview: session.preview ?? "",
-      });
+    for (const thread of outsideThreadEntries(workspaces, entry, callerProject)) {
+      if (!entries.has(sessionKey(thread))) entries.set(sessionKey(thread), thread);
     }
   }
   return [...entries.values()].sort(compareThreadListEntries);
 }
 
 /**
- * A thread in another project, named by the `workspaceId:sessionId` id list_threads gives it.
- * Threads of the caller's own project resolve only through its own listing, as before.
+ * A thread outside the caller's own listing, in another worktree or project, named by the
+ * `workspaceId:sessionId` id list_threads gives it. A bare session id does not resolve here.
  */
 function resolveOtherProjectThread(
   store: OrchestrationOwnerHost,
@@ -2108,15 +2119,18 @@ function resolveOtherProjectThread(
   threadId: string,
 ): ResolvedThreadTarget | string {
   const workspaces = store.orchestrationState().workspaces;
-  const callerProject = projectOf(workspaces, parentRef.workspaceId);
   for (const workspace of workspaces) {
-    if (projectOf(workspaces, workspace.id)?.id === callerProject?.id) continue;
     const session = workspace.sessions.find(
       (entry) =>
         !entry.archivedAt &&
         sessionKey({ workspaceId: workspace.id, sessionId: entry.id }) === threadId,
     );
-    if (session) return { sessionRef: { workspaceId: workspace.id, sessionId: session.id } };
+    if (session) {
+      return {
+        sessionRef: { workspaceId: workspace.id, sessionId: session.id },
+        outsideListing: true,
+      };
+    }
   }
   return `Unknown thread: ${threadId}`;
 }
@@ -2142,14 +2156,16 @@ function compareThreadListEntries(left: ThreadListEntry, right: ThreadListEntry)
   return left.title.localeCompare(right.title);
 }
 
+const RELATIONSHIP_RANK: Record<ThreadListEntry["relationship"], number> = {
+  current: 0,
+  child: 1,
+  workspace: 2,
+  other_worktree: 3,
+  other_project: 4,
+};
+
 function relationshipRank(relationship: ThreadListEntry["relationship"]): number {
-  if (relationship === "current") {
-    return 0;
-  }
-  if (relationship === "child") {
-    return 1;
-  }
-  return relationship === "workspace" ? 2 : 3;
+  return RELATIONSHIP_RANK[relationship];
 }
 
 function threadListSupervisionFields(
@@ -2213,6 +2229,7 @@ function formatThreadList(threads: readonly ThreadListEntry[]): string {
       (thread) =>
         `- ${thread.threadId} (${thread.relationship}, ${thread.status}): ${thread.title}` +
         (thread.project ? ` [project: ${thread.project}]` : "") +
+        (thread.worktree ? ` [worktree: ${thread.worktree}]` : "") +
         (thread.supervisionGate
           ? ` [gate=${thread.supervisionGate}: ${thread.supervisionReason ?? "monitoring"}]`
           : "") +

@@ -3,17 +3,26 @@ import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
+import { recordActionError } from "./action-error-scope";
 import { readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join, resolve, sep } from "node:path";
 import {
   applyHostUiRequestToExtensionUiState,
+  type BundledMcpServer,
+  type BundledMcpServerState,
+  readBundledMcpStatus,
+  signInBundledMcpServer,
+  signOutBundledMcpServer,
   type GenerateThreadTitleOptions,
+  type PickWorkspaceIconOptions,
   isExtensionUiDialogRequest,
   type McpCliResult,
   PiSdkDriver,
   type PiSdkDriverConfig,
   SessionLeasedError,
+  type SharedMcpServer,
+  type SharedMcpServersLost,
 } from "@pi-gui/pi-sdk-driver";
 import type { SessionCatalogEntry } from "@pi-gui/catalogs";
 import {
@@ -98,6 +107,9 @@ import {
   writePersistedUiState,
 } from "../persistence/app-store-persistence";
 import { AttachmentStore } from "../persistence/attachment-store";
+import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
+import { WorkspaceIconOwner } from "../workspace/workspace-icons/owner";
+import { bundledMcpServerTarget, mcpNamespace } from "../mcp/bundled-mcp-servers";
 import {
   type PendingRuntimeCommandExecution,
   getLearnedCommandCompatibility,
@@ -158,6 +170,7 @@ import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
+import { flagsForOpening } from "../orchestration/child-parent-flag";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
   createOrchestrationOwner,
@@ -196,8 +209,11 @@ export interface DesktopAppStoreOptions {
   readonly initialWorkspacePaths: readonly string[];
   readonly getWindow?: () => BrowserWindow | null;
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
+  /** A built-in extension was switched on or off in Settings. */
+  readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
   readonly driverOptions?: Pick<
     PiSdkDriverConfig,
+    | "additionalSkillPaths"
     | "builtinExtensions"
     | "desktopExtensions"
     | "onTurnCaptureBoundary"
@@ -208,6 +224,26 @@ export interface DesktopAppStoreOptions {
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
   ) => Promise<string | null | undefined>;
+  /** Tests answer the icon choice here instead of asking a model; undefined falls through. */
+  readonly pickWorkspaceIconOverride?: (
+    workspace: WorkspaceRef,
+    options: PickWorkspaceIconOptions,
+  ) => Promise<string | null | undefined>;
+  /** Called when a workspace icon scan of this project folder starts. */
+  readonly onWorkspaceIconScan?: (projectPath: string) => void;
+  /** MCP servers pi-gui adds to every thread; each can be switched off in Settings. */
+  readonly bundledMcpServers?: readonly BundledMcpServer[];
+  /** The MCP hub's side of the bundled servers it runs once per scope. */
+  readonly sharedMcp?: {
+    /** The address of a server for a session, or of an offered one; see `SharedMcpServer`. */
+    readonly sharedMcpServer: SharedMcpServer;
+    /** Tells sessions when the hub exits, so they drop its addresses. */
+    readonly onHubLost: SharedMcpServersLost;
+    /** Where Settings reads a local server's saved answers; undefined when the hub does not run it. */
+    readonly statusConfig: (name: string) => Promise<BundledMcpServer["config"] | undefined>;
+    /** Stops every running copy of a server. */
+    readonly stop: (name: string) => Promise<void>;
+  };
 }
 
 export class DesktopAppStore {
@@ -273,6 +309,8 @@ export class DesktopAppStore {
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
+  private readonly workspaceIcons: WorkspaceIconOwner;
+  private workspaceIconRefresh: Promise<unknown> = Promise.resolve();
   private readonly sessionState = new SessionStateMap();
   private readonly mcpCards: McpThreadCards;
   private mcpStatus:
@@ -310,20 +348,43 @@ export class DesktopAppStore {
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
+  private readonly bundledMcpServers: readonly BundledMcpServer[];
+  private readonly sharedMcp: DesktopAppStoreOptions["sharedMcp"];
+  /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
+  private readonly bundledMcpServerSwitches = new Map<string, boolean>();
+  private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
 
   constructor(options: DesktopAppStoreOptions) {
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
+    this.bundledMcpServers = options.bundledMcpServers ?? [];
+    this.sharedMcp = options.sharedMcp;
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
     const driverOptions: PiSdkDriverConfig = {
       catalogStorage: this.catalogStore,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
+      ...(options.sharedMcp
+        ? {
+            sharedMcpServer: options.sharedMcp.sharedMcpServer,
+            onSharedMcpServersLost: options.sharedMcp.onHubLost,
+          }
+        : {}),
+      bundledMcpServers: () =>
+        this.bundledMcpServers.filter((server) => this.isBundledMcpServerEnabled(server.name)),
       extensionFlagValuesForSession: (sessionRef) =>
-        this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
+        flagsForOpening(
+          sessionRef,
+          this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
+          this.state.orchestrationChildren,
+          (name) => !this.disabledBuiltinExtensions.has(name),
+        ),
       ...(options.generateThreadTitleOverride
         ? { generateThreadTitleOverride: options.generateThreadTitleOverride }
+        : {}),
+      ...(options.pickWorkspaceIconOverride
+        ? { pickWorkspaceIconOverride: options.pickWorkspaceIconOverride }
         : {}),
     };
 
@@ -337,9 +398,25 @@ export class DesktopAppStore {
     this.uiStateFilePath = join(options.userDataDir, "ui-state.json");
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
+    this.workspaceIcons = new WorkspaceIconOwner({
+      userDataDir: options.userDataDir,
+      pick: (workspace, request, signal) =>
+        this.driver.pickWorkspaceIcon(
+          { workspaceId: workspace.id, path: workspace.path, displayName: workspace.name },
+          { projectName: request.projectName, candidates: request.candidatePaths, signal },
+        ),
+      onChanged: () => {
+        this.workspaceIconRefresh = this.refreshState().catch((error: unknown) => {
+          console.warn("[app-store] refresh after a workspace icon change failed", error);
+        });
+      },
+      rasterFallback: decodeWithElectron,
+      ...(options.onWorkspaceIconScan ? { onScan: options.onWorkspaceIconScan } : {}),
+    });
     this.initialWorkspacePaths = options.initialWorkspacePaths;
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
+    this.onBuiltinExtensionToggled = options.onBuiltinExtensionToggled;
 
     this.mcpCards = new McpThreadCards(
       {
@@ -500,6 +577,10 @@ export class DesktopAppStore {
           (entry) => entry !== key,
         );
       },
+      workspaceIcons: {
+        detect: (workspaceId) => this.workspaceIcons.detect(this.iconWorkspace(workspaceId)),
+        hide: (workspaceId) => this.workspaceIcons.hide(this.iconWorkspace(workspaceId).id),
+      },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -542,8 +623,8 @@ export class DesktopAppStore {
         orchestrationChildren: structuredClone(this.state.orchestrationChildren),
       }),
       lastRunOutcome: (ref) => this.sessionState.lastRunOutcomeBySession.get(sessionKey(ref)),
-      archiveIdleSession: async (ref, expect) => {
-        await this.workspaceOwner.archiveIdleSession(ref, expect);
+      archiveIdleSession: async (ref) => {
+        await this.workspaceOwner.archiveIdleSession(ref);
       },
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
@@ -562,6 +643,7 @@ export class DesktopAppStore {
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
         const key = sessionKey(snapshot.ref);
@@ -950,6 +1032,35 @@ export class DesktopAppStore {
   }
 
   /* ── Workspace methods (delegated) ─────────────────────── */
+
+  /** Serves `pi-workspace-icon:` requests from the stored icons. */
+  workspaceIconResponse(url: string): Promise<Response> {
+    return this.workspaceIcons.iconResponse(url);
+  }
+
+  /** Resolves when pending icon detections and the state refreshes they caused are done. */
+  async workspaceIconsSettled(): Promise<void> {
+    await this.workspaceIcons.idle();
+    await this.workspaceIconRefresh;
+  }
+
+  async hideWorkspaceIcon(workspaceId: string): Promise<DesktopAppState> {
+    return this.workspaceOwner.hideWorkspaceIcon(workspaceId);
+  }
+
+  async detectWorkspaceIcon(workspaceId: string): Promise<DesktopAppState> {
+    return this.workspaceOwner.detectWorkspaceIcon(workspaceId);
+  }
+
+  /** The project a workspace shows its icon for: a worktree uses its root project. */
+  private iconWorkspace(workspaceId: string): { id: string; path: string; name: string } {
+    const record = this.state.workspaces.find((entry) => entry.id === workspaceId);
+    const root = record?.rootWorkspaceId
+      ? this.state.workspaces.find((entry) => entry.id === record.rootWorkspaceId)
+      : record;
+    if (!root) throw new Error(`Unknown workspace: ${workspaceId}`);
+    return { id: root.id, path: root.path, name: root.name };
+  }
 
   async addWorkspace(path: string): Promise<DesktopAppState> {
     return this.workspaceOwner.addWorkspace(path);
@@ -1910,6 +2021,10 @@ export class DesktopAppStore {
     );
   }
 
+  isBuiltinExtensionEnabled(name: string): boolean {
+    return !this.disabledBuiltinExtensions.has(name);
+  }
+
   /** pi-gui owns built-in extensions, so their switch is app-wide rather than in pi's settings. */
   private async setBuiltinExtensionEnabled(
     workspaceId: string,
@@ -1934,6 +2049,7 @@ export class DesktopAppStore {
       setDisabled(wasDisabled);
       return this.withError(error);
     }
+    this.onBuiltinExtensionToggled?.(name, enabled);
 
     return this.withErrorHandling(async () => {
       const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);
@@ -1973,6 +2089,60 @@ export class DesktopAppStore {
 
   /* ── MCP servers (pi's mcp.json) and code mode ─────────── */
 
+  /** The MCP servers pi-gui ships, whether switched on or off. */
+  listBundledMcpServers(): readonly BundledMcpServer[] {
+    return this.bundledMcpServers;
+  }
+
+  isBundledMcpServerEnabled(name: string): boolean {
+    return this.bundledMcpServerSwitches.get(name) ?? true;
+  }
+
+  /**
+   * The switch is pi-gui's own (saved in ui-state), so it reaches every folder. Open threads reload
+   * so they register only the servers that are on; a thread mid-turn reloads when the turn ends.
+   */
+  async setBundledMcpServerEnabled(
+    workspaceId: string,
+    name: string,
+    enabled: boolean,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.workspaceRefFromState(workspaceId)) {
+      return this.withError(`Unknown workspace: ${workspaceId}`);
+    }
+    this.requireBundledMcpServer(name);
+    const previous = this.bundledMcpServerSwitches.get(name);
+    const restore = () =>
+      previous === undefined
+        ? this.bundledMcpServerSwitches.delete(name)
+        : this.bundledMcpServerSwitches.set(name, previous);
+    if (enabled) {
+      this.bundledMcpServerSwitches.delete(name);
+    } else {
+      this.bundledMcpServerSwitches.set(name, false);
+    }
+    try {
+      await this.persistUiState();
+    } catch (error) {
+      // New threads read the switch directly, so an unsaved change must not stay in effect.
+      restore();
+      return this.withError(error);
+    }
+    return this.withErrorHandling(async () => {
+      const workspaceIds = this.state.workspaces.map((workspace) => workspace.id);
+      const reloaded = await this.reloadOpenSessions(workspaceIds);
+      if (!enabled) await this.sharedMcp?.stop(name);
+      await Promise.all(workspaceIds.map((id) => this.refreshSessionCommandsForWorkspace(id)));
+      const state = await this.refreshState({ clearLastError: true });
+      return reloaded
+        ? state
+        : this.withError(
+            "Some open threads could not reload; they pick up the MCP change when reopened.",
+          );
+    });
+  }
+
   async listMcpServers(workspaceId: string): Promise<McpServersSnapshot> {
     await this.initialize();
     const ws = this.workspaceRefFromState(workspaceId);
@@ -1980,9 +2150,18 @@ export class DesktopAppStore {
       throw new Error(`Unknown workspace: ${workspaceId}`);
     }
     const listing = this.driver.runtimeSupervisor.listMcpServers(ws);
+    const configured = new Set(listing.servers.map((server) => mcpNamespace(server.name)));
     return {
       globalConfigPath: withHomeAsTilde(listing.globalConfigPath),
       servers: listing.servers.map((server) => ({ ...server })),
+      bundledServers: this.bundledMcpServers
+        .filter((server) => !configured.has(mcpNamespace(server.name)))
+        .map((server) => ({
+          name: server.name,
+          ...(server.config.description ? { description: server.config.description } : {}),
+          target: bundledMcpServerTarget(server),
+          enabled: this.isBundledMcpServerEnabled(server.name),
+        })),
       errors: [...listing.errors],
       codemodeAlwaysOn: await this.driver.runtimeSupervisor.getCodemodeAlwaysOn(ws),
     };
@@ -2000,6 +2179,63 @@ export class DesktopAppStore {
       throw new Error(`Unknown workspace: ${workspaceId}`);
     }
     return this.driver.runtimeSupervisor.runMcpCli(ws, args, options);
+  }
+
+  /** Every server name the folder's `mcp.json` files define, switched on or off. */
+  listMcpServerNames(workspaceId: string): readonly string[] {
+    const ws = this.workspaceRefFromState(workspaceId);
+    return ws
+      ? this.driver.runtimeSupervisor.listMcpServers(ws).servers.map((server) => server.name)
+      : [];
+  }
+
+  /** Connects to the named bundled servers once from the folder, with pi's own MCP classes. */
+  async readBundledMcpStatus(
+    workspaceId: string,
+    names: readonly string[],
+  ): Promise<readonly BundledMcpServerState[]> {
+    const ws = this.requireWorkspaceRef(workspaceId);
+    const servers = await Promise.all(
+      this.bundledMcpServers
+        .filter((server) => names.includes(server.name))
+        .map(async (server) => {
+          // A server the hub runs is read from its saved answers, so this starts no copy.
+          const config = await this.sharedMcp?.statusConfig(server.name);
+          return config ? { ...server, config } : server;
+        }),
+    );
+    return readBundledMcpStatus(servers, { cwd: ws.path });
+  }
+
+  /** Signs in to a bundled server through the browser; open threads use it on their next turn. */
+  async signInBundledMcpServer(
+    workspaceId: string,
+    name: string,
+    options: { readonly signal: AbortSignal; readonly onUrl: (url: string) => void },
+  ): Promise<void> {
+    const ws = this.requireWorkspaceRef(workspaceId);
+    await signInBundledMcpServer(this.requireBundledMcpServer(name), {
+      cwd: ws.path,
+      signal: options.signal,
+      onAuthorizationUrl: options.onUrl,
+    });
+  }
+
+  async signOutBundledMcpServer(workspaceId: string, name: string): Promise<void> {
+    const ws = this.requireWorkspaceRef(workspaceId);
+    await signOutBundledMcpServer(this.requireBundledMcpServer(name), { cwd: ws.path });
+  }
+
+  private requireBundledMcpServer(name: string): BundledMcpServer {
+    const server = this.bundledMcpServers.find((candidate) => candidate.name === name);
+    if (!server) throw new Error(`pi-gui ships no MCP server named "${name}"`);
+    return server;
+  }
+
+  private requireWorkspaceRef(workspaceId: string): WorkspaceRef {
+    const ws = this.workspaceRefFromState(workspaceId);
+    if (!ws) throw new Error(`Unknown workspace: ${workspaceId}`);
+    return ws;
   }
 
   /** Whether the folder's `mcp.json` files hold a server that is switched on. */
@@ -2342,6 +2578,7 @@ export class DesktopAppStore {
       return;
     }
     this.persistenceReadiness = "ready";
+    await this.workspaceIcons.initialize();
 
     try {
       const loadedTasks = await readScheduledTasksFile(this.scheduledTasksFilePath);
@@ -2447,6 +2684,10 @@ export class DesktopAppStore {
     this.disabledBuiltinExtensions.clear();
     for (const name of persisted.disabledBuiltinExtensions ?? []) {
       this.disabledBuiltinExtensions.add(name);
+    }
+    this.bundledMcpServerSwitches.clear();
+    for (const [name, enabled] of Object.entries(persisted.bundledMcpServerSwitches ?? {})) {
+      this.bundledMcpServerSwitches.set(name, enabled);
     }
     this.taskWorkbenchTemplatesBySession.clear();
     for (const [key, template] of Object.entries(persisted.taskWorkbenchTemplatesBySession ?? {})) {
@@ -2652,6 +2893,12 @@ export class DesktopAppStore {
         this.sessionState.lastViewedAtBySession,
         this.sessionState.lastInteractedAtBySession,
         this.sessionState.pinnedAtBySession,
+        (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
+      );
+      this.workspaceIcons.ensureDetected(
+        workspaces
+          .filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, path: workspace.path, name: workspace.name })),
       );
       const worktreesByWorkspace = buildWorktreeRecords(
         workspacesSnapshot.workspaces,
@@ -4357,6 +4604,7 @@ export class DesktopAppStore {
         this.disabledBuiltinExtensions.size > 0
           ? [...this.disabledBuiltinExtensions].sort()
           : undefined,
+      bundledMcpServerSwitches: mapToRecord(this.bundledMcpServerSwitches),
       integratedTerminalShell: this.state.integratedTerminalShell || undefined,
       lastViewedAtBySession: mapToRecord(this.sessionState.lastViewedAtBySession),
       lastInteractedAtBySession: mapToRecord(this.sessionState.lastInteractedAtBySession),
@@ -4555,6 +4803,7 @@ export class DesktopAppStore {
 
   async withError(error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
+    recordActionError(message);
     const sessionRef = this.selectedSessionRef();
     if (sessionRef) {
       this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
@@ -4570,6 +4819,7 @@ export class DesktopAppStore {
 
   async withSessionError(sessionRef: SessionRef, error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
+    recordActionError(message);
     this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
     this.state = {
       ...this.state,

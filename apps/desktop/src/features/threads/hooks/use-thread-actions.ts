@@ -14,6 +14,19 @@ import {
 } from "../../../../contracts/scheduled-tasks";
 import type { ScheduledEditorState } from "../../scheduled-tasks/scheduled-task-editor";
 import {
+  SIDEBAR_COLLAPSED_KEY,
+  threadArchiveKey,
+  threadPinKey,
+  threadReadKey,
+  threadRenameKey,
+} from "../../../app/actions/action-keys";
+import { pinSessionPatch, renameSessionPatch } from "../../../app/actions/state-patches";
+import {
+  desktopActionTracker,
+  logUnexpectedActionError,
+  type RunStateAction,
+} from "../../../app/actions/use-desktop-actions";
+import {
   buildThreadActions,
   type ThreadAction,
   type ThreadActionHandlers,
@@ -22,11 +35,7 @@ import {
 
 interface UseThreadActionsParams {
   readonly api: PiDesktopApi | undefined;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
-  readonly updateSnapshot: (
-    setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
-    action: () => Promise<DesktopAppState>,
-  ) => Promise<DesktopAppState>;
+  readonly runStateAction: RunStateAction;
   readonly scheduledTasks: readonly ScheduledTaskRecord[];
   readonly sidebarCollapsed: boolean;
   readonly openScheduledEditor: (editor: ScheduledEditorState) => void;
@@ -62,8 +71,7 @@ export interface ThreadMenuState {
 
 export function useThreadActions({
   api,
-  setSnapshot,
-  updateSnapshot,
+  runStateAction,
   scheduledTasks,
   sidebarCollapsed,
   openScheduledEditor,
@@ -102,21 +110,35 @@ export function useThreadActions({
     workspaceId: subject.workspaceId,
     sessionId: subject.session.id,
   });
-  const mutate = (action: (desktopApi: PiDesktopApi) => Promise<DesktopAppState>) => {
+  const run = (
+    key: string,
+    label: string,
+    action: (desktopApi: PiDesktopApi) => Promise<DesktopAppState>,
+    optimistic?: (state: DesktopAppState) => DesktopAppState,
+  ) => {
     if (!api) return;
-    void updateSnapshot(setSnapshot, () => action(api)).catch((error: unknown) => {
-      console.error("[renderer] updateSnapshot failed", error);
-    });
+    void runStateAction({ key, label, run: () => action(api), optimistic }).catch(
+      logUnexpectedActionError,
+    );
   };
   // Archiving the open thread selects another one, which drops a draft still in its debounce.
   const archive = (target: WorkspaceSessionTarget) => {
     flushComposerDraft();
-    mutate((desktopApi) => desktopApi.archiveSession(target));
+    run(threadArchiveKey(target.workspaceId, target.sessionId), "Archiving...", (desktopApi) =>
+      desktopApi.archiveSession(target),
+    );
   };
   const restore = (target: WorkspaceSessionTarget) =>
-    mutate((desktopApi) => desktopApi.unarchiveSession(target));
+    run(threadArchiveKey(target.workspaceId, target.sessionId), "Restoring...", (desktopApi) =>
+      desktopApi.unarchiveSession(target),
+    );
   const setPinned = (target: WorkspaceSessionTarget, pinned: boolean) =>
-    mutate((desktopApi) => desktopApi.setSessionPinned(target, pinned));
+    run(
+      threadPinKey(target.workspaceId, target.sessionId),
+      pinned ? "Pinning..." : "Unpinning...",
+      (desktopApi) => desktopApi.setSessionPinned(target, pinned),
+      pinSessionPatch(target, pinned),
+    );
 
   const platform = api?.platform ?? "linux";
   const handlers: ThreadActionHandlers = {
@@ -125,14 +147,21 @@ export function useThreadActions({
       Boolean(nonCompletedBindingForSession(scheduledTasks, subject.session.id)),
     startRename: (subject) => {
       // The rename field lives in the sidebar row, so show the sidebar first.
-      if (sidebarCollapsed) mutate((desktopApi) => desktopApi.setSidebarCollapsed(false));
+      if (sidebarCollapsed) {
+        run(SIDEBAR_COLLAPSED_KEY, "", (desktopApi) => desktopApi.setSidebarCollapsed(false));
+      }
       setRenameSessionId(subject.session.id);
       setRenameDraft(subject.session.title);
     },
     setPinned: (subject, pinned) => setPinned(targetFor(subject), pinned),
     archive: (subject) => archive(targetFor(subject)),
     restore: (subject) => restore(targetFor(subject)),
-    markRead: (subject) => mutate((desktopApi) => desktopApi.markSessionRead(targetFor(subject))),
+    markRead: (subject) => {
+      const target = targetFor(subject);
+      run(threadReadKey(target.workspaceId, target.sessionId), "Marking as read...", (desktopApi) =>
+        desktopApi.markSessionRead(target),
+      );
+    },
     openScheduledTask: (subject) => {
       const binding = nonCompletedBindingForSession(scheduledTasks, subject.session.id);
       openScheduledEditor(
@@ -178,7 +207,13 @@ export function useThreadActions({
       setRenameSessionId(null);
       setRenameDraft("");
       if (!nextTitle || nextTitle === subject.session.title) return;
-      mutate((desktopApi) => desktopApi.renameSession(targetFor(subject), nextTitle));
+      const target = targetFor(subject);
+      run(
+        threadRenameKey(target.workspaceId, target.sessionId),
+        "Renaming...",
+        (desktopApi) => desktopApi.renameSession(target, nextTitle),
+        renameSessionPatch(target, nextTitle),
+      );
     },
     cancelRename: () => {
       setRenameSessionId(null);
@@ -189,6 +224,9 @@ export function useThreadActions({
         ...action,
         run: () => {
           setOpenMenu(null);
+          if (action.busyKey && desktopActionTracker.status(action.busyKey).phase === "pending") {
+            return;
+          }
           action.run();
         },
       })),

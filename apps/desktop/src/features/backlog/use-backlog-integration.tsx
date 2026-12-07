@@ -13,11 +13,6 @@ import { BacklogView, type BacklogOpenRequest } from "./backlog-view";
 import { useBacklogRepositories } from "./use-backlog-data";
 
 interface BacklogIntegrationInput {
-  readonly api: PiDesktopApi | undefined;
-  readonly snapshot: DesktopAppState | null;
-  readonly selectedWorkspace: WorkspaceRecord | undefined;
-  readonly selectedSession: SessionRecord | undefined;
-  readonly selectedRootWorkspaceId: string | undefined;
   readonly newThread: Pick<ReturnType<typeof useNewThreadController>, "openSurface" | "setPrompt">;
   readonly flushComposerDraft: () => void;
   readonly setActiveView: (view: "backlog") => void;
@@ -25,25 +20,24 @@ interface BacklogIntegrationInput {
 }
 
 /** Everything the app shell needs to offer the Backlog view: its surface, the sidebar's links and the top bar chip. */
-export function useBacklogIntegration({
-  api,
-  snapshot,
-  selectedWorkspace,
-  selectedSession,
-  selectedRootWorkspaceId,
-  newThread,
-  flushComposerDraft,
-  setActiveView,
-  openThread,
-}: BacklogIntegrationInput): {
-  readonly available: boolean;
-  /** Repository discovery has answered for the current workspaces. */
-  readonly discovered: boolean;
-  readonly workspaceIds: ReadonlySet<string>;
+export function useBacklogIntegration(
+  api: PiDesktopApi | undefined,
+  snapshot: DesktopAppState | null,
+  selectedWorkspace: WorkspaceRecord | undefined,
+  selectedSession: SessionRecord | undefined,
+  { newThread, flushComposerDraft, setActiveView, openThread }: BacklogIntegrationInput,
+): {
+  /** What the sidebar needs: whether to show the item and which rows link to a backlog. */
+  readonly sidebar: {
+    readonly available: boolean;
+    readonly discovered: boolean;
+    readonly workspaceIds: ReadonlySet<string>;
+  };
   readonly openTask: (workspaceId: string, taskId: string) => void;
   readonly view: ReactNode;
   readonly taskChip: ReactNode;
 } {
+  const selectedRootWorkspaceId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
   const [request, setRequest] = useState<BacklogOpenRequest | undefined>();
   const signature = (snapshot?.workspaces ?? [])
     .filter((workspace) => workspace.kind === "primary")
@@ -128,5 +122,10 @@ export function useBacklogIntegration({
       </button>
     ) : null;
 
-  return { available, discovered, workspaceIds, openTask, view, taskChip };
+  return {
+    sidebar: { available, discovered, workspaceIds },
+    openTask,
+    view,
+    taskChip,
+  };
 }

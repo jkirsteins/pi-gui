@@ -1,6 +1,7 @@
-import { access, realpath, stat, unlink } from "node:fs/promises";
+import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  getAgentDir,
   ModelRegistry,
   ModelRuntime,
   SessionManager,
@@ -37,7 +38,6 @@ import type {
   SessionEventListener,
   SessionModelSelection,
   SessionRef,
-  SessionRunOutcome,
   SessionPlanLimits,
   SessionSnapshot,
   SessionUsageSnapshot,
@@ -62,7 +62,18 @@ import {
   type BuiltinExtension,
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
+import {
+  additionalBuiltinExtensionPaths,
+  builtinExtensionsOverride,
+  settingsPackageManager,
+} from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
+import {
+  bundledMcpExtension,
+  type BundledMcpServers,
+  type SharedMcpServer,
+  type SharedMcpServersLost,
+} from "./bundled-mcp-extension.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -177,6 +188,17 @@ export interface PiSdkDriverOptions {
   readonly builtinExtensions?: readonly BuiltinExtension[];
   /** Opens MCP sign-in pages; pi opens the platform browser when omitted. */
   readonly openUrl?: (url: string) => void;
+  /** MCP servers the app adds to every session; read each time a session loads or reloads. */
+  readonly bundledMcpServers?: BundledMcpServers;
+  /** Gives a bundled server's shared address, and takes `pi-gui:shared-mcp-server` offers. */
+  readonly sharedMcpServer?: SharedMcpServer;
+  /** Tells sessions when their shared addresses are lost, so they stop using them and ask again. */
+  readonly onSharedMcpServersLost?: SharedMcpServersLost;
+  /**
+   * Skill folders the app provides, loaded after the user's own: pi keeps the first skill of a
+   * name, so a user's skill of the same name wins.
+   */
+  readonly additionalSkillPaths?: readonly string[];
   /** Read each time a session loads or reloads its extensions; defaults to enabled. */
   readonly isBuiltinExtensionEnabled?: BuiltinExtensionEnabled;
   /**
@@ -192,6 +214,10 @@ export interface PiSdkDriverOptions {
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: import("./thread-title-generator.js").GenerateThreadTitleOptions,
+  ) => Promise<string | null | undefined>;
+  readonly pickWorkspaceIconOverride?: (
+    workspace: WorkspaceRef,
+    options: import("./workspace-icon-picker.js").PickWorkspaceIconOptions,
   ) => Promise<string | null | undefined>;
 }
 
@@ -345,20 +371,18 @@ interface SkillAdapter {
 }
 
 export class SessionSupervisor {
-  /**
-   * Sessions whose last stopped-run mark write failed: the catalog may be missing a Stop,
-   * so the guarded archive refuses them until a later write for the session succeeds.
-   */
-  private readonly failedStopMarkWrites = new Set<string>();
-  /** Each session's latest stopped-run mark write still in flight; the archive waits on it. */
-  private readonly stopMarkWrites = new Map<string, Promise<void>>();
   private readonly catalogs: SessionFileCatalogStorage;
   private readonly createAgentSessionRuntimeImpl: (
     options?: PiCreateAgentSessionOptions,
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
   private readonly builtinExtensions: readonly InlineExtension[];
+  private readonly builtinExtensionList: readonly BuiltinExtension[];
+  private readonly isBuiltinEnabled: BuiltinExtensionEnabled;
+  private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
+  private readonly bundledMcp: InlineExtension | undefined;
+  private readonly additionalSkillPaths: readonly string[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
@@ -380,13 +404,39 @@ export class SessionSupervisor {
       (options.catalogFilePath
         ? new JsonCatalogStore({ catalogFilePath: options.catalogFilePath })
         : new JsonCatalogStore());
-    this.createAgentSessionRuntimeImpl =
+    const createRuntime =
       options.createAgentSessionRuntimeImpl ?? createAgentSessionRuntimeWithNpmFallback;
+    this.createAgentSessionRuntimeImpl = async (createOptions) => {
+      const loaderOptions = createOptions?.resourceLoaderOptions;
+      if (loaderOptions && this.builtinExtensionList.some((builtin) => builtin.extensionPath)) {
+        const cwd = createOptions.cwd ?? process.cwd();
+        loaderOptions.additionalExtensionPaths = await additionalBuiltinExtensionPaths(
+          this.builtinExtensionList,
+          this.isBuiltinEnabled,
+          settingsPackageManager(cwd, createOptions.agentDir ?? this.agentDir ?? getAgentDir()),
+        );
+      }
+      return createRuntime(createOptions);
+    };
     this.builtinExtensions = gatedBuiltinExtensions(
       options.builtinExtensions ?? [],
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
+    this.builtinExtensionList = options.builtinExtensions ?? [];
+    this.isBuiltinEnabled = options.isBuiltinExtensionEnabled ?? (() => true);
+    this.builtinExtensionsOverride = builtinExtensionsOverride(
+      options.builtinExtensions ?? [],
+      options.isBuiltinExtensionEnabled ?? (() => true),
+    );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
+    this.bundledMcp = options.bundledMcpServers
+      ? bundledMcpExtension(
+          options.bundledMcpServers,
+          options.sharedMcpServer,
+          options.onSharedMcpServersLost,
+        )
+      : undefined;
+    this.additionalSkillPaths = options.additionalSkillPaths ?? [];
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
@@ -414,8 +464,15 @@ export class SessionSupervisor {
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
       resourceLoaderOptions: {
+        ...(this.additionalSkillPaths.length > 0
+          ? { additionalSkillPaths: [...this.additionalSkillPaths] }
+          : {}),
+        ...(this.builtinExtensionsOverride
+          ? { extensionsOverride: this.builtinExtensionsOverride }
+          : {}),
         extensionFactories: [
           ...this.piAddons,
+          ...(this.bundledMcp ? [this.bundledMcp] : []),
           ...this.builtinExtensions,
           {
             name: "pi-gui-plan-limits",
@@ -527,6 +584,15 @@ export class SessionSupervisor {
         this.records.get(sessionKey({ workspaceId: workspace.workspaceId, sessionId: info.id })),
         existingByKey.get(sessionKey({ workspaceId: workspace.workspaceId, sessionId: info.id })),
       ),
+    );
+    await Promise.all(
+      nextEntries.map(async (entry, index) => {
+        const info = infos[index];
+        const provider = info
+          ? await this.lastModelProvider(info.path, info.modified.getTime())
+          : undefined;
+        if (provider !== undefined) entry.provider = provider;
+      }),
     );
     const discoveredKeys = new Set(nextEntries.map((entry) => sessionKey(entry.sessionRef)));
     const preservedEntries = (
@@ -1046,19 +1112,13 @@ export class SessionSupervisor {
    * or open host dialog. It never stops or drains work. The caller decides whether
    * the session's work is finished; this guard only makes the write atomic.
    */
-  async archiveSessionIfIdle(
-    sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome?: SessionRunOutcome } = {},
-  ): Promise<void> {
+  async archiveSessionIfIdle(sessionRef: SessionRef): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
-    // Every Stop mark write on its way, including one queued while waiting, must land (or
-    // fail) before the checks below; nothing awaits between the last one and the checks.
-    for (let write; (write = this.stopMarkWrites.get(sessionKey(record.ref)));) await write;
     const session = this.requireSession(record);
     if (
       isRecordBusy(record) ||
       record.runAwaitingSettle ||
-      record.status !== "idle" ||
+      (record.status !== "idle" && record.status !== "failed") ||
       record.queuedMessages.length > 0 ||
       record.queuedStartScheduled ||
       record.sendsSettling > 0 ||
@@ -1071,36 +1131,18 @@ export class SessionSupervisor {
         "The thread is running, waiting, or has queued messages; it was not archived.",
       );
     }
-    const changed = new Error(
-      "The thread's last run changed since it was checked; it was not archived.",
-    );
-    // The caller judged the work from facts it saw earlier; refuse if they changed since, or
-    // if a Stop may be missing from the catalog because saving it failed.
-    if (
-      (expect.lastRunOutcome !== undefined &&
-        lastRunOutcome(session.messages) !== expect.lastRunOutcome) ||
-      this.failedStopMarkWrites.has(sessionKey(record.ref))
-    ) {
-      throw changed;
-    }
     // Set before the first await, so a new prompt cannot slip between the busy check and the
-    // write (a send in the meantime revives the thread). The catalog reads the stopped-run
-    // mark and writes archivedAt in one serialized step: a completed reply a Stop marked is
-    // refused, and no other copy of the mark decides.
+    // write (a send in the meantime revives the thread).
     const archivedAt = nowIso();
     record.archivedAt = archivedAt;
-    const archived = await this.catalogs.sessions
-      .archiveSessionUnlessStopped(
-        record.ref,
-        archivedAt,
-        expect.lastRunOutcome === "completed"
-          ? newestReplyEntryId(session.sessionManager.getBranch())
-          : undefined,
-      )
-      .catch(() => false);
-    if (!archived && record.archivedAt === archivedAt) record.archivedAt = undefined;
-    await this.persistSnapshot(record);
-    if (!archived) throw changed;
+    try {
+      // One catalog step commits the stamp, so a failure leaves memory and the catalog agreeing.
+      await this.upsertSnapshotEntry(record);
+    } catch (error) {
+      // Nothing was committed: the stamp must not stay for a later snapshot to save.
+      if (record.archivedAt === archivedAt) record.archivedAt = undefined;
+      throw error;
+    }
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
@@ -2995,27 +3037,15 @@ export class SessionSupervisor {
   /**
    * Saves which reply a stopped run left newest, straight to the catalog for the session the
    * run belonged to: a queued snapshot write could land after a session switch re-keys the
-   * record. The record keeps a copy for snapshots only; the guarded archive reads the catalog.
+   * record. The record keeps a copy for snapshots.
    */
   private markStoppedReply(record: ManagedSessionRecord, replyId: string | undefined): void {
     record.stoppedReplyId = replyId;
     const ref = { ...record.ref };
     const key = sessionKey(ref);
-    const settled = () => {
-      if (this.stopMarkWrites.get(key) === write) this.stopMarkWrites.delete(key);
-    };
-    const write: Promise<void> = this.catalogs.sessions.setStoppedReplyId(ref, replyId).then(
-      () => {
-        this.failedStopMarkWrites.delete(key);
-        settled();
-      },
-      (error: unknown) => {
-        this.failedStopMarkWrites.add(key);
-        settled();
-        console.warn(`[pi-sdk-driver] saving the stopped run for ${key} failed:`, error);
-      },
-    );
-    this.stopMarkWrites.set(key, write);
+    this.catalogs.sessions.setStoppedReplyId(ref, replyId).catch((error: unknown) => {
+      console.warn(`[pi-sdk-driver] saving the stopped run for ${key} failed:`, error);
+    });
   }
 
   private handleAgentEvent(record: ManagedSessionRecord, event: AgentSessionEvent): void {
@@ -3381,6 +3411,13 @@ export class SessionSupervisor {
   }
 
   private async persistSnapshot(record: ManagedSessionRecord): Promise<void> {
+    await this.upsertSnapshotEntry(record);
+    if (record.sessionFile) {
+      await this.catalogs.setSessionFile(record.ref, record.sessionFile);
+    }
+  }
+
+  private async upsertSnapshotEntry(record: ManagedSessionRecord): Promise<void> {
     const snapshot = buildSnapshot(record);
     await this.catalogs.sessions.upsertSession({
       sessionRef: snapshot.ref,
@@ -3392,9 +3429,6 @@ export class SessionSupervisor {
       ...(snapshot.preview !== undefined ? { previewSnippet: snapshot.preview } : {}),
       ...(record.sessionFile ? { sessionFilePath: record.sessionFile } : {}),
     });
-    if (record.sessionFile) {
-      await this.catalogs.setSessionFile(record.ref, record.sessionFile);
-    }
   }
 
   private collectSessionCommands(session: AgentSession): RuntimeCommandRecord[] {
@@ -3505,6 +3539,34 @@ export class SessionSupervisor {
         this.workspaceMutationQueues.delete(workspaceId);
       }
     }
+  }
+
+  private readonly modelProviderCache = new Map<
+    string,
+    { modifiedMs: number; provider: string | undefined }
+  >();
+
+  /** Provider of the last model_change in a session file; re-read only when the file changed. */
+  private async lastModelProvider(path: string, modifiedMs: number): Promise<string | undefined> {
+    const cached = this.modelProviderCache.get(path);
+    if (cached && cached.modifiedMs === modifiedMs) return cached.provider;
+    let provider: string | undefined;
+    try {
+      const lines = (await readFile(path, "utf8")).split("\n");
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const line = lines[i];
+        if (!line || !line.includes('"model_change"')) continue;
+        const parsed = JSON.parse(line) as { type?: unknown; provider?: unknown };
+        if (parsed.type === "model_change" && typeof parsed.provider === "string") {
+          provider = parsed.provider;
+          break;
+        }
+      }
+    } catch {
+      return cached?.provider;
+    }
+    this.modelProviderCache.set(path, { modifiedMs, provider });
+    return provider;
   }
 
   private sessionEntryFromInfo(

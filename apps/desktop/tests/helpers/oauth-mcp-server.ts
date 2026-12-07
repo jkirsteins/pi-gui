@@ -19,6 +19,12 @@ export interface OAuthMcpServer {
   readonly mcpRequests: () => number;
   /** Number of PKCE-checked code exchanges that issued a token. */
   readonly tokensIssued: () => number;
+  /** Number of `refresh_token` grants that reached the token endpoint, accepted or not. */
+  readonly refreshRequests: () => number;
+  /** The `scope` of every authorization request, in order. */
+  readonly authorizeScopes: () => readonly string[];
+  /** Makes every access token issued so far invalid, as when it expires; the MCP endpoint then answers 401. */
+  readonly expireAccessTokens: () => void;
   readonly close: () => Promise<void>;
 }
 
@@ -29,6 +35,12 @@ export interface OAuthMcpServerOptions {
   readonly requireSignIn?: boolean;
   /** The one tool the server offers. Default `echo`. */
   readonly toolName?: string;
+  /**
+   * Issue a refresh token only when the authorization request asked for this scope (as Vercel does
+   * for `offline_access`), and accept only refresh tokens this server issued. By default every
+   * token response carries a refresh token and any refresh grant gets a new token.
+   */
+  readonly refreshTokenScope?: string;
 }
 
 /** A port nothing listens on now, for a server that "comes up" later at a URL written beforehand. */
@@ -52,6 +64,11 @@ export async function startOAuthMcpServer(
   const requireSignIn = options.requireSignIn ?? true;
   const toolName = options.toolName ?? "echo";
   const challenges = new Map<string, string>();
+  /** The scope each authorization code was requested with. */
+  const codeScopes = new Map<string, string>();
+  const refreshTokens = new Set<string>();
+  const authorizeScopes: string[] = [];
+  let refreshRequests = 0;
   const accessTokens = new Set<string>();
   const toolCalls: McpToolCall[] = [];
   let authorizeMode: "approve" | "deny" = "approve";
@@ -102,6 +119,7 @@ export async function startOAuthMcpServer(
       });
     }
     if (url.pathname === "/authorize") {
+      authorizeScopes.push(url.searchParams.get("scope") ?? "");
       const redirect = new URL(url.searchParams.get("redirect_uri") ?? "");
       redirect.searchParams.set("state", url.searchParams.get("state") ?? "");
       redirect.searchParams.set("iss", base);
@@ -111,6 +129,7 @@ export async function startOAuthMcpServer(
       } else {
         const code = `code-${randomBytes(6).toString("hex")}`;
         challenges.set(code, url.searchParams.get("code_challenge") ?? "");
+        codeScopes.set(code, url.searchParams.get("scope") ?? "");
         redirect.searchParams.set("code", code);
       }
       response.writeHead(302, { location: redirect.href });
@@ -118,6 +137,17 @@ export async function startOAuthMcpServer(
     }
     if (url.pathname === "/token") {
       const form = new URLSearchParams(await readBody(request));
+      let grantedScope: string | undefined;
+      if (form.get("grant_type") === "refresh_token") {
+        refreshRequests += 1;
+        if (
+          options.refreshTokenScope !== undefined &&
+          !refreshTokens.has(form.get("refresh_token") ?? "")
+        ) {
+          return json(400, { error: "invalid_grant" });
+        }
+        grantedScope = options.refreshTokenScope;
+      }
       if (form.get("grant_type") === "authorization_code") {
         const expected = challenges.get(form.get("code") ?? "");
         const actual = createHash("sha256")
@@ -126,16 +156,27 @@ export async function startOAuthMcpServer(
         if (expected === undefined || expected !== actual) {
           return json(400, { error: "invalid_grant" });
         }
+        grantedScope = codeScopes.get(form.get("code") ?? "");
         challenges.delete(form.get("code") ?? "");
         tokensIssued += 1;
       }
       const accessToken = `access-${randomBytes(8).toString("hex")}`;
       accessTokens.add(accessToken);
+      const issuesRefreshToken =
+        options.refreshTokenScope === undefined ||
+        (grantedScope ?? "").split(" ").includes(options.refreshTokenScope);
+      const refreshToken = issuesRefreshToken
+        ? `refresh-${randomBytes(8).toString("hex")}`
+        : undefined;
+      if (refreshToken) refreshTokens.add(refreshToken);
       return json(200, {
         access_token: accessToken,
         token_type: "Bearer",
         expires_in: 3600,
-        refresh_token: `refresh-${randomBytes(8).toString("hex")}`,
+        ...(refreshToken ? { refresh_token: refreshToken } : {}),
+        ...(options.refreshTokenScope !== undefined && grantedScope !== undefined
+          ? { scope: grantedScope }
+          : {}),
       });
     }
     if (url.pathname === "/mcp") {
@@ -208,6 +249,9 @@ export async function startOAuthMcpServer(
     toolCalls,
     mcpRequests: () => mcpRequests,
     tokensIssued: () => tokensIssued,
+    refreshRequests: () => refreshRequests,
+    authorizeScopes: () => [...authorizeScopes],
+    expireAccessTokens: () => accessTokens.clear(),
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

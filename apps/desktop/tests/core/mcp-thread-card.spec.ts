@@ -181,6 +181,75 @@ async function startHoldingListener(port: number) {
   };
 }
 
+async function describeTranscript(window: Page) {
+  const record = await getSelectedTranscript(window);
+  // Local "Resumed session" markers are not in the session file, so they are left out.
+  return (record?.transcript ?? [])
+    .filter((item) => item.kind !== "activity")
+    .map((item) =>
+      item.kind === "message"
+        ? item.text
+        : item.kind === "mcp-card"
+          ? { card: item.rows.map((row) => `${row.name}:${row.state}`) }
+          : item.kind,
+    );
+}
+
+async function expectCardInView(window: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      const pane = await window.getByTestId("timeline-pane").boundingBox();
+      const box = await card(window)
+        .boundingBox()
+        .catch(() => null);
+      if (!pane || !box) return false;
+      return box.y >= pane.y - 1 && box.y + Math.min(box.height, 40) <= pane.y + pane.height + 1;
+    })
+    .toBe(true);
+}
+
+async function expectCardOutOfView(window: Page): Promise<void> {
+  const pane = window.getByTestId("timeline-pane");
+  expect(await pane.evaluate((node) => node.scrollTop)).toBe(0);
+  await expect(card(window)).toHaveCount(0);
+}
+
+async function userMessages(window: Page): Promise<string[]> {
+  const record = await getSelectedTranscript(window);
+  return (record?.transcript ?? []).flatMap((item) =>
+    item.kind === "message" && item.role === "user" ? [item.text] : [],
+  );
+}
+
+async function scrollTimelineToTop(window: Page): Promise<void> {
+  const pane = window.getByTestId("timeline-pane");
+  await pane.hover();
+  for (let i = 0; i < 40; i += 1) await window.mouse.wheel(0, -5000);
+  await expect.poll(() => pane.evaluate((node) => node.scrollTop)).toBe(0);
+}
+
+/** Adds enough history that the open card is out of view when scrolled to the top. */
+async function appendLongHistory(
+  harness: DesktopHarness,
+  window: Page,
+  fixture: Fixture,
+  sessionId: string,
+): Promise<void> {
+  const sessionFilePath = await sessionFilePathFromCatalog(fixture.userDataDir, {
+    workspaceId: (await getDesktopState(window)).selectedWorkspaceId,
+    sessionId,
+  });
+  await appendMessagesToSessionFile(
+    sessionFilePath,
+    Array.from({ length: 30 }, (_, index) => ({
+      role: index % 2 === 0 ? ("user" as const) : ("assistant" as const),
+      text: `History line ${index} ${"filler text ".repeat(20)}`,
+    })),
+  );
+  await triggerWindowActivation(harness);
+  await expect(window.getByTestId("transcript")).toContainText("History line");
+}
+
 async function noticesOf(window: Page): Promise<readonly string[]> {
   const state = await getDesktopState(window);
   return Object.values(state.sessionExtensionUiBySession).flatMap((ui) =>
@@ -307,13 +376,15 @@ test("card keeps its place after the transcript is reloaded", async () => {
 
     const describeTranscript = async () => {
       const record = await getSelectedTranscript(window);
-      return (record?.transcript ?? []).map((item) =>
-        item.kind === "message"
-          ? item.text
-          : item.kind === "mcp-card"
-            ? { card: item.rows.map((row) => `${row.name}:${row.state}`) }
-            : item.kind,
-      );
+      return (record?.transcript ?? [])
+        .filter((item) => item.kind !== "activity")
+        .map((item) =>
+          item.kind === "message"
+            ? item.text
+            : item.kind === "mcp-card"
+              ? { card: item.rows.map((row) => `${row.name}:${row.state}`) }
+              : item.kind,
+        );
     };
     const before = await describeTranscript();
     expect(before).toEqual([
@@ -336,8 +407,8 @@ test("card keeps its place after the transcript is reloaded", async () => {
     expect(await describeTranscript()).toEqual([
       "Earlier question",
       "Earlier answer",
-      { card: ["oauth:needs-auth", "down:failed"] },
       "Added outside the app",
+      { card: ["oauth:needs-auth", "down:failed"] },
     ]);
   } finally {
     await harness.close();
@@ -369,10 +440,12 @@ test("composer cannot send while the card has an open row", async () => {
       "Sent straight to main",
     );
     expect(refused?.lastError).toMatch(/MCP servers/);
+    expect(refused?.lastError).not.toContain("above");
 
     await expect(composer).toHaveValue(typed);
     await expect(blockedReason(window)).toContainText("MCP servers");
     await expect(blockedReason(window)).toContainText("skipped");
+    await expect(blockedReason(window)).toContainText("oauth");
     const transcript = window.getByTestId("transcript");
     await expect(transcript).not.toContainText(typed);
     await expect(transcript).not.toContainText("Sent straight to main");
@@ -381,6 +454,202 @@ test("composer cannot send while the card has an open row", async () => {
   } finally {
     await harness.close();
     await Promise.all([oauth.close(), model.close()]);
+  }
+});
+
+test("an open card stays after the last transcript item", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const seeded = await seedNamedTextSessionFixture(fixture.agentDir, fixture.workspacePath, {
+    title: "Bottom thread",
+    userText: "Earlier question",
+    assistantText: "Earlier answer",
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await selectSession(window, "Bottom thread");
+    await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
+    const sessionFilePath = await sessionFilePathFromCatalog(fixture.userDataDir, {
+      workspaceId: (await getDesktopState(window)).selectedWorkspaceId,
+      sessionId: seeded.sessionId,
+    });
+    await appendMessagesToSessionFile(sessionFilePath, [{ role: "user", text: "Newest message" }]);
+    await triggerWindowActivation(harness);
+    await expect(window.getByTestId("transcript")).toContainText("Newest message");
+    await expect
+      .poll(() => describeTranscript(window))
+      .toEqual([
+        "Earlier question",
+        "Earlier answer",
+        "Newest message",
+        { card: ["oauth:needs-auth"] },
+      ]);
+    await expectCardInView(window);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("a resolved card stays where it was resolved", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const seeded = await seedNamedTextSessionFixture(fixture.agentDir, fixture.workspacePath, {
+    title: "Resolved thread",
+    userText: "Earlier question",
+    assistantText: "Earlier answer",
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await selectSession(window, "Resolved thread");
+    await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
+    await clickCardButton(window, cardRow(window, "oauth").getByRole("button", { name: "Skip" }));
+    await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "skipped");
+    const sessionFilePath = await sessionFilePathFromCatalog(fixture.userDataDir, {
+      workspaceId: (await getDesktopState(window)).selectedWorkspaceId,
+      sessionId: seeded.sessionId,
+    });
+    await appendMessagesToSessionFile(sessionFilePath, [{ role: "user", text: "Newest message" }]);
+    await triggerWindowActivation(harness);
+    await expect(window.getByTestId("transcript")).toContainText("Newest message");
+    await expect
+      .poll(() => describeTranscript(window))
+      .toEqual([
+        "Earlier question",
+        "Earlier answer",
+        { card: ["oauth:skipped"] },
+        "Newest message",
+      ]);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("the blocked notice names each open server and what it needs", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const deadPort = await reserveFreePort();
+  const fixture = await setUp({
+    oauth: { url: oauth.url },
+    down: { url: `http://127.0.0.1:${deadPort}/mcp` },
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Notice thread");
+    await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
+    await expect(cardRow(window, "down")).toHaveAttribute("data-state", "failed");
+    const notice = blockedReason(window);
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(/oauth\s*-\s*needs sign-in/);
+    await expect(notice).toContainText(/down\s*-\s*failed to connect/);
+    await expect(notice.getByRole("button", { name: "Show card" })).toBeVisible();
+    await expect(notice).not.toContainText("above");
+
+    await clickCardButton(window, cardRow(window, "oauth").getByRole("button", { name: "Skip" }));
+    await expect(notice.locator('[data-server-name="oauth"]')).toHaveCount(0);
+    await clickCardButton(window, cardRow(window, "down").getByRole("button", { name: "Skip" }));
+    await expect(notice).toHaveCount(0);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("show card scrolls the card into view", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const seeded = await seedNamedTextSessionFixture(fixture.agentDir, fixture.workspacePath, {
+    title: "Show thread",
+    userText: "Earlier question",
+    assistantText: "Earlier answer",
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await selectSession(window, "Show thread");
+    await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
+    await appendLongHistory(harness, window, fixture, seeded.sessionId);
+    await scrollTimelineToTop(window);
+    await expectCardOutOfView(window);
+    await blockedReason(window).getByRole("button", { name: "Show card" }).click();
+    await expectCardInView(window);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("the disabled send button explains why in its tooltip", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const deadPort = await reserveFreePort();
+  const fixture = await setUp({
+    oauth: { url: oauth.url },
+    down: { url: `http://127.0.0.1:${deadPort}/mcp` },
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Tooltip thread");
+    await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
+    await expect(cardRow(window, "down")).toHaveAttribute("data-state", "failed");
+    await window.getByTestId("composer").fill("Something to send");
+    const sendButton = window.getByTestId("send");
+    await expect(sendButton).toBeDisabled();
+    await expect(sendButton).toHaveAttribute(
+      "title",
+      /oauth must be signed in or skipped before sending/,
+    );
+    await expect(sendButton).toHaveAttribute(
+      "title",
+      /down must be reconnected \(Check again\) or skipped before sending/,
+    );
+
+    await clickCardButton(window, cardRow(window, "oauth").getByRole("button", { name: "Skip" }));
+    await expect(sendButton).toHaveAttribute("title", /down must be reconnected/);
+    await expect(sendButton).not.toHaveAttribute("title", /oauth|signed in/);
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
+
+test("enter while blocked scrolls the card into view", async () => {
+  test.setTimeout(90_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const seeded = await seedNamedTextSessionFixture(fixture.agentDir, fixture.workspacePath, {
+    title: "Enter thread",
+    userText: "Earlier question",
+    assistantText: "Earlier answer",
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await selectSession(window, "Enter thread");
+    await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
+    await appendLongHistory(harness, window, fixture, seeded.sessionId);
+    await scrollTimelineToTop(window);
+    const typed = "Please do something";
+    const composer = window.getByTestId("composer");
+    await composer.fill(typed);
+    await expectCardOutOfView(window);
+    const userMessagesBefore = await userMessages(window);
+    await composer.press("Enter");
+    await expectCardInView(window);
+    await expect(composer).toHaveValue(typed);
+    expect(await userMessages(window)).toEqual(userMessagesBefore);
+    expect(userMessagesBefore).not.toContain(typed);
+  } finally {
+    await harness.close();
+    await oauth.close();
   }
 });
 

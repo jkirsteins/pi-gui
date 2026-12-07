@@ -18,6 +18,7 @@ interface Thread {
   /** Where the thread runs: a task worktree of an OpenSpec repository, or the primary checkout. */
   place?: "task-worktree" | "primary";
   stage?: Stage;
+  outcome?: "closed" | "completed";
   hasUI?: boolean;
 }
 
@@ -51,7 +52,11 @@ async function startThread(thread: Thread) {
   mkdirSync(join(worktree, ".pi", "task"), { recursive: true });
   writeFileSync(
     join(worktree, ".pi", "task", "state.json"),
-    JSON.stringify({ stage: thread.stage ?? "done", taskName: "Task" }),
+    JSON.stringify({
+      stage: thread.stage ?? "done",
+      taskName: "Task",
+      ...(thread.outcome ? { outcome: thread.outcome } : {}),
+    }),
   );
   const handlers = new Map<string, Handler[]>();
   const emit = async (event: string, payload: unknown, ctx: unknown) => {
@@ -62,6 +67,8 @@ async function startThread(thread: Thread) {
     on: (name: string, handler: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: () => undefined,
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => undefined,
     unregisterMcpServer: () => undefined,
     appendEntry: () => undefined,
@@ -177,4 +184,27 @@ test("archiving sends the thread's own session id", async () => {
   assert.deepEqual(lead.emitted, [
     { channel: "pi-gui:archive-task", data: { sessionId: "lead-session" } },
   ]);
+});
+
+test("a lead whose task was completed without merging is offered the archive", async () => {
+  assert.equal(
+    await offersAfterSettling({ role: "lead", stage: "done", outcome: "completed" }),
+    true,
+  );
+  const lead = await startThread({ role: "lead", stage: "done", outcome: "completed" });
+  await lead.settle();
+  lead.cards[0].answer(KEEP_OPTION);
+  await new Promise((resolve) => setImmediate(resolve));
+  await lead.settle();
+  assert.equal(lead.cards.length, 1);
+});
+
+test("a lead whose task was closed without merging is offered the archive", async () => {
+  assert.equal(await offersAfterSettling({ role: "lead", stage: "done", outcome: "closed" }), true);
+  const lead = await startThread({ role: "lead", stage: "done", outcome: "closed" });
+  await lead.settle();
+  lead.cards[0].answer(KEEP_OPTION);
+  await new Promise((resolve) => setImmediate(resolve));
+  await lead.settle();
+  assert.equal(lead.cards.length, 1);
 });

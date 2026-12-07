@@ -44,12 +44,15 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    events: { emit: () => true },
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;
     },
     appendEntry: () => {},
     registerTool: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };

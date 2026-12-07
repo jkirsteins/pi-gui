@@ -1,9 +1,10 @@
 ---
 id: TASK-171
 title: 'A child thread is never promoted to lead: recover its worker role or block it'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T22:14:19Z'
+updated_date: '2026-12-06T22:55:40Z'
 labels:
   - lifecycle
   - plugin
@@ -37,8 +38,22 @@ Related: TASK-90 (one worker per role; blocks Role: lead briefs), TASK-146 (life
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A thread whose first user message is a valid brief gets that brief's role even if the brief was received while the lifecycle was not running
-- [ ] #2 A thread with no saved role never becomes lead from a plain message when it is a child of the task
-- [ ] #3 create_child_thread without a Role header is refused in an active task
-- [ ] #4 A thread already saved as lead but whose first user message is a brief is corrected
+- [x] #1 A thread whose first user message is a valid brief gets that brief's role even if the brief was received while the lifecycle was not running
+- [x] #2 A thread with no saved role never becomes lead from a plain message when it is a child of the task
+- [x] #3 create_child_thread without a Role header is refused in an active task
+- [x] #4 A thread already saved as lead but whose first user message is a brief is corrected
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: Picked up as OpenSpec change single-lead-per-task (worktree is-any-backlog-tas-d8a280, draft PR #39). User decisions: also record the lead's session id and block any other lead; no takeover path, the lead is fixed for the task's life. Commit 1420973d on jk already reads the role from the first saved message for threads with no saved role; this change adds correction of saved leads, the lead record (.pi/task/lead.json) and refusing unbriefed create_child_thread in a task.
+
+2026-12-06: Design simplified at the user's request: task rows (no parent) are leads, child threads never are. pi-gui passes extension flag pi-gui-parent-session to child sessions (on create and reopen, from orchestrationChildren); the lifecycle never makes a flagged thread a lead (brief role or blocked, also when saved as lead). The lead record (lead.json) was dropped.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #39 (merge commit b94f3d85), OpenSpec change single-lead-per-task. pi-gui passes the extension flag pi-gui-parent-session (parent session id) to child sessions on create and reopen, from orchestrationChildren, while the pi-gui-lifecycle built-in is enabled. The lifecycle never makes a flagged thread a lead: it takes the role from the brief in its first message, or is blocked (also when saved as lead, and when the brief names the lead role). create_child_thread without a Role header is refused in a task worktree. Review notes filed as TASK-182.
+<!-- SECTION:FINAL_SUMMARY:END -->

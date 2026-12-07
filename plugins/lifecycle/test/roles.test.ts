@@ -51,22 +51,42 @@ test("a malformed header is an error", () => {
   assert.ok(r && "error" in r);
 });
 
-test("the implementer runs on Sonnet and every other role on Opus", () => {
+test("the implementer runs on Sonnet, the reviewer on GPT-6.2 Sol and every other role on Opus", () => {
   assert.equal(resolveRole("implementer", table).modelId, "claude-sonnet-5-5");
-  for (const role of ["lead", "reviewer", "babysitter", "gate"] as const) {
+  const reviewer = resolveRole("reviewer", table);
+  assert.equal(reviewer.provider, "openai-codex");
+  assert.equal(reviewer.modelId, "gpt-6.2-sol");
+  assert.equal(reviewer.effort, "high");
+  for (const role of ["lead", "designer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
-    assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
 });
 
-test("every role runs through the Claude Code bridge, so usage counts against the plan", () => {
-  for (const role of ["lead", "implementer", "reviewer", "babysitter", "gate"] as const) {
+test("every role but the reviewer runs through the Claude Code bridge", () => {
+  for (const role of ["lead", "designer", "implementer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
+  assert.equal(resolveRole("reviewer", table).provider, "openai-codex");
+});
+
+test("only the reviewer has a fallback model, and it is Opus on the bridge", () => {
+  for (const role of ["lead", "designer", "implementer", "babysitter", "gate"] as const) {
+    assert.equal(resolveRole(role, table).fallback, undefined, role);
+  }
+  assert.deepEqual(resolveRole("reviewer", table).fallback, {
+    provider: "claude-bridge",
+    modelId: "claude-opus-5-5",
+  });
 });
 
 test("the lead defaults to high effort", () => {
   assert.equal(resolveRole("lead", table).effort, "high");
+});
+
+test("the designer runs on Opus with high effort by default", () => {
+  const r = resolveRole("designer", table);
+  assert.equal(r.modelId, "claude-opus-5-5");
+  assert.equal(r.effort, "high");
 });
 
 test("a brief's effort replaces the table default but never the model", () => {
@@ -85,6 +105,19 @@ test("the lead thread is named by stage and task", () => {
   assert.equal(sessionName("lead", "bump pi", "pr"), "[PR] bump pi");
 });
 
+test("the lead at done is named by how the task ended", () => {
+  assert.equal(sessionName("lead", "bump pi", "done"), "[Merged] bump pi");
+  assert.equal(
+    sessionName("lead", "bump pi", "done", undefined, false, "completed"),
+    "[Done] bump pi",
+  );
+  assert.equal(
+    sessionName("lead", "bump pi", "done", undefined, false, "closed"),
+    "[Closed] bump pi",
+  );
+  assert.equal(sessionName("lead", "bump pi", "done", "TASK-9"), "[Merged] TASK-9: bump pi");
+});
+
 test("a merge-ready lead is named Ready", () => {
   assert.equal(sessionName("lead", "bump pi", "monitor", undefined, true), "[Ready] bump pi");
   assert.equal(sessionName("lead", "bump pi", "monitor", undefined, false), "[Monitor] bump pi");
@@ -100,8 +133,8 @@ test("a header wrapped in backticks or bold is still read", () => {
   assert.deepEqual(parseBrief("> Role: reviewer | Effort: low | Task: bump pi"), want);
 });
 
-test("the roles are lead, implementer, reviewer and babysitter, with no verifier", () => {
-  assert.deepEqual([...ROLES], ["lead", "implementer", "reviewer", "babysitter"]);
+test("the roles are lead, designer, implementer, reviewer and babysitter, with no verifier", () => {
+  assert.deepEqual([...ROLES], ["lead", "designer", "implementer", "reviewer", "babysitter"]);
   assert.deepEqual(Object.keys(table).sort(), [...ROLES, "gate"].sort());
 });
 

@@ -33,6 +33,15 @@ export const en = {
   "mcp.providerSignIn": "Sign in with the {provider} provider in Settings > Providers.",
   "mcp.signIn": "Sign in",
   "mcp.signOut": "Sign out",
+  "pup.attention": "Datadog skills need pup",
+  "pup.notice.title": "The Datadog skills need pup",
+  "pup.notice.missing":
+    "pi-gui takes the Datadog dd-* skills from pup, Datadog's command line tool, each time it starts. pup is not installed.",
+  "pup.notice.failed": "pup could not install the Datadog skills:",
+  "pup.notice.install": "Install or update pup, then restart pi-gui:",
+  "mcp.bundled": "Bundled",
+  "mcp.bundled.title": "Ships with pi-gui. An mcp.json server of the same name replaces it.",
+  "mcp.state.off": "Off",
   "mcp.signIn.starting": "Starting sign-in...",
   "mcp.signIn.waiting": "Waiting for sign-in in your browser",
   "mcp.signIn.copyLink": "Copy link",
@@ -40,6 +49,14 @@ export const en = {
   "mcp.attention": "{count} MCP servers need attention",
   "mcp.attention_one": "{count} MCP server needs attention",
   "mcp.attention_other": "{count} MCP servers need attention",
+  "claudeCode.attention": "Claude Code needs attention",
+  "claudeCode.notice.title": "Claude models need Claude Code",
+  "claudeCode.notice.missing":
+    "Claude Code is not installed, so the Claude bridge cannot run Claude models. Install it from https://claude.com/claude-code.",
+  "claudeCode.notice.loggedOut":
+    "Claude Code is not logged in. Run `claude auth login` in a terminal, then check again.",
+  "claudeCode.notice.failed": "Claude Code did not answer `claude auth status`: {detail}",
+  "claudeCode.checkAgain": "Check again",
   "mcpCard.title": "MCP servers need attention",
   "mcpCard.open": "Waiting for you",
   "mcpCard.resolved": "Resolved",
@@ -47,7 +64,13 @@ export const en = {
   "mcpCard.state.connected": "Connected",
   "mcpCard.state.skipped": "Skipped for this thread",
   "mcpCard.composerBlocked":
-    "The MCP servers on the card above must be signed in, reconnected or skipped first.",
+    "MCP servers must be signed in, reconnected or skipped before you can send.",
+  "mcpCard.blockedNeedsSignIn": "needs sign-in",
+  "mcpCard.blockedFailed": "failed to connect",
+  "mcpCard.showCard": "Show card",
+  "mcpCard.blockedTooltipSignIn": "{names} must be signed in or skipped before sending.",
+  "mcpCard.blockedTooltipFailed":
+    "{names} must be reconnected (Check again) or skipped before sending.",
   "mcp.remove": 'Remove MCP server "{name}"? pi in the terminal stops using it too.',
   "mcp.removeHidden":
     "{question} Its hidden settings (environment variables, headers, sign-in config) are deleted too.",
@@ -245,7 +268,7 @@ export const en = {
   "settings.notifications.access.descriptionGranted":
     "macOS will allow pi-gui to show desktop notifications for background thread updates.",
   "settings.notifications.access.descriptionDenied":
-    "macOS notifications are turned off for pi-gui. Enable them in System Settings to receive background completion alerts.",
+    "macOS notifications are turned off for pi-gui. Enable them in System Settings to receive failure and approval alerts.",
   "settings.notifications.access.descriptionDefault":
     "pi-gui has not asked macOS for desktop notification access yet.",
   "settings.notifications.access.descriptionUnsupported":
@@ -262,8 +285,6 @@ export const en = {
   "settings.notifications.groupInApp": "In-app alerts",
   "settings.notifications.groupInApp.description":
     "Choose which background events should try to notify once macOS access is enabled.",
-  "settings.notifications.completion.title": "Background completion",
-  "settings.notifications.completion.description": "Notify when a background session finishes.",
   "settings.notifications.failures.title": "Background failures",
   "settings.notifications.failures.description": "Notify when a background session fails.",
   "settings.notifications.attention.title": "Needs input or approval",

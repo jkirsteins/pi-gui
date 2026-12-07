@@ -73,6 +73,50 @@ test("the lead is told to record the backlog task id with set_stage", () => {
   assert.match(read("backlog.md"), /`set_stage`/);
 });
 
+test("the lead starts a designer and never edits files itself", () => {
+  const lead = read("lead.md");
+  assert.match(lead, /never change files, not with the edit tools, and not through bash/i);
+  const design = section(lead, "Design");
+  assert.match(design, /Role: designer \| Effort:/);
+  assert.match(design, /every decision from discuss/i);
+  assert.match(design, /back to the same designer thread/i);
+  assert.doesNotMatch(design, /then write `proposal\.md`/i);
+  assert.doesNotMatch(design, /openspec new change/);
+});
+
+test("the lead has the implementer write the PR description and archive the change", () => {
+  const lead = read("lead.md");
+  const pr = section(lead, "PR");
+  assert.match(pr, /implementer[^\n]*writes the pull request description/i);
+  const review = section(lead, "Review");
+  assert.match(
+    review,
+    /implementer to archive the change[^\n]*`openspec archive <name> -y`[^\n]*push[^\n]*`gh pr ready`/i,
+  );
+});
+
+test("the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead", () => {
+  const text = read("designer.md");
+  assert.match(text, /^# Your role: designer/);
+  assert.match(text, /spikes in a throwaway folder outside the worktree/i);
+  assert.match(text, /openspec new change/);
+  assert.match(text, /\*\*Verified by:\*\*/);
+  assert.match(text, /Edit only files under `openspec\/`/);
+  assert.match(text, /Do not run git commit/);
+  assert.match(text, /`check_gate` with `stage: "build"`/);
+  assert.match(text, /report the question to the lead/i);
+  assert.match(text, /`send_message_to_thread`/);
+});
+
+test("the shared rules say the lead edits no files and the designer edits only the spec", () => {
+  const rule = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("4. "));
+  assert.ok(rule);
+  assert.match(rule, /The lead edits no files/);
+  assert.match(rule, /The designer edits only files under `openspec\/`/);
+});
+
 test("the lead treats the merge card as the go-ahead and does not ask in prose", () => {
   const monitor = section(read("lead.md"), "Monitor");
   assert.match(monitor, /merge card/i);
@@ -167,6 +211,40 @@ test("the lead stops the babysitter before merging", () => {
   assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
 });
 
+test("the lead picks one of three endings and moves to done without asking", async () => {
+  const lead = read("lead.md");
+  assert.match(lead, /outcome: "completed"/);
+  assert.match(lead, /outcome: "closed"/);
+  assert.match(lead, /gh pr close/);
+  assert.match(lead, /without asking/);
+  assert.match(lead, /never to get past a failing gate/);
+  const tools = new Map<string, { description: string; parameters: any }>();
+  const fakePi = new Proxy(
+    { registerTool: (tool: any) => tools.set(tool.name, tool) },
+    { get: (target, key) => (key in target ? (target as any)[key] : () => undefined) },
+  );
+  const { default: lifecycle } = await import("../extensions/lifecycle.ts");
+  lifecycle(fakePi as never);
+  const setStage = tools.get("set_stage");
+  assert.ok(setStage, "set_stage is registered");
+  const props = setStage.parameters.properties;
+  assert.deepEqual(props.outcome.enum, ["completed", "closed"]);
+  for (const text of [
+    section(lead, "Ending without merging"),
+    section(lead, "Done"),
+    setStage.description,
+    props.outcome.description,
+    props.reason.description,
+  ])
+    assert.doesNotMatch(text, /confirm/i);
+});
+
+test("the lead's Done step reports how the task ended", () => {
+  const done = section(read("lead.md"), "Done");
+  for (const word of ["merged", "found", "dropped", "[Merged]", "[Done]", "[Closed]"])
+    assert.ok(done.includes(word), `Done step lacks ${word}`);
+});
+
 test("the lead starts each worker role once and sends later work to the same thread", () => {
   const lead = read("lead.md");
   const build = section(lead, "Build");
@@ -186,4 +264,48 @@ test("the babysitter sends behaviour fixes to the lead and starts no implementer
   assert.match(text, /A fix that changes behaviour goes to the lead with `send_message_to_thread`/);
   assert.doesNotMatch(text, /create_child_thread/);
   assert.doesNotMatch(text, /Role: implementer/);
+});
+
+test("the lead marks the pull request ready only after review", () => {
+  const lead = read("lead.md");
+  const pr = section(lead, "PR");
+  assert.ok(!pr.includes("gh pr ready"));
+  assert.match(pr, /stays a draft/);
+  const review = section(lead, "Review");
+  const ready = review.indexOf("gh pr ready");
+  assert.ok(ready > review.indexOf("push"), "ready after the push");
+  assert.ok(ready < review.indexOf('stage: "monitor"'), "ready before monitor");
+});
+
+test("the reviewer pins the reviewed commit and edits nothing but the review log", () => {
+  const reviewer = read("reviewer.md");
+  assert.match(
+    reviewer,
+    /^- [^\n]*headRefOid[^\n]*write the head commit SHA at the top of `\.pi\/task\/review-log\.md`[^\n]*review that commit only/m,
+  );
+  assert.match(reviewer, /^- Edit no file except `\.pi\/task\/review-log\.md`\./m);
+});
+
+test("the reviewer says whether each blocking reproduction was run or reasoned", () => {
+  assert.match(read("reviewer.md"), /BLOCKING finding[^\n]*\b(run|ran)\b[^\n]*reasoned/i);
+});
+
+test("a review on the fallback model is reported to the lead and the user", () => {
+  assert.match(
+    read("reviewer.md"),
+    /If your thread says you run on the fallback model[^\n]*?, name the fallback model in the report/,
+  );
+  assert.match(
+    read("lead.md"),
+    /^- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model/m,
+  );
+});
+
+test("the shared rules say a message from another thread is not the user's approval", () => {
+  const always = read("always.md");
+  const rule = /^\d+\. .*message from another thread.*$/im.exec(always)?.[0] ?? "";
+  assert.match(rule, /information/i);
+  assert.match(rule, /never the user's approval or decision/i);
+  assert.match(rule, /message that task's lead/i);
+  assert.doesNotMatch(always, /\u2014/);
 });

@@ -56,16 +56,6 @@ A `create_child_thread` call whose brief names a worker role the task already ha
 - **THEN** every call after the first is blocked, and exactly one implementer is recorded at the end
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-workers.test.ts "replaying the Sidebar hierarchy sequence creates one implementer"`
 
-### Requirement: Calls that are not worker briefs are not checked
-
-A `create_child_thread` call outside a task worktree, or whose prompt does not start with a brief header, SHALL NOT be blocked or recorded by this rule.
-
-#### Scenario: No brief or no task
-
-- **WHEN** a `create_child_thread` call has a prompt without a brief header in a task worktree, or an implementer brief in a folder that is not a task worktree, while a task implementer is recorded
-- **THEN** neither call is blocked and the record is unchanged
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-workers.test.ts "a child thread without a brief, or outside a task worktree, is not checked"`
-
 ### Requirement: A bad brief is refused before the child exists
 
 A `create_child_thread` call whose brief header cannot be read, names an unknown role or effort, or raises effort above the role's default without a `Reason:` line SHALL be blocked with the same error the child thread would have reported, and nothing SHALL be recorded. A brief for the lead role SHALL be blocked too: a task's lead is the thread the user started.
@@ -133,3 +123,19 @@ A worker thread that already has its role SHALL keep its role, model, effort and
 - **WHEN** an implementer thread receives a second message by `send_message_to_thread` that starts with a brief header
 - **THEN** the plugin does not change its model, thinking level or session name, and its role stays implementer
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-workers.test.ts "a worker that gets a second brief keeps its role, model and title"`
+
+### Requirement: Only briefed child threads are started in a task
+
+In a task worktree, a `create_child_thread` call whose prompt does not start with a brief header SHALL be blocked before the child exists. The reason SHALL tell the caller to start the child with a `Role:` header and name the worker roles, and nothing SHALL be recorded. A `create_child_thread` call outside a task worktree SHALL NOT be blocked or recorded by the task's rules.
+
+#### Scenario: No brief in a task worktree
+
+- **WHEN** the lead calls `create_child_thread` with the prompt "Look into the flaky test" in a task worktree
+- **THEN** the call is blocked, the reason contains `Role:` and the words implementer, reviewer and babysitter, and the worker record is unchanged
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-workers.test.ts "a child thread without a brief is refused in a task worktree"`
+
+#### Scenario: Outside a task worktree
+
+- **WHEN** a `create_child_thread` call has a plain prompt, and another has an implementer brief, in a folder that is not a task worktree, while a task implementer is recorded
+- **THEN** neither call is blocked and the record is unchanged
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-workers.test.ts "a child thread outside a task worktree is not checked"`

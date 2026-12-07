@@ -30,7 +30,11 @@ export interface McpThreadCardsHost {
 }
 
 /** The transcript item a card follows. `pending`: the transcript was not read yet; `end`: lost. */
-export type McpCardAnchor = { readonly after: string } | "start" | "pending" | "end";
+export type McpCardAnchor =
+  { readonly after: string; readonly fallbacks?: readonly string[] } | "start" | "pending" | "end";
+
+/** Items the app adds locally (such as "Resumed session") vanish when the file is read again, so a card also remembers the items before its anchor. */
+const ANCHOR_FALLBACKS = 8;
 
 interface RowRecord {
   name: string;
@@ -48,6 +52,8 @@ interface RowRecord {
 interface CardRecord {
   readonly id: string;
   anchor: McpCardAnchor;
+  /** The anchor was set when the card was first placed resolved, and no longer follows the end. */
+  pinned?: boolean;
   readonly createdAt: string;
   readonly configLines: string[];
   readonly rows: RowRecord[];
@@ -79,7 +85,7 @@ export interface McpSessionCards {
 const REPORT_WAIT_MS = 5_000;
 
 export const MCP_SEND_BLOCKED_MESSAGE =
-  "The MCP servers on the card above must be signed in, reconnected or skipped first.";
+  "MCP servers in this thread must be signed in, reconnected or skipped before you can send.";
 
 /**
  * The MCP cards of every thread: pi's "MCP servers need attention" warning turned into rows the
@@ -168,7 +174,10 @@ export class McpThreadCards {
       : undefined;
   }
 
-  /** The transcript with the thread's cards placed after the items they follow. */
+  /**
+   * The transcript with the thread's cards placed in it. An open card follows the last item; a
+   * resolved card stays after the item that was last while it was open.
+   */
   placeInto(
     sessionRef: SessionRef,
     transcript: readonly TranscriptMessage[],
@@ -176,15 +185,28 @@ export class McpThreadCards {
   ): readonly TranscriptMessage[] {
     const session = this.sessions.get(sessionKey(sessionRef));
     if (!session || session.cards.length === 0) return transcript;
-    if (transcriptLoaded) {
-      for (const card of session.cards) {
-        if (card.anchor === "pending") {
-          const last = transcript.at(-1);
-          card.anchor = last ? { after: last.id } : "start";
-        }
-      }
-    }
     const items = session.cards.map((card) => this.itemOf(sessionRef, card));
+    if (transcriptLoaded) {
+      const last = transcript.at(-1);
+      const tail: McpCardAnchor = last
+        ? {
+            after: last.id,
+            fallbacks: transcript
+              .slice(-1 - ANCHOR_FALLBACKS, -1)
+              .reverse()
+              .map((item) => item.id),
+          }
+        : "start";
+      session.cards.forEach((card, index) => {
+        if (!items[index]!.resolved) {
+          card.anchor = tail;
+          card.pinned = false;
+        } else if (!card.pinned) {
+          card.anchor = tail;
+          card.pinned = true;
+        }
+      });
+    }
     const placed = session.placed;
     if (
       placed &&
@@ -203,9 +225,12 @@ export class McpThreadCards {
     session.cards.forEach((card, index) => {
       const item = items[index]!;
       const { anchor } = card;
-      if (anchor === "start") atStart.push(item);
-      else if (typeof anchor === "object" && known.has(anchor.after)) {
-        after.set(anchor.after, [...(after.get(anchor.after) ?? []), item]);
+      if (!item.resolved) atEnd.push(item);
+      else if (anchor === "start") atStart.push(item);
+      else if (typeof anchor === "object") {
+        const target = [anchor.after, ...(anchor.fallbacks ?? [])].find((id) => known.has(id));
+        if (target) after.set(target, [...(after.get(target) ?? []), item]);
+        else atEnd.push(item);
       } else atEnd.push(item);
     });
     const result: TranscriptMessage[] = [...atStart];
@@ -407,6 +432,11 @@ export class McpThreadCards {
   private rowState(sessionRef: SessionRef, row: RowRecord): TimelineMcpCardRow {
     const base = { name: row.name, kind: row.kind, canSignIn: true } as const;
     if (row.skipped) return { ...base, state: "skipped" };
+    // A server switched off in Settings (such as a bundled one) is not connected in any thread, so
+    // it no longer holds the thread up.
+    if (this.serverStatus(sessionRef.workspaceId, row.name)?.state === "disabled") {
+      return { ...base, state: "skipped" };
+    }
     if (row.kind === "failed") {
       if (row.reconnected) return { ...base, state: "connected" };
       if (row.checking) return { ...base, state: "checking" };

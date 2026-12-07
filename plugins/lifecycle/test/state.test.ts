@@ -100,3 +100,17 @@ test("a task kept open after the archive offer is remembered in the state", () =
   writeState(dir, { stage: "done", taskName: "bump pi", archiveOffer: "kept" });
   assert.deepEqual(readState(dir), { stage: "done", taskName: "bump pi", archiveOffer: "kept" });
 });
+
+test("the completed and closed outcomes are saved and read back", () => {
+  const dir = repo();
+  writeState(dir, { stage: "done", taskName: "look", outcome: "completed" });
+  assert.deepEqual(readState(dir), { stage: "done", taskName: "look", outcome: "completed" });
+  writeState(dir, { stage: "done", taskName: "drop it", outcome: "closed" });
+  assert.deepEqual(readState(dir), { stage: "done", taskName: "drop it", outcome: "closed" });
+  mkdirSync(join(dir, ".pi", "task"), { recursive: true });
+  writeFileSync(
+    join(dir, ".pi", "task", "state.json"),
+    JSON.stringify({ stage: "done", outcome: "abandoned" }),
+  );
+  assert.deepEqual(readState(dir), { stage: "done" });
+});

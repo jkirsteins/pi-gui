@@ -337,6 +337,19 @@
   position: relative;
 }
 
+.workspace-row__select:has(.workspace-row__project-icon) {
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 6px;
+}
+
+.workspace-row__project-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
+  user-select: none;
+}
+
 .worktree-row__select {
   width: 100%;
   display: grid;
@@ -769,7 +782,7 @@
 .session-row__title-line {
   min-width: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
 }
 
 .session-row__title {
@@ -1213,4 +1226,33 @@
 .session-row__stage--done {
   border-color: var(--success);
   color: color-mix(in srgb, var(--success) 40%, var(--text-strong));
+}
+
+.session-row__stage--merged {
+  border-color: var(--merged);
+  color: color-mix(in srgb, var(--merged) 40%, var(--text-strong));
+}
+
+.session-row__stage--closed {
+  border-color: var(--error);
+  color: color-mix(in srgb, var(--error) 40%, var(--text-strong));
+}
+
+.session-row__model-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  margin-left: 6px;
+  color: var(--muted-soft);
+}
+
+.session-row__model-mark[data-model-mark="openai"] {
+  color: var(--text-strong);
+}
+
+.session-row__model-mark svg {
+  width: 12px;
+  height: 12px;
 }

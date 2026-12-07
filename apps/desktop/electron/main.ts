@@ -12,7 +12,12 @@ import {
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
 } from "electron";
-import { isValidHttpBaseUrl } from "@pi-gui/pi-sdk-driver";
+import {
+  BUNDLED_CLAUDE_BRIDGE_NAME,
+  bundledClaudeBridge,
+  findClaudeExecutable,
+  isValidHttpBaseUrl,
+} from "@pi-gui/pi-sdk-driver";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -21,14 +26,23 @@ import type {
   ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
 import { readFile, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
+import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
+import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
 import { BacklogOwner } from "./platform/backlog/backlog-owner";
+import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
+import { launchHubProcess } from "./mcp/hub/hub-process";
+import { projectOf } from "./mcp/project-dir";
+import { resolveBacklogExecutable } from "./mcp/resolve-backlog";
+import { SharedMcpServers } from "./mcp/shared-mcp-servers";
+import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
 import { TurnCheckpointStore } from "./workbench/checkpoint-store";
@@ -73,6 +87,7 @@ import {
   platformShortcutModifier,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type PupSkillsStatus,
 } from "../contracts/ipc";
 import {
   assertComposerImageBytes,
@@ -87,7 +102,7 @@ import type {
   ComposerImageAttachment,
 } from "../contracts/desktop-state";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
-import type { GenerateThreadTitleOptions } from "@pi-gui/pi-sdk-driver";
+import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 
 protocol.registerSchemesAsPrivileged([
@@ -96,6 +111,7 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
   { scheme: TOOL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: WORKSPACE_ICON_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
@@ -107,10 +123,16 @@ let store: DesktopAppStore;
 let extensionViewOwner: DesktopExtensionViewOwner | undefined;
 let windowOwner: WindowOwner;
 let mcpStatusOwner: McpStatusOwner | undefined;
+let sharedMcpServers: SharedMcpServers | undefined;
+/** Test only: while set, a hub that exited is not started again. */
+let hubRestartGate: Promise<void> | undefined;
+let releaseHubRestarts: () => void = () => undefined;
+let claudeCodeCheck: ClaudeCodeCheck | undefined;
 const themeManager = new ThemeManager();
 const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
+const silentSessionIds = new Set<string>();
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -194,6 +216,9 @@ const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
+    muteNotifications: (ctx) => {
+      silentSessionIds.add(ctx.sessionManager.getSessionId());
+    },
     archiveTask: async (ctx) => {
       await store.initialize();
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -951,6 +976,13 @@ if (augmentedPath.changed && !(appTestMode && process.env.PI_APP_TEST_EXACT_PATH
 
 app.setName("pi");
 
+// The bundled Claude bridge stays out of tests, which keep their model lists, unless one asks for it.
+const claudeBridgeBundled =
+  !process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_CLAUDE_BRIDGE === "1";
+
+const reportClaudeCodeCheckFailure = (error: unknown) =>
+  console.error("[main] Claude Code check failed", error);
+
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
 
@@ -993,12 +1025,52 @@ app
           options: GenerateThreadTitleOptions,
         ) => Promise<string | null | undefined>)
       | undefined;
+    let pickWorkspaceIconOverride:
+      | ((
+          workspace: WorkspaceRef,
+          options: PickWorkspaceIconOptions,
+        ) => Promise<string | null | undefined>)
+      | undefined;
+    const workspaceIconScans: string[] = [];
     let deferredThreadTitle:
       | {
           resolve: (title: string | null) => void;
           reject: (error: Error) => void;
         }
       | undefined;
+    // Before the first thread starts, so every thread loads the skills of the pup installed now.
+    const pupSkillsDir = path.join(configuredUserDataDir, "pup-skills");
+    const pupSkillsStatus: PupSkillsStatus = await installPupSkills({
+      dir: pupSkillsDir,
+      env: process.env,
+    }).catch((error: unknown) => ({
+      state: "failed" as const,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    if (pupSkillsStatus.state !== "ok") {
+      console.warn("[main] Datadog skills from pup are unavailable:", pupSkillsStatus);
+    }
+    const bundledServers = bundledMcpServers({
+      env: process.env,
+      execPath: process.execPath,
+      chromeDevtoolsBin: resolveChromeDevtoolsMcpBin({ isPackaged: app.isPackaged }),
+    });
+    // The hub starts before any thread does; a session waits for its address.
+    const sharedMcp = new SharedMcpServers({
+      appExecPath: process.execPath,
+      savedAnswersPath: path.join(configuredUserDataDir, "mcp-hub", "servers.json"),
+      homeDir: os.homedir(),
+      servers: () => bundledServers,
+      isEnabled: (name) => store.isBundledMcpServerEnabled(name),
+      projectForCwd: projectOf,
+      resolveBacklog: resolveBacklogExecutable,
+      beforeRestart: () => hubRestartGate,
+      launchHub: launchHubProcess,
+    });
+    sharedMcpServers = sharedMcp;
+    sharedMcp
+      .start()
+      .catch((error: unknown) => console.error("[main] MCP hub did not start:", error));
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
@@ -1044,6 +1116,7 @@ app
           extensionViews.invalidateRuntime(target, generation),
       },
       openUrl: openMcpSignInUrl,
+      additionalSkillPaths: [pupSkillsDir],
       builtinExtensions: [
         {
           name: "pi-gui-thread-orchestration",
@@ -1070,6 +1143,7 @@ app
             appPath: app.getAppPath(),
           }),
         ),
+        ...(claudeBridgeBundled ? [bundledClaudeBridge()] : []),
       ],
     };
     store = new DesktopAppStore({
@@ -1079,10 +1153,27 @@ app
       shouldKeepSessionDialogs: (sessionRef) =>
         windowOwner?.isSessionVisibleInAnotherWindow(sessionRef) ?? false,
       driverOptions,
+      onBuiltinExtensionToggled: (name) => {
+        if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
+          claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
+      },
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
+      pickWorkspaceIconOverride: async (workspace, options) =>
+        pickWorkspaceIconOverride?.(workspace, options),
+      ...(appTestMode
+        ? { onWorkspaceIconScan: (projectPath: string) => workspaceIconScans.push(projectPath) }
+        : {}),
+      bundledMcpServers: bundledServers,
+      sharedMcp: {
+        sharedMcpServer: (request) => sharedMcp.sharedMcpServer(request),
+        onHubLost: (listener) => sharedMcp.onHubLost(listener),
+        statusConfig: (name) => sharedMcp.statusConfig(name),
+        stop: (name) => sharedMcp.stop(name),
+      },
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
+    protocol.handle(WORKSPACE_ICON_SCHEME, (request) => store.workspaceIconResponse(request.url));
     windowOwner = new WindowOwner(store, {
       onActiveWindowChanged: (window) => {
         mainWindow = window;
@@ -1106,10 +1197,35 @@ app
         },
         signInFinished: (result) => store.mcpSignInFinished(result),
         now: () => Date.now(),
+        bundled: {
+          servers: () =>
+            store.listBundledMcpServers().map((server) => ({
+              name: server.name,
+              enabled: store.isBundledMcpServerEnabled(server.name),
+            })),
+          configuredNames: (workspaceId) => store.listMcpServerNames(workspaceId),
+          read: (workspaceId, names) => store.readBundledMcpStatus(workspaceId, names),
+          signIn: (workspaceId, name, options) =>
+            store.signInBundledMcpServer(workspaceId, name, options),
+          signOut: (workspaceId, name) => store.signOutBundledMcpServer(workspaceId, name),
+        },
       },
       { staleAfterMs: mcpStaleAfterMs() },
     );
     store.attachMcpStatus(mcpStatusOwner);
+    claudeCodeCheck = new ClaudeCodeCheck({
+      isBridgeActive: () =>
+        claudeBridgeBundled && store.isBuiltinExtensionEnabled(BUNDLED_CLAUDE_BRIDGE_NAME),
+      findClaude: () => findClaudeExecutable(),
+      publish: (status) => {
+        for (const window of windowOwner.allWindows()) {
+          if (canPublishToWindow(window)) {
+            window.webContents.send(desktopIpc.claudeCodeStatusChanged, status);
+          }
+        }
+      },
+    });
+    claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
@@ -1131,6 +1247,18 @@ app
     if (process.env.PI_APP_TEST_MODE) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
+          mcpServers: () => sharedMcp.copies(),
+          expireIdleMcpServers: () => sharedMcp.expireIdle(),
+          mcpHub: () => sharedMcp.hubInfo(),
+          holdHubRestarts: () => {
+            hubRestartGate = new Promise<void>((resolve) => {
+              releaseHubRestarts = () => {
+                hubRestartGate = undefined;
+                resolve();
+              };
+            });
+          },
+          releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           handleWindowActivation: () => {
             if (mainWindow) {
@@ -1151,6 +1279,11 @@ app
                 deferredThreadTitle = { resolve, reject };
               });
           },
+          setWorkspaceIconPick: (answer: string | null) => {
+            pickWorkspaceIconOverride = async () => answer;
+          },
+          workspaceIconsSettled: () => store.workspaceIconsSettled(),
+          workspaceIconScans: () => [...workspaceIconScans],
           hasDeferredThreadTitle: () => Boolean(deferredThreadTitle),
           resolveDeferredThreadTitle: (title: string) => {
             if (!deferredThreadTitle) {
@@ -1189,6 +1322,7 @@ app
           forceActiveWindow: true,
         });
       },
+      silentSessionIds,
     );
     stopNotifications = notificationManager.start();
     if (!isDev) {
@@ -1236,9 +1370,11 @@ app
         settings: store,
         mcp: mcpStatusOwner,
         mcpCards: store,
+        claudeCode: claudeCodeCheck,
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {
+        pupSkillsStatus: () => pupSkillsStatus,
         ping: () =>
           devReloadMarkersEnabled
             ? `pi desktop ready:${MAIN_DEV_RELOAD_MARKER}`
@@ -1356,6 +1492,7 @@ function mcpStaleAfterMs(): number {
 }
 
 app.on("before-quit", (event) => {
+  sharedMcpServers?.dispose();
   mcpStatusOwner?.dispose();
   stopNotifications?.();
   stopNotifications = undefined;

@@ -40,6 +40,7 @@ interface UseSessionComposerParams {
   readonly requiresModelSelection: boolean;
   /** The thread's MCP card has a row that is neither connected nor skipped. */
   readonly mcpSendBlocked: boolean;
+  readonly showMcpCard: () => void;
   readonly openTreeModal: () => void;
   readonly handleMentionKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   readonly handleSlashKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
@@ -64,6 +65,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     composerRef,
     requiresModelSelection,
     mcpSendBlocked,
+    showMcpCard,
     openTreeModal,
     handleMentionKeyDown,
     handleSlashKeyDown,
@@ -113,7 +115,11 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (!hasComposerInput) {
       return;
     }
-    if (requiresModelSelection || mcpSendBlocked) {
+    if (mcpSendBlocked) {
+      showMcpCard();
+      return;
+    }
+    if (requiresModelSelection) {
       return;
     }
 
@@ -404,10 +410,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     ) {
       return;
     }
-    if (requiresModelSelection || mcpSendBlocked) {
-      return;
-    }
-
     submitComposerDraft();
   };
 

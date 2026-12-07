@@ -118,6 +118,10 @@
   color: var(--muted);
 }
 
+.context-meter__note[data-tone="warning"] {
+  color: var(--warning);
+}
+
 .context-meter__row {
   display: flex;
   justify-content: space-between;

@@ -68,6 +68,7 @@ async function setUp(
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    events: { emit: () => true },
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;
@@ -77,6 +78,8 @@ async function setUp(
     },
     appendEntry: () => {},
     registerTool: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };

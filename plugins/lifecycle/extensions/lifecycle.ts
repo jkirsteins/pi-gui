@@ -26,15 +26,17 @@ import { changeLockError, nextAssignment, toAssignment, type Assignment } from "
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
+import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
   buildToPr,
+  closable,
   changeDir,
   designToBuild,
   merged,
-  pushedState,
-  reviewClear,
+  monitorEntry,
+  reviewEntry,
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
@@ -90,6 +92,7 @@ function loadAssets(root: string): Assets {
 }
 
 const ROLE_ENTRY = "lifecycle-role";
+const PARENT_FLAG = "pi-gui-parent-session";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -155,6 +158,10 @@ function showStage(ctx: ExtensionContext, stage: Stage): void {
 const hasOpenSpec = (dir: string) => existsSync(join(dir, "openspec", "config.yaml"));
 
 function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: Exec) {
+  pi.registerFlag(PARENT_FLAG, {
+    description: "Session id of the thread that started this one. Set by pi-gui for child threads.",
+    type: "string",
+  });
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
   let announced = false;
@@ -200,6 +207,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     return readState(p.checkout.root) ?? { stage: "discuss" };
   }
 
+  /** Whether the backlog server is registered by an address an app gave, which it can lose. */
+  let backlogViaApp = false;
+  let listeningForLoss = false;
   /** Connects Backlog.md's MCP server. Its process must be restarted to notice a new backlog. */
   async function registerBacklog(p: Place, restart = false): Promise<void> {
     p.hasBacklog = hasBacklog(p.checkout.primary);
@@ -212,20 +222,59 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       }
     }
     backlogRegistered = true;
+    backlogViaApp = false;
     // A GUI app started from the Dock has a short PATH, so resolve the binary through a login shell.
     const found = await nodeExec("bash", ["-lc", "command -v backlog"], {
       cwd: p.checkout.primary,
     });
+    const config = {
+      command: found.stdout.trim() || "backlog",
+      args: ["mcp", "start"],
+      // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
+      env: { BACKLOG_CWD: p.checkout.primary },
+      description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
+      exposure: "deferred",
+      toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
+    };
+    // An app that runs MCP servers once for all its threads takes the offer and gives an address;
+    // plain pi has no listener and starts the local command.
+    const offer: { address?: Promise<{ url: string; headers: Record<string, string> }> } = {};
+    pi.events.emit("pi-gui:shared-mcp-server", {
+      name: "backlog",
+      scope: "project",
+      project: p.checkout.primary,
+      config,
+      accept: (given: Promise<{ url: string; headers: Record<string, string> }>) => {
+        offer.address = given;
+      },
+    });
+    let registration: Record<string, unknown> = config;
+    if (offer.address) {
+      try {
+        const { url, headers } = await offer.address;
+        const { command: _command, args: _args, env: _env, ...kept } = config;
+        registration = { ...kept, url, headers };
+        backlogViaApp = true;
+        if (!listeningForLoss) {
+          listeningForLoss = true;
+          // The app says when its shared addresses are lost: stop using the old one at once and
+          // register again, which waits for the new address or falls back to the local command.
+          pi.events.on("pi-gui:shared-mcp-servers-lost", () => {
+            if (!backlogViaApp) return;
+            registerBacklog(p, true).catch((error: unknown) =>
+              console.warn("[lifecycle] backlog MCP server not registered again:", error),
+            );
+          });
+        }
+      } catch (error) {
+        console.warn(
+          "[lifecycle] shared backlog MCP server unavailable, starting it locally:",
+          error,
+        );
+      }
+    }
     try {
-      pi.registerMcpServer("backlog", {
-        command: found.stdout.trim() || "backlog",
-        args: ["mcp", "start"],
-        // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
-        env: { BACKLOG_CWD: p.checkout.primary },
-        description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
-        exposure: "deferred",
-        toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
-      } as never);
+      pi.registerMcpServer("backlog", registration as never);
     } catch (error) {
       console.warn("[lifecycle] backlog MCP server not registered:", error);
     }
@@ -244,6 +293,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     }
   }
 
+  function muteIfWorker(ctx: ExtensionContext): void {
+    if (notificationDecision(assignment).muted) {
+      pi.events.emit("pi-gui:notifications-muted", {
+        sessionId: ctx.sessionManager.getSessionId(),
+      });
+    }
+  }
+
   function remember(next: Assignment): void {
     assignment = next;
     pi.appendEntry(ROLE_ENTRY, next);
@@ -259,6 +316,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       state.stage,
       state.backlogTask,
       state.mergeReady,
+      state.outcome,
     );
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
@@ -298,6 +356,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     firstRunDone = ctx.sessionManager
       .getEntries()
       .some((entry) => (entry as { type: string }).type === "message");
+    muteIfWorker(ctx);
     if (place.noOpenSpec) showStatus(ctx, OFF_STATUS);
     await registerBacklog(place);
   });
@@ -329,25 +388,58 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
   /** Gives a thread in an active place its role from a message it receives. */
   async function assignRole(ctx: ExtensionContext, p: Place, input: string): Promise<void> {
-    if (assignment.kind === "role" || !p.active) return;
-    const { assignment: next, brief } = nextAssignment(assignment, input, roleTable);
+    if (!p.active) return;
+    const parent = pi.getFlag(PARENT_FLAG);
+    const isChild = typeof parent === "string" && parent !== "";
+    const leadingChild = isChild && assignment.kind === "role" && assignment.role === "lead";
+    if (assignment.kind === "role" && !leadingChild) return;
+    let { assignment: next, brief } = nextAssignment(
+      leadingChild ? { kind: "none" } : assignment,
+      input,
+      roleTable,
+    );
+    if (isChild && next.kind === "role" && (!brief || next.role === "lead")) {
+      next = {
+        kind: "blocked",
+        error: brief
+          ? "This thread was started by another thread and cannot be the lead, so it has no role."
+          : "This thread was started by another thread without a valid brief, so it has no role.",
+      };
+      brief = undefined;
+    }
     if (next === assignment) return;
+    if (next.kind === "blocked" && assignment.kind === "blocked" && next.error === assignment.error)
+      return;
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
       const target = resolveRole(brief.role, roleTable, brief.effort);
-      const model = ctx.modelRegistry.find(target.provider, target.modelId);
-      if (!model || !(await pi.setModel(model))) {
-        remember({
-          kind: "blocked",
-          error: `Model ${target.provider}/${target.modelId} for role ${brief.role} is not available.`,
+      const trySet = async (m: { provider: string; modelId: string }) => {
+        const model = ctx.modelRegistry.find(m.provider, m.modelId);
+        return model !== undefined && (await pi.setModel(model));
+      };
+      const primary = `${target.provider}/${target.modelId}`;
+      if (!(await trySet(target))) {
+        const fb = target.fallback;
+        const fallback = fb ? `${fb.provider}/${fb.modelId}` : undefined;
+        if (!fb || !(await trySet(fb))) {
+          remember({
+            kind: "blocked",
+            error: `Model ${primary}${fallback ? ` and its fallback ${fallback}` : ""} for role ${brief.role} ${fallback ? "are" : "is"} not available.`,
+          });
+          return;
+        }
+        pi.sendMessage({
+          customType: "lifecycle-model-fallback",
+          content: `The ${brief.role} role runs on ${fallback} because ${primary} is not available (no sign-in or unknown model). To use ${primary}, sign in with /login ${target.provider} and start the role again.`,
+          display: true,
         });
-        return;
       }
       pi.setThinkingLevel(target.effort as never);
       pi.setSessionName(
         sessionName(brief.role, brief.task, undefined, readState(p.checkout.root)?.backlogTask),
       );
       remember({ kind: "role", role: brief.role, task: brief.task, effort: target.effort });
+      muteIfWorker(ctx);
       return;
     }
     if (next.kind === "role") {
@@ -575,7 +667,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (typeof path !== "string") return;
     const stage = stateOf(place).stage;
     const target = resolve(ctx.cwd, path);
-    if (editAllowed(stage, target, place.checkout.root)) return;
+    const role = assignment.kind === "role" ? assignment.role : undefined;
+    if (editAllowed(stage, target, place.checkout.root, role)) return;
     const rel = relative(place.checkout.root, target);
     return {
       block: true,
@@ -584,7 +677,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           ? "The task state file changes only through the set_stage tool."
           : rel === join(".pi", "task", "workers.json")
             ? "The worker record changes only through the lifecycle plugin, when a worker thread is created or can no longer be reached."
-            : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
+            : role === "lead"
+              ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
+              : role === "designer"
+                ? "The designer edits only openspec/ in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer."
+                : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
 
@@ -672,12 +769,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           ? buildToPr(root, state.change, nodeExec, state.approvedSpec)
           : needChange();
       case "review":
-        return pushedState(root, nodeExec);
-      case "monitor": {
-        const review = reviewClear(root);
-        const pushed = await pushedState(root, nodeExec);
-        return { ok: review.ok && pushed.ok, failures: [...review.failures, ...pushed.failures] };
-      }
+        return reviewEntry(root, nodeExec);
+      case "monitor":
+        return monitorEntry(root, nodeExec);
       case "done":
         return merged(root, nodeExec);
       default:
@@ -832,6 +926,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     },
   });
 
+  let setStageQueue: Promise<unknown> = Promise.resolve();
   pi.registerTool({
     name: "set_stage",
     label: "Set stage",
@@ -855,117 +950,159 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           description:
             "ID of the backlog task this work comes from, for example TASK-77. Shown in thread titles and the sidebar. Kept on later calls.",
         },
+        outcome: {
+          type: "string",
+          enum: ["completed", "closed"],
+          description:
+            'Only with stage "done", to end without a merged pull request: "completed" when the goal was reached with nothing to merge, "closed" when the task was dropped or its proof of concept failed. Needs "reason". Leave it out when the pull request was merged.',
+        },
+        reason: {
+          type: "string",
+          description: "Why the task ended without merging. Required with an outcome.",
+        },
       },
       required: ["stage"],
     } as never,
-    async execute(_id, params, signal, _onUpdate, ctx) {
-      place ??= await locate(ctx);
-      if (!place?.active) return text("The task lifecycle is not active in this folder.");
-      if (assignment.kind !== "role" || assignment.role !== "lead")
-        return text("Only the task lead changes the stage. Report to your parent thread instead.");
-      const input = params as {
-        stage?: unknown;
-        task_name?: unknown;
-        change?: unknown;
-        backlog_task?: unknown;
-      };
-      if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
-      const target = input.stage;
-      const root = place.checkout.root;
-      const current = stateOf(place);
-      const requestedChange =
-        typeof input.change === "string" && input.change.trim() ? input.change.trim() : undefined;
-      const requestedBacklogTask =
-        typeof input.backlog_task === "string" ? input.backlog_task.trim() : undefined;
-      const backlogTask = requestedBacklogTask ? parseBacklogTask(requestedBacklogTask) : undefined;
-      if (requestedBacklogTask && !backlogTask)
-        return text(
-          `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
-        );
-      const locked = changeLockError(current, requestedChange);
-      if (locked) return text(locked);
-      const next: TaskState = {
-        ...current,
-        ...(typeof input.task_name === "string" && input.task_name.trim()
-          ? { taskName: input.task_name.trim() }
-          : {}),
-        ...(requestedChange ? { change: requestedChange } : {}),
-        ...(backlogTask ? { backlogTask } : {}),
-      };
-      const skip = transitionError(current.stage, target);
-      if (skip) return text(skip);
-      if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
-
-      const forward = STAGES.indexOf(target) > STAGES.indexOf(current.stage);
-      const report: string[] = [];
-      if (forward) {
-        const gate = await scriptGate(place, target, next);
-        if (gate) {
-          report.push(gateText(`Script gate into ${target}`, gate));
-          if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-        }
-        if (target === "build" && next.change) {
-          const dir = changeDir(root, next.change);
-          // Fingerprinted before the checks, so what the user approves is exactly what was checked.
-          const fingerprint = specFingerprint(root, next.change);
-          const verdict = await gateAgent(ctx, "design", readTree(dir, root));
-          report.push(verdictText("Independent design check", verdict));
-          if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-          // The signal closes the card when the run is stopped. pi passes the options through to
-          // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
-          const options: ExtensionUIDialogOptions & { tabs: unknown } = {
-            signal,
-            tabs: designTabs(dir),
-          };
-          const approved = await ctx.ui.confirm(
-            `Approve design: ${next.taskName}`,
-            designSummary(dir, next.change),
-            options,
-          );
-          if (!approved)
-            return text(
-              `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
-            );
-          if (specFingerprint(root, next.change) !== fingerprint)
-            return text(
-              `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
-            );
-          next.approvedSpec = fingerprint;
-          report.push("The user approved the design.");
-        }
-        if (target === "pr" && next.change) {
-          const diff = await nodeExec(
-            "git",
-            ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
-            { cwd: root },
-          );
-          const proposal = join(changeDir(root, next.change), "proposal.md");
-          const files: GateFile[] = [
-            {
-              path: relative(root, proposal),
-              content: existsSync(proposal) ? readFileSync(proposal, "utf8") : "(missing)",
-            },
-            { path: "git diff --stat", content: diff.stdout || diff.stderr },
-          ];
-          const verdict = await gateAgent(ctx, "scope", files);
-          report.push(verdictText("Independent scope check", verdict));
-          if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-        }
-      }
-      // Back in discuss or design the spec is open again, so the old approval no longer stands.
-      if (target === "discuss" || target === "design") delete next.approvedSpec;
-      writeState(root, { ...next, stage: target });
-      nameLead(place);
-      showStage(ctx, target);
-      report.push(`Stage is now ${target}.`);
-      if (signalsTaskDone(assignment, current.stage, target)) {
-        // pi-gui stops the threads this lead started and completes their scheduled tasks.
-        pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
-        report.push("pi-gui stops the threads you started and completes their scheduled tasks.");
-      }
-      return text(report.join("\n"));
+    // Calls in one parallel batch run one after another, so each reads the state the last one wrote.
+    execute(_id, params, signal, _onUpdate, ctx) {
+      const run = setStageQueue.then(() => setStage(params, signal, ctx));
+      setStageQueue = run.catch(() => undefined);
+      return run;
     },
   });
+
+  async function setStage(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text("Only the task lead changes the stage. Report to your parent thread instead.");
+    const input = params as {
+      stage?: unknown;
+      task_name?: unknown;
+      change?: unknown;
+      backlog_task?: unknown;
+      outcome?: unknown;
+      reason?: unknown;
+    };
+    if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
+    const target = input.stage;
+    const root = place.checkout.root;
+    const current = stateOf(place);
+    const requestedChange =
+      typeof input.change === "string" && input.change.trim() ? input.change.trim() : undefined;
+    const requestedBacklogTask =
+      typeof input.backlog_task === "string" ? input.backlog_task.trim() : undefined;
+    const backlogTask = requestedBacklogTask ? parseBacklogTask(requestedBacklogTask) : undefined;
+    if (requestedBacklogTask && !backlogTask)
+      return text(
+        `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
+      );
+    const locked = changeLockError(current, requestedChange);
+    if (locked) return text(locked);
+    const next: TaskState = {
+      ...current,
+      ...(typeof input.task_name === "string" && input.task_name.trim()
+        ? { taskName: input.task_name.trim() }
+        : {}),
+      ...(requestedChange ? { change: requestedChange } : {}),
+      ...(backlogTask ? { backlogTask } : {}),
+    };
+    if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
+
+    const closing = input.outcome !== undefined;
+    let endingReason: string | undefined;
+    if (closing) {
+      if (input.outcome !== "closed" && input.outcome !== "completed")
+        return text('Unknown outcome. The outcomes are "completed" and "closed".');
+      if (target !== "done")
+        return text('An outcome goes only with stage "done". The task state is unchanged.');
+      const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+      if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
+      const gate = await closable(root, nodeExec);
+      if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      next.outcome = input.outcome;
+      endingReason = reason;
+    } else {
+      const skip = transitionError(current.stage, target);
+      if (skip) return text(skip);
+      delete next.outcome;
+    }
+
+    // A finished task with an outcome needs the merged gate to become a merged one.
+    const reopensAsMerged = !closing && target === "done" && current.outcome !== undefined;
+    const forward =
+      reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
+    const report: string[] = [];
+    if (forward) {
+      const gate = await scriptGate(place, target, next);
+      if (gate) {
+        report.push(gateText(`Script gate into ${target}`, gate));
+        if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+      }
+      if (target === "build" && next.change) {
+        const dir = changeDir(root, next.change);
+        // Fingerprinted before the checks, so what the user approves is exactly what was checked.
+        const fingerprint = specFingerprint(root, next.change);
+        const verdict = await gateAgent(ctx, "design", readTree(dir, root));
+        report.push(verdictText("Independent design check", verdict));
+        if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+        // The signal closes the card when the run is stopped. pi passes the options through to
+        // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
+        const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+          signal,
+          tabs: designTabs(dir),
+        };
+        const approved = await ctx.ui.confirm(
+          `Approve design: ${next.taskName}`,
+          designSummary(dir, next.change),
+          options,
+        );
+        if (!approved)
+          return text(
+            `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+          );
+        if (specFingerprint(root, next.change) !== fingerprint)
+          return text(
+            `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
+          );
+        next.approvedSpec = fingerprint;
+        report.push("The user approved the design.");
+      }
+      if (target === "pr" && next.change) {
+        const diff = await nodeExec(
+          "git",
+          ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
+          { cwd: root },
+        );
+        const proposal = join(changeDir(root, next.change), "proposal.md");
+        const files: GateFile[] = [
+          {
+            path: relative(root, proposal),
+            content: existsSync(proposal) ? readFileSync(proposal, "utf8") : "(missing)",
+          },
+          { path: "git diff --stat", content: diff.stdout || diff.stderr },
+        ];
+        const verdict = await gateAgent(ctx, "scope", files);
+        report.push(verdictText("Independent scope check", verdict));
+        if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+      }
+    }
+    // Back in discuss or design the spec is open again, so the old approval no longer stands.
+    if (target === "discuss" || target === "design") delete next.approvedSpec;
+    if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+    writeState(root, { ...next, stage: target });
+    nameLead(place);
+    showStage(ctx, target);
+    report.push(`Stage is now ${target}.`);
+    if (endingReason) report.push(`Ended as ${next.outcome}: ${endingReason}`);
+    if (signalsTaskDone(assignment, current.stage, target)) {
+      // pi-gui stops the threads this lead started and completes their scheduled tasks.
+      pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
+      report.push("pi-gui stops the threads you started and completes their scheduled tasks.");
+    }
+    return text(report.join("\n"));
+  }
 }
 
 /** Creates the lifecycle extension reading its prompts and roles table from `root`. */

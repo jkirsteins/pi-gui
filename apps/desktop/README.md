@@ -53,6 +53,15 @@ pnpm --filter @pi-gui/desktop run package:win:dir
 
 On Windows, `package:win*` routes through `scripts/package-windows.mjs`, which prefers the ASCII repo-local `tools/pnpm.cmd` shim and redirects `ELECTRON_BUILDER_CACHE` / `LOCALAPPDATA` into `.cache/` under the repo. This avoids electron-builder failures when `pnpm` lives under a non-ASCII `%USERPROFILE%` or when Developer Mode / elevation is unavailable for winCodeSign symlink extraction. Linux and Windows packaging retry GitHub 502/503/504 downloads of Electron and electron-builder binaries (including winCodeSign) up to three times. Cached binaries stay in `ELECTRON_BUILDER_CACHE` (default `.cache/electron-builder` in the repo). CI runners do not keep that cache across jobs, so the retry covers a 504 on a cold runner. Set `ELECTRON_MIRROR` if Electron downloads are flaky in your region.
 
+## Bundled MCP servers and skills
+
+pi-gui adds these to every thread without any `mcp.json` or skills folder of the user's:
+
+- MCP servers (`electron/mcp/bundled-mcp-servers.ts`): `vercel` (asks for `openid offline_access`, so its sign-in renews itself), `cloudflare`, `openrouter`, and `chrome-devtools`, Google's `chrome-devtools-mcp` pinned in `package.json`, unpacked from the asar and run by the app's own executable as Node, with a headless Chrome and a throwaway profile. Each is registered with `pi.registerMcpServer()` and found with `tool_search`. An `mcp.json` server of the same name replaces it. Settings > MCP servers marks them as bundled, signs in and out of them in-process with pi's own MCP classes, and has a switch for each, saved in `ui-state.json`.
+- The Datadog `dd-*` skills: at each start, pi-gui runs `pup skills install --type skill` from the PATH threads get into `<userData>/pup-skills` and loads that folder after the user's own skills. Without a working `pup`, a sidebar badge opens Settings > Skills, which says how to install it.
+
+The terminal `pi` CLI sees neither. In test mode the bundled server list is empty unless a test sets `PI_APP_TEST_BUNDLED_MCP_SERVERS`, and the pup step is skipped unless it sets `PI_APP_TEST_PUP=1`.
+
 The `live` lane mixes deterministic runtime integration with opt-in real-provider tests. Real-provider tests require usable provider authentication; deterministic extension tests can run without it.
 
 ## Test Lanes
@@ -193,6 +202,8 @@ pnpm --filter @pi-gui/desktop run test:native:open-folder
 pnpm --filter @pi-gui/desktop run test:core:attach-image
 pnpm --filter @pi-gui/desktop run test:core:auth-contract
 pnpm --filter @pi-gui/desktop run test:core:mcp-sign-in
+pnpm --filter @pi-gui/desktop run test:core:bundled-mcp
+pnpm --filter @pi-gui/desktop run test:core:bundled-skills
 pnpm --filter @pi-gui/desktop run test:prod:packaged-smoke
 pnpm --filter @pi-gui/desktop run test:prod:packaged-mcp-status
 pnpm --filter @pi-gui/desktop run test:prod:applications-relaunch
@@ -228,7 +239,9 @@ That spec launches the app in development mode, edits isolated probe modules for
 - `tests/production/real-auth-contract.spec.ts` proves the default non-real-auth path still seeds a temporary fake-auth agent dir and keeps real-auth coverage opt-in.
 - `tests/production/packaged-smoke.spec.ts` proves the packaged `.app` bundle launches and can start a thread through the real UI.
 - `tests/core/mcp-sign-in.spec.ts` runs a local OAuth MCP server and a stub browser (`open` and `xdg-open` scripts first on PATH) against the real app: Settings state, Sign in, Cancel, Sign out and the sidebar badge, with no network.
-- `tests/production/packaged-mcp-status.spec.ts` proves the packaged app reads MCP server state through its bundled pi, with no `pi` on the PATH.
+- `tests/core/bundled-mcp-servers.spec.ts` covers the bundled MCP servers against local OAuth servers, a scripted model and the real Chrome DevTools server: threads, the `mcp.json` override, Settings, sign-in, sign-out, token refresh and the switch.
+- `tests/core/bundled-skills.spec.ts` puts a stand-in `pup` on PATH (`tests/helpers/stub-pup.ts`), or none, and checks the Datadog skills, the pup badge and the Settings notice.
+- `tests/production/packaged-mcp-status.spec.ts` proves the packaged app reads MCP server state through its bundled pi, with no `pi` on the PATH, and runs the bundled Chrome DevTools server with no `node`, `npm` or `npx` on it.
 - `tests/production/applications-relaunch.spec.ts` proves an installed copy under `/Applications` launches and relaunches with persisted state.
 - `tests/production/release-zip-smoke.spec.ts` proves the packaged release ZIP can be extracted to a temp download-style path and launched through the real UI before publish.
 - `tests/production/open-folder-real.spec.ts` proves the real macOS open panel can add a workspace through the empty-state button.

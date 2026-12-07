@@ -6,7 +6,6 @@ import type {
   ExtensionFlagValues,
   SessionConfig,
   SessionRef,
-  SessionRunOutcome,
   SessionSnapshot,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
@@ -65,6 +64,10 @@ export interface WorkspaceOwnerHost {
   setActiveSession(sessionRef: SessionRef): void;
   seedSession(snapshot: SessionSnapshot): void;
   unpinSession(sessionRef: SessionRef): void;
+  readonly workspaceIcons: {
+    detect(workspaceId: string): Promise<void>;
+    hide(workspaceId: string): Promise<void>;
+  };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -122,20 +125,16 @@ export interface WorkspaceOwner {
   addWorkspace(path: string): Promise<DesktopAppState>;
   renameWorkspace(workspaceId: string, displayName: string): Promise<DesktopAppState>;
   removeWorkspace(workspaceId: string): Promise<DesktopAppState>;
+  hideWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
+  detectWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
   selectWorkspace(workspaceId: string): Promise<DesktopAppState>;
   selectSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   renameSession(target: WorkspaceSessionTarget, title: string): Promise<DesktopAppState>;
   archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   /** Archives every thread `lead` started, children first, leaving `lead` and the selection alone. */
   archiveDescendants(lead: WorkspaceSessionTarget): Promise<void>;
-  /**
-   * Archives only if the driver confirms nothing is in flight and the last run outcome
-   * is still the one the caller saw; throws instead of reporting.
-   */
-  archiveIdleSession(
-    sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome?: SessionRunOutcome },
-  ): Promise<DesktopAppState>;
+  /** Archives only if the driver confirms nothing is in flight; throws instead of reporting. */
+  archiveIdleSession(sessionRef: SessionRef): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
   syncCurrentWorkspace(): Promise<DesktopAppState>;
@@ -154,12 +153,16 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     addWorkspace: (path) => addWorkspace(store, path),
     renameWorkspace: (workspaceId, displayName) => renameWorkspace(store, workspaceId, displayName),
     removeWorkspace: (workspaceId) => removeWorkspace(store, workspaceId),
+    hideWorkspaceIcon: (workspaceId) =>
+      changeWorkspaceIcon(store, store.workspaceIcons.hide, workspaceId),
+    detectWorkspaceIcon: (workspaceId) =>
+      changeWorkspaceIcon(store, store.workspaceIcons.detect, workspaceId),
     selectWorkspace: (workspaceId) => selectWorkspace(store, workspaceId),
     selectSession: (target) => selectSession(store, target),
     renameSession: (target, title) => renameSession(store, target, title),
     archiveSession: (target) => archiveSession(store, target),
     archiveDescendants: (lead) => archiveDescendants(store, lead),
-    archiveIdleSession: (sessionRef, expect) => archiveIdleSession(store, sessionRef, expect),
+    archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),
     syncCurrentWorkspace: () => syncCurrentWorkspace(store),
@@ -172,7 +175,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
   };
 }
 
-function fallbackSelectionAfterWorkspaceRemoval(
+export function fallbackSelectionAfterWorkspaceRemoval(
   state: WorkspaceStateView,
   removedWorkspaceId: string,
 ): RefreshStateOptions {
@@ -259,6 +262,18 @@ async function removeWorkspace(
     return store.refreshState(
       fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), workspaceId),
     );
+  });
+}
+
+async function changeWorkspaceIcon(
+  store: WorkspaceOwnerHost,
+  change: (workspaceId: string) => Promise<void>,
+  workspaceId: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  return store.withErrorHandling(async () => {
+    await change(workspaceId);
+    return store.refreshState({ clearLastError: true });
   });
 }
 
@@ -405,12 +420,11 @@ async function archiveDescendants(
 async function archiveIdleSession(
   store: WorkspaceOwnerHost,
   sessionRef: SessionRef,
-  expect: { readonly lastRunOutcome?: SessionRunOutcome },
 ): Promise<DesktopAppState> {
   await store.initialize();
   // The guarded write comes first: a refused archive leaves pins and titles alone.
   // An agent asked for this, so the user's selection stays where it is.
-  await store.driver.archiveSessionIfIdle(sessionRef, expect);
+  await store.driver.archiveSessionIfIdle(sessionRef);
   store.clearPendingAutoTitle(sessionRef);
   store.unpinSession(sessionRef);
   return store.refreshState();

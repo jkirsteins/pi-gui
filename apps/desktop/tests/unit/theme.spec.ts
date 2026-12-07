@@ -124,6 +124,31 @@ test("styles read only defined tokens and no preset-only fallback layer", () => 
   expect(used.filter((name) => !defined.has(name!))).toEqual([]);
 });
 
+function hue(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map(
+    (index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255,
+  );
+  const max = Math.max(r!, g!, b!);
+  const delta = max - Math.min(r!, g!, b!);
+  const sector =
+    max === r ? ((g! - b!) / delta) % 6 : max === g ? (b! - r!) / delta + 2 : (r! - g!) / delta + 4;
+  return (sector * 60 + 360) % 360;
+}
+
+test("every preset has a purple merged color", () => {
+  for (const preset of themePresets) {
+    for (const variant of variants) {
+      const tokens = themeTokensFor(preset.id, variant);
+      const merged = tokens["--merged"]!;
+      const label = `${preset.id} ${variant}`;
+      expect(merged, label).toMatch(/^#[0-9a-f]{6}$/);
+      expect(hue(merged), label).toBeGreaterThanOrEqual(250);
+      expect(hue(merged), label).toBeLessThanOrEqual(290);
+      expect(contrastRatio(merged, tokens["--main"]!), label).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory()

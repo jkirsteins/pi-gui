@@ -84,20 +84,63 @@ const warning = (
 const cardsIn = (items: readonly TranscriptMessage[]) =>
   items.filter((item): item is TimelineMcpCard => item.kind === "mcp-card");
 
-test("a card is placed after its anchor, and the same input gives the same items", () => {
+test("a card is placed in the transcript, and the same input gives the same items", () => {
   const { cards } = setUp();
   cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed", error: "e" }), {
     after: "m1",
   });
   const transcript = [message("m1"), message("m2")];
   const placed = cards.placeInto(sessionA, transcript, true);
-  expect(placed.map((item) => item.id)).toEqual(["m1", expect.stringMatching(/^mcp-card:/), "m2"]);
+  expect(placed.map((item) => item.id)).toEqual(["m1", "m2", expect.stringMatching(/^mcp-card:/)]);
   expect(cards.placeInto(sessionA, transcript, true)).toBe(placed);
   // Nothing on a thread without cards, not even a copy.
   expect(cards.placeInto(sessionB, transcript, true)).toBe(transcript);
 });
 
-test("a card whose anchor is gone, or was never read, goes to the end", () => {
+test("an open card follows the last item and a resolved card stays where it was resolved", async () => {
+  const { cards } = setUp();
+  const m = [message("m1"), message("m2"), message("m3"), message("m4"), message("m5")];
+  const order = (transcript: readonly TranscriptMessage[]) =>
+    cards
+      .placeInto(sessionA, transcript, true)
+      .map((item) => (item.kind === "mcp-card" ? "card" : item.id));
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), "pending");
+  expect(order(m.slice(0, 2))).toEqual(["m1", "m2", "card"]);
+  expect(order(m.slice(0, 4))).toEqual(["m1", "m2", "m3", "m4", "card"]);
+  await cards.run(sessionA, "x", "skip");
+  expect(order(m.slice(0, 4))).toEqual(["m1", "m2", "m3", "m4", "card"]);
+  expect(order(m)).toEqual(["m1", "m2", "m3", "m4", "card", "m5"]);
+  expect(order([...m, message("m6")])).toEqual(["m1", "m2", "m3", "m4", "card", "m5", "m6"]);
+});
+
+test("a card resolved while the thread was not published pins to the last item of the first placement that sees it", async () => {
+  const { cards } = setUp();
+  const m = [message("m1"), message("m2"), message("m3")];
+  const order = (transcript: readonly TranscriptMessage[]) =>
+    cards
+      .placeInto(sessionA, transcript, true)
+      .map((item) => (item.kind === "mcp-card" ? "card" : item.id));
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), "pending");
+  expect(order(m.slice(0, 1))).toEqual(["m1", "card"]);
+  await cards.run(sessionA, "x", "skip");
+  expect(order(m.slice(0, 2))).toEqual(["m1", "m2", "card"]);
+  expect(order(m)).toEqual(["m1", "m2", "card", "m3"]);
+});
+
+test("a resolved card pinned after a local item stays after the item before it once that item is gone", async () => {
+  const { cards } = setUp();
+  const local: TranscriptMessage = { ...message("local"), kind: "activity" } as never;
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), "pending");
+  cards.placeInto(sessionA, [message("m1"), message("m2"), local], true);
+  await cards.run(sessionA, "x", "skip");
+  cards.placeInto(sessionA, [message("m1"), message("m2"), local], true);
+  const order = cards
+    .placeInto(sessionA, [message("m1"), message("m2"), message("m3")], true)
+    .map((item) => (item.kind === "mcp-card" ? "card" : item.id));
+  expect(order).toEqual(["m1", "m2", "card", "m3"]);
+});
+
+test("a card whose anchor is gone, or was never read, goes to the end", async () => {
   const { cards } = setUp();
   cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), { after: "gone" });
   cards.acceptWarning(sessionB, warning({ name: "x", kind: "failed" }), "pending");
@@ -107,7 +150,7 @@ test("a card whose anchor is gone, or was never read, goes to the end", () => {
     "message",
     "mcp-card",
   ]);
-  // Unread transcript: the end for now; once read, the card stays after what was there then.
+  // Unread transcript: the end for now; once read, an open card follows the last item.
   expect(cards.placeInto(sessionB, [], false).map((item) => item.kind)).toEqual(["mcp-card"]);
   const loaded = cards.placeInto(sessionB, transcript, true);
   expect(loaded.map((item) => item.kind)).toEqual(["message", "message", "mcp-card"]);
@@ -115,20 +158,29 @@ test("a card whose anchor is gone, or was never read, goes to the end", () => {
   expect(cards.placeInto(sessionB, later, true).map((item) => item.kind)).toEqual([
     "message",
     "message",
-    "mcp-card",
     "message",
+    "mcp-card",
+  ]);
+  // A resolved card whose anchor is gone goes to the end.
+  await cards.run(sessionA, "x", "skip");
+  expect(cards.placeInto(sessionA, [message("n1")], true).map((item) => item.kind)).toEqual([
+    "message",
+    "mcp-card",
   ]);
 });
 
-test("a card at the start stays before every item, and cards on one anchor keep their order", async () => {
+test("a resolved card at the start stays before every item, and cards on one anchor keep their order", async () => {
   const { cards } = setUp();
   cards.acceptWarning(sessionA, warning({ name: "first", kind: "failed" }), "start");
-  const transcript = [message("m1")];
-  expect(cards.placeInto(sessionA, transcript, true).map((item) => item.kind)).toEqual([
+  expect(cards.placeInto(sessionA, [], true).map((item) => item.kind)).toEqual(["mcp-card"]);
+  await cards.run(sessionA, "first", "skip");
+  expect(cards.placeInto(sessionA, [], true).map((item) => item.kind)).toEqual(["mcp-card"]);
+  expect(cards.placeInto(sessionA, [message("m1")], true).map((item) => item.kind)).toEqual([
     "mcp-card",
     "message",
   ]);
 
+  const transcript = [message("m1")];
   cards.acceptWarning(sessionB, warning({ name: "one", kind: "failed" }), { after: "m1" });
   await cards.run(sessionB, "one", "skip");
   cards.acceptWarning(sessionB, warning({ name: "two", kind: "failed" }), { after: "m1" });
@@ -413,4 +465,39 @@ test("a folder's status change publishes the threads in that folder", () => {
   published.length = 0;
   cards.statusChanged({ workspaceId: "w2", checking: false, signIns: [] });
   expect(published).toEqual(["c"]);
+});
+
+test("a server switched off in Settings no longer blocks the thread", () => {
+  const { cards, state } = setUp({
+    w1: {
+      servers: [
+        { name: "vercel", scope: "global", state: "needs-auth", toolCount: 0, usesOAuth: true },
+        { name: "down", scope: "global", state: "failed", toolCount: 0, usesOAuth: false },
+      ],
+    },
+  });
+  cards.acceptWarning(
+    sessionA,
+    warning({ name: "vercel", kind: "needs-auth" }, { name: "down", kind: "failed" }),
+    "start",
+  );
+  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+
+  state.statuses.w1 = {
+    servers: [
+      {
+        name: "vercel",
+        scope: "global",
+        origin: "bundled",
+        enabled: false,
+        state: "disabled",
+        toolCount: 0,
+        usesOAuth: false,
+      },
+      { name: "down", scope: "global", state: "disabled", toolCount: 0, usesOAuth: false },
+    ],
+  };
+  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  const [card] = cardsIn(cards.placeInto(sessionA, [], true));
+  expect(card?.resolved).toBe(true);
 });

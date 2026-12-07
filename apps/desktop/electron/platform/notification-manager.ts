@@ -10,12 +10,10 @@ import { getSelectedSession } from "../../contracts/desktop-state";
 import { splitQuestionTitle } from "../../contracts/question-dialogs";
 import { isSessionActivelyViewed } from "../conversation/session-visibility";
 
-const MAX_COMPLETED_RUN_KEYS = 500;
 // An extension that throws on a frequent event repeats the same error notice; notify once per window.
 const REPEATED_NOTICE_WINDOW_MS = 30_000;
 
 export class NotificationManager {
-  private readonly completedRunKeys = new Set<string>();
   private readonly activeBySession = new Map<string, Electron.Notification>();
   private readonly lastNoticeBySession = new Map<string, { notice: string; at: number }>();
   private latestState: DesktopAppState | undefined;
@@ -30,6 +28,8 @@ export class NotificationManager {
     private readonly getWindow: () => BrowserWindow | null,
     private readonly notificationPermissionService: NotificationPermissionService,
     private readonly selectSessionInWindow?: (sessionRef: SessionRef) => Promise<void>,
+    /** Ids of sessions that must never notify. Filled by extensions, possibly before this manager exists. */
+    private readonly silentSessionIds: ReadonlySet<string> = new Set(),
   ) {}
 
   start(): () => void {
@@ -129,30 +129,7 @@ export class NotificationManager {
     if (!Notification.isSupported()) {
       return;
     }
-    if (!this.shouldNotify(event)) {
-      return;
-    }
-
-    if (event.type === "runCompleted") {
-      const dedupeKey = `${sessionKey(event.sessionRef)}:${event.runId ?? "completed"}`;
-      if (this.completedRunKeys.has(dedupeKey)) {
-        return;
-      }
-      this.completedRunKeys.add(dedupeKey);
-      // Bound the dedupe set so a long-lived process can't leak it unboundedly;
-      // evict oldest (insertion-ordered) entries past the cap.
-      while (this.completedRunKeys.size > MAX_COMPLETED_RUN_KEYS) {
-        const oldest = this.completedRunKeys.values().next().value;
-        if (oldest === undefined) {
-          break;
-        }
-        this.completedRunKeys.delete(oldest);
-      }
-      await this.showNotification(
-        event.sessionRef,
-        event.snapshot.title,
-        "Agent finished responding",
-      );
+    if (this.silentSessionIds.has(event.sessionRef.sessionId) || !this.shouldNotify(event)) {
       return;
     }
 
@@ -199,18 +176,11 @@ export class NotificationManager {
   }
 
   private shouldNotify(event: SessionDriverEvent): boolean {
-    if (
-      event.type !== "runCompleted" &&
-      event.type !== "runFailed" &&
-      event.type !== "hostUiRequest"
-    ) {
+    if (event.type !== "runFailed" && event.type !== "hostUiRequest") {
       return false;
     }
 
     const preferences = this.latestState?.notificationPreferences;
-    if (event.type === "runCompleted" && preferences && !preferences.backgroundCompletion) {
-      return false;
-    }
     if (event.type === "runFailed" && preferences && !preferences.backgroundFailure) {
       return false;
     }
@@ -406,11 +376,7 @@ export class NotificationManager {
 
   private notificationPreferencesEnabled(state: DesktopAppState): boolean {
     const preferences = state.notificationPreferences;
-    return (
-      preferences.backgroundCompletion ||
-      preferences.backgroundFailure ||
-      preferences.attentionNeeded
-    );
+    return preferences.backgroundFailure || preferences.attentionNeeded;
   }
 
   private syncWindowTracking(): boolean {

@@ -18,7 +18,6 @@ import type {
   SessionEventListener,
   SessionModelSelection,
   SessionRef,
-  SessionRunOutcome,
   SessionSnapshot,
   SessionMessageInput,
   Unsubscribe,
@@ -32,6 +31,7 @@ import {
 import { RuntimeSupervisor, type RuntimeSupervisorOptions } from "./runtime-supervisor.js";
 import { createRuntimeDependencies } from "./runtime-deps.js";
 import { generateThreadTitle, type GenerateThreadTitleOptions } from "./thread-title-generator.js";
+import { pickWorkspaceIcon, type PickWorkspaceIconOptions } from "./workspace-icon-picker.js";
 
 export interface PiSdkDriverConfig extends PiSdkDriverOptions, RuntimeSupervisorOptions {}
 
@@ -44,12 +44,19 @@ export class PiSdkDriver implements SessionDriver {
         options: GenerateThreadTitleOptions,
       ) => Promise<string | null | undefined>)
     | undefined;
+  private readonly pickWorkspaceIconOverride:
+    | ((
+        workspace: WorkspaceRef,
+        options: PickWorkspaceIconOptions,
+      ) => Promise<string | null | undefined>)
+    | undefined;
   readonly runtimeSupervisor: RuntimeSupervisor;
 
   constructor(options: PiSdkDriverConfig = {}) {
     const deps = createRuntimeDependencies(options);
     this.agentDir = deps.agentDir;
     this.generateThreadTitleOverride = options.generateThreadTitleOverride;
+    this.pickWorkspaceIconOverride = options.pickWorkspaceIconOverride;
 
     this.supervisor = new SessionSupervisor({ ...options, agentDir: deps.agentDir });
     this.runtimeSupervisor = new RuntimeSupervisor({ ...options, ...deps });
@@ -75,11 +82,8 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.archiveSession(sessionRef);
   }
 
-  archiveSessionIfIdle(
-    sessionRef: SessionRef,
-    expect?: { readonly lastRunOutcome?: SessionRunOutcome },
-  ): Promise<void> {
-    return this.supervisor.archiveSessionIfIdle(sessionRef, expect);
+  archiveSessionIfIdle(sessionRef: SessionRef): Promise<void> {
+    return this.supervisor.archiveSessionIfIdle(sessionRef);
   }
 
   unarchiveSession(sessionRef: SessionRef): Promise<void> {
@@ -216,6 +220,17 @@ export class PiSdkDriver implements SessionDriver {
     return generateThreadTitle(workspace, options, {
       agentDir: this.agentDir,
     });
+  }
+
+  async pickWorkspaceIcon(
+    workspace: WorkspaceRef,
+    options: PickWorkspaceIconOptions,
+  ): Promise<string | null> {
+    const override = await this.pickWorkspaceIconOverride?.(workspace, options);
+    if (override !== undefined) {
+      return override;
+    }
+    return pickWorkspaceIcon(workspace, options, { agentDir: this.agentDir });
   }
 }
 
