@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Exec, ExecResult } from "../src/exec.ts";
+import { nodeExec, type Exec, type ExecResult } from "../src/exec.ts";
 import {
   buildToPr,
+  closable,
   designToBuild,
   merged,
   monitorEntry,
@@ -304,4 +306,89 @@ test("an unreadable draft state fails the review and monitor gates", async () =>
   assert.equal((await monitorEntry(clearReviewRoot(), fake(answers))).ok, false);
   const text = { ...pushed, ...prJson(',"isDraft":"false"') };
   assert.equal((await reviewEntry("/r", fake(text))).ok, false);
+});
+
+/** A real repository with a linked task worktree; `gh` is answered by `answers`, git is real. */
+function taskRepo(spec: string) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-hold-gate-")));
+  const primary = join(base, "primary");
+  mkdirSync(primary);
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+      cwd,
+      stdio: "pipe",
+      encoding: "utf8",
+    }).trim();
+  git(primary, "init", "-q", "-b", "jk");
+  writeFileSync(join(primary, "README.md"), "x\n");
+  git(primary, "add", ".");
+  git(primary, "commit", "-q", "-m", "init");
+  const wt = join(base, "wt");
+  git(primary, "worktree", "add", "-q", wt, "-b", "pi/task");
+  mkdirSync(join(wt, "openspec/changes/c1/specs/a"), { recursive: true });
+  writeFileSync(join(wt, "openspec/changes/c1/specs/a/spec.md"), spec);
+  const holds = join(primary, ".git", "pi-lifecycle", "push-holds.json");
+  const hold = (checkout: string) => {
+    mkdirSync(join(primary, ".git", "pi-lifecycle"), { recursive: true });
+    writeFileSync(
+      holds,
+      JSON.stringify({
+        [`${checkout}\npi/task`]: {
+          checkout,
+          branch: "pi/task",
+          reason: "rejected by the remote",
+          sessionId: "s",
+          worktree: wt,
+          at: "2026-12-07T10:00:00.000Z",
+        },
+      }),
+    );
+  };
+  const clear = () => writeFileSync(holds, "{}");
+  const exec = (answers: Record<string, Partial<ExecResult>>): Exec => {
+    const gh = fake(answers);
+    return (cmd, args, options) =>
+      cmd === "gh" || cmd === "bash" ? gh(cmd, args, options) : nodeExec(cmd, args, options);
+  };
+  return { primary, wt, hold, clear, exec };
+}
+
+test("the pr, monitor, done and close gates fail while a push hold stands on the task worktree", async () => {
+  const t = taskRepo(twoChecks);
+  const merged_ = { "gh pr view": { stdout: '{"state":"MERGED","isDraft":false}' } };
+  const closed = { "gh pr view": { stdout: '{"state":"CLOSED","isDraft":false}' } };
+  const gates: Array<[string, (e: Exec) => Promise<GateResult>]> = [
+    ["pr", (e) => buildToPr(t.wt, "c1", e)],
+    ["monitor", (e) => monitorEntry(t.wt, e)],
+    ["done", (e) => merged(t.wt, e)],
+    ["close", (e) => closable(t.wt, e)],
+  ];
+  const clean = (name: string) => (name === "close" ? closed : merged_);
+  const holdFailures = (r: GateResult) => r.failures.filter((f) => f.includes("clear_push_hold"));
+  const reviewLog = join(t.wt, ".pi", "task");
+  mkdirSync(reviewLog, { recursive: true });
+  writeFileSync(join(reviewLog, "review-log.md"), "- [x] BLOCKING: done\n");
+
+  t.hold(t.wt);
+  for (const [name, gate] of gates) {
+    const r = await gate(t.exec({ ...pushed, ...clean(name) }));
+    const failures = holdFailures(r);
+    assert.equal(failures.length, 1, name);
+    assert.equal(r.ok, false, name);
+    assert.match(failures[0]!, new RegExp(t.wt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), name);
+    assert.match(failures[0]!, /pi\/task/, name);
+    assert.match(failures[0]!, /2026-12-07/, name);
+  }
+
+  // A hold on the primary checkout does not block this task's gates.
+  t.hold(t.primary);
+  for (const [name, gate] of gates) {
+    assert.deepEqual(holdFailures(await gate(t.exec({ ...pushed, ...clean(name) }))), [], name);
+  }
+
+  // After the worktree hold is cleared no gate fails because of a hold.
+  t.clear();
+  for (const [name, gate] of gates) {
+    assert.deepEqual(holdFailures(await gate(t.exec({ ...pushed, ...clean(name) }))), [], name);
+  }
 });

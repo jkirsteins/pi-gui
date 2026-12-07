@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
 import { parseChange } from "./spec.ts";
 import { taskDir } from "./state.ts";
+import { worktreeHolds } from "./turn-end-push.ts";
 
 export interface GateResult {
   ok: boolean;
@@ -74,6 +75,17 @@ export async function designToBuild(root: string, change: string, exec: Exec): P
   return result(failures);
 }
 
+/** Fails while a push hold stands on the task worktree: its unpushed work needs the user's decision. */
+async function pushHoldClear(root: string, exec: Exec): Promise<GateResult> {
+  const holds = await worktreeHolds(exec, root);
+  return result(
+    holds.map(
+      (hold) =>
+        `Push hold on ${hold.checkout}, branch ${hold.branch}, reported ${hold.at.slice(0, 10)}: ${hold.reason}. The plugin could not push this work and the user has to decide. After the user has answered and the answer is carried out, clear it with clear_push_hold.`,
+    ),
+  );
+}
+
 /** Work never sits only on this machine: clean tree, branch on the remote, pull request open. */
 export async function pushedState(root: string, exec: Exec): Promise<GateResult> {
   const failures: string[] = [];
@@ -121,7 +133,10 @@ export async function buildToPr(
   const scenarios = parseChange(dir).requirements.flatMap((r) => r.scenarios);
   if (scenarios.length === 0)
     return result([`Change "${change}" has no scenarios, so there is nothing to verify.`]);
-  const failures = [...(await pushedState(root, exec)).failures];
+  const failures = [
+    ...(await pushHoldClear(root, exec)).failures,
+    ...(await pushedState(root, exec)).failures,
+  ];
   if (approvedSpec !== undefined && specFingerprint(root, change) !== approvedSpec) {
     failures.push(
       "The change's specs changed after the design was approved. Go back to design (set_stage design) and get the changed spec approved again.",
@@ -165,7 +180,11 @@ export async function reviewEntry(root: string, exec: Exec): Promise<GateResult>
 
 /** Monitor needs a clear review, everything pushed and a pull request that is marked ready. */
 export async function monitorEntry(root: string, exec: Exec): Promise<GateResult> {
-  const failures = [...reviewClear(root).failures, ...(await pushedState(root, exec)).failures];
+  const failures = [
+    ...reviewClear(root).failures,
+    ...(await pushHoldClear(root, exec)).failures,
+    ...(await pushedState(root, exec)).failures,
+  ];
   const pr = await exec("gh", ["pr", "view", "--json", "isDraft"], { cwd: root });
   const draft = pr.code === 0 ? prDraft(pr.stdout) : undefined;
   if (draft === undefined) {
@@ -195,19 +214,23 @@ export function reviewClear(root: string): GateResult {
 }
 
 export async function merged(root: string, exec: Exec): Promise<GateResult> {
+  const holds = (await pushHoldClear(root, exec)).failures;
   const pr = await exec("gh", ["pr", "view", "--json", "state"], { cwd: root });
   const state = prState(pr.stdout);
-  return result(
-    state === "MERGED"
+  return result([
+    ...holds,
+    ...(state === "MERGED"
       ? []
       : [
           `The pull request is not merged (state: ${state || "unknown"}). It is merged by the user, or by the lead when the user says so.`,
-        ],
-  );
+        ]),
+  ]);
 }
 
 /** A task may be closed without merging when its pull request is closed or the branch never had one. */
 export async function closable(root: string, exec: Exec): Promise<GateResult> {
+  const holds = (await pushHoldClear(root, exec)).failures;
+  if (holds.length > 0) return result(holds);
   const pr = await exec("gh", ["pr", "view", "--json", "state"], { cwd: root });
   if (pr.code !== 0) {
     return `${pr.stdout}\n${pr.stderr}`.includes("no pull requests found")
