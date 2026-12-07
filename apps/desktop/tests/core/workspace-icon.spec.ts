@@ -430,3 +430,36 @@ test("a scripted SVG is shown inertly", async () => {
     await closeApp(harness);
   }
 });
+
+test("an inline svg icon is shown inertly", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const project = await makeWorkspace("icon-inline-svg");
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" onload="window.__iconScriptRan = true">',
+    "<script>window.__iconScriptRan = true;</script>",
+    '<image href="https://example.invalid/x.png" width="16" height="16"/>',
+    '<rect width="16" height="16" fill="red"/>',
+    "</svg>",
+  ].join("");
+  await writeProjectFile(
+    project,
+    "index.html",
+    `<html><head><link rel="icon" href="data:image/svg+xml,${encodeURIComponent(svg)}"></head></html>`,
+  );
+  const { harness, window } = await launchProject(userDataDir, undefined);
+  const requested: string[] = [];
+  window.on("request", (request) => requested.push(request.url()));
+  try {
+    await addWorkspaceViaIpc(window, project);
+    const { row } = await showFolderWithThread(window, project, "Inline svg thread");
+    await expectIconLoaded(projectIcon(row));
+    await expect(projectIcon(row)).toHaveAttribute("src", /^pi-workspace-icon:\/\/icon\//);
+    expect(
+      await window.evaluate(() => (window as { __iconScriptRan?: boolean }).__iconScriptRan),
+    ).toBeUndefined();
+    expect(requested.filter((url) => url.includes("example.invalid"))).toEqual([]);
+  } finally {
+    await closeApp(harness);
+  }
+});
