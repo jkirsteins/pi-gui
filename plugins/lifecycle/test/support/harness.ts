@@ -209,6 +209,34 @@ export function harness(options: Options = {}) {
         return reply.content.map((part) => part.text).join("\n");
       });
     },
+    /** Another lead session of the same task, as a fork would be, whose cards the user confirms. */
+    async otherLead(name: string, params: unknown): Promise<string> {
+      const otherHandlers = new Map<string, Handler[]>();
+      const otherTools = new Map<string, Tool>();
+      lifecycle({
+        ...fakePi,
+        on: (event: string, handler: Handler) =>
+          otherHandlers.set(event, [...(otherHandlers.get(event) ?? []), handler]),
+        registerTool: (tool: { name: string } & Tool) => otherTools.set(tool.name, tool),
+      } as never);
+      const otherCtx = {
+        ...ctx,
+        sessionManager: {
+          getEntries: () => [
+            { type: "custom", customType: "lifecycle-role", data: { kind: "role", role: "lead" } },
+          ],
+          getSessionId: () => "other",
+        },
+        ui: { ...ctx.ui, confirm: async () => true },
+      };
+      for (const handler of otherHandlers.get("session_start") ?? []) await handler({}, otherCtx);
+      const reply = await withPath(() =>
+        otherTools
+          .get(name)!
+          .execute("other", params, new AbortController().signal, undefined, otherCtx),
+      );
+      return reply.content.map((part) => part.text).join("\n");
+    },
     hasTool: async (name: string) => {
       await start();
       return tools.has(name);

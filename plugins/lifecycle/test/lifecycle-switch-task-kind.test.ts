@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { cpSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { designTabs } from "../src/ask.ts";
 import { planPath, taskDir, writeState, type TaskState } from "../src/state.ts";
+import { readWorkers } from "../src/workers.ts";
 import { goodPlan, harness } from "./support/harness.ts";
 
 const fixtureChange = fileURLToPath(new URL("./fixtures/approval-change", import.meta.url));
@@ -40,6 +42,7 @@ test("a confirmed switch to Plan makes the task a Plan and keeps its designer", 
     kind: "plan",
   });
   assert.ok(reply.includes("designer-session"));
+  assert.equal(readWorkers(h.root).designer?.sessionId, "designer-session");
   assert.ok(reply.includes(planPath(h.root)));
 });
 
@@ -61,6 +64,7 @@ test("a confirmed switch to Spec makes the task a Spec, keeps its designer and l
   assert.deepEqual(h.state(), { stage: "design", taskName: "Speed", backlogTask: "TASK-9" });
   assert.equal(readFileSync(planPath(h.root), "utf8"), before);
   assert.ok(reply.includes("designer-session"));
+  assert.equal(readWorkers(h.root).designer?.sessionId, "designer-session");
   assert.match(reply, /set_stage/);
   assert.match(reply, /change/);
 });
@@ -217,11 +221,14 @@ test("a designer that started before a switch to Plan follows the Plan on its ne
   assert.match(spec.systemPrompt ?? "", /^- Kind: Spec$/m);
   assert.equal((await h.guard(planRel(h.root)))?.block, true);
 
-  writeState(h.root, { stage: "design", taskName: "Greeting", kind: "plan" });
+  assert.match(
+    await h.otherLead("switch_task_kind", { kind: "plan", reason: "Tests" }),
+    /now a Plan/,
+  );
+  assert.equal(await h.guard(planRel(h.root)), undefined);
   const plan = await h.beforeAgentStart();
   assert.match(plan.systemPrompt ?? "", /^- Kind: Plan$/m);
   assert.ok((plan.systemPrompt ?? "").includes(planPath(h.root)));
-  assert.equal(await h.guard(planRel(h.root)), undefined);
 });
 
 test("a designer that started before a switch to Spec follows the Spec on its next run", async () => {
@@ -230,11 +237,59 @@ test("a designer that started before a switch to Spec follows the Spec on its ne
   assert.match(plan.systemPrompt ?? "", /^- Kind: Plan$/m);
   assert.equal(await h.guard(planRel(h.root)), undefined);
 
-  writeState(h.root, { stage: "design", taskName: "Speed", change: "greeting" });
+  assert.match(
+    await h.otherLead("switch_task_kind", { kind: "spec", reason: "Sidebar" }),
+    /now a Spec/,
+  );
+  writeState(h.root, { ...h.state()!, change: "greeting" });
+  assert.equal((await h.guard(planRel(h.root)))?.block, true);
+  assert.equal(await h.guard("openspec/changes/greeting/proposal.md"), undefined);
   const spec = (await h.beforeAgentStart()).systemPrompt ?? "";
   assert.match(spec, /^- Kind: Spec$/m);
   assert.match(spec, /^- OpenSpec change: openspec\/changes\/greeting\/$/m);
   assert.doesNotMatch(spec.slice(spec.indexOf("# Task state")), /Plan file/);
-  assert.equal((await h.guard(planRel(h.root)))?.block, true);
-  assert.equal(await h.guard("openspec/changes/greeting/proposal.md"), undefined);
+});
+
+test("a stale set_stage from another lead cannot undo a confirmed kind switch", async () => {
+  let entered!: () => void;
+  let finish!: (answer: boolean) => void;
+  const waiting = new Promise<void>((resolve) => (entered = resolve));
+  const answer = new Promise<boolean>((resolve) => (finish = resolve));
+  const h = harness({ state: specState, confirm: () => (entered(), answer as never) });
+  cpSync(fixtureChange, join(h.root, "openspec", "changes", "greeting"), { recursive: true });
+  const building = h.call("set_stage", { stage: "build" });
+  await waiting;
+  assert.match(
+    await h.otherLead("switch_task_kind", { kind: "plan", reason: "Tests" }),
+    /now a Plan/,
+  );
+  finish(true);
+  assert.match(await building, /changed while this call was running/);
+  assert.equal(h.state()?.kind, "plan");
+  assert.equal(h.state()?.stage, "design");
+  assert.equal(h.state()?.approvedSpec, undefined);
+});
+
+test("a Plan whose Spec draft was committed reaches build once the draft is deleted", async () => {
+  const h = harness({ state: specState, designer: true, files: {} });
+  cpSync(fixtureChange, join(h.root, "openspec", "changes", "greeting"), { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: h.root, stdio: "pipe" });
+  git("add", "--", "openspec");
+  git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "draft");
+  await h.call("switch_task_kind", { kind: "plan", reason: "Only test fixes" });
+  rmSync(join(h.root, "openspec", "changes", "greeting"), { recursive: true });
+  h.write(planRel(h.root), goodPlan());
+  const reply = await h.call("set_stage", { stage: "build" });
+  assert.equal(h.state()?.stage, "build", reply);
+  assert.ok(h.state()?.approvedPlan);
+});
+
+test("a Plan task refuses any change parameter, even an empty one", async () => {
+  for (const change of ["", "   ", "greeting"]) {
+    const h = harness({ state: { stage: "discuss", taskName: "Speed", kind: "plan" } });
+    const before = stateBytes(h.root);
+    const reply = await h.call("set_stage", { stage: "design", change });
+    assert.match(reply, /Plan task has no OpenSpec change/, JSON.stringify(change));
+    assert.equal(stateBytes(h.root), before);
+  }
 });

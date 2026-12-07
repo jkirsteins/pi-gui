@@ -1108,7 +1108,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       return text(
         `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
       );
-    if (requestedChange && current.kind === "plan")
+    if (input.change !== undefined && current.kind === "plan")
       return text(
         'A Plan task has no OpenSpec change, so "change" is not accepted. The task state is unchanged. To use an OpenSpec change, ask the user to switch the task to a Spec with switch_task_kind.',
       );
@@ -1202,6 +1202,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
           { cwd: root },
         );
+        if (diff.code !== 0)
+          return text(
+            `${report.join("\n")}\nThe diff against origin/${place.base ?? "HEAD"} could not be read, so the scope check cannot run:\n${(diff.stderr || diff.stdout).trim()}\nStage stays ${current.stage}.`,
+          );
         const source = isPlan
           ? planPath(root)
           : join(changeDir(root, next.change ?? ""), "proposal.md");
@@ -1223,6 +1227,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       delete next.approvedPlan;
     }
     if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+    // Another session may have changed the task while a gate or card was open.
+    const latest = stateOf(place);
+    if (
+      latest.stage !== current.stage ||
+      latest.kind !== current.kind ||
+      latest.change !== current.change ||
+      latest.approvedSpec !== current.approvedSpec ||
+      latest.approvedPlan !== current.approvedPlan
+    )
+      return text(
+        `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
+      );
     writeState(root, { ...next, stage: target });
     nameLead(place);
     showStage(ctx, target);
