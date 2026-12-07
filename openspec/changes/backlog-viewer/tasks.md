@@ -29,5 +29,5 @@
 
 ## 6. Checks
 
-- [ ] 6.1 Run `pnpm check`, `pnpm --filter @pi-gui/desktop run test:core:sidebar-backlog-task`, `pnpm --filter @pi-gui/desktop run test:core:sidebar-stage-badge` and the stage-title unit tests, and confirm they pass. Report any failure that also fails on base `jk`.
-- [ ] 6.2 Launch the built app against this repository's real backlog with the real `backlog` CLI, open the Backlog view, and save screenshots of the list with a task's comments open, the board, the repository picker and Start thread to `.artifacts/backlog-viewer/`.
+- [x] 6.1 Run `pnpm check`, `pnpm --filter @pi-gui/desktop run test:core:sidebar-backlog-task`, `pnpm --filter @pi-gui/desktop run test:core:sidebar-stage-badge` and the stage-title unit tests, and confirm they pass. Report any failure that also fails on base `jk`.
+- [x] 6.2 Launch the built app against this repository's real backlog with the real `backlog` CLI, open the Backlog view, and save screenshots of the list with a task's comments open, the board, the repository picker and Start thread to `.artifacts/backlog-viewer/`.
