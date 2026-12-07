@@ -9,6 +9,7 @@ export type {
   ExtensionUiWidgetState,
 } from "./extension-ui-state.js";
 export type { BuiltinExtension } from "./builtin-extensions.js";
+export { findBuiltinExtension } from "./builtin-extensions.js";
 export type { BundledMcpServer, BundledMcpServers } from "./bundled-mcp-extension.js";
 export {
   BUNDLED_CLAUDE_BRIDGE_NAME,

@@ -72,6 +72,8 @@ export interface ScheduledTaskToolUpdate {
   readonly patch: UpdateScheduledTaskInput;
   /** Applies the tool's schedule fields on top of the task's current schedule. */
   readonly resolveSchedule?: (existing: ScheduledTaskSchedule) => ScheduledTaskSchedule;
+  /** The raw schedule fields behind `resolveSchedule`, for a caller that cannot send a function. */
+  readonly scheduleFields?: Readonly<Record<string, unknown>>;
 }
 
 type ScheduledToolDetails =
@@ -89,7 +91,7 @@ function stringParam(params: unknown, key: string): string | undefined {
   return value || undefined;
 }
 
-function parseRepeatSchedule(params: unknown): CreateScheduledTaskInput["schedule"] {
+export function parseRepeatSchedule(params: unknown): CreateScheduledTaskInput["schedule"] {
   if (!isRecord(params)) {
     throw new Error("create_scheduled_task requires schedule fields.");
   }
@@ -231,6 +233,7 @@ function parseUpdate(
         taskId,
         patch: withTarget,
         resolveSchedule: (existing) => parseRepeatSchedule(mergeScheduleFields(existing, params)),
+        scheduleFields: params,
       }
     : { taskId, patch: withTarget };
 }
@@ -240,7 +243,7 @@ function parseUpdate(
  * "move it to 9:00" keeps a weekly task's days and time zone. Without an explicit repeat,
  * days, every_minutes and at imply weekly, interval and once.
  */
-function mergeScheduleFields(
+export function mergeScheduleFields(
   existing: ScheduledTaskSchedule,
   params: Record<string, unknown>,
 ): Record<string, unknown> {

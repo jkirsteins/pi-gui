@@ -32,7 +32,7 @@ export type RuntimeToMain =
 /** Values main owns and the driver reads synchronously while a session loads. */
 export interface RuntimeConfigUpdate {
   disabledBuiltins?: readonly string[];
-  bundledMcpServers?: Readonly<Record<string, unknown>>;
+  bundledMcpServers?: readonly { readonly name: string; readonly config: unknown }[];
   extensionFlagValues?: Readonly<Record<string, Readonly<Record<string, boolean | string>>>>;
 }
 

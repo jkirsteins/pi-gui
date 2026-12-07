@@ -23,13 +23,12 @@ export interface RuntimeDriverLike {
   ): () => void;
   closeAllSessions?(): Promise<void>;
   readonly runtimeSupervisor?: object;
-  [method: string]: unknown;
 }
 
 /** The values main pushes. The driver reads them through these accessors on every session load. */
 export class RuntimeConfigState {
   private disabled = new Set<string>();
-  private bundled: Readonly<Record<string, unknown>> | undefined;
+  private bundled: RuntimeConfigUpdate["bundledMcpServers"] = [];
   private flags: Readonly<Record<string, Readonly<Record<string, boolean | string>>>> = {};
   private readonly listeners = new Set<(update: RuntimeConfigUpdate) => void>();
 
@@ -42,8 +41,8 @@ export class RuntimeConfigState {
 
   isBuiltinEnabled = (name: string): boolean => !this.disabled.has(name);
 
-  bundledMcpServers(): Readonly<Record<string, unknown>> | undefined {
-    return this.bundled;
+  bundledMcpServers(): NonNullable<RuntimeConfigUpdate["bundledMcpServers"]> {
+    return this.bundled ?? [];
   }
 
   extensionFlagValuesFor(ref: SessionRef): Readonly<Record<string, boolean | string>> | undefined {
@@ -190,7 +189,7 @@ export function startRuntimeHost(options: RuntimeHostOptions): RuntimeHost {
       if (typeof fn !== "function") throw new Error(`Unknown runtime method ${method}`);
       return (fn as AnyFn).apply(supervisor, params);
     }
-    const fn = target[method];
+    const fn = (target as unknown as Record<string, unknown>)[method];
     if (typeof fn !== "function") throw new Error(`Unknown runtime method ${method}`);
     return (fn as AnyFn).apply(target, params);
   };

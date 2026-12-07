@@ -1,0 +1,54 @@
+import {
+  PiSdkDriver,
+  type BundledMcpServers,
+  createRemoteCatalogStorage,
+  createRuntimeViewHost,
+  electronParentPort,
+  nodeParentPort,
+  startRuntimeHost,
+  type RuntimePort,
+} from "@pi-gui/pi-sdk-driver";
+import { buildRuntimeBuiltins } from "./runtime-builtins";
+import { RUNTIME_CONFIG_ENV, type RuntimeStaticConfig } from "./runtime-config";
+import { waitForStartGate } from "./start-gate";
+
+function parentPort(): RuntimePort {
+  const electronPort = (
+    process as NodeJS.Process & { parentPort?: Parameters<typeof electronParentPort>[0] }
+  ).parentPort;
+  return electronPort ? electronParentPort(electronPort) : nodeParentPort(process);
+}
+
+let runtimeViews: ReturnType<typeof createRuntimeViewHost> | undefined;
+
+const rawConfig = process.env[RUNTIME_CONFIG_ENV];
+if (!rawConfig) throw new Error(`${RUNTIME_CONFIG_ENV} is not set`);
+const config = JSON.parse(rawConfig) as RuntimeStaticConfig;
+
+startRuntimeHost({
+  port: parentPort(),
+  beforeReady: () => waitForStartGate({ env: process.env, testMode: config.testMode }),
+  onShutdown: () => process.exit(0),
+  buildDriver: (services) => {
+    const views = createRuntimeViewHost(services);
+    runtimeViews = views;
+    return new PiSdkDriver({
+      ...(config.agentDir ? { agentDir: config.agentDir } : {}),
+      catalogStorage: createRemoteCatalogStorage((method, params) =>
+        services.callMain(method, params),
+      ),
+      additionalSkillPaths: [...config.additionalSkillPaths],
+      turnCaptureTimeoutMs: config.turnCaptureTimeoutMs,
+      builtinExtensions: buildRuntimeBuiltins(config, services),
+      isBuiltinExtensionEnabled: services.config.isBuiltinEnabled,
+      bundledMcpServers: () => services.config.bundledMcpServers() as ReturnType<BundledMcpServers>,
+      extensionFlagValuesForSession: (ref) => services.config.extensionFlagValuesFor(ref),
+      desktopExtensions: views.observer,
+      openUrl: (url) => services.notifyMain("openUrl", [url]),
+      onTurnCaptureBoundary: async (boundary, signal) => {
+        await services.callMain("turnCapture.boundary", [boundary], { signal });
+      },
+    });
+  },
+  extraHandlers: () => runtimeViews?.handlers ?? {},
+});
