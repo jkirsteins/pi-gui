@@ -6,11 +6,21 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:56:25Z'
-updated_date: '2026-12-07T12:57:42Z'
+updated_date: '2026-12-07T13:12:00Z'
 labels:
   - lifecycle
   - orchestration
 dependencies: []
+references:
+  - >-
+    backlog/tasks/task-219 -
+    Epic-workflow-run-a-backlog-parent-tasks-dependency-graph-as-parallel-task-leads-shown-as-its-own-kind-of-thread.md
+  - >-
+    backlog/tasks/task-24 -
+    Chief-one-cross-task-entry-point-with-repo-registry-and-task-ledger.md
+  - >-
+    backlog/tasks/task-143 -
+    Per-project-merge-queue-that-verifies-the-post-merge-result-remotely-and-shows-progress-in-the-sidebar.md
 priority: medium
 type: feature
 ordinal: 224000
@@ -57,4 +67,6 @@ Related: TASK-22 (child completion notice), TASK-85 (stalled lead backstop), TAS
 
 <!-- SECTION:NOTES:BEGIN -->
 Relation to TASK-24 (Chief), decided by the user 2026-12-07: keep both tasks separate and linked. The Chief is the thin cross-repo router with a task ledger; the project lead is per repository and actively schedules an umbrella task's dependency graph and merges in order. Share state where it makes sense (the Chief's tasks.md ledger holds the same per-task data the project lead needs), but neither task depends on the other.
+
+Alternative recorded 2026-12-07: TASK-219 (epic workflow). The user questioned whether a single project-wide chat is the right abstraction. TASK-219 proposes that plain code runs a backlog parent task's dependency graph as a new kind of thread, and a lead only plans and answers questions from stored state. Decide between this task and TASK-219, or combine them (the chat as the interface over the workflow), before designing either.
 <!-- SECTION:NOTES:END -->
