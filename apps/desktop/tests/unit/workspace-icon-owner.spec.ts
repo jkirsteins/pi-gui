@@ -1,4 +1,4 @@
-import { opendir, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { lstat, opendir, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -159,4 +159,46 @@ test("old none found outcomes are detected once more", async () => {
   second.ensureDetected(all);
   await second.idle();
   expect(scans).toEqual([a]);
+});
+
+test("an unreadable favicon stores nothing and is retried", async () => {
+  for (const failing of ["lstat", "readFile"] as const) {
+    const userData = await tempDir("pi-icon-owner-data-");
+    const project = await tempDir("pi-icon-owner-project-");
+    await put(project, "public/favicon.png", png());
+    const eio = () => Object.assign(new Error("EIO"), { code: "EIO" });
+    let broken = true;
+    const scans: string[] = [];
+    const owner = new WorkspaceIconOwner({
+      userDataDir: userData,
+      pick: async () => null,
+      onChanged: () => undefined,
+      onScan: (path) => scans.push(path),
+      retryDelayMs: 300,
+      scanOptions: {
+        statFile: async (path) => {
+          if (broken && failing === "lstat" && path.endsWith("favicon.png")) throw eio();
+          return lstat(path);
+        },
+      },
+      readFile: async (path) => {
+        if (broken && failing === "readFile") throw eio();
+        return readFile(path);
+      },
+    });
+    await owner.initialize();
+    const ws = workspace("ws-1", project);
+    owner.ensureDetected([ws]);
+    await owner.idle();
+    expect(scans, failing).toHaveLength(1);
+    expect(owner.iconUrlFor("ws-1"), failing).toBeUndefined();
+    await expect(readFile(join(userData, "workspace-icons.json"), "utf8")).rejects.toThrow();
+
+    broken = false;
+    await sleep(400);
+    owner.ensureDetected([ws]);
+    await owner.idle();
+    expect(scans, failing).toHaveLength(2);
+    expect((await savedFile(userData)).entries["ws-1"]?.status, failing).toBe("icon");
+  }
 });

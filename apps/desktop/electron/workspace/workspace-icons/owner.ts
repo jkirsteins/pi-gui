@@ -1,7 +1,7 @@
 import { workspaceIconUrl, workspaceIdFromIconUrl } from "../../../contracts/workspace-icon";
 import { chooseWorkspaceIcons, type WorkspaceIconPickRequest } from "./choose";
 import { normalizeIcon, normalizeIconBytes, type NormalizeIconOptions } from "./normalize";
-import { scanWorkspaceIcons, type WorkspaceIconScanOptions } from "./scan";
+import { isStableReadError, scanWorkspaceIcons, type WorkspaceIconScanOptions } from "./scan";
 import { WorkspaceIconStore } from "./store";
 
 export interface IconWorkspace {
@@ -24,6 +24,8 @@ export interface WorkspaceIconOwnerOptions {
   readonly onScan?: (projectPath: string) => void;
   readonly rasterFallback?: NormalizeIconOptions["rasterFallback"];
   readonly scanOptions?: WorkspaceIconScanOptions;
+  /** Reads candidate image files; tests replace it to simulate read errors. */
+  readonly readFile?: NormalizeIconOptions["readFile"];
   /** How long automatic detection waits after an incomplete scan that found no icon. */
   readonly retryDelayMs?: number;
 }
@@ -143,9 +145,15 @@ export class WorkspaceIconOwner {
         }
       },
     });
+    let unreadable = false;
     for (const candidate of ordered) {
-      const normalizeOptions = {
+      const normalizeOptions: NormalizeIconOptions = {
         ...(this.options.rasterFallback ? { rasterFallback: this.options.rasterFallback } : {}),
+        ...(this.options.readFile ? { readFile: this.options.readFile } : {}),
+        containedIn: workspace.path,
+        onError: (error) => {
+          if (!isStableReadError(error)) unreadable = true;
+        },
       };
       const icon = candidate.inline
         ? normalizeIconBytes(candidate.inline.bytes, candidate.inline.extension, normalizeOptions)
@@ -156,7 +164,7 @@ export class WorkspaceIconOwner {
         return;
       }
     }
-    if (incomplete) {
+    if (incomplete || unreadable) {
       this.lastIncomplete.set(workspace.id, Date.now());
       return;
     }

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
+import { extname, join, sep } from "node:path";
 import { promisify } from "node:util";
 import { decodePng, encodePng, fitWithin, isPng } from "./png";
 
@@ -18,6 +18,12 @@ export interface NormalizedIcon {
 export interface NormalizeIconOptions {
   /** Decodes formats the built-in PNG decoder cannot (JPEG, unusual PNGs) to PNG bytes. */
   readonly rasterFallback?: (bytes: Buffer, maxPixels: number) => Buffer | undefined;
+  /** When set, the file must resolve (symlinks followed, right before it is read) inside this folder. */
+  readonly containedIn?: string;
+  /** Called with the error when the file cannot be read, so the caller can tell that from a bad image. */
+  readonly onError?: (error: unknown) => void;
+  /** Reads file bytes; tests replace it to simulate read errors. */
+  readonly readFile?: (path: string) => Promise<Buffer>;
 }
 
 /** Turns a candidate image into the stored form: a PNG of at most 128x128, or an SVG kept as is. */
@@ -26,12 +32,19 @@ export async function normalizeIcon(
   options: NormalizeIconOptions = {},
 ): Promise<NormalizedIcon | undefined> {
   try {
-    const info = await stat(filePath);
-    if (!info.isFile() || info.size === 0 || info.size > MAX_SOURCE_BYTES) return undefined;
     const extension = extname(filePath).toLowerCase().slice(1);
-    if (extension === "icns") return await normalizeIcns(filePath, options);
-    return normalizeIconBytes(await readFile(filePath), extension, options);
-  } catch {
+    let target = filePath;
+    if (options.containedIn !== undefined) {
+      const root = await realpath(options.containedIn);
+      target = await realpath(filePath);
+      if (!target.startsWith(root + sep)) return undefined;
+    }
+    const info = await stat(target);
+    if (!info.isFile() || info.size === 0 || info.size > MAX_SOURCE_BYTES) return undefined;
+    if (extension === "icns") return await normalizeIcns(target, options);
+    return normalizeIconBytes(await (options.readFile ?? readFile)(target), extension, options);
+  } catch (error) {
+    options.onError?.(error);
     return undefined;
   }
 }

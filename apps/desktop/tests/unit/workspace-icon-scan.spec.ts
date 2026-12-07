@@ -1,12 +1,14 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
-import { opendir } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, opendir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { pathToFileURL } from "node:url";
-import { normalizeIconBytes } from "../../electron/workspace/workspace-icons/normalize";
+import {
+  normalizeIcon,
+  normalizeIconBytes,
+} from "../../electron/workspace/workspace-icons/normalize";
 import { encodePng } from "../../electron/workspace/workspace-icons/png";
 import {
   chooseWorkspaceIcons,
@@ -478,4 +480,53 @@ test("a declared icon ranks between apple-touch icons and favicon files", async 
     "static/favicon.png",
     "assets/logo.png",
   ]);
+});
+
+test("a failing file lookup makes the scan incomplete", async () => {
+  const root = await project({ "public/favicon.png": "png", "build/icon.png": "png" });
+  const statFile = async (path: string) => {
+    if (path.endsWith("favicon.png")) throw Object.assign(new Error("EIO"), { code: "EIO" });
+    return lstat(path);
+  };
+  const result = await scanWorkspaceIcons(root, { statFile });
+  expect(paths(result.candidates)).toEqual(["build/icon.png"]);
+  expect(result.incomplete).toBe(true);
+});
+
+test("an index.html reached through a symlinked folder is not read", async () => {
+  const outside = await project({
+    "index.html": `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(SVG)}">`,
+  });
+  const root = await project({});
+  await symlink(outside, join(root, "public"));
+  expect((await scanWorkspaceIcons(root)).candidates).toEqual([]);
+});
+
+test("a linked icon swapped for an outside symlink is not read", async () => {
+  const outside = await project({ "secret.png": pngOf(8, 8) });
+  const root = await project({
+    "index.html": '<link rel="icon" href="icon.png">',
+    "icon.png": pngOf(8, 8),
+  });
+  const { candidates } = await scanWorkspaceIcons(root);
+  expect(paths(candidates)).toEqual(["icon.png"]);
+  await rm(join(root, "icon.png"));
+  await symlink(join(outside, "secret.png"), join(root, "icon.png"));
+  expect(await normalizeIcon(candidates[0]!.absolutePath, { containedIn: root })).toBeUndefined();
+  expect(await normalizeIcon(candidates[0]!.absolutePath)).toBeDefined();
+});
+
+test("icon links with a > inside a quoted attribute are found and commented ones are not", async () => {
+  const link = (extra: string) =>
+    `<link title="Brand > icon" href="data:image/svg+xml,${encodeURIComponent(SVG)}" rel="${extra}">`;
+  const root = await project({
+    "index.html": `<!-- ${link("icon")} -->\n${link("apple-touch-icon")}`,
+  });
+  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual([
+    "index.html#apple-touch-icon",
+  ]);
+  const second = await project({ "index.html": `<!--\n<link rel="icon" href="/a.png">\n` });
+  expect((await scanWorkspaceIcons(second)).candidates).toEqual([]);
+  const third = await project({ "index.html": `<!-- x -->${link("icon")}` });
+  expect(paths((await scanWorkspaceIcons(third)).candidates)).toEqual(["index.html#icon"]);
 });
