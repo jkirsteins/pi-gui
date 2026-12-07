@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { crc32, deflateSync } from "node:zlib";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -599,7 +600,7 @@ test("a <!-- inside an attribute and link text inside script or style are handle
   expect(paths((await scanWorkspaceIcons(after)).candidates)).toEqual(["index.html#icon"]);
 });
 
-function adam7Png(): Buffer {
+function adam7Png(idat: Buffer = Buffer.from([0, 255, 0, 0, 255])): Buffer {
   const chunk = (type: string, body: Buffer) => {
     const out = Buffer.alloc(12 + body.length);
     out.writeUInt32BE(body.length, 0);
@@ -615,7 +616,7 @@ function adam7Png(): Buffer {
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255]))),
+    chunk("IDAT", idat.length === 0 ? idat : deflateSync(idat)),
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }
@@ -632,4 +633,51 @@ test("an interlaced png favicon is a candidate and a damaged one is not", async 
     "index.html": `<link rel="icon" href="data:image/png;base64,${damaged.toString("base64")}">`,
   });
   expect((await scanWorkspaceIcons(broken)).candidates).toEqual([]);
+});
+
+test("a FIFO named like an icon or index.html does not block the scan", async () => {
+  test.setTimeout(20_000);
+  const root = await project({ "public/other.txt": "" });
+  execFileSync("mkfifo", [join(root, "index.html")]);
+  execFileSync("mkfifo", [join(root, "public", "favicon.png")]);
+  const started = Date.now();
+  expect((await scanWorkspaceIcons(root)).candidates).toEqual([]);
+  expect(await normalizeIcon(join(root, "public", "favicon.png"), { containedIn: root })).toBe(
+    undefined,
+  );
+  const linked = await project({ "index.html": '<link rel="icon" href="/icon.png">' });
+  execFileSync("mkfifo", [join(linked, "icon.png")]);
+  expect((await scanWorkspaceIcons(linked)).candidates).toEqual([]);
+  expect(Date.now() - started).toBeLessThan(5_000);
+});
+
+test("a link tag cut off by the end of the file is not used", async () => {
+  const href = `data:image/svg+xml,${encodeURIComponent(SVG)}`;
+  for (const html of [`<link rel="icon" href="${href}"`, `<link rel="icon" href="${href}`]) {
+    expect((await scanWorkspaceIcons(await project({ "index.html": html }))).candidates).toEqual(
+      [],
+    );
+  }
+});
+
+test("png data without image data or of the wrong size is not a candidate", async () => {
+  const uri = (bytes: Buffer) =>
+    `<link rel="icon" href="data:image/png;base64,${bytes.toString("base64")}">`;
+  for (const bad of [adam7Png(Buffer.alloc(0)), adam7Png(Buffer.from([0, 255, 0]))]) {
+    expect(
+      (await scanWorkspaceIcons(await project({ "index.html": uri(bad) }))).candidates,
+    ).toEqual([]);
+  }
+  const root = await project({
+    "index.html": `${uri(adam7Png(Buffer.alloc(0)))}\n${uri(adam7Png())}`,
+  });
+  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual(["index.html#icon"]);
+});
+
+test("an svg element with a repeated attribute is rejected", async () => {
+  const svg = (attributes: string) =>
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" ${attributes}/>`);
+  expect(normalizeIconBytes(svg('width="1" width="2"'), "svg")).toBeUndefined();
+  expect(normalizeIconBytes(svg('xmlns:a="x" a:b="1" a:b="2"'), "svg")).toBeUndefined();
+  expect(normalizeIconBytes(svg('href="1" xlink:href="2"'), "svg")?.extension).toBe("svg");
 });

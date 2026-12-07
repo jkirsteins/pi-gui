@@ -221,7 +221,8 @@ export function isPngStructureValid(bytes: Uint8Array): boolean {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 8;
   let first = true;
-  let sawData = false;
+  let header: { width: number; height: number; depth: number; colorType: number; adam7: boolean };
+  const data: Buffer[] = [];
   while (offset + 12 <= buffer.length) {
     const length = buffer.readUInt32BE(offset);
     const end = offset + 12 + length;
@@ -241,13 +242,45 @@ export function isPngStructureValid(bytes: Uint8Array): boolean {
       if (buffer[offset + 18] !== 0 || buffer[offset + 19] !== 0 || buffer[offset + 20]! > 1) {
         return false;
       }
+      header = { width, height, depth, colorType, adam7: buffer[offset + 20] === 1 };
       first = false;
     } else if (type === "IDAT") {
-      sawData = true;
+      data.push(buffer.subarray(offset + 8, offset + 8 + length));
     } else if (type === "IEND") {
-      return sawData && length === 0;
+      return length === 0 && imageDataFits(header!, Buffer.concat(data));
     }
     offset = end;
   }
   return false;
+}
+
+/** True when the IDAT bytes inflate to exactly the size the header's dimensions call for. */
+function imageDataFits(
+  header: { width: number; height: number; depth: number; colorType: number; adam7: boolean },
+  compressed: Buffer,
+): boolean {
+  if (compressed.length === 0) return false;
+  const bitsPerPixel = header.depth * ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[header.colorType] ?? 1);
+  const passes = header.adam7
+    ? [
+        [0, 0, 8, 8],
+        [4, 0, 8, 8],
+        [0, 4, 4, 8],
+        [2, 0, 4, 4],
+        [0, 2, 2, 4],
+        [1, 0, 2, 2],
+        [0, 1, 1, 2],
+      ]
+    : [[0, 0, 1, 1]];
+  let expected = 0;
+  for (const [x, y, dx, dy] of passes) {
+    const width = Math.ceil((header.width - x!) / dx!);
+    const height = Math.ceil((header.height - y!) / dy!);
+    if (width > 0 && height > 0) expected += height * (1 + Math.ceil((width * bitsPerPixel) / 8));
+  }
+  try {
+    return inflateSync(compressed, { maxOutputLength: expected + 1 }).length === expected;
+  } catch {
+    return false;
+  }
 }

@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { sep } from "node:path";
 
@@ -24,7 +25,9 @@ export async function readPinnedFile(
   const root = options.containedIn === undefined ? undefined : await realpath(options.containedIn);
   if (root !== undefined && !inside(await realpath(path), root)) return undefined;
   await options.beforeOpen?.(path);
-  const handle = await open(path, "r");
+  // A FIFO or device would block an open, so only a regular file is opened, and without waiting.
+  if (!(await lstat(await realpath(path))).isFile()) return undefined;
+  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const opened = await handle.stat();
     if (!opened.isFile() || opened.size === 0 || opened.size > options.maxBytes) return undefined;

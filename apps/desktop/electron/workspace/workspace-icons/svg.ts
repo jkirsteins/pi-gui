@@ -60,6 +60,7 @@ function startTagEnd(
   from: number,
 ): { readonly next: number; readonly selfClosing: boolean } | undefined {
   let cursor = from;
+  const seen = new Set<string>();
   for (;;) {
     while (/\s/.test(text[cursor] ?? "")) cursor += 1;
     const char = text[cursor];
@@ -71,7 +72,8 @@ function startTagEnd(
     const name = /[^\s=<>"'/]+/y;
     name.lastIndex = cursor;
     const attribute = name.exec(text);
-    if (!attribute) return undefined;
+    if (!attribute || seen.has(attribute[0])) return undefined;
+    seen.add(attribute[0]);
     cursor += attribute[0].length;
     while (/\s/.test(text[cursor] ?? "")) cursor += 1;
     if (text[cursor] !== "=") return undefined;

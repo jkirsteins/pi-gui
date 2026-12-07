@@ -396,6 +396,7 @@ function parseIconLinks(html: string): HtmlIconLink[] {
     const tag = readTag(html, open + 1 + named[1]!.length);
     index = tag.next;
     if (name === "link") {
+      if (!tag.closed) continue;
       const href = tag.attributes.get("href")?.trim();
       const tokens = (tag.attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
       if (!href) continue;
@@ -419,12 +420,12 @@ function parseIconLinks(html: string): HtmlIconLink[] {
 function readTag(
   html: string,
   from: number,
-): { readonly attributes: Map<string, string>; readonly next: number } {
+): { readonly attributes: Map<string, string>; readonly next: number; readonly closed: boolean } {
   const attributes = new Map<string, string>();
   let cursor = from;
   while (cursor < html.length) {
     while (/[\s/]/.test(html[cursor] ?? "x")) cursor += 1;
-    if (html[cursor] === ">") return { attributes, next: cursor + 1 };
+    if (html[cursor] === ">") return { attributes, next: cursor + 1, closed: true };
     const nameStart = cursor;
     while (cursor < html.length && !/[\s/>=]/.test(html[cursor]!)) cursor += 1;
     if (cursor === nameStart) cursor += 1;
@@ -437,7 +438,7 @@ function readTag(
       const quote = html[cursor];
       if (quote === '"' || quote === "'") {
         const close = html.indexOf(quote, cursor + 1);
-        if (close < 0) return { attributes, next: html.length };
+        if (close < 0) return { attributes, next: html.length, closed: false };
         value = html.slice(cursor + 1, close);
         cursor = close + 1;
       } else {
@@ -448,7 +449,7 @@ function readTag(
     }
     if (name && !attributes.has(name)) attributes.set(name, value);
   }
-  return { attributes, next: html.length };
+  return { attributes, next: html.length, closed: false };
 }
 
 function decodeDataIcon(
