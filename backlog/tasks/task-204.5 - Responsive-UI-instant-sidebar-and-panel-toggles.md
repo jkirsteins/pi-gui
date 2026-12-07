@@ -4,6 +4,7 @@ title: 'Responsive UI: instant sidebar and panel toggles'
 status: To Do
 assignee: []
 created_date: '2026-12-07T11:15:22Z'
+updated_date: '2026-12-07T11:33:48Z'
 labels:
   - desktop
   - renderer
@@ -31,4 +32,5 @@ Sidebar collapse (setSidebarCollapsed, use-desktop-commands.ts:184), folder-grou
 <!-- AC:BEGIN -->
 - [ ] #1 With main slowed by the test hook, toggling the sidebar, a folder group and a side panel changes the UI at once
 - [ ] #2 Toggle state still persists across restart, and a late snapshot does not revert a newer toggle
+- [ ] #3 The thread grouping switch in the sidebar changes at once (optimistic, rollback on failure); in TASK-204.2 it is pending-only
 <!-- AC:END -->
