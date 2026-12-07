@@ -25,7 +25,7 @@ export interface SharedMcpServersOptions {
   /** The bundled servers, switched on or off; only local ones with a scope go through the hub. */
   readonly servers: () => readonly BundledMcpServer[];
   /** The folder of the project a session's folder belongs to: a pi-gui worktree counts as its project. */
-  readonly projectDirForCwd: (cwd: string) => string;
+  readonly projectDirForCwd: (cwd: string) => Promise<string>;
   readonly launchHub: () => HubProcess;
   /** How long main waits before it starts a hub again after it exited. */
   readonly restartDelayMs?: number;
@@ -62,6 +62,7 @@ export class SharedMcpServers {
   private mirror: readonly McpCopyInfo[] = [];
   private nextAck = 1;
   private disposed = false;
+  private listening = false;
 
   constructor(private readonly options: SharedMcpServersOptions) {}
 
@@ -79,16 +80,14 @@ export class SharedMcpServers {
     if ("session" in request) {
       const server = this.localServer(request.name);
       if (!server?.scope || !("command" in server.config)) return undefined;
+      const { scope, config } = server;
       const { sessionId, cwd } = request.session;
-      const projectDir = this.options.projectDirForCwd(cwd);
-      const key = scopeKey(server.scope, { sessionId, projectDir });
-      const folder =
-        server.scope === "app"
-          ? this.options.homeDir
-          : server.scope === "project"
-            ? projectDir
-            : cwd;
-      return this.addressOf(this.define(server.name, key, server.config, folder));
+      return this.options.projectDirForCwd(cwd).then((projectDir) => {
+        const key = scopeKey(scope, { sessionId, projectDir });
+        const folder =
+          scope === "app" ? this.options.homeDir : scope === "project" ? projectDir : cwd;
+        return this.addressOf(this.define(server.name, key, config, folder));
+      });
     }
     const { offer } = request;
     const config = offer.config;
@@ -135,7 +134,7 @@ export class SharedMcpServers {
   }
 
   hubInfo(): { readonly pid: number | undefined; readonly port: number } {
-    return { pid: this.hub?.pid, port: this.port };
+    return { pid: this.listening ? this.hub?.pid : undefined, port: this.port };
   }
 
   dispose(): void {
@@ -195,6 +194,7 @@ export class SharedMcpServers {
   }
 
   private launch(): void {
+    this.listening = false;
     this.ready = new Promise((resolve) => (this.markReady = resolve));
     const hub = this.options.launchHub();
     this.hub = hub;
@@ -206,6 +206,7 @@ export class SharedMcpServers {
           );
         }
         this.port = message.port;
+        this.listening = true;
         for (const definition of this.definitions.values()) {
           hub.postMessage({ type: "define", definition });
         }
@@ -219,6 +220,7 @@ export class SharedMcpServers {
     });
     hub.onExit(() => {
       if (this.hub === hub) this.hub = undefined;
+      this.listening = false;
       this.mirror = [];
       for (const resolve of this.acks.values()) resolve();
       this.acks.clear();

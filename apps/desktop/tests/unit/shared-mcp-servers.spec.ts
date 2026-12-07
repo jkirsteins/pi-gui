@@ -45,7 +45,7 @@ test("main accepts only the backlog offer", async () => {
     savedAnswersPath: "/data/servers.json",
     homeDir: "/home/u",
     servers: () => [],
-    projectDirForCwd: (cwd) => cwd,
+    projectDirForCwd: (cwd) => Promise.resolve(cwd),
     launchHub: () => process,
   });
   await shared.start();

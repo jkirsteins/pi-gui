@@ -33,8 +33,8 @@
 
 ## 4. Real-surface proof
 
-- [ ] 4.1 Add the script `test:core:shared-mcp` to `apps/desktop/package.json`: `pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/shared-mcp-servers.spec.ts`.
-- [ ] 4.2 Write `apps/desktop/tests/core/shared-mcp-servers.spec.ts` with every core test named in the spec. Use the scripted OpenAI server, the pid fixture with `app` and `project` scope through `PI_APP_TEST_BUNDLED_MCP_SERVERS`, and the real bundled `chrome-devtools` for the browser and Dock tests. Read copies and the hub with the test hooks, never with sleeps. The Dock test reads `lsappinfo` and is skipped only on platforms other than macOS, which have no Dock. Verify each `test:core:shared-mcp` scenario command passes.
+- [x] 4.1 Add the script `test:core:shared-mcp` to `apps/desktop/package.json`: `pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/shared-mcp-servers.spec.ts`.
+- [x] 4.2 Write `apps/desktop/tests/core/shared-mcp-servers.spec.ts` with every core test named in the spec. Use the scripted OpenAI server, the pid fixture with `app` and `project` scope through `PI_APP_TEST_BUNDLED_MCP_SERVERS`, and the real bundled `chrome-devtools` for the browser and Dock tests. Read copies and the hub with the test hooks, never with sleeps. The Dock test reads `lsappinfo` and is skipped only on platforms other than macOS, which have no Dock. Verify each `test:core:shared-mcp` scenario command passes.
 - [ ] 4.3 Verify the existing scenarios listed in the spec still pass with their commands: the four `test:core:bundled-mcp` ones, the `test:core:mcp-thread-card` one, and `test:prod:packaged-mcp-status`, which also proves the hub entry and `pi-mcp` load from the packaged app. Then verify `pnpm --dir apps/desktop run verify:packaged-runtime-deps` passes.
 
 ## 5. Docs and integration

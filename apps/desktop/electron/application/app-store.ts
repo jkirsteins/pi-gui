@@ -1057,16 +1057,6 @@ export class DesktopAppStore {
     return this.workspaceOwner.addWorkspace(path);
   }
 
-  /** The folder of the project a session's folder belongs to: a pi-gui worktree counts as its project. */
-  projectDirForCwd(cwd: string): string {
-    const resolved = resolve(cwd);
-    const record = this.state.workspaces.find((entry) => resolve(entry.path) === resolved);
-    const root = record?.rootWorkspaceId
-      ? this.state.workspaces.find((entry) => entry.id === record.rootWorkspaceId)
-      : record;
-    return root?.path ?? resolved;
-  }
-
   getWorkspacePath(workspaceId: string): string | undefined {
     return this.state.workspaces.find((w) => w.id === workspaceId)?.path;
   }

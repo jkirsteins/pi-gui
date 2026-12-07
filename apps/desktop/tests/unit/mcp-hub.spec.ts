@@ -221,7 +221,12 @@ test("a shared server stops once the idle time has passed since its last call", 
     await whoami(a);
     rig.clock.now = start + 2 * (MCP_SERVER_IDLE_MS - 1);
     await rig.hub.sweepIdle();
-    expect(rig.hub.copies().map((copy) => copy.name).sort()).toEqual(["a", "b"]);
+    expect(
+      rig.hub
+        .copies()
+        .map((copy) => copy.name)
+        .sort(),
+    ).toEqual(["a", "b"]);
 
     rig.clock.now = start + MCP_SERVER_IDLE_MS - 1 + MCP_SERVER_IDLE_MS;
     await rig.hub.sweepIdle();
@@ -252,6 +257,11 @@ test("a crashed server fails its waiting calls and leaves other servers running"
     await expect(a.callTool("crash")).rejects.toThrow('MCP server "a" exited before it answered');
     expect(await whoami(b)).toBe(before);
     expect(await whoami(a)).not.toBeNaN();
-    expect(rig.hub.copies().map((copy) => copy.name).sort()).toEqual(["a", "b"]);
+    expect(
+      rig.hub
+        .copies()
+        .map((copy) => copy.name)
+        .sort(),
+    ).toEqual(["a", "b"]);
   });
 });

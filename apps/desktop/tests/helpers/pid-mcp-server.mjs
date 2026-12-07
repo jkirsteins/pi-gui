@@ -1,5 +1,7 @@
 // A stdio MCP server for tests. `whoami` returns its process id, `crash` exits before answering,
 // `hold` waits until `release` is called, and PID_MCP_EXTRA_TOOL=1 adds a tool named `extra`.
+// PID_MCP_LOG names a file that gets this server's process id on its own line at every start.
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const empty = { type: "object", properties: {} };
@@ -15,6 +17,7 @@ const tools = [
 const resource = { uri: "pid://note", name: "note", mimeType: "text/plain" };
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const held = [];
+if (process.env.PID_MCP_LOG) appendFileSync(process.env.PID_MCP_LOG, `${process.pid}\n`);
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
@@ -39,7 +42,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return reply({ resourceTemplates: [] });
     case "resources/read":
       return reply({
-        contents: [{ uri: resource.uri, mimeType: "text/plain", text: `note from pid ${process.pid}` }],
+        contents: [
+          { uri: resource.uri, mimeType: "text/plain", text: `note from pid ${process.pid}` },
+        ],
       });
     case "tools/call":
       switch (message.params.name) {
