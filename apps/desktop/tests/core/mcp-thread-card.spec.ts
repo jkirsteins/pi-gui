@@ -205,6 +205,19 @@ async function expectCardInView(window: Page): Promise<void> {
     .toBe(true);
 }
 
+async function expectCardOutOfView(window: Page): Promise<void> {
+  const pane = window.getByTestId("timeline-pane");
+  expect(await pane.evaluate((node) => node.scrollTop)).toBe(0);
+  await expect(card(window)).toHaveCount(0);
+}
+
+async function userMessages(window: Page): Promise<string[]> {
+  const record = await getSelectedTranscript(window);
+  return (record?.transcript ?? []).flatMap((item) =>
+    item.kind === "message" && item.role === "user" ? [item.text] : [],
+  );
+}
+
 async function scrollTimelineToTop(window: Page): Promise<void> {
   const pane = window.getByTestId("timeline-pane");
   await pane.hover();
@@ -528,8 +541,8 @@ test("the blocked notice names each open server and what it needs", async () => 
     await expect(cardRow(window, "down")).toHaveAttribute("data-state", "failed");
     const notice = blockedReason(window);
     await expect(notice).toBeVisible();
-    await expect(notice.locator('[data-server-name="oauth"]')).toContainText("needs sign-in");
-    await expect(notice.locator('[data-server-name="down"]')).toContainText("failed to connect");
+    await expect(notice).toContainText(/oauth\s*-\s*needs sign-in/);
+    await expect(notice).toContainText(/down\s*-\s*failed to connect/);
     await expect(notice.getByRole("button", { name: "Show card" })).toBeVisible();
     await expect(notice).not.toContainText("above");
 
@@ -559,7 +572,7 @@ test("show card scrolls the card into view", async () => {
     await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
     await appendLongHistory(harness, window, fixture, seeded.sessionId);
     await scrollTimelineToTop(window);
-    await expect(card(window)).toHaveCount(0);
+    await expectCardOutOfView(window);
     await blockedReason(window).getByRole("button", { name: "Show card" }).click();
     await expectCardInView(window);
   } finally {
@@ -571,17 +584,32 @@ test("show card scrolls the card into view", async () => {
 test("the disabled send button explains why in its tooltip", async () => {
   test.setTimeout(90_000);
   const oauth = await startOAuthMcpServer();
-  const fixture = await setUp({ oauth: { url: oauth.url } });
+  const deadPort = await reserveFreePort();
+  const fixture = await setUp({
+    oauth: { url: oauth.url },
+    down: { url: `http://127.0.0.1:${deadPort}/mcp` },
+  });
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Tooltip thread");
     await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
+    await expect(cardRow(window, "down")).toHaveAttribute("data-state", "failed");
     await window.getByTestId("composer").fill("Something to send");
     const sendButton = window.getByTestId("send");
     await expect(sendButton).toBeDisabled();
-    await expect(sendButton).toHaveAttribute("title", /oauth/);
-    await expect(sendButton).toHaveAttribute("title", /signed in or skipped before sending/);
+    await expect(sendButton).toHaveAttribute(
+      "title",
+      /oauth must be signed in or skipped before sending/,
+    );
+    await expect(sendButton).toHaveAttribute(
+      "title",
+      /down must be reconnected \(Check again\) or skipped before sending/,
+    );
+
+    await clickCardButton(window, cardRow(window, "oauth").getByRole("button", { name: "Skip" }));
+    await expect(sendButton).toHaveAttribute("title", /down must be reconnected/);
+    await expect(sendButton).not.toHaveAttribute("title", /oauth|signed in/);
   } finally {
     await harness.close();
     await oauth.close();
@@ -604,14 +632,16 @@ test("enter while blocked scrolls the card into view", async () => {
     await expect(cardRow(window, "oauth")).toHaveAttribute("data-state", "needs-auth");
     await appendLongHistory(harness, window, fixture, seeded.sessionId);
     await scrollTimelineToTop(window);
-    await expect(card(window)).toHaveCount(0);
     const typed = "Please do something";
     const composer = window.getByTestId("composer");
     await composer.fill(typed);
+    await expectCardOutOfView(window);
+    const userMessagesBefore = await userMessages(window);
     await composer.press("Enter");
     await expectCardInView(window);
     await expect(composer).toHaveValue(typed);
-    await expect(window.getByTestId("transcript")).not.toContainText(typed);
+    expect(await userMessages(window)).toEqual(userMessagesBefore);
+    expect(userMessagesBefore).not.toContain(typed);
   } finally {
     await harness.close();
     await oauth.close();

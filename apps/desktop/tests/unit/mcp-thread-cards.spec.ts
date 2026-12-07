@@ -108,8 +108,23 @@ test("an open card follows the last item and a resolved card stays where it was 
   expect(order(m.slice(0, 2))).toEqual(["m1", "m2", "card"]);
   expect(order(m.slice(0, 4))).toEqual(["m1", "m2", "m3", "m4", "card"]);
   await cards.run(sessionA, "x", "skip");
+  expect(order(m.slice(0, 4))).toEqual(["m1", "m2", "m3", "m4", "card"]);
   expect(order(m)).toEqual(["m1", "m2", "m3", "m4", "card", "m5"]);
   expect(order([...m, message("m6")])).toEqual(["m1", "m2", "m3", "m4", "card", "m5", "m6"]);
+});
+
+test("a card resolved while the thread was not published pins to the last item of the first placement that sees it", async () => {
+  const { cards } = setUp();
+  const m = [message("m1"), message("m2"), message("m3")];
+  const order = (transcript: readonly TranscriptMessage[]) =>
+    cards
+      .placeInto(sessionA, transcript, true)
+      .map((item) => (item.kind === "mcp-card" ? "card" : item.id));
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), "pending");
+  expect(order(m.slice(0, 1))).toEqual(["m1", "card"]);
+  await cards.run(sessionA, "x", "skip");
+  expect(order(m.slice(0, 2))).toEqual(["m1", "m2", "card"]);
+  expect(order(m)).toEqual(["m1", "m2", "card", "m3"]);
 });
 
 test("a card whose anchor is gone, or was never read, goes to the end", async () => {
@@ -146,6 +161,7 @@ test("a resolved card at the start stays before every item, and cards on one anc
   cards.acceptWarning(sessionA, warning({ name: "first", kind: "failed" }), "start");
   expect(cards.placeInto(sessionA, [], true).map((item) => item.kind)).toEqual(["mcp-card"]);
   await cards.run(sessionA, "first", "skip");
+  expect(cards.placeInto(sessionA, [], true).map((item) => item.kind)).toEqual(["mcp-card"]);
   expect(cards.placeInto(sessionA, [message("m1")], true).map((item) => item.kind)).toEqual([
     "mcp-card",
     "message",

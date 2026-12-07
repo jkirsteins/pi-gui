@@ -115,7 +115,11 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (!hasComposerInput) {
       return;
     }
-    if (requiresModelSelection || mcpSendBlocked) {
+    if (mcpSendBlocked) {
+      showMcpCard();
+      return;
+    }
+    if (requiresModelSelection) {
       return;
     }
 
@@ -404,10 +408,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       composerAttachments.length === 0 &&
       annotations.list.length === 0
     ) {
-      return;
-    }
-    if (mcpSendBlocked) {
-      showMcpCard();
       return;
     }
     if (requiresModelSelection) {

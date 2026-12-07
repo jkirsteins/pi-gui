@@ -163,7 +163,19 @@ export function ComposerPanel({
   annotations,
 }: ComposerPanelProps) {
   const { t } = useTranslation();
-  const openNames = (mcp?.openRows ?? []).map((row) => row.name).join(", ");
+  const namesWhere = (needsSignIn: boolean) =>
+    (mcp?.openRows ?? [])
+      .filter((row) => (row.state === "needs-auth" || row.state === "signing-in") === needsSignIn)
+      .map((row) => row.name)
+      .join(", ");
+  const signInNames = namesWhere(true);
+  const failedNames = namesWhere(false);
+  const blockedTooltip = [
+    signInNames && t("mcpCard.blockedTooltipSignIn", { names: signInNames }),
+    failedNames && t("mcpCard.blockedTooltipFailed", { names: failedNames }),
+  ]
+    .filter(Boolean)
+    .join(" ");
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
@@ -252,11 +264,7 @@ export function ComposerPanel({
                   </button>
                   <button
                     aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
-                    title={
-                      mcp?.sendBlocked && !primaryActionIsStop
-                        ? t("mcpCard.blockedTooltip", { names: openNames })
-                        : undefined
-                    }
+                    title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
                     className="button button--primary button--cta-icon"
                     data-testid="send"
                     type="button"

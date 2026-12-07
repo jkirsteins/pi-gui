@@ -48,6 +48,8 @@ interface RowRecord {
 interface CardRecord {
   readonly id: string;
   anchor: McpCardAnchor;
+  /** The anchor was set when the card was first placed resolved, and no longer follows the end. */
+  pinned?: boolean;
   readonly createdAt: string;
   readonly configLines: string[];
   readonly rows: RowRecord[];
@@ -184,7 +186,13 @@ export class McpThreadCards {
       const last = transcript.at(-1);
       const tail: McpCardAnchor = last ? { after: last.id } : "start";
       session.cards.forEach((card, index) => {
-        if (!items[index]!.resolved || card.anchor === "pending") card.anchor = tail;
+        if (!items[index]!.resolved) {
+          card.anchor = tail;
+          card.pinned = false;
+        } else if (!card.pinned) {
+          card.anchor = tail;
+          card.pinned = true;
+        }
       });
     }
     const placed = session.placed;
