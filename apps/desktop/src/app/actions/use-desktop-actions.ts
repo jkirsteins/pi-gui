@@ -109,11 +109,20 @@ export function useStateActionRunner(deps: StateActionDeps): RunStateAction {
   );
 }
 
-/** The pending status of the first pending key, else the first failure, else idle. */
-export function useActionStatus(keys: string | readonly string[]): ActionStatus {
-  return useSyncExternalStore(desktopActionTracker.subscribe, () =>
-    desktopActionTracker.status(keys),
+/** Every pending or failed status among the keys; keeps its identity until one changes. */
+export function useActionStatuses(keys: readonly string[]): readonly ActionStatus[] {
+  const signature = useSyncExternalStore(desktopActionTracker.subscribe, () =>
+    JSON.stringify(desktopActionTracker.statuses(keys)),
   );
+  return useMemo(() => desktopActionTracker.statuses(keys), [signature]);
+}
+
+/** The keys that are pending or failed now. */
+export function useActiveActionKeys(): ReadonlySet<string> {
+  const signature = useSyncExternalStore(desktopActionTracker.subscribe, () =>
+    desktopActionTracker.activeKeys().join("\n"),
+  );
+  return useMemo(() => new Set(signature ? signature.split("\n") : []), [signature]);
 }
 
 /** Which of the keys are pending now; re-renders when that set changes. */

@@ -23,8 +23,11 @@ export interface ActionTimers {
 export interface ActionTracker {
   begin(key: string, label: string): ActionTicket | null;
   settle(ticket: ActionTicket, result: ActionResult): void;
-  /** One status for several keys: the first pending one, else the first failed one, else idle. */
-  status(keys: string | readonly string[]): ActionStatus;
+  status(key: string): ActionStatus;
+  /** The keys that are pending or failed now. */
+  activeKeys(): readonly string[];
+  /** Every pending or failed status among the keys, in key order. */
+  statuses(keys: readonly string[]): readonly ActionStatus[];
   dismiss(key: string): void;
   subscribe(listener: () => void): () => void;
 }
@@ -94,19 +97,17 @@ export function createActionTracker(
       }
       notify();
     },
-    status(keys) {
-      const list = typeof keys === "string" ? [keys] : keys;
-      let failed: ActionStatus | undefined;
-      for (const key of list) {
+    status(key) {
+      return statuses.get(key) ?? IDLE_ACTION_STATUS;
+    },
+    activeKeys() {
+      return [...statuses.keys()];
+    },
+    statuses(keys) {
+      return keys.flatMap((key) => {
         const status = statuses.get(key);
-        if (status?.phase === "pending") {
-          return status;
-        }
-        if (status && !failed) {
-          failed = status;
-        }
-      }
-      return failed ?? IDLE_ACTION_STATUS;
+        return status ? [status] : [];
+      });
     },
     dismiss(key) {
       if (statuses.get(key)?.phase === "failed") {

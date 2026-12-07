@@ -58,13 +58,24 @@ test("a held call answers only after release while other calls answer", async ()
     await window.evaluate((grouping) => {
       const app = globalThis.window.piApp;
       if (!app) throw new Error("piApp IPC bridge is unavailable");
-      (globalThis as unknown as { __groupingCall: Promise<unknown> }).__groupingCall =
-        app.setThreadGrouping(grouping);
+      const probe = globalThis as unknown as {
+        __groupingCall: Promise<unknown>;
+        __groupingSettled: boolean;
+      };
+      probe.__groupingSettled = false;
+      probe.__groupingCall = app.setThreadGrouping(grouping).finally(() => {
+        probe.__groupingSettled = true;
+      });
     }, target);
     await waitForMainIpcCalls(harness, desktopIpc.setThreadGrouping, 1);
 
     expect(await window.evaluate(() => globalThis.window.piApp?.ping())).toBe("pi desktop ready");
     expect((await getDesktopState(window)).threadGrouping).toBe(before.threadGrouping);
+    expect(
+      await window.evaluate(
+        () => (globalThis as unknown as { __groupingSettled: boolean }).__groupingSettled,
+      ),
+    ).toBe(false);
 
     await releaseMainIpc(harness, desktopIpc.setThreadGrouping);
     await window.evaluate(
@@ -98,6 +109,33 @@ test("a failing channel rejects with the given message and runs no work", async 
     }, target);
     expect(message).toContain("forced grouping failure");
     expect((await getDesktopState(window)).threadGrouping).toBe(before.threadGrouping);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("clearing the control frees a call that is still in its delay", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), { testMode: "background" });
+  try {
+    const window = await harness.firstWindow();
+    await getDesktopState(window);
+    await slowMainIpc(harness, { channels: [desktopIpc.ping], delayMs: 1500, hold: true });
+    await window.evaluate(() => {
+      const probe = globalThis as unknown as { __pingCall: Promise<string | undefined> };
+      probe.__pingCall = globalThis.window.piApp!.ping();
+    });
+    await waitForMainIpcCalls(harness, desktopIpc.ping, 1);
+
+    await clearSlowMainIpc(harness);
+    await releaseMainIpc(harness, desktopIpc.ping);
+
+    expect(
+      await window.evaluate(
+        () => (globalThis as unknown as { __pingCall: Promise<string> }).__pingCall,
+      ),
+    ).toBe("pi desktop ready");
+    expect(await window.evaluate(() => globalThis.window.piApp?.ping())).toBe("pi desktop ready");
   } finally {
     await harness.close();
   }

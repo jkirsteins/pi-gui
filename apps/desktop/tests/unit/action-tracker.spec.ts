@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { createEmptyDesktopAppState, type DesktopAppState } from "../../contracts/desktop-state";
+import { createStateActionRunner } from "../../src/app/actions/use-desktop-actions";
 import { createActionTracker, type ActionTimers } from "../../src/app/actions/action-tracker";
 
 function fakeTimers() {
@@ -69,24 +71,42 @@ test("an action still pending after the delay shows its indicator until it settl
 
 test("a second start of a pending action runs nothing", async () => {
   const tracker = createActionTracker({ timers: fakeTimers().timers });
-  let runs = 0;
-  const start = (key: string) => {
-    const ticket = tracker.begin(key, "Working...");
-    if (ticket) {
-      runs += 1;
-    }
-    return ticket;
+  const runAction = createStateActionRunner(
+    { setSnapshot: () => undefined, addOptimistic: () => 1, settleOptimistic: () => undefined },
+    tracker,
+  );
+  const answer = createEmptyDesktopAppState();
+  const calls: string[] = [];
+  const releases: Array<() => void> = [];
+  const work = (name: string) => () => {
+    calls.push(name);
+    return new Promise<DesktopAppState>((resolve) => {
+      releases.push(() => resolve(answer));
+    });
   };
 
-  const first = start("thread-archive:w:1");
-  expect(first).not.toBeNull();
-  expect(start("thread-archive:w:1")).toBeNull();
-  expect(start("thread-archive:w:2")).not.toBeNull();
-  expect(runs).toBe(2);
+  const first = runAction({ key: "thread-archive:w:1", label: "Archiving...", run: work("first") });
+  expect(calls).toEqual(["first"]);
 
-  tracker.settle(first!, { ok: true });
-  expect(start("thread-archive:w:1")).not.toBeNull();
-  expect(runs).toBe(3);
+  const duplicate = await runAction({
+    key: "thread-archive:w:1",
+    label: "Archiving...",
+    run: work("duplicate"),
+  });
+  expect(duplicate).toEqual({ kind: "skipped" });
+  expect(calls).toEqual(["first"]);
+
+  const other = runAction({ key: "thread-archive:w:2", label: "Archiving...", run: work("other") });
+  expect(calls).toEqual(["first", "other"]);
+
+  releases[0]!();
+  expect((await first).kind).toBe("succeeded");
+  const retry = runAction({ key: "thread-archive:w:1", label: "Archiving...", run: work("retry") });
+  expect(calls).toEqual(["first", "other", "retry"]);
+  releases[1]!();
+  releases[2]!();
+  expect((await other).kind).toBe("succeeded");
+  expect((await retry).kind).toBe("succeeded");
 });
 
 test("a failed action keeps its error until dismissed or run again", () => {
@@ -116,4 +136,22 @@ test("a rejected request shows only its message", () => {
     error: new Error("Error invoking remote method 'pi-gui:archive-session': Error: disk full"),
   });
   expect(tracker.status("a")).toMatchObject({ phase: "failed", error: "disk full" });
+});
+
+test("a pending action does not hide the error or progress of another key", () => {
+  const clock = fakeTimers();
+  const tracker = createActionTracker({ timers: clock.timers });
+  tracker.settle(tracker.begin("pin", "Pinning...")!, {
+    ok: false,
+    error: new Error("pin failed"),
+  });
+  tracker.begin("archive", "Archiving...");
+  tracker.begin("read", "Marking as read...");
+  clock.advanceTo(150);
+
+  expect(tracker.statuses(["pin", "archive", "read"])).toMatchObject([
+    { phase: "failed", key: "pin", error: "pin failed" },
+    { phase: "pending", key: "archive", indicatorVisible: true },
+    { phase: "pending", key: "read", indicatorVisible: true },
+  ]);
 });

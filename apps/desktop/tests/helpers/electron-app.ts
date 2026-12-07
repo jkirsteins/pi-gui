@@ -2185,6 +2185,7 @@ async function wrapMainIpcChannels(
         hold: boolean;
         failWith?: string;
         heldResolvers: Array<() => void>;
+        cleared: boolean;
       };
       const invokeHandlers = (
         ipcMain as typeof ipcMain & { readonly _invokeHandlers?: Map<string, InvokeHandler> }
@@ -2218,6 +2219,7 @@ async function wrapMainIpcChannels(
             delayMs: 0,
             hold: false,
             heldResolvers: [],
+            cleared: false,
           };
           control = created;
           controls[name] = created;
@@ -2226,6 +2228,9 @@ async function wrapMainIpcChannels(
             created.invokeCount += 1;
             if (created.delayMs > 0) {
               await new Promise((resolve) => setTimeout(resolve, created.delayMs));
+            }
+            if (created.cleared) {
+              return created.original(...args);
             }
             if (created.hold) {
               await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
@@ -2318,6 +2323,11 @@ export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {
       invokeCount: number;
       original: InvokeHandler;
       heldResolvers: Array<() => void>;
+      cleared: boolean;
+      hold: boolean;
+      delayMs: number;
+      failWith?: string;
+      mode: string;
     };
     const store = globalThis as typeof globalThis & {
       __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, Control>;
@@ -2326,6 +2336,12 @@ export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {
     const controls = store.__PI_TEST_IPC_INVOKE_CONTROL__ ?? {};
     store.__PI_TEST_IPC_RETIRED_COUNTS__ ??= {};
     for (const [name, control] of Object.entries(controls)) {
+      // An invoke still in its delay sees `cleared` when the delay ends and runs unchanged.
+      control.cleared = true;
+      control.hold = false;
+      control.delayMs = 0;
+      control.failWith = undefined;
+      control.mode = "passthrough";
       for (const resolve of control.heldResolvers.splice(0)) {
         resolve();
       }

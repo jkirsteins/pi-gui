@@ -3,9 +3,13 @@ import { ThreadActionsMenu } from "./thread-actions";
 import type { ThreadAction } from "./thread-actions";
 import type { ThreadMenuState } from "./hooks/use-thread-actions";
 import { formatRelativeTime } from "../../lib/string-utils";
-import { ActionErrorAlert, ActionPendingIndicator } from "../../app/actions/action-feedback";
-import { threadActionKeys } from "../../app/actions/action-keys";
-import { useActionStatus } from "../../app/actions/use-desktop-actions";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import { SIDEBAR_COLLAPSED_KEY, threadActionKeys } from "../../app/actions/action-keys";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 
 interface ChatHeaderActionsProps {
   readonly workspaceId: string;
@@ -27,7 +31,7 @@ export function ChatHeaderActions({
   threadMenu,
   actions,
 }: ChatHeaderActionsProps) {
-  const actionStatus = useActionStatus(threadActionKeys(workspaceId, session.id));
+  const actionStatuses = useActionStatuses(threadActionKeys(workspaceId, session.id));
   return (
     <>
       <div className="chat-header__status">
@@ -41,7 +45,7 @@ export function ChatHeaderActions({
           aria-haspopup="menu"
           aria-expanded={threadMenu.openMenu?.surface === "header"}
           aria-label="Thread actions"
-          aria-busy={actionStatus.phase === "pending" ? true : undefined}
+          aria-busy={isActionBusy(actionStatuses) ? true : undefined}
           className="icon-button"
           data-testid="thread-header-menu"
           type="button"
@@ -49,7 +53,7 @@ export function ChatHeaderActions({
         >
           …
         </button>
-        <ActionPendingIndicator status={actionStatus} />
+        <ActionPendingIndicator statuses={actionStatuses} />
         {threadMenu.openMenu?.surface === "header" && actions ? (
           <ThreadActionsMenu actions={actions} className="chat-header__menu" />
         ) : null}
@@ -66,6 +70,13 @@ export function ChatHeaderActionError({
   readonly workspaceId: string;
   readonly sessionId: string;
 }) {
-  const actionStatus = useActionStatus(threadActionKeys(workspaceId, sessionId));
-  return <ActionErrorAlert className="action-error--header" status={actionStatus} />;
+  const statuses = useActionStatuses([
+    ...threadActionKeys(workspaceId, sessionId),
+    SIDEBAR_COLLAPSED_KEY,
+  ]);
+  return (
+    <div className="action-error-stack--header" data-testid="header-action-errors">
+      <ActionErrorAlert className="action-error--header" statuses={statuses} />
+    </div>
+  );
 }

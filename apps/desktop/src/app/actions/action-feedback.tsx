@@ -1,40 +1,60 @@
 import type { ActionStatus } from "./action-tracker";
 import { dismissAction } from "./use-desktop-actions";
 
-export function ActionPendingIndicator({ status }: { readonly status: ActionStatus }) {
-  if (status.phase !== "pending" || !status.indicatorVisible) {
-    return null;
-  }
+export function isActionBusy(statuses: readonly ActionStatus[]): boolean {
+  return statuses.some((status) => status.phase === "pending");
+}
+
+export function ActionPendingIndicator({
+  statuses,
+}: {
+  readonly statuses: readonly ActionStatus[];
+}) {
   return (
-    <span className="action-indicator" role="status" aria-label={status.label} title={status.label}>
-      <span className="action-indicator__spinner" aria-hidden="true" />
-    </span>
+    <>
+      {statuses.map((status) =>
+        status.phase === "pending" && status.indicatorVisible ? (
+          <span
+            key={status.key}
+            className="action-indicator"
+            role="status"
+            aria-label={status.label}
+            title={status.label}
+          >
+            <span className="action-indicator__spinner" aria-hidden="true" />
+          </span>
+        ) : null,
+      )}
+    </>
   );
 }
 
 export function ActionErrorAlert({
-  status,
+  statuses,
   className,
 }: {
-  readonly status: ActionStatus;
+  readonly statuses: readonly ActionStatus[];
   readonly className?: string;
 }) {
-  if (status.phase !== "failed") {
-    return null;
-  }
   return (
-    <div className={`action-error ${className ?? ""}`.trim()} role="alert">
-      <span className="action-error__message">{status.error}</span>
-      <button
-        className="action-error__dismiss"
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          dismissAction(status.key);
-        }}
-      >
-        Dismiss
-      </button>
-    </div>
+    <>
+      {statuses.map((status) =>
+        status.phase === "failed" ? (
+          <div key={status.key} className={`action-error ${className ?? ""}`.trim()} role="alert">
+            <span className="action-error__message">{status.error}</span>
+            <button
+              className="action-error__dismiss"
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                dismissAction(status.key);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null,
+      )}
+    </>
   );
 }

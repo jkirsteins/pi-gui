@@ -47,14 +47,26 @@ test("a request that changes nothing reports no failure", async () => {
 
 test("an error outside any request is not reported on a request", async () => {
   const queue = new SerializedActionQueue();
-  const timer = setTimeout(() => recordActionError("from a timer"), 5);
-  try {
-    const answer = await request(queue, async () => {
-      await pause(30);
-      return createEmptyDesktopAppState();
-    });
-    expect(answer.actionError).toBeUndefined();
-  } finally {
-    clearTimeout(timer);
-  }
+  let enterRequest!: () => void;
+  const requestEntered = new Promise<void>((resolve) => {
+    enterRequest = resolve;
+  });
+  const recordedOutside = new Promise<void>((resolve) => {
+    setTimeout(() => {
+      requestEntered
+        .then(() => {
+          recordActionError("from a timer");
+          resolve();
+        })
+        .catch(() => undefined);
+    }, 0);
+  });
+
+  const answer = await request(queue, async () => {
+    enterRequest();
+    await recordedOutside;
+    return createEmptyDesktopAppState();
+  });
+
+  expect(answer.actionError).toBeUndefined();
 });

@@ -3,6 +3,7 @@ import { desktopIpc } from "../../contracts/ipc";
 import {
   chooseThreadGrouping,
   createNamedThread,
+  expectThreadGrouping,
   desktopShortcut,
   getDesktopState,
   launchDesktop,
@@ -173,7 +174,11 @@ test("a pinned thread moves to Pinned at once", async () => {
 
     await release(harness, desktopIpc.setSessionPinned);
     await expect.poll(async () => (await stateThread(window, "Pin me"))?.pinnedAt).toBeTruthy();
-    await expect(pinned.locator(".session-row", { hasText: "Pin me" })).toBeVisible();
+    const settledRow = pinned.locator(".session-row", { hasText: "Pin me" });
+    await expect(settledRow).not.toHaveAttribute("aria-busy", "true");
+    await expect(pinButton).toBeEnabled();
+    await expect(pinButton).toHaveAttribute("aria-pressed", "true");
+    await expect(settledRow).toBeVisible();
   } finally {
     await harness.close();
   }
@@ -207,6 +212,9 @@ test("an unpinned thread leaves Pinned at once", async () => {
     await expect
       .poll(async () => (await stateThread(window, "Unpin me"))?.pinnedAt)
       .toBeUndefined();
+    await expect(row).not.toHaveAttribute("aria-busy", "true");
+    await expect(pinButton).toBeEnabled();
+    await expect(pinButton).toHaveAttribute("aria-pressed", "false");
     await expect(pinned).toHaveCount(0);
   } finally {
     await harness.close();
@@ -368,12 +376,17 @@ test("the header shows progress and errors for the open thread", async () => {
     await window.getByRole("button", { name: "Pin thread" }).click();
     await waitForMainIpcCalls(harness, desktopIpc.setSessionPinned, 1);
 
-    const headerButton = window.getByRole("button", { name: "Thread actions" });
+    const headerControl = window.locator(".chat-header__menu-wrap");
+    const headerButton = headerControl.getByRole("button", { name: "Thread actions" });
     await expect(headerButton).toHaveAttribute("aria-busy", "true");
-    await expect(window.getByRole("status", { name: /^Pinning/ })).toBeVisible();
+    await expect(headerControl.getByRole("status", { name: /^Pinning/ })).toBeVisible();
 
     await release(harness, desktopIpc.setSessionPinned);
-    await expect(window.getByRole("alert")).toContainText("forced header pin failure");
+    const underHeader = window
+      .getByTestId("topbar")
+      .locator("xpath=following-sibling::*[1][@data-testid='header-action-errors']");
+    await expect(underHeader.getByRole("alert")).toContainText("forced header pin failure");
+    await expect(headerButton).not.toHaveAttribute("aria-busy", "true");
   } finally {
     await harness.close();
   }
@@ -554,6 +567,7 @@ test("grouping and open folder show progress on their controls and run once", as
     const before = (await getDesktopState(window)).threadGrouping;
     const target = before === "time" ? "workspace" : "time";
 
+    const threadsControls = window.locator(".section__head .section__tools");
     await hold(harness, desktopIpc.setThreadGrouping);
     await window.getByRole("button", { name: "Customize Sidebar" }).click();
     await window.getByRole("menuitem", { name: "Grouping" }).click();
@@ -561,27 +575,31 @@ test("grouping and open folder show progress on their controls and run once", as
       .getByRole("menuitemradio", { name: target === "time" ? "Time" : "Workspace", exact: true })
       .click();
     await waitForMainIpcCalls(harness, desktopIpc.setThreadGrouping, 1);
-    await expect(window.getByRole("button", { name: "Customize Sidebar" })).toBeDisabled();
-    await expect(window.getByRole("status", { name: /^Changing grouping/ })).toBeVisible();
+    await expect(threadsControls.getByRole("button", { name: "Customize Sidebar" })).toBeDisabled();
+    await expect(threadsControls.getByRole("status", { name: /^Changing grouping/ })).toBeVisible();
     await release(harness, desktopIpc.setThreadGrouping);
     await expect.poll(async () => (await getDesktopState(window)).threadGrouping).toBe(target);
-    await expect(window.getByRole("status", { name: /^Changing grouping/ })).toHaveCount(0);
+    await expect(threadsControls.getByRole("status", { name: /^Changing grouping/ })).toHaveCount(
+      0,
+    );
+    await expect(threadsControls.getByRole("button", { name: "Customize Sidebar" })).toBeEnabled();
+    await expectThreadGrouping(window, target);
 
     await hold(harness, desktopIpc.pickWorkspace);
     await stubNextOpenDialog(harness, [second]);
-    const openFolder = window.getByRole("button", { name: "Open folder", exact: true });
+    const openFolder = threadsControls.getByRole("button", { name: "Open folder", exact: true });
     await openFolder.click();
     await waitForMainIpcCalls(harness, desktopIpc.pickWorkspace, 1);
     await expect(openFolder).toBeDisabled();
     await openFolder.click({ force: true });
-    await expect(window.getByRole("status", { name: /^Opening folder/ })).toBeVisible();
+    await expect(threadsControls.getByRole("status", { name: /^Opening folder/ })).toBeVisible();
     expect(await readMainIpcCalls(harness, desktopIpc.pickWorkspace)).toBe(1);
 
     await release(harness, desktopIpc.pickWorkspace);
     await waitForWorkspaceByPath(window, second);
-    await expect(window.getByRole("status", { name: /^Opening folder/ })).toHaveCount(0);
+    await expect(threadsControls.getByRole("status", { name: /^Opening folder/ })).toHaveCount(0);
+    await expect(openFolder).toBeEnabled();
     await expect(window.getByTestId("workspace-list")).toContainText("responsive-controls-second");
-    await expect(window.getByRole("status", { name: /^Changing grouping/ })).toHaveCount(0);
     expect((await getDesktopState(window)).threadGrouping).toBe(target);
   } finally {
     await harness.close();
@@ -611,6 +629,104 @@ test("open first folder shows progress and runs once", async () => {
     await waitForWorkspaceByPath(window, folder);
     await expect(window.getByTestId("empty-state")).toHaveCount(0);
     await expect(window.getByTestId("workspace-list")).toContainText("responsive-first-folder");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a pending action does not hide the error of another action on the same thread", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchWith([await makeWorkspace("responsive-two-actions")]);
+  try {
+    await createNamedThread(window, "Busy thread");
+    await createNamedThread(window, "Other thread");
+    await selectSessionByTitle(window, "Busy thread");
+    await hold(harness, desktopIpc.setSessionPinned, "forced pin failure");
+    const row = threadRow(window, "Busy thread");
+    await row.hover();
+    await row.getByLabel("Pin Busy thread").click();
+    await waitForMainIpcCalls(harness, desktopIpc.setSessionPinned, 1);
+    await release(harness, desktopIpc.setSessionPinned);
+    await expect(alertUnder(threadRow(window, "Busy thread"))).toContainText("forced pin failure");
+
+    await hold(harness, desktopIpc.archiveSession);
+    const failedRow = threadRow(window, "Busy thread");
+    await failedRow.hover();
+    await failedRow.getByLabel("Archive Busy thread").click();
+    await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
+
+    await expect(failedRow.getByRole("status", { name: /^Archiving/ })).toBeVisible();
+    await expect(alertUnder(failedRow)).toContainText("forced pin failure");
+    await expect(window.getByTestId("header-action-errors").getByRole("alert")).toContainText(
+      "forced pin failure",
+    );
+    await release(harness, desktopIpc.archiveSession);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an unpinned thread in a collapsed folder keeps a row for its feedback", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchWith([await makeWorkspace("responsive-collapsed")]);
+  try {
+    await createNamedThread(window, "Unpin me");
+    await createNamedThread(window, "Stays in folder");
+    await chooseThreadGrouping(window, "workspace");
+    const pinned = window.getByRole("region", { name: "Pinned threads" });
+    const row = threadRow(window, "Unpin me");
+    await row.hover();
+    await row.getByLabel("Pin Unpin me").click();
+    await expect(pinned.locator(".session-row", { hasText: "Unpin me" })).toBeVisible();
+    await expect.poll(async () => (await stateThread(window, "Unpin me"))?.pinnedAt).toBeTruthy();
+
+    const folderSelect = window.locator(".workspace-row__select").first();
+    await folderSelect.click();
+    await expect(folderSelect).toHaveAttribute("aria-expanded", "false");
+    await expect(threadRow(window, "Stays in folder")).toHaveCount(0);
+
+    await hold(harness, desktopIpc.setSessionPinned);
+    const pinnedRow = pinned.locator(".session-row", { hasText: "Unpin me" });
+    await pinnedRow.hover();
+    await pinnedRow.getByRole("button", { name: /^Unpin Unpin me/ }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.setSessionPinned, 1);
+
+    await expect(pinned).toHaveCount(0);
+    const feedbackRow = threadRow(window, "Unpin me");
+    await expect(feedbackRow.getByRole("status", { name: /^Unpinning/ })).toBeVisible();
+    await feedbackRow.hover();
+    await expect(feedbackRow.getByRole("button", { name: /^Pin Unpin me/ })).toBeDisabled();
+    await expect(threadRow(window, "Stays in folder")).toHaveCount(0);
+
+    await release(harness, desktopIpc.setSessionPinned);
+    await expect(threadRow(window, "Unpin me")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a failed show-sidebar request shows its error under the header", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchWith([await makeWorkspace("responsive-sidebar-fail")]);
+  try {
+    await createNamedThread(window, "Rename me");
+    await window.keyboard.press(desktopShortcut("B"));
+    await expect(window.locator(".sidebar")).toHaveCount(0);
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.setSidebarCollapsed],
+      failWith: "forced sidebar failure",
+    });
+
+    await window.keyboard.press(desktopShortcut("Shift+R"));
+    await waitForMainIpcCalls(harness, desktopIpc.setSidebarCollapsed, 1);
+
+    const underHeader = window
+      .getByTestId("topbar")
+      .locator("xpath=following-sibling::*[1][@data-testid='header-action-errors']");
+    await expect(underHeader.getByRole("alert")).toContainText("forced sidebar failure");
+    await expect(window.locator(".action-indicator")).toHaveCount(0);
+    await underHeader.getByRole("button", { name: "Dismiss" }).click();
+    await expect(underHeader.getByRole("alert")).toHaveCount(0);
   } finally {
     await harness.close();
   }

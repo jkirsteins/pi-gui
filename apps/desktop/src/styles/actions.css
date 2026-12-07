@@ -59,12 +59,15 @@
   cursor: pointer;
 }
 
-.action-error--header {
+.action-error-stack--header {
   position: absolute;
   top: 48px;
   left: 0;
   right: 0;
   z-index: 5;
+}
+
+.action-error--header {
   margin: 0;
   border-width: 0 0 1px;
   border-radius: 0;
