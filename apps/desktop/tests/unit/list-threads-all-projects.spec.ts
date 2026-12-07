@@ -63,3 +63,32 @@ test("naming one project is not capped", () => {
   expect(result.details.threads).toHaveLength(others.length);
   expect(result.details.omittedThreadCount).toBeUndefined();
 });
+
+test("the cut keeps threads in the caller's other worktrees", () => {
+  const sibling = {
+    ...workspace("home-wt", [session("sibling", 0)]),
+    kind: "worktree",
+    rootWorkspaceId: "home",
+  } as unknown as WorkspaceRecord;
+  const withSibling = [workspaces[0]!, sibling, workspaces[1]!];
+  const host = {
+    orchestrationChildren: () => [],
+    orchestrationState: () => ({ workspaces: withSibling, orchestrationChildren: [] }),
+    replaceOrchestrationChildren: () => undefined,
+    sessionFromState: () => undefined,
+    transcriptFor: () => [],
+    transcriptForKey: () => [],
+    isTranscriptLoaded: () => false,
+  };
+  const result = createOrchestrationOwner(
+    host as unknown as Parameters<typeof createOrchestrationOwner>[0],
+  ).listThreadsToolResult(callerRef, "*");
+  const threads = result.details.threads ?? [];
+  expect(threads).toHaveLength(MAX_ALL_PROJECT_THREADS);
+  expect(threads[0]).toMatchObject({ threadId: "caller", relationship: "current" });
+  expect(threads[1]).toMatchObject({
+    threadId: "home-wt:sibling",
+    relationship: "other_worktree",
+  });
+  expect(result.details.omittedThreadCount).toBe(52);
+});

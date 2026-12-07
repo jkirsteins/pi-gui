@@ -185,7 +185,9 @@ function TimelineMessage({
           ) : null}
           {crossProject ? (
             <div className="timeline-item__project-origin" data-testid="message-project-origin">
-              From project {crossProject.project}
+              {crossProject.title === undefined
+                ? `From project ${crossProject.project}`
+                : `From thread ${crossProject.title}`}
             </div>
           ) : null}
           <div className="timeline-item__bubble">

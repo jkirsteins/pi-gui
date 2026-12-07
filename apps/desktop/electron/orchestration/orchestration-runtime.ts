@@ -62,8 +62,13 @@ export interface OrchestrationThreadListEntry {
   readonly sessionId: string;
   readonly title: string;
   readonly status: string;
-  /** `workspace` threads share the caller's project; `other_project` threads live in another one. */
-  readonly relationship: "current" | "child" | "workspace" | "other_project";
+  /**
+   * `workspace` threads share the caller's worktree; `other_worktree` threads live in another
+   * worktree of the caller's project; `other_project` threads live in another project.
+   */
+  readonly relationship: "current" | "child" | "workspace" | "other_worktree" | "other_project";
+  /** Name of the thread's worktree, set only for `other_worktree` threads. */
+  readonly worktree?: string;
   /** Display name of the thread's project, set only for `other_project` threads. */
   readonly project?: string;
   readonly updatedAt: string;

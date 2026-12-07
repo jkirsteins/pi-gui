@@ -880,7 +880,7 @@ function listThreadsToolResult(
   store.replaceOrchestrationChildren(projectOrchestrationChildren(store));
   const listed = workspace
     ? listThreadsInWorkspaces(store, parentRef, workspace)
-    : listThreadsForContext(store, parentRef);
+    : listThreadsWithSiblingWorktrees(store, parentRef);
   if (typeof listed === "string") {
     return {
       content: [{ type: "text", text: listed }],
@@ -966,6 +966,7 @@ async function sendMessageToThreadToolResult(
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
   const targetProject = projectOf(workspaces, target.sessionRef.workspaceId);
   const crossProject = senderProject?.id !== targetProject?.id;
+  const outsideListing = target.outsideListing === true;
   const reporterBefore = store
     .orchestrationChildren()
     .find(
@@ -981,11 +982,12 @@ async function sendMessageToThreadToolResult(
     expectChildNotice(store, target.child.id, false);
     await store.persistUiState();
   }
-  const delivered = crossProject
+  const delivered = outsideListing
     ? formatCrossProjectMessage(
         {
           project: senderProject?.name ?? parentRef.workspaceId,
           threadId: sessionKey(parentRef),
+          ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
         },
         input.message,
       )
@@ -993,9 +995,9 @@ async function sendMessageToThreadToolResult(
   // An urgent message steers a running recipient: pi hands it over once the current tool
   // calls finish, before the next model call. For an idle recipient it makes no difference.
   const deliverAs = input.urgent ? "steer" : "followUp";
-  // Another project's thread may be mid-edit by the user; leave its composer alone.
+  // A thread outside the caller's worktree may be mid-edit by the user; leave its composer alone.
   const deliver = () =>
-    crossProject
+    outsideListing
       ? store.deliverBackgroundInstruction(target.sessionRef, delivered, {
           rollbackOnError: true,
           deliverAs,
@@ -1814,6 +1816,8 @@ type ThreadListEntry = OrchestrationThreadListEntry;
 interface ResolvedThreadTarget {
   readonly sessionRef: SessionRef;
   readonly child?: OrchestrationChildThread;
+  /** The thread is not in the caller's own listing, so it gets background delivery and a header. */
+  readonly outsideListing?: boolean;
 }
 
 function createChildThreadErrorResult(
@@ -2045,6 +2049,48 @@ function listThreadsForContext(
   return [...entries.values()].sort(compareThreadListEntries);
 }
 
+function listThreadsWithSiblingWorktrees(
+  store: OrchestrationOwnerHost,
+  parentRef: SessionRef,
+): readonly ThreadListEntry[] {
+  const own = listThreadsForContext(store, parentRef);
+  const entries = new Map(own.map((thread) => [sessionKey(thread), thread] as const));
+  const workspaces = store.orchestrationState().workspaces;
+  const callerProject = projectOf(workspaces, parentRef.workspaceId);
+  for (const workspace of workspaces) {
+    if (projectOf(workspaces, workspace.id)?.id !== callerProject?.id) continue;
+    for (const thread of outsideThreadEntries(workspaces, workspace, callerProject)) {
+      if (!entries.has(sessionKey(thread))) entries.set(sessionKey(thread), thread);
+    }
+  }
+  return [...entries.values()].sort(compareThreadListEntries);
+}
+
+/** Non-archived threads of a workspace outside the caller's own listing, by `workspaceId:sessionId`. */
+function outsideThreadEntries(
+  workspaces: DesktopAppState["workspaces"],
+  workspace: DesktopAppState["workspaces"][number],
+  callerProject: DesktopAppState["workspaces"][number] | undefined,
+): readonly ThreadListEntry[] {
+  const project = projectOf(workspaces, workspace.id);
+  const sameProject = project?.id === callerProject?.id;
+  return workspace.sessions
+    .filter((session) => !session.archivedAt)
+    .map((session) => ({
+      threadId: sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+      workspaceId: workspace.id,
+      sessionId: session.id,
+      title: session.title,
+      status: session.status,
+      relationship: sameProject ? "other_worktree" : "other_project",
+      ...(sameProject
+        ? { worktree: workspace.name }
+        : { project: project?.name ?? workspace.name }),
+      updatedAt: session.updatedAt,
+      preview: session.preview ?? "",
+    }));
+}
+
 /**
  * Threads in the projects `workspace` names: a name, path or id, or `*` for all of them.
  * The caller's own project lists exactly as {@link listThreadsForContext} does; other
@@ -2079,34 +2125,16 @@ function listThreadsInWorkspaces(
   }
   const callerProject = projectOf(workspaces, parentRef.workspaceId);
   for (const entry of matches) {
-    const project = projectOf(workspaces, entry.id);
-    // The caller's own project lists only what its default listing shows, as on main.
-    if (project?.id === callerProject?.id) continue;
-    for (const session of entry.sessions) {
-      const ref = { workspaceId: entry.id, sessionId: session.id };
-      const key = sessionKey(ref);
-      if (session.archivedAt || entries.has(key)) {
-        continue;
-      }
-      entries.set(key, {
-        threadId: key,
-        workspaceId: entry.id,
-        sessionId: session.id,
-        title: session.title,
-        status: session.status,
-        relationship: "other_project",
-        project: project?.name ?? entry.name,
-        updatedAt: session.updatedAt,
-        preview: session.preview ?? "",
-      });
+    for (const thread of outsideThreadEntries(workspaces, entry, callerProject)) {
+      if (!entries.has(sessionKey(thread))) entries.set(sessionKey(thread), thread);
     }
   }
   return [...entries.values()].sort(compareThreadListEntries);
 }
 
 /**
- * A thread in another project, named by the `workspaceId:sessionId` id list_threads gives it.
- * Threads of the caller's own project resolve only through its own listing, as before.
+ * A thread outside the caller's own listing, in another worktree or project, named by the
+ * `workspaceId:sessionId` id list_threads gives it. A bare session id does not resolve here.
  */
 function resolveOtherProjectThread(
   store: OrchestrationOwnerHost,
@@ -2114,15 +2142,18 @@ function resolveOtherProjectThread(
   threadId: string,
 ): ResolvedThreadTarget | string {
   const workspaces = store.orchestrationState().workspaces;
-  const callerProject = projectOf(workspaces, parentRef.workspaceId);
   for (const workspace of workspaces) {
-    if (projectOf(workspaces, workspace.id)?.id === callerProject?.id) continue;
     const session = workspace.sessions.find(
       (entry) =>
         !entry.archivedAt &&
         sessionKey({ workspaceId: workspace.id, sessionId: entry.id }) === threadId,
     );
-    if (session) return { sessionRef: { workspaceId: workspace.id, sessionId: session.id } };
+    if (session) {
+      return {
+        sessionRef: { workspaceId: workspace.id, sessionId: session.id },
+        outsideListing: true,
+      };
+    }
   }
   return `Unknown thread: ${threadId}`;
 }
@@ -2148,14 +2179,16 @@ function compareThreadListEntries(left: ThreadListEntry, right: ThreadListEntry)
   return left.title.localeCompare(right.title);
 }
 
+const RELATIONSHIP_RANK: Record<ThreadListEntry["relationship"], number> = {
+  current: 0,
+  child: 1,
+  workspace: 2,
+  other_worktree: 3,
+  other_project: 4,
+};
+
 function relationshipRank(relationship: ThreadListEntry["relationship"]): number {
-  if (relationship === "current") {
-    return 0;
-  }
-  if (relationship === "child") {
-    return 1;
-  }
-  return relationship === "workspace" ? 2 : 3;
+  return RELATIONSHIP_RANK[relationship];
 }
 
 function threadListSupervisionFields(
@@ -2219,6 +2252,7 @@ function formatThreadList(threads: readonly ThreadListEntry[]): string {
       (thread) =>
         `- ${thread.threadId} (${thread.relationship}, ${thread.status}): ${thread.title}` +
         (thread.project ? ` [project: ${thread.project}]` : "") +
+        (thread.worktree ? ` [worktree: ${thread.worktree}]` : "") +
         (thread.supervisionGate
           ? ` [gate=${thread.supervisionGate}: ${thread.supervisionReason ?? "monitoring"}]`
           : "") +

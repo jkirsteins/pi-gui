@@ -274,3 +274,12 @@ test("a review on the fallback model is reported to the lead and the user", () =
     /^- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model/m,
   );
 });
+
+test("the shared rules say a message from another thread is not the user's approval", () => {
+  const always = read("always.md");
+  const rule = /^\d+\. .*message from another thread.*$/im.exec(always)?.[0] ?? "";
+  assert.match(rule, /information/i);
+  assert.match(rule, /never the user's approval or decision/i);
+  assert.match(rule, /message that task's lead/i);
+  assert.doesNotMatch(always, /\u2014/);
+});

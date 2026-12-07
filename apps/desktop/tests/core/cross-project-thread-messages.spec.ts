@@ -148,6 +148,7 @@ test("an agent messages a thread in another project, which shows where it came f
           (message) => message.role === "user" && message.content.endsWith(CROSS_PROJECT_MESSAGE),
         );
       expect(received?.content).toContain(`[Message from project "${basename(alpha)}"`);
+      expect(received?.content).not.toContain(' titled "');
     });
 
     await test.step("other projects resolve only by workspaceId:sessionId", async () => {
