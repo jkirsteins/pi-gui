@@ -183,13 +183,16 @@ async function startHoldingListener(port: number) {
 
 async function describeTranscript(window: Page) {
   const record = await getSelectedTranscript(window);
-  return (record?.transcript ?? []).map((item) =>
-    item.kind === "message"
-      ? item.text
-      : item.kind === "mcp-card"
-        ? { card: item.rows.map((row) => `${row.name}:${row.state}`) }
-        : item.kind,
-  );
+  // Local "Resumed session" markers are not in the session file, so they are left out.
+  return (record?.transcript ?? [])
+    .filter((item) => item.kind !== "activity")
+    .map((item) =>
+      item.kind === "message"
+        ? item.text
+        : item.kind === "mcp-card"
+          ? { card: item.rows.map((row) => `${row.name}:${row.state}`) }
+          : item.kind,
+    );
 }
 
 async function expectCardInView(window: Page): Promise<void> {
@@ -373,13 +376,15 @@ test("card keeps its place after the transcript is reloaded", async () => {
 
     const describeTranscript = async () => {
       const record = await getSelectedTranscript(window);
-      return (record?.transcript ?? []).map((item) =>
-        item.kind === "message"
-          ? item.text
-          : item.kind === "mcp-card"
-            ? { card: item.rows.map((row) => `${row.name}:${row.state}`) }
-            : item.kind,
-      );
+      return (record?.transcript ?? [])
+        .filter((item) => item.kind !== "activity")
+        .map((item) =>
+          item.kind === "message"
+            ? item.text
+            : item.kind === "mcp-card"
+              ? { card: item.rows.map((row) => `${row.name}:${row.state}`) }
+              : item.kind,
+        );
     };
     const before = await describeTranscript();
     expect(before).toEqual([

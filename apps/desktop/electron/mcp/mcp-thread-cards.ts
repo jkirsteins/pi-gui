@@ -30,7 +30,11 @@ export interface McpThreadCardsHost {
 }
 
 /** The transcript item a card follows. `pending`: the transcript was not read yet; `end`: lost. */
-export type McpCardAnchor = { readonly after: string } | "start" | "pending" | "end";
+export type McpCardAnchor =
+  { readonly after: string; readonly fallbacks?: readonly string[] } | "start" | "pending" | "end";
+
+/** Items the app adds locally (such as "Resumed session") vanish when the file is read again, so a card also remembers the items before its anchor. */
+const ANCHOR_FALLBACKS = 8;
 
 interface RowRecord {
   name: string;
@@ -184,7 +188,15 @@ export class McpThreadCards {
     const items = session.cards.map((card) => this.itemOf(sessionRef, card));
     if (transcriptLoaded) {
       const last = transcript.at(-1);
-      const tail: McpCardAnchor = last ? { after: last.id } : "start";
+      const tail: McpCardAnchor = last
+        ? {
+            after: last.id,
+            fallbacks: transcript
+              .slice(-1 - ANCHOR_FALLBACKS, -1)
+              .reverse()
+              .map((item) => item.id),
+          }
+        : "start";
       session.cards.forEach((card, index) => {
         if (!items[index]!.resolved) {
           card.anchor = tail;
@@ -215,8 +227,10 @@ export class McpThreadCards {
       const { anchor } = card;
       if (!item.resolved) atEnd.push(item);
       else if (anchor === "start") atStart.push(item);
-      else if (typeof anchor === "object" && known.has(anchor.after)) {
-        after.set(anchor.after, [...(after.get(anchor.after) ?? []), item]);
+      else if (typeof anchor === "object") {
+        const target = [anchor.after, ...(anchor.fallbacks ?? [])].find((id) => known.has(id));
+        if (target) after.set(target, [...(after.get(target) ?? []), item]);
+        else atEnd.push(item);
       } else atEnd.push(item);
     });
     const result: TranscriptMessage[] = [...atStart];

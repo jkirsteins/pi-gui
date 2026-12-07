@@ -127,6 +127,19 @@ test("a card resolved while the thread was not published pins to the last item o
   expect(order(m)).toEqual(["m1", "m2", "card", "m3"]);
 });
 
+test("a resolved card pinned after a local item stays after the item before it once that item is gone", async () => {
+  const { cards } = setUp();
+  const local: TranscriptMessage = { ...message("local"), kind: "activity" } as never;
+  cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), "pending");
+  cards.placeInto(sessionA, [message("m1"), message("m2"), local], true);
+  await cards.run(sessionA, "x", "skip");
+  cards.placeInto(sessionA, [message("m1"), message("m2"), local], true);
+  const order = cards
+    .placeInto(sessionA, [message("m1"), message("m2"), message("m3")], true)
+    .map((item) => (item.kind === "mcp-card" ? "card" : item.id));
+  expect(order).toEqual(["m1", "m2", "card", "m3"]);
+});
+
 test("a card whose anchor is gone, or was never read, goes to the end", async () => {
   const { cards } = setUp();
   cards.acceptWarning(sessionA, warning({ name: "x", kind: "failed" }), { after: "gone" });
