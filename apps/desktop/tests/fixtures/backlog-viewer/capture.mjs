@@ -54,6 +54,8 @@ const SETS = {
         plan: "1. Collect the changes\n2. Write the notes",
         notes: "Started from the changelog.",
         finalSummary: "Notes drafted and linked.",
+        // Edited again over a minute after creation, so Created and Updated read differently.
+        lateEdit: ["--append-notes", "Reviewed a minute later."],
         refs: ["https://example.com/release-notes", "docs/releasing.md"],
         comments: [
           { body: "First comment: drafted the outline.", author: "ann" },
@@ -142,6 +144,14 @@ function build(name, set) {
         backlog(dir, "task", "edit", `TASK-${index + 1}`, "--dep", task.laterDeps.join(","));
       }
     });
+
+    const late = set.tasks.flatMap((task, index) =>
+      task.lateEdit ? [{ id: `TASK-${index + 1}`, args: task.lateEdit }] : [],
+    );
+    if (late.length > 0) {
+      execFileSync("sleep", ["65"]);
+      for (const edit of late) backlog(dir, "task", "edit", edit.id, ...edit.args);
+    }
 
     const out = join(here, name);
     rmSync(out, { recursive: true, force: true });
