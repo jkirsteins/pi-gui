@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { parseCrossProjectMessage } from "../../contracts/thread-message";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
@@ -115,6 +116,7 @@ test("an agent messages a thread in another project, which shows where it came f
     await window.getByTestId("composer").fill(receiverDraft);
     await selectSession(window, "Sender thread");
     const transcript = window.getByTestId("transcript");
+    let replyThreadId = "";
 
     await test.step("the default listing stays within the sender's project", async () => {
       const listed = await runOrchestrationRuntimeTool(harness, {
@@ -147,7 +149,11 @@ test("an agent messages a thread in another project, which shows where it came f
         .find(
           (message) => message.role === "user" && message.content.endsWith(CROSS_PROJECT_MESSAGE),
         );
-      expect(received?.content).toContain(`[Message from project "${basename(alpha)}"`);
+      expect(received?.content).toBe(
+        `[Message from project ${JSON.stringify(basename(alpha))} in thread ${JSON.stringify(`${sender.workspaceId}:${sender.sessionId}`)}]\n\n${CROSS_PROJECT_MESSAGE}`,
+      );
+      expect(received?.content).not.toContain(' titled "');
+      replyThreadId = parseCrossProjectMessage(received!.content)!.threadId;
     });
 
     await test.step("other projects resolve only by workspaceId:sessionId", async () => {
@@ -173,7 +179,7 @@ test("an agent messages a thread in another project, which shows where it came f
         toolName: "send_message_to_thread",
         sessionRef: receiver,
         params: {
-          thread_id: `${sender.workspaceId}:${sender.sessionId}`,
+          thread_id: replyThreadId,
           message: "Checks passed.",
         },
       });

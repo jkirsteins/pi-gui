@@ -4,10 +4,11 @@ import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { PiDesktopApi } from "../../contracts/ipc";
+import { splitStageTitle } from "../../src/features/threads/stage-title";
 import type {
   DesktopAppState,
   NewThreadEnvironment,
@@ -1858,8 +1859,17 @@ export function reviewScopeButton(window: Page) {
   return window.getByRole("button", { name: "Review scope", exact: true });
 }
 
+/** The sidebar row of a thread. A lifecycle title is drawn as a stage badge, a task ID and the
+ * task name, with the full title kept in the title span's `title` attribute. */
+export function sessionRowSelect(window: Page, sessionTitle: string): Locator {
+  const rows = window.locator(".session-row__select");
+  return splitStageTitle(sessionTitle).title !== sessionTitle
+    ? rows.filter({ has: window.getByTitle(sessionTitle, { exact: true }) })
+    : rows.filter({ hasText: sessionTitle });
+}
+
 export async function clickSession(window: Page, sessionTitle: string): Promise<void> {
-  await window.locator(".session-row__select", { hasText: sessionTitle }).click();
+  await sessionRowSelect(window, sessionTitle).click();
 }
 
 export async function openNewThread(window: Page): Promise<void> {
@@ -2119,7 +2129,7 @@ export async function createSessionViaIpc(
     { workspaceTarget: workspaceIdOrPath, targetTitle: title },
   );
 
-  await expect(window.locator(".session-row__select", { hasText: title })).toBeVisible({
+  await expect(sessionRowSelect(window, title)).toBeVisible({
     timeout: 15_000,
   });
 }
