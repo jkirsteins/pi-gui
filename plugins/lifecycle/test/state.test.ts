@@ -37,6 +37,23 @@ test("a git worktree is a task worktree and knows its primary checkout", async (
   });
 });
 
+test("a primary checkout whose git folder is elsewhere is not a task worktree", async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-sep-")));
+  const dir = join(base, "primary");
+  const gitDir = join(base, "elsewhere.git");
+  mkdirSync(dir);
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  git(dir, "init", "-q", "-b", "main", `--separate-git-dir=${gitDir}`);
+  writeFileSync(join(dir, "README.md"), "x\n");
+  git(dir, "add", ".");
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init");
+  assert.deepEqual(await findCheckout(dir, nodeExec), {
+    root: dir,
+    primary: dir,
+    isTaskWorktree: false,
+  });
+});
+
 test("a folder that is not in a git repository has no checkout", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-nogit-")));
   assert.equal(await findCheckout(dir, nodeExec), undefined);
