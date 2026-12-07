@@ -223,16 +223,42 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const found = await nodeExec("bash", ["-lc", "command -v backlog"], {
       cwd: p.checkout.primary,
     });
+    const config = {
+      command: found.stdout.trim() || "backlog",
+      args: ["mcp", "start"],
+      // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
+      env: { BACKLOG_CWD: p.checkout.primary },
+      description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
+      exposure: "deferred",
+      toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
+    };
+    // An app that runs MCP servers once for all its threads takes the offer and gives an address;
+    // plain pi has no listener and starts the local command.
+    const offer: { address?: Promise<{ url: string; headers: Record<string, string> }> } = {};
+    pi.events.emit("pi-gui:shared-mcp-server", {
+      name: "backlog",
+      scope: "project",
+      project: p.checkout.primary,
+      config,
+      accept: (given: Promise<{ url: string; headers: Record<string, string> }>) => {
+        offer.address = given;
+      },
+    });
+    let registration: Record<string, unknown> = config;
+    if (offer.address) {
+      try {
+        const { url, headers } = await offer.address;
+        const { command: _command, args: _args, env: _env, ...kept } = config;
+        registration = { ...kept, url, headers };
+      } catch (error) {
+        console.warn(
+          "[lifecycle] shared backlog MCP server unavailable, starting it locally:",
+          error,
+        );
+      }
+    }
     try {
-      pi.registerMcpServer("backlog", {
-        command: found.stdout.trim() || "backlog",
-        args: ["mcp", "start"],
-        // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
-        env: { BACKLOG_CWD: p.checkout.primary },
-        description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
-        exposure: "deferred",
-        toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
-      } as never);
+      pi.registerMcpServer("backlog", registration as never);
     } catch (error) {
       console.warn("[lifecycle] backlog MCP server not registered:", error);
     }

@@ -96,8 +96,12 @@ interface Session {
 type JsonRpcRequest = { id?: string | number; method?: string; params?: Record<string, unknown> };
 
 export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
-  const { McpClient: Client, McpConnectionClosedError, McpError, StdioTransport: Stdio } =
-    await loadPiMcp();
+  const {
+    McpClient: Client,
+    McpConnectionClosedError,
+    McpError,
+    StdioTransport: Stdio,
+  } = await loadPiMcp();
   const now = options.now ?? Date.now;
   const definitions = new Map<string, McpServerDefinition>();
   const copies = new Map<string, Copy>();
@@ -134,7 +138,9 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
       await writeFile(temp, contents);
       await rename(temp, options.savedAnswersPath);
     });
-    saving = saving.catch((error) => console.warn("[pi-gui] mcp hub could not save answers:", error));
+    saving = saving.catch((error) =>
+      console.warn("[pi-gui] mcp hub could not save answers:", error),
+    );
     return saving;
   }
 
@@ -255,7 +261,9 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
         publishCopies();
       }
     });
-    client.onNotification("notifications/tools/list_changed", () => void syncTools(copy));
+    client.onNotification("notifications/tools/list_changed", () => {
+      syncTools(copy).catch(() => undefined);
+    });
     copies.set(definition.route, copy);
     publishCopies();
     await syncTools(copy);
@@ -314,7 +322,11 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
         const answers = await getAnswers(definition);
         const sessionId = randomUUID();
         sessions.set(sessionId, { name: definition.name, route: routeKey(definition, status) });
-        const { logging: _logging, completions: _completions, ...capabilities } = answers.capabilities;
+        const {
+          logging: _logging,
+          completions: _completions,
+          ...capabilities
+        } = answers.capabilities;
         respond(
           res,
           id,
@@ -352,7 +364,9 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
       respond(
         res,
         id,
-        { error: { code: -32601, message: "A status route answers initialize and tools/list only" } },
+        {
+          error: { code: -32601, message: "A status route answers initialize and tools/list only" },
+        },
         session,
       );
       return;
@@ -373,12 +387,22 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
     } catch (error) {
       if (abort.signal.aborted) return;
       if (error instanceof McpError) {
-        respond(res, id, { error: { code: error.code, message: error.message, data: error.data } }, session);
+        respond(
+          res,
+          id,
+          { error: { code: error.code, message: error.message, data: error.data } },
+          session,
+        );
       } else if (copy && (copy.exited || error instanceof McpConnectionClosedError)) {
         respond(
           res,
           id,
-          { error: { code: -32000, message: `MCP server "${definition.name}" exited before it answered` } },
+          {
+            error: {
+              code: -32000,
+              message: `MCP server "${definition.name}" exited before it answered`,
+            },
+          },
           session,
         );
       } else {
@@ -396,7 +420,9 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
     return status ? `status:${definition.name}` : definition.route;
   }
 
-  function resolveRoute(pathname: string): { definition: McpServerDefinition; status: boolean } | undefined {
+  function resolveRoute(
+    pathname: string,
+  ): { definition: McpServerDefinition; status: boolean } | undefined {
     const [, kind, key, ...rest] = pathname.split("/");
     if (rest.length > 0 || !key) return undefined;
     if (kind === "mcp") {
@@ -492,7 +518,11 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
 
   const intervalMs = options.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
   const timer =
-    intervalMs > 0 ? setInterval(() => void hub.sweepIdle(), intervalMs) : undefined;
+    intervalMs > 0
+      ? setInterval(() => {
+          hub.sweepIdle().catch(() => undefined);
+        }, intervalMs)
+      : undefined;
   timer?.unref();
 
   const hub: McpHub = {

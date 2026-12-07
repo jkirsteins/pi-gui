@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import lifecycle from "../extensions/lifecycle.ts";
+
+type Handler = (event: unknown, ctx: unknown) => unknown;
+type Address = { url: string; headers: Record<string, string> };
+
+/** Starts the real lifecycle extension in a project with a backlog, with a fake pi. */
+async function startThread(listener?: (offer: Record<string, unknown>) => void) {
+  const project = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-backlog-mcp-")));
+  mkdirSync(join(project, "backlog"));
+  writeFileSync(join(project, "backlog", "config.yml"), "project_name: x\n");
+  const handlers = new Map<string, Handler[]>();
+  const registered: { name: string; config: Record<string, unknown> }[] = [];
+  const offers: Record<string, unknown>[] = [];
+  const pi = {
+    on: (name: string, handler: Handler) =>
+      handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+    registerTool: () => undefined,
+    registerFlag: () => {},
+    getFlag: () => undefined,
+    registerMcpServer: (name: string, config: Record<string, unknown>) =>
+      registered.push({ name, config }),
+    unregisterMcpServer: () => undefined,
+    appendEntry: () => undefined,
+    getSessionName: () => undefined,
+    setSessionName: () => undefined,
+    events: {
+      emit: (channel: string, data: Record<string, unknown>) => {
+        if (channel !== "pi-gui:shared-mcp-server") return;
+        offers.push(data);
+        listener?.(data);
+      },
+    },
+  };
+  const ctx = {
+    cwd: project,
+    hasUI: false,
+    sessionManager: { getSessionId: () => "s1", getEntries: () => [] },
+    ui: { setStatus: () => undefined },
+  };
+  lifecycle(pi as never);
+  for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
+  return { project, registered, offers };
+}
+
+test("the backlog server goes through the shared MCP hub when the offer is accepted", async () => {
+  const address: Address = {
+    url: "http://127.0.0.1:4000/mcp/abc",
+    headers: { Authorization: "Bearer t" },
+  };
+  const { project, registered, offers } = await startThread((offer) =>
+    (offer.accept as (given: Promise<Address>) => void)(Promise.resolve(address)),
+  );
+  assert.equal(offers.length, 1);
+  assert.equal(offers[0]?.name, "backlog");
+  assert.equal(offers[0]?.scope, "project");
+  assert.equal(offers[0]?.project, project);
+  const local = offers[0]?.config as { args: string[]; env: Record<string, string> };
+  assert.deepEqual(local.args, ["mcp", "start"]);
+  assert.equal(local.env.BACKLOG_CWD, project);
+
+  assert.equal(registered.length, 1);
+  const config = registered[0]?.config ?? {};
+  assert.equal(registered[0]?.name, "backlog");
+  assert.equal(config.url, address.url);
+  assert.deepEqual(config.headers, address.headers);
+  assert.equal(config.exposure, "deferred");
+  assert.match(String(config.description), /backlog/i);
+  assert.ok(config.toolExposure);
+  assert.equal("command" in config, false);
+  assert.equal("env" in config, false);
+});
+
+test("without an accepted offer the backlog server is registered as the local command", async () => {
+  const { project, registered, offers } = await startThread();
+  assert.equal(offers.length, 1);
+  assert.equal(registered.length, 1);
+  const config = registered[0]?.config ?? {};
+  assert.equal(typeof config.command, "string");
+  assert.deepEqual(config.args, ["mcp", "start"]);
+  assert.deepEqual(config.env, { BACKLOG_CWD: project });
+  assert.equal("url" in config, false);
+});
+
+test("a failed hub address falls back to the local backlog command", async () => {
+  const { project, registered } = await startThread((offer) => {
+    const failed = Promise.reject(new Error("hub is down"));
+    failed.catch(() => undefined);
+    (offer.accept as (given: Promise<Address>) => void)(failed);
+  });
+  assert.equal(registered.length, 1);
+  const config = registered[0]?.config ?? {};
+  assert.equal(typeof config.command, "string");
+  assert.deepEqual(config.args, ["mcp", "start"]);
+  assert.deepEqual(config.env, { BACKLOG_CWD: project });
+  assert.equal("url" in config, false);
+});

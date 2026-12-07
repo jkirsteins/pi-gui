@@ -94,8 +94,13 @@ export function bundledMcpExtension(
         };
         await Promise.all(
           scoped.map(async (server) => {
+            const address = await Promise.resolve(
+              sharedMcpServer?.({ name: server.name, session }),
+            ).catch((error: unknown) => {
+              console.warn(`[pi-gui] no shared address for MCP server "${server.name}":`, error);
+              return undefined;
+            });
             try {
-              const address = await sharedMcpServer?.({ name: server.name, session });
               pi.registerMcpServer(
                 server.name,
                 address ? sharedConfig(server.config, address) : server.config,
