@@ -48,7 +48,7 @@ test("a confirmed switch to Plan makes the task a Plan and keeps its designer", 
 
 test("a confirmed switch to Spec makes the task a Spec, keeps its designer and leaves the plan file", async () => {
   const h = harness({
-    state: { ...planState, approvedPlan: "abc" },
+    state: planState,
     designer: true,
     plan: goodPlan(),
   });
