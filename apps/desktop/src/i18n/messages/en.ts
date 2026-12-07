@@ -262,7 +262,7 @@ export const en = {
   "settings.notifications.access.descriptionGranted":
     "macOS will allow pi-gui to show desktop notifications for background thread updates.",
   "settings.notifications.access.descriptionDenied":
-    "macOS notifications are turned off for pi-gui. Enable them in System Settings to receive background completion alerts.",
+    "macOS notifications are turned off for pi-gui. Enable them in System Settings to receive failure and approval alerts.",
   "settings.notifications.access.descriptionDefault":
     "pi-gui has not asked macOS for desktop notification access yet.",
   "settings.notifications.access.descriptionUnsupported":
@@ -279,8 +279,6 @@ export const en = {
   "settings.notifications.groupInApp": "In-app alerts",
   "settings.notifications.groupInApp.description":
     "Choose which background events should try to notify once macOS access is enabled.",
-  "settings.notifications.completion.title": "Background completion",
-  "settings.notifications.completion.description": "Notify when a background session finishes.",
   "settings.notifications.failures.title": "Background failures",
   "settings.notifications.failures.description": "Notify when a background session fails.",
   "settings.notifications.attention.title": "Needs input or approval",

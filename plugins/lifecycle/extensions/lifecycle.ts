@@ -26,6 +26,7 @@ import { changeLockError, nextAssignment, toAssignment, type Assignment } from "
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
+import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
@@ -250,6 +251,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     }
   }
 
+  function muteIfWorker(ctx: ExtensionContext): void {
+    if (notificationDecision(assignment).muted) {
+      pi.events.emit("pi-gui:notifications-muted", {
+        sessionId: ctx.sessionManager.getSessionId(),
+      });
+    }
+  }
+
   function remember(next: Assignment): void {
     assignment = next;
     pi.appendEntry(ROLE_ENTRY, next);
@@ -305,6 +314,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     firstRunDone = ctx.sessionManager
       .getEntries()
       .some((entry) => (entry as { type: string }).type === "message");
+    muteIfWorker(ctx);
     if (place.noOpenSpec) showStatus(ctx, OFF_STATUS);
     await registerBacklog(place);
   });
@@ -374,6 +384,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         sessionName(brief.role, brief.task, undefined, readState(p.checkout.root)?.backlogTask),
       );
       remember({ kind: "role", role: brief.role, task: brief.task, effort: target.effort });
+      muteIfWorker(ctx);
       return;
     }
     if (next.kind === "role") {

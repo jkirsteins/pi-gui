@@ -120,6 +120,7 @@ const themeManager = new ThemeManager();
 const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
+const silentSessionIds = new Set<string>();
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -203,6 +204,9 @@ const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
+    muteNotifications: (ctx) => {
+      silentSessionIds.add(ctx.sessionManager.getSessionId());
+    },
     archiveTask: async (ctx) => {
       await store.initialize();
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -1253,6 +1257,7 @@ app
           forceActiveWindow: true,
         });
       },
+      silentSessionIds,
     );
     stopNotifications = notificationManager.start();
     if (!isDev) {

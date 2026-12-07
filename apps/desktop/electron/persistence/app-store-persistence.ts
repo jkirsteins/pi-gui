@@ -293,6 +293,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
   optional(root, "themePresetId", isThemePresetId);
   optional(root, "modelSettingsScopeMode", (v) => v === "per-repo" || v === "app-global");
   if (root.notificationPreferences !== undefined) {
+    // backgroundCompletion is no longer a setting; older files still carry it and it is ignored.
     const preferences =
       objectRecord(root.notificationPreferences) ?? fail("notificationPreferences");
     knownKeys(
@@ -820,9 +821,6 @@ function toNotificationPreferences(value: unknown): Partial<NotificationPreferen
     return undefined;
   }
   const preferences = {
-    ...(typeof candidate.backgroundCompletion === "boolean"
-      ? { backgroundCompletion: candidate.backgroundCompletion }
-      : {}),
     ...(typeof candidate.backgroundFailure === "boolean"
       ? { backgroundFailure: candidate.backgroundFailure }
       : {}),

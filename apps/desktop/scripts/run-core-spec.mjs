@@ -1,28 +1,32 @@
-// Runs Core-lane Playwright specs with the lane's environment, as `cross-env ... playwright test`
-// does, but passes the remaining arguments through untouched: cross-env drops every `'` from
-// them, so `-g "a user's skill ..."` would never match its test.
-import { spawn } from "node:child_process";
+// Runs one core spec with extra playwright arguments passed through untouched.
+// No shell is involved on any platform: cross-env and `shell: true` both re-split arguments,
+// which breaks a --grep string containing an apostrophe or spaces.
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const cli = createRequire(import.meta.url).resolve("@playwright/test/cli");
-const child = spawn(
-  process.execPath,
-  [cli, "test", "-c", "apps/desktop/playwright.config.ts", ...process.argv.slice(2)],
-  {
-    cwd: root,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      PI_APP_TEST_LANE: "core",
-      PI_APP_REAL_AUTH: "0",
-      PI_APP_TEST_MODE: "background",
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+
+export function playwrightInvocation(argv, env = process.env) {
+  const [spec, ...rest] = argv;
+  const cli = createRequire(`${repoRoot}package.json`).resolve("@playwright/test/cli");
+  return {
+    command: process.execPath,
+    args: [cli, "test", "-c", "apps/desktop/playwright.config.ts", spec, ...rest],
+    options: {
+      cwd: repoRoot,
+      stdio: "inherit",
+      env: {
+        ...env,
+        PI_APP_TEST_LANE: "core",
+        PI_APP_REAL_AUTH: "0",
+        PI_APP_TEST_MODE: "background",
+      },
     },
-  },
-);
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => child.kill(signal));
+  };
 }
-child.on("exit", (code, signal) => process.exit(code ?? (signal === "SIGINT" ? 0 : 1)));
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { command, args, options } = playwrightInvocation(process.argv.slice(2));
+  process.exit(spawnSync(command, args, options).status ?? 1);
+}
