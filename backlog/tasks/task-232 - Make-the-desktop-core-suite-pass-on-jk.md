@@ -1,9 +1,10 @@
 ---
 id: TASK-232
 title: Make the desktop core suite pass on jk
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T16:23:47Z'
+updated_date: '2026-12-07T18:04:02Z'
 labels:
   - desktop
   - tests
@@ -40,6 +41,13 @@ Also found: GitHub Actions has never run in this repository (0 workflow runs alt
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Each of the 8 listed tests passes on jk, run on its own
-- [ ] #2 The full desktop core suite passes on jk in one local run
-- [ ] #3 Each fix addresses the cause of the failure; no test is skipped, deleted or given a longer timeout to make it pass
+- [ ] #2 The full desktop core suite passes on jk in one local run (run once, by the gate); any failure it finds is investigated and re-run individually, not by re-running the full suite
+- [ ] #3 Each fix addresses the cause of the failure; no test is skipped or given a longer timeout to make it pass
+- [ ] #4 A test may be dropped only if it is proven flaky (the same commit gives both a pass and a failure, and the failure output is kept), the evidence is recorded in the change, and an independent reviewer confirms it; each dropped test gets a backlog task to restore it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: fix-desktop-core-suite. User decisions (2026-12-07): investigate each failing test individually and re-run only that test; the full core suite runs once, at the gate. Flaky tests may be dropped only with recorded evidence verified by an independent reviewer. Follow-up for hard-coded model ids filed as TASK-235.
+<!-- SECTION:NOTES:END -->
