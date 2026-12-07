@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:39:04Z'
-updated_date: '2026-12-07T12:45:02Z'
+updated_date: '2026-12-07T12:45:10Z'
 labels:
   - mcp
   - desktop
@@ -54,3 +54,9 @@ TASK-147 keeps one cross-over scenario ("a family runtime crash leaves shared MC
 - [ ] #8 Switching a bundled server off in Settings stops its running copies; MCP sign-in, thread MCP cards and mcp.json overrides of a bundled server keep working
 - [ ] #9 In plain pi without pi-gui, the lifecycle's backlog server still starts locally as today
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07: the draft in doc-2 has 23 scenarios, not 24: the family-crash cross-over scenario stayed in TASK-147's change. The draft's design (section 'Relation to TASK-147') adds a driver option `sharedMcpServer(name, scopeKey)`, a plain callback while the driver runs in main, which TASK-147 later turns into a runtime-to-main call; keep that seam.
+<!-- SECTION:NOTES:END -->
