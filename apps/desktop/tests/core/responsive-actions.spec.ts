@@ -3,6 +3,7 @@ import { desktopIpc } from "../../contracts/ipc";
 import {
   chooseThreadGrouping,
   createNamedThread,
+  desktopShortcut,
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
@@ -23,9 +24,16 @@ import {
   selectSessionByTitle,
   setSessionVisibilityOverride,
 } from "../helpers/session-event-test-helpers";
-import { desktopShortcut } from "../helpers/native-input";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+
+const proofDir = process.env.PI_APP_RESPONSIVE_PROOF_DIR;
+
+async function captureProof(window: Page, filename: string): Promise<void> {
+  if (!proofDir) return;
+  await mkdir(proofDir, { recursive: true });
+  await window.screenshot({ path: join(proofDir, filename) });
+}
 
 async function launchWith(workspaces: readonly string[]) {
   const harness = await launchDesktop(await makeUserDataDir(), {
@@ -79,6 +87,7 @@ test("a slowed archive shows progress on the thread row", async () => {
 
     await expect(row).toHaveAttribute("aria-busy", "true");
     await expect(row.getByRole("status", { name: /^Archiving/ })).toBeVisible();
+    await captureProof(window, "row-indicator.png");
 
     await release(harness, desktopIpc.archiveSession);
     await expect(window.getByRole("status", { name: /^Archiving/ })).toHaveCount(0);
@@ -133,6 +142,7 @@ test("a forced archive failure shows the error under the thread row", async () =
     const alert = alertUnder(row);
     await expect(alert).toContainText("forced archive failure");
     await expect(alert).not.toContainText("Error invoking remote method");
+    await captureProof(window, "inline-alert.png");
     expect((await stateThread(window, "Archive me"))?.archivedAt).toBeUndefined();
 
     await alert.getByRole("button", { name: "Dismiss" }).click();
@@ -512,7 +522,9 @@ test("project actions show progress on the folder row", async () => {
     const worktreeWorkspace = (await getDesktopState(window)).workspaces.find(
       (entry) => entry.id === worktree.linkedWorkspaceId,
     )!;
-    window.on("dialog", (dialog) => void dialog.accept());
+    window.on("dialog", (dialog) => {
+      dialog.accept().catch(() => undefined);
+    });
 
     // A linked worktree gets its own folder row only once its project is gone.
     await holdAndCheck(desktopIpc.removeWorkspace, row, /^Removing\.\.\./, () =>

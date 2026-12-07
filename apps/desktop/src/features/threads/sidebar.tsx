@@ -106,6 +106,7 @@ import {
 } from "../../app/actions/action-keys";
 import {
   useActionStatus,
+  logUnexpectedActionError,
   usePendingKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
@@ -250,7 +251,7 @@ export function Sidebar(props: SidebarProps) {
       key: PICK_WORKSPACE_KEY,
       label: "Opening folder...",
       run: () => api.pickWorkspace(),
-    });
+    }).catch(logUnexpectedActionError);
   };
   const setFolderCollapsed = (workspaceId: string, collapsed: boolean) => {
     void updateSnapshot(setSnapshot, () => api.setWorkspaceCollapsed(workspaceId, collapsed)).catch(
@@ -578,7 +579,7 @@ export function Sidebar(props: SidebarProps) {
                   key: THREAD_GROUPING_KEY,
                   label: "Changing grouping...",
                   run: () => api.setThreadGrouping(grouping),
-                });
+                }).catch(logUnexpectedActionError);
               }}
             />
             <ActionPendingIndicator status={pickFolderStatus} />

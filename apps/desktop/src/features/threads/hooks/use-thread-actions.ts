@@ -23,6 +23,7 @@ import {
 import { pinSessionPatch, renameSessionPatch } from "../../../app/actions/state-patches";
 import {
   desktopActionTracker,
+  logUnexpectedActionError,
   type RunStateAction,
 } from "../../../app/actions/use-desktop-actions";
 import {
@@ -116,7 +117,9 @@ export function useThreadActions({
     optimistic?: (state: DesktopAppState) => DesktopAppState,
   ) => {
     if (!api) return;
-    void runStateAction({ key, label, run: () => action(api), optimistic });
+    void runStateAction({ key, label, run: () => action(api), optimistic }).catch(
+      logUnexpectedActionError,
+    );
   };
   // Archiving the open thread selects another one, which drops a draft still in its debounce.
   const archive = (target: WorkspaceSessionTarget) => {

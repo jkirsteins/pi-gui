@@ -96,6 +96,11 @@ export async function runAction<T>(
   }
 }
 
+/** The runner never rejects; this only logs a bug if it ever does. */
+export function logUnexpectedActionError(error: unknown): void {
+  console.error("[renderer] action runner failed", error);
+}
+
 export function useStateActionRunner(deps: StateActionDeps): RunStateAction {
   const { setSnapshot, addOptimistic, settleOptimistic } = deps;
   return useCallback(

@@ -60,8 +60,30 @@
 }
 
 .action-error--header {
+  position: absolute;
+  top: 48px;
+  left: 0;
+  right: 0;
+  z-index: 5;
   margin: 0;
+  border-width: 0 0 1px;
   border-radius: 0;
+}
+
+.chat-header__menu-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.session-row__trailing .action-indicator {
+  flex: none;
+}
+
+.session-row:hover .session-row__trailing .action-indicator,
+.session-row:focus-within .session-row__trailing .action-indicator,
+.session-row--pinned .session-row__trailing .action-indicator {
+  margin-right: var(--thread-action-cluster-width);
 }
 
 .action-error--section {

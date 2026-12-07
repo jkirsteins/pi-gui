@@ -21,7 +21,10 @@ import {
   worktreeRemoveKey,
 } from "../../../app/actions/action-keys";
 import { renameWorkspacePatch } from "../../../app/actions/state-patches";
-import type { RunStateAction } from "../../../app/actions/use-desktop-actions";
+import {
+  logUnexpectedActionError,
+  type RunStateAction,
+} from "../../../app/actions/use-desktop-actions";
 
 interface UseWorkspaceMenuParams {
   readonly api: PiDesktopApi | undefined;
@@ -145,7 +148,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       label: "Renaming...",
       run: () => api.renameWorkspace(workspace.id, nextName),
       optimistic: renameWorkspacePatch(workspace.id, nextName),
-    });
+    }).catch(logUnexpectedActionError);
   };
 
   const cancelRename = () => {
@@ -166,7 +169,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       key: workspaceRemoveKey(workspace.id),
       label: "Removing...",
       run: () => api.removeWorkspace(workspace.id),
-    });
+    }).catch(logUnexpectedActionError);
   };
 
   const hideIcon = (workspace: WorkspaceRecord) => {
@@ -177,7 +180,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       key: workspaceIconKey(workspace.id),
       label: "Hiding icon...",
       run: () => api.hideWorkspaceIcon(workspace.id),
-    });
+    }).catch(logUnexpectedActionError);
   };
 
   const detectIcon = (workspace: WorkspaceRecord) => {
@@ -188,7 +191,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       key: workspaceIconKey(workspace.id),
       label: "Detecting icon...",
       run: () => api.detectWorkspaceIcon(workspace.id),
-    });
+    }).catch(logUnexpectedActionError);
   };
 
   const createWorktree = (
@@ -204,7 +207,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       key: worktreeCreateKey(workspaceId),
       label: "Creating worktree...",
       run: () => api.createWorktree({ workspaceId, fromSessionWorkspaceId, fromSessionId }),
-    });
+    }).catch(logUnexpectedActionError);
   };
 
   const removeWorktree = (workspaceId: string, worktree: WorktreeRecord) => {
@@ -218,7 +221,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       key: worktreeRemoveKey(worktree.id),
       label: "Removing worktree...",
       run: () => api.removeWorktree({ workspaceId, worktreeId: worktree.id }),
-    });
+    }).catch(logUnexpectedActionError);
   };
 
   const selectWorkspace = (workspaceId: string) => {
