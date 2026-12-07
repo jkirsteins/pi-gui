@@ -1,6 +1,6 @@
 import { workspaceIconUrl, workspaceIdFromIconUrl } from "../../../contracts/workspace-icon";
 import { chooseWorkspaceIcons, type WorkspaceIconPickRequest } from "./choose";
-import { normalizeIcon, type NormalizeIconOptions } from "./normalize";
+import { normalizeIcon, normalizeIconBytes, type NormalizeIconOptions } from "./normalize";
 import { scanWorkspaceIcons } from "./scan";
 import { WorkspaceIconStore } from "./store";
 
@@ -129,9 +129,12 @@ export class WorkspaceIconOwner {
       },
     });
     for (const candidate of ordered) {
-      const icon = await normalizeIcon(candidate.absolutePath, {
+      const normalizeOptions = {
         ...(this.options.rasterFallback ? { rasterFallback: this.options.rasterFallback } : {}),
-      });
+      };
+      const icon = candidate.inline
+        ? normalizeIconBytes(candidate.inline.bytes, candidate.inline.extension, normalizeOptions)
+        : await normalizeIcon(candidate.absolutePath, normalizeOptions);
       if (icon) {
         await this.store.setIcon(workspace.id, icon, candidate.path);
         return;

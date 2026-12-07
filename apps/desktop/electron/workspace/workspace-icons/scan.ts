@@ -1,9 +1,10 @@
 import type { Dir } from "node:fs";
-import { lstat, opendir, readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { lstat, opendir, readFile, realpath } from "node:fs/promises";
+import { isPng } from "./png";
+import { basename, dirname, join, relative as relativePath, sep } from "node:path";
 
 export type WorkspaceIconKind =
-  "appiconset" | "build-icon" | "apple-touch" | "android" | "favicon" | "logo";
+  "appiconset" | "build-icon" | "apple-touch" | "android" | "declared" | "favicon" | "logo";
 
 export interface WorkspaceIconCandidate {
   /** Path relative to the project folder, with forward slashes. */
@@ -12,6 +13,8 @@ export interface WorkspaceIconCandidate {
   /** Lower is better. */
   readonly rank: number;
   readonly kind: WorkspaceIconKind;
+  /** Set when the image is inlined in an HTML file; `absolutePath` is then that file. */
+  readonly inline?: { readonly extension: "svg" | "png"; readonly bytes: Buffer };
 }
 
 export interface WorkspaceIconScanOptions {
@@ -39,8 +42,9 @@ const RANK: Record<WorkspaceIconKind, number> = {
   "build-icon": 2,
   "apple-touch": 3,
   android: 4,
-  favicon: 5,
-  logo: 6,
+  declared: 5,
+  favicon: 6,
+  logo: 7,
 };
 
 const IGNORED_DIRECTORIES = new Set([
@@ -158,7 +162,19 @@ export async function scanWorkspaceIcons(
     level = next;
   }
 
-  return { candidates: rankCandidates(dedupeAndroidDensities(found)), incomplete };
+  for (const htmlPath of ["index.html", "public/index.html"]) {
+    found.push(
+      ...(await readHtmlIcons({
+        projectPath,
+        htmlPath,
+        maxFileBytes,
+        imageExtensions,
+        noteError,
+      })),
+    );
+  }
+
+  return { candidates: rankCandidates(dedupeAndroidDensities(dedupeByPath(found))), incomplete };
 }
 
 const STABLE_READ_ERRORS = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"]);
@@ -192,6 +208,15 @@ function classify(input: {
     if (input.relative.length === 1 || ASSET_DIRECTORIES.has(directoryName)) return "logo";
   }
   return undefined;
+}
+
+function dedupeByPath(candidates: WorkspaceIconCandidate[]): WorkspaceIconCandidate[] {
+  const best = new Map<string, WorkspaceIconCandidate>();
+  for (const candidate of candidates) {
+    const current = best.get(candidate.path);
+    if (!current || candidate.rank < current.rank) best.set(candidate.path, candidate);
+  }
+  return [...best.values()];
 }
 
 function dedupeAndroidDensities(candidates: WorkspaceIconCandidate[]): WorkspaceIconCandidate[] {
@@ -294,4 +319,140 @@ function pixelsOf(size: unknown, scale: unknown): number {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+interface HtmlIconLink {
+  readonly kind: "declared" | "apple-touch";
+  readonly href: string;
+}
+
+function parseIconLinks(html: string): HtmlIconLink[] {
+  const links: HtmlIconLink[] = [];
+  for (const tag of html.matchAll(/<link\b([^>]*)>/gi)) {
+    const attributes = new Map<string, string>();
+    for (const match of tag[1]!.matchAll(
+      /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g,
+    )) {
+      const name = match[1]!.toLowerCase();
+      if (!attributes.has(name)) attributes.set(name, match[2] ?? match[3] ?? match[4] ?? "");
+    }
+    const href = attributes.get("href")?.trim();
+    const tokens = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
+    if (!href) continue;
+    if (
+      tokens.some(
+        (token) => token === "apple-touch-icon" || token === "apple-touch-icon-precomposed",
+      )
+    ) {
+      links.push({ kind: "apple-touch", href });
+    } else if (tokens.includes("icon")) {
+      links.push({ kind: "declared", href });
+    }
+  }
+  return links;
+}
+
+function decodeDataIcon(
+  href: string,
+  maxFileBytes: number,
+): { readonly extension: "svg" | "png"; readonly bytes: Buffer } | undefined {
+  const match = /^data:([^,]*),([\s\S]*)$/i.exec(href);
+  if (!match) return undefined;
+  const [mediaType = "", ...parameters] = match[1]!
+    .split(";")
+    .map((part) => part.trim().toLowerCase());
+  const base64 = parameters.includes("base64");
+  let bytes: Buffer;
+  try {
+    bytes = base64
+      ? Buffer.from(match[2]!, "base64")
+      : Buffer.from(decodeURIComponent(match[2]!), "utf8");
+  } catch {
+    return undefined;
+  }
+  if (bytes.length === 0 || bytes.length > maxFileBytes) return undefined;
+  if (mediaType === "image/svg+xml") {
+    return /<svg[\s>]/i.test(bytes.toString("utf8", 0, Math.min(bytes.length, 64 * 1024)))
+      ? { extension: "svg", bytes }
+      : undefined;
+  }
+  if (mediaType === "image/png" && base64 && isPng(bytes)) return { extension: "png", bytes };
+  return undefined;
+}
+
+async function readHtmlIcons(input: {
+  readonly projectPath: string;
+  readonly htmlPath: string;
+  readonly maxFileBytes: number;
+  readonly imageExtensions: ReadonlySet<string>;
+  readonly noteError: (error: unknown) => void;
+}): Promise<WorkspaceIconCandidate[]> {
+  const { projectPath, htmlPath, maxFileBytes, imageExtensions, noteError } = input;
+  const htmlAbsolute = join(projectPath, htmlPath);
+  let html: string;
+  try {
+    const info = await lstat(htmlAbsolute);
+    if (!info.isFile() || info.size > maxFileBytes) return [];
+    html = await readFile(htmlAbsolute, "utf8");
+  } catch (error) {
+    noteError(error);
+    return [];
+  }
+
+  const candidates: WorkspaceIconCandidate[] = [];
+  const seenInline = new Set<string>();
+  let projectReal: string | undefined;
+  for (const link of parseIconLinks(html)) {
+    if (/^data:/i.test(link.href)) {
+      if (seenInline.has(link.kind)) continue;
+      const inline = decodeDataIcon(link.href, maxFileBytes);
+      if (!inline) continue;
+      seenInline.add(link.kind);
+      candidates.push({
+        path: `${htmlPath}#${link.kind === "apple-touch" ? "apple-touch-icon" : "icon"}`,
+        absolutePath: htmlAbsolute,
+        rank: RANK[link.kind],
+        kind: link.kind,
+        inline,
+      });
+      continue;
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(link.href) || link.href.startsWith("//")) continue;
+    let linkPath: string;
+    try {
+      linkPath = decodeURIComponent(link.href.replace(/[?#].*$/s, ""));
+    } catch {
+      continue;
+    }
+    if (!linkPath) continue;
+    const extension = linkPath.includes(".")
+      ? linkPath.slice(linkPath.lastIndexOf(".") + 1).toLowerCase()
+      : "";
+    if (!imageExtensions.has(extension)) continue;
+    const bases = linkPath.startsWith("/")
+      ? [projectPath, join(projectPath, "public")]
+      : [dirname(htmlAbsolute)];
+    for (const base of bases) {
+      const absolute = join(base, linkPath);
+      if (!(await isUsableFile(absolute, maxFileBytes))) continue;
+      try {
+        projectReal ??= await realpath(projectPath);
+        const real = await realpath(absolute);
+        if (!real.startsWith(projectReal + sep)) continue;
+      } catch (error) {
+        noteError(error);
+        continue;
+      }
+      const relative = relativePath(projectPath, absolute);
+      if (relative.startsWith("..")) continue;
+      candidates.push({
+        path: relative.split(sep).join("/"),
+        absolutePath: absolute,
+        rank: RANK[link.kind],
+        kind: link.kind,
+      });
+      break;
+    }
+  }
+  return candidates;
 }

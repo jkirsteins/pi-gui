@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { pathToFileURL } from "node:url";
+import { normalizeIconBytes } from "../../electron/workspace/workspace-icons/normalize";
+import { encodePng } from "../../electron/workspace/workspace-icons/png";
 import {
   chooseWorkspaceIcons,
   type WorkspaceIconPickRequest,
@@ -330,4 +332,144 @@ test("a failing subfolder read makes the scan incomplete", async () => {
   });
   expect(paths(forbidden.candidates)).toEqual(["build/icon.png"]);
   expect(forbidden.incomplete).toBe(false);
+});
+
+test("named favicon variants are found", async () => {
+  const root = await project({
+    "docs/itch/favicon-blackhole-512.png": "png",
+    "docs/itch/favicon-monogram-512.png": "png",
+    "static/favicon_dark.png": "png",
+    "docs/itch/logo.png": "png",
+    "docs/itch/cover.png": "png",
+    "build/index.html": "<html></html>",
+    "build/other.png": "png",
+    "dist/index.html": "<html></html>",
+    "dist/image.png": "png",
+  });
+  const { candidates } = await scanWorkspaceIcons(root);
+  expect(paths(candidates).sort()).toEqual([
+    "docs/itch/favicon-blackhole-512.png",
+    "docs/itch/favicon-monogram-512.png",
+    "static/favicon_dark.png",
+  ]);
+});
+
+test("icons of other projects are not taken", async () => {
+  const root = await project({
+    "src/img/webometer-icon.png": "png",
+    "src/img/vgw-icon.png": "png",
+    "src/img/wordlike-icon.png": "png",
+    "src/main.ts": "",
+  });
+  expect((await scanWorkspaceIcons(root)).candidates).toEqual([]);
+});
+
+const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>';
+
+function tinyPng(): Buffer {
+  return encodePng({ width: 2, height: 2, data: new Uint8Array(16).fill(255) });
+}
+
+test("an inline svg favicon is found", async () => {
+  const root = await project({
+    "index.html": `<html><head>\n<link\n  rel="icon"\n  href="data:image/svg+xml,${encodeURIComponent(SVG)}"\n/>\n</head></html>`,
+  });
+  const { candidates } = await scanWorkspaceIcons(root);
+  expect(paths(candidates)).toEqual(["index.html#icon"]);
+  const icon = await normalizeIconBytes(
+    candidates[0]!.inline!.bytes,
+    candidates[0]!.inline!.extension,
+  );
+  expect(icon?.extension).toBe("svg");
+  expect(icon?.bytes.toString("utf8").startsWith("<svg")).toBe(true);
+});
+
+test("a base64 png favicon is found", async () => {
+  const root = await project({
+    "public/index.html": `<link rel="shortcut icon" href="data:image/png;base64,${tinyPng().toString("base64")}">`,
+  });
+  const { candidates } = await scanWorkspaceIcons(root);
+  expect(paths(candidates)).toEqual(["public/index.html#icon"]);
+  const icon = await normalizeIconBytes(
+    candidates[0]!.inline!.bytes,
+    candidates[0]!.inline!.extension,
+  );
+  expect(icon?.extension).toBe("png");
+});
+
+test("a base64 svg favicon is found", async () => {
+  const root = await project({
+    "index.html": `<link rel="icon" href="data:image/svg+xml;base64,${Buffer.from(SVG).toString("base64")}">`,
+  });
+  const { candidates } = await scanWorkspaceIcons(root);
+  expect(paths(candidates)).toEqual(["index.html#icon"]);
+  const icon = await normalizeIconBytes(
+    candidates[0]!.inline!.bytes,
+    candidates[0]!.inline!.extension,
+  );
+  expect(icon?.extension).toBe("svg");
+  expect(icon?.bytes.toString("utf8").startsWith("<svg")).toBe(true);
+});
+
+test("a linked icon file is found once", async () => {
+  const root = await project({
+    "index.html":
+      '<link rel="icon" href="/brand/mark.png?v=3">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+    "public/brand/mark.png": "png",
+    "public/apple-touch-icon.png": "png",
+  });
+  const { candidates } = await scanWorkspaceIcons(root);
+  expect(paths(candidates)).toEqual(["public/apple-touch-icon.png", "public/brand/mark.png"]);
+});
+
+test("remote and outside icon links are ignored", async () => {
+  const requests: string[] = [];
+  const server = createServer((request, response) => {
+    requests.push(request.url ?? "");
+    response.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const parent = await mkdtemp(join(tmpdir(), "pi-icon-scan-"));
+    const root = join(parent, "project");
+    await mkdir(root);
+    await writeFile(join(parent, "outside.png"), "png");
+    await mkdir(join(parent, "elsewhere"));
+    await writeFile(join(parent, "elsewhere", "escape.png"), "png");
+    await symlink(join(parent, "elsewhere"), join(root, "linked"));
+    await writeFile(
+      join(root, "index.html"),
+      [
+        `<link rel="icon" href="http://${host}/a.png">`,
+        `<link rel="icon" href="//${host}/b.png">`,
+        '<link rel="icon" href="../outside.png">',
+        '<link rel="icon" href="linked/escape.png">',
+        '<link rel="icon" href="/missing.png">',
+        '<link rel="icon" href="data:image/svg+xml,not-an-svg">',
+        '<link rel="icon" href="data:image/gif;base64,R0lGODlhAQABAAAAACw=">',
+      ].join("\n"),
+    );
+    expect((await scanWorkspaceIcons(root)).candidates).toEqual([]);
+    expect(requests).toEqual([]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("a declared icon ranks between apple-touch icons and favicon files", async () => {
+  const root = await project({
+    "web/apple-touch-icon.png": "png",
+    "static/favicon.png": "png",
+    "assets/logo.png": "png",
+    "index.html": `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(SVG)}">`,
+  });
+  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual([
+    "web/apple-touch-icon.png",
+    "index.html#icon",
+    "static/favicon.png",
+    "assets/logo.png",
+  ]);
 });

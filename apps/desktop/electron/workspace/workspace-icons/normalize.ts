@@ -28,22 +28,32 @@ export async function normalizeIcon(
   try {
     const info = await stat(filePath);
     if (!info.isFile() || info.size === 0 || info.size > MAX_SOURCE_BYTES) return undefined;
-    const extension = extname(filePath).toLowerCase();
-    if (extension === ".svg") return await normalizeSvg(filePath);
-    if (extension === ".icns") return await normalizeIcns(filePath, options);
-    const bytes = await readFile(filePath);
-    if (extension === ".ico") return normalizeRaster(largestPngInIco(bytes), options);
-    return normalizeRaster(bytes, options);
+    const extension = extname(filePath).toLowerCase().slice(1);
+    if (extension === "icns") return await normalizeIcns(filePath, options);
+    return normalizeIconBytes(await readFile(filePath), extension, options);
   } catch {
     return undefined;
   }
 }
 
-async function normalizeSvg(filePath: string): Promise<NormalizedIcon | undefined> {
-  const bytes = await readFile(filePath);
-  return /<svg[\s>]/i.test(bytes.toString("utf8", 0, Math.min(bytes.length, 64 * 1024)))
-    ? { extension: "svg", bytes }
-    : undefined;
+/** Like `normalizeIcon`, for image bytes that are not in a file (an icon inlined in HTML). */
+export function normalizeIconBytes(
+  bytes: Buffer,
+  extension: string,
+  options: NormalizeIconOptions = {},
+): NormalizedIcon | undefined {
+  try {
+    if (bytes.length === 0 || bytes.length > MAX_SOURCE_BYTES) return undefined;
+    if (extension === "svg") {
+      return /<svg[\s>]/i.test(bytes.toString("utf8", 0, Math.min(bytes.length, 64 * 1024)))
+        ? { extension: "svg", bytes }
+        : undefined;
+    }
+    if (extension === "ico") return normalizeRaster(largestPngInIco(bytes), options);
+    return normalizeRaster(bytes, options);
+  } catch {
+    return undefined;
+  }
 }
 
 function normalizeRaster(
