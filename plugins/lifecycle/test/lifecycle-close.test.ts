@@ -9,12 +9,15 @@ import { readState, writeState } from "../src/state.ts";
 
 type GhReply = { state: "OPEN" | "MERGED" | "CLOSED" } | "none" | "auth";
 
-function ghScript(gh: GhReply): string {
-  return gh === "none"
-    ? `echo 'no pull requests found for branch "pi/drop"' >&2\nexit 1`
-    : gh === "auth"
-      ? `echo 'gh: To get started with GitHub CLI, please run: gh auth login' >&2\nexit 1`
-      : `echo '{"state":"${gh.state}"}'`;
+function ghScript(gh: GhReply, delay = false): string {
+  return (
+    (delay ? "sleep 1\n" : "") +
+    (gh === "none"
+      ? `echo 'no pull requests found for branch "pi/drop"' >&2\nexit 1`
+      : gh === "auth"
+        ? `echo 'gh: To get started with GitHub CLI, please run: gh auth login' >&2\nexit 1`
+        : `echo '{"state":"${gh.state}"}'`)
+  );
 }
 
 async function setup(gh: GhReply, taskName = "drop it") {
@@ -76,8 +79,10 @@ async function setup(gh: GhReply, taskName = "drop it") {
   process.env.PATH = `${bin}${delimiter}${oldPath}`;
   lifecycle(fakePi as never);
   for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
-  const call = async (params: Record<string, unknown>): Promise<string> => {
-    const signal = new AbortController().signal;
+  const call = async (
+    params: Record<string, unknown>,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<string> => {
     const result = (await tools.get("set_stage")?.execute("c", params, signal, undefined, ctx)) as {
       content: { text: string }[];
     };
@@ -89,8 +94,8 @@ async function setup(gh: GhReply, taskName = "drop it") {
     emitted,
     call,
     name: () => name,
-    setGh: (reply: GhReply) => {
-      writeFileSync(join(bin, "gh"), `#!/bin/sh\n${ghScript(reply)}\n`);
+    setGh: (reply: GhReply, delay = false) => {
+      writeFileSync(join(bin, "gh"), `#!/bin/sh\n${ghScript(reply, delay)}\n`);
     },
     done: () => {
       process.env.PATH = oldPath;
@@ -114,6 +119,32 @@ test("completing a task without merging moves it to done without a card", async 
     assert.equal(t.name(), "[Done] look into it");
     assert.match(reply, /root cause found/);
     assert.deepEqual(t.emitted, [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }]);
+  } finally {
+    t.done();
+  }
+});
+
+test("two ending calls in one batch stand the task down once", async () => {
+  const t = await setup("none");
+  try {
+    await Promise.all([t.call(complete), t.call(close)]);
+    assert.equal(t.emitted.length, 1);
+    assert.equal(readState(t.wt)?.stage, "done");
+  } finally {
+    t.done();
+  }
+});
+
+test("stopping the run while the pull request is checked leaves the task unchanged", async () => {
+  const t = await setup("none");
+  try {
+    t.setGh("none", true);
+    const controller = new AbortController();
+    const pending = t.call(close, controller.signal);
+    setTimeout(() => controller.abort(), 200);
+    await pending;
+    assert.deepEqual(readState(t.wt), { stage: "build", taskName: "drop it" });
+    assert.equal(t.emitted.length, 0);
   } finally {
     t.done();
   }
@@ -200,15 +231,19 @@ test("moving a finished task back clears the outcome", async () => {
 test("the lead can switch a finished task between endings", async () => {
   const t = await setup("none");
   try {
+    const signalled = [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }];
     await t.call(close);
     assert.equal(t.name(), "[Closed] drop it");
+    assert.deepEqual(t.emitted, signalled);
 
     await t.call(complete);
+    assert.deepEqual(t.emitted, signalled);
     assert.equal(readState(t.wt)?.outcome, "completed");
     assert.equal(t.name(), "[Done] drop it");
 
     const refused = await t.call({ stage: "done" });
     assert.match(refused, /not merged/);
+    assert.deepEqual(t.emitted, signalled);
     assert.equal(readState(t.wt)?.outcome, "completed");
     assert.equal(t.name(), "[Done] drop it");
 
@@ -216,6 +251,7 @@ test("the lead can switch a finished task between endings", async () => {
     await t.call({ stage: "done" });
     assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it" });
     assert.equal(t.name(), "[Merged] drop it");
+    assert.deepEqual(t.emitted, signalled);
 
     const blocked = await t.call(close);
     assert.match(blocked, /done without an outcome/);

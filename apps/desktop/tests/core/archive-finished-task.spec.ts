@@ -182,6 +182,9 @@ test("a closed task's lead offers to archive the task", async () => {
   try {
     await expect(card.getByRole("button", { name: "Archive task", exact: true })).toBeVisible();
     await expect(card.getByRole("button", { name: "Keep open", exact: true })).toBeVisible();
+    const composerBox = await window.getByTestId("composer").boundingBox();
+    const cardBox = await card.boundingBox();
+    expect(cardBox && composerBox && cardBox.y + cardBox.height <= composerBox.y).toBe(true);
     const row = window.locator(".session-row--active");
     await expect(row.locator(".session-row__stage--closed")).toHaveText("Closed");
     await expect(row).not.toHaveAttribute("data-sidebar-indicator", "waiting");
