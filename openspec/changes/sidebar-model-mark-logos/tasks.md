@@ -7,10 +7,10 @@
 
 ## 2. Sidebar rendering
 
-- [ ] 2.1 Extend `apps/desktop/tests/core/sidebar-model-mark.spec.ts`: launch fixture with the six children of "Marks at launch" (update "child threads show the mark of their saved model at launch"), and add "child rows draw the vendored logos", "mark colors follow the brand and the theme" (switch with `window.piApp.setThemeMode`) and "the mark is vertically centered on the title" (ink measurement as worded in the spec); see the new ones fail
-- [ ] 2.2 Rewrite `ModelMarkGlyph` in `apps/desktop/src/features/threads/sidebar.tsx` to draw the vendored logos and the generic cube (the `ModelIcon` paths with viewBox `2.5 2.5 15 15`), remove the old star and hexagon; in `apps/desktop/src/styles/sidebar.css` set `.session-row__title-line { align-items: center }` and per-mark colors (`openai` -> `var(--text-strong)`, `generic` -> `var(--muted-soft)`); verify the whole `pnpm --filter @pi-gui/desktop run test:core:sidebar-model-mark` passes, including "a child thread's mark follows a model change"
+- [x] 2.1 Extend `apps/desktop/tests/core/sidebar-model-mark.spec.ts`: launch fixture with the six children of "Marks at launch" (update "child threads show the mark of their saved model at launch"), and add "child rows draw the vendored logos", "mark colors follow the brand and the theme" (switch with `window.piApp.setThemeMode`) and "the mark is vertically centered on the title" (ink measurement as worded in the spec); see the new ones fail
+- [x] 2.2 Rewrite `ModelMarkGlyph` in `apps/desktop/src/features/threads/sidebar.tsx` to draw the vendored logos and the generic cube (the `ModelIcon` paths with viewBox `2.5 2.5 15 15`), remove the old star and hexagon; in `apps/desktop/src/styles/sidebar.css` set `.session-row__title-line { align-items: center }` and per-mark colors (`openai` -> `var(--text-strong)`, `generic` -> `var(--muted-soft)`); verify the whole `pnpm --filter @pi-gui/desktop run test:core:sidebar-model-mark` passes, including "a child thread's mark follows a model change"
 
 ## 3. Integration
 
-- [ ] 3.1 Run `openspec validate sidebar-model-mark-logos --strict` and the baseline checks in `docs/ci-baseline.md`, and verify they pass
-- [ ] 3.2 Verify on the real Electron surface with the verify-pi-gui skill: open a parent with Claude, OpenAI and other-provider children in light and dark theme, and capture a screenshot showing the three marks level with the titles
+- [x] 3.1 Run `openspec validate sidebar-model-mark-logos --strict` and the baseline checks in `docs/ci-baseline.md`, and verify they pass
+- [x] 3.2 Verify on the real Electron surface with the verify-pi-gui skill: open a parent with Claude, OpenAI and other-provider children in light and dark theme, and capture a screenshot showing the three marks level with the titles
