@@ -1203,7 +1203,7 @@ export class SessionSupervisor {
     const isExtensionCommand = this.isExtensionCommand(session, input.text);
     // Checked here, with no await since the send's last one, so an archive that landed
     // meanwhile is never undone by a message that is not the user's.
-    if (input.refusesArchived && record.archivedAt && !isExtensionCommand) {
+    if (input.refusesArchived && record.archivedAt && !input.extensionCommandOnly) {
       throw new Error(ARCHIVED_THREAD_ERROR);
     }
     if (input.extensionCommandOnly && !isExtensionCommand) {
@@ -1427,6 +1427,13 @@ export class SessionSupervisor {
     isExtensionCommand: boolean,
   ): Promise<void> {
     const isQueuedMessage = session.isStreaming && !isExtensionCommand && Boolean(input.deliverAs);
+    const before = {
+      runningRunId: record.runningRunId,
+      status: record.status,
+      updatedAt: record.updatedAt,
+      preview: record.preview,
+      config: record.config,
+    };
     const runId = isQueuedMessage || isExtensionCommand ? undefined : crypto.randomUUID();
     if (!isQueuedMessage && !isExtensionCommand) {
       record.cancellationRequested = false;
@@ -1455,6 +1462,21 @@ export class SessionSupervisor {
     // then send the text to the model. Refuse outside the try so the thread is left alone.
     if (input.extensionCommandOnly && !this.isExtensionCommand(session, input.text)) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is no longer an extension command`);
+    }
+    // An archive can land during the awaits above. This is the last check before pi gets the
+    // prompt (nothing awaits between it and the call), so a message that is not the user's
+    // never runs in an archived thread. The send's own changes are undone.
+    if (input.refusesArchived && record.archivedAt && !input.extensionCommandOnly) {
+      if (!isQueuedMessage && !isExtensionCommand) record.promptStarting = false;
+      record.runningRunId = before.runningRunId;
+      record.status = before.status;
+      record.updatedAt = before.updatedAt;
+      record.preview = before.preview;
+      record.config = before.config;
+      await this.persistSnapshot(record).catch(() => undefined);
+      await this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
+      this.whenIdle(record);
+      throw new Error(ARCHIVED_THREAD_ERROR);
     }
 
     try {
@@ -1611,12 +1633,20 @@ export class SessionSupervisor {
       // The app's list can still hold messages pi has delivered; they must not go back to pi.
       forgetDeliveredQueuedMessages(record, session);
       const next = messages.filter((message) => !record.startedQueuedMessageIds.has(message.id));
-      if (
-        record.archivedAt &&
-        !options.restoresArchived &&
-        next.some((message) => !record.acceptedQueuedMessageIds.has(message.id))
-      ) {
-        throw new Error(ARCHIVED_THREAD_ERROR);
+      // An archived thread takes only what its queue already holds (an edit or removal), or a
+      // message the user sends now. A copy of something Stop cleared would restart it.
+      if (record.archivedAt) {
+        const queuedIds = new Set(record.queuedMessages.map((message) => message.id));
+        const added = next.filter((message) => !queuedIds.has(message.id));
+        if (
+          added.length > 0 &&
+          !(
+            options.restoresArchived &&
+            added.every((message) => !record.acceptedQueuedMessageIds.has(message.id))
+          )
+        ) {
+          throw new Error(ARCHIVED_THREAD_ERROR);
+        }
       }
       record.queuedMessages = next.map((message) => cloneQueuedMessage(message));
       record.queuedStartFailed = false;
@@ -2133,6 +2163,8 @@ export class SessionSupervisor {
       throw error;
     }
     const session = runtime.session;
+    // An archive written while the runtime was being built is newer than the entry read above.
+    const latestEntry = (await this.catalogs.sessions.getSession(sessionRef)) ?? sessionEntry;
 
     const record =
       existing ?? this.createRecord(workspaceToRef(workspace), runtime, sessionEntry.title);
@@ -2142,7 +2174,7 @@ export class SessionSupervisor {
     record.title = sessionEntry.title;
     record.status = sessionEntry.status;
     record.updatedAt = sessionEntry.updatedAt;
-    record.archivedAt = sessionEntry.archivedAt;
+    record.archivedAt = latestEntry.archivedAt;
     record.stoppedReplyId = sessionEntry.stoppedReplyId;
     record.preview = sessionEntry.previewSnippet ?? undefined;
     record.config = deriveSessionConfig(session.sessionManager);
@@ -3656,6 +3688,9 @@ export class SessionSupervisor {
     archivedAt: string | undefined,
   ): Promise<void> {
     const key = sessionKey(sessionRef);
+    // A reopen in flight installs the archive state it read before it started; wait for it so
+    // this change lands on the record and is not overwritten.
+    await this.ensureRecordInFlight.get(key)?.catch(() => undefined);
     const record = this.records.get(key);
     if (record) {
       if (record.archivedAt === archivedAt) {

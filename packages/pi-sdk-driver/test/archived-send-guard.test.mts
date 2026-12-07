@@ -129,6 +129,9 @@ await test("an archive that lands while a send that is not the user's waits is n
   });
   const sending = f.supervisor.sendUserMessage(f.record.ref, { text: "scheduled ping" });
   const outcome = assert.rejects(sending, /The target thread is archived\./);
+  // The send counts as settling only once it is waiting for the reload, so archive after that.
+  while (f.record.sendsSettling === 0) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(f.record.reloadInFlight);
   await f.supervisor.archiveSession(f.record.ref);
   const archivedAt = f.record.archivedAt;
   assert.ok(archivedAt);
@@ -185,4 +188,174 @@ await test("a send from the user still brings a thread back from the archive", a
   });
   assert.equal(running.record.archivedAt, undefined);
   assert.equal(running.record.queuedMessages.length, 1);
+});
+
+function stubSessionContext(f: ReturnType<typeof fixture>) {
+  Object.assign(f.record.session.sessionManager, {
+    buildSessionContext: () => ({ thinkingLevel: "off", model: null }),
+    getSessionFile: () => undefined,
+  });
+  Object.assign(f.supervisor, { syncRecordAfterSessionMutation: async () => undefined });
+}
+
+await test("an archive that lands after the guard but before the prompt stops a send that is not the user's", async () => {
+  const f = fixture();
+  stubSessionContext(f);
+  let prompts = 0;
+  Object.assign(f.record.session, {
+    prompt: async () => {
+      prompts += 1;
+    },
+  });
+  // Hold the send's first snapshot write; it is past the guard and about to call pi.
+  const sessions = (
+    f.supervisor as unknown as {
+      catalogs: { sessions: { upsertSession: (v: unknown) => Promise<void> } };
+    }
+  ).catalogs.sessions;
+  const upsert = sessions.upsertSession.bind(sessions);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let writes = 0;
+  sessions.upsertSession = async (value: unknown) => {
+    writes += 1;
+    if (writes === 1) await held;
+    await upsert(value);
+  };
+  const sending = f.supervisor.sendUserMessage(f.record.ref, { text: "scheduled ping" });
+  const outcome = assert.rejects(sending, /The target thread is archived\./);
+  while (writes === 0) await new Promise((resolve) => setImmediate(resolve));
+  await f.supervisor.archiveSession(f.record.ref);
+  const archivedAt = f.record.archivedAt;
+  assert.ok(archivedAt);
+  release();
+  await outcome;
+  assert.equal(prompts, 0);
+  assert.equal(f.record.archivedAt, archivedAt);
+  assert.equal(f.record.promptStarting, false);
+  assert.equal(f.record.status, "idle");
+  assert.equal(f.record.runningRunId, undefined);
+});
+
+await test("a message that is not the user's cannot name an extension command to reach an archived session", async () => {
+  const f = fixture();
+  stubSessionContext(f);
+  let prompts = 0;
+  Object.assign(f.record.session, {
+    prompt: async () => {
+      prompts += 1;
+    },
+  });
+  Object.assign(f.supervisor, {
+    isExtensionCommand: (_session: unknown, text: string) => text.startsWith("/test"),
+  });
+  await f.supervisor.archiveSession(f.record.ref);
+  const archivedAt = f.record.archivedAt;
+  assert.ok(archivedAt);
+  await assert.rejects(
+    f.supervisor.sendUserMessage(f.record.ref, { text: "/test now" }),
+    /The target thread is archived\./,
+  );
+  assert.equal(prompts, 0);
+  assert.equal(f.record.archivedAt, archivedAt);
+  // A card button's command is explicit and was never refused.
+  await f.supervisor.sendUserMessage(f.record.ref, {
+    text: "/test now",
+    extensionCommandOnly: true,
+  });
+  assert.equal(prompts, 1);
+  assert.equal(f.record.archivedAt, archivedAt);
+});
+
+await test("a late queue replacement that reuses an accepted id cannot restart a stopped archived thread", async () => {
+  const f = queueFixture();
+  f.record.runningRunId = "run";
+  f.record.status = "running";
+  await f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "first")]);
+  // Stop clears the queue but not the accepted ids; then the thread is archived.
+  f.record.queuedMessages = [];
+  f.record.runningRunId = undefined;
+  f.record.status = "idle";
+  await f.supervisor.archiveSession(f.record.ref);
+  const archivedAt = f.record.archivedAt;
+  assert.ok(archivedAt);
+  for (const options of [undefined, { restoresArchived: true }]) {
+    await assert.rejects(
+      f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "different text")], options),
+      /The target thread is archived\./,
+    );
+  }
+  await f.record.piQueueSync.catch(() => undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(f.record.queuedMessages, []);
+  assert.deepEqual(f.started, []);
+  assert.equal(f.record.archivedAt, archivedAt);
+});
+
+await test("a cold reopen does not overwrite an archive written while the runtime was being built", async () => {
+  const f = fixture();
+  stubSessionContext(f);
+  const ref = f.record.ref;
+  (f.supervisor as unknown as { records: Map<string, unknown> }).records.delete(sessionKey(ref));
+  let entry: Record<string, unknown> = {
+    sessionRef: ref,
+    workspaceId: ref.workspaceId,
+    title: "Cold",
+    updatedAt: "2026-10-24T00:00:00Z",
+    status: "idle",
+    sessionFilePath: "/tmp/archived-send-guard-cold.jsonl",
+  };
+  let prompts = 0;
+  const session = Object.assign(f.record.session, {
+    sessionId: ref.sessionId,
+    prompt: async () => {
+      prompts += 1;
+    },
+  });
+  let building!: () => void;
+  const buildStarted = new Promise<void>((resolve) => {
+    building = resolve;
+  });
+  let finishBuild!: () => void;
+  const buildGate = new Promise<void>((resolve) => {
+    finishBuild = resolve;
+  });
+  Object.assign(f.supervisor, {
+    catalogs: {
+      sessions: {
+        getSession: async () => ({ ...entry }),
+        upsertSession: async (value: Record<string, unknown>) => {
+          entry = { ...value };
+        },
+      },
+      workspaces: { getWorkspace: async () => ({ workspaceId: ref.workspaceId, path: "/tmp" }) },
+      setSessionFile: async () => undefined,
+      getSessionFile: async () => "/tmp/archived-send-guard-cold.jsonl",
+    },
+    touchWorkspace: async () => undefined,
+    claimSessionLease: async () => "/tmp/archived-send-guard-cold.lease",
+    releaseLeasePath: async () => undefined,
+    baseCreateOptions: () => ({}),
+    createAgentSessionRuntimeImpl: async () => {
+      building();
+      await buildGate;
+      return { session };
+    },
+    bindSessionRuntimeOrDispose: async () => undefined,
+    reportLoadDiagnostics: () => undefined,
+    syncLeaseHeartbeat: () => undefined,
+    settleReloadsBeforeSend: async () => undefined,
+  });
+  const sending = f.supervisor.sendUserMessage(ref, { text: "scheduled ping" });
+  const outcome = assert.rejects(sending, /The target thread is archived\./);
+  await buildStarted;
+  const archiving = f.supervisor.archiveSession(ref);
+  await new Promise((resolve) => setImmediate(resolve));
+  finishBuild();
+  await outcome;
+  await archiving;
+  assert.equal(prompts, 0);
+  assert.ok(entry.archivedAt, "the catalog still holds the archive");
 });

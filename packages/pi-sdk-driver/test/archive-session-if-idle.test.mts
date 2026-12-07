@@ -298,8 +298,12 @@ await test("a late edit of a message Stop cleared does not undo the user's archi
   f.record.queuedMessages = [];
   await f.supervisor.archiveSession(f.record.ref);
   const archivedAt = f.record.archivedAt;
-  await f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "first, edited")]);
+  await assert.rejects(
+    f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "first, edited")]),
+    /The target thread is archived\./,
+  );
   assert.equal(f.record.archivedAt, archivedAt);
+  assert.deepEqual(f.record.queuedMessages, []);
 });
 
 await test("idle archive refuses a completed reply the catalog marks as stopped", async () => {
