@@ -48,6 +48,46 @@ The reviewer's instructions SHALL make its one full review also judge, for each 
 - **THEN** they say the PR gate already ran the change's checks, that the reviewer does not re-run them, and that it runs a test only to reproduce a finding
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer does not re-run the change's checks except to reproduce a finding"`
 
+### Requirement: The lead delegates the design and edits no files
+
+The lead's instructions SHALL say that the lead never changes files, including through bash. Their Design section SHALL have the lead start one designer, give it every decision from discuss, and send gate failures and the user's rejections back to that same designer thread, and SHALL NOT have the lead write the change's files itself.
+
+#### Scenario: The lead's instructions hand the design to a designer
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** they say the lead never changes files, including through bash; the Design section starts a designer with the `Role: designer` header, gives it the decisions from discuss, sends gate failures and rejections back to the same designer thread, and does not tell the lead to write the change's files
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts a designer and never edits files itself"`
+
+### Requirement: The implementer does the lead's former file work
+
+The lead's instructions SHALL tell the lead to have the implementer write the pull request description after the PR gate passes, and to have the implementer archive the change (`openspec archive <name> -y`) as the last commit of the pull request, push it and mark the pull request ready once no blocking review finding is open.
+
+#### Scenario: PR description and archive go to the implementer
+
+- **WHEN** the lead's instructions are read
+- **THEN** the PR section has the implementer write the pull request description, and the Review section has the implementer run `openspec archive` as the last commit, push and run `gh pr ready`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead has the implementer write the PR description and archive the change"`
+
+### Requirement: Designer instructions
+
+The plugin SHALL have designer instructions (`plugins/lifecycle/prompts/designer.md`) that tell the designer to test assumptions in spikes, write the change with every scenario's check, keep to `openspec/` without committing, pass `check_gate` for build, and take questions to the lead instead of guessing.
+
+#### Scenario: The designer's instructions cover its whole job
+
+- **WHEN** `plugins/lifecycle/prompts/designer.md` is read
+- **THEN** it starts with `# Your role: designer` and covers spikes outside the worktree, the OpenSpec CLI, the "Verified by" line, editing only `openspec/`, not committing, `check_gate` for build, questions to the lead, and reporting with `send_message_to_thread`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead"`
+
+### Requirement: The shared rules say who edits what
+
+The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say that the lead edits no files and that the designer edits only `openspec/` in the worktree.
+
+#### Scenario: Edit rules by role in the shared rules
+
+- **WHEN** `plugins/lifecycle/prompts/always.md` is read
+- **THEN** it says the lead edits no files and the designer edits only `openspec/`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules say the lead edits no files and the designer edits only the spec"`
+
 ### Requirement: The lead leaves archiving to the app
 
 The lead's instructions for the Done stage SHALL tell it to report what was merged and SHALL NOT tell it to ask the user about archiving, to call `archive_child_threads`, or to tell the user to archive the lead thread from the sidebar. They SHALL say that the app offers the user to archive the task when the lead's turn ends.
@@ -181,3 +221,43 @@ The babysitter's instructions SHALL tell it to send a fix that changes behaviour
 - **WHEN** the babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
 - **THEN** they say a behaviour-changing fix goes to the lead with `send_message_to_thread`, and they contain neither `create_child_thread` nor `Role: implementer`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter sends behaviour fixes to the lead and starts no implementer"`
+
+### Requirement: The lead marks the pull request ready only after review
+
+The lead's instructions SHALL keep the pull request a draft through the PR and review stages, and SHALL tell the lead to mark it ready with `gh pr ready` only after no blocking finding is open and the archive commit is pushed, right before it calls `set_stage` with monitor.
+
+#### Scenario: Ready comes after review, not in the PR stage
+
+- **WHEN** the lead's instructions are read
+- **THEN** the PR section does not tell the lead to run `gh pr ready` and says the pull request stays a draft, and the Review section tells it to run `gh pr ready` after pushing the archive commit and before `set_stage` with monitor
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead marks the pull request ready only after review"`
+
+### Requirement: The reviewer reviews one commit and only reports
+
+The reviewer's instructions SHALL tell it to record the head commit it reviews at the top of the review log, to change no file other than the review log, and never to fix or rewrite code itself.
+
+#### Scenario: Pinned commit and no edits
+
+- **WHEN** the reviewer's instructions are read
+- **THEN** they tell it to write the reviewed head commit SHA into the review log before its findings, and to edit no file except `.pi/task/review-log.md`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer pins the reviewed commit and edits nothing but the review log"`
+
+### Requirement: The reviewer states how each blocking finding was shown
+
+The reviewer's instructions SHALL require every BLOCKING finding to say whether its reproduction was run (with the command and its result) or only reasoned from the code.
+
+#### Scenario: Run or reasoned
+
+- **WHEN** the reviewer's instructions are read
+- **THEN** they require each BLOCKING finding to state whether its reproduction was run, with the command and result, or reasoned
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer says whether each blocking reproduction was run or reasoned"`
+
+### Requirement: The reviewer reports a fallback model
+
+The reviewer's instructions SHALL tell it to say in its report to the lead when its thread shows that it runs on the fallback model, and the lead's instructions SHALL tell the lead to pass that on to the user.
+
+#### Scenario: Fallback is reported up
+
+- **WHEN** the reviewer's and the lead's instructions are read
+- **THEN** the reviewer is told to name the fallback model in its report when its thread says it runs on it, and the lead is told to tell the user that the review ran on the fallback model
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a review on the fallback model is reported to the lead and the user"`

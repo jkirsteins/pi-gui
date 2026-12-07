@@ -1,0 +1,89 @@
+## Purpose
+
+Defines the Claude bridge pi-gui ships, so `claude-bridge/...` models, which the lifecycle's roles and gate check use, work on any profile without the user installing a pi package, while a user's own copy and own settings still take precedence.
+
+## ADDED Requirements
+
+### Requirement: The bundled bridge registers its models on a fresh profile
+
+The system SHALL load its bundled `pi-claude-bridge` in every thread and in the runtime that lists models, so the `claude-bridge` provider and its models are registered when the agent dir lists no packages.
+
+#### Scenario: Fresh agent dir
+
+- **WHEN** a session and the model list are loaded with an agent dir whose settings list no packages, and the bundled bridge is switched on
+- **THEN** the `claude-bridge` provider is registered with at least one model, including `claude-opus-5-5`, in both the session and the model list, and exactly one bridge extension is loaded
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "the bundled bridge registers claude-bridge models with no user packages" packages/pi-sdk-driver/test/bundled-claude-bridge.test.mts`
+
+### Requirement: The bundled bridge runs the claude installed on the machine
+
+The system SHALL point the bundled bridge at the first executable named `claude` on the app's `PATH`, and SHALL leave a `pathToClaudeCodeExecutable` set in the user's `claude-bridge.json` in force.
+
+#### Scenario: claude found on PATH
+
+- **WHEN** a stand-in `claude` script is the only `claude` on `PATH` and a turn runs on a `claude-bridge` model
+- **THEN** the stand-in is launched with that model's `--model` argument
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "the bundled bridge launches the claude found on PATH" packages/pi-sdk-driver/test/bundled-claude-bridge.test.mts`
+
+#### Scenario: The user's own claude path wins
+
+- **WHEN** the user's `claude-bridge.json` sets `pathToClaudeCodeExecutable` to one stand-in script and another stand-in is the `claude` on `PATH`, and a turn runs on a `claude-bridge` model
+- **THEN** only the script named in `claude-bridge.json` is launched
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a claude path in the user's claude-bridge.json wins over the one on PATH" packages/pi-sdk-driver/test/bundled-claude-bridge.test.mts`
+
+### Requirement: A user's own copy replaces the bundled bridge
+
+The system SHALL NOT load the bundled bridge in a session or model list where another copy of `pi-claude-bridge` is loaded, whatever source or scope that copy comes from.
+
+#### Scenario: User package listed in settings
+
+- **WHEN** the agent dir's settings list a local package whose `package.json` is named `pi-claude-bridge`
+- **THEN** exactly one bridge extension is loaded, it is the user's copy, and the `claude-bridge` provider is registered
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a user's own pi-claude-bridge replaces the bundled one" packages/pi-sdk-driver/test/bundled-claude-bridge.test.mts`
+
+### Requirement: The bundled bridge has a built-in switch
+
+The system SHALL list the bundled bridge in Settings > Extensions as the built-in "Claude bridge" with the app-wide built-in switch, and SHALL NOT load it while it is switched off.
+
+#### Scenario: Switched off
+
+- **WHEN** the "Claude bridge" built-in is switched off and a session and the model list are loaded with an agent dir that lists no packages
+- **THEN** no bridge extension is loaded and no `claude-bridge` model is registered
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a switched-off bundled bridge is not loaded" packages/pi-sdk-driver/test/bundled-claude-bridge.test.mts`
+
+#### Scenario: Listed in Settings
+
+- **WHEN** the user opens Settings > Extensions with the bundled bridge enabled for the test
+- **THEN** a built-in named "Claude bridge" is listed and switched on, and switching it off keeps it listed as switched off
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/claude-code-check.spec.ts -g "Claude bridge is a built-in with a switch"`
+
+### Requirement: Claude Code problems are shown before a model call fails
+
+The system SHALL, at startup and when the user asks to check again, run `claude auth status` while the bundled bridge is switched on, and SHALL show a sidebar badge that opens Settings > Providers, with a notice saying what to do, when `claude` is not found or reports it is not logged in. It SHALL show no badge when `claude` reports it is logged in or the bundled bridge is switched off.
+
+#### Scenario: claude not installed
+
+- **WHEN** the app starts with no `claude` on `PATH`
+- **THEN** the sidebar shows the Claude Code badge, clicking it opens Settings > Providers, and the notice says Claude Code is not installed and how to install it
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/claude-code-check.spec.ts -g "a missing claude shows the badge and how to install it"`
+
+#### Scenario: claude not logged in, then logged in
+
+- **WHEN** the app starts with a stand-in `claude` that reports `"loggedIn": false` and exits 1, and after the stand-in is changed to report `"loggedIn": true` the user clicks "Check again" in the notice
+- **THEN** the badge and a notice telling the user to run `claude auth login` are shown at first, and after "Check again" the badge and the notice are gone
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/claude-code-check.spec.ts -g "a logged-out claude shows the badge until a check finds it logged in"`
+
+#### Scenario: Switched off
+
+- **WHEN** the app starts with no `claude` on `PATH` and the "Claude bridge" built-in switched off
+- **THEN** no Claude Code badge is shown and Settings > Providers shows no Claude Code notice
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/claude-code-check.spec.ts -g "no Claude Code badge while the bridge is switched off"`
+
+### Requirement: The packaged app carries the pinned bridge without the native binary
+
+The system SHALL package exactly the `pi-claude-bridge` version pinned in the repository and SHALL NOT package any of the Agent SDK's native platform packages, and the packaged app SHALL register `claude-bridge` models on a fresh profile.
+
+#### Scenario: Packaged app on a fresh profile
+
+- **WHEN** the app is packaged and started with an empty agent dir
+- **THEN** the packaged `pi-claude-bridge` version equals the exact version pinned in `packages/pi-sdk-driver/package.json`, no `@anthropic-ai/claude-agent-sdk-<platform>` package is inside the app, and the model list offers `claude-bridge` models
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:prod:packaged-claude-bridge`

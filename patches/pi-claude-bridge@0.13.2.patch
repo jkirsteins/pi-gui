@@ -1,0 +1,12 @@
+diff --git a/src/cc-child.ts b/src/cc-child.ts
+index 5cc30079e85d99b17e730e789b76c5c0e8e989d0..e1dfb78b6427195a1ff0cb4d394d88a8556b10b0 100644
+--- a/src/cc-child.ts
++++ b/src/cc-child.ts
+@@ -101,6 +101,7 @@ let bundledExecutable: string | null | undefined;
+ // variant is installed and the libc check runs only when both are. Undefined
+ // when none is found: the SDK then reports its own error.
+ export function bundledClaudeExecutable(): string | undefined {
++	if (process.env.PI_GUI_CLAUDE_EXECUTABLE) return process.env.PI_GUI_CLAUDE_EXECUTABLE;
+ 	if (bundledExecutable === undefined) {
+ 		const sdkRequire = createRequire(createRequire(import.meta.url).resolve(SDK_PACKAGE));
+ 		const { platform, arch } = process;

@@ -45,10 +45,13 @@ async function setup(gh: GhReply, confirms = true) {
       name = value;
     },
     appendEntry: () => {},
+    registerFlag: () => {},
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
+    registerFlag: () => {},
+    getFlag: () => undefined,
     events: { emit: (channel: string, data: unknown) => emitted.push({ channel, data }) },
   };
   const ctx = {

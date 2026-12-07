@@ -4,6 +4,7 @@ title: Run the pi runtime and its extensions outside Electron's main process
 status: To Do
 assignee: []
 created_date: '2026-12-06T20:35:01Z'
+updated_date: '2026-12-07T09:07:21Z'
 labels:
   - desktop
   - driver
@@ -36,3 +37,9 @@ Open questions: which driver calls are synchronous today and need an async bound
 - [ ] #4 If the runtime process crashes, the user sees it and the app recovers without losing session history or drafts
 - [ ] #5 Per-session isolation and event ordering are preserved across the process boundary
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: raised while evaluating a bundled memory extension (TASK-202, research in doc-1). Measured example of the problem: pi-hermes-memory under pi-gui's Electron runtime blocks the main thread ~1.3s on its first load (TypeScript compile), 120-430ms per new thread with default settings (synchronous SQLite integrity check), and 0.3-2s per startup while indexing past sessions. The user asked for this task to be the highest priority.
+<!-- SECTION:NOTES:END -->

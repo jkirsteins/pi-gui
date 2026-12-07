@@ -65,3 +65,41 @@ test("packaged app reads MCP server state through its bundled pi", async () => {
     await server.close();
   }
 });
+
+test("packaged app connects the bundled chrome devtools server", async () => {
+  test.setTimeout(180_000);
+  for (const command of ["node", "npm", "npx"]) {
+    expect(await commandOnPath(command, SYSTEM_PATH), command).toBe(false);
+  }
+
+  const userDataDir = await makeUserDataDir("pi-gui-packaged-chrome-devtools-");
+  const workspacePath = await makeWorkspace("packaged-chrome-devtools");
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir);
+  const harness = await launchPackagedDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    testMode: "background",
+    envOverrides: {
+      PATH: SYSTEM_PATH,
+      PI_APP_TEST_EXACT_PATH: "1",
+      PI_APP_TEST_BUNDLED_MCP_SERVERS: JSON.stringify({ "chrome-devtools": true }),
+    },
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await window.keyboard.press(desktopShortcut(","));
+    await window.getByRole("button", { name: "MCP servers", exact: true }).click();
+    const row = window
+      .getByTestId("settings-surface")
+      .locator('[data-testid="mcp-server-row"][data-server-name="chrome-devtools"]');
+    await expect(row.getByTestId("mcp-server-bundled")).toBeVisible();
+    const state = row.getByTestId("mcp-server-state");
+    await expect(state).toHaveAttribute("data-state", "connected", { timeout: 60_000 });
+    await expect(state).toHaveText(/^Connected, \d+ tools$/);
+  } finally {
+    await harness.close();
+  }
+});

@@ -6,28 +6,6 @@ Decides which model and effort each agent role runs on, so implementation is alw
 
 ## Requirements
 
-### Requirement: Model by role
-
-The system SHALL know exactly these roles: lead, implementer, reviewer and PR babysitter. It SHALL run the implementer role on `claude-bridge/claude-sonnet-5-5` and every other role (lead, reviewer, PR babysitter, gate check) on `claude-bridge/claude-opus-5-5`. Every role SHALL run through the `claude-bridge` provider, so usage counts against the Claude plan.
-
-#### Scenario: Implementation runs on Sonnet and everything else on Opus
-
-- **WHEN** the model for each role is looked up in the role table
-- **THEN** the implementer resolves to `claude-sonnet-5-5` and every other role resolves to `claude-opus-5-5`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the implementer runs on Sonnet and every other role on Opus"`
-
-#### Scenario: Every role uses the bridge
-
-- **WHEN** the provider for each role is looked up in the role table
-- **THEN** it is `claude-bridge` for every role
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "every role runs through the Claude Code bridge, so usage counts against the plan"`
-
-#### Scenario: There is no verifier role
-
-- **WHEN** the role list and the role table are read
-- **THEN** the roles are exactly lead, implementer, reviewer and babysitter, and the role table has entries for those roles and the gate check only
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the roles are lead, implementer, reviewer and babysitter, with no verifier"`
-
 ### Requirement: Effort defaults and choice
 
 The system SHALL give every role a default effort, with the lead defaulting to high, and SHALL let the agent that starts a worker choose that worker's effort but never its model.
@@ -88,7 +66,7 @@ The system SHALL read a brief header that is wrapped in backticks, bold markers 
 
 ### Requirement: A thread's role is assigned once
 
-The system SHALL make a thread that receives no brief the task lead, SHALL assign a briefed thread the role in its brief, and SHALL never change a role once assigned. The role SHALL be decided by the thread's first message, also when the plugin first handles the thread at a later message (for example because the plugin was not running when the first message arrived). A thread whose first message is a brief SHALL NOT become a lead.
+The system SHALL make a thread that receives no brief the task lead, SHALL assign a briefed thread the role in its brief, and SHALL never change a role once assigned, except as the requirement "A child thread is never a lead" says. The role SHALL be decided by the thread's first message, also when the plugin first handles the thread at a later message (for example because the plugin was not running when the first message arrived). A thread whose first message is a brief SHALL NOT become a lead.
 
 #### Scenario: Unbriefed thread
 
@@ -158,6 +136,22 @@ The system SHALL refuse a brief that names the removed verifier role, and SHALL 
 - **THEN** the restored assignment is blocked with an error that names "verifier", and after the plain message it is still blocked and not the lead
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a thread that saved a removed role stays blocked and never becomes a lead"`
 
+### Requirement: A designer brief starts a designer
+
+The system SHALL give a thread whose brief starts with `Role: designer | Effort: <effort> | Task: <task>` the designer role, name it `Designer: <task>`, run it on `claude-bridge/claude-opus-5-5` with effort high unless the brief chooses another, and give it the designer instructions.
+
+#### Scenario: The designer defaults to Opus at high effort
+
+- **WHEN** the designer role is resolved without an explicit effort
+- **THEN** its model is `claude-opus-5-5` and its effort is `high`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the designer runs on Opus with high effort by default"`
+
+#### Scenario: A designer thread is named and instructed as a designer
+
+- **WHEN** a thread in an active task worktree receives the first message `Role: designer | Effort: high | Task: Fix x` followed by a brief
+- **THEN** the thread is named `Designer: Fix x`, and its system prompt contains the designer instructions (`# Your role: designer`) and not the lead's
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/role-guard.test.ts "a designer brief makes a designer thread with the designer instructions"`
+
 ### Requirement: A raised effort needs a reason
 
 The system SHALL refuse a brief whose effort is above its role's default effort in the role table unless the brief's second line is `Reason: <text>` with non-empty text. A refused brief SHALL block the thread like any bad brief, with an error that names the effort and says to add a `Reason:` line. A brief at or below its role's default, or with no effort, SHALL need no reason.
@@ -197,3 +191,93 @@ The system SHALL refuse a brief whose effort is above its role's default effort 
 - **WHEN** the `Reason:` line after the header of an implementer brief at `high` is wrapped in backticks, bold markers or after a quote mark
 - **THEN** the thread is an implementer with effort `high`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a Reason line in backticks or bold is still read"`
+
+### Requirement: Model and provider by role
+
+The system SHALL know exactly these roles: lead, designer, implementer, reviewer and PR babysitter. It SHALL run the implementer role on `claude-bridge/claude-sonnet-5-5`, the reviewer role on `openai-codex/gpt-6.2-sol` at high effort, and every other role (lead, designer, PR babysitter, gate check) on `claude-bridge/claude-opus-5-5`. Every role except the reviewer SHALL run through the `claude-bridge` provider, so their usage counts against the Claude plan; the reviewer's usage counts against the ChatGPT plan.
+
+#### Scenario: Implementation runs on Sonnet, review on GPT-6.2 Sol and everything else on Opus
+
+- **WHEN** the model for each role, including the designer, is looked up in the role table
+- **THEN** the implementer resolves to `claude-sonnet-5-5`, the reviewer resolves to provider `openai-codex`, model `gpt-6.2-sol` and effort `high`, and every other role resolves to `claude-opus-5-5`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the implementer runs on Sonnet, the reviewer on GPT-6.2 Sol and every other role on Opus"`
+
+#### Scenario: Every role but the reviewer uses the bridge
+
+- **WHEN** the provider for each role, including the designer, is looked up in the role table
+- **THEN** it is `claude-bridge` for every role except the reviewer, and `openai-codex` for the reviewer
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "every role but the reviewer runs through the Claude Code bridge"`
+
+#### Scenario: There is no verifier role
+
+- **WHEN** the role list and the role table are read
+- **THEN** the roles are exactly lead, designer, implementer, reviewer and babysitter, and the role table has entries for those roles and the gate check only
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the roles are lead, designer, implementer, reviewer and babysitter, with no verifier"`
+
+### Requirement: The reviewer falls back to Opus when its model cannot be used
+
+The system SHALL give the reviewer role the fallback model `claude-bridge/claude-opus-5-5` and no other role a fallback. When a thread takes the reviewer role and its model is unknown or cannot be set (for example because the provider has no sign-in), the system SHALL set the fallback model instead, keep the effort, assign the role, and show a message in that thread that names the reviewer model and the fallback model. The fallback is decided only when the role is assigned.
+
+#### Scenario: Only the reviewer has a fallback
+
+- **WHEN** the role table is read
+- **THEN** the reviewer's fallback is `claude-bridge/claude-opus-5-5` and no other role has a fallback
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "only the reviewer has a fallback model, and it is Opus on the bridge"`
+
+#### Scenario: Reviewer model has no sign-in
+
+- **WHEN** a thread in a task worktree receives the brief `Role: reviewer | Effort: high | Task: Ship it` and setting `openai-codex/gpt-6.2-sol` is refused
+- **THEN** the model set last is `claude-bridge/claude-opus-5-5`, the effort is high, the thread is named "Reviewer: Ship it", its saved role is reviewer, and the thread shows one displayed message that names both `openai-codex/gpt-6.2-sol` and `claude-bridge/claude-opus-5-5`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-model-fallback.test.ts "a reviewer whose OpenAI model cannot be set runs on Opus and says so"`
+
+#### Scenario: Reviewer model is unknown
+
+- **WHEN** a thread receives a reviewer brief and the model registry does not know `openai-codex/gpt-6.2-sol`
+- **THEN** the thread runs on `claude-bridge/claude-opus-5-5` with the reviewer role and shows the fallback message
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-model-fallback.test.ts "a reviewer whose OpenAI model is unknown runs on Opus and says so"`
+
+#### Scenario: Reviewer model is available
+
+- **WHEN** a thread receives a reviewer brief and `openai-codex/gpt-6.2-sol` can be set
+- **THEN** the only model set is `openai-codex/gpt-6.2-sol` and the thread shows no fallback message
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-model-fallback.test.ts "a reviewer with its OpenAI model available runs on it without a fallback message"`
+
+#### Scenario: Neither model can be used
+
+- **WHEN** a thread receives a reviewer brief and neither `openai-codex/gpt-6.2-sol` nor `claude-bridge/claude-opus-5-5` can be set
+- **THEN** the thread is blocked without a role, and the saved error names both models
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-model-fallback.test.ts "a reviewer is blocked when neither its model nor its fallback can be set"`
+
+#### Scenario: Other roles do not fall back
+
+- **WHEN** a thread receives an implementer brief and its model cannot be set
+- **THEN** the thread is blocked as before and no other model is tried
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-model-fallback.test.ts "an implementer whose model cannot be set is blocked and tries no fallback"`
+
+### Requirement: A child thread is never a lead
+
+A thread that pi-gui started for a parent thread (its `pi-gui-parent-session` flag is set) SHALL NOT be a lead. When it next receives a message, its role SHALL come from the brief in its first saved message. With no valid brief there, it SHALL be blocked, and the block error SHALL say it was started by another thread without a valid brief. This SHALL also apply when the thread's saved role is lead. A thread without the flag SHALL be assigned as before.
+
+#### Scenario: A child without a brief is blocked
+
+- **WHEN** a thread in a task worktree with `pi-gui-parent-session` set and no saved role receives the plain first message "Look into the flaky test"
+- **THEN** the thread is blocked and not the lead, its saved role entry is blocked, and the error says it was started by another thread without a brief
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a child thread without a brief is blocked and never leads"`
+
+#### Scenario: A child saved as lead takes the role from its first brief
+
+- **WHEN** a session in a task worktree with `pi-gui-parent-session` set holds the saved role lead, its first saved message is `Role: implementer | Effort: medium | Task: Merge card` followed by brief text, and it receives the plain message "Your turn ended before you finished"
+- **THEN** the thread is assigned the implementer role with task "Merge card" and effort medium, the implementer model from the role table is set, the thread is named "Implementer: Merge card", and the saved role entry says implementer
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a child thread saved as lead takes the role from its first brief"`
+
+#### Scenario: A child saved as lead without a brief is blocked
+
+- **WHEN** a session in a task worktree with `pi-gui-parent-session` set holds the saved role lead and a plain first message, receives a message, and then calls `set_stage`
+- **THEN** the thread is blocked and not the lead, and the `set_stage` call is refused without changing the stage
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a child thread saved as lead without a brief is blocked and cannot change the stage"`
+
+#### Scenario: A thread without a parent leads as before
+
+- **WHEN** a thread in a task worktree without `pi-gui-parent-session` receives the plain first message "Fix the sidebar", and another session without the flag, saved as lead, receives a plain message
+- **THEN** both are the lead
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-role-recovery.test.ts "a thread without a parent leads as before"`

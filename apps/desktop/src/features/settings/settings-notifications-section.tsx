@@ -80,16 +80,6 @@ export function SettingsNotificationsSection({
         description={t("settings.notifications.groupInApp.description")}
       >
         <SettingsRow
-          title={t("settings.notifications.completion.title")}
-          description={t("settings.notifications.completion.description")}
-        >
-          <SettingsSwitch
-            checked={notificationPreferences.backgroundCompletion}
-            label={t("settings.notifications.completion.title")}
-            onChange={(checked) => onSetNotificationPreferences({ backgroundCompletion: checked })}
-          />
-        </SettingsRow>
-        <SettingsRow
           title={t("settings.notifications.failures.title")}
           description={t("settings.notifications.failures.description")}
         >

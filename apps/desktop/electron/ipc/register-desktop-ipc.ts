@@ -15,8 +15,10 @@ import {
   type ChangedFilesResult,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type PupSkillsStatus,
 } from "../../contracts/ipc";
 import type { DesktopAppStore } from "../application/app-store";
+import type { ClaudeCodeCheck } from "../claude-code/claude-code-check";
 import type { McpStatusOwner } from "../mcp/mcp-status-owner";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
@@ -91,6 +93,8 @@ type WorkspaceOwner = Pick<
   | "selectWorkspace"
   | "renameWorkspace"
   | "removeWorkspace"
+  | "hideWorkspaceIcon"
+  | "detectWorkspaceIcon"
   | "reorderWorkspaces"
   | "createWorktree"
   | "removeWorktree"
@@ -164,6 +168,7 @@ type SettingsOwner = Pick<
   | "addMcpServer"
   | "removeMcpServer"
   | "setMcpServerEnabled"
+  | "setBundledMcpServerEnabled"
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
   | "setIntegratedTerminalShell"
@@ -173,6 +178,7 @@ type SettingsOwner = Pick<
 >;
 
 type McpOwner = Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn" | "signOut">;
+type ClaudeCodeOwner = Pick<ClaudeCodeCheck, "get" | "check">;
 type McpCardOwner = Pick<DesktopAppStore, "runMcpCardAction">;
 
 export interface DesktopIpcOwners {
@@ -187,11 +193,14 @@ export interface DesktopIpcOwners {
   readonly settings: SettingsOwner;
   readonly mcp: McpOwner;
   readonly mcpCards: McpCardOwner;
+  readonly claudeCode: ClaudeCodeOwner;
   readonly composerDraftFlush: Pick<PendingComposerDraftFlusher, "acknowledge" | "flush">;
 }
 
 export interface DesktopIpcCapabilities {
   readonly ping: () => string;
+  /** The result of taking the Datadog skills from pup at startup. */
+  readonly pupSkillsStatus: () => PupSkillsStatus;
   readonly theme: ThemeManager;
   readonly editors: EditorService;
   readonly openExternal: (url: string) => Promise<void>;
@@ -304,6 +313,10 @@ export function registerDesktopIpc({
     windows.windowForSender(event.sender);
     return capabilities.ping();
   });
+  ipcMain.handle(desktopIpc.getPupSkillsStatus, (event) => {
+    windows.windowForSender(event.sender);
+    return capabilities.pupSkillsStatus();
+  });
   ipcMain.handle(desktopIpc.getThemeMode, (event) => {
     windows.windowForSender(event.sender);
     return capabilities.theme.getMode();
@@ -364,6 +377,16 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.removeWorkspace, (event, rawWorkspaceId: unknown) =>
     run(event, () =>
       owners.workspace.removeWorkspace(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
+    ),
+  );
+  ipcMain.handle(desktopIpc.hideWorkspaceIcon, (event, rawWorkspaceId: unknown) =>
+    run(event, () =>
+      owners.workspace.hideWorkspaceIcon(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
+    ),
+  );
+  ipcMain.handle(desktopIpc.detectWorkspaceIcon, (event, rawWorkspaceId: unknown) =>
+    run(event, () =>
+      owners.workspace.detectWorkspaceIcon(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
     ),
   );
   ipcMain.handle(desktopIpc.reorderWorkspaces, (event, rawOrder: unknown) =>
@@ -648,6 +671,25 @@ export function registerDesktopIpc({
         ),
       ),
   );
+  ipcMain.handle(
+    desktopIpc.setBundledMcpServerEnabled,
+    (event, rawWorkspaceId: unknown, rawName: unknown, rawEnabled: unknown) =>
+      run(event, () =>
+        owners.settings.setBundledMcpServerEnabled(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectMcpServerName(rawName, "name"),
+          expectBoolean(rawEnabled, "enabled"),
+        ),
+      ),
+  );
+  ipcMain.handle(desktopIpc.getClaudeCodeStatus, (event) => {
+    windows.windowForSender(event.sender);
+    return owners.claudeCode.get();
+  });
+  ipcMain.handle(desktopIpc.checkClaudeCode, (event) => {
+    windows.windowForSender(event.sender);
+    return owners.claudeCode.check();
+  });
   ipcMain.handle(desktopIpc.getMcpStatus, (event, rawWorkspaceId: unknown) => {
     requireWorkspacePath(event, rawWorkspaceId);
     return owners.mcp.get(expectNonEmptyString(rawWorkspaceId, "workspaceId"));
