@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:39:04Z'
+updated_date: '2026-12-07T12:39:36Z'
 labels:
   - mcp
   - desktop
@@ -33,7 +34,7 @@ Decisions made with the user:
 - Servers start on their first tool call and stop when idle (10 minutes, a constant). A thread that never calls a server starts nothing.
 - Server processes never show in the Dock (spiked: launching with the Electron Helper executable gives UIElement instead of Foreground).
 - In scope: pi-gui's bundled local servers and the lifecycle's backlog server (offered over pi's event bus; in plain pi without pi-gui the lifecycle starts it locally as today, so the lifecycle stays generic). Out of scope: remote bundled servers (Vercel, Cloudflare, OpenRouter) and the user's own mcp.json servers, which keep pi's behaviour.
-- A shared browser with per-thread contexts behind a proxy is TASK-208's follow-up, not this task.
+- A shared browser with per-thread contexts behind a proxy is the follow-up spike TASK-215, not this task.
 - No wall-clock checks: idle expiry and clocks are driven by test hooks.
 
 TASK-147 keeps one cross-over scenario ("a family runtime crash leaves shared MCP servers and other families' calls working") and depends on this task for it.
