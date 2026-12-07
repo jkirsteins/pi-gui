@@ -1,11 +1,12 @@
 ---
 id: TASK-204.2
 title: >-
-  Responsive UI 1: shared action helper, slow-main test hook, migrate thread and
-  workspace menus
+  Responsive UI foundation: shared action helper, slow-main test hook, migrate
+  thread and workspace menus
 status: To Do
 assignee: []
 created_date: '2026-12-07T11:14:48Z'
+updated_date: '2026-12-07T11:14:58Z'
 labels:
   - desktop
   - renderer
