@@ -237,3 +237,26 @@ test("a corrupt icns is not usable and none is stored once", async () => {
   await owner.idle();
   expect(scans).toHaveLength(1);
 });
+
+test("detect icon again ignores the retry delay", async () => {
+  const userData = await tempDir("pi-icon-owner-data-");
+  const project = join(await tempDir("pi-icon-owner-project-"), "later");
+  const { owner, scans } = makeOwner(userData, 60_000);
+  await owner.initialize();
+  const ws = workspace("ws-later", project);
+  owner.ensureDetected([ws]);
+  await owner.idle();
+  expect(scans).toHaveLength(1);
+
+  await put(project, "build/icon.png", png());
+  owner.ensureDetected([ws]);
+  await owner.idle();
+  expect(scans).toHaveLength(1);
+
+  await owner.detect(ws);
+  expect(scans).toHaveLength(2);
+  expect((await savedFile(userData)).entries["ws-later"]).toMatchObject({
+    status: "icon",
+    sourcePath: "build/icon.png",
+  });
+});

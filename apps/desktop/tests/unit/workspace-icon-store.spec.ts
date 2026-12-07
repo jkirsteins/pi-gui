@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,4 +91,89 @@ test("icon sources are normalized by kind", async () => {
   expect(await normalizeIcon(join(directory, "f.ico"), options)).toBeUndefined();
   expect(decoded).toHaveLength(count);
   expect((await normalizeIcon(join(directory, "g.png"), options))?.extension).toBe("png");
+});
+
+function recordingDecoder(output: Buffer) {
+  const calls: Buffer[] = [];
+  return {
+    calls,
+    decodeRaster: (bytes: Buffer) => {
+      calls.push(Buffer.from(bytes));
+      return output;
+    },
+  };
+}
+
+function icoWithPng(png: Buffer): Buffer {
+  const ico = Buffer.alloc(6 + 16 + png.length);
+  ico.writeUInt16LE(1, 2);
+  ico.writeUInt16LE(1, 4);
+  ico.writeUInt32LE(png.length, 6 + 8);
+  ico.writeUInt32LE(22, 6 + 12);
+  png.copy(ico, 22);
+  return ico;
+}
+
+function icoWithBmpOnly(): Buffer {
+  const bmp = Buffer.alloc(40 + 16 * 16 * 4);
+  bmp.writeUInt32LE(40, 0);
+  bmp.writeInt32LE(16, 4);
+  bmp.writeInt32LE(32, 8);
+  const ico = Buffer.alloc(6 + 16 + bmp.length);
+  ico.writeUInt16LE(1, 2);
+  ico.writeUInt16LE(1, 4);
+  ico[6] = 16;
+  ico[7] = 16;
+  ico.writeUInt32LE(bmp.length, 6 + 8);
+  ico.writeUInt32LE(22, 6 + 12);
+  bmp.copy(ico, 22);
+  return ico;
+}
+
+test("ico entries are decoded only within the pixel cap", async () => {
+  const directory = await tempDir("pi-icon-ico-");
+  const entry = flatPng(32, 32);
+  await writeFile(join(directory, "small.ico"), icoWithPng(entry));
+  await writeFile(join(directory, "huge.ico"), icoWithPng(makePng(2048, 2048)));
+  await writeFile(join(directory, "bmp.ico"), icoWithBmpOnly());
+
+  const small = recordingDecoder(flatPng(16, 16));
+  const icon = await normalizeIcon(join(directory, "small.ico"), small);
+  expect(icon?.extension).toBe("png");
+  const size = pngSize(icon!.bytes)!;
+  expect(Math.max(size.width, size.height)).toBeLessThanOrEqual(128);
+  expect(small.calls).toHaveLength(1);
+  expect(small.calls[0]!.equals(entry)).toBe(true);
+
+  for (const name of ["huge.ico", "bmp.ico"]) {
+    const stub = recordingDecoder(flatPng(16, 16));
+    expect(await normalizeIcon(join(directory, name), stub), name).toBeUndefined();
+    expect(stub.calls, name).toHaveLength(0);
+  }
+
+  const tooLarge = recordingDecoder(flatPng(256, 256));
+  expect(await normalizeIcon(join(directory, "small.ico"), tooLarge)).toBeUndefined();
+});
+
+test("an icns icon is converted by sips and then decoded", async () => {
+  test.skip(process.platform !== "darwin", "ICNS files are only candidates on macOS");
+  const directory = await tempDir("pi-icon-icns-");
+  await writeFile(join(directory, "source.png"), flatPng(512, 512));
+  execFileSync("/usr/bin/sips", [
+    "-s",
+    "format",
+    "icns",
+    join(directory, "source.png"),
+    "--out",
+    join(directory, "icon.icns"),
+  ]);
+  const stub = recordingDecoder(flatPng(16, 16));
+  const icon = await normalizeIcon(join(directory, "icon.icns"), stub);
+  expect(icon?.extension).toBe("png");
+  const size = pngSize(icon!.bytes)!;
+  expect(Math.max(size.width, size.height)).toBeLessThanOrEqual(128);
+  expect(stub.calls).toHaveLength(1);
+  const decoded = pngSize(stub.calls[0]!);
+  expect(decoded).toBeDefined();
+  expect(Math.max(decoded!.width, decoded!.height)).toBeLessThanOrEqual(256);
 });
