@@ -22,10 +22,12 @@ const git = (cwd: string, ...args: string[]) =>
 const temp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
 
 /** A bare remote, a primary checkout on `jk` and a fake `gh` that lists no pull requests. */
-function setUp(options: { hook?: string; gh?: (primary: string) => string } = {}) {
+function setUp(
+  options: { hook?: string; gh?: (primary: string) => string; primaryName?: string } = {},
+) {
   const base = temp("turn-end-git");
   const remote = join(base, "remote.git");
-  const primary = join(base, "primary");
+  const primary = join(base, options.primaryName ?? "primary");
   git(base, "init", "-q", "--bare", "-b", "jk", remote);
   mkdirSync(primary);
   git(primary, "init", "-q", "-b", "jk");
@@ -44,6 +46,7 @@ function setUp(options: { hook?: string; gh?: (primary: string) => string } = {}
   writeFileSync(join(bin, "gh"), `#!/bin/sh\n${options.gh?.(primary) ?? ""}\necho '[]'\n`);
   chmodSync(join(bin, "gh"), 0o755);
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+  const setGh = (body: string) => writeFileSync(join(bin, "gh"), `#!/bin/sh\n${body}\necho '[]'\n`);
   const exclude = join(primary, ".git", "info", "exclude");
   writeFileSync(exclude, `${readFileSync(exclude, "utf8")}.pi/task/\n`);
   const worktree = (name: string) => {
@@ -81,7 +84,7 @@ function setUp(options: { hook?: string; gh?: (primary: string) => string } = {}
       return undefined;
     }
   };
-  return { base, remote, primary, worktree, turnEnd, remoteHead, calls, pushes };
+  return { base, remote, primary, worktree, turnEnd, remoteHead, calls, pushes, setGh };
 }
 
 test("a worktree's uncommitted work is committed without ignored files and pushed", async () => {
@@ -402,4 +405,77 @@ test("an index lock held by another process is not reported and a hook that ment
   const result = await talky.turnEnd(wt2);
   assert.match(result.report ?? "", /commit failed/);
   assert.match(result.report ?? "", /refused/);
+});
+
+test("a hold stays while a second push destination refuses, even after the first accepted", async () => {
+  const t = setUp();
+  const wt = t.worktree("task");
+  const mirror = join(t.base, "mirror.git");
+  git(t.base, "init", "-q", "--bare", "-b", "jk", mirror);
+  writeFileSync(
+    join(mirror, "hooks", "pre-receive"),
+    "#!/bin/sh\necho mirror refuses >&2\nexit 1\n",
+  );
+  chmodSync(join(mirror, "hooks", "pre-receive"), 0o755);
+  git(t.primary, "remote", "set-url", "--push", "origin", t.remote);
+  git(t.primary, "remote", "set-url", "--add", "--push", "origin", mirror);
+  commitFile(t.primary, "mine.txt");
+  assert.match((await t.turnEnd(wt)).report ?? "", /mirror refuses/);
+  const pushes = t.pushes().length;
+  assert.equal((await t.turnEnd(wt)).report, undefined);
+  commitFile(t.primary, "later.txt");
+  assert.equal((await t.turnEnd(wt)).report, undefined);
+  assert.equal(t.pushes().length, pushes, "the mirror is not retried before the user decides");
+});
+
+test("a hold ends and is reported again when another clone moved the remote after a push by hand", async () => {
+  const t = setUp();
+  const wt = t.worktree("task");
+  commitFile(t.primary, "mine.txt");
+  rejectAll(t);
+  assert.match((await t.turnEnd(wt)).report ?? "", /refused by hook/);
+  rmSync(join(t.remote, "hooks", "pre-receive"));
+  git(t.primary, "push", "-q", t.remote, "jk:jk");
+  const other = join(t.base, "other");
+  git(t.base, "clone", "-q", t.remote, other);
+  commitFile(other, "theirs.txt");
+  git(other, "push", "-q", "origin", "jk");
+  commitFile(t.primary, "later.txt");
+  const pushes = t.pushes().length;
+  const result = await t.turnEnd(wt);
+  assert.ok(t.pushes().length > pushes, "the push is tried again");
+  assert.match(result.report ?? "", /rejected/);
+});
+
+test("a merge that starts while gh runs is not committed", async () => {
+  const t = setUp();
+  commitFile(t.primary, "clash");
+  git(t.primary, "push", "-q", "origin", "jk");
+  git(t.primary, "branch", "other");
+  const wt = t.worktree("task");
+  writeFileSync(join(wt, "clash"), "mine\n");
+  git(wt, "commit", "-q", "-am", "mine");
+  git(t.primary, "push", "-q", "origin", "pi/task");
+  git(t.primary, "checkout", "-q", "other");
+  writeFileSync(join(t.primary, "clash"), "theirs\n");
+  git(t.primary, "commit", "-q", "-am", "theirs");
+  git(t.primary, "checkout", "-q", "jk");
+  const theirs = git(t.primary, "rev-parse", "other");
+  writeFileSync(join(wt, "loose.txt"), "l\n");
+  t.setGh(`git -C '${wt}' cherry-pick --no-commit ${theirs} >/dev/null 2>&1`);
+  const head = git(wt, "rev-parse", "HEAD");
+  const result = await t.turnEnd(wt);
+  assert.equal(result.report, undefined);
+  assert.equal(git(wt, "rev-parse", "HEAD"), head);
+  assert.equal(t.remoteHead("pi/task"), head);
+  assert.match(git(wt, "status", "--porcelain"), /clash/);
+});
+
+test("a primary checkout whose folder name contains a newline is still reached", async () => {
+  const t = setUp({ primaryName: "pri\nmary" });
+  const wt = t.worktree("task");
+  writeFileSync(join(wt, "a.txt"), "a\n");
+  const result = await t.turnEnd(wt);
+  assert.equal(result.report, undefined);
+  assert.equal(t.remoteHead("pi/task"), git(wt, "rev-parse", "HEAD"));
 });
