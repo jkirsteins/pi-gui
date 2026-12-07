@@ -24,9 +24,7 @@ const run = promisify(execFile);
 
 function reply(request: ScriptedChatRequest) {
   const users = userMessages(request);
-  if (users.some((message) => message.includes("Role: implementer"))) {
-    return { text: "Child done" };
-  }
+  if (users[0]?.startsWith("Role: implementer")) return { text: "Child done" };
   if (users.some((message) => message.includes("Push failed at the end of a turn"))) {
     return { text: "Lead saw the push report" };
   }
@@ -98,24 +96,45 @@ test("a worker's rejected push reaches its lead as a message", async () => {
     const childSessionId = String(created.details?.childSessionId);
     const child = await childOf(rig.window, lead, childSessionId);
 
+    const REPORT = "Push failed at the end of a turn";
+    const isLeadRequest = (request: ScriptedChatRequest) =>
+      userMessages(request)[0]?.startsWith("Lead this task.") === true;
+    const isChildRequest = (request: ScriptedChatRequest) =>
+      userMessages(request)[0]?.startsWith("Role: implementer") === true;
+    // The lead's own next model request carries the report; the child's requests never do.
     await expect
       .poll(
         () =>
-          rig.server.requests.some((request) =>
-            userMessages(request).some((message) =>
-              message.includes("Push failed at the end of a turn"),
-            ),
+          rig.server.requests.some(
+            (request) =>
+              isLeadRequest(request) &&
+              userMessages(request).some((message) => message.includes(REPORT)),
           ),
         { timeout: 60_000 },
       )
       .toBe(true);
     const report = rig.server.requests
+      .filter(isLeadRequest)
       .flatMap(userMessages)
-      .find((message) => message.includes("Push failed at the end of a turn"));
+      .find((message) => message.includes(REPORT));
     expect(report).toContain(childSessionId);
     expect(report).toContain("Branch: pi/ship");
     expect(report).toContain("remote: origin");
     expect(report).toContain("refused by hook");
+    const childReports = rig.server.requests
+      .filter(isChildRequest)
+      .flatMap(userMessages)
+      .filter((message) => message.includes(REPORT));
+    expect(childReports).toEqual([]);
+
+    // The report is on the lead's own surface before the child's thread is opened.
+    await rig.window.evaluate(async (target) => {
+      await globalThis.window.piApp?.selectSession(target);
+    }, lead);
+    await expect(rig.window.getByText(REPORT).first()).toBeVisible({ timeout: 30_000 });
+    await expect(rig.window.getByText("Lead saw the push report").first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     await rig.window.evaluate(async (target) => {
       await globalThis.window.piApp?.selectSession(target);
@@ -123,6 +142,7 @@ test("a worker's rejected push reaches its lead as a message", async () => {
     await expect(rig.window.getByText("Your lead was told").first()).toBeVisible({
       timeout: 30_000,
     });
+    await expect(rig.window.getByText(REPORT)).toHaveCount(0);
   } finally {
     await rig.close();
   }
