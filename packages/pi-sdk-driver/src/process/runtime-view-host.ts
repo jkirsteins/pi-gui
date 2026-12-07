@@ -94,7 +94,8 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
       await services.callMain("views.changed", [payload]);
     },
     async onInvalidated({ target, generation }) {
-      await disposeGeneration(generation);
+      // A stalled backend must not hold back the invalidation: revoke first, clean up after.
+      void disposeGeneration(generation).catch(() => undefined);
       await services.callMain("views.invalidated", [target, generation]);
     },
   };

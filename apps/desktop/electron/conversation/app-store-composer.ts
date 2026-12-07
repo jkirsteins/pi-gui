@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parseShellCommand, sessionKey, shellDraftMode } from "@pi-gui/session-driver";
 import type { SessionConfig, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
   ComposerAttachment,
@@ -51,7 +51,7 @@ type ConversationMutableState = Pick<
 >;
 
 type ConversationDriver = Pick<
-  PiSdkDriver,
+  RuntimeDriver,
   | "cancelCurrentRun"
   | "compactSession"
   | "reloadSession"

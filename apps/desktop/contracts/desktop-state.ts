@@ -114,7 +114,15 @@ export interface SessionRecord {
   readonly config?: SessionConfig;
   /** Provider saved in the session file, for a session whose live config is not known yet. */
   readonly modelProvider?: string;
+  /** Set while the pi runtime process of the thread's family is not ready; see RuntimeStatus. */
+  readonly runtimeStatus?: RuntimeStatus;
 }
+
+/**
+ * What the thread view shows while its family's runtime process cannot answer:
+ * starting, restarting after a crash or restart, busy (blocked), or crash-looping.
+ */
+export type RuntimeStatus = "starting" | "restarting" | "busy" | "crashLoop";
 
 export type OrchestrationChildThreadStatus =
   "queued" | "running" | "waiting" | "complete" | "failed";

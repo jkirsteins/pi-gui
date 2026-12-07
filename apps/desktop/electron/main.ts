@@ -14,10 +14,12 @@ import {
 } from "electron";
 import {
   BUNDLED_CLAUDE_BRIDGE_NAME,
-  bundledClaudeBridge,
   findClaudeExecutable,
   isValidHttpBaseUrl,
 } from "@pi-gui/pi-sdk-driver";
+import { createMainHostHandlers } from "./runtime/main-host-handlers";
+import { createRuntimeSpawner } from "./runtime/spawn-runtime";
+import { IDLE_GRACE_ENV } from "./runtime/runtime-config";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -45,7 +47,7 @@ import {
   DESKTOP_EXTENSION_SCHEME,
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
-import { createLifecycleBuiltin, lifecycleRoot } from "./extensions/lifecycle-builtin";
+import { lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -123,6 +125,7 @@ const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
 const silentSessionIds = new Set<string>();
+const signInUrlsOpened: string[] = [];
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -317,6 +320,8 @@ function createTestExtensionContext(sessionRef: SessionRef): ExtensionToolContex
 const OPEN_FOLDER_MENU_ITEM_ID = "file.open-folder";
 const CHECK_FOR_UPDATES_MENU_ITEM_ID = "app.check-for-updates";
 const QUIT_FLUSH_TIMEOUT_MS = 5_000;
+// Inside the quit budget: runtimes asked to stop get this long before they are killed.
+const RUNTIME_QUIT_BUDGET_MS = 3_000;
 // Part of the quit budget above: renderers get this long to send their debounced drafts.
 const DRAFT_FLUSH_TIMEOUT_MS = 2_000;
 const composerDraftFlusher = new PendingComposerDraftFlusher(DRAFT_FLUSH_TIMEOUT_MS);
@@ -385,6 +390,7 @@ function openExternalWebUrl(url: string): boolean {
 
 /** MCP sign-in pages: any https URL, or http only on this machine (a local OAuth server). */
 function openMcpSignInUrl(url: string): void {
+  if (appTestMode) signInUrlsOpened.push(url);
   const parsed = parseExternalWebUrl(url);
   const loopback =
     parsed?.protocol === "http:" &&
@@ -1043,7 +1049,23 @@ app
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
+    const relayToRuntime = (target: SessionRef, method: string, ...params: unknown[]) =>
+      store.runtimeDriver.router
+        .request(target, method, params, { ifRunning: true })
+        .then(() => undefined);
     const extensionViews: DesktopExtensionViewOwner = new DesktopExtensionViewOwner({
+      viewRuntime: {
+        activate: (target, generation, id) =>
+          relayToRuntime(target, "views.activate", target, generation, id),
+        dispose: (target, generation, id) =>
+          relayToRuntime(target, "views.dispose", generation, id),
+        connect: (target, generation, id, connectionId) =>
+          relayToRuntime(target, "views.connect", connectionId, generation, id),
+        receive: (target, connectionId, message) =>
+          relayToRuntime(target, "views.receive", connectionId, message),
+        close: (target, connectionId, reason) =>
+          relayToRuntime(target, "views.close", connectionId, reason),
+      },
       frameDocument: extensionFrameDocument,
       hostAssets: {
         "frame-bridge.js": {
@@ -1072,56 +1094,52 @@ app
     protocol.handle(DESKTOP_EXTENSION_SCHEME, (request) =>
       extensionViews.assetResponse(request.url),
     );
-    const driverOptions: NonNullable<
-      ConstructorParameters<typeof DesktopAppStore>[0]["driverOptions"]
-    > = {
-      onTurnCaptureBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
+    const idleGraceOverride = Number(process.env[IDLE_GRACE_ENV]);
+    const spawnRuntime = createRuntimeSpawner({
+      entryPath: path.join(__dirname, "runtime.js"),
+      baseConfig: {
+        additionalSkillPaths: [pupSkillsDir],
+        turnCaptureTimeoutMs: TURN_CAPTURE_BACKSTOP_MS,
+        lifecycleRoot: lifecycleRoot({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
+        claudeBridgeBundled,
+        execPath: process.execPath,
+        testMode: Boolean(appTestMode),
+      },
+    });
+    const hostHandlers = createMainHostHandlers({
       // The store bounds each capture from when it starts; this only stops a stuck boundary,
       // including one waiting behind another run's capture in the same checkout.
-      turnCaptureTimeoutMs: TURN_CAPTURE_BACKSTOP_MS,
-      desktopExtensions: {
-        onChanged: (runtime) => extensionViews.replaceRuntime(runtime),
-        onInvalidated: ({ target, generation }) =>
-          extensionViews.invalidateRuntime(target, generation),
-      },
+      recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
-      additionalSkillPaths: [pupSkillsDir],
-      builtinExtensions: [
-        {
-          name: "pi-gui-thread-orchestration",
-          displayName: "Thread orchestration",
-          description: "Lets pi start, read and message other pi-gui threads",
-          factory: createOrchestrationRuntimeExtension(orchestrationRuntimeBridge),
-        },
-        {
-          name: "pi-gui-scheduled-tasks",
-          displayName: "Scheduled tasks",
-          description: "Lets pi create and update local pi-gui scheduled tasks",
-          factory: createScheduledTaskRuntimeExtension(scheduledTaskRuntimeBridge, (ctx) => {
-            try {
-              return sessionRefFromExtensionContext(ctx);
-            } catch {
-              return undefined;
-            }
-          }),
-        },
-        createLifecycleBuiltin(
-          lifecycleRoot({
-            isPackaged: app.isPackaged,
-            resourcesPath: process.resourcesPath,
-            appPath: app.getAppPath(),
-          }),
-        ),
-        ...(claudeBridgeBundled ? [bundledClaudeBridge()] : []),
-      ],
-    };
+      views: () => extensionViews,
+      orchestration: orchestrationRuntimeBridge,
+      scheduledTasks: scheduledTaskRuntimeBridge,
+      workspaceOfCaller: (caller) =>
+        store.findSessionRefByCwdAndSessionId(path.resolve(caller.cwd), caller.sessionId)
+          ?.workspaceId,
+      onDiagnostic: (source, message) => console.error("[extension-view]", source, message),
+    });
     store = new DesktopAppStore({
       userDataDir: configuredUserDataDir,
       initialWorkspacePaths: resolveInitialWorkspacePaths(),
       getWindow: () => mainWindow,
       shouldKeepSessionDialogs: (sessionRef) =>
         windowOwner?.isSessionVisibleInAnotherWindow(sessionRef) ?? false,
-      driverOptions,
+      isSessionShown: (sessionRef) => Boolean(windowOwner?.windowShowingSession(sessionRef)),
+      runtime: {
+        spawn: spawnRuntime,
+        hostHandlers,
+        claudeBridgeBundled,
+        idleGraceMs:
+          Number.isFinite(idleGraceOverride) && idleGraceOverride >= 0 ? idleGraceOverride : 60_000,
+        onProcessLost: (refs) => {
+          for (const ref of refs) void extensionViewOwner?.dropTarget(ref);
+        },
+      },
       onBuiltinExtensionToggled: (name) => {
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
@@ -1215,6 +1233,10 @@ app
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
+          runtimeProcesses: () => store.runtimeProcesses(),
+          signInUrlsOpened: () => [...signInUrlsOpened],
+          notificationsMuted: (sessionId: string) =>
+            notificationManager?.isMuted(sessionId) ?? silentSessionIds.has(sessionId),
           handleWindowActivation: () => {
             if (mainWindow) {
               windowOwner.activate(mainWindow);
@@ -1456,7 +1478,13 @@ app.on("before-quit", (event) => {
   // Renderers send their debounced drafts first so the store flush below includes them.
   const flush = composerDraftFlusher
     .flush(windowOwner.allWindows())
-    .then(() => Promise.all([quittingStore.flushPersistence(), extensionViewOwner?.dispose()]))
+    .then(() =>
+      Promise.all([
+        quittingStore.flushPersistence(),
+        extensionViewOwner?.dispose(),
+        quittingStore.shutdownRuntimes(RUNTIME_QUIT_BUDGET_MS),
+      ]),
+    )
     .catch((error: unknown) => {
       console.error("pi-gui: persistence flush failed during quit:", error);
     });

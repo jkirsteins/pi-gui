@@ -7,6 +7,7 @@ import type {
 import type {
   GenerateThreadTitleOptions,
   PickWorkspaceIconOptions,
+  PiSdkDriver,
   RuntimeSupervisor,
   SyncWorkspaceResult,
 } from "@pi-gui/pi-sdk-driver";
@@ -181,11 +182,11 @@ export class RuntimeDriver {
     return this.forSession(ref, "closeSession", ref);
   }
 
-  getTranscript(ref: SessionRef): Promise<unknown> {
+  getTranscript(ref: SessionRef): ReturnType<PiSdkDriver["getTranscript"]> {
     return this.forSession(ref, "getTranscript", ref);
   }
 
-  getSessionSchemaInfo(ref: SessionRef): Promise<unknown> {
+  getSessionSchemaInfo(ref: SessionRef): ReturnType<PiSdkDriver["getSessionSchemaInfo"]> {
     return this.forSession(ref, "getSessionSchemaInfo", ref);
   }
 
@@ -215,7 +216,10 @@ export class RuntimeDriver {
     return this.router.requestWorkspace("getSessionFilePath", [ref]);
   }
 
-  renameWorkspace(workspaceId: WorkspaceId, displayName: string): Promise<unknown> {
+  renameWorkspace(
+    workspaceId: WorkspaceId,
+    displayName: string,
+  ): ReturnType<PiSdkDriver["renameWorkspace"]> {
     return this.router.requestWorkspace("renameWorkspace", [workspaceId, displayName]);
   }
 

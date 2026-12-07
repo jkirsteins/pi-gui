@@ -15,7 +15,9 @@ import type {
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 
-export type RuntimeStatus = "starting" | "restarting" | "busy" | "crashLoop";
+import type { RuntimeStatus } from "../../contracts/desktop-state";
+
+export type { RuntimeStatus };
 type FamilyState = "stopped" | "starting" | "ready" | "busy" | "restarting" | "crashLoop";
 
 export const HEARTBEAT_INTERVAL_MS = 500;
@@ -62,6 +64,8 @@ export interface RuntimeRouterOptions {
   readonly threads: RouterThreads;
   onEvent(event: SessionDriverEvent): Promise<void>;
   onStatusChanged(): void;
+  /** A family's process is gone, with the threads it held open. */
+  onProcessLost?(refs: readonly SessionRef[]): void;
   readonly idleGraceMs: number;
   readonly crashLimit?: number;
   log?(message: string, error?: unknown): void;
@@ -214,7 +218,7 @@ export class RuntimeRouter {
     ref: SessionRef,
     method: string,
     params: readonly unknown[] = [],
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; ifRunning?: boolean },
   ): Promise<T> {
     const family = this.familyFor(ref);
     const result = await this.run<T>(family, ref, method, params, options);
@@ -308,8 +312,11 @@ export class RuntimeRouter {
     ref: SessionRef | undefined,
     method: string,
     params: readonly unknown[],
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; ifRunning?: boolean },
   ): Promise<T> {
+    if (options?.ifRunning && family.state !== "ready" && family.state !== "busy") {
+      throw new RuntimeExitedError("The pi runtime is not running");
+    }
     family.inFlight += 1;
     this.cancelIdle(family);
     try {
@@ -505,6 +512,7 @@ export class RuntimeRouter {
     this.stopHeartbeat(instance);
     if (family.process !== instance) return;
     family.process = undefined;
+    this.options.onProcessLost?.([...instance.opened.values()]);
     if (instance.expected) {
       this.setState(family, "stopped");
       return;
@@ -712,6 +720,17 @@ export class RuntimeRouter {
       default:
         return undefined;
     }
+  }
+
+  /** Whether any family shows a status now. */
+  hasStatus(): boolean {
+    return [...this.families.values()].some(
+      (family) =>
+        family.state === "starting" ||
+        family.state === "restarting" ||
+        family.state === "busy" ||
+        family.state === "crashLoop",
+    );
   }
 
   /** What the app reports for tests and diagnostics. */

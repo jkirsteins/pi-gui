@@ -1,5 +1,5 @@
 import { sessionKey } from "@pi-gui/session-driver";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type {
   CreateSessionOptions,
@@ -38,7 +38,7 @@ export interface WorkspaceStateView {
 }
 
 type WorkspaceDriver = Pick<
-  PiSdkDriver,
+  RuntimeDriver,
   | "archiveSession"
   | "archiveSessionIfIdle"
   | "createSession"

@@ -5,7 +5,7 @@ import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import {
   applyHostUiRequestToExtensionUiState,
   type BundledMcpServer,
@@ -17,10 +17,20 @@ import {
   type PickWorkspaceIconOptions,
   isExtensionUiDialogRequest,
   type McpCliResult,
-  PiSdkDriver,
-  type PiSdkDriverConfig,
+  findBuiltinExtension,
+  generateThreadTitle,
+  pickWorkspaceIcon,
   SessionLeasedError,
 } from "@pi-gui/pi-sdk-driver";
+import { createCatalogHostHandlers, type HostHandler } from "@pi-gui/pi-sdk-driver/process";
+import { builtinIdentities } from "../runtime/builtin-identities";
+import { RuntimeDriver } from "../runtime/runtime-driver";
+import {
+  RuntimeRouter,
+  type RuntimeProcessInfo,
+  type RuntimeRouterOptions,
+  type RouterClock,
+} from "../runtime/runtime-families";
 import type { SessionCatalogEntry } from "@pi-gui/catalogs";
 import {
   resolveSelectedSessionIdFromCatalog,
@@ -201,6 +211,16 @@ type ExtensionUiDialogRequest = Extract<
   readonly requestId: string;
   readonly timeoutMs?: number;
 };
+export interface DesktopRuntimeOptions {
+  readonly spawn: RuntimeRouterOptions["spawn"];
+  /** Main's answers to calls from the runtime, besides the catalog's. */
+  readonly hostHandlers: Readonly<Record<string, HostHandler>>;
+  readonly claudeBridgeBundled: boolean;
+  readonly idleGraceMs: number;
+  readonly clock?: RouterClock;
+  readonly onProcessLost?: (refs: readonly SessionRef[]) => void;
+}
+
 export interface DesktopAppStoreOptions {
   readonly userDataDir: string;
   readonly initialWorkspacePaths: readonly string[];
@@ -208,15 +228,10 @@ export interface DesktopAppStoreOptions {
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
   /** A built-in extension was switched on or off in Settings. */
   readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
-  readonly driverOptions?: Pick<
-    PiSdkDriverConfig,
-    | "additionalSkillPaths"
-    | "builtinExtensions"
-    | "desktopExtensions"
-    | "onTurnCaptureBoundary"
-    | "openUrl"
-    | "turnCaptureTimeoutMs"
-  >;
+  /** How main reaches the runtime processes that run pi. */
+  readonly runtime: DesktopRuntimeOptions;
+  /** Whether a window shows the thread; a shown thread keeps its runtime process. */
+  readonly isSessionShown?: (sessionRef: SessionRef) => boolean;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
@@ -286,7 +301,10 @@ export class DesktopAppStore {
   /** Cached session schema info (version-skew flag) projected onto the transcript payload. */
   private readonly sessionSchemaInfoCache = new Map<string, SessionSchemaInfo>();
   private readonly sessionSchemaInfoInFlight = new Set<string>();
-  private readonly driver: PiSdkDriver;
+  private readonly driver: RuntimeDriver;
+  private readonly runtimeRouter: RuntimeRouter;
+  private readonly builtinNames: readonly { name: string; extensionPath?: string }[];
+  private projectedRuntimeStatus = false;
   private readonly catalogStore: JsonCatalogStore;
   private readonly worktreeManager: GitWorktreeManager;
   private readonly worktreeRoot: string;
@@ -345,28 +363,79 @@ export class DesktopAppStore {
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
-    const driverOptions: PiSdkDriverConfig = {
-      catalogStorage: this.catalogStore,
-      ...(options.driverOptions ?? {}),
-      isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
-      bundledMcpServers: () =>
-        this.bundledMcpServers.filter((server) => this.isBundledMcpServerEnabled(server.name)),
-      extensionFlagValuesForSession: (sessionRef) =>
+    const runtime = options.runtime;
+    this.builtinNames = builtinIdentities({ claudeBridgeBundled: runtime.claudeBridgeBundled });
+    const isSessionShown = options.isSessionShown ?? (() => false);
+    this.runtimeRouter = new RuntimeRouter({
+      spawn: runtime.spawn,
+      ...(runtime.clock ? { clock: runtime.clock } : {}),
+      hostHandlers: {
+        ...createCatalogHostHandlers(this.catalogStore),
+        ...runtime.hostHandlers,
+      },
+      runtimeConfig: () => ({
+        disabledBuiltins: [...this.disabledBuiltinExtensions],
+        bundledMcpServers: this.bundledMcpServers
+          .filter((server) => this.isBundledMcpServerEnabled(server.name))
+          .map(({ name, config }) => ({ name, config })),
+      }),
+      sessionFlags: (sessionRef) =>
         flagsForOpening(
           sessionRef,
           this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
           this.state.orchestrationChildren,
           (name) => !this.disabledBuiltinExtensions.has(name),
         ),
-      ...(options.generateThreadTitleOverride
-        ? { generateThreadTitleOverride: options.generateThreadTitleOverride }
-        : {}),
-      ...(options.pickWorkspaceIconOverride
-        ? { pickWorkspaceIconOverride: options.pickWorkspaceIconOverride }
-        : {}),
-    };
-
-    this.driver = new PiSdkDriver(driverOptions);
+      parentOf: (sessionRef) => {
+        const link = this.state.orchestrationChildren.find(
+          (child) =>
+            child.childWorkspaceId === sessionRef.workspaceId &&
+            child.childSessionId === sessionRef.sessionId,
+        );
+        return link
+          ? { workspaceId: link.parentWorkspaceId, sessionId: link.parentSessionId }
+          : undefined;
+      },
+      threads: {
+        isInUse: (sessionRef) =>
+          isSessionShown(sessionRef) ||
+          this.isSelectedSession(sessionRef) ||
+          this.sessionFromState(sessionRef)?.status === "running" ||
+          this.getQueuedComposerMessages(sessionRef).length > 0 ||
+          (this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs
+            .length ?? 0) > 0,
+        isRunning: (sessionRef) => this.sessionFromState(sessionRef)?.status === "running",
+        queuedMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
+        closeQuestions: (refs) => this.dropQuestionsOfExitedRuntime(refs),
+        markNotRunning: (sessionRef) => this.markSessionInterrupted(sessionRef),
+      },
+      onEvent: async () => undefined,
+      onStatusChanged: () => {
+        this.emit();
+      },
+      ...(runtime.onProcessLost ? { onProcessLost: runtime.onProcessLost } : {}),
+      idleGraceMs: runtime.idleGraceMs,
+      log: (message, error) => console.warn(`[runtime] ${message}`, error),
+    });
+    this.driver = new RuntimeDriver(this.runtimeRouter, {
+      catalog: this.catalogStore,
+      generateThreadTitle: async (workspace, titleOptions) => {
+        const override = await options.generateThreadTitleOverride?.(workspace, titleOptions);
+        return override !== undefined
+          ? override
+          : generateThreadTitle(workspace, titleOptions, {
+              agentDir: dirname(resolveGlobalSettingsPath()),
+            });
+      },
+      pickWorkspaceIcon: async (workspace, iconOptions) => {
+        const override = await options.pickWorkspaceIconOverride?.(workspace, iconOptions);
+        return override !== undefined
+          ? override
+          : pickWorkspaceIcon(workspace, iconOptions, {
+              agentDir: dirname(resolveGlobalSettingsPath()),
+            });
+      },
+    });
     this.worktreeRoot = join(options.userDataDir, "worktrees");
     this.isAppWorktreePath = appWorktreeRootMatcher(this.worktreeRoot);
     this.worktreeManager = new GitWorktreeManager({
@@ -1985,7 +2054,7 @@ export class DesktopAppStore {
     filePath: string,
     enabled: boolean,
   ): Promise<DesktopAppState> {
-    const builtinName = this.driver.runtimeSupervisor.builtinExtensionName(filePath);
+    const builtinName = findBuiltinExtension(this.builtinNames as never, filePath)?.name;
     if (builtinName) {
       return this.setBuiltinExtensionEnabled(workspaceId, builtinName, enabled);
     }
@@ -2126,7 +2195,7 @@ export class DesktopAppStore {
     if (!ws) {
       throw new Error(`Unknown workspace: ${workspaceId}`);
     }
-    const listing = this.driver.runtimeSupervisor.listMcpServers(ws);
+    const listing = await this.driver.runtimeSupervisor.listMcpServers(ws);
     const configured = new Set(listing.servers.map((server) => mcpNamespace(server.name)));
     return {
       globalConfigPath: withHomeAsTilde(listing.globalConfigPath),
@@ -2159,10 +2228,12 @@ export class DesktopAppStore {
   }
 
   /** Every server name the folder's `mcp.json` files define, switched on or off. */
-  listMcpServerNames(workspaceId: string): readonly string[] {
+  async listMcpServerNames(workspaceId: string): Promise<readonly string[]> {
     const ws = this.workspaceRefFromState(workspaceId);
     return ws
-      ? this.driver.runtimeSupervisor.listMcpServers(ws).servers.map((server) => server.name)
+      ? (await this.driver.runtimeSupervisor.listMcpServers(ws)).servers.map(
+          (server) => server.name,
+        )
       : [];
   }
 
@@ -2210,18 +2281,22 @@ export class DesktopAppStore {
   }
 
   /** Whether the folder's `mcp.json` files hold a server that is switched on. */
-  hasEnabledMcpServers(workspaceId: string): boolean {
+  async hasEnabledMcpServers(workspaceId: string): Promise<boolean> {
     const ws = this.workspaceRefFromState(workspaceId);
     return ws
-      ? this.driver.runtimeSupervisor.listMcpServers(ws).servers.some((server) => server.enabled)
+      ? (await this.driver.runtimeSupervisor.listMcpServers(ws)).servers.some(
+          (server) => server.enabled,
+        )
       : false;
   }
 
   /** The folder's servers that sign in with OAuth, by name and scope. */
-  listMcpOAuthServers(workspaceId: string): readonly {
-    readonly name: string;
-    readonly scope: McpServerScope;
-  }[] {
+  async listMcpOAuthServers(workspaceId: string): Promise<
+    readonly {
+      readonly name: string;
+      readonly scope: McpServerScope;
+    }[]
+  > {
     const ws = this.workspaceRefFromState(workspaceId);
     return ws ? this.driver.runtimeSupervisor.listMcpOAuthServers(ws) : [];
   }
@@ -4715,14 +4790,117 @@ export class DesktopAppStore {
     // happens to climb back past the renderer's high-water mark. Stamp the
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
-    this.state = { ...this.state, revision: this.publishRevision };
+    this.state = this.withRuntimeStatus({ ...this.state, revision: this.publishRevision });
     // Same reasoning as projectStateForView: listeners only read the snapshot or
     // send it over IPC, so it does not need a defensive deep copy.
     const snapshot = this.state;
     for (const listener of this.listeners) {
       listener(snapshot);
     }
+    this.runtimeRouter.usageChanged();
     return snapshot;
+  }
+
+  /** Projects each family's runtime status onto its threads. */
+  private withRuntimeStatus(state: DesktopAppState): DesktopAppState {
+    const active = this.runtimeRouter.hasStatus();
+    if (!active && !this.projectedRuntimeStatus) {
+      return state;
+    }
+    this.projectedRuntimeStatus = active;
+    return {
+      ...state,
+      workspaces: state.workspaces.map((workspace) => ({
+        ...workspace,
+        sessions: workspace.sessions.map((session) => {
+          const status = this.runtimeRouter.statusOf({
+            workspaceId: workspace.id,
+            sessionId: session.id,
+          });
+          if (status === session.runtimeStatus) {
+            return session;
+          }
+          const { runtimeStatus: _previous, ...rest } = session;
+          return status ? { ...rest, runtimeStatus: status } : rest;
+        }),
+      })),
+    };
+  }
+
+  /** A runtime process exited: its families' questions have nobody to answer them. */
+  private dropQuestionsOfExitedRuntime(sessionRefs: readonly SessionRef[]): void {
+    for (const sessionRef of sessionRefs) {
+      const uiState = this.sessionState.extensionUiBySession.get(sessionKey(sessionRef));
+      if (!uiState || uiState.pendingDialogs.length === 0) {
+        continue;
+      }
+      for (const dialog of uiState.pendingDialogs) {
+        this.clearExtensionDialogTimeout(sessionRef, dialog.requestId);
+      }
+      uiState.pendingDialogs = [];
+      this.state = this.syncDerivedSessionState(
+        { ...this.state, revision: this.state.revision + 1 },
+        sessionRef,
+      );
+    }
+    this.emit();
+  }
+
+  /** The turn a crashed runtime was running is over: the thread is idle, its queue kept. */
+  private markSessionInterrupted(sessionRef: SessionRef): void {
+    const workspace = this.state.workspaces.find((entry) => entry.id === sessionRef.workspaceId);
+    const session = workspace?.sessions.find((entry) => entry.id === sessionRef.sessionId);
+    if (!workspace || !session) {
+      return;
+    }
+    const key = sessionKey(sessionRef);
+    void this.handleSessionEvent(
+      {
+        type: "sessionUpdated",
+        sessionRef,
+        timestamp: new Date().toISOString(),
+        snapshot: {
+          ref: sessionRef,
+          workspace: {
+            workspaceId: workspace.id,
+            path: workspace.path,
+            displayName: workspace.name,
+          },
+          title: session.title,
+          status: "idle",
+          updatedAt: session.updatedAt,
+          ...(session.preview ? { preview: session.preview } : {}),
+          ...(this.sessionState.sessionConfigBySession.get(key)
+            ? { config: this.sessionState.sessionConfigBySession.get(key) }
+            : {}),
+          ...(this.sessionState.sessionUsageBySession.get(key)
+            ? { usage: this.sessionState.sessionUsageBySession.get(key) }
+            : {}),
+          queuedMessages: this.getQueuedComposerMessages(sessionRef),
+        },
+      },
+      key,
+    );
+  }
+
+  /** The runtime processes now running, for tests and diagnostics. */
+  runtimeProcesses(): RuntimeProcessInfo[] {
+    return this.runtimeRouter.processes();
+  }
+
+  /** Restart pi for a busy thread's family, or Restart after the crash guard stopped restarts. */
+  restartRuntime(sessionRef: SessionRef): void {
+    this.runtimeRouter.restart(sessionRef);
+  }
+
+  /** Quit: ends every runtime process, killing a blocked one when the budget ends. */
+  shutdownRuntimes(budgetMs: number): Promise<void> {
+    return this.runtimeRouter.shutdownAll(budgetMs);
+  }
+
+  /** What each runtime process held and how a view relays to it (see DesktopExtensionViewOwner). */
+  get runtimeDriver(): RuntimeDriver {
+    return this.driver;
   }
 
   publishSelectedTranscript(): void {
