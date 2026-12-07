@@ -26,6 +26,7 @@ import { changeLockError, nextAssignment, toAssignment, type Assignment } from "
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
+import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
@@ -34,8 +35,8 @@ import {
   changeDir,
   designToBuild,
   merged,
-  pushedState,
-  reviewClear,
+  monitorEntry,
+  reviewEntry,
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
@@ -250,6 +251,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     }
   }
 
+  function muteIfWorker(ctx: ExtensionContext): void {
+    if (notificationDecision(assignment).muted) {
+      pi.events.emit("pi-gui:notifications-muted", {
+        sessionId: ctx.sessionManager.getSessionId(),
+      });
+    }
+  }
+
   function remember(next: Assignment): void {
     assignment = next;
     pi.appendEntry(ROLE_ENTRY, next);
@@ -305,6 +314,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     firstRunDone = ctx.sessionManager
       .getEntries()
       .some((entry) => (entry as { type: string }).type === "message");
+    muteIfWorker(ctx);
     if (place.noOpenSpec) showStatus(ctx, OFF_STATUS);
     await registerBacklog(place);
   });
@@ -361,19 +371,33 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (next.kind === "role" && brief) {
       // The model is set once, here. A model the user picks afterwards is left alone.
       const target = resolveRole(brief.role, roleTable, brief.effort);
-      const model = ctx.modelRegistry.find(target.provider, target.modelId);
-      if (!model || !(await pi.setModel(model))) {
-        remember({
-          kind: "blocked",
-          error: `Model ${target.provider}/${target.modelId} for role ${brief.role} is not available.`,
+      const trySet = async (m: { provider: string; modelId: string }) => {
+        const model = ctx.modelRegistry.find(m.provider, m.modelId);
+        return model !== undefined && (await pi.setModel(model));
+      };
+      const primary = `${target.provider}/${target.modelId}`;
+      if (!(await trySet(target))) {
+        const fb = target.fallback;
+        const fallback = fb ? `${fb.provider}/${fb.modelId}` : undefined;
+        if (!fb || !(await trySet(fb))) {
+          remember({
+            kind: "blocked",
+            error: `Model ${primary}${fallback ? ` and its fallback ${fallback}` : ""} for role ${brief.role} ${fallback ? "are" : "is"} not available.`,
+          });
+          return;
+        }
+        pi.sendMessage({
+          customType: "lifecycle-model-fallback",
+          content: `The ${brief.role} role runs on ${fallback} because ${primary} is not available (no sign-in or unknown model). To use ${primary}, sign in with /login ${target.provider} and start the role again.`,
+          display: true,
         });
-        return;
       }
       pi.setThinkingLevel(target.effort as never);
       pi.setSessionName(
         sessionName(brief.role, brief.task, undefined, readState(p.checkout.root)?.backlogTask),
       );
       remember({ kind: "role", role: brief.role, task: brief.task, effort: target.effort });
+      muteIfWorker(ctx);
       return;
     }
     if (next.kind === "role") {
@@ -698,12 +722,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           ? buildToPr(root, state.change, nodeExec, state.approvedSpec)
           : needChange();
       case "review":
-        return pushedState(root, nodeExec);
-      case "monitor": {
-        const review = reviewClear(root);
-        const pushed = await pushedState(root, nodeExec);
-        return { ok: review.ok && pushed.ok, failures: [...review.failures, ...pushed.failures] };
-      }
+        return reviewEntry(root, nodeExec);
+      case "monitor":
+        return monitorEntry(root, nodeExec);
       case "done":
         return merged(root, nodeExec);
       default:
@@ -934,12 +955,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
       const closing = input.outcome !== undefined;
       if (closing) {
-        if (input.outcome !== "closed") return text('Unknown outcome. The only outcome is "closed".');
+        if (input.outcome !== "closed")
+          return text('Unknown outcome. The only outcome is "closed".');
         if (target !== "done")
           return text('An outcome goes only with stage "done". The task state is unchanged.');
         const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-        if (!reason)
-          return text('Closing needs a "reason". The task state is unchanged.');
+        if (!reason) return text('Closing needs a "reason". The task state is unchanged.');
         const gate = await closable(root, nodeExec);
         if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
         const approved = await ctx.ui.confirm(
@@ -961,8 +982,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       // A closed task at done needs the merged gate to become a merged one.
       const reopensAsMerged = !closing && target === "done" && current.outcome === "closed";
       const forward =
-        reopensAsMerged ||
-        (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
+        reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
       const report: string[] = [];
       if (forward) {
         const gate = await scriptGate(place, target, next);

@@ -97,6 +97,7 @@ import { useComposerDraftSync } from "../features/conversation/hooks/use-compose
 import { useSessionComposer } from "../features/conversation/hooks/use-session-composer";
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
+import { WorkspaceEmptyPanel } from "../features/threads/workspace-empty-panel";
 
 export default function App() {
   const desktop = useDesktopAppState();
@@ -1010,6 +1011,7 @@ export default function App() {
             ),
           )}
           onSetActiveView={setActiveView}
+          onOpenSkills={openSkills}
           onOpenSettings={openSettings}
           onArchiveSession={threadMenu.archive}
           onSelectSession={sidebarDrawer.thenDismiss(handleSelectSession)}
@@ -1299,26 +1301,12 @@ export default function App() {
               ) : null}
             </>
           ) : selectedWorkspace ? (
-            <section className="canvas canvas--empty">
-              <div className="empty-panel">
-                <div className="session-header__eyebrow">Workspace</div>
-                <h1>{selectedWorkspace.name}</h1>
-                <p>Create a thread for this folder, then jump between sessions from the sidebar.</p>
-                <div className="empty-panel__actions">
-                  <button
-                    className="button button--primary"
-                    type="button"
-                    onClick={() =>
-                      newThread.openSurface(
-                        selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id,
-                      )
-                    }
-                  >
-                    New thread
-                  </button>
-                </div>
-              </div>
-            </section>
+            <WorkspaceEmptyPanel
+              workspace={selectedWorkspace}
+              onNewThread={() =>
+                newThread.openSurface(selectedWorkspace.rootWorkspaceId ?? selectedWorkspace.id)
+              }
+            />
           ) : (
             <section className="canvas canvas--empty">
               <div className="empty-panel">

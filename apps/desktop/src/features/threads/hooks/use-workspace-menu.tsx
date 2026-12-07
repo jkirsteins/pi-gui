@@ -37,6 +37,8 @@ export interface WorkspaceMenuState {
   readonly submitRename: (workspace: WorkspaceRecord) => void;
   readonly cancelRename: () => void;
   readonly removeWorkspace: (workspace: WorkspaceRecord) => void;
+  readonly hideIcon: (workspace: WorkspaceRecord) => void;
+  readonly detectIcon: (workspace: WorkspaceRecord) => void;
   readonly createWorktree: (
     workspaceId: string,
     fromSessionWorkspaceId?: string,
@@ -156,6 +158,28 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     );
   };
 
+  const hideIcon = (workspace: WorkspaceRecord) => {
+    if (!api) {
+      return;
+    }
+    void updateSnapshot(setSnapshot, () => api.hideWorkspaceIcon(workspace.id)).catch(
+      (error: unknown) => {
+        console.error("[renderer] hideWorkspaceIcon failed", error);
+      },
+    );
+  };
+
+  const detectIcon = (workspace: WorkspaceRecord) => {
+    if (!api) {
+      return;
+    }
+    void updateSnapshot(setSnapshot, () => api.detectWorkspaceIcon(workspace.id)).catch(
+      (error: unknown) => {
+        console.error("[renderer] detectWorkspaceIcon failed", error);
+      },
+    );
+  };
+
   const createWorktree = (
     workspaceId: string,
     fromSessionWorkspaceId?: string,
@@ -218,6 +242,8 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     submitRename,
     cancelRename,
     removeWorkspace,
+    hideIcon,
+    detectIcon,
     createWorktree,
     removeWorktree,
     selectWorkspace,

@@ -1,10 +1,10 @@
 ---
 id: TASK-82
 title: Notify only when work is done or action is needed, and only from the lead
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T13:04:36Z'
-updated_date: '2026-12-06T21:35:11Z'
+updated_date: '2026-12-07T08:50:14Z'
 labels:
   - notifications
   - lifecycle
@@ -58,3 +58,9 @@ Related: TASK-22 (parent told when a child finishes) - once the lead is woken by
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: quiet-notifications. Decided in discuss: workers notify for nothing (dialogs included); the lead notifies only for its cards, its failures, reaching monitor (once) and done (through the archive offer card), never on a turn end; threads without a role keep failures and dialogs but lose finished-run notifications; the Background completion setting is removed.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #38 (merge commit f8d59e46), OpenSpec change quiet-notifications (archived as 2026-12-07-quiet-notifications, main spec openspec/specs/desktop-notifications/spec.md). No thread notifies on a finished run; workers never notify (lifecycle plugin mutes them via pi-gui:notifications-muted); the lead notifies only for its dialogs (including the merge and archive offer cards), warning/error notices and failures; the Background completion setting is removed. Follow-ups: TASK-191, TASK-192, TASK-193, TASK-199.
+<!-- SECTION:FINAL_SUMMARY:END -->

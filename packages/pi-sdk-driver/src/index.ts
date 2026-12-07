@@ -9,6 +9,7 @@ export type {
   ExtensionUiWidgetState,
 } from "./extension-ui-state.js";
 export type { BuiltinExtension } from "./builtin-extensions.js";
+export type { BundledMcpServer, BundledMcpServers } from "./bundled-mcp-extension.js";
 export {
   BUNDLED_CLAUDE_BRIDGE_NAME,
   bundledClaudeBridge,
@@ -28,6 +29,7 @@ export { SessionLeasedError } from "./session-lease.js";
 export type { LeaseInfo } from "./session-lease.js";
 export { RUNTIME_SCHEMA_VERSION } from "./session-schema.js";
 export type { GenerateThreadTitleOptions } from "./thread-title-generator.js";
+export type { PickWorkspaceIconOptions } from "./workspace-icon-picker.js";
 export type {
   PiDesktopExtensionObserver,
   PiDesktopExtensionRuntime,
@@ -39,4 +41,11 @@ export type {
   NewMcpServer,
 } from "./mcp-config.js";
 export { resolveBundledPiCliPath, runMcpCli } from "./mcp-cli.js";
+export {
+  BundledMcpSignInCancelledError,
+  readBundledMcpStatus,
+  signInBundledMcpServer,
+  signOutBundledMcpServer,
+} from "./bundled-mcp.js";
+export type { BundledMcpServerState, BundledMcpSignInOptions } from "./bundled-mcp.js";
 export type { McpCliResult, RunMcpCliOptions } from "./mcp-cli.js";

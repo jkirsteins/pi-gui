@@ -30,6 +30,15 @@ export function specFingerprint(root: string, change: string): string {
   return hash.digest("hex");
 }
 
+function prDraft(stdout: string): boolean | undefined {
+  try {
+    const draft = (JSON.parse(stdout) as { isDraft?: unknown }).isDraft;
+    return typeof draft === "boolean" ? draft : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function prState(stdout: string): string {
   try {
     return String((JSON.parse(stdout) as { state?: unknown }).state ?? "");
@@ -138,6 +147,37 @@ export async function buildToPr(
   return result(failures);
 }
 
+/** The pull request must be a draft to enter review. */
+export async function reviewEntry(root: string, exec: Exec): Promise<GateResult> {
+  const pushed = await pushedState(root, exec);
+  const failures = [...pushed.failures];
+  const pr = await exec("gh", ["pr", "view", "--json", "isDraft"], { cwd: root });
+  const draft = pr.code === 0 ? prDraft(pr.stdout) : undefined;
+  if (draft === undefined) {
+    failures.push("The draft state of the pull request could not be read, so review cannot start.");
+  } else if (!draft) {
+    failures.push(
+      "The pull request must stay a draft until review is finished. Run: gh pr ready --undo",
+    );
+  }
+  return result(failures);
+}
+
+/** Monitor needs a clear review, everything pushed and a pull request that is marked ready. */
+export async function monitorEntry(root: string, exec: Exec): Promise<GateResult> {
+  const failures = [...reviewClear(root).failures, ...(await pushedState(root, exec)).failures];
+  const pr = await exec("gh", ["pr", "view", "--json", "isDraft"], { cwd: root });
+  const draft = pr.code === 0 ? prDraft(pr.stdout) : undefined;
+  if (draft === undefined) {
+    failures.push(
+      "The draft state of the pull request could not be read, so monitor cannot start.",
+    );
+  } else if (draft) {
+    failures.push("The pull request is still a draft. Run: gh pr ready");
+  }
+  return result(failures);
+}
+
 /** The review log lists findings as `- [ ] BLOCKING: ...` until they are closed with `[x]`. */
 export function reviewClear(root: string): GateResult {
   const path = join(taskDir(root), "review-log.md");
@@ -172,7 +212,9 @@ export async function closable(root: string, exec: Exec): Promise<GateResult> {
   if (pr.code !== 0) {
     return `${pr.stdout}\n${pr.stderr}`.includes("no pull requests found")
       ? result([])
-      : result([`The pull request state could not be read, so the task is not closed:\n${tail(pr)}`]);
+      : result([
+          `The pull request state could not be read, so the task is not closed:\n${tail(pr)}`,
+        ]);
   }
   const state = prState(pr.stdout);
   if (state === "CLOSED") return result([]);

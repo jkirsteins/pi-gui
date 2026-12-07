@@ -41,6 +41,8 @@ export interface SessionCatalogEntry {
   archivedAt?: string;
   previewSnippet?: string;
   sessionFilePath?: string;
+  /** Provider of the last model_change in the session file, so the model vendor is known without opening the session. */
+  provider?: string;
   status: SessionStatus;
   /**
    * The last run was stopped (pi reported it aborted) while this reply entry was the newest

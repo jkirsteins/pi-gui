@@ -65,6 +65,10 @@ export interface WorkspaceOwnerHost {
   setActiveSession(sessionRef: SessionRef): void;
   seedSession(snapshot: SessionSnapshot): void;
   unpinSession(sessionRef: SessionRef): void;
+  readonly workspaceIcons: {
+    detect(workspaceId: string): Promise<void>;
+    hide(workspaceId: string): Promise<void>;
+  };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -122,6 +126,8 @@ export interface WorkspaceOwner {
   addWorkspace(path: string): Promise<DesktopAppState>;
   renameWorkspace(workspaceId: string, displayName: string): Promise<DesktopAppState>;
   removeWorkspace(workspaceId: string): Promise<DesktopAppState>;
+  hideWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
+  detectWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
   selectWorkspace(workspaceId: string): Promise<DesktopAppState>;
   selectSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   renameSession(target: WorkspaceSessionTarget, title: string): Promise<DesktopAppState>;
@@ -154,6 +160,10 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     addWorkspace: (path) => addWorkspace(store, path),
     renameWorkspace: (workspaceId, displayName) => renameWorkspace(store, workspaceId, displayName),
     removeWorkspace: (workspaceId) => removeWorkspace(store, workspaceId),
+    hideWorkspaceIcon: (workspaceId) =>
+      changeWorkspaceIcon(store, store.workspaceIcons.hide, workspaceId),
+    detectWorkspaceIcon: (workspaceId) =>
+      changeWorkspaceIcon(store, store.workspaceIcons.detect, workspaceId),
     selectWorkspace: (workspaceId) => selectWorkspace(store, workspaceId),
     selectSession: (target) => selectSession(store, target),
     renameSession: (target, title) => renameSession(store, target, title),
@@ -259,6 +269,18 @@ async function removeWorkspace(
     return store.refreshState(
       fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), workspaceId),
     );
+  });
+}
+
+async function changeWorkspaceIcon(
+  store: WorkspaceOwnerHost,
+  change: (workspaceId: string) => Promise<void>,
+  workspaceId: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  return store.withErrorHandling(async () => {
+    await change(workspaceId);
+    return store.refreshState({ clearLastError: true });
   });
 }
 
