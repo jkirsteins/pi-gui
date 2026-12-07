@@ -36,6 +36,11 @@ const electronExecutablePath = require("electron") as string;
 const REAL_AUTH_ENV_VAR = "PI_APP_REAL_AUTH";
 // Quit is bounded at a few seconds in main; past this the app is stuck, not slow.
 const APP_EXIT_TIMEOUT_MS = 30_000;
+// After `will-quit` pi-gui's own quit work is done and only Electron tearing down its processes
+// is left. On a heavily loaded machine that alone was measured at up to about 40 s (exit code 0),
+// so it gets this much longer before the app counts as stuck.
+const APP_TEARDOWN_GRACE_MS = 90_000;
+const WILL_QUIT_MARKER = "[test quit] will-quit";
 const APP_OUTPUT_TAIL_LINES = 40;
 const REAL_AUTH_SOURCE_DIR_ENV_VAR = "PI_APP_REAL_AUTH_SOURCE_DIR";
 const REQUIRED_REAL_AUTH_FILES = ["auth.json"] as const;
@@ -257,8 +262,11 @@ async function waitForDesktopRendererPage(
 function createDesktopHarness(electronApp: ElectronApplication): DesktopHarness {
   let page: Page | undefined;
   const outputTail: string[] = [];
+  let reachedWillQuit = false;
   electronApp.process().stderr?.on("data", (chunk: Buffer) => {
-    outputTail.push(...chunk.toString("utf8").split("\n").filter(Boolean));
+    const text = chunk.toString("utf8");
+    if (text.includes(WILL_QUIT_MARKER)) reachedWillQuit = true;
+    outputTail.push(...text.split("\n").filter(Boolean));
     outputTail.splice(0, Math.max(0, outputTail.length - APP_OUTPUT_TAIL_LINES));
   });
 
@@ -337,6 +345,16 @@ function createDesktopHarness(electronApp: ElectronApplication): DesktopHarness 
         .then(() => true);
       const exited = await Promise.race([closed, timedOut]).finally(() => clearTimeout(timer));
       if (exited) return;
+      if (reachedWillQuit) {
+        let graceTimer: NodeJS.Timeout | undefined;
+        const graceOver = new Promise<false>((resolveGrace) => {
+          graceTimer = setTimeout(() => resolveGrace(false), APP_TEARDOWN_GRACE_MS);
+        });
+        const exitedLate = await Promise.race([closed, graceOver]).finally(() =>
+          clearTimeout(graceTimer),
+        );
+        if (exitedLate) return;
+      }
       closed.catch(() => undefined);
       const appProcess = electronApp.process();
       const exitState =
@@ -357,7 +375,9 @@ function createDesktopHarness(electronApp: ElectronApplication): DesktopHarness 
       }
       throw new Error(
         [
-          `The app did not finish closing within ${APP_EXIT_TIMEOUT_MS / 1000} s of quitting, so it was killed. The app ${exitState}.`,
+          reachedWillQuit
+            ? `The app reached will-quit but did not exit within ${(APP_EXIT_TIMEOUT_MS + APP_TEARDOWN_GRACE_MS) / 1000} s of quitting, so it was killed. The app ${exitState}.`
+            : `The app did not finish closing within ${APP_EXIT_TIMEOUT_MS / 1000} s of quitting, so it was killed. The app ${exitState}.`,
           `Processes left in its group:\n${leftovers}`,
           `Last app output:\n${outputTail.join("\n")}`,
         ].join("\n"),

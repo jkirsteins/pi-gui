@@ -34,6 +34,8 @@ import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
+import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
 import { TurnCheckpointStore } from "./workbench/checkpoint-store";
@@ -78,6 +80,7 @@ import {
   platformShortcutModifier,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type PupSkillsStatus,
 } from "../contracts/ipc";
 import {
   assertComposerImageBytes,
@@ -1016,6 +1019,18 @@ app
           reject: (error: Error) => void;
         }
       | undefined;
+    // Before the first thread starts, so every thread loads the skills of the pup installed now.
+    const pupSkillsDir = path.join(configuredUserDataDir, "pup-skills");
+    const pupSkillsStatus: PupSkillsStatus = await installPupSkills({
+      dir: pupSkillsDir,
+      env: process.env,
+    }).catch((error: unknown) => ({
+      state: "failed" as const,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    if (pupSkillsStatus.state !== "ok") {
+      console.warn("[main] Datadog skills from pup are unavailable:", pupSkillsStatus);
+    }
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
@@ -1061,6 +1076,7 @@ app
           extensionViews.invalidateRuntime(target, generation),
       },
       openUrl: openMcpSignInUrl,
+      additionalSkillPaths: [pupSkillsDir],
       builtinExtensions: [
         {
           name: "pi-gui-thread-orchestration",
@@ -1103,6 +1119,11 @@ app
       },
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
+      bundledMcpServers: bundledMcpServers({
+        env: process.env,
+        execPath: process.execPath,
+        chromeDevtoolsBin: resolveChromeDevtoolsMcpBin({ isPackaged: app.isPackaged }),
+      }),
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
     windowOwner = new WindowOwner(store, {
@@ -1128,6 +1149,18 @@ app
         },
         signInFinished: (result) => store.mcpSignInFinished(result),
         now: () => Date.now(),
+        bundled: {
+          servers: () =>
+            store.listBundledMcpServers().map((server) => ({
+              name: server.name,
+              enabled: store.isBundledMcpServerEnabled(server.name),
+            })),
+          configuredNames: (workspaceId) => store.listMcpServerNames(workspaceId),
+          read: (workspaceId, names) => store.readBundledMcpStatus(workspaceId, names),
+          signIn: (workspaceId, name, options) =>
+            store.signInBundledMcpServer(workspaceId, name, options),
+          signOut: (workspaceId, name) => store.signOutBundledMcpServer(workspaceId, name),
+        },
       },
       { staleAfterMs: mcpStaleAfterMs() },
     );
@@ -1261,6 +1294,7 @@ app
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {
+        pupSkillsStatus: () => pupSkillsStatus,
         ping: () =>
           devReloadMarkersEnabled
             ? `pi desktop ready:${MAIN_DEV_RELOAD_MARKER}`

@@ -56,6 +56,7 @@ import {
   useClaudeCodeStatus,
 } from "../claude-code/use-claude-code-status";
 import { useMcpStatus } from "../mcp/use-mcp-status";
+import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle, type ThreadStage } from "./stage-title";
 import {
@@ -107,6 +108,7 @@ interface SidebarProps {
   ) => Promise<DesktopAppState>;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
+  readonly onOpenSkills: (workspaceId?: string) => void;
   readonly onOpenSettings: (workspaceId?: string, section?: SettingsSection) => void;
   readonly onArchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
@@ -175,6 +177,7 @@ export function Sidebar(props: SidebarProps) {
     updateSnapshot,
     onNewThread,
     onSetActiveView,
+    onOpenSkills,
     onOpenSettings,
     onArchiveSession,
     onSelectSession,
@@ -191,6 +194,12 @@ export function Sidebar(props: SidebarProps) {
     mcpStatus?.servers?.filter(
       (server) => server.state === "needs-auth" || server.state === "failed",
     ).length ?? 0;
+  const pupSkillsStatus = usePupSkillsStatus();
+  const pupNeedsAttention = pupSkillsStatus !== undefined && pupSkillsStatus.state !== "ok";
+  // The sidebar mounts again on every return from Settings, and both states arrive over IPC after
+  // it does, so these say when its badges reflect a loaded state (tests wait on them).
+  const mcpBadgeState =
+    mcpStatus?.servers === undefined ? "loading" : mcpStatus.checking ? "checking" : "ready";
   const { status: claudeCodeStatus } = useClaudeCodeStatus();
   const claudeCodeAttention = claudeCodeNeedsAttention(claudeCodeStatus);
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(
@@ -473,7 +482,13 @@ export function Sidebar(props: SidebarProps) {
   }
 
   return (
-    <aside className="sidebar" id="primary-sidebar" style={sidebarWidthStyle}>
+    <aside
+      className="sidebar"
+      data-mcp-status={mcpBadgeState}
+      data-pup-state={pupSkillsStatus?.state ?? "loading"}
+      id="primary-sidebar"
+      style={sidebarWidthStyle}
+    >
       <PaneResizeHandle
         className="sidebar__resize-handle"
         label="Sidebar width"
@@ -729,7 +744,7 @@ export function Sidebar(props: SidebarProps) {
           </DndContext>
         )}
       </div>
-      {mcpAttentionCount > 0 || claudeCodeAttention ? (
+      {mcpAttentionCount > 0 || pupNeedsAttention || claudeCodeAttention ? (
         <div className="sidebar__footer">
           {claudeCodeAttention ? (
             <button
@@ -751,6 +766,17 @@ export function Sidebar(props: SidebarProps) {
             >
               <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
               <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
+            </button>
+          ) : null}
+          {pupNeedsAttention ? (
+            <button
+              className="sidebar__mcp-attention"
+              type="button"
+              data-testid="pup-attention-badge"
+              onClick={() => onOpenSkills(mcpWorkspaceId)}
+            >
+              <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+              <span>{t("pup.attention")}</span>
             </button>
           ) : null}
         </div>

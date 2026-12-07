@@ -69,6 +69,7 @@ import {
   settingsPackageManager,
 } from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
+import { bundledMcpExtension, type BundledMcpServers } from "./bundled-mcp-extension.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -183,6 +184,13 @@ export interface PiSdkDriverOptions {
   readonly builtinExtensions?: readonly BuiltinExtension[];
   /** Opens MCP sign-in pages; pi opens the platform browser when omitted. */
   readonly openUrl?: (url: string) => void;
+  /** MCP servers the app adds to every session; read each time a session loads or reloads. */
+  readonly bundledMcpServers?: BundledMcpServers;
+  /**
+   * Skill folders the app provides, loaded after the user's own: pi keeps the first skill of a
+   * name, so a user's skill of the same name wins.
+   */
+  readonly additionalSkillPaths?: readonly string[];
   /** Read each time a session loads or reloads its extensions; defaults to enabled. */
   readonly isBuiltinExtensionEnabled?: BuiltinExtensionEnabled;
   /**
@@ -368,6 +376,8 @@ export class SessionSupervisor {
   private readonly isBuiltinEnabled: BuiltinExtensionEnabled;
   private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
+  private readonly bundledMcp: InlineExtension | undefined;
+  private readonly additionalSkillPaths: readonly string[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
@@ -414,6 +424,10 @@ export class SessionSupervisor {
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
+    this.bundledMcp = options.bundledMcpServers
+      ? bundledMcpExtension(options.bundledMcpServers)
+      : undefined;
+    this.additionalSkillPaths = options.additionalSkillPaths ?? [];
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
@@ -441,11 +455,15 @@ export class SessionSupervisor {
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
       resourceLoaderOptions: {
+        ...(this.additionalSkillPaths.length > 0
+          ? { additionalSkillPaths: [...this.additionalSkillPaths] }
+          : {}),
         ...(this.builtinExtensionsOverride
           ? { extensionsOverride: this.builtinExtensionsOverride }
           : {}),
         extensionFactories: [
           ...this.piAddons,
+          ...(this.bundledMcp ? [this.bundledMcp] : []),
           ...this.builtinExtensions,
           {
             name: "pi-gui-plan-limits",
