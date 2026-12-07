@@ -27,10 +27,12 @@ interface Repo {
   destinations: Record<string, string | null>;
   /** A tag at the same commit whose name ends in refs/heads/<branch>. */
   decoyTag: boolean;
-  /** Pairs "a>b" meaning commit a is an ancestor of commit b. */
-  ancestors: string[];
-  /** Commits a destination has that this repository does not have (`merge-base` exits 128). */
-  unknownObjects: string[];
+  /** `ls-remote` fails with this exit code. */
+  lsRemoteError?: number;
+  /** Runs when a commit is made, as an operation starting before the push. */
+  onCommit?: () => void;
+  /** Runs when `gh` is called, as an operation starting while the plugin waits. */
+  onGh?: () => void;
   /** Runs when a push is attempted, before it succeeds or fails. */
   onPush?: (r: Repo) => void;
   detached: boolean;
@@ -48,8 +50,6 @@ const repo = (over: Partial<Repo> = {}): Repo => ({
   pushError: false,
   destinations: { "git@example.invalid:o/r.git": "c1" },
   decoyTag: false,
-  ancestors: [],
-  unknownObjects: [],
   detached: false,
   ...over,
 });
@@ -83,7 +83,10 @@ function world(repos: Record<string, Repo>) {
     calls.push(line);
     everyCall.push(line);
     const r = repos[dir];
-    if (cmd === "gh") return ok(JSON.stringify(r?.prs ?? []));
+    if (cmd === "gh") {
+      r?.onGh?.();
+      return ok(JSON.stringify(r?.prs ?? []));
+    }
     if (!r) return bad("not a repo");
     const [sub, ...rest] = args;
     const head = r.commits.at(-1) ?? "";
@@ -122,6 +125,7 @@ function world(repos: Record<string, Repo>) {
         return ok();
       case "commit":
         if (r.commitError) return bad(r.commitError);
+        r.onCommit?.();
         r.dirty = [];
         r.commits.push(`c${(commitCount += 1)}`);
         return ok();
@@ -135,19 +139,13 @@ function world(repos: Record<string, Repo>) {
         return ok();
       }
       case "ls-remote": {
+        if (r.lsRemoteError) return bad("fatal: unable to access", r.lsRemoteError);
         const url = rest[rest.indexOf("--") + 1]!;
         const sha = r.destinations[url];
         const lines: string[] = [];
         if (r.decoyTag) lines.push(`${head}\trefs/tags/v/refs/heads/${r.branch}`);
         if (sha) lines.push(`${sha}\trefs/heads/${r.branch}`);
         return ok(lines.join("\n"));
-      }
-      case "merge-base": {
-        const [, older, newer] = rest;
-        if (newer === "HEAD" || newer!.startsWith("refs/heads/"))
-          return r.commits.includes(older!) ? ok() : bad("", 1);
-        if (r.unknownObjects.includes(newer!)) return bad("fatal: Not a valid commit name", 128);
-        return r.ancestors.includes(`${older}>${newer}`) ? ok() : bad("", 1);
       }
       default:
         return bad(`unexpected git ${sub}`);
@@ -181,6 +179,16 @@ const ran = (calls: string[], prefix: string) => calls.filter((c) => c.startsWit
 const mutating = (calls: string[]) =>
   ran(calls, "git commit").length + ran(calls, "git push").length;
 const PUSH = "git push --porcelain -- origin refs/heads/pi/task:refs/heads/pi/task";
+
+const IN_PROGRESS_KINDS = [
+  "MERGE_HEAD",
+  "CHERRY_PICK_HEAD",
+  "REVERT_HEAD",
+  "REBASE_HEAD",
+  "sequencer",
+  "rebase-merge",
+  "rebase-apply",
+];
 
 const cases: Record<string, () => Promise<void>> = {};
 const defineCase = (name: string, body: () => Promise<void>) => {
@@ -313,113 +321,6 @@ defineCase(
   },
 );
 
-defineCase("a primary checkout that is only behind is not pushed", async () => {
-  const w = world({
-    [WT]: repo(),
-    [PRIMARY]: repo({ branch: "jk", commits: ["c1"], tracking: ["c1", "c2", "c3"] }),
-  });
-  const { calls, report } = await run(w);
-  assert.equal(ran(calls, "git push").length, 0);
-  assert.equal(report, undefined);
-});
-
-defineCase(
-  "after a failed push the checkout is left alone until it is pushed by hand",
-  async () => {
-    // The primary checkout is rejected; a thread of another task and a lead respect the hold.
-    const repos = {
-      [WT]: repo(),
-      [WT2]: repo({ branch: "pi/other" }),
-      [PRIMARY]: repo({ branch: "jk", commits: ["c1", "c2"], pushError: true }),
-    };
-    const w = world(repos);
-    const first = await run(w);
-    assert.match(first.report ?? "", /rejected/);
-    assert.match(readFileSync(w.holdFile, "utf8"), /jk/);
-    const pushes = () => ran(w.calls, "git push").length;
-    const before = pushes();
-    repos[PRIMARY]!.commits.push("c3");
-    for (const [role, wt, id] of [
-      ["lead", WT, "sess-1"],
-      ["implementer", WT2, "sess-2"],
-      ["reviewer", WT, "sess-3"],
-    ] as const) {
-      const later = await run(w, role, wt, id);
-      assert.equal(later.report, undefined, role);
-    }
-    assert.equal(pushes(), before, "no further push for the held checkout");
-
-    // Pushed by hand: the remote has the work, so the next turn end clears the hold and pushes.
-    repos[PRIMARY]!.tracking = [...repos[PRIMARY]!.commits];
-    repos[PRIMARY]!.destinations = { [URL]: "c3" };
-    repos[PRIMARY]!.pushError = false;
-    assert.equal((await run(w)).report, undefined);
-    assert.equal(readFileSync(w.holdFile, "utf8").includes("jk"), false, "hold cleared");
-    repos[PRIMARY]!.commits.push("c4");
-    assert.equal((await run(w)).report, undefined);
-    assert.equal(pushes(), before + 1);
-    assert.deepEqual(repos[PRIMARY]!.tracking, repos[PRIMARY]!.commits);
-    await heldWorktreeStaysAlone();
-  },
-);
-
-async function heldWorktreeStaysAlone() {
-  const repos = {
-    [WT]: repo({ dirty: [" M a"], commitError: "pre-commit hook failed" }),
-    [PRIMARY]: repo({ branch: "jk" }),
-  };
-  const w = world(repos);
-  const first = await run(w);
-  assert.match(first.report ?? "", /commit failed/);
-  const attempts = () => ran(w.calls, "git commit").length;
-  assert.equal(attempts(), 1);
-  // A lead's turn end sees uncommitted changes: the hold must stay.
-  assert.equal((await run(w, "lead", WT, "sess-lead")).report, undefined);
-  repos[WT]!.commitError = undefined;
-  // An implementer of the same task, with another session, does not retry the commit.
-  assert.equal((await run(w, "implementer", WT, "sess-other")).report, undefined);
-  assert.equal(attempts(), 1);
-  assert.deepEqual(repos[WT]!.dirty, [" M a"]);
-  // Once the work is committed by hand and on the remote, the hold ends by itself.
-  repos[WT]!.dirty = [];
-  repos[WT]!.tracking = [...repos[WT]!.commits];
-  await run(w);
-  repos[WT]!.dirty = [" M b"];
-  await run(w);
-  assert.equal(attempts(), 2);
-}
-
-defineCase("a push done by hand that leaves the tracking ref stale ends the hold", async () => {
-  const repos = {
-    [WT]: repo(),
-    [PRIMARY]: repo({ branch: "jk", commits: ["c1", "c2"], pushError: true }),
-  };
-  const w = world(repos);
-  assert.match((await run(w)).report ?? "", /rejected/);
-  // Pushed by URL: the remote has c2, but the remote-tracking ref still lacks it.
-  repos[PRIMARY]!.destinations = { [URL]: "c2" };
-  repos[PRIMARY]!.pushError = false;
-  assert.equal((await run(w)).report, undefined);
-  assert.equal(readFileSync(w.holdFile, "utf8").includes("jk"), false);
-  repos[PRIMARY]!.commits.push("c3");
-  assert.equal((await run(w)).report, undefined);
-  assert.equal(repos[PRIMARY]!.tracking.at(-1), "c3");
-
-  // A new commit made before the next turn end: the remote has the held commit, an ancestor.
-  const again = {
-    [WT]: repo(),
-    [PRIMARY]: repo({ branch: "jk", commits: ["c1", "c2"], pushError: true }),
-  };
-  const w2 = world(again);
-  assert.match((await run(w2)).report ?? "", /rejected/);
-  again[PRIMARY]!.commits.push("c3");
-  again[PRIMARY]!.destinations = { [URL]: "c2" };
-  again[PRIMARY]!.ancestors = ["c2>c2"];
-  again[PRIMARY]!.pushError = false;
-  assert.equal((await run(w2)).report, undefined);
-  assert.equal(again[PRIMARY]!.tracking.at(-1), "c3");
-});
-
 defineCase("a failed commit is reported and an index lock is not", async () => {
   const repos = {
     [WT]: repo({ dirty: [" M a"], commitError: "pre-commit hook failed" }),
@@ -476,42 +377,123 @@ defineCase("work on a branch whose pull request is merged is reported, not pushe
 });
 
 defineCase(
-  "a failed push whose branch is already at HEAD on the remote is not reported",
+  "while a hold stands no thread commits, pushes or reports for that checkout",
   async () => {
-    const w = world({
+    const repos = {
       [WT]: repo(),
-      [PRIMARY]: repo({
-        branch: "jk",
-        commits: ["c1", "c2"],
-        pushError: true,
-        destinations: { [URL]: "c2" },
-      }),
-    });
-    const { report } = await run(w);
-    assert.equal(report, undefined);
-    assert.equal(existsSync(w.holdFile), false);
+      [WT2]: repo({ branch: "pi/other" }),
+      [PRIMARY]: repo({ branch: "jk", commits: ["c1", "c2"], pushError: true }),
+    };
+    const w = world(repos);
+    const first = await run(w);
+    assert.match(first.report ?? "", /rejected/);
+    const holds = readFileSync(w.holdFile, "utf8");
+    assert.deepEqual(Object.keys(JSON.parse(holds)), [`${PRIMARY}\njk`]);
+    const hold = Object.values(JSON.parse(holds) as Record<string, Record<string, string>>)[0]!;
+    assert.deepEqual(Object.keys(hold).sort(), [
+      "at",
+      "branch",
+      "checkout",
+      "reason",
+      "sessionId",
+      "worktree",
+    ]);
+    assert.equal(hold.worktree, WT);
+    assert.equal(hold.sessionId, "sess-1");
+
+    // The held checkout gets a new commit and the remote now accepts pushes; a thread of another
+    // task and a lead and a reviewer settle. Nothing runs against the primary checkout.
+    repos[PRIMARY]!.commits.push("c3");
+    repos[PRIMARY]!.pushError = false;
+    repos[PRIMARY]!.tracking = [...repos[PRIMARY]!.commits];
+    const mark = w.calls.length;
+    for (const [role, wt, id] of [
+      ["lead", WT, "sess-1"],
+      ["implementer", WT2, "sess-2"],
+      ["reviewer", WT, "sess-3"],
+    ] as const) {
+      assert.equal((await run(w, role, wt, id)).report, undefined, role);
+    }
+    const later = w.calls.slice(mark);
+    assert.equal(mutating(later) + ran(later, "git add").length + ran(later, "gh").length, 0);
+    assert.equal(readFileSync(w.holdFile, "utf8"), holds);
+
+    // A held, dirty worktree is not committed by a committing role either.
+    const dirty = {
+      [WT]: repo({ dirty: [" M a"], commitError: "pre-commit hook failed" }),
+      [PRIMARY]: repo({ branch: "jk" }),
+    };
+    const w2 = world(dirty);
+    assert.match((await run(w2)).report ?? "", /commit failed/);
+    dirty[WT]!.commitError = undefined;
+    const marker = w2.calls.length;
+    assert.equal((await run(w2, "implementer", WT, "sess-other")).report, undefined);
+    assert.equal((await run(w2, "lead")).report, undefined);
+    const afterHold = w2.calls.slice(marker);
+    assert.equal(
+      mutating(afterHold) + ran(afterHold, "git add").length + ran(afterHold, "gh").length,
+      0,
+    );
+    assert.deepEqual(dirty[WT]!.dirty, [" M a"]);
   },
 );
 
 defineCase(
-  "a failed push is reported when only another ref, another push URL or no branch has the commit",
+  "a failed push counts as done only when every push destination is exactly at the local tip",
   async () => {
-    const wrong: Array<Partial<Repo>> = [
-      { destinations: { [URL]: null }, decoyTag: true },
-      { destinations: { [URL]: "c2", "git@example.invalid:o/mirror.git": null } },
-      { destinations: { [URL]: "c1" } },
+    const MIRROR = "git@example.invalid:o/mirror.git";
+    const cases: Array<{ over: Partial<Repo>; done: boolean }> = [
+      { over: { destinations: { [URL]: "c2" } }, done: true },
+      { over: { destinations: { [URL]: "c2", [MIRROR]: "c2" } }, done: true },
+      { over: { destinations: { [URL]: "c2", [MIRROR]: null } }, done: false },
+      { over: { destinations: { [URL]: "c2", [MIRROR]: "c1" } }, done: false },
+      { over: { destinations: { [URL]: null }, decoyTag: true }, done: false },
+      { over: { destinations: { [URL]: "c1" } }, done: false },
+      { over: { destinations: { [URL]: "c3" } }, done: false },
+      { over: { destinations: { [URL]: "c2" }, lsRemoteError: 128 }, done: false },
+      { over: { destinations: {} }, done: false },
     ];
-    for (const over of wrong) {
+    for (const { over, done } of cases) {
       const w = world({
         [WT]: repo(),
         [PRIMARY]: repo({ branch: "jk", commits: ["c1", "c2"], pushError: true, ...over }),
       });
       const { report } = await run(w);
-      assert.match(report ?? "", /rejected/, JSON.stringify(over));
-      assert.ok(existsSync(w.holdFile));
+      assert.equal(report === undefined, done, JSON.stringify(over));
+      assert.equal(existsSync(w.holdFile), !done, JSON.stringify(over));
+      if (!done) assert.match(report ?? "", /rejected/, JSON.stringify(over));
     }
   },
 );
+
+defineCase("a git operation that starts while gh runs stops the commit and the push", async () => {
+  const kinds = [...IN_PROGRESS_KINDS, "unmerged"];
+  for (const kind of kinds) {
+    for (const shape of ["dirty", "ahead"] as const) {
+      const repos = {
+        [WT]: shape === "dirty" ? repo({ dirty: [" M a"] }) : repo({ commits: ["c1", "c2"] }),
+        [PRIMARY]: repo({ branch: "jk" }),
+      };
+      const w = world(repos);
+      repos[WT]!.onGh = () => {
+        if (kind === "unmerged") repos[WT]!.unmerged = "100644 abc 1\tclash\n";
+        else w.mark(WT, kind);
+      };
+      const { report, calls } = await run(w);
+      const label = `${kind} ${shape}`;
+      assert.equal(report, undefined, label);
+      assert.equal(
+        ran(calls, "git add").length +
+          ran(calls, "git commit").length +
+          ran(calls, "git push").length,
+        0,
+        label,
+      );
+      assert.equal(existsSync(w.holdFile), false, label);
+      assert.equal(repos[WT]!.dirty.length, shape === "dirty" ? 1 : 0, label);
+    }
+  }
+});
 
 defineCase("a failed scan is reported, not read as nothing to push", async () => {
   const repos = {
@@ -579,67 +561,6 @@ defineCase("a linked worktree is required before anything is committed", async (
   assert.equal(mutating(w.calls) + ran(w.calls, "git add").length, 0);
 });
 
-defineCase(
-  "a held push whose remote moved to a commit unknown here is tried and reported again",
-  async () => {
-    const repos = {
-      [WT]: repo(),
-      [PRIMARY]: repo({
-        branch: "jk",
-        commits: ["c1", "c2"],
-        pushError: true,
-        destinations: { [URL]: "zz" },
-        unknownObjects: ["zz", "yy"],
-      }),
-    };
-    const w = world(repos);
-    assert.match((await run(w)).report ?? "", /rejected/);
-    const pushes = () => ran(w.calls, "git push").length;
-    const before = pushes();
-    // Nothing changed on the remote: the lead was told, so nothing is tried or said again.
-    repos[PRIMARY]!.commits.push("c3");
-    assert.equal((await run(w)).report, undefined);
-    assert.equal(pushes(), before);
-    // Another clone pushed after the report: the hold ends, the push is tried and refused again.
-    repos[PRIMARY]!.destinations = { [URL]: "yy" };
-    const again = await run(w);
-    assert.equal(pushes(), before + 1);
-    assert.match(again.report ?? "", /rejected/);
-  },
-);
-
-defineCase(
-  "a hold stays while any push destination lacks the work, even if the tracking ref has it",
-  async () => {
-    const MIRROR = "git@example.invalid:o/mirror.git";
-    const repos = {
-      [WT]: repo(),
-      [PRIMARY]: repo({
-        branch: "jk",
-        commits: ["c1", "c2"],
-        pushError: true,
-        destinations: { [URL]: "c2", [MIRROR]: null },
-        onPush: (r) => {
-          r.tracking = [...r.commits];
-        },
-      }),
-    };
-    const w = world(repos);
-    assert.match((await run(w)).report ?? "", /rejected/);
-    const pushes = () => ran(w.calls, "git push").length;
-    const before = pushes();
-    assert.equal((await run(w)).report, undefined);
-    repos[PRIMARY]!.commits.push("c3");
-    assert.equal((await run(w)).report, undefined);
-    assert.equal(pushes(), before, "the mirror is not retried before the user decides");
-    // Once the mirror has the work, the hold ends.
-    repos[PRIMARY]!.destinations = { [URL]: "c3", [MIRROR]: "c3" };
-    repos[PRIMARY]!.pushError = false;
-    assert.equal((await run(w)).report, undefined);
-    assert.equal(readFileSync(w.holdFile, "utf8").includes("jk"), false);
-  },
-);
-
 defineCase("a failed push is reported when the branch moved while pushing", async () => {
   const w = world({
     [WT]: repo(),
@@ -667,7 +588,7 @@ test("no case runs a rebase, force push, reset, merge or discard", async () => {
   }
   assert.ok(ran(everyCall, "git push").length >= 10, "the cases push");
   assert.ok(ran(everyCall, "git commit").length >= 5, "the cases commit");
-  assert.ok(ran(everyCall, "git merge-base").length >= 1, "the cases check ancestry");
+  assert.ok(ran(everyCall, "git ls-remote").length >= 1, "the cases check the remote");
   const deny =
     /^git (rebase|reset|merge |pull|checkout|restore|clean|stash|fetch|cherry-pick|revert|branch -[dD]|worktree|gc|rm\b)|^git push .*(--force|--force-with-lease| -f\b| \+)/;
   for (const call of everyCall) assert.doesNotMatch(call, deny, call);

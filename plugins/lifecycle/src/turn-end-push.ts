@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Exec } from "./exec.ts";
 import { pushVerdict } from "./push-guard.ts";
@@ -53,16 +60,13 @@ export interface TurnEndResult {
   report?: string;
 }
 
-interface HoldEntry {
+export interface PushHold {
   checkout: string;
   branch: string;
-  head: string;
-  /** `push` for a push the remote refused, which a manual push by any route can resolve. */
-  kind: "push" | "other";
-  /** The commit each push destination had for the branch when the failure was reported. */
-  remotes?: (string | null)[];
   reason: string;
   sessionId: string;
+  /** The task worktree of the thread that reported the failure. */
+  worktree: string;
   at: string;
 }
 
@@ -89,20 +93,71 @@ function holdKey(checkout: string, branch: string): string {
   return `${checkout}\n${branch}`;
 }
 
-function readHolds(file: string): Record<string, HoldEntry> {
+function readHolds(file: string): Record<string, PushHold> {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return typeof raw === "object" && raw !== null ? (raw as Record<string, HoldEntry>) : {};
+    return typeof raw === "object" && raw !== null ? (raw as Record<string, PushHold>) : {};
   } catch {
     return {};
   }
 }
 
-function writeHolds(file: string, holds: Record<string, HoldEntry>): void {
+function writeHolds(file: string, holds: Record<string, PushHold>): void {
   mkdirSync(dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(holds, null, 2)}\n`);
   renameSync(temporary, file);
+}
+
+async function commonDirOf(exec: Exec, cwd: string): Promise<string | undefined> {
+  const result = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    cwd,
+  });
+  const dir = result.code === 0 ? result.stdout.replace(/\n$/, "") : "";
+  return dir || undefined;
+}
+
+const holdFileIn = (gitDir: string) => join(gitDir, "pi-lifecycle", "push-holds.json");
+
+/** Every push hold of the repository `cwd` belongs to. */
+export async function listPushHolds(exec: Exec, cwd: string): Promise<PushHold[]> {
+  const gitDir = await commonDirOf(exec, cwd);
+  return gitDir ? Object.values(readHolds(holdFileIn(gitDir))) : [];
+}
+
+/** The holds whose checkout is the task worktree `root`, whatever branch they name. */
+export async function worktreeHolds(exec: Exec, root: string): Promise<PushHold[]> {
+  const same = (path: string) => {
+    try {
+      return realpathSync(path) === realpathSync(root);
+    } catch {
+      return resolve(path) === resolve(root);
+    }
+  };
+  return (await listPushHolds(exec, root)).filter((hold) => same(hold.checkout));
+}
+
+export type ClearResult = { cleared: true } | { cleared: false; reason: string };
+
+/** Removes one hold. Runs in the repository's push queue, so it cannot race a turn-end push. */
+export async function clearPushHold(
+  exec: Exec,
+  cwd: string,
+  checkout: string,
+  branch: string,
+): Promise<ClearResult> {
+  const gitDir = await commonDirOf(exec, cwd);
+  if (!gitDir) return { cleared: false, reason: "This folder is not in a git repository." };
+  return enqueue(gitDir, async () => {
+    const file = holdFileIn(gitDir);
+    const holds = readHolds(file);
+    const key = holdKey(checkout, branch);
+    if (!holds[key])
+      return { cleared: false, reason: "No push hold matches that checkout and branch." };
+    delete holds[key];
+    writeHolds(file, holds);
+    return { cleared: true };
+  });
 }
 
 export async function turnEndPush(input: TurnEndInput): Promise<TurnEndResult> {
@@ -118,7 +173,7 @@ export async function turnEndPush(input: TurnEndInput): Promise<TurnEndResult> {
   // Only a linked worktree is a task worktree; a primary checkout is never committed in.
   if (!gitDir || !gitDirOfWorktree || gitDirOfWorktree === gitDir) return {};
   return enqueue(gitDir, async () => {
-    const holdFile = join(gitDir, "pi-lifecycle", "push-holds.json");
+    const holdFile = holdFileIn(gitDir);
     const problems: Problem[] = [];
     for (const [dir, which] of [
       [worktree, "this task's worktree"],
@@ -177,38 +232,6 @@ async function destinationShas(
   return shas;
 }
 
-/**
- * Whether the reported push failure is over: the held work is gone locally, or every push
- * destination has it. A destination whose commit is unknown here counts as resolved only once it
- * differs from what was reported, so the lead is told again after the remote moves, never silently
- * held and never retried against an unchanged refusal.
- */
-async function pushHoldResolved(
-  exec: Exec,
-  dir: string,
-  held: HoldEntry,
-  remote: string,
-  branch: string,
-  source: string,
-  localSha: string,
-): Promise<boolean> {
-  if (!held.head) return true;
-  const ours = await git(exec, dir, ["merge-base", "--is-ancestor", held.head, source]);
-  if (ours.code !== 0) return true;
-  const shas = await destinationShas(exec, dir, remote, branch);
-  if (!shas || shas.length === 0) return false;
-  for (const [index, sha] of shas.entries()) {
-    if (sha === null) return false;
-    if (sha === localSha) continue;
-    const ancestor = await git(exec, dir, ["merge-base", "--is-ancestor", held.head, sha]);
-    if (ancestor.code === 0) continue;
-    if (ancestor.code === 1) return false;
-    if (held.remotes?.[index] !== undefined && held.remotes[index] !== sha) continue;
-    return false;
-  }
-  return true;
-}
-
 async function handleCheckout(
   input: TurnEndInput,
   dir: string,
@@ -241,35 +264,29 @@ async function handleCheckout(
   const branchLabel = detached ? DETACHED : current;
   const source = detached ? "HEAD" : `refs/heads/${current}`;
 
-  const mayCommit = which === "this task's worktree" && EDITING_ROLES.has(input.role);
+  // A hold ends only when the lead clears it; nothing else about the checkout is read first.
   const key = holdKey(dir, branchLabel);
+  if (readHolds(holdFile)[key]) return undefined;
+
+  const mayCommit = which === "this task's worktree" && EDITING_ROLES.has(input.role);
   let unpushed = 0;
-  const fail = (
-    why: string,
-    output: string,
-    count = unpushed,
-    kind: HoldEntry["kind"] = "other",
-    head = "",
-    destinations?: (string | null)[],
-  ): Problem => {
+  const fail = (why: string, output: string, count = unpushed): Problem => {
     let note = output;
     try {
       const latest = readHolds(holdFile);
       latest[key] = {
         checkout: dir,
         branch: branchLabel,
-        head,
-        kind,
-        ...(destinations ? { remotes: destinations } : {}),
         reason: why,
         sessionId: input.sessionId,
+        worktree: input.worktree,
         at: new Date().toISOString(),
       };
       writeHolds(holdFile, latest);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       note =
-        `${output}\n(The hold could not be saved: ${detail}. The next turn end looks again.)`.trim();
+        `${output}\n(The hold could not be saved: ${detail}. The next turn end may report this again.)`.trim();
     }
     return {
       dir,
@@ -293,11 +310,8 @@ async function handleCheckout(
     "--not",
     remote ? `--remotes=${remote}` : "--remotes",
   ]);
-  const held = readHolds(holdFile)[key];
   const scanned = scanRun.stdout.trim();
   if (statusRun.code !== 0 || scanRun.code !== 0 || Number.isNaN(Number(scanned))) {
-    // A failed scan is not "nothing to push"; it keeps a hold and is told once otherwise.
-    if (held) return undefined;
     const details = [
       ["git status", statusRun],
       ["git rev-list", scanRun],
@@ -309,27 +323,9 @@ async function handleCheckout(
       });
     return fail("could not read the repository state", details.join("\n"));
   }
-  const status = statusRun.stdout.trim();
-  const dirty = status !== "";
+  const dirty = statusRun.stdout.trim() !== "";
   unpushed = Number(scanned);
 
-  const localSha = detached
-    ? ((await read(["rev-parse", "HEAD"])) ?? "")
-    : ((await read(["rev-parse", source])) ?? "");
-  if (held) {
-    const resolved =
-      held.kind === "push" && remote && !detached
-        ? await pushHoldResolved(exec, dir, held, remote, current, source, localSha)
-        : !dirty && unpushed === 0;
-    if (!resolved) return undefined;
-    try {
-      const latest = readHolds(holdFile);
-      delete latest[key];
-      writeHolds(holdFile, latest);
-    } catch {
-      // The hold stays; the next turn end looks again.
-    }
-  }
   const commits = mayCommit && dirty;
   if (!commits && unpushed === 0) return undefined;
 
@@ -340,12 +336,12 @@ async function handleCheckout(
 
   const verdict = await pushVerdict(dir, exec);
   if (!verdict.allowed) return fail(verdict.reason, "");
-  // The checkout may have moved to another branch while `gh` ran; leave it for the next turn end.
-  if ((await read(["branch", "--show-current"])) !== current) return undefined;
+  // The checkout may have moved on while `gh` ran; leave it for the next turn end.
+  const stillSafe = async () =>
+    (await read(["branch", "--show-current"])) === current && !(await midOperation());
+  if (!(await stillSafe())) return undefined;
 
   if (commits) {
-    // A merge, cherry-pick or revert may have started while `gh` ran.
-    if (await midOperation()) return undefined;
     const added = await git(exec, dir, ["add", "-A"]);
     const committed =
       added.code === 0
@@ -361,6 +357,9 @@ async function handleCheckout(
       return fail("commit failed", lastLines(text));
     }
   }
+
+  // Also for a checkout that only had commits to push: an operation may have started since.
+  if (!(await stillSafe())) return undefined;
 
   const hasUpstream =
     (await read(["rev-parse", "--abbrev-ref", "--symbolic-full-name", `${current}@{u}`])) !==
@@ -380,7 +379,7 @@ async function handleCheckout(
   );
   if (pushed.code === 0) return undefined;
 
-  // The branch may have moved while pushing, so the remote is compared with its tip now.
+  // Two pushes of the same commit can race: done only if every push URL has exactly the tip.
   const tip = (await read(["rev-parse", source])) ?? "";
   const shas = await destinationShas(exec, dir, remote, current);
   if (tip && shas !== undefined && shas.every((sha) => sha === tip)) return undefined;
@@ -389,9 +388,6 @@ async function handleCheckout(
     "rejected by the remote",
     lastLines(`${pushed.stdout}\n${pushed.stderr}`),
     Number.isNaN(Number(after)) || after === undefined ? unpushed : Number(after),
-    "push",
-    tip,
-    shas,
   );
 }
 
@@ -410,7 +406,7 @@ function reportText(input: TurnEndInput, problems: Problem[]): string {
     if (p.output) lines.push("Git's output:", p.output);
   }
   lines.push(
-    "The plugin leaves this checkout alone until it has nothing left to push. Ask the user how to proceed with ask_user. Retry, merge or discard nothing before they answer.",
+    "This checkout is held: the plugin leaves it alone until the lead clears the hold with clear_push_hold after the user has answered. Ask the user how to proceed with ask_user. Retry, merge or discard nothing before they answer.",
   );
   return lines.join("\n");
 }

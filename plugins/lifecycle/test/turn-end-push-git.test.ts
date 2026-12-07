@@ -206,6 +206,7 @@ test("a rejected push keeps the local commits and reports thread, repository, br
     "Commits not on the remote: 1",
     "[rejected] (fetch first)",
     "(designer, session id sess-1)",
+    "clear_push_hold",
   ]) {
     assert.ok(report.includes(part), `${part}\n${report}`);
   }
@@ -360,29 +361,6 @@ test("a failed push is reported when the push URL differs from the fetch URL", a
   assert.match(result.report ?? "", /Branch: jk/);
 });
 
-test("a push by hand that leaves the tracking ref stale ends the hold", async () => {
-  for (const commitBeforeSettling of [false, true]) {
-    const t = setUp();
-    const wt = t.worktree("task");
-    commitFile(t.primary, "mine.txt");
-    rejectAll(t);
-    assert.match((await t.turnEnd(wt)).report ?? "", /refused by hook/);
-    rmSync(join(t.remote, "hooks", "pre-receive"));
-    git(t.primary, "push", "-q", t.remote, "jk:jk");
-    if (commitBeforeSettling) commitFile(t.primary, "later.txt");
-    assert.equal((await t.turnEnd(wt)).report, undefined);
-    if (!commitBeforeSettling) {
-      commitFile(t.primary, "later.txt");
-      assert.equal((await t.turnEnd(wt)).report, undefined);
-    }
-    assert.equal(
-      t.remoteHead("jk"),
-      git(t.primary, "rev-parse", "HEAD"),
-      String(commitBeforeSettling),
-    );
-  }
-});
-
 test("an index lock held by another process is not reported and a hook that mentions it is", async () => {
   const t = setUp();
   const wt = t.worktree("task");
@@ -407,68 +385,83 @@ test("an index lock held by another process is not reported and a hook that ment
   assert.match(result.report ?? "", /refused/);
 });
 
-test("a hold stays while a second push destination refuses, even after the first accepted", async () => {
-  const t = setUp();
-  const wt = t.worktree("task");
-  const mirror = join(t.base, "mirror.git");
-  git(t.base, "init", "-q", "--bare", "-b", "jk", mirror);
-  writeFileSync(
-    join(mirror, "hooks", "pre-receive"),
-    "#!/bin/sh\necho mirror refuses >&2\nexit 1\n",
-  );
-  chmodSync(join(mirror, "hooks", "pre-receive"), 0o755);
-  git(t.primary, "remote", "set-url", "--push", "origin", t.remote);
-  git(t.primary, "remote", "set-url", "--add", "--push", "origin", mirror);
-  commitFile(t.primary, "mine.txt");
-  assert.match((await t.turnEnd(wt)).report ?? "", /mirror refuses/);
-  const pushes = t.pushes().length;
-  assert.equal((await t.turnEnd(wt)).report, undefined);
-  commitFile(t.primary, "later.txt");
-  assert.equal((await t.turnEnd(wt)).report, undefined);
-  assert.equal(t.pushes().length, pushes, "the mirror is not retried before the user decides");
+test("a merge that starts while gh runs is not committed", async () => {
+  for (const shape of ["dirty", "ahead"]) {
+    const t = setUp();
+    commitFile(t.primary, "clash");
+    git(t.primary, "push", "-q", "origin", "jk");
+    git(t.primary, "branch", "other");
+    const wt = t.worktree("task");
+    writeFileSync(join(wt, "clash"), "mine\n");
+    git(wt, "commit", "-q", "-am", "mine");
+    git(t.primary, "push", "-q", "origin", "pi/task");
+    git(t.primary, "checkout", "-q", "other");
+    writeFileSync(join(t.primary, "clash"), "theirs\n");
+    git(t.primary, "commit", "-q", "-am", "theirs");
+    git(t.primary, "checkout", "-q", "jk");
+    const theirs = git(t.primary, "rev-parse", "other");
+    const pushed = git(wt, "rev-parse", "HEAD");
+    if (shape === "dirty") writeFileSync(join(wt, "loose.txt"), "l\n");
+    else commitFile(wt, "extra.txt");
+    t.setGh(`git -C '${wt}' cherry-pick --no-commit ${theirs} >/dev/null 2>&1`);
+    const head = git(wt, "rev-parse", "HEAD");
+    const result = await t.turnEnd(wt);
+    assert.equal(result.report, undefined, shape);
+    assert.equal(git(wt, "rev-parse", "HEAD"), head, shape);
+    assert.equal(t.remoteHead("pi/task"), pushed, shape);
+    assert.match(git(wt, "status", "--porcelain"), /clash/, shape);
+    assert.deepEqual(
+      t.calls.filter((c) => /^git (add|commit)/.test(c)),
+      [],
+      shape,
+    );
+    assert.equal(t.pushes().filter((c) => c.includes("refs/heads/pi/task")).length, 0, shape);
+  }
 });
 
-test("a hold ends and is reported again when another clone moved the remote after a push by hand", async () => {
-  const t = setUp();
-  const wt = t.worktree("task");
-  commitFile(t.primary, "mine.txt");
-  rejectAll(t);
-  assert.match((await t.turnEnd(wt)).report ?? "", /refused by hook/);
-  rmSync(join(t.remote, "hooks", "pre-receive"));
-  git(t.primary, "push", "-q", t.remote, "jk:jk");
-  const other = join(t.base, "other");
-  git(t.base, "clone", "-q", t.remote, other);
+test("a hold is never cleared automatically, even after a manual push or a moved remote", async () => {
+  const holdOf = (t: ReturnType<typeof setUp>) =>
+    readFileSync(join(t.primary, ".git", "pi-lifecycle", "push-holds.json"), "utf8");
+  const heldRepo = async () => {
+    const t = setUp();
+    const wt = t.worktree("task");
+    commitFile(t.primary, "mine.txt");
+    rejectAll(t);
+    assert.match((await t.turnEnd(wt)).report ?? "", /refused by hook/);
+    rmSync(join(t.remote, "hooks", "pre-receive"));
+    return { t, wt, hold: holdOf(t) };
+  };
+  const settleAndCheck = async (
+    { t, wt, hold }: Awaited<ReturnType<typeof heldRepo>>,
+    label: string,
+  ) => {
+    const pushes = t.pushes().length;
+    for (const role of ["implementer", "lead"]) {
+      assert.equal((await t.turnEnd(wt, role)).report, undefined, label);
+    }
+    commitFile(t.primary, `later-${label.replaceAll(" ", "-")}.txt`);
+    assert.equal((await t.turnEnd(wt)).report, undefined, label);
+    assert.equal(holdOf(t), hold, label);
+    assert.equal(t.pushes().length, pushes, `${label}: no push`);
+  };
+
+  // 1. Pushed by hand, so the remote and its tracking ref are at the local HEAD.
+  const manual = await heldRepo();
+  git(manual.t.primary, "push", "-q", "origin", "jk");
+  await settleAndCheck(manual, "manual push");
+
+  // 2. Another clone pushes an unrelated commit to the remote branch.
+  const moved = await heldRepo();
+  const other = join(moved.t.base, "other");
+  git(moved.t.base, "clone", "-q", moved.t.remote, other);
   commitFile(other, "theirs.txt");
   git(other, "push", "-q", "origin", "jk");
-  commitFile(t.primary, "later.txt");
-  const pushes = t.pushes().length;
-  const result = await t.turnEnd(wt);
-  assert.ok(t.pushes().length > pushes, "the push is tried again");
-  assert.match(result.report ?? "", /rejected/);
-});
+  await settleAndCheck(moved, "moved remote");
 
-test("a merge that starts while gh runs is not committed", async () => {
-  const t = setUp();
-  commitFile(t.primary, "clash");
-  git(t.primary, "push", "-q", "origin", "jk");
-  git(t.primary, "branch", "other");
-  const wt = t.worktree("task");
-  writeFileSync(join(wt, "clash"), "mine\n");
-  git(wt, "commit", "-q", "-am", "mine");
-  git(t.primary, "push", "-q", "origin", "pi/task");
-  git(t.primary, "checkout", "-q", "other");
-  writeFileSync(join(t.primary, "clash"), "theirs\n");
-  git(t.primary, "commit", "-q", "-am", "theirs");
-  git(t.primary, "checkout", "-q", "jk");
-  const theirs = git(t.primary, "rev-parse", "other");
-  writeFileSync(join(wt, "loose.txt"), "l\n");
-  t.setGh(`git -C '${wt}' cherry-pick --no-commit ${theirs} >/dev/null 2>&1`);
-  const head = git(wt, "rev-parse", "HEAD");
-  const result = await t.turnEnd(wt);
-  assert.equal(result.report, undefined);
-  assert.equal(git(wt, "rev-parse", "HEAD"), head);
-  assert.equal(t.remoteHead("pi/task"), head);
-  assert.match(git(wt, "status", "--porcelain"), /clash/);
+  // 3. The held commits are removed locally, so there is nothing left to push.
+  const removed = await heldRepo();
+  git(removed.t.primary, "reset", "-q", "--hard", "origin/jk");
+  await settleAndCheck(removed, "removed commits");
 });
 
 test("a primary checkout whose folder name contains a newline is still reached", async () => {
