@@ -3,17 +3,19 @@ import { useTranslation } from "../../i18n";
 
 /** Why a thread's work waits: its family's pi runtime is starting, restarting, busy or crash-looping. */
 export function RuntimeStatusLine({
-  status,
-  target,
+  ws,
+  session,
   api,
 }: {
-  readonly status: RuntimeStatus | undefined;
-  readonly target: { readonly workspaceId: string; readonly sessionId: string };
+  /** The workspace id of the thread shown. */
+  readonly ws: string;
+  readonly session: { readonly id: string; readonly runtimeStatus?: RuntimeStatus };
   readonly api:
     | { restartRuntime(target: { workspaceId: string; sessionId: string }): Promise<void> }
     | undefined;
 }) {
   const { t } = useTranslation();
+  const status = session.runtimeStatus;
   if (!status) {
     return null;
   }
@@ -40,9 +42,11 @@ export function RuntimeStatusLine({
           className="runtime-status__action"
           data-testid="runtime-restart"
           onClick={() => {
-            api?.restartRuntime(target).catch((error: unknown) => {
-              console.error("[renderer] restartRuntime failed", error);
-            });
+            api
+              ?.restartRuntime({ workspaceId: ws, sessionId: session.id })
+              .catch((error: unknown) => {
+                console.error("[renderer] restartRuntime failed", error);
+              });
           }}
         >
           {action}

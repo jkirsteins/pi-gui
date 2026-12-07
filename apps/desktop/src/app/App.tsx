@@ -1210,11 +1210,7 @@ export default function App() {
                   onOpen={() => setScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })}
                 />
               ) : null}
-              <RuntimeStatusLine
-                status={selectedSession.runtimeStatus}
-                target={{ workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }}
-                api={api}
-              />
+              <RuntimeStatusLine ws={selectedWorkspace.id} session={selectedSession} api={api} />
               <ComposerPanel
                 key={selectedSessionKey}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
