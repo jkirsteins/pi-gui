@@ -207,6 +207,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     return readState(p.checkout.root) ?? { stage: "discuss" };
   }
 
+  /** Whether the backlog server is registered by an address an app gave, which it can lose. */
+  let backlogViaApp = false;
+  let listeningForLoss = false;
   /** Connects Backlog.md's MCP server. Its process must be restarted to notice a new backlog. */
   async function registerBacklog(p: Place, restart = false): Promise<void> {
     p.hasBacklog = hasBacklog(p.checkout.primary);
@@ -219,20 +222,59 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       }
     }
     backlogRegistered = true;
+    backlogViaApp = false;
     // A GUI app started from the Dock has a short PATH, so resolve the binary through a login shell.
     const found = await nodeExec("bash", ["-lc", "command -v backlog"], {
       cwd: p.checkout.primary,
     });
+    const config = {
+      command: found.stdout.trim() || "backlog",
+      args: ["mcp", "start"],
+      // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
+      env: { BACKLOG_CWD: p.checkout.primary },
+      description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
+      exposure: "deferred",
+      toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
+    };
+    // An app that runs MCP servers once for all its threads takes the offer and gives an address;
+    // plain pi has no listener and starts the local command.
+    const offer: { address?: Promise<{ url: string; headers: Record<string, string> }> } = {};
+    pi.events.emit("pi-gui:shared-mcp-server", {
+      name: "backlog",
+      scope: "project",
+      project: p.checkout.primary,
+      config,
+      accept: (given: Promise<{ url: string; headers: Record<string, string> }>) => {
+        offer.address = given;
+      },
+    });
+    let registration: Record<string, unknown> = config;
+    if (offer.address) {
+      try {
+        const { url, headers } = await offer.address;
+        const { command: _command, args: _args, env: _env, ...kept } = config;
+        registration = { ...kept, url, headers };
+        backlogViaApp = true;
+        if (!listeningForLoss) {
+          listeningForLoss = true;
+          // The app says when its shared addresses are lost: stop using the old one at once and
+          // register again, which waits for the new address or falls back to the local command.
+          pi.events.on("pi-gui:shared-mcp-servers-lost", () => {
+            if (!backlogViaApp) return;
+            registerBacklog(p, true).catch((error: unknown) =>
+              console.warn("[lifecycle] backlog MCP server not registered again:", error),
+            );
+          });
+        }
+      } catch (error) {
+        console.warn(
+          "[lifecycle] shared backlog MCP server unavailable, starting it locally:",
+          error,
+        );
+      }
+    }
     try {
-      pi.registerMcpServer("backlog", {
-        command: found.stdout.trim() || "backlog",
-        args: ["mcp", "start"],
-        // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
-        env: { BACKLOG_CWD: p.checkout.primary },
-        description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
-        exposure: "deferred",
-        toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
-      } as never);
+      pi.registerMcpServer("backlog", registration as never);
     } catch (error) {
       console.warn("[lifecycle] backlog MCP server not registered:", error);
     }
@@ -884,6 +926,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     },
   });
 
+  let setStageQueue: Promise<unknown> = Promise.resolve();
   pi.registerTool({
     name: "set_stage",
     label: "Set stage",
@@ -909,154 +952,157 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         },
         outcome: {
           type: "string",
-          enum: ["closed"],
+          enum: ["completed", "closed"],
           description:
-            'Only with stage "done": "closed" drops the task without merging, after the user confirms. Needs "reason".',
+            'Only with stage "done", to end without a merged pull request: "completed" when the goal was reached with nothing to merge, "closed" when the task was dropped or its proof of concept failed. Needs "reason". Leave it out when the pull request was merged.',
         },
         reason: {
           type: "string",
-          description: 'Why the task is closed without merging. Required with outcome "closed".',
+          description: "Why the task ended without merging. Required with an outcome.",
         },
       },
       required: ["stage"],
     } as never,
-    async execute(_id, params, signal, _onUpdate, ctx) {
-      place ??= await locate(ctx);
-      if (!place?.active) return text("The task lifecycle is not active in this folder.");
-      if (assignment.kind !== "role" || assignment.role !== "lead")
-        return text("Only the task lead changes the stage. Report to your parent thread instead.");
-      const input = params as {
-        stage?: unknown;
-        task_name?: unknown;
-        change?: unknown;
-        backlog_task?: unknown;
-        outcome?: unknown;
-        reason?: unknown;
-      };
-      if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
-      const target = input.stage;
-      const root = place.checkout.root;
-      const current = stateOf(place);
-      const requestedChange =
-        typeof input.change === "string" && input.change.trim() ? input.change.trim() : undefined;
-      const requestedBacklogTask =
-        typeof input.backlog_task === "string" ? input.backlog_task.trim() : undefined;
-      const backlogTask = requestedBacklogTask ? parseBacklogTask(requestedBacklogTask) : undefined;
-      if (requestedBacklogTask && !backlogTask)
-        return text(
-          `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
-        );
-      const locked = changeLockError(current, requestedChange);
-      if (locked) return text(locked);
-      const next: TaskState = {
-        ...current,
-        ...(typeof input.task_name === "string" && input.task_name.trim()
-          ? { taskName: input.task_name.trim() }
-          : {}),
-        ...(requestedChange ? { change: requestedChange } : {}),
-        ...(backlogTask ? { backlogTask } : {}),
-      };
-      if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
+    // Calls in one parallel batch run one after another, so each reads the state the last one wrote.
+    execute(_id, params, signal, _onUpdate, ctx) {
+      const run = setStageQueue.then(() => setStage(params, signal, ctx));
+      setStageQueue = run.catch(() => undefined);
+      return run;
+    },
+  });
 
-      const closing = input.outcome !== undefined;
-      if (closing) {
-        if (input.outcome !== "closed")
-          return text('Unknown outcome. The only outcome is "closed".');
-        if (target !== "done")
-          return text('An outcome goes only with stage "done". The task state is unchanged.');
-        const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-        if (!reason) return text('Closing needs a "reason". The task state is unchanged.');
-        const gate = await closable(root, nodeExec);
-        if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+  async function setStage(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text("Only the task lead changes the stage. Report to your parent thread instead.");
+    const input = params as {
+      stage?: unknown;
+      task_name?: unknown;
+      change?: unknown;
+      backlog_task?: unknown;
+      outcome?: unknown;
+      reason?: unknown;
+    };
+    if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
+    const target = input.stage;
+    const root = place.checkout.root;
+    const current = stateOf(place);
+    const requestedChange =
+      typeof input.change === "string" && input.change.trim() ? input.change.trim() : undefined;
+    const requestedBacklogTask =
+      typeof input.backlog_task === "string" ? input.backlog_task.trim() : undefined;
+    const backlogTask = requestedBacklogTask ? parseBacklogTask(requestedBacklogTask) : undefined;
+    if (requestedBacklogTask && !backlogTask)
+      return text(
+        `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
+      );
+    const locked = changeLockError(current, requestedChange);
+    if (locked) return text(locked);
+    const next: TaskState = {
+      ...current,
+      ...(typeof input.task_name === "string" && input.task_name.trim()
+        ? { taskName: input.task_name.trim() }
+        : {}),
+      ...(requestedChange ? { change: requestedChange } : {}),
+      ...(backlogTask ? { backlogTask } : {}),
+    };
+    if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
+
+    const closing = input.outcome !== undefined;
+    let endingReason: string | undefined;
+    if (closing) {
+      if (input.outcome !== "closed" && input.outcome !== "completed")
+        return text('Unknown outcome. The outcomes are "completed" and "closed".');
+      if (target !== "done")
+        return text('An outcome goes only with stage "done". The task state is unchanged.');
+      const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+      if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
+      const gate = await closable(root, nodeExec);
+      if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      next.outcome = input.outcome;
+      endingReason = reason;
+    } else {
+      const skip = transitionError(current.stage, target);
+      if (skip) return text(skip);
+      delete next.outcome;
+    }
+
+    // A finished task with an outcome needs the merged gate to become a merged one.
+    const reopensAsMerged = !closing && target === "done" && current.outcome !== undefined;
+    const forward =
+      reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
+    const report: string[] = [];
+    if (forward) {
+      const gate = await scriptGate(place, target, next);
+      if (gate) {
+        report.push(gateText(`Script gate into ${target}`, gate));
+        if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+      }
+      if (target === "build" && next.change) {
+        const dir = changeDir(root, next.change);
+        // Fingerprinted before the checks, so what the user approves is exactly what was checked.
+        const fingerprint = specFingerprint(root, next.change);
+        const verdict = await gateAgent(ctx, "design", readTree(dir, root));
+        report.push(verdictText("Independent design check", verdict));
+        if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+        // The signal closes the card when the run is stopped. pi passes the options through to
+        // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
+        const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+          signal,
+          tabs: designTabs(dir),
+        };
         const approved = await ctx.ui.confirm(
-          `Close without merging: ${next.taskName}`,
-          `Reason: ${reason}\n\nThe task moves to Done without a merged pull request. pi-gui stops the threads the lead started and completes their scheduled tasks, and offers to archive the task.`,
-          { signal },
+          `Approve design: ${next.taskName}`,
+          designSummary(dir, next.change),
+          options,
         );
         if (!approved)
           return text(
-            `The user did not confirm closing the task. Stage stays ${current.stage}. If a reply from them follows as a message, act on it.`,
+            `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
           );
-        next.outcome = "closed";
-      } else {
-        const skip = transitionError(current.stage, target);
-        if (skip) return text(skip);
-        delete next.outcome;
-      }
-
-      // A closed task at done needs the merged gate to become a merged one.
-      const reopensAsMerged = !closing && target === "done" && current.outcome === "closed";
-      const forward =
-        reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
-      const report: string[] = [];
-      if (forward) {
-        const gate = await scriptGate(place, target, next);
-        if (gate) {
-          report.push(gateText(`Script gate into ${target}`, gate));
-          if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-        }
-        if (target === "build" && next.change) {
-          const dir = changeDir(root, next.change);
-          // Fingerprinted before the checks, so what the user approves is exactly what was checked.
-          const fingerprint = specFingerprint(root, next.change);
-          const verdict = await gateAgent(ctx, "design", readTree(dir, root));
-          report.push(verdictText("Independent design check", verdict));
-          if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-          // The signal closes the card when the run is stopped. pi passes the options through to
-          // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
-          const options: ExtensionUIDialogOptions & { tabs: unknown } = {
-            signal,
-            tabs: designTabs(dir),
-          };
-          const approved = await ctx.ui.confirm(
-            `Approve design: ${next.taskName}`,
-            designSummary(dir, next.change),
-            options,
+        if (specFingerprint(root, next.change) !== fingerprint)
+          return text(
+            `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
           );
-          if (!approved)
-            return text(
-              `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
-            );
-          if (specFingerprint(root, next.change) !== fingerprint)
-            return text(
-              `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
-            );
-          next.approvedSpec = fingerprint;
-          report.push("The user approved the design.");
-        }
-        if (target === "pr" && next.change) {
-          const diff = await nodeExec(
-            "git",
-            ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
-            { cwd: root },
-          );
-          const proposal = join(changeDir(root, next.change), "proposal.md");
-          const files: GateFile[] = [
-            {
-              path: relative(root, proposal),
-              content: existsSync(proposal) ? readFileSync(proposal, "utf8") : "(missing)",
-            },
-            { path: "git diff --stat", content: diff.stdout || diff.stderr },
-          ];
-          const verdict = await gateAgent(ctx, "scope", files);
-          report.push(verdictText("Independent scope check", verdict));
-          if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-        }
+        next.approvedSpec = fingerprint;
+        report.push("The user approved the design.");
       }
-      // Back in discuss or design the spec is open again, so the old approval no longer stands.
-      if (target === "discuss" || target === "design") delete next.approvedSpec;
-      writeState(root, { ...next, stage: target });
-      nameLead(place);
-      showStage(ctx, target);
-      report.push(`Stage is now ${target}.`);
-      if (signalsTaskDone(assignment, current.stage, target)) {
-        // pi-gui stops the threads this lead started and completes their scheduled tasks.
-        pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
-        report.push("pi-gui stops the threads you started and completes their scheduled tasks.");
+      if (target === "pr" && next.change) {
+        const diff = await nodeExec(
+          "git",
+          ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
+          { cwd: root },
+        );
+        const proposal = join(changeDir(root, next.change), "proposal.md");
+        const files: GateFile[] = [
+          {
+            path: relative(root, proposal),
+            content: existsSync(proposal) ? readFileSync(proposal, "utf8") : "(missing)",
+          },
+          { path: "git diff --stat", content: diff.stdout || diff.stderr },
+        ];
+        const verdict = await gateAgent(ctx, "scope", files);
+        report.push(verdictText("Independent scope check", verdict));
+        if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
-      return text(report.join("\n"));
-    },
-  });
+    }
+    // Back in discuss or design the spec is open again, so the old approval no longer stands.
+    if (target === "discuss" || target === "design") delete next.approvedSpec;
+    if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+    writeState(root, { ...next, stage: target });
+    nameLead(place);
+    showStage(ctx, target);
+    report.push(`Stage is now ${target}.`);
+    if (endingReason) report.push(`Ended as ${next.outcome}: ${endingReason}`);
+    if (signalsTaskDone(assignment, current.stage, target)) {
+      // pi-gui stops the threads this lead started and completes their scheduled tasks.
+      pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
+      report.push("pi-gui stops the threads you started and completes their scheduled tasks.");
+    }
+    return text(report.join("\n"));
+  }
 }
 
 /** Creates the lifecycle extension reading its prompts and roles table from `root`. */

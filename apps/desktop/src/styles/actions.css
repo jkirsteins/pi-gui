@@ -1,0 +1,94 @@
+.action-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.action-indicator__spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--muted-strong) 30%, transparent);
+  border-top-color: var(--muted-strong);
+  animation: action-indicator-spin 0.8s linear infinite;
+}
+
+@keyframes action-indicator-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-indicator__spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+.action-error {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0 4px 22px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md, 6px);
+  border: 1px solid var(--danger-tint-border);
+  background: var(--danger-tint-bg);
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.action-error__message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.action-error__dismiss {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.action-error-stack--header {
+  position: absolute;
+  top: 48px;
+  left: 0;
+  right: 0;
+  z-index: 5;
+}
+
+.action-error--header {
+  margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.chat-header__menu-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.session-row__trailing .action-indicator {
+  flex: none;
+}
+
+.session-row:hover .session-row__trailing .action-indicator,
+.session-row:focus-within .session-row__trailing .action-indicator,
+.session-row--pinned .session-row__trailing .action-indicator {
+  margin-right: var(--thread-action-cluster-width);
+}
+
+.action-error--section {
+  margin: 2px 8px 4px;
+}

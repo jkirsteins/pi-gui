@@ -3,6 +3,7 @@ import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
+import { recordActionError } from "./action-error-scope";
 import { readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -20,6 +21,8 @@ import {
   PiSdkDriver,
   type PiSdkDriverConfig,
   SessionLeasedError,
+  type SharedMcpServer,
+  type SharedMcpServersLost,
 } from "@pi-gui/pi-sdk-driver";
 import type { SessionCatalogEntry } from "@pi-gui/catalogs";
 import {
@@ -231,6 +234,17 @@ export interface DesktopAppStoreOptions {
   readonly onWorkspaceIconScan?: (projectPath: string) => void;
   /** MCP servers pi-gui adds to every thread; each can be switched off in Settings. */
   readonly bundledMcpServers?: readonly BundledMcpServer[];
+  /** The MCP hub's side of the bundled servers it runs once per scope. */
+  readonly sharedMcp?: {
+    /** The address of a server for a session, or of an offered one; see `SharedMcpServer`. */
+    readonly sharedMcpServer: SharedMcpServer;
+    /** Tells sessions when the hub exits, so they drop its addresses. */
+    readonly onHubLost: SharedMcpServersLost;
+    /** Where Settings reads a local server's saved answers; undefined when the hub does not run it. */
+    readonly statusConfig: (name: string) => Promise<BundledMcpServer["config"] | undefined>;
+    /** Stops every running copy of a server. */
+    readonly stop: (name: string) => Promise<void>;
+  };
 }
 
 export class DesktopAppStore {
@@ -336,6 +350,7 @@ export class DesktopAppStore {
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
   private readonly bundledMcpServers: readonly BundledMcpServer[];
+  private readonly sharedMcp: DesktopAppStoreOptions["sharedMcp"];
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
@@ -345,11 +360,18 @@ export class DesktopAppStore {
   constructor(options: DesktopAppStoreOptions) {
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
+    this.sharedMcp = options.sharedMcp;
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
     const driverOptions: PiSdkDriverConfig = {
       catalogStorage: this.catalogStore,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
+      ...(options.sharedMcp
+        ? {
+            sharedMcpServer: options.sharedMcp.sharedMcpServer,
+            onSharedMcpServersLost: options.sharedMcp.onHubLost,
+          }
+        : {}),
       bundledMcpServers: () =>
         this.bundledMcpServers.filter((server) => this.isBundledMcpServerEnabled(server.name)),
       extensionFlagValuesForSession: (sessionRef) =>
@@ -602,8 +624,8 @@ export class DesktopAppStore {
         orchestrationChildren: structuredClone(this.state.orchestrationChildren),
       }),
       lastRunOutcome: (ref) => this.sessionState.lastRunOutcomeBySession.get(sessionKey(ref)),
-      archiveIdleSession: async (ref, expect) => {
-        await this.workspaceOwner.archiveIdleSession(ref, expect);
+      archiveIdleSession: async (ref) => {
+        await this.workspaceOwner.archiveIdleSession(ref);
       },
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
@@ -2129,6 +2151,7 @@ export class DesktopAppStore {
     return this.withErrorHandling(async () => {
       const workspaceIds = this.state.workspaces.map((workspace) => workspace.id);
       const reloaded = await this.reloadOpenSessions(workspaceIds);
+      if (!enabled) await this.sharedMcp?.stop(name);
       await Promise.all(workspaceIds.map((id) => this.refreshSessionCommandsForWorkspace(id)));
       const state = await this.refreshState({ clearLastError: true });
       return reloaded
@@ -2191,10 +2214,16 @@ export class DesktopAppStore {
     names: readonly string[],
   ): Promise<readonly BundledMcpServerState[]> {
     const ws = this.requireWorkspaceRef(workspaceId);
-    return readBundledMcpStatus(
-      this.bundledMcpServers.filter((server) => names.includes(server.name)),
-      { cwd: ws.path },
+    const servers = await Promise.all(
+      this.bundledMcpServers
+        .filter((server) => names.includes(server.name))
+        .map(async (server) => {
+          // A server the hub runs is read from its saved answers, so this starts no copy.
+          const config = await this.sharedMcp?.statusConfig(server.name);
+          return config ? { ...server, config } : server;
+        }),
     );
+    return readBundledMcpStatus(servers, { cwd: ws.path });
   }
 
   /** Signs in to a bundled server through the browser; open threads use it on their next turn. */
@@ -4581,7 +4610,8 @@ export class DesktopAppStore {
       taskWorkbenchTemplatesBySession: Object.fromEntries(this.taskWorkbenchTemplatesBySession),
       selectedWorkspaceId: this.state.selectedWorkspaceId || undefined,
       selectedSessionId: this.state.selectedSessionId || undefined,
-      activeView: this.state.activeView,
+      // Older builds reject a saved view they do not know, so the Backlog view is not saved.
+      activeView: this.state.activeView === "backlog" ? "threads" : this.state.activeView,
       composerDraft: this.state.composerDraft || undefined,
       composerDraftsBySession: mapToRecord(this.sessionState.composerDraftsBySession),
       extensionCommandCompatibilityByWorkspace: serializeCompatibilityByWorkspace(
@@ -4793,6 +4823,7 @@ export class DesktopAppStore {
 
   async withError(error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
+    recordActionError(message);
     const sessionRef = this.selectedSessionRef();
     if (sessionRef) {
       this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
@@ -4808,6 +4839,7 @@ export class DesktopAppStore {
 
   async withSessionError(sessionRef: SessionRef, error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
+    recordActionError(message);
     this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
     this.state = {
       ...this.state,

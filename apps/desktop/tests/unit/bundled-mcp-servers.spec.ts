@@ -46,6 +46,13 @@ test("the bundled list names the four servers", () => {
     expect(server.config.description, server.name).toBeTruthy();
   }
 
+  expect(servers.map((server) => server.scope)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    "thread",
+  ]);
+
   const chrome = byName.get("chrome-devtools");
   expect(chrome).toMatchObject({
     command: execPath,
@@ -85,10 +92,19 @@ test("test mode replaces the list with the test's servers", () => {
       PI_APP_TEST_BUNDLED_MCP_SERVERS: JSON.stringify({
         local: { url: "http://127.0.0.1:1/mcp" },
         "chrome-devtools": true,
+        projectwide: { command: "node", scope: "project" },
+        unscoped: { command: "node" },
       }),
     },
   });
-  expect(servers.map((server) => server.name)).toEqual(["local", "chrome-devtools"]);
+  expect(servers.map((server) => server.name)).toEqual([
+    "local",
+    "chrome-devtools",
+    "projectwide",
+    "unscoped",
+  ]);
+  expect(servers.map((server) => server.scope)).toEqual([undefined, "thread", "project", "thread"]);
+  expect(servers[2]?.config).not.toHaveProperty("scope");
   expect(servers[0]?.config).toMatchObject({ url: "http://127.0.0.1:1/mcp", exposure: "deferred" });
   expect(servers[1]?.config).toMatchObject({ command: execPath });
 });

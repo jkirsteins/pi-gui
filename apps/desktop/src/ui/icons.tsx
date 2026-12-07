@@ -475,6 +475,28 @@ export function ExtensionIcon() {
   );
 }
 
+export function BacklogIcon() {
+  return (
+    <Icon>
+      <rect
+        x="3.4"
+        y="3.4"
+        width="13.2"
+        height="13.2"
+        rx="2.4"
+        stroke="currentColor"
+        strokeWidth="1.35"
+      />
+      <path
+        d="M6.6 7.2h6.8M6.6 10h6.8M6.6 12.8h4"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.35"
+      />
+    </Icon>
+  );
+}
+
 export function ClockIcon() {
   return (
     <Icon>

@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "kind": "task-view",
+  "task": {
+    "id": "TASK-7",
+    "title": "Fix the flaky test",
+    "status": "Done",
+    "archived": false,
+    "type": null,
+    "priority": "low",
+    "project": null,
+    "assignees": [],
+    "reporter": null,
+    "labels": [],
+    "milestone": null,
+    "parentTaskId": null,
+    "acceptanceCriteriaCompleted": 0,
+    "acceptanceCriteriaCount": 0,
+    "dependencies": [],
+    "references": [],
+    "modifiedFiles": [],
+    "ordinal": 7000,
+    "createdAt": "2026-12-07T16:40:08Z",
+    "updatedAt": "2026-12-07T16:40:08Z",
+    "dueDate": null,
+    "isReady": false,
+    "path": "backlog/tasks/task-7 - Fix-the-flaky-test.md",
+    "description": "Done too.",
+    "dependencyGraph": {
+      "root": "TASK-7",
+      "nodes": [
+        {
+          "id": "TASK-7",
+          "title": "Fix the flaky test",
+          "status": "Done",
+          "state": "resolved",
+          "completed": true,
+          "dependencyDepth": 0,
+          "dependentDepth": 0
+        }
+      ],
+      "edges": []
+    },
+    "readiness": {
+      "isReady": false,
+      "isBlocked": false,
+      "blockingDependencies": [],
+      "missingDependencies": []
+    },
+    "documentation": [],
+    "subtasks": [],
+    "acceptanceCriteria": [],
+    "definitionOfDone": [],
+    "implementationPlan": null,
+    "implementationNotes": null,
+    "comments": [],
+    "finalSummary": null
+  }
+}

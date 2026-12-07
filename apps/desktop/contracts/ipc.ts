@@ -13,6 +13,13 @@ import type {
   NavigateSessionTreeResult,
   SessionTreeSnapshot,
 } from "@pi-gui/session-driver/types";
+import type {
+  BacklogChange,
+  BacklogRepository,
+  BacklogResult,
+  BacklogTaskDetail,
+  BacklogTaskList,
+} from "./backlog";
 import type { ClipboardImageRead } from "./composer-attachments";
 import type { DesktopEditorList } from "./editors";
 import type { SessionRef } from "@pi-gui/session-driver/types";
@@ -308,6 +315,11 @@ export const desktopIpc = {
   requestNotificationPermission: "pi-gui:request-notification-permission",
   openSystemNotificationSettings: "pi-gui:open-system-notification-settings",
   notificationPermissionStatusChanged: "pi-gui:notification-permission-status-changed",
+  listBacklogRepositories: "pi-gui:list-backlog-repositories",
+  getBacklogTasks: "pi-gui:get-backlog-tasks",
+  getBacklogTask: "pi-gui:get-backlog-task",
+  watchBacklog: "pi-gui:watch-backlog",
+  backlogChanged: "pi-gui:backlog-changed",
   pickComposerAttachments: "pi-gui:pick-composer-attachments",
   readClipboardImage: "pi-gui:read-clipboard-image",
   addComposerAttachments: "pi-gui:add-composer-attachments",
@@ -1058,6 +1070,18 @@ export interface PiDesktopApi {
   closeExtensionView(connectionId: string): Promise<void>;
   onExtensionViewMessage(listener: (event: ExtensionViewMessage) => void): () => void;
   onExtensionViewCatalogChanged(listener: (event: ExtensionViewCatalogChange) => void): () => void;
+  /** Repositories (not worktrees) the Backlog view can show; `counts` also reads each task list. */
+  listBacklogRepositories(input: { readonly counts: boolean }): Promise<BacklogRepository[]>;
+  getBacklogTasks(input: {
+    readonly repositoryId: string;
+  }): Promise<BacklogResult<BacklogTaskList>>;
+  getBacklogTask(input: {
+    readonly repositoryId: string;
+    readonly taskId: string;
+  }): Promise<BacklogResult<BacklogTaskDetail>>;
+  /** Watches one repository's `backlog/` folder for this window; null stops watching. */
+  watchBacklog(input: { readonly repositoryId: string | null }): Promise<void>;
+  onBacklogChanged(listener: (event: BacklogChange) => void): () => void;
   getTurnChanges(input: TurnChangesInput): Promise<TurnChangesResult>;
   getReview(input: GetReviewInput): Promise<ReviewResult>;
   getReviewFile(input: ReviewFileInput): Promise<ReviewFileResult>;

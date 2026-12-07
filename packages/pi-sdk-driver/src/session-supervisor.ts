@@ -38,7 +38,6 @@ import type {
   SessionEventListener,
   SessionModelSelection,
   SessionRef,
-  SessionRunOutcome,
   SessionPlanLimits,
   SessionSnapshot,
   SessionUsageSnapshot,
@@ -69,7 +68,12 @@ import {
   settingsPackageManager,
 } from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
-import { bundledMcpExtension, type BundledMcpServers } from "./bundled-mcp-extension.js";
+import {
+  bundledMcpExtension,
+  type BundledMcpServers,
+  type SharedMcpServer,
+  type SharedMcpServersLost,
+} from "./bundled-mcp-extension.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -186,6 +190,10 @@ export interface PiSdkDriverOptions {
   readonly openUrl?: (url: string) => void;
   /** MCP servers the app adds to every session; read each time a session loads or reloads. */
   readonly bundledMcpServers?: BundledMcpServers;
+  /** Gives a bundled server's shared address, and takes `pi-gui:shared-mcp-server` offers. */
+  readonly sharedMcpServer?: SharedMcpServer;
+  /** Tells sessions when their shared addresses are lost, so they stop using them and ask again. */
+  readonly onSharedMcpServersLost?: SharedMcpServersLost;
   /**
    * Skill folders the app provides, loaded after the user's own: pi keeps the first skill of a
    * name, so a user's skill of the same name wins.
@@ -383,13 +391,6 @@ interface SkillAdapter {
 }
 
 export class SessionSupervisor {
-  /**
-   * Sessions whose last stopped-run mark write failed: the catalog may be missing a Stop,
-   * so the guarded archive refuses them until a later write for the session succeeds.
-   */
-  private readonly failedStopMarkWrites = new Set<string>();
-  /** Each session's latest stopped-run mark write still in flight; the archive waits on it. */
-  private readonly stopMarkWrites = new Map<string, Promise<void>>();
   private readonly catalogs: SessionFileCatalogStorage;
   private readonly createAgentSessionRuntimeImpl: (
     options?: PiCreateAgentSessionOptions,
@@ -451,7 +452,11 @@ export class SessionSupervisor {
     );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
     this.bundledMcp = options.bundledMcpServers
-      ? bundledMcpExtension(options.bundledMcpServers)
+      ? bundledMcpExtension(
+          options.bundledMcpServers,
+          options.sharedMcpServer,
+          options.onSharedMcpServersLost,
+        )
       : undefined;
     this.additionalSkillPaths = options.additionalSkillPaths ?? [];
     this.desktopExtensions = options.desktopExtensions;
@@ -1129,19 +1134,13 @@ export class SessionSupervisor {
    * or open host dialog. It never stops or drains work. The caller decides whether
    * the session's work is finished; this guard only makes the write atomic.
    */
-  async archiveSessionIfIdle(
-    sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome?: SessionRunOutcome } = {},
-  ): Promise<void> {
+  async archiveSessionIfIdle(sessionRef: SessionRef): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
-    // Every Stop mark write on its way, including one queued while waiting, must land (or
-    // fail) before the checks below; nothing awaits between the last one and the checks.
-    for (let write; (write = this.stopMarkWrites.get(sessionKey(record.ref)));) await write;
     const session = this.requireSession(record);
     if (
       isRecordBusy(record) ||
       record.runAwaitingSettle ||
-      record.status !== "idle" ||
+      (record.status !== "idle" && record.status !== "failed") ||
       record.queuedMessages.length > 0 ||
       record.queuedStartScheduled ||
       record.sendsSettling > 0 ||
@@ -1154,36 +1153,18 @@ export class SessionSupervisor {
         "The thread is running, waiting, or has queued messages; it was not archived.",
       );
     }
-    const changed = new Error(
-      "The thread's last run changed since it was checked; it was not archived.",
-    );
-    // The caller judged the work from facts it saw earlier; refuse if they changed since, or
-    // if a Stop may be missing from the catalog because saving it failed.
-    if (
-      (expect.lastRunOutcome !== undefined &&
-        lastRunOutcome(session.messages) !== expect.lastRunOutcome) ||
-      this.failedStopMarkWrites.has(sessionKey(record.ref))
-    ) {
-      throw changed;
-    }
     // Set before the first await, so a new prompt cannot slip between the busy check and the
-    // write (a send in the meantime revives the thread). The catalog reads the stopped-run
-    // mark and writes archivedAt in one serialized step: a completed reply a Stop marked is
-    // refused, and no other copy of the mark decides.
+    // write (a send in the meantime revives the thread).
     const archivedAt = nowIso();
     record.archivedAt = archivedAt;
-    const archived = await this.catalogs.sessions
-      .archiveSessionUnlessStopped(
-        record.ref,
-        archivedAt,
-        expect.lastRunOutcome === "completed"
-          ? newestReplyEntryId(session.sessionManager.getBranch())
-          : undefined,
-      )
-      .catch(() => false);
-    if (!archived && record.archivedAt === archivedAt) record.archivedAt = undefined;
-    await this.persistSnapshot(record);
-    if (!archived) throw changed;
+    try {
+      // One catalog step commits the stamp, so a failure leaves memory and the catalog agreeing.
+      await this.upsertSnapshotEntry(record);
+    } catch (error) {
+      // Nothing was committed: the stamp must not stay for a later snapshot to save.
+      if (record.archivedAt === archivedAt) record.archivedAt = undefined;
+      throw error;
+    }
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
@@ -3196,27 +3177,15 @@ export class SessionSupervisor {
   /**
    * Saves which reply a stopped run left newest, straight to the catalog for the session the
    * run belonged to: a queued snapshot write could land after a session switch re-keys the
-   * record. The record keeps a copy for snapshots only; the guarded archive reads the catalog.
+   * record. The record keeps a copy for snapshots.
    */
   private markStoppedReply(record: ManagedSessionRecord, replyId: string | undefined): void {
     record.stoppedReplyId = replyId;
     const ref = { ...record.ref };
     const key = sessionKey(ref);
-    const settled = () => {
-      if (this.stopMarkWrites.get(key) === write) this.stopMarkWrites.delete(key);
-    };
-    const write: Promise<void> = this.catalogs.sessions.setStoppedReplyId(ref, replyId).then(
-      () => {
-        this.failedStopMarkWrites.delete(key);
-        settled();
-      },
-      (error: unknown) => {
-        this.failedStopMarkWrites.add(key);
-        settled();
-        console.warn(`[pi-sdk-driver] saving the stopped run for ${key} failed:`, error);
-      },
-    );
-    this.stopMarkWrites.set(key, write);
+    this.catalogs.sessions.setStoppedReplyId(ref, replyId).catch((error: unknown) => {
+      console.warn(`[pi-sdk-driver] saving the stopped run for ${key} failed:`, error);
+    });
   }
 
   private handleAgentEvent(record: ManagedSessionRecord, event: AgentSessionEvent): void {
@@ -3582,6 +3551,13 @@ export class SessionSupervisor {
   }
 
   private async persistSnapshot(record: ManagedSessionRecord): Promise<void> {
+    await this.upsertSnapshotEntry(record);
+    if (record.sessionFile) {
+      await this.catalogs.setSessionFile(record.ref, record.sessionFile);
+    }
+  }
+
+  private async upsertSnapshotEntry(record: ManagedSessionRecord): Promise<void> {
     const snapshot = buildSnapshot(record);
     await this.catalogs.sessions.upsertSession({
       sessionRef: snapshot.ref,
@@ -3593,9 +3569,6 @@ export class SessionSupervisor {
       ...(snapshot.preview !== undefined ? { previewSnippet: snapshot.preview } : {}),
       ...(record.sessionFile ? { sessionFilePath: record.sessionFile } : {}),
     });
-    if (record.sessionFile) {
-      await this.catalogs.setSessionFile(record.ref, record.sessionFile);
-    }
   }
 
   private collectSessionCommands(session: AgentSession): RuntimeCommandRecord[] {

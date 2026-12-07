@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, realpath, rm, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import {
@@ -12,6 +12,7 @@ import {
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
+  makeWorkspace,
   makeUserDataDir,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
@@ -405,6 +406,84 @@ test("keeps orphaned worktree workspaces visible after removing the root workspa
   } finally {
     await harness.close();
   }
+});
+
+async function expectOrphanWorktreeRemoval(workspacePath: string): Promise<void> {
+  const userDataDir = await makeUserDataDir();
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    const rootWorkspace = await waitForWorkspaceByPath(window, workspacePath);
+    await chooseThreadGrouping(window, "workspace");
+
+    await window
+      .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
+      .click();
+    await window.getByRole("button", { name: "Create permanent worktree" }).click();
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces.find((workspace) => workspace.id === state.selectedWorkspaceId)
+          ?.kind;
+      })
+      .toBe("worktree");
+    const created = await getDesktopState(window);
+    const worktree = created.workspaces.find(
+      (workspace) => workspace.id === created.selectedWorkspaceId,
+    );
+    assertExists(worktree, "Expected created worktree workspace");
+    expect(await pathExists(worktree.path)).toBe(true);
+
+    window.on("dialog", (dialog) => {
+      dialog.accept().catch(() => undefined);
+    });
+    await window
+      .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
+      .click();
+    await window.getByRole("button", { name: "Remove", exact: true }).click();
+    const worktreeRow = window.locator(
+      `.workspace-group[data-workspace-id="${worktree.id}"] .workspace-row`,
+    );
+    await expect(worktreeRow).toBeVisible();
+
+    await window.getByRole("button", { name: `Workspace actions for ${worktree.name}` }).click();
+    await window.getByRole("button", { name: "Remove worktree" }).click();
+
+    await expect(worktreeRow).toHaveCount(0);
+    await expect(window.getByRole("alert")).toHaveCount(0);
+    const state = await getDesktopState(window);
+    expect(state.lastError ?? "").toBe("");
+    expect(state.workspaces.some((workspace) => workspace.path === worktree.path)).toBe(false);
+    expect(state.selectedWorkspaceId).not.toBe(worktree.id);
+    expect(state.selectedWorkspaceId).not.toBe(rootWorkspace.id);
+    expect(await pathExists(worktree.path)).toBe(false);
+    expect(await git(workspacePath, "worktree", "list", "--porcelain")).not.toContain(
+      worktree.path,
+    );
+    expect(await git(workspacePath, "rev-parse", "--git-dir")).toBeTruthy();
+  } finally {
+    await harness.close();
+  }
+}
+
+test("removing a worktree from an orphan worktree row removes it from disk and the app", async () => {
+  test.setTimeout(90_000);
+  await expectOrphanWorktreeRemoval(await makeGitWorkspace("worktree-orphan-removal"));
+});
+
+test("removing an orphan worktree works for a project whose git directory is elsewhere", async () => {
+  test.setTimeout(90_000);
+  const workspacePath = await makeWorkspace("worktree-orphan-separate-git-dir");
+  const gitDir = join(dirname(workspacePath), `${basename(workspacePath)}-metadata.git`);
+  await git(workspacePath, "init", "-b", "main", "--separate-git-dir", gitDir);
+  await git(workspacePath, "config", "user.name", "Pi App Tests");
+  await git(workspacePath, "config", "user.email", "pi-gui-tests@example.com");
+  await git(workspacePath, "commit", "--allow-empty", "-m", "init");
+  await expectOrphanWorktreeRemoval(workspacePath);
 });
 
 test("a git worktree the user opens is its own folder and nests the worktrees made from it", async () => {

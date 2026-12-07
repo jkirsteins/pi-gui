@@ -26,6 +26,7 @@ Start tracing in [main](../apps/desktop/electron/main.ts), [window owner](../app
 | Workspace owner      | Workspace/session lifecycle and Git worktree use cases                          | Receives cloned workspace views, explicit session setup operations, and the catalog/worktree capabilities it needs.                                            |
 | Orchestration owner  | Child-thread policy, supervision, transcript evidence, and orchestration tools  | Receives cloned orchestration views and bounded transcript, error, conversation, and workspace operations.                                                     |
 | Scheduled-task owner | Local on-device schedules, fire, interview session, and agent tools             | Receives a bounded host for the task file, session lookup, selecting create, background create, and background instruction delivery.                           |
+| MCP hub              | pi-gui's local MCP servers, once per scope                                      | A loopback address with an access token per route; only main defines routes, and sessions get addresses through the driver.                                    |
 | Persistence owners   | UI state, attachments, catalog data, and scheduled tasks                        | Decode their own durable format before use or replacement.                                                                                                     |
 | Platform adapters    | Files, worktrees, terminal, editors, dialogs, notifications, theme, and updates | Stay in Electron main and expose only the required capability to IPC or an owner.                                                                              |
 
@@ -34,6 +35,8 @@ Start tracing in [main](../apps/desktop/electron/main.ts), [window owner](../app
 The window owner keeps a separate view for every Electron window. Draft, send, attachment, queue-editing, model, thinking, tree-navigation, and Stop requests use a session target captured from the IPC sender. Attachment picking captures the target before opening the native dialog. Opening New thread flushes the outgoing conversation's pending draft before navigation. Archiving the open thread flushes it the same way. Before a window closes, and before quit for every window, main asks the renderer to send its pending draft and waits for its main-frame acknowledgement, bounded at 2 seconds within the 5-second quit budget, so the store's final flush includes it.
 
 Extension host actions have the same scope requirements. The browser supplies an existing-file target, draft content, an https link or a pi session id, never a workspace or window identity. A session id is the one exception to "no identity": main resolves it only against the app's own unarchived threads in the view's folder and that folder's pi-gui worktrees, then selects it inside the window action queue. Links, threads and card buttons run through the checks in [`app-operations.ts`](../apps/desktop/electron/extensions/app-operations.ts). Main binds each host action to the live connection, rechecks the selected task after awaited reads and inside the window action queue, and sends navigation only to that window. Before draft creation, the renderer awaits explicit-target persistence of its pending composer draft and checks that the originating mount/task is still current. Navigation, renderer crash and window destruction revoke connections. A late result cannot select the foreground window as a fallback.
+
+The MCP hub runs in its own Electron utility process, started and restarted by main ([`shared-mcp-servers.ts`](../apps/desktop/electron/mcp/shared-mcp-servers.ts), [`mcp-hub.ts`](../apps/desktop/electron/mcp/hub/mcp-hub.ts)). Each local server pi-gui provides has a scope: `app` (one copy), `project` (one copy per project, a git worktree counting as its project) or `thread` (one copy per thread, for the bundled browser server). The hub answers a session's `initialize` and `tools/list` from the server's saved answers in `mcp-hub/servers.json`, and starts the server only when a thread uses it; a copy stops after 10 minutes without use. A server whose command is the app's main executable runs with the hub's own Helper executable, so it has no Dock icon. Servers from the user's `mcp.json` and the remote bundled servers are unchanged: every session connects its own.
 
 Window-scoped state actions remain serialized because the shared application projection is temporarily installed for the sender window while an action runs. Stop bypasses that queue and executes immediately against its captured target; placing cancellation behind the submitted prompt would prevent it from reaching the runtime until the run finished. Removing this serialization requires an equivalent multi-window regression proof, not a folder cleanup.
 
@@ -154,3 +157,30 @@ contracts. `context-rail` covers turn timing markers. The viewport spec records 
 timing is diagnostic, not a shared-runner CI threshold. The real-provider verification recipe
 also checks reading during active streaming and retains `scroll-frames.json`. Row anchors
 preserve offsets; they do not preserve the exact word after reflow within a large message.
+
+## Renderer actions
+
+A renderer action that calls main goes through `runStateAction` in
+[`apps/desktop/src/app/actions/use-desktop-actions.ts`](../apps/desktop/src/app/actions/use-desktop-actions.ts),
+which never rejects and returns an outcome (`skipped`, `succeeded`, `failed`).
+
+- The tracker ([`action-tracker.ts`](../apps/desktop/src/app/actions/action-tracker.ts)) keeps one
+  status per key (idle, pending, failed). A second start of a pending key runs nothing. The
+  spinner appears only after 150 ms. Keys name the change and its target
+  ([`action-keys.ts`](../apps/desktop/src/app/actions/action-keys.ts)), so a row, a menu item and a
+  shortcut all see the same pending state. Errors show inline (`ActionErrorAlert`) until dismissed
+  or the key starts again, without Electron's "Error invoking remote method" prefix.
+- An optional `optimistic` patch is shown on top of the live state by the hydration model
+  (`overlaidSnapshot` in `desktop-app-state.ts`), so a newer pushed state does not undo it. It is
+  dropped when the action settles; success shows main's answer, failure shows main's current value.
+  Patches are pure and use `patchSession` and `patchWorkspace` from `state-patches.ts`.
+- Main marks the answer of the request whose own work failed with `actionError`
+  ([`action-error-scope.ts`](../apps/desktop/electron/application/action-error-scope.ts), an
+  `AsyncLocalStorage` scope applied in `register-desktop-ipc.ts`). It is never stored or pushed,
+  and the renderer does not infer failure from the global `lastError`.
+- Core specs slow, hold or fail main's handlers with `slowMainIpc`, `releaseMainIpc`,
+  `waitForMainIpcCalls`, `readMainIpcCalls` and `clearSlowMainIpc` in `tests/helpers/electron-app.ts`.
+  The control lives only in the test helpers; app sources must not mention it.
+
+Actions not yet moved to the helper still use `updateSnapshot`; see the call-site survey in
+`openspec/changes/responsive-action-foundation/design.md`.

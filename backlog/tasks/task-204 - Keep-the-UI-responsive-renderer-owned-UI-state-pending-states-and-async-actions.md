@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T10:49:31Z'
+updated_date: '2026-12-07T13:12:03Z'
 labels:
   - desktop
   - renderer
@@ -17,6 +18,9 @@ references:
   - apps/desktop/src/app/App.tsx
   - apps/desktop/electron/preload.ts
   - apps/desktop/electron/ipc/register-desktop-ipc.ts
+  - >-
+    backlog/tasks/task-219 -
+    Epic-workflow-run-a-backlog-parent-tasks-dependency-graph-as-parallel-task-leads-shown-as-its-own-kind-of-thread.md
 priority: high
 type: feature
 ordinal: 201000
@@ -57,3 +61,11 @@ Open questions: which actions are safe to apply optimistically; how to split Des
 - [ ] #5 With main slowed on purpose by a test hook (for example 2 s added to every IPC handler), a desktop test shows the UI still reacts to input and shows pending states for the slowed actions
 - [ ] #6 Existing desktop flows still work on the real Electron surface: send, stream, stop, thread switching, settings, drafts and restart
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Umbrella task (decided 2026-12-07). Work is split into subtasks TASK-204.1 to TASK-204.9, each the smallest change that still adds value, each with its own OpenSpec change and pull request. TASK-204.2 (foundation: shared action helper, slow-main test hook, thread and workspace menu migration) goes first; TASK-204.1 (async clipboard) is independent; TASK-204.9 closes the umbrella.
+
+Suggested 2026-12-07 as the pilot epic for TASK-219 (epic workflow): its 11 subtasks form 3 waves (204.1, 204.2, 204.10, 204.11 in parallel; then 204.3 to 204.8 after 204.2; then 204.9 last).
+<!-- SECTION:NOTES:END -->

@@ -25,7 +25,8 @@ export type {
   UpdateScheduledTaskInput,
 } from "./scheduled-tasks";
 
-export type AppView = "threads" | "new-thread" | "scheduled" | "skills" | "extensions" | "settings";
+export type AppView =
+  "threads" | "new-thread" | "scheduled" | "backlog" | "skills" | "extensions" | "settings";
 export type WorkspaceKind = "primary" | "worktree";
 export type WorktreeStatus = "ready" | "missing" | "error";
 export type NewThreadEnvironment = "local" | "worktree";
@@ -526,6 +527,8 @@ export interface DesktopAppState {
   readonly startupDiagnostics: readonly StartupDiagnostic[];
   readonly revision: number;
   readonly lastError?: string;
+  /** Set only on the answer to the request whose own work failed; never stored or pushed. */
+  readonly actionError?: string;
 }
 
 export interface CreateSessionInput {

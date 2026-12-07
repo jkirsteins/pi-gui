@@ -3,10 +3,10 @@ id: TASK-88
 title: >-
   Catch unpushed work when a turn ends, including backlog commits in the primary
   checkout
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T14:47:38Z'
-updated_date: '2026-12-06T14:49:48Z'
+updated_date: '2026-12-07T11:12:50Z'
 labels:
   - lifecycle
   - plugin
@@ -50,3 +50,9 @@ The plugin has no turn-end hook today (no agent_end or turn_end handler in plugi
 - [ ] #9 Threads in discuss and design, which never pass a push gate, are covered by the same checks
 - [ ] #10 Tests in plugins/lifecycle/test cover each case with a fake exec, and one test runs against a real temporary git repository with a bare remote, including a rejected push
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07: picked up as OpenSpec change push-on-turn-end. User decisions: push every commit ahead of the remote in the primary checkout, not only backlog commits (criteria #7 and #8 dropped). Uncommitted changes in the primary checkout are never committed. Only roles that edit files (designer, implementer, babysitter, no role) auto-commit the worktree; every role pushes. Backlog commits keep going directly to jk (routing them through PRs is out of scope for now).
+<!-- SECTION:NOTES:END -->
