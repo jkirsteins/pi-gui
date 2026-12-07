@@ -65,7 +65,7 @@ export interface RuntimeRouterOptions {
   onEvent(event: SessionDriverEvent): Promise<void>;
   onStatusChanged(): void;
   /** A family's process is gone, with the threads it held open. */
-  onProcessLost?(refs: readonly SessionRef[]): void;
+  onProcessLost?(refs: readonly SessionRef[], expected: boolean): void;
   readonly idleGraceMs: number;
   readonly crashLimit?: number;
   log?(message: string, error?: unknown): void;
@@ -520,7 +520,7 @@ export class RuntimeRouter {
     this.stopHeartbeat(instance);
     if (family.process !== instance) return;
     family.process = undefined;
-    this.options.onProcessLost?.([...instance.opened.values()]);
+    this.options.onProcessLost?.([...instance.opened.values()], instance.expected);
     if (instance.expected) {
       this.setState(family, "stopped");
       return;

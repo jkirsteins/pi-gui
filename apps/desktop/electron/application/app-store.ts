@@ -413,7 +413,18 @@ export class DesktopAppStore {
       onStatusChanged: () => {
         this.emit();
       },
-      ...(runtime.onProcessLost ? { onProcessLost: runtime.onProcessLost } : {}),
+      onProcessLost: (refs, expected) => {
+        // A stopped family's threads are closed; opening one again opens and watches it anew.
+        // After a crash the router reopens and re-watches them itself.
+        if (expected) {
+          for (const sessionRef of refs) {
+            const key = sessionKey(sessionRef);
+            this.sessionState.sessionSubscriptions.get(key)?.();
+            this.sessionState.sessionSubscriptions.delete(key);
+          }
+        }
+        runtime.onProcessLost?.(refs);
+      },
       idleGraceMs: runtime.idleGraceMs,
       log: (message, error) => console.warn(`[runtime] ${message}`, error),
     });
