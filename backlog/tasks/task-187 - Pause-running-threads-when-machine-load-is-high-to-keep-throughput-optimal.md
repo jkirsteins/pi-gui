@@ -4,6 +4,7 @@ title: Pause running threads when machine load is high to keep throughput optima
 status: To Do
 assignee: []
 created_date: '2026-12-06T23:31:26Z'
+updated_date: '2026-12-07T11:04:54Z'
 labels:
   - scheduling
   - performance
@@ -40,3 +41,9 @@ Open questions for whoever picks this up:
 - [ ] #4 The sidebar and thread header show a clear paused-for-load state, and the user can resume a thread manually
 - [ ] #5 Threshold and behaviour (on/off, limits) are configurable in Settings
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07: decided while scoping TASK-147 (pi runtime per thread family). The concurrency cap belongs here, not in the process model: a cap on turns running at once (for example 5), counted across all thread families, configurable; threads over the cap show a visible 'Waiting for a free slot' indicator. Load-based throttling on top later. Reason: machine load comes mostly from tool child processes (tests, builds), not pi's own event loop, so capping pi processes would not cap load.
+<!-- SECTION:NOTES:END -->
