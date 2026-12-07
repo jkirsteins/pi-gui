@@ -3,11 +3,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
+import { taskDir } from "../../../../plugins/lifecycle/src/state";
 import {
+  getDesktopState,
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
   openNewThread,
+  runOrchestrationRuntimeTool,
   seedAgentDir,
   waitForWorkspaceByPath,
   writeProjectExtension,
@@ -198,6 +201,51 @@ test("app-owned lifecycle flags are not shown in the Flags menu or the thread ba
     await startWorktreeThread(window, "Speed up the unit tests");
     await expect(lifecycleMessage(window, "kind Plan")).toHaveCount(1, { timeout: 60_000 });
     await expect(window.getByTestId("extension-flags-session-badge")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("New thread starts on Spec again when the app returns to it after archiving a finished task", async () => {
+  test.setTimeout(180_000);
+  const spec = await makeProject("task-kind-reset", { openspec: true });
+  const { harness, window } = await launch([spec]);
+  try {
+    await openNewThread(window);
+    await worktreeButton(window).click();
+    await startWorktreeThread(window, "Initial discussion");
+    await expect(lifecycleMessage(window, "kind Spec")).toHaveCount(1, { timeout: 60_000 });
+    const state = await getDesktopState(window);
+    await runOrchestrationRuntimeTool(harness, {
+      sessionRef: { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId },
+      toolName: "create_child_thread",
+      toolCallId: "worker",
+      params: { prompt: "Role: implementer | Effort: low | Task: Finished task\nSay hello." },
+    });
+    await expect.poll(async () => (await getDesktopState(window)).childThreadLinks.length).toBe(1);
+    const task = state.workspaces.find((w) => w.id === state.selectedWorkspaceId)!;
+    await writeFile(
+      join(taskDir(task.path), "state.json"),
+      JSON.stringify({ stage: "done", taskName: "Finished task" }),
+    );
+    const sessionId = await window.locator(".session-row--active").getAttribute("data-session-id");
+    expect(sessionId).toBeTruthy();
+
+    await window
+      .locator(".sidebar")
+      .getByRole("button", { name: "New thread", exact: true })
+      .click();
+    await kindButton(window, "Plan").click();
+    await expect(kindButton(window, "Plan")).toHaveAttribute("aria-pressed", "true");
+    await window.locator(`.session-row[data-session-id="${sessionId}"]`).click();
+    await window.getByTestId("composer").click();
+    await window.keyboard.type("The task is done now.");
+    await window.keyboard.press("Enter");
+    const archive = window.getByRole("button", { name: "Archive task", exact: true });
+    await expect(archive).toBeVisible({ timeout: 30_000 });
+    await archive.click();
+    await expect(window.getByTestId("new-thread-composer")).toBeVisible();
+    await expect(kindButton(window, "Spec")).toHaveAttribute("aria-pressed", "true");
   } finally {
     await harness.close();
   }
