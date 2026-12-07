@@ -2185,6 +2185,7 @@ async function wrapMainIpcChannels(
         hold: boolean;
         failWith?: string;
         heldResolvers: Array<() => void>;
+        delayResolvers: Array<() => void>;
         cleared: boolean;
       };
       const invokeHandlers = (
@@ -2219,6 +2220,7 @@ async function wrapMainIpcChannels(
             delayMs: 0,
             hold: false,
             heldResolvers: [],
+            delayResolvers: [],
             cleared: false,
           };
           control = created;
@@ -2227,7 +2229,13 @@ async function wrapMainIpcChannels(
           ipcMain.handle(name, async (...args) => {
             created.invokeCount += 1;
             if (created.delayMs > 0) {
-              await new Promise((resolve) => setTimeout(resolve, created.delayMs));
+              await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, created.delayMs);
+                created.delayResolvers.push(() => {
+                  clearTimeout(timer);
+                  resolve();
+                });
+              });
             }
             if (created.cleared) {
               return created.original(...args);
@@ -2323,6 +2331,7 @@ export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {
       invokeCount: number;
       original: InvokeHandler;
       heldResolvers: Array<() => void>;
+      delayResolvers: Array<() => void>;
       cleared: boolean;
       hold: boolean;
       delayMs: number;
@@ -2336,12 +2345,15 @@ export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {
     const controls = store.__PI_TEST_IPC_INVOKE_CONTROL__ ?? {};
     store.__PI_TEST_IPC_RETIRED_COUNTS__ ??= {};
     for (const [name, control] of Object.entries(controls)) {
-      // An invoke still in its delay sees `cleared` when the delay ends and runs unchanged.
+      // An invoke still in its delay is woken here, sees `cleared` and runs unchanged.
       control.cleared = true;
       control.hold = false;
       control.delayMs = 0;
       control.failWith = undefined;
       control.mode = "passthrough";
+      for (const resolve of control.delayResolvers.splice(0)) {
+        resolve();
+      }
       for (const resolve of control.heldResolvers.splice(0)) {
         resolve();
       }

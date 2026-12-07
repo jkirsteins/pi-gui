@@ -737,3 +737,39 @@ test("a failed show-sidebar request shows its error under the header", async () 
     await harness.close();
   }
 });
+
+test("an unpinned thread beyond the history preview keeps a row for its feedback", async () => {
+  test.setTimeout(120_000);
+  const { harness, window } = await launchWith([await makeWorkspace("responsive-preview")]);
+  try {
+    await createNamedThread(window, "Oldest thread");
+    const oldest = threadRow(window, "Oldest thread");
+    await oldest.hover();
+    await oldest.getByLabel("Pin Oldest thread").click();
+    await expect
+      .poll(async () => (await stateThread(window, "Oldest thread"))?.pinnedAt)
+      .toBeTruthy();
+    for (const index of [1, 2, 3, 4, 5]) {
+      await createNamedThread(window, `Newer thread ${index}`);
+    }
+    await chooseThreadGrouping(window, "workspace");
+    const pinned = window.getByRole("region", { name: "Pinned threads" });
+    await expect(pinned.locator(".session-row", { hasText: "Oldest thread" })).toBeVisible();
+    await expect(window.getByRole("button", { name: /Show more/ })).toHaveCount(0);
+
+    await hold(harness, desktopIpc.setSessionPinned);
+    const pinnedRow = pinned.locator(".session-row", { hasText: "Oldest thread" });
+    await pinnedRow.hover();
+    await pinnedRow.getByRole("button", { name: /^Unpin Oldest thread/ }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.setSessionPinned, 1);
+
+    await expect(pinned).toHaveCount(0);
+    const feedbackRow = threadRow(window, "Oldest thread");
+    await expect(feedbackRow.getByRole("status", { name: /^Unpinning/ })).toBeVisible();
+
+    await release(harness, desktopIpc.setSessionPinned);
+    await expect(feedbackRow).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});

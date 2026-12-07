@@ -120,7 +120,7 @@ test("clearing the control frees a call that is still in its delay", async () =>
   try {
     const window = await harness.firstWindow();
     await getDesktopState(window);
-    await slowMainIpc(harness, { channels: [desktopIpc.ping], delayMs: 1500, hold: true });
+    await slowMainIpc(harness, { channels: [desktopIpc.ping], delayMs: 600_000, hold: true });
     await window.evaluate(() => {
       const probe = globalThis as unknown as { __pingCall: Promise<string | undefined> };
       probe.__pingCall = globalThis.window.piApp!.ping();

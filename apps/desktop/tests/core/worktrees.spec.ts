@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, realpath, rm, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import {
@@ -12,6 +12,7 @@ import {
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
+  makeWorkspace,
   makeUserDataDir,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
@@ -407,10 +408,8 @@ test("keeps orphaned worktree workspaces visible after removing the root workspa
   }
 });
 
-test("removing a worktree from an orphan worktree row removes it from disk and the app", async () => {
-  test.setTimeout(90_000);
+async function expectOrphanWorktreeRemoval(workspacePath: string): Promise<void> {
   const userDataDir = await makeUserDataDir();
-  const workspacePath = await makeGitWorkspace("worktree-orphan-removal");
   const harness = await launchDesktop(userDataDir, {
     initialWorkspaces: [workspacePath],
     testMode: "background",
@@ -469,6 +468,22 @@ test("removing a worktree from an orphan worktree row removes it from disk and t
   } finally {
     await harness.close();
   }
+}
+
+test("removing a worktree from an orphan worktree row removes it from disk and the app", async () => {
+  test.setTimeout(90_000);
+  await expectOrphanWorktreeRemoval(await makeGitWorkspace("worktree-orphan-removal"));
+});
+
+test("removing an orphan worktree works for a project whose git directory is elsewhere", async () => {
+  test.setTimeout(90_000);
+  const workspacePath = await makeWorkspace("worktree-orphan-separate-git-dir");
+  const gitDir = join(dirname(workspacePath), `${basename(workspacePath)}-metadata.git`);
+  await git(workspacePath, "init", "-b", "main", "--separate-git-dir", gitDir);
+  await git(workspacePath, "config", "user.name", "Pi App Tests");
+  await git(workspacePath, "config", "user.email", "pi-gui-tests@example.com");
+  await git(workspacePath, "commit", "--allow-empty", "-m", "init");
+  await expectOrphanWorktreeRemoval(workspacePath);
 });
 
 test("a git worktree the user opens is its own folder and nests the worktrees made from it", async () => {

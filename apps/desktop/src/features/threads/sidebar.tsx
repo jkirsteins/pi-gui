@@ -908,21 +908,27 @@ function WorkspaceFolderContent(
   // like Codex; with no threads to fold, the row just selects the folder.
   const toggleCollapsed = threads?.length ? onToggleCollapsed : undefined;
   const collapsible = toggleCollapsed !== undefined;
-  // A collapsed folder still lists the threads whose action shows progress or an error.
+  // A thread whose action shows progress or an error stays listed, even in a collapsed folder
+  // or beyond the history preview, so its feedback row is reachable.
   const activeActionKeys = useActiveActionKeys();
-  const feedbackThreads = collapsed
-    ? threads?.filter((thread) =>
-        threadActionKeys(thread.workspaceId, thread.session.id).some((key) =>
-          activeActionKeys.has(key),
-        ),
-      )
-    : undefined;
+  const hasActionFeedback = (thread: ThreadListEntry) =>
+    threadActionKeys(thread.workspaceId, thread.session.id).some((key) =>
+      activeActionKeys.has(key),
+    );
   const history = threads
-    ? collapsed
-      ? feedbackThreads?.length
-        ? { visible: feedbackThreads, overflow: false }
-        : undefined
-      : threadHistoryPreview(threads, historyExpanded)
+    ? (() => {
+        const preview = collapsed
+          ? { visible: [] as readonly ThreadListEntry[], overflow: false }
+          : threadHistoryPreview(threads, historyExpanded);
+        const shown = new Set(preview.visible);
+        const extra = threads.filter((thread) => !shown.has(thread) && hasActionFeedback(thread));
+        if (collapsed && extra.length === 0) return undefined;
+        const visible =
+          extra.length === 0
+            ? preview.visible
+            : threads.filter((thread) => shown.has(thread) || extra.includes(thread));
+        return { visible, overflow: preview.overflow };
+      })()
     : undefined;
 
   const workspaceActive =
