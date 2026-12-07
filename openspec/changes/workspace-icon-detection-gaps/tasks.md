@@ -40,4 +40,3 @@
 - [x] 8.2 Repeat 5.2 with the new code and verify the same results, with ragetetris still `index.html#icon`
 - [x] 8.3 Verify on the real Electron surface with the verify-pi-gui skill that pi-gui, ragetetris and moo2-redo rows show their icons; capture a screenshot
 - [x] 8.4 Update the "Workspace icons" note in `docs/architecture.md` (one raster decoder, 1024x1024 pixel cap, scan checks without decoding) and verify the links resolve
-
