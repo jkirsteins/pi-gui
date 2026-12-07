@@ -116,9 +116,6 @@ export const RUNTIME_SUPERVISOR_METHODS = [
   "getCurrentModelSettings",
   "setSkillEnabled",
   "setExtensionEnabled",
-  "readBundledMcpStatus",
-  "signInBundledMcpServer",
-  "signOutBundledMcpServer",
 ] as const;
 
 export const VIEW_METHODS = [

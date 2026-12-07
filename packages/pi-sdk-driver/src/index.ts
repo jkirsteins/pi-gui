@@ -30,7 +30,9 @@ export { SessionLeasedError } from "./session-lease.js";
 export type { LeaseInfo } from "./session-lease.js";
 export { RUNTIME_SCHEMA_VERSION } from "./session-schema.js";
 export type { GenerateThreadTitleOptions } from "./thread-title-generator.js";
+export { generateThreadTitle } from "./thread-title-generator.js";
 export type { PickWorkspaceIconOptions } from "./workspace-icon-picker.js";
+export { pickWorkspaceIcon } from "./workspace-icon-picker.js";
 export type {
   PiDesktopExtensionObserver,
   PiDesktopExtensionRuntime,
@@ -50,38 +52,7 @@ export {
 } from "./bundled-mcp.js";
 export type { BundledMcpServerState, BundledMcpSignInOptions } from "./bundled-mcp.js";
 export type { McpCliResult, RunMcpCliOptions } from "./mcp-cli.js";
-export {
-  PROTOCOL_VERSION,
-  RuntimeExitedError,
-  decodeError,
-  electronParentPort,
-  encodeError,
-  isRuntimeMethod,
-  nodeChildPort,
-  nodeParentPort,
-  runtimeSupervisorMethod,
-  sessionKeyOf,
-} from "./process/protocol.js";
-export type {
-  MainToRuntime,
-  RuntimeConfigUpdate,
-  RuntimePort,
-  RuntimeProcessHandle,
-  RuntimeSupervisorMethod,
-  RuntimeToMain,
-  WireError,
-} from "./process/protocol.js";
-export { RuntimeClient } from "./process/runtime-client.js";
-export type { HostHandler, RuntimeClientOptions } from "./process/runtime-client.js";
-export { RuntimeConfigState, startRuntimeHost } from "./process/runtime-host.js";
-export type {
-  RuntimeDriverLike,
-  RuntimeHost,
-  RuntimeHostOptions,
-  RuntimeHostServices,
-  RuntimeRequestHandler,
-} from "./process/runtime-host.js";
-export { createCatalogHostHandlers, createRemoteCatalogStorage } from "./process/remote-catalog.js";
+export * from "./process/index.js";
 export { createRuntimeViewHost } from "./process/runtime-view-host.js";
 export type {
   WireDesktopExtensionRuntime,

@@ -1,0 +1,745 @@
+import {
+  RuntimeClient,
+  RuntimeExitedError,
+  sessionKeyOf,
+  type HostHandler,
+  type RuntimeConfigUpdate,
+  type RuntimeProcessHandle,
+} from "@pi-gui/pi-sdk-driver/process";
+import type {
+  CreateSessionOptions,
+  ExtensionFlagValues,
+  SessionDriverEvent,
+  SessionQueuedMessage,
+  SessionRef,
+  WorkspaceRef,
+} from "@pi-gui/session-driver";
+
+export type RuntimeStatus = "starting" | "restarting" | "busy" | "crashLoop";
+type FamilyState = "stopped" | "starting" | "ready" | "busy" | "restarting" | "crashLoop";
+
+export const HEARTBEAT_INTERVAL_MS = 500;
+export const BUSY_AFTER_MS = 1_000;
+export const CRASH_LIMIT = 3;
+export const INTERRUPTED_NOTE = {
+  customType: "pi-gui:runtime-interrupted",
+  text: "Interrupted: the pi runtime stopped unexpectedly",
+} as const;
+
+export interface RouterClock {
+  now(): number;
+  setTimeout(handler: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+}
+
+export const systemClock: RouterClock = {
+  now: () => Date.now(),
+  setTimeout: (handler, ms) => setTimeout(handler, ms),
+  clearTimeout: (timer) => clearTimeout(timer as NodeJS.Timeout),
+};
+
+/** What the router needs to know about threads, which main's store owns. */
+export interface RouterThreads {
+  /** Shown in a window, running, has queued messages, or waits on a question or dialog. */
+  isInUse(ref: SessionRef): boolean;
+  isRunning(ref: SessionRef): boolean;
+  queuedMessages(ref: SessionRef): readonly SessionQueuedMessage[];
+  closeQuestions(refs: readonly SessionRef[]): void;
+  markNotRunning(ref: SessionRef): void;
+}
+
+export interface RuntimeRouterOptions {
+  spawn(spec: {
+    readonly kind: "family" | "workspace";
+    readonly label: string;
+  }): RuntimeProcessHandle;
+  readonly clock?: RouterClock;
+  readonly hostHandlers: Readonly<Record<string, HostHandler>>;
+  runtimeConfig(): RuntimeConfigUpdate;
+  sessionFlags(ref: SessionRef): ExtensionFlagValues | undefined;
+  /** The saved orchestration link: the thread that started `ref`, if any. */
+  parentOf(ref: SessionRef): SessionRef | undefined;
+  readonly threads: RouterThreads;
+  onEvent(event: SessionDriverEvent): Promise<void>;
+  onStatusChanged(): void;
+  readonly idleGraceMs: number;
+  readonly crashLimit?: number;
+  log?(message: string, error?: unknown): void;
+}
+
+interface Instance {
+  readonly client: RuntimeClient;
+  readonly handle: RuntimeProcessHandle;
+  readonly opened: Map<string, SessionRef>;
+  readonly watched: Set<string>;
+  lastConfig: string | undefined;
+  readonly lastFlags: Map<string, string>;
+  expected: boolean;
+  endedByUser: boolean;
+  ready: boolean;
+  heartbeat: unknown;
+  outstandingPing: { n: number; sentAt: number } | undefined;
+  nextPing: number;
+}
+
+interface Held {
+  opened: SessionRef[];
+  watched: Set<string>;
+  running: SessionRef[];
+}
+
+interface Family {
+  key: string;
+  readonly kind: "family" | "workspace";
+  readonly label: string;
+  state: FamilyState;
+  process: Instance | undefined;
+  crashCount: number;
+  readonly refs: Map<string, SessionRef>;
+  inFlight: number;
+  idleTimer: unknown;
+  settled: Settled;
+  /** What the process held when the guard stopped restarts, for Restart. */
+  crashed: Held | undefined;
+  /** Carried across crashes that happen during recovery itself, until recovery completes. */
+  held: Held | undefined;
+}
+
+interface Settled {
+  readonly promise: Promise<void>;
+  done: boolean;
+  resolve(): void;
+}
+
+function deferred(): Settled {
+  let resolveInner!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolveInner = r;
+  });
+  const settled: Settled = {
+    promise,
+    done: false,
+    resolve: () => {
+      settled.done = true;
+      resolveInner();
+    },
+  };
+  return settled;
+}
+
+export class RuntimeCrashLoopError extends Error {
+  readonly code = "RUNTIME_CRASH_LOOP";
+  constructor() {
+    super("The pi runtime keeps crashing");
+    this.name = "RuntimeCrashLoopError";
+  }
+}
+
+export interface RuntimeProcessInfo {
+  readonly kind: "family" | "workspace";
+  readonly family: string;
+  readonly pid: number | undefined;
+  readonly state: FamilyState;
+  readonly sessionKeys: readonly string[];
+}
+
+/** Routes requests to one runtime process per thread family, plus one workspace runtime. */
+export class RuntimeRouter {
+  private readonly clock: RouterClock;
+  private readonly families = new Map<string, Family>();
+  private readonly pendingLinks = new Map<string, SessionRef>();
+  private readonly listeners = new Map<
+    string,
+    Set<(event: SessionDriverEvent) => void | Promise<void>>
+  >();
+  private workspace: Family | undefined;
+  private nextTemporaryFamily = 1;
+  private readonly crashLimit: number;
+  private quitting = false;
+
+  constructor(private readonly options: RuntimeRouterOptions) {
+    this.clock = options.clock ?? systemClock;
+    this.crashLimit = options.crashLimit ?? CRASH_LIMIT;
+  }
+
+  // ---------------------------------------------------------------- routing
+
+  /** The key of the root thread whose family `ref` belongs to. */
+  familyKeyOf(ref: SessionRef): string {
+    let current = ref;
+    const seen = new Set<string>();
+    for (;;) {
+      const key = sessionKeyOf(current);
+      seen.add(key);
+      const saved = this.options.parentOf(current);
+      if (saved) this.pendingLinks.delete(key);
+      const parent = saved ?? this.pendingLinks.get(key);
+      if (!parent || seen.has(sessionKeyOf(parent))) return key;
+      current = parent;
+    }
+  }
+
+  private familyFor(ref: SessionRef): Family {
+    const key = this.familyKeyOf(ref);
+    let family = this.families.get(key);
+    if (!family) {
+      family = this.newFamily(key, "family", `family ${key}`);
+      this.families.set(key, family);
+    }
+    family.refs.set(sessionKeyOf(ref), ref);
+    return family;
+  }
+
+  private newFamily(key: string, kind: "family" | "workspace", label: string): Family {
+    return {
+      key,
+      kind,
+      label,
+      state: "stopped",
+      process: undefined,
+      crashCount: 0,
+      refs: new Map(),
+      inFlight: 0,
+      idleTimer: undefined,
+      settled: deferred(),
+      crashed: undefined,
+      held: undefined,
+    };
+  }
+
+  // --------------------------------------------------------------- requests
+
+  /** A request for one thread, run in its family's process (started on demand). */
+  async request<T>(
+    ref: SessionRef,
+    method: string,
+    params: readonly unknown[] = [],
+    options?: { signal?: AbortSignal },
+  ): Promise<T> {
+    const family = this.familyFor(ref);
+    const result = await this.run<T>(family, ref, method, params, options);
+    this.afterRequest(family, ref, method, params, result);
+    return result;
+  }
+
+  /** A request no thread owns, run in the workspace runtime. */
+  requestWorkspace<T>(
+    method: string,
+    params: readonly unknown[] = [],
+    options?: { signal?: AbortSignal },
+  ): Promise<T> {
+    this.workspace ??= this.newFamily("workspace", "workspace", "workspace");
+    return this.run<T>(this.workspace, undefined, method, params, options);
+  }
+
+  /** Creates a thread. A child is created in its parent's family; any other thread starts its own. */
+  async createSession<T extends { ref: SessionRef }>(
+    workspace: WorkspaceRef,
+    options: CreateSessionOptions | undefined,
+    context?: { readonly parent?: SessionRef },
+  ): Promise<T> {
+    if (context?.parent) {
+      const family = this.familyFor(context.parent);
+      const snapshot = await this.run<T>(family, context.parent, "createSession", [
+        workspace,
+        options,
+      ]);
+      this.pendingLinks.set(sessionKeyOf(snapshot.ref), context.parent);
+      this.afterRequest(family, snapshot.ref, "createSession", [], snapshot);
+      return snapshot;
+    }
+    const temporary = this.newFamily(`new:${this.nextTemporaryFamily++}`, "family", "new thread");
+    this.families.set(temporary.key, temporary);
+    try {
+      const snapshot = await this.run<T>(temporary, undefined, "createSession", [
+        workspace,
+        options,
+      ]);
+      this.adopt(temporary, snapshot.ref);
+      this.afterRequest(temporary, snapshot.ref, "createSession", [], snapshot);
+      return snapshot;
+    } catch (error) {
+      this.usageChanged();
+      throw error;
+    }
+  }
+
+  /** Forks in the source's process, then hands the fork to a family of its own. */
+  async forkSession<T extends { snapshot: { ref: SessionRef } }>(
+    sourceRef: SessionRef,
+    options: unknown,
+  ): Promise<T> {
+    const result = await this.request<T>(sourceRef, "forkSession", [sourceRef, options]);
+    const forkRef = result.snapshot.ref;
+    await this.request(sourceRef, "closeSession", [forkRef]).catch((error: unknown) =>
+      this.options.log?.("closing a fork in its source's process failed", error),
+    );
+    const source = this.families.get(this.familyKeyOf(sourceRef));
+    source?.refs.delete(sessionKeyOf(forkRef));
+    return result;
+  }
+
+  private adopt(temporary: Family, ref: SessionRef): void {
+    this.families.delete(temporary.key);
+    temporary.key = sessionKeyOf(ref);
+    this.families.set(temporary.key, temporary);
+    temporary.refs.set(sessionKeyOf(ref), ref);
+  }
+
+  private afterRequest(
+    family: Family,
+    ref: SessionRef,
+    method: string,
+    _params: readonly unknown[],
+    _result: unknown,
+  ): void {
+    const instance = family.process;
+    if (!instance) return;
+    if (method === "openSession" || method === "createSession") {
+      const key = sessionKeyOf(ref);
+      instance.opened.set(key, ref);
+      family.refs.set(key, ref);
+      if (this.listeners.has(key)) void this.watch(instance, ref);
+    }
+  }
+
+  private async run<T>(
+    family: Family,
+    ref: SessionRef | undefined,
+    method: string,
+    params: readonly unknown[],
+    options?: { signal?: AbortSignal },
+  ): Promise<T> {
+    family.inFlight += 1;
+    this.cancelIdle(family);
+    try {
+      const instance = await this.ensureProcess(family);
+      this.pushConfig(instance, ref);
+      const result = await instance.client.request<T>(method, params, options);
+      if (family.kind === "workspace") family.crashCount = 0;
+      return result;
+    } finally {
+      family.inFlight -= 1;
+      this.usageChanged();
+    }
+  }
+
+  private async ensureProcess(family: Family): Promise<Instance> {
+    for (;;) {
+      if (this.quitting) throw new RuntimeExitedError("pi-gui is quitting");
+      if (family.state === "crashLoop") {
+        if (family.kind !== "workspace") throw new RuntimeCrashLoopError();
+        family.crashCount = 0;
+        family.state = "stopped";
+      }
+      if (family.state === "stopped") this.startProcess(family, "starting");
+      if ((family.state === "ready" || family.state === "busy") && family.process) {
+        return family.process;
+      }
+      await family.settled.promise;
+    }
+  }
+
+  private pushConfig(instance: Instance, ref: SessionRef | undefined): void {
+    const config = this.options.runtimeConfig();
+    const signature = JSON.stringify(config);
+    const update: RuntimeConfigUpdate = {};
+    if (signature !== instance.lastConfig) {
+      instance.lastConfig = signature;
+      if (config.disabledBuiltins) update.disabledBuiltins = config.disabledBuiltins;
+      if (config.bundledMcpServers) update.bundledMcpServers = config.bundledMcpServers;
+    }
+    if (ref) {
+      const key = sessionKeyOf(ref);
+      const flags = this.options.sessionFlags(ref) ?? {};
+      const flagSignature = JSON.stringify(flags);
+      if (instance.lastFlags.get(key) !== flagSignature) {
+        instance.lastFlags.set(key, flagSignature);
+        update.extensionFlagValues = { [key]: flags };
+      }
+    }
+    if (Object.keys(update).length > 0) instance.client.sendConfig(update);
+  }
+
+  // ------------------------------------------------------------------ watch
+
+  /** Delivers a thread's events to `listener`; works before and after the thread is open. */
+  subscribe(
+    ref: SessionRef,
+    listener: (event: SessionDriverEvent) => void | Promise<void>,
+  ): () => void {
+    const key = sessionKeyOf(ref);
+    let set = this.listeners.get(key);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(key, set);
+    }
+    set.add(listener);
+    const family = this.families.get(this.familyKeyOf(ref));
+    const instance = family?.process;
+    if (instance?.opened.has(key)) void this.watch(instance, ref);
+    return () => {
+      set.delete(listener);
+      if (set.size > 0) return;
+      this.listeners.delete(key);
+      const current = this.families.get(this.familyKeyOf(ref))?.process;
+      if (current?.watched.delete(key) && !current.client.exited) {
+        void current.client.request("unwatchSession", [ref]).catch(() => undefined);
+      }
+    };
+  }
+
+  private async watch(instance: Instance, ref: SessionRef): Promise<void> {
+    const key = sessionKeyOf(ref);
+    if (instance.watched.has(key)) return;
+    instance.watched.add(key);
+    try {
+      await instance.client.request("watchSession", [ref]);
+    } catch (error) {
+      instance.watched.delete(key);
+      if (!(error instanceof RuntimeExitedError)) {
+        this.options.log?.(`watching ${key} failed`, error);
+      }
+    }
+  }
+
+  private async deliver(event: SessionDriverEvent): Promise<void> {
+    const key = sessionKeyOf(event.sessionRef);
+    for (const listener of [...(this.listeners.get(key) ?? [])]) {
+      try {
+        await listener(event);
+      } catch (error) {
+        this.options.log?.(`an event listener for ${key} failed`, error);
+      }
+    }
+    await this.options.onEvent(event);
+  }
+
+  // -------------------------------------------------------------- lifecycle
+
+  private startProcess(family: Family, reason: "starting" | "restarting"): Instance {
+    const handle = this.options.spawn({ kind: family.kind, label: family.label });
+    const instance: Instance = {
+      client: undefined as unknown as RuntimeClient,
+      handle,
+      opened: new Map(),
+      watched: new Set(),
+      lastConfig: undefined,
+      lastFlags: new Map(),
+      expected: false,
+      endedByUser: false,
+      ready: false,
+      heartbeat: undefined,
+      outstandingPing: undefined,
+      nextPing: 1,
+    };
+    (instance as { client: RuntimeClient }).client = new RuntimeClient({
+      handle,
+      hostHandlers: this.options.hostHandlers,
+      onEvent: async (event) => {
+        if (event.type === "runCompleted") family.crashCount = 0;
+        await this.deliver(event);
+      },
+      onPong: (n) => this.handlePong(family, instance, n),
+      onExit: (info) => this.handleExit(family, instance, info),
+      onError: (error) => this.options.log?.("a runtime call failed", error),
+    });
+    family.process = instance;
+    if (family.settled.done) family.settled = deferred();
+    this.setState(family, reason);
+    instance.client.ready.then(
+      () => {
+        if (family.process !== instance) return;
+        instance.ready = true;
+        const config = this.options.runtimeConfig();
+        instance.lastConfig = JSON.stringify(config);
+        instance.client.sendConfig({
+          ...(config.disabledBuiltins ? { disabledBuiltins: config.disabledBuiltins } : {}),
+          ...(config.bundledMcpServers ? { bundledMcpServers: config.bundledMcpServers } : {}),
+        });
+        this.scheduleHeartbeat(family, instance);
+        if (reason === "starting") this.setState(family, "ready");
+      },
+      () => undefined,
+    );
+    return instance;
+  }
+
+  private setState(family: Family, state: FamilyState): void {
+    if (family.state === state) return;
+    family.state = state;
+    if (state !== "starting" && state !== "restarting") family.settled.resolve();
+    this.options.onStatusChanged();
+    if (state === "ready") this.evaluateIdle(family);
+  }
+
+  private scheduleHeartbeat(family: Family, instance: Instance): void {
+    instance.heartbeat = this.clock.setTimeout(() => {
+      if (family.process !== instance) return;
+      const outstanding = instance.outstandingPing;
+      if (outstanding) {
+        if (this.clock.now() - outstanding.sentAt > BUSY_AFTER_MS && family.state === "ready") {
+          this.setState(family, "busy");
+        }
+      } else {
+        const n = instance.nextPing++;
+        instance.outstandingPing = { n, sentAt: this.clock.now() };
+        instance.client.ping(n);
+      }
+      this.scheduleHeartbeat(family, instance);
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
+  private handlePong(family: Family, instance: Instance, n: number): void {
+    if (instance.outstandingPing?.n !== n) return;
+    instance.outstandingPing = undefined;
+    if (family.process === instance && family.state === "busy") this.setState(family, "ready");
+  }
+
+  private stopHeartbeat(instance: Instance): void {
+    if (instance.heartbeat !== undefined) this.clock.clearTimeout(instance.heartbeat);
+    instance.heartbeat = undefined;
+  }
+
+  private handleExit(family: Family, instance: Instance, _info: unknown): void {
+    this.stopHeartbeat(instance);
+    if (family.process !== instance) return;
+    family.process = undefined;
+    if (instance.expected) {
+      this.setState(family, "stopped");
+      return;
+    }
+    const previous = family.held;
+    const opened = new Map<string, SessionRef>();
+    for (const ref of previous?.opened ?? []) opened.set(sessionKeyOf(ref), ref);
+    for (const [key, ref] of instance.opened) opened.set(key, ref);
+    void this.recover(
+      family,
+      {
+        opened: [...opened.values()],
+        watched: new Set([...(previous?.watched ?? []), ...instance.watched]),
+        running: previous?.running ?? [],
+      },
+      instance.endedByUser ? "user" : "crash",
+    );
+  }
+
+  // -------------------------------------------------------------- recovery
+
+  private async recover(
+    family: Family,
+    held: Held,
+    kind: "crash" | "user" | "manual",
+  ): Promise<void> {
+    const refs = held.opened;
+    let running = held.running;
+    if (family.kind === "family") {
+      this.options.threads.closeQuestions(refs);
+      const newlyStopped = refs.filter(
+        (ref) =>
+          this.options.threads.isRunning(ref) &&
+          !running.some((entry) => sessionKeyOf(entry) === sessionKeyOf(ref)),
+      );
+      for (const ref of newlyStopped) this.options.threads.markNotRunning(ref);
+      running = [...running, ...newlyStopped];
+    }
+    held = { opened: refs, watched: held.watched, running };
+    if (kind === "crash") {
+      family.crashCount += 1;
+      if (family.crashCount >= this.crashLimit) {
+        family.crashed = held;
+        family.held = undefined;
+        this.setState(family, "crashLoop");
+        return;
+      }
+    } else if (kind === "manual") {
+      family.crashCount = 0;
+      family.crashed = undefined;
+    }
+    family.held = held;
+    const instance = this.startProcess(family, "restarting");
+    try {
+      await instance.client.ready;
+      const inUse = refs.filter(
+        (ref) =>
+          this.options.threads.isInUse(ref) ||
+          running.some((entry) => sessionKeyOf(entry) === sessionKeyOf(ref)),
+      );
+      for (const ref of inUse) {
+        if (family.process !== instance) return;
+        const key = sessionKeyOf(ref);
+        try {
+          this.pushConfig(instance, ref);
+          await instance.client.request("openSession", [ref]);
+          instance.opened.set(key, ref);
+          if (this.listeners.has(key) || held.watched.has(key)) await this.watch(instance, ref);
+        } catch (error) {
+          if (error instanceof RuntimeExitedError) return;
+          this.options.log?.(`reopening ${key} failed`, error);
+        }
+      }
+      for (const ref of running) {
+        if (family.process !== instance) return;
+        await instance.client
+          .request("appendThreadNote", [ref, INTERRUPTED_NOTE])
+          .catch((error: unknown) =>
+            this.options.log?.("saving the interrupted note failed", error),
+          );
+      }
+      for (const ref of inUse) {
+        if (family.process !== instance) return;
+        const queued = this.options.threads.queuedMessages(ref);
+        if (queued.length > 0) {
+          await instance.client
+            .request("replaceQueuedMessages", [ref, queued])
+            .catch((error: unknown) =>
+              this.options.log?.("re-applying queued messages failed", error),
+            );
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof RuntimeExitedError)) this.options.log?.("recovery failed", error);
+      return;
+    }
+    if (family.process !== instance) return;
+    family.held = undefined;
+    this.setState(family, "ready");
+  }
+
+  // ----------------------------------------------------------- user actions
+
+  /** Restart pi for a busy family, or Restart after the crash guard stopped restarts. */
+  restart(ref: SessionRef): void {
+    const family = this.families.get(this.familyKeyOf(ref));
+    if (!family) return;
+    if (family.state === "busy" && family.process) {
+      family.process.endedByUser = true;
+      family.process.client.kill("SIGKILL");
+    } else if (family.state === "crashLoop" && family.crashed) {
+      void this.recover(family, family.crashed, "manual");
+    }
+  }
+
+  // ------------------------------------------------------------------ idle
+
+  /** Call when a thread's use may have changed: shown, running, queued, or a question. */
+  usageChanged(): void {
+    for (const family of this.families.values()) this.evaluateIdle(family);
+  }
+
+  private familyInUse(family: Family): boolean {
+    if (family.inFlight > 0) return true;
+    for (const ref of family.refs.values()) {
+      if (this.options.threads.isInUse(ref)) return true;
+    }
+    return false;
+  }
+
+  private cancelIdle(family: Family): void {
+    if (family.idleTimer === undefined) return;
+    this.clock.clearTimeout(family.idleTimer);
+    family.idleTimer = undefined;
+  }
+
+  private evaluateIdle(family: Family): void {
+    if (family.kind === "workspace") return;
+    if (!family.process || (family.state !== "ready" && family.state !== "busy")) {
+      this.cancelIdle(family);
+      return;
+    }
+    if (this.familyInUse(family)) {
+      this.cancelIdle(family);
+      return;
+    }
+    if (family.idleTimer !== undefined) return;
+    family.idleTimer = this.clock.setTimeout(() => {
+      family.idleTimer = undefined;
+      if (this.familyInUse(family) || !family.process) return;
+      this.stopFamily(family);
+    }, this.options.idleGraceMs);
+  }
+
+  private stopFamily(family: Family): void {
+    const instance = family.process;
+    if (!instance) return;
+    instance.expected = true;
+    instance.client.shutdown();
+  }
+
+  /** Quit: asks every process to stop, and kills the ones still alive when `budgetMs` has passed. */
+  async shutdownAll(budgetMs: number): Promise<void> {
+    this.quitting = true;
+    const instances = [...this.families.values(), ...(this.workspace ? [this.workspace] : [])]
+      .map((family) => family.process)
+      .filter((instance): instance is Instance => instance !== undefined);
+    if (instances.length === 0) return;
+    await new Promise<void>((resolve) => {
+      let remaining = instances.length;
+      const timer = this.clock.setTimeout(() => {
+        for (const instance of instances) instance.client.kill("SIGKILL");
+      }, budgetMs);
+      for (const instance of instances) {
+        instance.expected = true;
+        instance.client.shutdown();
+        instance.handle.onExit(() => {
+          remaining -= 1;
+          if (remaining === 0) {
+            this.clock.clearTimeout(timer);
+            resolve();
+          }
+        });
+        if (instance.client.exited) {
+          remaining -= 1;
+        }
+      }
+      if (remaining === 0) {
+        this.clock.clearTimeout(timer);
+        resolve();
+      }
+    });
+  }
+
+  // ----------------------------------------------------------------- status
+
+  statusOf(ref: SessionRef): RuntimeStatus | undefined {
+    const family = this.families.get(this.familyKeyOf(ref));
+    switch (family?.state) {
+      case "starting":
+      case "restarting":
+      case "busy":
+      case "crashLoop":
+        return family.state;
+      default:
+        return undefined;
+    }
+  }
+
+  /** What the app reports for tests and diagnostics. */
+  processes(): RuntimeProcessInfo[] {
+    const all = [...this.families.values(), ...(this.workspace ? [this.workspace] : [])];
+    return all.flatMap((family) =>
+      family.process
+        ? [
+            {
+              kind: family.kind,
+              family: family.key,
+              pid: family.process.handle.pid,
+              state: family.state,
+              sessionKeys: [...family.process.opened.keys()],
+            },
+          ]
+        : [],
+    );
+  }
+
+  /** The threads of a workspace that some family process holds open. */
+  openSessionsOf(workspaceId: string): SessionRef[] {
+    return [...this.families.values()].flatMap((family) =>
+      [...(family.process?.opened.values() ?? [])].filter((ref) => ref.workspaceId === workspaceId),
+    );
+  }
+
+  crashCountOf(ref: SessionRef): number {
+    return this.families.get(this.familyKeyOf(ref))?.crashCount ?? 0;
+  }
+}

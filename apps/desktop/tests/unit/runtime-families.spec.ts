@@ -1,0 +1,712 @@
+import { expect, test } from "@playwright/test";
+import type { RuntimeProcessHandle } from "@pi-gui/pi-sdk-driver/process";
+import {
+  BUSY_AFTER_MS,
+  CRASH_LIMIT,
+  HEARTBEAT_INTERVAL_MS,
+  INTERRUPTED_NOTE,
+  RuntimeRouter,
+  type RouterClock,
+  type RuntimeRouterOptions,
+} from "../../electron/runtime/runtime-families";
+import { RuntimeDriver } from "../../electron/runtime/runtime-driver";
+
+const ws = { workspaceId: "w", path: "/work/w" };
+const ref = (sessionId: string) => ({ workspaceId: "w", sessionId });
+const keyOf = (sessionId: string) => `w::${sessionId}`;
+
+class FakeClock implements RouterClock {
+  private time = 0;
+  private nextId = 1;
+  private timers = new Map<number, { at: number; handler: () => void }>();
+  now(): number {
+    return this.time;
+  }
+  setTimeout(handler: () => void, ms: number): number {
+    const id = this.nextId++;
+    this.timers.set(id, { at: this.time + ms, handler });
+    return id;
+  }
+  clearTimeout(timer: unknown): void {
+    this.timers.delete(timer as number);
+  }
+  /** Moves time forward, running each timer that falls due in order. */
+  advance(ms: number): void {
+    const target = this.time + ms;
+    for (;;) {
+      const due = [...this.timers.entries()]
+        .filter(([, timer]) => timer.at <= target)
+        .sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+      if (!due) break;
+      this.timers.delete(due[0]);
+      this.time = Math.max(this.time, due[1].at);
+      due[1].handler();
+    }
+    this.time = target;
+  }
+}
+
+type Message = { kind: string; [key: string]: unknown };
+
+class FakeProcess implements RuntimeProcessHandle {
+  readonly requests: { id: number; method: string; params: unknown[] }[] = [];
+  readonly messages: Message[] = [];
+  readonly killed: string[] = [];
+  answerPings = true;
+  answerShutdown = true;
+  readonly held = new Map<number, () => void>();
+  private deliver: (message: unknown) => void = () => undefined;
+  private exitHandlers: ((info: { code: number | null; signal: string | null }) => void)[] = [];
+  exited = false;
+  ready = false;
+
+  constructor(
+    readonly pid: number,
+    private readonly world: World,
+  ) {}
+
+  onMessage(handler: (message: unknown) => void): void {
+    this.deliver = handler;
+    if (!this.world.gated) this.sendReady();
+  }
+
+  onExit(handler: (info: { code: number | null; signal: string | null }) => void): void {
+    this.exitHandlers.push(handler);
+  }
+
+  sendReady(): void {
+    if (this.ready || this.exited) return;
+    this.ready = true;
+    queueMicrotask(() => this.deliver({ kind: "ready", protocolVersion: 1, pid: this.pid }));
+  }
+
+  kill(signal?: string): void {
+    this.killed.push(signal ?? "SIGTERM");
+    this.exit(null, signal ?? "SIGTERM");
+  }
+
+  crash(): void {
+    this.exit(null, "SIGABRT");
+  }
+
+  exit(code: number | null, signal: string | null): void {
+    if (this.exited) return;
+    this.exited = true;
+    queueMicrotask(() => {
+      for (const handler of this.exitHandlers) handler({ code, signal });
+    });
+  }
+
+  pong(n: number): void {
+    this.deliver({ kind: "pong", n });
+  }
+
+  emit(message: unknown): void {
+    this.deliver(message);
+  }
+
+  postMessage(raw: unknown): void {
+    const message = raw as Message & {
+      id?: number;
+      method?: string;
+      params?: unknown[];
+      n?: number;
+    };
+    this.messages.push(message);
+    if (message.kind === "ping" && this.answerPings) {
+      const n = message.n as number;
+      queueMicrotask(() => this.deliver({ kind: "pong", n }));
+    } else if (message.kind === "shutdown" && this.answerShutdown) {
+      this.exit(0, null);
+    } else if (message.kind === "request") {
+      const request = { id: message.id!, method: message.method!, params: message.params! };
+      this.requests.push(request);
+      const respond = (): void => {
+        queueMicrotask(() =>
+          this.deliver({
+            kind: "response",
+            id: request.id,
+            ok: true,
+            value: this.world.answer(request.method, request.params),
+          }),
+        );
+      };
+      if (this.world.holdMethods.has(request.method)) this.held.set(request.id, respond);
+      else respond();
+    }
+  }
+
+  release(): void {
+    for (const respond of this.held.values()) respond();
+    this.held.clear();
+  }
+
+  methods(): string[] {
+    return this.requests.map((request) => request.method);
+  }
+}
+
+class World {
+  readonly clock = new FakeClock();
+  readonly spawned: { kind: string; label: string; process: FakeProcess }[] = [];
+  readonly holdMethods = new Set<string>();
+  gated = false;
+  nextPid = 100;
+  readonly links = new Map<string, string>();
+  readonly inUse = new Set<string>();
+  readonly running = new Set<string>();
+  readonly queued = new Map<string, { id: string }[]>();
+  readonly closedQuestions: string[][] = [];
+  readonly markedNotRunning: string[] = [];
+  readonly statusChanges: number[] = [];
+  readonly events: unknown[] = [];
+  readonly catalogCalls: string[] = [];
+  router!: RuntimeRouter;
+
+  answer(method: string, params: unknown[]): unknown {
+    if (method === "createSession") {
+      const title = (params[1] as { title?: string } | undefined)?.title ?? "created";
+      return { ref: ref(title) };
+    }
+    if (method === "forkSession") return { snapshot: { ref: ref("fork") } };
+    return undefined;
+  }
+
+  processes(kind: "family" | "workspace" = "family"): FakeProcess[] {
+    return this.spawned.filter((entry) => entry.kind === kind).map((entry) => entry.process);
+  }
+
+  makeRouter(overrides: Partial<RuntimeRouterOptions> = {}): RuntimeRouter {
+    this.router = new RuntimeRouter({
+      spawn: ({ kind, label }) => {
+        const process = new FakeProcess(this.nextPid++, this);
+        this.spawned.push({ kind, label, process });
+        return process;
+      },
+      clock: this.clock,
+      hostHandlers: {},
+      runtimeConfig: () => ({}),
+      sessionFlags: () => undefined,
+      parentOf: (target) => {
+        const parent = this.links.get(`${target.workspaceId}::${target.sessionId}`);
+        return parent ? { workspaceId: "w", sessionId: parent } : undefined;
+      },
+      threads: {
+        isInUse: (target) => this.inUse.has(`${target.workspaceId}::${target.sessionId}`),
+        isRunning: (target) => this.running.has(`${target.workspaceId}::${target.sessionId}`),
+        queuedMessages: (target) =>
+          (this.queued.get(`${target.workspaceId}::${target.sessionId}`) ?? []) as never,
+        closeQuestions: (refs) => {
+          this.closedQuestions.push(refs.map((entry) => entry.sessionId));
+        },
+        markNotRunning: (target) => {
+          this.running.delete(`${target.workspaceId}::${target.sessionId}`);
+          this.markedNotRunning.push(target.sessionId);
+        },
+      },
+      onEvent: async (event) => {
+        this.events.push(event);
+      },
+      onStatusChanged: () => {
+        this.statusChanges.push(this.spawned.length);
+      },
+      idleGraceMs: 60_000,
+      ...overrides,
+    });
+    return this.router;
+  }
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Moves the clock in small steps, letting answers arrive between them. */
+async function elapse(world: World, ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 100) {
+    world.clock.advance(Math.min(100, left));
+    await flush();
+  }
+}
+
+async function open(world: World, ...ids: string[]): Promise<void> {
+  for (const id of ids) {
+    world.inUse.add(keyOf(id));
+    await world.router.request(ref(id), "openSession", [ref(id)]);
+  }
+}
+
+test("a child thread is routed to its root's family before and after a restart", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  await router.request(ref("lead"), "openSession", [ref("lead")]);
+  expect(world.processes()).toHaveLength(1);
+
+  // The child's orchestration link is not saved yet.
+  await router.createSession(ws, { title: "child" }, { parent: ref("lead") });
+  await router.request(ref("child"), "sendUserMessage", [ref("child"), { text: "hi" }]);
+  await router.createSession(ws, { title: "grandchild" }, { parent: ref("child") });
+  await router.request(ref("grandchild"), "sendUserMessage", [ref("grandchild"), { text: "hi" }]);
+  expect(world.processes()).toHaveLength(1);
+  expect(world.processes()[0]!.methods()).toEqual([
+    "openSession",
+    "createSession",
+    "sendUserMessage",
+    "createSession",
+    "sendUserMessage",
+  ]);
+
+  // The links are saved, and the app restarts.
+  world.links.set(keyOf("child"), "lead");
+  world.links.set(keyOf("grandchild"), "child");
+  expect(router.familyKeyOf(ref("grandchild"))).toBe(keyOf("lead"));
+  const restarted = new World();
+  restarted.links.set(keyOf("child"), "lead");
+  restarted.links.set(keyOf("grandchild"), "child");
+  const after = restarted.makeRouter();
+  await after.request(ref("grandchild"), "sendUserMessage", [ref("grandchild"), { text: "hi" }]);
+  await after.request(ref("child"), "sendUserMessage", [ref("child"), { text: "hi" }]);
+  expect(restarted.processes()).toHaveLength(1);
+  expect(after.processes().map((entry) => entry.family)).toEqual([keyOf("lead")]);
+});
+
+test("a new thread, a scheduled task's thread and an unlinked child are each the root of their own family", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  await router.createSession(ws, { title: "from-new-thread" }, undefined);
+  await router.createSession(ws, { title: "from-scheduled-task" }, undefined);
+  // After a restart a child exists whose link was never saved.
+  await router.request(ref("orphan-child"), "openSession", [ref("orphan-child")]);
+  expect(world.processes()).toHaveLength(3);
+  expect(
+    router
+      .processes()
+      .map((entry) => entry.family)
+      .sort(),
+  ).toEqual([keyOf("from-new-thread"), keyOf("from-scheduled-task"), keyOf("orphan-child")].sort());
+});
+
+test("a fork becomes the root of its own family", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  await router.createSession(ws, { title: "lead" }, undefined);
+  await router.createSession(ws, { title: "child" }, { parent: ref("lead") });
+  world.links.set(keyOf("child"), "lead");
+  await router.request(ref("child"), "forkSession", [ref("child"), {}]).catch(() => undefined);
+  await router.forkSession(ref("child"), { targetWorkspace: ws });
+  const [source] = world.processes();
+  expect(world.processes()).toHaveLength(1);
+  expect(source!.requests.filter((r) => r.method === "forkSession").length).toBeGreaterThan(0);
+  expect(source!.requests.at(-1)).toMatchObject({ method: "closeSession" });
+
+  await router.request(ref("fork"), "openSession", [ref("fork")]);
+  expect(world.processes()).toHaveLength(2);
+  expect(world.processes()[1]!.methods()).toEqual(["openSession"]);
+  expect(router.familyKeyOf(ref("fork"))).toBe(keyOf("fork"));
+});
+
+test("a family process is kept while a thread is in use and stopped after the grace period", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  await open(world, "a");
+  const process = world.processes()[0]!;
+  const shutdowns = () => process.messages.filter((m) => m.kind === "shutdown").length;
+
+  // Hidden but running.
+  world.inUse.delete(keyOf("a"));
+  world.running.add(keyOf("a"));
+  world.inUse.add(keyOf("a"));
+  router.usageChanged();
+  world.clock.advance(3_600_000);
+  expect(shutdowns()).toBe(0);
+
+  // Running ends and queued messages remain.
+  world.running.delete(keyOf("a"));
+  world.queued.set(keyOf("a"), [{ id: "q" }]);
+  router.usageChanged();
+  world.clock.advance(3_600_000);
+  expect(shutdowns()).toBe(0);
+
+  // A question is pending.
+  world.queued.delete(keyOf("a"));
+  router.usageChanged();
+  world.clock.advance(3_600_000);
+  expect(shutdowns()).toBe(0);
+
+  // A request from main is in flight.
+  world.inUse.delete(keyOf("a"));
+  world.holdMethods.add("slow");
+  const slow = router.request(ref("a"), "slow", []);
+  await flush();
+  world.clock.advance(3_600_000);
+  expect(shutdowns()).toBe(0);
+  process.release();
+  await slow;
+  await flush();
+
+  // None of it holds: stopped only after the grace period.
+  world.clock.advance(59_999);
+  expect(shutdowns()).toBe(0);
+  world.clock.advance(2);
+  expect(shutdowns()).toBe(1);
+});
+
+test("work for a thread of a stopped family starts the family's process", async () => {
+  const world = new World();
+  const router = world.makeRouter({ idleGraceMs: 0 });
+  await router.createSession(ws, { title: "lead" }, undefined);
+  await router.createSession(ws, { title: "child" }, { parent: ref("lead") });
+  world.links.set(keyOf("child"), "lead");
+  world.clock.advance(1);
+  await flush();
+  expect(router.processes()).toEqual([]);
+
+  // A scheduled task fires for the lead.
+  await router.request(ref("lead"), "sendUserMessage", [ref("lead"), { text: "tick" }]);
+  expect(world.processes()).toHaveLength(2);
+  expect(world.processes()[1]!.methods()).toEqual(["sendUserMessage"]);
+
+  world.clock.advance(1);
+  await flush();
+  expect(router.processes()).toEqual([]);
+
+  // Another thread sends a message to the child.
+  await router.request(ref("child"), "sendUserMessage", [ref("child"), { text: "hello" }]);
+  expect(world.processes()).toHaveLength(3);
+  expect(world.processes()[2]!.methods()).toEqual(["sendUserMessage"]);
+});
+
+test("workspace-level requests go to the workspace runtime and catalog lists stay in main", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  let titles = 0;
+  const driver = new RuntimeDriver(router, {
+    catalog: {
+      workspaces: {
+        listWorkspaces: async () => {
+          world.catalogCalls.push("listWorkspaces");
+          return { workspaces: [] };
+        },
+      },
+      sessions: {
+        listSessions: async () => {
+          world.catalogCalls.push("listSessions");
+          return { sessions: [] };
+        },
+      },
+    } as never,
+    generateThreadTitle: async () => {
+      titles += 1;
+      return "A title";
+    },
+    pickWorkspaceIcon: async () => null,
+  });
+
+  await driver.runtimeSupervisor.getRuntimeSnapshot(ws);
+  await driver.runtimeSupervisor.listMcpServers(ws);
+  await driver.syncWorkspace("/work/w", "W");
+  await driver.renameWorkspace("w", "Renamed");
+  await driver.getSessionFilePath(ref("a"));
+  await driver.listWorkspaces();
+  await driver.listSessions();
+  expect(await driver.generateThreadTitle(ws, { prompt: "p" } as never)).toBe("A title");
+
+  expect(world.processes()).toHaveLength(0);
+  const [workspaceProcess] = world.processes("workspace");
+  expect(world.processes("workspace")).toHaveLength(1);
+  expect(workspaceProcess!.methods()).toEqual([
+    "rs.getRuntimeSnapshot",
+    "rs.listMcpServers",
+    "syncWorkspace",
+    "renameWorkspace",
+    "getSessionFilePath",
+  ]);
+  expect(world.catalogCalls).toEqual(["listWorkspaces", "listSessions"]);
+  expect(titles).toBe(1);
+
+  world.clock.advance(3_600_000);
+  await flush();
+  expect(workspaceProcess!.messages.some((m) => m.kind === "shutdown")).toBe(false);
+});
+
+test("a starting process marks every thread of its family starting until it is ready", async () => {
+  const world = new World();
+  world.gated = true;
+  const router = world.makeRouter();
+  world.links.set(keyOf("child"), "lead");
+  const opening = router.request(ref("lead"), "openSession", [ref("lead")]);
+  await flush();
+  expect(router.statusOf(ref("lead"))).toBe("starting");
+  expect(router.statusOf(ref("child"))).toBe("starting");
+  expect(router.statusOf(ref("elsewhere"))).toBeUndefined();
+
+  world.processes()[0]!.sendReady();
+  await opening;
+  expect(router.statusOf(ref("lead"))).toBeUndefined();
+  expect(router.statusOf(ref("child"))).toBeUndefined();
+});
+
+test("a missed heartbeat marks every thread of the family busy until the process answers", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.links.set(keyOf("child"), "lead");
+  await open(world, "lead");
+  await open(world, "other");
+  const [process] = world.processes();
+  process!.answerPings = false;
+
+  await elapse(world, HEARTBEAT_INTERVAL_MS);
+  expect(process!.messages.filter((m) => m.kind === "ping")).toHaveLength(1);
+  await elapse(world, BUSY_AFTER_MS);
+  expect(router.statusOf(ref("lead"))).toBeUndefined();
+  await elapse(world, HEARTBEAT_INTERVAL_MS);
+  expect(router.statusOf(ref("lead"))).toBe("busy");
+  expect(router.statusOf(ref("child"))).toBe("busy");
+  expect(router.statusOf(ref("other"))).toBeUndefined();
+
+  const ping = process!.messages.filter((m) => m.kind === "ping")[0]!;
+  process!.pong(ping.n as number);
+  expect(router.statusOf(ref("lead"))).toBeUndefined();
+  expect(router.statusOf(ref("child"))).toBeUndefined();
+});
+
+test("a crash reopens the family's sessions and ends running threads as interrupted without re-running them", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.links.set(keyOf("queued"), "running");
+  world.links.set(keyOf("asking"), "running");
+  const watching = router.subscribe(ref("running"), () => undefined);
+  await open(world, "running", "queued", "asking");
+  await flush();
+  world.running.add(keyOf("running"));
+  world.queued.set(keyOf("queued"), [{ id: "m1" }]);
+  const [first] = world.processes();
+  world.holdMethods.add("sendUserMessage");
+  const pending = router.request(ref("running"), "sendUserMessage", [
+    ref("running"),
+    { text: "go" },
+  ]);
+  const rejected = expect(pending).rejects.toMatchObject({ code: "RUNTIME_EXITED" });
+  await flush();
+
+  first!.crash();
+  await rejected;
+  await flush();
+
+  // Pending requests rejected, questions closed, running thread marked, others untouched.
+  expect(world.closedQuestions).toEqual([["running", "queued", "asking"]]);
+  expect(world.markedNotRunning).toEqual(["running"]);
+  expect(router.statusOf(ref("queued"))).toBeUndefined();
+  expect(world.processes()).toHaveLength(2);
+
+  const second = world.processes()[1]!;
+  expect(second.methods()).toEqual([
+    "openSession",
+    "watchSession",
+    "openSession",
+    "openSession",
+    "appendThreadNote",
+    "replaceQueuedMessages",
+  ]);
+  expect(second.requests.find((r) => r.method === "appendThreadNote")!.params).toEqual([
+    ref("running"),
+    INTERRUPTED_NOTE,
+  ]);
+  expect(second.requests.find((r) => r.method === "replaceQueuedMessages")!.params).toEqual([
+    ref("queued"),
+    [{ id: "m1" }],
+  ]);
+  // The interrupted turn's message is not sent again.
+  expect(second.methods()).not.toContain("sendUserMessage");
+  expect(router.statusOf(ref("running"))).toBeUndefined();
+  watching();
+});
+
+test("a restarting process shows restarting to the whole family until it is ready", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  await open(world, "a");
+  world.gated = true;
+  world.processes()[0]!.crash();
+  await flush();
+  expect(router.statusOf(ref("a"))).toBe("restarting");
+  world.processes()[1]!.sendReady();
+  await flush();
+  expect(router.statusOf(ref("a"))).toBeUndefined();
+});
+
+test("a user restart kills only its family and recovers it like a crash", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.links.set(keyOf("queued"), "running");
+  await open(world, "running", "queued", "other");
+  world.running.add(keyOf("running"));
+  world.queued.set(keyOf("queued"), [{ id: "m1" }]);
+  const [busyFamily, otherFamily] = world.processes();
+  busyFamily!.answerPings = false;
+  await elapse(world, HEARTBEAT_INTERVAL_MS + BUSY_AFTER_MS + HEARTBEAT_INTERVAL_MS);
+  expect(router.statusOf(ref("running"))).toBe("busy");
+  const otherRequests = otherFamily!.requests.length;
+
+  router.restart(ref("queued"));
+  await flush();
+
+  expect(busyFamily!.killed).toEqual(["SIGKILL"]);
+  expect(otherFamily!.killed).toEqual([]);
+  expect(otherFamily!.requests).toHaveLength(otherRequests);
+  expect(world.markedNotRunning).toEqual(["running"]);
+  const replacement = world.processes()[2]!;
+  expect(replacement.methods()).toEqual([
+    "openSession",
+    "openSession",
+    "appendThreadNote",
+    "replaceQueuedMessages",
+  ]);
+  expect(replacement.methods()).not.toContain("sendUserMessage");
+  expect(router.statusOf(ref("running"))).toBeUndefined();
+  expect(router.crashCountOf(ref("running"))).toBe(0);
+});
+
+test("a restart request for a family that is not busy does nothing", async () => {
+  const world = new World();
+  const router = world.makeRouter({ idleGraceMs: 0 });
+  await open(world, "ready");
+  await router.createSession(ws, { title: "stopped" }, undefined);
+  world.clock.advance(1);
+  await flush();
+  const spawnedBefore = world.spawned.length;
+  const [ready] = world.processes();
+
+  router.restart(ref("ready"));
+  router.restart(ref("stopped"));
+  await flush();
+  expect(world.spawned).toHaveLength(spawnedBefore);
+  expect(ready!.killed).toEqual([]);
+  expect(world.markedNotRunning).toEqual([]);
+  expect(ready!.methods().filter((m) => m === "appendThreadNote")).toEqual([]);
+});
+
+async function crashFamily(world: World, id: string): Promise<void> {
+  const current = world
+    .processes()
+    .filter((p) => !p.exited)
+    .at(-1)!;
+  current.crash();
+  await flush();
+  void id;
+}
+
+test("a user restart does not count toward the crash-loop guard", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  await open(world, "a");
+  await crashFamily(world, "a");
+  await crashFamily(world, "a");
+  expect(router.crashCountOf(ref("a"))).toBe(2);
+  for (let index = 0; index < 3; index += 1) {
+    const current = world
+      .processes()
+      .filter((p) => !p.exited)
+      .at(-1)!;
+    current.answerPings = false;
+    await elapse(world, HEARTBEAT_INTERVAL_MS + BUSY_AFTER_MS + HEARTBEAT_INTERVAL_MS);
+    expect(router.statusOf(ref("a"))).toBe("busy");
+    router.restart(ref("a"));
+    await flush();
+    expect(router.statusOf(ref("a"))).toBeUndefined();
+  }
+  expect(world.processes()).toHaveLength(6);
+  expect(router.crashCountOf(ref("a"))).toBe(2);
+});
+
+test("a crashed workspace runtime restarts and its waiting requests are rejected", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.holdMethods.add("rs.getRuntimeSnapshot");
+  const waiting = router.requestWorkspace("rs.getRuntimeSnapshot", [ws]);
+  const rejected = expect(waiting).rejects.toMatchObject({ code: "RUNTIME_EXITED" });
+  await flush();
+  world.processes("workspace")[0]!.crash();
+  await rejected;
+  await flush();
+
+  world.holdMethods.clear();
+  await router.requestWorkspace("rs.getRuntimeSnapshot", [ws]);
+  const workspaceProcesses = world.processes("workspace");
+  expect(workspaceProcesses).toHaveLength(2);
+  expect(workspaceProcesses[1]!.methods()).toEqual(["rs.getRuntimeSnapshot"]);
+});
+
+test("three crashes in a row with no completed turn stop automatic restarts", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  await open(world, "a");
+  for (let index = 0; index < CRASH_LIMIT; index += 1) await crashFamily(world, "a");
+  expect(world.processes()).toHaveLength(CRASH_LIMIT);
+  expect(router.statusOf(ref("a"))).toBe("crashLoop");
+  expect(router.processes()).toEqual([]);
+  await expect(router.request(ref("a"), "sendUserMessage", [])).rejects.toMatchObject({
+    code: "RUNTIME_CRASH_LOOP",
+  });
+
+  router.restart(ref("a"));
+  await flush();
+  expect(world.processes()).toHaveLength(CRASH_LIMIT + 1);
+  expect(router.statusOf(ref("a"))).toBeUndefined();
+  expect(router.crashCountOf(ref("a"))).toBe(0);
+});
+
+test("a completed turn resets the crash count", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  await router.subscribe(ref("a"), () => undefined);
+  await open(world, "a");
+  await flush();
+  await crashFamily(world, "a");
+  await crashFamily(world, "a");
+  expect(router.crashCountOf(ref("a"))).toBe(2);
+  const current = world
+    .processes()
+    .filter((p) => !p.exited)
+    .at(-1)!;
+  current.emit({
+    kind: "event",
+    seq: 1,
+    event: { type: "runCompleted", sessionRef: ref("a"), timestamp: "t", snapshot: {} },
+  });
+  await flush();
+  expect(router.crashCountOf(ref("a"))).toBe(0);
+  await crashFamily(world, "a");
+  await crashFamily(world, "a");
+  expect(world.processes()).toHaveLength(5);
+  expect(router.statusOf(ref("a"))).toBeUndefined();
+});
+
+test("an exit main asked for is not a crash", async () => {
+  const world = new World();
+  const router = world.makeRouter({ idleGraceMs: 0 });
+  await open(world, "a");
+  world.inUse.delete(keyOf("a"));
+  world.running.add(keyOf("a"));
+  world.running.delete(keyOf("a"));
+  router.usageChanged();
+  world.clock.advance(1);
+  await flush();
+  expect(router.processes()).toEqual([]);
+  expect(world.processes()).toHaveLength(1);
+  expect(world.markedNotRunning).toEqual([]);
+  expect(router.crashCountOf(ref("a"))).toBe(0);
+
+  // Quit asks the remaining process to stop; a blocked one is killed when the budget ends.
+  await open(world, "b");
+  const blocked = world.processes()[1]!;
+  blocked.answerShutdown = false;
+  const quitting = router.shutdownAll(4_000);
+  await flush();
+  expect(blocked.killed).toEqual([]);
+  world.clock.advance(4_000);
+  await quitting;
+  expect(blocked.killed).toEqual(["SIGKILL"]);
+  expect(world.processes()).toHaveLength(2);
+  expect(router.crashCountOf(ref("b"))).toBe(0);
+});
