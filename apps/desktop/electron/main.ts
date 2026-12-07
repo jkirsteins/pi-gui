@@ -54,6 +54,7 @@ import {
   createOrchestrationRuntimeTools,
   type OrchestrationRuntimeBridge,
 } from "./orchestration/orchestration-runtime";
+import { reportToParent } from "./orchestration/report-to-parent";
 import {
   createScheduledTaskRuntimeExtension,
   createScheduledTaskRuntimeTools,
@@ -215,6 +216,29 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
       // Run inside a window's action so that window moves off the archived thread.
       const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
       await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
+    },
+    reportToParent: async (ctx, message) => {
+      await store.initialize();
+      await reportToParent(
+        {
+          parentOf: (childRef) => {
+            const link = store
+              .snapshot()
+              .orchestrationChildren.find(
+                (child) =>
+                  child.childWorkspaceId === childRef.workspaceId &&
+                  child.childSessionId === childRef.sessionId,
+              );
+            return link
+              ? { workspaceId: link.parentWorkspaceId, sessionId: link.parentSessionId }
+              : undefined;
+          },
+          send: (childRef, input) => store.sendMessageToThreadToolResult(childRef, input),
+          note: (ref, text) => store.appendThreadNote(ref, "lifecycle-push-undelivered", text),
+        },
+        sessionRefFromExtensionContext(ctx),
+        message,
+      );
     },
     standDownTask: async (ctx) => {
       await store.initialize();

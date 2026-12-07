@@ -43,12 +43,20 @@ export function taskDir(root: string): string {
 
 export async function findCheckout(cwd: string, exec: Exec): Promise<Checkout | undefined> {
   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd });
-  const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
-    cwd,
-  });
-  if (top.code !== 0 || common.code !== 0) return undefined;
-  const root = realpathSync(top.stdout.trim());
-  const primary = realpathSync(dirname(common.stdout.trim()));
+  const pathOf = async (flag: string) => {
+    const result = await exec("git", ["rev-parse", "--path-format=absolute", flag], { cwd });
+    return result.code === 0 ? result.stdout.replace(/\n$/, "") : undefined;
+  };
+  const gitDir = await pathOf("--git-dir");
+  const common = await pathOf("--git-common-dir");
+  if (top.code !== 0 || !gitDir || !common) return undefined;
+  const root = realpathSync(top.stdout.replace(/\n$/, ""));
+  // A linked worktree has its own git folder inside the common one. A primary checkout does not,
+  // wherever its git folder lives (`git init --separate-git-dir`).
+  if (realpathSync(gitDir) === realpathSync(common)) {
+    return { root, primary: root, isTaskWorktree: false };
+  }
+  const primary = realpathSync(dirname(common));
   return { root, primary, isTaskWorktree: root !== primary };
 }
 

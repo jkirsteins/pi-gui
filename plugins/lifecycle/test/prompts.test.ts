@@ -274,3 +274,59 @@ test("a review on the fallback model is reported to the lead and the user", () =
     /^- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model/m,
   );
 });
+
+test("the always-push rule says the plugin pushes at turn end and agents still push", () => {
+  const rule = /^6\. Always push\..*$/m.exec(read("always.md"))?.[0] ?? "";
+  assert.match(rule, /when a turn ends the plugin commits what is left in the worktree/i);
+  assert.match(rule, /designer, implementer, babysitter or a thread with no role/);
+  assert.match(rule, /not for the lead or the reviewer/i);
+  assert.match(rule, /pushes the worktree's commits for every role/i);
+  assert.match(rule, /pushes the primary checkout's commits/i);
+  assert.match(rule, /You still commit and push yourself as before/i);
+  assert.match(
+    rule,
+    /A push the plugin cannot make goes to the lead, who asks the user; a worker never asks the user about it\./,
+  );
+});
+
+test("the backlog instructions say the plugin pushes backlog commits at turn end", () => {
+  const line = /^- Use the backlog tools.*$/m.exec(read("backlog.md"))?.[0] ?? "";
+  assert.match(
+    line,
+    /in the repository's primary checkout and commit them there; the plugin pushes those commits when the turn ends\./,
+  );
+});
+
+test("the designer leaves commits to the plugin at turn end", () => {
+  const designer = read("designer.md");
+  assert.match(designer, /Do not run git commit\./);
+  assert.match(designer, /plugin commits and pushes what you wrote when your turn ends/);
+  assert.doesNotMatch(designer, /implementer commits the change/);
+});
+
+test("the lead asks the user about work the plugin could not push", () => {
+  const push = section(read("lead.md"), "Work the plugin could not push");
+  assert.match(push, /Push failed at the end of a turn/);
+  assert.match(push, /Ask the user how to proceed with `ask_user`/);
+  assert.match(push, /Retry, merge or discard nothing before the answer/i);
+  assert.match(push, /The plugin never clears a hold by itself\./);
+  assert.match(
+    push,
+    /leaves that checkout and branch alone until you clear the hold, whatever happens to the checkout or the remote in between/,
+  );
+  assert.match(push, /listed under "Push holds" in Task state/);
+  assert.match(push, /act on a hold another task reported only when the user asks/i);
+  assert.match(
+    push,
+    /Only after the answer has been carried out, call `clear_push_hold` with the checkout and branch exactly as listed and the user's answer/,
+  );
+  assert.match(
+    push,
+    /When the user chooses to leave the work local, keep the hold\. A hold on this task's worktree blocks the gates into pr, monitor and done/,
+  );
+  assert.match(
+    push,
+    /Carry out the answer within your own rules: for example merge the base branch into the branch \(never rebase or force-push\) and push, or tell the worker to\./,
+  );
+  assert.match(push, /Never discard commits unless the user says so/);
+});

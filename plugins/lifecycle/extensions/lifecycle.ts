@@ -70,6 +70,7 @@ import {
   SETUP_QUESTION,
 } from "../src/setup.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
+import { clearPushHold, listPushHolds, turnEndPush, type PushHold } from "../src/turn-end-push.ts";
 import {
   findCheckout,
   readBase,
@@ -93,6 +94,7 @@ function loadAssets(root: string): Assets {
 
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
+const REPORT_TO_PARENT_EVENT = "pi-gui:report-to-parent";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -172,6 +174,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
   let runs = 0;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
+  /** Set when the turn-end push ran in this run's `agent_before_settle`. */
+  let boundaryRan = false;
   /** The setup is offered only before a thread's first run. */
   let firstRunDone = false;
 
@@ -339,6 +343,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
   // A new run in this thread (the user's message, a worker's report) closes an open merge card.
   pi.on("agent_start", async () => {
+    boundaryRan = false;
     runs += 1;
     mergeCard?.abort();
     mergeCard = undefined;
@@ -512,6 +517,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           `- Worktree: ${place.checkout.root}`,
           `- Primary checkout: ${place.checkout.primary}`,
           workersLine(place.checkout.root),
+          ...(assignment.kind === "role" && assignment.role === "lead"
+            ? [holdsLines(await listPushHolds(nodeExec, place.checkout.root), place.checkout.root)]
+            : []),
           place.base
             ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
             : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
@@ -545,6 +553,82 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       systemPrompt: `${event.systemPrompt}\n\n${sections.join("\n\n")}`,
       ...(message ? { message: { customType: "lifecycle", content: message, display: true } } : {}),
     };
+  });
+
+  function isChildThread(): boolean {
+    const parent = pi.getFlag(PARENT_FLAG);
+    return typeof parent === "string" && parent !== "";
+  }
+
+  /** The report of a turn-end push that could not finish, or undefined. Never throws. */
+  async function turnEndReport(ctx: ExtensionContext): Promise<string | undefined> {
+    try {
+      place ??= await locate(ctx);
+      if (!place?.active) return undefined;
+      const role = assignment.kind === "role" ? assignment.role : "thread";
+      const result = await turnEndPush({
+        exec: nodeExec,
+        worktree: place.checkout.root,
+        primary: place.checkout.primary,
+        role,
+        title: pi.getSessionName() ?? role,
+        sessionId: ctx.sessionManager.getSessionId(),
+      });
+      return result.report;
+    } catch (error) {
+      console.warn("[lifecycle] turn-end push failed:", error);
+      return undefined;
+    }
+  }
+
+  const WORKER_NOTE =
+    "Your lead was told and asks the user. Do not ask the user, and do not retry, merge or discard anything.";
+
+  function tellLead(ctx: ExtensionContext, report: string): void {
+    pi.events.emit(REPORT_TO_PARENT_EVENT, {
+      sessionId: ctx.sessionManager.getSessionId(),
+      message: report,
+    });
+  }
+
+  // The push finishes before the thread is idle; a continuation lets the lead act on a failure.
+  pi.on("agent_before_settle" as never, async (event: unknown, ctx: ExtensionContext) => {
+    boundaryRan = true;
+    const report = await turnEndReport(ctx);
+    if (!report) return undefined;
+    const settling = event as { entries?: unknown[] };
+    const entries = [...(settling.entries ?? [])];
+    const note = (content: string) => ({
+      type: "custom_message",
+      customType: "lifecycle-push",
+      content,
+      display: true,
+    });
+    if (isChildThread()) {
+      tellLead(ctx, report);
+      return { entries: [...entries, note(WORKER_NOTE)] };
+    }
+    return {
+      entries: [...entries, note(report)],
+      ...(assignment.kind === "blocked" ? {} : { continue: true }),
+    };
+  });
+
+  // A stopped run skips the boundary. It still pushes, and starts no new turn.
+  pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
+    if (boundaryRan) {
+      boundaryRan = false;
+      return;
+    }
+    void turnEndReport(ctx).then((report) => {
+      if (!report) return;
+      if (isChildThread()) {
+        tellLead(ctx, report);
+        pi.sendMessage({ customType: "lifecycle-push", content: WORKER_NOTE, display: true });
+      } else {
+        pi.sendMessage({ customType: "lifecycle-push", content: report, display: true });
+      }
+    });
   });
 
   let archiveCardOpen = false;
@@ -582,6 +666,17 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         archiveCardOpen = false;
       });
   });
+
+  function holdsLines(holds: PushHold[], root: string): string {
+    if (holds.length === 0) return "- Push holds: none.";
+    return [
+      "- Push holds (the plugin leaves these checkouts alone until you clear them with clear_push_hold after the user has answered):",
+      ...holds.map(
+        (hold) =>
+          `  - ${hold.checkout}, branch ${hold.branch}: ${hold.reason} (reported ${hold.at.slice(0, 10)}, ${hold.worktree === root ? "reported by this task" : `reported by the task in ${hold.worktree}`})`,
+      ),
+    ].join("\n");
+  }
 
   function workersLine(root: string): string {
     const workers = Object.entries(readWorkers(root));
@@ -736,6 +831,62 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         return undefined;
     }
   }
+
+  pi.registerTool({
+    name: "clear_push_hold",
+    label: "Clear push hold",
+    description:
+      "Clear a push hold after the user has answered how to proceed and the answer has been carried out. The plugin leaves a held checkout and branch alone until then. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        checkout: {
+          type: "string",
+          description: "The checkout path exactly as listed under Push holds in Task state.",
+        },
+        branch: {
+          type: "string",
+          description: "The branch exactly as listed; (detached HEAD) for a detached one.",
+        },
+        answer: {
+          type: "string",
+          description:
+            "One line: the user's answer that you carried out, for example: merged origin/jk in and pushed.",
+        },
+      },
+      required: ["checkout", "branch", "answer"],
+    } as never,
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const { checkout, branch, answer } = params as {
+        checkout?: unknown;
+        branch?: unknown;
+        answer?: unknown;
+      };
+      place ??= await locate(ctx);
+      if (!place?.active) return text("The task lifecycle is not active in this folder.");
+      if (!(assignment.kind === "role" && assignment.role === "lead"))
+        return text(
+          "Only the task lead clears push holds. Report to your lead with send_message_to_thread and stop.",
+        );
+      const standing = async () => {
+        const holds = await listPushHolds(nodeExec, place!.checkout.root);
+        return holds.length === 0
+          ? "No push holds stand."
+          : `Holds that stand:\n${holds.map((h) => `- ${h.checkout}, branch ${h.branch}`).join("\n")}`;
+      };
+      if (typeof answer !== "string" || !answer.trim())
+        return text(
+          `Nothing changed: give the user's answer that you carried out as "answer".\n${await standing()}`,
+        );
+      if (typeof checkout !== "string" || typeof branch !== "string")
+        return text(`Nothing changed: give "checkout" and "branch".\n${await standing()}`);
+      const cleared = await clearPushHold(nodeExec, place.checkout.root, checkout, branch);
+      if (!cleared.cleared) return text(`Nothing changed: ${cleared.reason}\n${await standing()}`);
+      return text(
+        `The push hold on ${checkout}, branch ${branch}, is cleared (${answer.trim()}). From the next turn end the plugin handles it again; a new failure is reported and held again.`,
+      );
+    },
+  });
 
   pi.registerTool({
     name: "backlog_init",

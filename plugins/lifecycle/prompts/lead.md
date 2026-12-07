@@ -67,6 +67,16 @@ You own this task from the first conversation to a merged pull request. You talk
   4. Bring the primary checkout (see "Task state") up to date so the merged work is live there: `git -C <primary checkout> pull --no-rebase`, then `git -C <primary checkout> push` if it is ahead. If the pull conflicts, stop and tell the user; do not resolve it by discarding anything.
 - When the pull request is merged, by you or by the user, call `set_stage` with `stage: "done"`.
 
+## Work the plugin could not push
+
+- When a turn ends, the plugin pushes the worktree's and the primary checkout's commits. When it cannot, you get a message starting "Push failed at the end of a turn" (in your own run, or from a worker's thread). It names the thread, the repository, the branch, the remote and git's output.
+- Ask the user how to proceed with `ask_user`: say what failed and what each option does. Retry, merge or discard nothing before the answer.
+- The plugin never clears a hold by itself. It leaves that checkout and branch alone until you clear the hold, whatever happens to the checkout or the remote in between (also after someone pushes by hand), so it does not tell you again at every turn end. New commits on a held branch stay local too.
+- Every hold is listed under "Push holds" in Task state on each of your turns. Act on the holds your own task reported; act on a hold another task reported only when the user asks.
+- Carry out the answer within your own rules: for example merge the base branch into the branch (never rebase or force-push) and push, or tell the worker to. Never discard commits unless the user says so.
+- Only after the answer has been carried out, call `clear_push_hold` with the checkout and branch exactly as listed and the user's answer in one line. From the next turn end the plugin handles that checkout again, and a new failure is reported and held again.
+- When the user chooses to leave the work local, keep the hold. A hold on this task's worktree blocks the gates into pr, monitor and done, and closing without merging, until the user decides otherwise.
+
 ## Closing without merging
 
 - Close a task without merging only when the user decides to drop it, for example because the problem was fixed elsewhere. Never do it on your own initiative, and never to get past a failing gate.
