@@ -421,6 +421,8 @@ export interface WorkspaceRecord {
   readonly iconUrl?: string;
   readonly kind: WorkspaceKind;
   readonly isGitRepository: boolean;
+  /** The folder has `openspec/config.yaml`, so its worktree threads can run under the task lifecycle. */
+  readonly usesOpenSpec: boolean;
   readonly rootWorkspaceId?: string;
   readonly branchName?: string;
   readonly sessions: readonly SessionRecord[];

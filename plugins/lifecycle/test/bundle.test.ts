@@ -54,6 +54,7 @@ test("the lifecycle loads its assets from the folder it is given", async () => {
       "check_gate",
       "lifecycle_setup",
       "set_stage",
+      "switch_task_kind",
     ]);
     assert.ok(events.includes("before_agent_start"));
     assert.ok(events.includes("after_provider_response"));

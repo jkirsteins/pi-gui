@@ -18,6 +18,7 @@ function workspace(id: string, sessions: readonly SessionRecord[]): WorkspaceRec
     lastOpenedAt: "2026-10-27T00:00:00.000Z",
     kind: "primary",
     isGitRepository: true,
+    usesOpenSpec: false,
     sessions,
   } as unknown as WorkspaceRecord;
 }
