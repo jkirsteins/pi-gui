@@ -42,7 +42,7 @@ The Backlog view SHALL show one repository's tasks at a time. A picker next to t
 
 - **WHEN** a thread in "beta" is selected and the user clicks the "Backlog" navigation item
 - **THEN** the Backlog view shows "beta"
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "backlog opens on the selected thread's repository"`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "backlog opens on the selected thread repository"`
 
 ### Requirement: A worktree uses its repository's backlog
 
@@ -52,7 +52,7 @@ Tasks SHALL be read in the repository's primary checkout, never in a worktree, s
 
 - **WHEN** a thread in a pi-gui worktree of "alpha" is selected, the worktree's `backlog/` holds different tasks from alpha's primary checkout, and the user opens the Backlog view
 - **THEN** the view shows alpha's primary-checkout tasks, and every `backlog` CLI call recorded by the fake CLI ran in alpha's primary checkout
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "a worktree shows its repository's backlog"`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "a worktree shows the repository backlog"`
 
 ### Requirement: Tasks are read from the Backlog.md CLI's versioned JSON
 
@@ -126,7 +126,7 @@ Each row SHALL show the priority, ID, status, title, up to two labels plus "+<n>
 
 - **WHEN** the list shows fixture task TASK-2, which has priority high, labels "ui", "sidebar" and "a11y", 1 of 3 criteria checked, an unfinished dependency, and a linked thread titled "[Build] TASK-2: Sidebar polish"
 - **THEN** its row shows "TASK-2", its title, labels "ui" and "sidebar" and "+1", "1/3", "Blocked", a "Build" stage badge, a high priority marker and a relative update time
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "a list row shows the task's metadata"`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "a list row shows the task metadata"`
 
 ### Requirement: Done tasks are hidden until shown
 
