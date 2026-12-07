@@ -81,3 +81,8 @@ export type {
   RuntimeRequestHandler,
 } from "./process/runtime-host.js";
 export { createCatalogHostHandlers, createRemoteCatalogStorage } from "./process/remote-catalog.js";
+export { createRuntimeViewHost } from "./process/runtime-view-host.js";
+export type {
+  WireDesktopExtensionRuntime,
+  WireViewDeclaration,
+} from "./process/runtime-view-host.js";

@@ -2,8 +2,10 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { defineFacet, defineService } from "@earendil-works/chord";
 import {
   PiSdkDriver,
+  createRuntimeViewHost,
   SessionLeasedError,
   createRemoteCatalogStorage,
   nodeParentPort,
@@ -12,6 +14,7 @@ import {
 
 const port = nodeParentPort(process);
 let scripted = {};
+let viewHost;
 
 if (process.env.FIXTURE_ANNOUNCE_VERSION) {
   port.postMessage({
@@ -24,6 +27,7 @@ if (process.env.FIXTURE_ANNOUNCE_VERSION) {
   startRuntimeHost({
     port,
     buildDriver: async (services) => {
+      viewHost = createRuntimeViewHost(services);
       const listeners = new Set();
       const emit = async (event) => {
         for (const listener of listeners) await listener(event);
@@ -82,6 +86,33 @@ if (process.env.FIXTURE_ANNOUNCE_VERSION) {
           await options.onChunk("b");
           return "done";
         },
+        async publishView() {
+          const Counter = defineService("fixture.counter");
+          const declaration = {
+            id: "counter",
+            title: "Counter",
+            source: "file:///tmp/ext/index.ts",
+            frontend: new URL("file:///tmp/ext/dist/desktop.js"),
+            backend: () =>
+              defineFacet({
+                id: "fixture.backend",
+                setup(env) {
+                  let value = 0;
+                  env.provide(Counter, {
+                    async increment() {
+                      return { value: ++value, pid: process.pid };
+                    },
+                  });
+                },
+              }),
+          };
+          await viewHost.observer.onChanged({
+            target: { workspaceId: "w", sessionId: "a" },
+            generation: "g1",
+            extensions: [{ resolvedPath: "/tmp/ext/index.ts" }],
+            declarations: [declaration],
+          });
+        },
         async pid() {
           return process.pid;
         },
@@ -104,7 +135,7 @@ if (process.env.FIXTURE_ANNOUNCE_VERSION) {
           get: (_target, name) =>
             typeof scripted[name] === "function"
               ? (params) => scripted[name](...params)
-              : undefined,
+              : viewHost.handlers[name],
         },
       ),
   });

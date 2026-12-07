@@ -355,3 +355,67 @@ await test("a callback and an abort signal in request parameters stay usable acr
     await started.stop();
   }
 });
+
+await test("a view declaration crosses without its function and its connection carries messages", async () => {
+  const changed = deferred<Record<string, unknown>>();
+  const messages: { connectionId: string; message: Record<string, unknown> }[] = [];
+  const replied = deferred();
+  const started = start({
+    hostHandlers: {
+      "views.changed": ([payload]) => {
+        changed.resolve(payload as Record<string, unknown>);
+      },
+      "views.message": ([connectionId, message]) => {
+        messages.push({
+          connectionId: connectionId as string,
+          message: message as Record<string, unknown>,
+        });
+        if ((message as { type?: string }).type === "result") replied.resolve();
+      },
+    },
+  });
+  try {
+    await started.client.ready;
+    const published = started.client.request("publishView");
+    const payload = (await changed.promise) as {
+      generation: string;
+      declarations: Record<string, unknown>[];
+    };
+    await published;
+    const [declaration] = payload.declarations;
+    assert.ok(declaration);
+    assert.equal(typeof declaration.declarationId, "string");
+    assert.equal("backend" in declaration, false);
+    assert.equal(declaration.frontend, "file:///tmp/ext/dist/desktop.js");
+
+    const target = ref("a");
+    await started.client.request("views.activate", [
+      target,
+      payload.generation,
+      declaration.declarationId,
+    ]);
+    await started.client.request("views.connect", [
+      "c1",
+      payload.generation,
+      declaration.declarationId,
+    ]);
+    await started.client.request("views.receive", [
+      "c1",
+      {
+        type: "request",
+        requestId: "one",
+        call: { serviceId: "fixture.counter", member: "increment", args: [] },
+      },
+    ]);
+    await replied.promise;
+    const result = messages.find((entry) => entry.message.type === "result")?.message as {
+      ok: boolean;
+      value: { value: number; pid: number };
+    };
+    assert.equal(result.ok, true);
+    assert.equal(result.value.value, 1);
+    assert.equal(result.value.pid, started.child.pid);
+  } finally {
+    await started.stop();
+  }
+});

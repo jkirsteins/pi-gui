@@ -126,6 +126,7 @@ export const VIEW_METHODS = [
   "views.connect",
   "views.receive",
   "views.close",
+  "views.dispose",
 ] as const;
 
 export type SessionMethod = (typeof SESSION_METHODS)[number];
