@@ -294,40 +294,43 @@ await test("a late queue replacement that reuses an accepted id cannot restart a
   assert.equal(f.record.archivedAt, archivedAt);
 });
 
-await test("a cold reopen does not overwrite an archive written while the runtime was being built", async () => {
+function coldFixture() {
   const f = fixture();
   stubSessionContext(f);
   const ref = f.record.ref;
   (f.supervisor as unknown as { records: Map<string, unknown> }).records.delete(sessionKey(ref));
-  let entry: Record<string, unknown> = {
-    sessionRef: ref,
-    workspaceId: ref.workspaceId,
-    title: "Cold",
-    updatedAt: "2026-10-24T00:00:00Z",
-    status: "idle",
-    sessionFilePath: "/tmp/archived-send-guard-cold.jsonl",
+  const state = {
+    entry: {
+      sessionRef: ref,
+      workspaceId: ref.workspaceId,
+      title: "Cold",
+      updatedAt: "2026-10-24T00:00:00Z",
+      status: "idle",
+      sessionFilePath: "/tmp/archived-send-guard-cold.jsonl",
+    } as Record<string, unknown>,
+    prompts: 0,
+    leaseReleases: 0,
+    disposals: 0,
+    runtimeBuilds: 0,
+    buildGate: undefined as Promise<void> | undefined,
+    onBuild: undefined as (() => void) | undefined,
+    upsertGate: undefined as Promise<void> | undefined,
+    onUpsert: undefined as (() => void) | undefined,
   };
-  let prompts = 0;
   const session = Object.assign(f.record.session, {
     sessionId: ref.sessionId,
     prompt: async () => {
-      prompts += 1;
+      state.prompts += 1;
     },
-  });
-  let building!: () => void;
-  const buildStarted = new Promise<void>((resolve) => {
-    building = resolve;
-  });
-  let finishBuild!: () => void;
-  const buildGate = new Promise<void>((resolve) => {
-    finishBuild = resolve;
   });
   Object.assign(f.supervisor, {
     catalogs: {
       sessions: {
-        getSession: async () => ({ ...entry }),
+        getSession: async () => ({ ...state.entry }),
         upsertSession: async (value: Record<string, unknown>) => {
-          entry = { ...value };
+          state.onUpsert?.();
+          await state.upsertGate;
+          state.entry = { ...value };
         },
       },
       workspaces: { getWorkspace: async () => ({ workspaceId: ref.workspaceId, path: "/tmp" }) },
@@ -336,26 +339,179 @@ await test("a cold reopen does not overwrite an archive written while the runtim
     },
     touchWorkspace: async () => undefined,
     claimSessionLease: async () => "/tmp/archived-send-guard-cold.lease",
-    releaseLeasePath: async () => undefined,
+    releaseLeasePath: async () => {
+      state.leaseReleases += 1;
+    },
     baseCreateOptions: () => ({}),
     createAgentSessionRuntimeImpl: async () => {
-      building();
-      await buildGate;
-      return { session };
+      state.runtimeBuilds += 1;
+      state.onBuild?.();
+      await state.buildGate;
+      return {
+        session,
+        dispose: async () => {
+          state.disposals += 1;
+        },
+      };
     },
     bindSessionRuntimeOrDispose: async () => undefined,
     reportLoadDiagnostics: () => undefined,
     syncLeaseHeartbeat: () => undefined,
     settleReloadsBeforeSend: async () => undefined,
   });
+  return { f, ref, state, session };
+}
+
+const ticks = async (count = 10) => {
+  for (let i = 0; i < count; i += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+
+await test("a cold reopen does not overwrite an archive written while the runtime was being built", async () => {
+  const { f, ref, state } = coldFixture();
+  let finishBuild!: () => void;
+  state.buildGate = new Promise<void>((resolve) => {
+    finishBuild = resolve;
+  });
+  let building!: () => void;
+  const buildStarted = new Promise<void>((resolve) => {
+    building = resolve;
+  });
+  state.onBuild = building;
   const sending = f.supervisor.sendUserMessage(ref, { text: "scheduled ping" });
   const outcome = assert.rejects(sending, /The target thread is archived\./);
   await buildStarted;
   const archiving = f.supervisor.archiveSession(ref);
-  await new Promise((resolve) => setImmediate(resolve));
+  await ticks();
   finishBuild();
   await outcome;
   await archiving;
-  assert.equal(prompts, 0);
-  assert.ok(entry.archivedAt, "the catalog still holds the archive");
+  assert.equal(state.prompts, 0);
+  assert.ok(state.entry.archivedAt, "the catalog still holds the archive");
+});
+
+await test("a cold archive that commits while a reopen is starting is seen by the reopen", async () => {
+  const { f, ref, state } = coldFixture();
+  let releaseArchive!: () => void;
+  state.upsertGate = new Promise<void>((resolve) => {
+    releaseArchive = resolve;
+  });
+  let archiveWriting!: () => void;
+  const archiveReachedWrite = new Promise<void>((resolve) => {
+    archiveWriting = resolve;
+  });
+  state.onUpsert = archiveWriting;
+  // The archive takes the catalog-only path and stops just before its write commits.
+  const archiving = f.supervisor.archiveSession(ref);
+  await archiveReachedWrite;
+  const sending = f.supervisor.sendUserMessage(ref, { text: "scheduled ping" });
+  const outcome = assert.rejects(sending, /The target thread is archived\./);
+  // Without exclusion the reopen reads the old entry, builds its record and is done by now.
+  await ticks();
+  releaseArchive();
+  await archiving;
+  await outcome;
+  assert.equal(state.prompts, 0);
+  assert.ok(state.entry.archivedAt, "the catalog still holds the archive");
+});
+
+await test("a reopen that fails after building the runtime releases the lease and the runtime", async () => {
+  const { f, ref, state, session } = coldFixture();
+  Object.assign(session.sessionManager, {
+    buildSessionContext: () => {
+      throw new Error("config unreadable");
+    },
+  });
+  await assert.rejects(f.supervisor.sendUserMessage(ref, { text: "hello" }), /config unreadable/);
+  assert.equal(state.runtimeBuilds, 1);
+  assert.equal(state.leaseReleases, 1);
+  assert.equal(state.disposals, 1);
+  assert.equal(
+    (f.supervisor as unknown as { records: Map<string, unknown> }).records.has(sessionKey(ref)),
+    false,
+  );
+});
+
+function streamingFixture() {
+  const f = fixture();
+  stubSessionContext(f);
+  const piQueue: string[] = [];
+  Object.assign(f.record, { eventQueue: Promise.resolve(), shellRuns: new Map() });
+  Object.assign(f.record.session, {
+    isStreaming: true,
+    followUp: async (text: string) => {
+      piQueue.push(text);
+    },
+    steer: async () => undefined,
+    getFollowUpMessages: () => piQueue,
+    clearQueue: () => {
+      piQueue.length = 0;
+    },
+    abortBash: () => undefined,
+    abort: async () => undefined,
+  });
+  f.record.runningRunId = "run";
+  f.record.status = "running";
+  return { ...f, piQueue };
+}
+
+function holdFirstWrite(f: ReturnType<typeof fixture>) {
+  const sessions = (
+    f.supervisor as unknown as {
+      catalogs: { sessions: { upsertSession: (v: unknown) => Promise<void> } };
+    }
+  ).catalogs.sessions;
+  const upsert = sessions.upsertSession.bind(sessions);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const state = { writes: 0 };
+  sessions.upsertSession = async (value: unknown) => {
+    state.writes += 1;
+    if (state.writes === 1) await held;
+    await upsert(value);
+  };
+  return { release, state };
+}
+
+await test("an archive that lands while a queued send waits for an earlier queue step stops it", async () => {
+  const f = streamingFixture();
+  let finishEarlierStep!: () => void;
+  f.record.piQueueSync = new Promise<void>((resolve) => {
+    finishEarlierStep = resolve;
+  });
+  const sending = f.supervisor.sendUserMessage(f.record.ref, {
+    text: "scheduled ping",
+    deliverAs: "followUp",
+  });
+  const outcome = assert.rejects(sending, /The target thread is archived\./);
+  while (f.record.queueStepsPending === 0) await ticks(1);
+  await f.supervisor.archiveSession(f.record.ref);
+  const archivedAt = f.record.archivedAt;
+  assert.ok(archivedAt);
+  finishEarlierStep();
+  await outcome;
+  assert.deepEqual(f.piQueue, []);
+  assert.deepEqual(f.record.queuedMessages, []);
+  assert.equal(f.record.archivedAt, archivedAt);
+});
+
+await test("a refused send does not undo a Stop that came while it was being saved", async () => {
+  const f = streamingFixture();
+  const hold = holdFirstWrite(f);
+  const sending = f.supervisor.sendUserMessage(f.record.ref, {
+    text: "scheduled ping",
+    deliverAs: "followUp",
+  });
+  const outcome = assert.rejects(sending, /The target thread is archived\./);
+  while (hold.state.writes === 0) await ticks(1);
+  await f.supervisor.cancelCurrentRun(f.record.ref);
+  await f.supervisor.archiveSession(f.record.ref);
+  assert.equal(f.record.status, "idle");
+  assert.equal(f.record.runningRunId, undefined);
+  hold.release();
+  await outcome;
+  assert.equal(f.record.status, "idle");
+  assert.equal(f.record.runningRunId, undefined);
+  assert.ok(f.record.archivedAt);
 });
