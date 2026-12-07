@@ -804,6 +804,11 @@
   white-space: nowrap;
 }
 
+.session-row {
+  /* Set per row in the markup; links the ID button to the spacer that holds its place. */
+  --backlog-anchor: none;
+}
+
 .session-row__backlog-spacer {
   anchor-name: var(--backlog-anchor);
   font-size: 11px;
