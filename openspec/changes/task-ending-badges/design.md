@@ -39,11 +39,11 @@ Alternative considered: deriving purple from the preset seeds. No preset seeds a
 
 Run in `/tmp/spike-merged/spike.ts` with Node 26 type stripping, importing the real `apps/desktop/contracts/theme.ts`, for every preset in light and dark:
 
-| Check | Result |
-|---|---|
-| Badge text (`--merged` 40% + `--text-strong` 60%) contrast against `--sidebar` (unselected row) and `--surface` (selected row) | worst 5.33:1 (tokyo-night light, sidebar); all others higher. Needs 4.5. Pass. |
-| Hue of `--merged` after contrast fitting | 261 to 262 degrees in every preset (success is 57 to 144, error 343 to 6). Clearly purple and distinct. |
-| Contrast of `--merged` against `--main` | 3.48 to 5.64; the fitting keeps it at 3 or more. |
+| Check                                                                                                                          | Result                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Badge text (`--merged` 40% + `--text-strong` 60%) contrast against `--sidebar` (unselected row) and `--surface` (selected row) | worst 5.33:1 (tokyo-night light, sidebar); all others higher. Needs 4.5. Pass.                          |
+| Hue of `--merged` after contrast fitting                                                                                       | 261 to 262 degrees in every preset (success is 57 to 144, error 343 to 6). Clearly purple and distinct. |
+| Contrast of `--merged` against `--main`                                                                                        | 3.48 to 5.64; the fitting keeps it at 3 or more.                                                        |
 
 Code reading (no spike needed): `signalsTaskDone` returns true only when `from !== "done"`, so switching endings at done never re-sends the signal; `shouldOfferArchive` keys on `stage === "done"` only, so completed tasks are offered the archive with no code change.
 

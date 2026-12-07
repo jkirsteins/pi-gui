@@ -6,11 +6,11 @@ A finished task that reached its goal without merging code (an investigation, a 
 
 - A task can end in three ways, each with its own lead title tag and sidebar badge:
 
-  | How the task ended | `set_stage` call | Lead title | Badge |
-  |---|---|---|---|
-  | Pull request merged | `stage: "done"`, no outcome (merged gate) | `[Merged] <task>` | purple "Merged" |
-  | Goal reached, nothing merged | `stage: "done"`, `outcome: "completed"`, `reason` | `[Done] <task>` | green "Done" |
-  | Dropped, cancelled or failed proof of concept | `stage: "done"`, `outcome: "closed"`, `reason` | `[Closed] <task>` | red "Closed" |
+  | How the task ended                            | `set_stage` call                                  | Lead title        | Badge           |
+  | --------------------------------------------- | ------------------------------------------------- | ----------------- | --------------- |
+  | Pull request merged                           | `stage: "done"`, no outcome (merged gate)         | `[Merged] <task>` | purple "Merged" |
+  | Goal reached, nothing merged                  | `stage: "done"`, `outcome: "completed"`, `reason` | `[Done] <task>`   | green "Done"    |
+  | Dropped, cancelled or failed proof of concept | `stage: "done"`, `outcome: "closed"`, `reason`    | `[Closed] <task>` | red "Closed"    |
 
 - New outcome `completed` with the same preconditions as `closed` (reason required, only with stage done, no open or merged pull request).
 - **BREAKING** (behaviour): `set_stage` with an outcome no longer shows a confirm card. The lead moves the task to done on its own; the archive card stays the only ask.
