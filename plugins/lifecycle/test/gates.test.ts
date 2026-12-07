@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, relative } from "node:path";
+import { join, relative } from "node:path";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 import type { Exec, ExecResult } from "../src/exec.ts";
 import { planPath } from "../src/state.ts";
@@ -339,19 +332,19 @@ test("any written plan passes the plan gate without running a command", () => {
   mkdirSync(join(planPath(root), ".."), { recursive: true });
   writeFileSync(planPath(root), "Delete the flaky retry helper.\n");
 
-  // Shims for the commands a gate could run; each records its call.
-  const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-shims-")));
-  const log = join(bin, "calls.log");
-  for (const name of ["git", "openspec", "gh", "bash", "sh"]) {
-    writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\nexit 0\n`);
-    chmodSync(join(bin, name), 0o755);
-  }
-  const oldPath = process.env.PATH;
-  process.env.PATH = `${bin}${delimiter}${oldPath}`;
+  // Every function that starts a process is replaced by a recorder, so any call is seen,
+  // including shell builtins that no executable on PATH would reveal.
+  const cp = createRequire(import.meta.url)("node:child_process") as Record<string, unknown>;
+  const names = ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"];
+  const originals = names.map((name) => cp[name]);
+  const calls: string[] = [];
+  for (const name of names) cp[name] = () => (calls.push(name), undefined);
+  syncBuiltinESMExports();
   try {
     assert.deepEqual(planToBuild(root), { ok: true, failures: [] });
   } finally {
-    process.env.PATH = oldPath;
+    names.forEach((name, i) => (cp[name] = originals[i]));
+    syncBuiltinESMExports();
   }
-  assert.equal(existsSync(log), false, existsSync(log) ? readFileSync(log, "utf8") : "");
+  assert.deepEqual(calls, []);
 });
