@@ -4,6 +4,7 @@ import {
   McpStatusOwner,
   parseMcpListing,
   signInUrl,
+  type BundledMcpHost,
   type McpStatusHost,
 } from "../../electron/mcp/mcp-status-owner";
 
@@ -368,4 +369,147 @@ test("check again after a config change never takes the answer of a read that st
   const status = await checked;
   expect(status.servers?.map((server) => server.name)).toEqual(["a", "b"]);
   expect(runs).toHaveLength(2);
+});
+
+/** A bundled-server host whose reads, sign-ins and sign-outs the test records. */
+function fakeBundled(
+  servers: readonly { name: string; enabled: boolean }[],
+  configuredNames: readonly string[] = [],
+) {
+  const reads: (readonly string[])[] = [];
+  const signIns: {
+    readonly name: string;
+    readonly signal: AbortSignal;
+    readonly onUrl: (url: string) => void;
+    readonly finish: (error?: Error) => void;
+  }[] = [];
+  const signOuts: string[] = [];
+  let state: "connected" | "needs-auth" = "needs-auth";
+  const bundled: BundledMcpHost = {
+    servers: () => servers,
+    configuredNames: () => configuredNames,
+    read: (_workspaceId, names) => {
+      reads.push(names);
+      return Promise.resolve(
+        names.map((name) => ({
+          name,
+          state,
+          toolCount: state === "connected" ? 3 : 0,
+          usesOAuth: true,
+        })),
+      );
+    },
+    signIn: (_workspaceId, name, options) =>
+      new Promise<void>((resolve, reject) => {
+        signIns.push({
+          name,
+          ...options,
+          finish: (error) => (error ? reject(error) : resolve()),
+        });
+        options.signal.addEventListener("abort", () => reject(new Error("cancelled")));
+      }),
+    signOut: (_workspaceId, name) => {
+      signOuts.push(name);
+      state = "needs-auth";
+      return Promise.resolve();
+    },
+  };
+  return {
+    bundled,
+    reads,
+    signIns,
+    signOuts,
+    setState: (next: "connected" | "needs-auth") => {
+      state = next;
+    },
+  };
+}
+
+test("bundled servers join the mcp.json servers, minus the names mcp.json defines", async () => {
+  const { host, runs } = fakeHost(["oauth"]);
+  const fake = fakeBundled(
+    [
+      { name: "vercel", enabled: true },
+      { name: "chrome-devtools", enabled: false },
+      { name: "my_server", enabled: true },
+    ],
+    ["oauth", "my-server"],
+  );
+  const owner = new McpStatusOwner({ ...host, bundled: fake.bundled }, { staleAfterMs: 0 });
+  const reading = owner.refresh("w", "check-again");
+  runs[0]!.finish({ stdout: listing([{ name: "oauth", state: "needs-auth" }]), exitCode: 1 });
+  const status = await reading;
+  // Only the switched-on server no mcp.json name replaces is connected to.
+  expect(fake.reads).toEqual([["vercel"]]);
+  expect(status.servers).toEqual([
+    { name: "oauth", scope: "global", state: "needs-auth", toolCount: 0, usesOAuth: true },
+    {
+      name: "vercel",
+      scope: "global",
+      origin: "bundled",
+      enabled: true,
+      state: "needs-auth",
+      toolCount: 0,
+      usesOAuth: true,
+    },
+    {
+      name: "chrome-devtools",
+      scope: "global",
+      origin: "bundled",
+      enabled: false,
+      state: "disabled",
+      toolCount: 0,
+      usesOAuth: false,
+    },
+  ]);
+});
+
+test("bundled servers are read when no mcp.json server is switched on", async () => {
+  const { host, runs } = fakeHost([], false);
+  const fake = fakeBundled([{ name: "vercel", enabled: true }]);
+  const owner = new McpStatusOwner({ ...host, bundled: fake.bundled }, { staleAfterMs: 0 });
+  const status = await owner.refresh("w", "check-again");
+  expect(runs).toHaveLength(0);
+  expect(status.servers?.map((server) => server.name)).toEqual(["vercel"]);
+});
+
+test("sign-in, cancel and sign-out of a bundled server run in-process, not through pi mcp", async () => {
+  const { host, runs, published } = fakeHost([], false);
+  const fake = fakeBundled([{ name: "vercel", enabled: true }]);
+  const owner = new McpStatusOwner({ ...host, bundled: fake.bundled }, { staleAfterMs: 0 });
+  await owner.refresh("w", "check-again");
+
+  expect(owner.signIn("w", "global", "vercel").signIns).toEqual([
+    { name: "vercel", phase: "starting" },
+  ]);
+  expect(fake.signIns.map((signIn) => signIn.name)).toEqual(["vercel"]);
+  fake.signIns[0]!.onUrl("https://vercel.example/authorize");
+  expect(published.at(-1)?.signIns).toEqual([
+    { name: "vercel", phase: "waiting", url: "https://vercel.example/authorize" },
+  ]);
+
+  owner.cancelSignIn("w", "vercel");
+  expect(fake.signIns[0]!.signal.aborted).toBe(true);
+  await settle();
+  await settle();
+  expect(owner.get("w").signIns).toEqual([]);
+  expect(owner.get("w").servers?.[0]?.error).toBeUndefined();
+
+  owner.signIn("w", "global", "vercel");
+  fake.setState("connected");
+  fake.signIns[1]!.finish();
+  await settle();
+  await settle();
+  expect(owner.get("w").servers?.[0]).toMatchObject({ state: "connected", toolCount: 3 });
+
+  const signedOut = await owner.signOut("w", "global", "vercel");
+  expect(fake.signOuts).toEqual(["vercel"]);
+  expect(signedOut.servers?.[0]?.state).toBe("needs-auth");
+
+  owner.signIn("w", "global", "vercel");
+  fake.signIns[2]!.finish(new Error('Sign-in to MCP server "vercel" failed: denied'));
+  await settle();
+  await settle();
+  expect(owner.get("w").servers?.[0]?.error).toBe('Sign-in to MCP server "vercel" failed: denied');
+  expect(runs).toHaveLength(0);
 });

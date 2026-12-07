@@ -31,9 +31,12 @@ import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
+import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
+import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
 import { TurnCheckpointStore } from "./workbench/checkpoint-store";
@@ -78,6 +81,7 @@ import {
   platformShortcutModifier,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type PupSkillsStatus,
 } from "../contracts/ipc";
 import {
   assertComposerImageBytes,
@@ -92,7 +96,7 @@ import type {
   ComposerImageAttachment,
 } from "../contracts/desktop-state";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
-import type { GenerateThreadTitleOptions } from "@pi-gui/pi-sdk-driver";
+import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 
 protocol.registerSchemesAsPrivileged([
@@ -101,6 +105,7 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
   { scheme: TOOL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: WORKSPACE_ICON_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
@@ -117,6 +122,7 @@ const themeManager = new ThemeManager();
 const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
+const silentSessionIds = new Set<string>();
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -200,6 +206,9 @@ const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
+    muteNotifications: (ctx) => {
+      silentSessionIds.add(ctx.sessionManager.getSessionId());
+    },
     archiveTask: async (ctx) => {
       await store.initialize();
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -1006,12 +1015,31 @@ app
           options: GenerateThreadTitleOptions,
         ) => Promise<string | null | undefined>)
       | undefined;
+    let pickWorkspaceIconOverride:
+      | ((
+          workspace: WorkspaceRef,
+          options: PickWorkspaceIconOptions,
+        ) => Promise<string | null | undefined>)
+      | undefined;
+    const workspaceIconScans: string[] = [];
     let deferredThreadTitle:
       | {
           resolve: (title: string | null) => void;
           reject: (error: Error) => void;
         }
       | undefined;
+    // Before the first thread starts, so every thread loads the skills of the pup installed now.
+    const pupSkillsDir = path.join(configuredUserDataDir, "pup-skills");
+    const pupSkillsStatus: PupSkillsStatus = await installPupSkills({
+      dir: pupSkillsDir,
+      env: process.env,
+    }).catch((error: unknown) => ({
+      state: "failed" as const,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    if (pupSkillsStatus.state !== "ok") {
+      console.warn("[main] Datadog skills from pup are unavailable:", pupSkillsStatus);
+    }
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
@@ -1057,6 +1085,7 @@ app
           extensionViews.invalidateRuntime(target, generation),
       },
       openUrl: openMcpSignInUrl,
+      additionalSkillPaths: [pupSkillsDir],
       builtinExtensions: [
         {
           name: "pi-gui-thread-orchestration",
@@ -1099,8 +1128,19 @@ app
       },
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
+      pickWorkspaceIconOverride: async (workspace, options) =>
+        pickWorkspaceIconOverride?.(workspace, options),
+      ...(appTestMode
+        ? { onWorkspaceIconScan: (projectPath: string) => workspaceIconScans.push(projectPath) }
+        : {}),
+      bundledMcpServers: bundledMcpServers({
+        env: process.env,
+        execPath: process.execPath,
+        chromeDevtoolsBin: resolveChromeDevtoolsMcpBin({ isPackaged: app.isPackaged }),
+      }),
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
+    protocol.handle(WORKSPACE_ICON_SCHEME, (request) => store.workspaceIconResponse(request.url));
     windowOwner = new WindowOwner(store, {
       onActiveWindowChanged: (window) => {
         mainWindow = window;
@@ -1124,6 +1164,18 @@ app
         },
         signInFinished: (result) => store.mcpSignInFinished(result),
         now: () => Date.now(),
+        bundled: {
+          servers: () =>
+            store.listBundledMcpServers().map((server) => ({
+              name: server.name,
+              enabled: store.isBundledMcpServerEnabled(server.name),
+            })),
+          configuredNames: (workspaceId) => store.listMcpServerNames(workspaceId),
+          read: (workspaceId, names) => store.readBundledMcpStatus(workspaceId, names),
+          signIn: (workspaceId, name, options) =>
+            store.signInBundledMcpServer(workspaceId, name, options),
+          signOut: (workspaceId, name) => store.signOutBundledMcpServer(workspaceId, name),
+        },
       },
       { staleAfterMs: mcpStaleAfterMs() },
     );
@@ -1182,6 +1234,11 @@ app
                 deferredThreadTitle = { resolve, reject };
               });
           },
+          setWorkspaceIconPick: (answer: string | null) => {
+            pickWorkspaceIconOverride = async () => answer;
+          },
+          workspaceIconsSettled: () => store.workspaceIconsSettled(),
+          workspaceIconScans: () => [...workspaceIconScans],
           hasDeferredThreadTitle: () => Boolean(deferredThreadTitle),
           resolveDeferredThreadTitle: (title: string) => {
             if (!deferredThreadTitle) {
@@ -1220,6 +1277,7 @@ app
           forceActiveWindow: true,
         });
       },
+      silentSessionIds,
     );
     stopNotifications = notificationManager.start();
     if (!isDev) {
@@ -1256,6 +1314,7 @@ app
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {
+        pupSkillsStatus: () => pupSkillsStatus,
         ping: () =>
           devReloadMarkersEnabled
             ? `pi desktop ready:${MAIN_DEV_RELOAD_MARKER}`

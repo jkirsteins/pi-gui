@@ -65,7 +65,6 @@ export type ComposerDraftSyncSource =
   | "queued-message-edit";
 
 export interface NotificationPreferences {
-  readonly backgroundCompletion: boolean;
   readonly backgroundFailure: boolean;
   readonly attentionNeeded: boolean;
 }
@@ -113,6 +112,8 @@ export interface SessionRecord {
   readonly runningSince?: string;
   readonly hasUnseenUpdate: boolean;
   readonly config?: SessionConfig;
+  /** Provider saved in the session file, for a session whose live config is not known yet. */
+  readonly modelProvider?: string;
 }
 
 export type OrchestrationChildThreadStatus =
@@ -415,6 +416,8 @@ export interface WorkspaceRecord {
   readonly name: string;
   readonly path: string;
   readonly lastOpenedAt: string;
+  /** App-owned URL of the project's icon; a linked worktree carries its root project's. */
+  readonly iconUrl?: string;
   readonly kind: WorkspaceKind;
   readonly isGitRepository: boolean;
   readonly rootWorkspaceId?: string;
@@ -558,7 +561,6 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     childThreadLinks: [],
     scheduledTasks: [],
     notificationPreferences: {
-      backgroundCompletion: true,
       backgroundFailure: true,
       attentionNeeded: true,
     },

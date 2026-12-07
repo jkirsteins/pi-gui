@@ -11,7 +11,7 @@ export interface Brief {
   task: string;
   reason?: string;
 }
-export type RoleTable = Record<Role | "gate", { model: string; effort: Effort }>;
+export type RoleTable = Record<Role | "gate", { model: string; effort: Effort; fallback?: string }>;
 
 const HEADER = /^Role:\s*([\w-]+)\s*\|\s*(?:Effort:\s*([\w-]+)\s*\|\s*)?Task:\s*(\S.*)$/i;
 
@@ -51,13 +51,21 @@ export function resolveRole(
   role: Role | "gate",
   table: RoleTable,
   effort?: Effort,
-): { provider: string; modelId: string; effort: Effort } {
+): {
+  provider: string;
+  modelId: string;
+  effort: Effort;
+  fallback?: { provider: string; modelId: string };
+} {
   const entry = table[role];
-  const slash = entry.model.indexOf("/");
+  const split = (model: string) => {
+    const slash = model.indexOf("/");
+    return { provider: model.slice(0, slash), modelId: model.slice(slash + 1) };
+  };
   return {
-    provider: entry.model.slice(0, slash),
-    modelId: entry.model.slice(slash + 1),
+    ...split(entry.model),
     effort: effort ?? entry.effort,
+    ...(entry.fallback ? { fallback: split(entry.fallback) } : {}),
   };
 }
 

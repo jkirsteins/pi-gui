@@ -1,4 +1,4 @@
-import { access, realpath, stat, unlink } from "node:fs/promises";
+import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   getAgentDir,
@@ -69,6 +69,7 @@ import {
   settingsPackageManager,
 } from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
+import { bundledMcpExtension, type BundledMcpServers } from "./bundled-mcp-extension.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -183,6 +184,13 @@ export interface PiSdkDriverOptions {
   readonly builtinExtensions?: readonly BuiltinExtension[];
   /** Opens MCP sign-in pages; pi opens the platform browser when omitted. */
   readonly openUrl?: (url: string) => void;
+  /** MCP servers the app adds to every session; read each time a session loads or reloads. */
+  readonly bundledMcpServers?: BundledMcpServers;
+  /**
+   * Skill folders the app provides, loaded after the user's own: pi keeps the first skill of a
+   * name, so a user's skill of the same name wins.
+   */
+  readonly additionalSkillPaths?: readonly string[];
   /** Read each time a session loads or reloads its extensions; defaults to enabled. */
   readonly isBuiltinExtensionEnabled?: BuiltinExtensionEnabled;
   /**
@@ -198,6 +206,10 @@ export interface PiSdkDriverOptions {
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: import("./thread-title-generator.js").GenerateThreadTitleOptions,
+  ) => Promise<string | null | undefined>;
+  readonly pickWorkspaceIconOverride?: (
+    workspace: WorkspaceRef,
+    options: import("./workspace-icon-picker.js").PickWorkspaceIconOptions,
   ) => Promise<string | null | undefined>;
 }
 
@@ -368,6 +380,8 @@ export class SessionSupervisor {
   private readonly isBuiltinEnabled: BuiltinExtensionEnabled;
   private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
+  private readonly bundledMcp: InlineExtension | undefined;
+  private readonly additionalSkillPaths: readonly string[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
@@ -414,6 +428,10 @@ export class SessionSupervisor {
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
+    this.bundledMcp = options.bundledMcpServers
+      ? bundledMcpExtension(options.bundledMcpServers)
+      : undefined;
+    this.additionalSkillPaths = options.additionalSkillPaths ?? [];
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
@@ -441,11 +459,15 @@ export class SessionSupervisor {
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
       resourceLoaderOptions: {
+        ...(this.additionalSkillPaths.length > 0
+          ? { additionalSkillPaths: [...this.additionalSkillPaths] }
+          : {}),
         ...(this.builtinExtensionsOverride
           ? { extensionsOverride: this.builtinExtensionsOverride }
           : {}),
         extensionFactories: [
           ...this.piAddons,
+          ...(this.bundledMcp ? [this.bundledMcp] : []),
           ...this.builtinExtensions,
           {
             name: "pi-gui-plan-limits",
@@ -557,6 +579,15 @@ export class SessionSupervisor {
         this.records.get(sessionKey({ workspaceId: workspace.workspaceId, sessionId: info.id })),
         existingByKey.get(sessionKey({ workspaceId: workspace.workspaceId, sessionId: info.id })),
       ),
+    );
+    await Promise.all(
+      nextEntries.map(async (entry, index) => {
+        const info = infos[index];
+        const provider = info
+          ? await this.lastModelProvider(info.path, info.modified.getTime())
+          : undefined;
+        if (provider !== undefined) entry.provider = provider;
+      }),
     );
     const discoveredKeys = new Set(nextEntries.map((entry) => sessionKey(entry.sessionRef)));
     const preservedEntries = (
@@ -3535,6 +3566,34 @@ export class SessionSupervisor {
         this.workspaceMutationQueues.delete(workspaceId);
       }
     }
+  }
+
+  private readonly modelProviderCache = new Map<
+    string,
+    { modifiedMs: number; provider: string | undefined }
+  >();
+
+  /** Provider of the last model_change in a session file; re-read only when the file changed. */
+  private async lastModelProvider(path: string, modifiedMs: number): Promise<string | undefined> {
+    const cached = this.modelProviderCache.get(path);
+    if (cached && cached.modifiedMs === modifiedMs) return cached.provider;
+    let provider: string | undefined;
+    try {
+      const lines = (await readFile(path, "utf8")).split("\n");
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const line = lines[i];
+        if (!line || !line.includes('"model_change"')) continue;
+        const parsed = JSON.parse(line) as { type?: unknown; provider?: unknown };
+        if (parsed.type === "model_change" && typeof parsed.provider === "string") {
+          provider = parsed.provider;
+          break;
+        }
+      }
+    } catch {
+      return cached?.provider;
+    }
+    this.modelProviderCache.set(path, { modifiedMs, provider });
+    return provider;
   }
 
   private sessionEntryFromInfo(

@@ -43,7 +43,7 @@ You own this task from the first conversation to a merged pull request. You talk
 ## PR
 
 - The `set_stage` call with `stage: "pr"` re-runs every check, confirms everything is pushed and a pull request exists, and checks the diff stays in scope.
-- When it passes, send the implementer a message: it writes the pull request description (what changed, and each scenario with the command that proves it) and marks the pull request ready with `gh pr ready`. Then wait for its report.
+- When it passes, send the implementer a message: it writes the pull request description (what changed, and each scenario with the command that proves it). The pull request stays a draft through the PR and review stages. Then wait for its report.
 
 ## Review
 
@@ -52,7 +52,8 @@ You own this task from the first conversation to a merged pull request. You talk
 - A finding is blocking only if it is on lines this pull request changed and it breaks a scenario or its check does not prove it, is a bug shown by a failing test or a concrete reproduction, is a security problem, or breaks a rule written in the repository's instructions. Everything else is a note: turn it into a backlog task and do not fix it here.
 - Blocking findings go to the implementer. Then ask the same reviewer thread for a second pass that only confirms each blocking finding is closed (it marks them `[x]`) and looks at the lines the fix touched. It may not raise findings elsewhere.
 - At most 2 fix rounds. After that, stop and give the user the remaining list. Never lower the bar to finish.
-- When no blocking finding is open, tell the implementer to archive the change as the last commit of the pull request (`openspec archive <name> -y`) and push. When it reports, call `set_stage` with `stage: "monitor"`.
+- When no blocking finding is open, tell the implementer to archive the change as the last commit of the pull request (`openspec archive <name> -y`), push, and mark the pull request ready with `gh pr ready`. When it reports, call `set_stage` with `stage: "monitor"`. The review gate needs a draft and the monitor gate needs a ready pull request.
+- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model and why.
 
 ## Monitor
 

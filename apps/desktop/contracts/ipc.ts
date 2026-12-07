@@ -93,10 +93,22 @@ export interface McpServerRecord {
   readonly hasHiddenSettings: boolean;
 }
 
+/** A server pi-gui ships, as Settings shows it; its `env` and `oauth` never leave main. */
+export interface McpBundledServerRecord {
+  readonly name: string;
+  readonly description?: string;
+  /** The URL, or what runs for a local server. */
+  readonly target: string;
+  /** The server's switch in Settings; every bundled server starts switched on. */
+  readonly enabled: boolean;
+}
+
 export interface McpServersSnapshot {
   /** The global mcp.json new servers are saved to, with the home directory shown as `~`. */
   readonly globalConfigPath: string;
   readonly servers: readonly McpServerRecord[];
+  /** The servers pi-gui ships, except those an `mcp.json` server of the same name replaces. */
+  readonly bundledServers: readonly McpBundledServerRecord[];
   /** mcp.json files that could not be read, and servers pi skips, with why. */
   readonly errors: readonly string[];
   /** Whether pi's global `defaultTools` switches code mode on. */
@@ -118,6 +130,13 @@ export interface McpServerStatus {
   readonly usesOAuth: boolean;
   /** The provider whose login the server uses instead of OAuth (`auth.provider`). */
   readonly authProvider?: string;
+  /**
+   * Where the server comes from: an `mcp.json` file (`config`, also when omitted) or the servers
+   * pi-gui ships (`bundled`). A bundled server's scope is `global`.
+   */
+  readonly origin?: "config" | "bundled";
+  /** For a bundled server, whether its switch in Settings is on; an off server is `disabled`. */
+  readonly enabled?: boolean;
 }
 
 /**
@@ -164,6 +183,15 @@ export interface McpWorkspaceStatus {
   readonly signIns: readonly McpSignInProgress[];
 }
 
+/**
+ * Whether the Datadog `dd-*` skills could be taken from the local `pup` at this start: `missing`
+ * when no `pup` is on the PATH threads get, `failed` with pup's error text when it failed.
+ */
+export type PupSkillsStatus =
+  | { readonly state: "ok" }
+  | { readonly state: "missing" }
+  | { readonly state: "failed"; readonly error: string };
+
 export type NewMcpServerInput = { readonly name: string; readonly description?: string } & (
   { readonly command: string; readonly args: readonly string[] } | { readonly url: string }
 );
@@ -193,6 +221,8 @@ export const desktopIpc = {
   selectWorkspace: "pi-gui:select-workspace",
   renameWorkspace: "pi-gui:rename-workspace",
   removeWorkspace: "pi-gui:remove-workspace",
+  hideWorkspaceIcon: "pi-gui:hide-workspace-icon",
+  detectWorkspaceIcon: "pi-gui:detect-workspace-icon",
   reorderWorkspaces: "pi-gui:reorder-workspaces",
   reorderPinnedSessions: "pi-gui:reorder-pinned-sessions",
   openWorkspaceInFinder: "pi-gui:open-workspace-in-finder",
@@ -245,6 +275,7 @@ export const desktopIpc = {
   addMcpServer: "pi-gui:add-mcp-server",
   removeMcpServer: "pi-gui:remove-mcp-server",
   setMcpServerEnabled: "pi-gui:set-mcp-server-enabled",
+  setBundledMcpServerEnabled: "pi-gui:set-bundled-mcp-server-enabled",
   getMcpStatus: "pi-gui:get-mcp-status",
   refreshMcpStatus: "pi-gui:refresh-mcp-status",
   signInMcpServer: "pi-gui:sign-in-mcp-server",
@@ -313,6 +344,7 @@ export const desktopIpc = {
   themeChanged: "pi-gui:theme-changed",
   windowFocused: "pi-gui:window-focused",
   ping: "app:ping",
+  getPupSkillsStatus: "pi-gui:get-pup-skills-status",
   openExternal: "app:open-external",
   relaunchApplication: "pi-gui:relaunch-application",
 } as const;
@@ -797,6 +829,8 @@ export interface PiDesktopApi {
   drawsWindowControls: boolean;
   versions: NodeJS.ProcessVersions;
   ping(): Promise<string>;
+  /** Whether this start could take the Datadog skills from pup; it does not change while running. */
+  getPupSkillsStatus(): Promise<PupSkillsStatus>;
   getState(): Promise<DesktopAppState>;
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
@@ -814,6 +848,8 @@ export interface PiDesktopApi {
   selectWorkspace(workspaceId: string): Promise<DesktopAppState>;
   renameWorkspace(workspaceId: string, displayName: string): Promise<DesktopAppState>;
   removeWorkspace(workspaceId: string): Promise<DesktopAppState>;
+  hideWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
+  detectWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
   reorderWorkspaces(workspaceOrder: readonly string[]): Promise<DesktopAppState>;
   reorderPinnedSessions(pinnedSessionOrder: readonly string[]): Promise<DesktopAppState>;
   openWorkspaceInFinder(workspaceId: string): Promise<void>;
@@ -895,6 +931,12 @@ export interface PiDesktopApi {
   setMcpServerEnabled(
     workspaceId: string,
     scope: McpServerScope,
+    name: string,
+    enabled: boolean,
+  ): Promise<DesktopAppState>;
+  /** Switches a server pi-gui ships on or off, in every folder; open threads reload. */
+  setBundledMcpServerEnabled(
+    workspaceId: string,
     name: string,
     enabled: boolean,
   ): Promise<DesktopAppState>;

@@ -96,6 +96,7 @@ function isSessionEntry(value: unknown): value is SessionCatalogEntry {
       "archivedAt",
       "previewSnippet",
       "sessionFilePath",
+      "provider",
       "stoppedReplyId",
     ]) &&
     isRecord(value.sessionRef) &&

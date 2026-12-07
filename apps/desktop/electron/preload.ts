@@ -23,6 +23,7 @@ import {
   type McpServersSnapshot,
   type McpWorkspaceStatus,
   type NewMcpServerInput,
+  type PupSkillsStatus,
   type ChangedFilesResult,
   type DesktopNotificationPermissionStatus,
   type WorkspaceFilePreview,
@@ -127,6 +128,8 @@ contextBridge.exposeInMainWorld("piApp", {
   drawsWindowControls: process.argv.includes(drawWindowControlsArgument),
   versions: process.versions,
   ping: () => ipcRenderer.invoke(desktopIpc.ping) as Promise<string>,
+  getPupSkillsStatus: () =>
+    ipcRenderer.invoke(desktopIpc.getPupSkillsStatus) as Promise<PupSkillsStatus>,
   getState: () => ipcRenderer.invoke(desktopIpc.stateRequest) as Promise<DesktopAppState>,
   getTaskWorkbenchTemplate: (target: SessionRef) =>
     ipcRenderer.invoke(
@@ -240,6 +243,10 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   removeWorkspace: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.removeWorkspace, workspaceId) as Promise<DesktopAppState>,
+  hideWorkspaceIcon: (workspaceId: string) =>
+    ipcRenderer.invoke(desktopIpc.hideWorkspaceIcon, workspaceId) as Promise<DesktopAppState>,
+  detectWorkspaceIcon: (workspaceId: string) =>
+    ipcRenderer.invoke(desktopIpc.detectWorkspaceIcon, workspaceId) as Promise<DesktopAppState>,
   reorderWorkspaces: (workspaceOrder: readonly string[]) =>
     ipcRenderer.invoke(desktopIpc.reorderWorkspaces, workspaceOrder) as Promise<DesktopAppState>,
   reorderPinnedSessions: (pinnedSessionOrder: readonly string[]) =>
@@ -431,6 +438,13 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.setMcpServerEnabled,
       workspaceId,
       scope,
+      name,
+      enabled,
+    ) as Promise<DesktopAppState>,
+  setBundledMcpServerEnabled: (workspaceId: string, name: string, enabled: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.setBundledMcpServerEnabled,
+      workspaceId,
       name,
       enabled,
     ) as Promise<DesktopAppState>,

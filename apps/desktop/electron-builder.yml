@@ -51,6 +51,8 @@ asarUnpack:
   - "**/*.wasm"
   - "**/node_modules/node-pty/**/*"
   - "**/node_modules/.pnpm/node-pty*/node_modules/node-pty/**/*"
+  # The bundled Chrome DevTools MCP server runs as a child process, from disk.
+  - "**/node_modules/chrome-devtools-mcp/**/*"
 
 artifactName: ${productName}-${version}-${arch}.${ext}
 

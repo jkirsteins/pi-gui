@@ -120,6 +120,9 @@ export interface SendMessageToThreadToolDetails {
 /** Event on pi's extension event bus: an extension asks for the thread it runs in to be archived. */
 export const archiveTaskEvent = "pi-gui:archive-task";
 
+/** Event on the bus: an extension says the thread it runs in must send no notifications. */
+export const notificationsMutedEvent = "pi-gui:notifications-muted";
+
 /**
  * Event on pi's extension event bus: a lead's task entered the done stage, so the threads it
  * started and their scheduled tasks stand down.
@@ -127,6 +130,7 @@ export const archiveTaskEvent = "pi-gui:archive-task";
 export const taskDoneEvent = "pi-gui:task-done";
 
 export interface OrchestrationRuntimeBridge {
+  readonly muteNotifications: (ctx: ExtensionContext) => void;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
   /**
@@ -469,6 +473,11 @@ export function createOrchestrationRuntimeExtension(
       bridge.archiveTask(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive request failed:", error);
       });
+    });
+    pi.events.on(notificationsMutedEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx) return;
+      bridge.muteNotifications(ctx);
     });
     pi.events.on(taskDoneEvent, (data) => {
       const ctx = ownContext(data);

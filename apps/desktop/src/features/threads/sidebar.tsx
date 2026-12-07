@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type MutableRefObject,
 } from "react";
+import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -56,6 +57,8 @@ import {
   useClaudeCodeStatus,
 } from "../claude-code/use-claude-code-status";
 import { useMcpStatus } from "../mcp/use-mcp-status";
+import { WorkspaceProjectIcon } from "./workspace-project-icon";
+import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle, type ThreadStage } from "./stage-title";
 import {
@@ -107,6 +110,7 @@ interface SidebarProps {
   ) => Promise<DesktopAppState>;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
+  readonly onOpenSkills: (workspaceId?: string) => void;
   readonly onOpenSettings: (workspaceId?: string, section?: SettingsSection) => void;
   readonly onArchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
@@ -175,6 +179,7 @@ export function Sidebar(props: SidebarProps) {
     updateSnapshot,
     onNewThread,
     onSetActiveView,
+    onOpenSkills,
     onOpenSettings,
     onArchiveSession,
     onSelectSession,
@@ -191,6 +196,12 @@ export function Sidebar(props: SidebarProps) {
     mcpStatus?.servers?.filter(
       (server) => server.state === "needs-auth" || server.state === "failed",
     ).length ?? 0;
+  const pupSkillsStatus = usePupSkillsStatus();
+  const pupNeedsAttention = pupSkillsStatus !== undefined && pupSkillsStatus.state !== "ok";
+  // The sidebar mounts again on every return from Settings, and both states arrive over IPC after
+  // it does, so these say when its badges reflect a loaded state (tests wait on them).
+  const mcpBadgeState =
+    mcpStatus?.servers === undefined ? "loading" : mcpStatus.checking ? "checking" : "ready";
   const { status: claudeCodeStatus } = useClaudeCodeStatus();
   const claudeCodeAttention = claudeCodeNeedsAttention(claudeCodeStatus);
   const [sidebarWidth, setSidebarWidth] = usePersistedPaneWidth(
@@ -473,7 +484,13 @@ export function Sidebar(props: SidebarProps) {
   }
 
   return (
-    <aside className="sidebar" id="primary-sidebar" style={sidebarWidthStyle}>
+    <aside
+      className="sidebar"
+      data-mcp-status={mcpBadgeState}
+      data-pup-state={pupSkillsStatus?.state ?? "loading"}
+      id="primary-sidebar"
+      style={sidebarWidthStyle}
+    >
       <PaneResizeHandle
         className="sidebar__resize-handle"
         label="Sidebar width"
@@ -729,7 +746,7 @@ export function Sidebar(props: SidebarProps) {
           </DndContext>
         )}
       </div>
-      {mcpAttentionCount > 0 || claudeCodeAttention ? (
+      {mcpAttentionCount > 0 || pupNeedsAttention || claudeCodeAttention ? (
         <div className="sidebar__footer">
           {claudeCodeAttention ? (
             <button
@@ -751,6 +768,17 @@ export function Sidebar(props: SidebarProps) {
             >
               <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
               <span>{t("mcp.attention", { count: mcpAttentionCount })}</span>
+            </button>
+          ) : null}
+          {pupNeedsAttention ? (
+            <button
+              className="sidebar__mcp-attention"
+              type="button"
+              data-testid="pup-attention-badge"
+              onClick={() => onOpenSkills(mcpWorkspaceId)}
+            >
+              <span className="sidebar__mcp-attention-dot" aria-hidden="true" />
+              <span>{t("pup.attention")}</span>
             </button>
           ) : null}
         </div>
@@ -880,6 +908,9 @@ function WorkspaceFolderContent(
               </span>
             ) : null}
           </span>
+          {workspace.iconUrl ? (
+            <WorkspaceProjectIcon className="workspace-row__project-icon" url={workspace.iconUrl} />
+          ) : null}
           <span className="workspace-row__name">{workspace.name}</span>
         </button>
         <span className="workspace-row__actions">
@@ -969,6 +1000,26 @@ function WorkspaceFolderContent(
                   }
                 >
                   Edit name
+                </button>
+                {workspace.iconUrl ? (
+                  <button
+                    className="workspace-menu__item"
+                    type="button"
+                    onClick={(event) =>
+                      wsMenu.runWorkspaceMenuAction(event, () => wsMenu.hideIcon(workspace))
+                    }
+                  >
+                    Hide icon
+                  </button>
+                ) : null}
+                <button
+                  className="workspace-menu__item"
+                  type="button"
+                  onClick={(event) =>
+                    wsMenu.runWorkspaceMenuAction(event, () => wsMenu.detectIcon(workspace))
+                  }
+                >
+                  Detect icon again
                 </button>
                 <button
                   className="workspace-menu__item workspace-menu__item--danger"
@@ -1633,6 +1684,9 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     const actionContext = showContext ? ` in ${thread.contextLabel}` : "";
     const shortcut = tree?.shortcuts?.get(sessionThreadKey(thread));
     const shortcutBadge = overlay ? undefined : shortcut;
+    const mark = thread.parentKey
+      ? modelMark(thread.session.config?.provider ?? thread.session.modelProvider)
+      : undefined;
     const menuOpen =
       !overlay &&
       threadMenu?.openMenu?.surface === "sidebar" &&
@@ -1730,6 +1784,16 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 >
                   {stageTitle.title}
                 </span>
+                {mark ? (
+                  <span
+                    className="session-row__model-mark"
+                    data-model-mark={mark}
+                    role="img"
+                    aria-label={MODEL_MARK_LABEL[mark]}
+                  >
+                    <ModelMarkGlyph mark={mark} />
+                  </span>
+                ) : null}
               </span>
               {stageTitle.backlogTask ? (
                 <span className="session-row__backlog-task">{stageTitle.backlogTask}</span>
@@ -1881,5 +1945,26 @@ function StageBadge({ stage }: { readonly stage: ThreadStage }) {
     >
       {text}
     </span>
+  );
+}
+
+function ModelMarkGlyph({ mark }: { mark: ModelMark }) {
+  return mark === "claude" ? (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="currentColor">
+      <path d="M8 1.5 9.2 6.1 13.4 3.4 10.7 7.6 14.5 8 10.7 8.4 13.4 12.6 9.2 9.9 8 14.5 6.8 9.9 2.6 12.6 5.3 8.4 1.5 8 5.3 7.6 2.6 3.4 6.8 6.1Z" />
+    </svg>
+  ) : (
+    <svg
+      viewBox="0 0 16 16"
+      width="12"
+      height="12"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+    >
+      <path d="M8 2 13.2 5v6L8 14 2.8 11V5Z" />
+      <path d="M8 5.2 10.7 6.8v3.2L8 11.6 5.3 10V6.8Z" />
+    </svg>
   );
 }

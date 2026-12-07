@@ -15,6 +15,7 @@ import {
   type ChangedFilesResult,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type PupSkillsStatus,
 } from "../../contracts/ipc";
 import type { DesktopAppStore } from "../application/app-store";
 import type { ClaudeCodeCheck } from "../claude-code/claude-code-check";
@@ -92,6 +93,8 @@ type WorkspaceOwner = Pick<
   | "selectWorkspace"
   | "renameWorkspace"
   | "removeWorkspace"
+  | "hideWorkspaceIcon"
+  | "detectWorkspaceIcon"
   | "reorderWorkspaces"
   | "createWorktree"
   | "removeWorktree"
@@ -165,6 +168,7 @@ type SettingsOwner = Pick<
   | "addMcpServer"
   | "removeMcpServer"
   | "setMcpServerEnabled"
+  | "setBundledMcpServerEnabled"
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
   | "setIntegratedTerminalShell"
@@ -195,6 +199,8 @@ export interface DesktopIpcOwners {
 
 export interface DesktopIpcCapabilities {
   readonly ping: () => string;
+  /** The result of taking the Datadog skills from pup at startup. */
+  readonly pupSkillsStatus: () => PupSkillsStatus;
   readonly theme: ThemeManager;
   readonly editors: EditorService;
   readonly openExternal: (url: string) => Promise<void>;
@@ -307,6 +313,10 @@ export function registerDesktopIpc({
     windows.windowForSender(event.sender);
     return capabilities.ping();
   });
+  ipcMain.handle(desktopIpc.getPupSkillsStatus, (event) => {
+    windows.windowForSender(event.sender);
+    return capabilities.pupSkillsStatus();
+  });
   ipcMain.handle(desktopIpc.getThemeMode, (event) => {
     windows.windowForSender(event.sender);
     return capabilities.theme.getMode();
@@ -367,6 +377,16 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.removeWorkspace, (event, rawWorkspaceId: unknown) =>
     run(event, () =>
       owners.workspace.removeWorkspace(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
+    ),
+  );
+  ipcMain.handle(desktopIpc.hideWorkspaceIcon, (event, rawWorkspaceId: unknown) =>
+    run(event, () =>
+      owners.workspace.hideWorkspaceIcon(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
+    ),
+  );
+  ipcMain.handle(desktopIpc.detectWorkspaceIcon, (event, rawWorkspaceId: unknown) =>
+    run(event, () =>
+      owners.workspace.detectWorkspaceIcon(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
     ),
   );
   ipcMain.handle(desktopIpc.reorderWorkspaces, (event, rawOrder: unknown) =>
@@ -647,6 +667,17 @@ export function registerDesktopIpc({
           expectNonEmptyString(rawWorkspaceId, "workspaceId"),
           expectMcpServerScope(rawScope),
           expectNonEmptyString(rawName, "name"),
+          expectBoolean(rawEnabled, "enabled"),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.setBundledMcpServerEnabled,
+    (event, rawWorkspaceId: unknown, rawName: unknown, rawEnabled: unknown) =>
+      run(event, () =>
+        owners.settings.setBundledMcpServerEnabled(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectMcpServerName(rawName, "name"),
           expectBoolean(rawEnabled, "enabled"),
         ),
       ),

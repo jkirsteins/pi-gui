@@ -407,6 +407,11 @@ export class McpThreadCards {
   private rowState(sessionRef: SessionRef, row: RowRecord): TimelineMcpCardRow {
     const base = { name: row.name, kind: row.kind, canSignIn: true } as const;
     if (row.skipped) return { ...base, state: "skipped" };
+    // A server switched off in Settings (such as a bundled one) is not connected in any thread, so
+    // it no longer holds the thread up.
+    if (this.serverStatus(sessionRef.workspaceId, row.name)?.state === "disabled") {
+      return { ...base, state: "skipped" };
+    }
     if (row.kind === "failed") {
       if (row.reconnected) return { ...base, state: "connected" };
       if (row.checking) return { ...base, state: "checking" };
