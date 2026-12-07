@@ -216,6 +216,25 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
       const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
       await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
     },
+    reportToParent: async (ctx, message) => {
+      await store.initialize();
+      const childRef = sessionRefFromExtensionContext(ctx);
+      const link = store
+        .snapshot()
+        .orchestrationChildren.find(
+          (child) =>
+            child.childWorkspaceId === childRef.workspaceId &&
+            child.childSessionId === childRef.sessionId,
+        );
+      if (!link) {
+        console.warn("[orchestration] report to parent dropped: thread has no recorded parent");
+        return;
+      }
+      await store.sendMessageToThreadToolResult(childRef, {
+        threadId: `${link.parentWorkspaceId}:${link.parentSessionId}`,
+        message,
+      });
+    },
     standDownTask: async (ctx) => {
       await store.initialize();
       await store.standDownTask(sessionRefFromExtensionContext(ctx));

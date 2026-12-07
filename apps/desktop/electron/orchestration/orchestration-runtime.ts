@@ -129,7 +129,15 @@ export const notificationsMutedEvent = "pi-gui:notifications-muted";
  */
 export const taskDoneEvent = "pi-gui:task-done";
 
+/**
+ * Event on the bus: an extension sends a message to the parent of the thread it runs in, the way
+ * `send_message_to_thread` from that thread to its parent would.
+ */
+export const reportToParentEvent = "pi-gui:report-to-parent";
+
 export interface OrchestrationRuntimeBridge {
+  /** Delivers `message` to the thread that started the thread `ctx` belongs to. */
+  readonly reportToParent: (ctx: ExtensionContext, message: string) => Promise<void>;
   readonly muteNotifications: (ctx: ExtensionContext) => void;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
@@ -478,6 +486,13 @@ export function createOrchestrationRuntimeExtension(
       const ctx = ownContext(data);
       if (!ctx) return;
       bridge.muteNotifications(ctx);
+    });
+    pi.events.on(reportToParentEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx || !isRecord(data) || typeof data.message !== "string" || !data.message.trim()) return;
+      bridge.reportToParent(ctx, data.message).catch((error: unknown) => {
+        console.error("[orchestration] report to parent failed:", error);
+      });
     });
     pi.events.on(taskDoneEvent, (data) => {
       const ctx = ownContext(data);
