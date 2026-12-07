@@ -229,6 +229,18 @@ type SendInput = SessionMessageInput & {
 
 const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
 
+/**
+ * The one test for whether a send is refused because its thread is archived. A send that is not
+ * the user's runs it synchronously right before each handoff to pi (prompt, queue, shell command,
+ * extension hook); nothing may be awaited between it and the handoff.
+ */
+function refusedWhileArchived(
+  record: { archivedAt: string | undefined },
+  input: SendInput,
+): boolean {
+  return Boolean(input.refusesArchived && record.archivedAt && !input.extensionCommandOnly);
+}
+
 interface ManagedSessionRecord {
   ref: SessionRef;
   workspace: WorkspaceRef;
@@ -1205,7 +1217,7 @@ export class SessionSupervisor {
     const isExtensionCommand = this.isExtensionCommand(session, input.text);
     // Checked here, with no await since the send's last one, so an archive that landed
     // meanwhile is never undone by a message that is not the user's.
-    if (input.refusesArchived && record.archivedAt && !input.extensionCommandOnly) {
+    if (refusedWhileArchived(record, input)) {
       throw new Error(ARCHIVED_THREAD_ERROR);
     }
     if (input.extensionCommandOnly && !isExtensionCommand) {
@@ -1274,6 +1286,7 @@ export class SessionSupervisor {
     };
     let recorded: SessionTranscriptShell | undefined;
     let failure: unknown;
+    const refusal = new Error(ARCHIVED_THREAD_ERROR);
     try {
       await this.persistSnapshot(record);
       await this.emit(record, sessionUpdatedEvent(record));
@@ -1284,6 +1297,8 @@ export class SessionSupervisor {
       let handled: Awaited<
         ReturnType<NonNullable<AgentSession["extensionRunner"]>["emitUserBash"]>
       >;
+      // Before any extension hook can see the command.
+      if (refusedWhileArchived(record, input)) throw refusal;
       try {
         handled = await session.extensionRunner?.emitUserBash({
           type: "user_bash",
@@ -1337,9 +1352,8 @@ export class SessionSupervisor {
         await this.emit(record, this.shellItemEvent(record, liveItem));
         // A Stop during that announcement found no command to abort. Nothing awaits between this
         // check and executeBash registering its abort controller, so none can slip past it.
-        // A command that is not the user's does not run in an archived thread either.
-        const cancelled =
-          run.cancelRequested || Boolean(input.refusesArchived && record.archivedAt);
+        if (refusedWhileArchived(record, input)) throw refusal;
+        const cancelled = run.cancelRequested;
         const result = cancelled
           ? { output: "", exitCode: undefined, cancelled: true, truncated: false }
           : await session.executeBash(
@@ -1395,7 +1409,8 @@ export class SessionSupervisor {
           ),
         );
       }
-      if (failure !== undefined) {
+      // A refusal is no failed run: the command was never handed over.
+      if (failure !== undefined && failure !== refusal) {
         events.push({
           type: "runFailed",
           sessionRef: record.ref,
@@ -1457,8 +1472,7 @@ export class SessionSupervisor {
     // Refuses a message that is not the user's once the thread is archived, and undoes only
     // what this send changed: a Stop or another change that came meanwhile is left alone.
     // The check is synchronous: nothing may await between it and handing the message to pi.
-    const mustRefuse = (): boolean =>
-      Boolean(input.refusesArchived && record.archivedAt && !input.extensionCommandOnly);
+    const mustRefuse = (): boolean => refusedWhileArchived(record, input);
     const undoRefusedSend = async (): Promise<Error> => {
       if (runId !== undefined) {
         record.promptStarting = false;
@@ -1819,6 +1833,7 @@ export class SessionSupervisor {
           sent = this.sendReadyMessage(record, {
             text: starting.text,
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
+            refusesArchived: true,
           });
           sent.catch(() => undefined);
         });

@@ -640,27 +640,107 @@ await test("a message already queued does not start in a thread that was archive
   assert.ok(f.record.archivedAt);
 });
 
-await test("a shell command that is not the user's does not run in a thread archived while it was being saved", async () => {
+function shellFixture() {
   const f = fixture();
   stubSessionContext(f);
   Object.assign(f.record, { shellRuns: new Map(), eventQueue: Promise.resolve() });
-  let executed = 0;
+  const calls = { hook: 0, executed: 0, recorded: 0, runFailed: 0 };
   Object.assign(f.record.session, {
-    extensionRunner: undefined,
+    extensionRunner: {
+      emitUserBash: async () => {
+        calls.hook += 1;
+        return undefined;
+      },
+    },
     executeBash: async () => {
-      executed += 1;
+      calls.executed += 1;
       return { output: "", exitCode: 0, cancelled: false, truncated: false };
     },
-    recordBashResult: () => undefined,
+    recordBashResult: () => {
+      calls.recorded += 1;
+    },
   });
-  Object.assign(f.record.session.sessionManager, { getLeafEntry: () => undefined });
+  Object.assign(f.record.session.sessionManager, {
+    getLeafEntry: () => undefined,
+    getCwd: () => "/tmp",
+  });
+  f.record.listeners.add((event: { type: string }) => {
+    if (event.type === "runFailed") calls.runFailed += 1;
+  });
+  return { ...f, calls };
+}
+
+await test("a shell command that is not the user's is refused, with no extension hook and no recorded result, when the thread is archived while it is being saved", async () => {
+  const f = shellFixture();
   const hold = holdFirstWrite(f);
-  const sending = f.supervisor
-    .sendUserMessage(f.record.ref, { text: "!echo hi" })
-    .catch(() => undefined);
+  const sending = f.supervisor.sendUserMessage(f.record.ref, { text: "!echo hi" });
+  const outcome = assert.rejects(sending, /The target thread is archived\./);
   while (hold.state.writes === 0) await ticks(1);
   await f.supervisor.archiveSession(f.record.ref);
   hold.release();
-  await sending;
-  assert.equal(executed, 0);
+  await outcome;
+  await ticks();
+  assert.deepEqual(f.calls, { hook: 0, executed: 0, recorded: 0, runFailed: 0 });
+  assert.ok(f.record.archivedAt);
+  assert.equal(f.record.status, "idle");
+  assert.equal(f.record.runningRunId, undefined);
+  assert.equal(f.record.shellRuns.size, 0);
+});
+
+await test("a shell command that is not the user's does not run when the thread is archived during its extension hook", async () => {
+  const f = shellFixture();
+  Object.assign(f.record.session.extensionRunner, {
+    emitUserBash: async () => {
+      f.calls.hook += 1;
+      await f.supervisor.archiveSession(f.record.ref);
+      return undefined;
+    },
+  });
+  await assert.rejects(
+    f.supervisor.sendUserMessage(f.record.ref, { text: "!echo hi" }),
+    /The target thread is archived\./,
+  );
+  assert.equal(f.calls.executed, 0);
+  assert.equal(f.calls.recorded, 0);
+  assert.ok(f.record.archivedAt);
+});
+
+await test("a shell command from the user still runs in a thread it restores", async () => {
+  const f = shellFixture();
+  await f.supervisor.archiveSession(f.record.ref);
+  await f.supervisor.sendUserMessage(f.record.ref, { text: "!echo hi", restoresArchived: true });
+  assert.equal(f.calls.executed, 1);
+  assert.equal(f.record.archivedAt, undefined);
+});
+
+await test("a queued message that starts a turn is checked again after its save, and an archive during the save stops it", async () => {
+  const f = streamingFixture();
+  f.record.session.isStreaming = false;
+  f.record.runningRunId = undefined;
+  f.record.status = "idle";
+  let prompts = 0;
+  const archivedAtPrompt: (string | undefined)[] = [];
+  Object.assign(f.record.session, {
+    prompt: async () => {
+      prompts += 1;
+      archivedAtPrompt.push(f.record.archivedAt);
+    },
+  });
+  f.record.queuedMessages = [queued("q1", "queued ping")];
+  f.piQueue.push("queued ping");
+  const hold = holdFirstWrite(f);
+  (
+    f.supervisor as unknown as { startQueuedMessageWhenIdle(record: unknown): void }
+  ).startQueuedMessageWhenIdle(f.record);
+  while (hold.state.writes === 0) await ticks(1);
+  await f.supervisor.archiveSession(f.record.ref);
+  hold.release();
+  await f.record.piQueueSync.catch(() => undefined);
+  await ticks(20);
+  assert.equal(prompts, 0);
+  assert.ok(f.record.archivedAt);
+  assert.deepEqual(
+    f.record.queuedMessages.map((message: { id: string }) => message.id),
+    ["q1"],
+  );
 });
