@@ -117,7 +117,10 @@ test("old none found outcomes are detected once more", async () => {
   await put(a!, "docs/itch/favicon-blackhole-512.png", png());
   await mkdir(b!);
   await mkdir(c!);
+  await mkdir(join(userData, "workspace-icons"));
   const iconFile = "0123456789ab-ba9876543210.png";
+  const storedPng = png();
+  await writeFile(join(userData, "workspace-icons", iconFile), storedPng);
   const detectedAt = "2026-01-01T00:00:00.000Z";
   await writeFile(
     join(userData, "workspace-icons.json"),
@@ -159,6 +162,11 @@ test("old none found outcomes are detected once more", async () => {
   second.ensureDetected(all);
   await second.idle();
   expect(scans).toEqual([a]);
+  const url = second.iconUrlFor("ws-c");
+  expect(url).toBeDefined();
+  const served = await second.iconResponse(url!);
+  expect(served.status).toBe(200);
+  expect(Buffer.from(await served.arrayBuffer()).equals(storedPng)).toBe(true);
 });
 
 test("an unreadable favicon stores nothing and is retried", async () => {

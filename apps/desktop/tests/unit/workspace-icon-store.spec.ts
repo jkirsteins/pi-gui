@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
@@ -25,7 +26,18 @@ async function tempDir(prefix: string): Promise<string> {
 }
 
 async function listing(directory: string): Promise<string[]> {
-  return (await readdir(directory, { recursive: true })).sort();
+  const names = (await readdir(directory, { recursive: true })).sort();
+  return Promise.all(
+    names.map(async (name) => {
+      const info = await stat(join(directory, name));
+      const content = info.isFile()
+        ? createHash("sha256")
+            .update(await readFile(join(directory, name)))
+            .digest("hex")
+        : "";
+      return `${name} ${info.size} ${info.mtimeMs} ${content}`;
+    }),
+  );
 }
 
 test("a raster icon is stored as a small PNG", async () => {

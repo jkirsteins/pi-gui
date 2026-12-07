@@ -95,11 +95,12 @@ function projectIcon(row: Locator): Locator {
   return row.locator(".workspace-row__project-icon");
 }
 
-async function expectIconLoaded(icon: Locator): Promise<void> {
-  await expect(icon).toBeVisible({ timeout: 10_000 });
+async function expectIconLoaded(icon: Locator, deadline = Date.now() + 10_000): Promise<void> {
+  const remaining = () => Math.max(1, deadline - Date.now());
+  await expect(icon).toBeVisible({ timeout: remaining() });
   await expect
     .poll(() => icon.evaluate((image) => (image as HTMLImageElement).naturalWidth), {
-      timeout: 10_000,
+      timeout: remaining(),
     })
     .toBeGreaterThan(0);
 }
@@ -452,8 +453,9 @@ test("an inline svg icon is shown inertly", async () => {
   window.on("request", (request) => requested.push(request.url()));
   try {
     await addWorkspaceViaIpc(window, project);
+    const deadline = Date.now() + 10_000;
     const { row } = await showFolderWithThread(window, project, "Inline svg thread");
-    await expectIconLoaded(projectIcon(row));
+    await expectIconLoaded(projectIcon(row), deadline);
     await expect(projectIcon(row)).toHaveAttribute("src", /^pi-workspace-icon:\/\/icon\//);
     expect(
       await window.evaluate(() => (window as { __iconScriptRan?: boolean }).__iconScriptRan),
