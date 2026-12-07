@@ -4,12 +4,13 @@ title: Run the pi runtime and its extensions outside Electron's main process
 status: In Progress
 assignee: []
 created_date: '2026-12-06T20:35:01Z'
-updated_date: '2026-12-07T12:26:36Z'
+updated_date: '2026-12-07T12:39:43Z'
 labels:
   - desktop
   - driver
   - performance
-dependencies: []
+dependencies:
+  - TASK-214
 references:
   - apps/desktop/electron/application/app-store.ts
   - packages/pi-sdk-driver/src/pi-sdk-driver.ts
@@ -55,4 +56,6 @@ Open questions: which driver calls are synchronous today and need an async bound
 - Out of scope: native-module ABI. Checked: Electron-as-Node uses ABI 136, system Node 26.4 uses 147, so neither utilityProcess nor ELECTRON_RUN_AS_NODE removes the mismatch.
 
 2026-12-07: scope added by the user: shared MCP servers. Found 27 chrome-devtools-mcp (~2.3 GB) and 26 backlog MCP (~1 GB+) children of pi-gui main, because pi connects every enabled MCP server per session at session start. Each chrome-devtools-mcp is a Foreground app, so each shows as an 'exec' Dock icon. Decided: pi-gui's bundled MCP servers run once per scope (app-wide for stateless servers, per project for backlog, browser server keeps per-thread isolation), start on first use, stop when idle, never show in the Dock, and do not depend on family runtime processes. The user's own mcp.json servers keep pi's behaviour (lead default, open at approval).
+
+2026-12-07: the user decided to split shared MCP servers out into TASK-214 (change `shared-mcp-servers`), which lands first. Browser isolation: one chrome-devtools-mcp copy per thread that uses the browser; shared-Chrome option is spike TASK-215. TASK-147 keeps one cross-over scenario (a family runtime crash leaves shared MCP servers working), so it depends on TASK-214.
 <!-- SECTION:NOTES:END -->
