@@ -82,7 +82,7 @@ test("a corrupt icon file is rejected and not overwritten", async () => {
   expect(await readFile(filePath, "utf8")).toBe("{ not json");
 
   for (const invalid of [
-    { version: 2, entries: {} },
+    { version: 3, entries: {} },
     { version: 1, entries: {}, extra: true },
     { version: 1, entries: { a: { status: "icon", detectedAt: "x" } } },
     { version: 1, entries: { a: { status: "icon", file: "../../etc/passwd", detectedAt: "x" } } },

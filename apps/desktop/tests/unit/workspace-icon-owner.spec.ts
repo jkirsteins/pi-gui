@@ -46,7 +46,9 @@ async function savedFile(userDataDir: string): Promise<{
   version: number;
   entries: Record<string, { status: string; sourcePath?: string }>;
 }> {
-  return JSON.parse(await readFile(join(userDataDir, "workspace-icons.json"), "utf8"));
+  return JSON.parse(await readFile(join(userDataDir, "workspace-icons.json"), "utf8")) as Awaited<
+    ReturnType<typeof savedFile>
+  >;
 }
 
 test("an icon found by an incomplete scan is kept", async () => {
