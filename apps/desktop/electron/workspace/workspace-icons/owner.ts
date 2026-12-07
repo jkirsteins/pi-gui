@@ -1,7 +1,7 @@
 import { workspaceIconUrl, workspaceIdFromIconUrl } from "../../../contracts/workspace-icon";
 import { chooseWorkspaceIcons, type WorkspaceIconPickRequest } from "./choose";
 import { normalizeIcon, normalizeIconBytes, type NormalizeIconOptions } from "./normalize";
-import { scanWorkspaceIcons } from "./scan";
+import { scanWorkspaceIcons, type WorkspaceIconScanOptions } from "./scan";
 import { WorkspaceIconStore } from "./store";
 
 export interface IconWorkspace {
@@ -23,15 +23,20 @@ export interface WorkspaceIconOwnerOptions {
   /** Called when a scan of a project folder starts. */
   readonly onScan?: (projectPath: string) => void;
   readonly rasterFallback?: NormalizeIconOptions["rasterFallback"];
+  readonly scanOptions?: WorkspaceIconScanOptions;
+  /** How long automatic detection waits after an incomplete scan that found no icon. */
+  readonly retryDelayMs?: number;
 }
 
 const PICK_TIMEOUT_MS = 20_000;
+const DEFAULT_RETRY_DELAY_MS = 60_000;
 
 /** Finds, stores and serves each project's icon. Detection runs one project at a time. */
 export class WorkspaceIconOwner {
   private readonly store: WorkspaceIconStore;
   private readonly queued = new Set<string>();
   private queue: Promise<void> = Promise.resolve();
+  private readonly lastIncomplete = new Map<string, number>();
   private usable = false;
 
   constructor(private readonly options: WorkspaceIconOwnerOptions) {
@@ -60,6 +65,13 @@ export class WorkspaceIconOwner {
     if (!this.usable) return;
     for (const workspace of workspaces) {
       if (this.store.get(workspace.id) || this.queued.has(workspace.id)) continue;
+      const incompleteAt = this.lastIncomplete.get(workspace.id);
+      if (
+        incompleteAt !== undefined &&
+        Date.now() - incompleteAt < (this.options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS)
+      ) {
+        continue;
+      }
       this.enqueue(workspace).catch(() => undefined);
     }
   }
@@ -115,7 +127,10 @@ export class WorkspaceIconOwner {
 
   private async detectNow(workspace: IconWorkspace): Promise<void> {
     this.options.onScan?.(workspace.path);
-    const { candidates } = await scanWorkspaceIcons(workspace.path);
+    const { candidates, incomplete } = await scanWorkspaceIcons(
+      workspace.path,
+      this.options.scanOptions,
+    );
     const ordered = await chooseWorkspaceIcons(candidates, {
       projectName: workspace.name,
       pick: async (request) => {
@@ -137,9 +152,15 @@ export class WorkspaceIconOwner {
         : await normalizeIcon(candidate.absolutePath, normalizeOptions);
       if (icon) {
         await this.store.setIcon(workspace.id, icon, candidate.path);
+        this.lastIncomplete.delete(workspace.id);
         return;
       }
     }
+    if (incomplete) {
+      this.lastIncomplete.set(workspace.id, Date.now());
+      return;
+    }
+    this.lastIncomplete.delete(workspace.id);
     await this.store.setNone(workspace.id);
   }
 }

@@ -16,7 +16,7 @@ export interface WorkspaceIconEntry {
 }
 
 interface WorkspaceIconsFile {
-  readonly version: 1;
+  readonly version: 1 | 2;
   readonly entries: Readonly<Record<string, WorkspaceIconEntry>>;
 }
 
@@ -43,10 +43,12 @@ export class WorkspaceIconStore {
     if (result.corrupted && !result.recovered) {
       throw new Error("Workspace icon metadata is invalid; the original file was retained.");
     }
+    const saved = result.value === undefined ? undefined : decodeWorkspaceIconsFile(result.value);
+    // Version 1 saved "none" after scans cut short by a deadline, so those projects are detected again.
     this.entries = new Map(
-      result.value === undefined
-        ? []
-        : Object.entries(decodeWorkspaceIconsFile(result.value).entries),
+      Object.entries(saved?.entries ?? {}).filter(
+        ([, entry]) => saved?.version !== 1 || entry.status !== "none",
+      ),
     );
     this.loaded = true;
   }
@@ -102,7 +104,7 @@ export class WorkspaceIconStore {
   private async commit(workspaceId: string, entry: WorkspaceIconEntry): Promise<void> {
     const previous = this.entries.get(workspaceId);
     const next = new Map(this.entries).set(workspaceId, entry);
-    const state: WorkspaceIconsFile = { version: 1, entries: Object.fromEntries(next) };
+    const state: WorkspaceIconsFile = { version: 2, entries: Object.fromEntries(next) };
     await writeFileAtomicQueued(
       this.filePath,
       `${JSON.stringify(state)}\n`,
@@ -119,7 +121,7 @@ export function decodeWorkspaceIconsFile(value: unknown): WorkspaceIconsFile {
   if (
     !isRecord(value) ||
     Object.keys(value).some((key) => key !== "version" && key !== "entries") ||
-    value.version !== 1 ||
+    (value.version !== 1 && value.version !== 2) ||
     !isRecord(value.entries)
   ) {
     throw new Error("Workspace icon metadata is invalid or unsupported; original data retained.");
@@ -128,7 +130,7 @@ export function decodeWorkspaceIconsFile(value: unknown): WorkspaceIconsFile {
   for (const [workspaceId, raw] of Object.entries(value.entries)) {
     entries[workspaceId] = decodeEntry(raw);
   }
-  return { version: 1, entries };
+  return { version: value.version, entries };
 }
 
 function decodeEntry(raw: unknown): WorkspaceIconEntry {
