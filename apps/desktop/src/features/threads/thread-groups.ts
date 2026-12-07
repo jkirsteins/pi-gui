@@ -47,13 +47,17 @@ function anyNested(
 
 /**
  * The one status mark a thread's row shows. First match wins: own question, nested
- * question, own run, a "[Ready]" title, nested run, own failure, own unseen update.
+ * question (not for a "[Done]" or "[Closed]" row), own run, a "[Ready]" title, nested run, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
-  if (thread.awaitingAnswer) return "waiting";
-  if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
+  const stage = splitStageTitle(thread.session.title).stage;
+  const finished = stage === "Done" || stage === "Closed";
+  if (!finished) {
+    if (thread.awaitingAnswer) return "waiting";
+    if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
+  }
   if (thread.session.status === "running") return "running";
-  if (splitStageTitle(thread.session.title).stage === "Ready") return "ready";
+  if (stage === "Ready") return "ready";
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
   if (thread.session.status === "failed") return "failed";
   if (thread.session.hasUnseenUpdate) return "unseen";

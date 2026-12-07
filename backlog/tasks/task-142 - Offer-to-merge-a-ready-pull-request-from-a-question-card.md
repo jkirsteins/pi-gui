@@ -1,10 +1,10 @@
 ---
 id: TASK-142
 title: Offer to merge a ready pull request from a question card
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T19:39:25Z'
-updated_date: '2026-12-06T19:51:22Z'
+updated_date: '2026-12-06T22:14:08Z'
 labels: []
 dependencies: []
 references:
@@ -28,11 +28,11 @@ Shape agreed with the user:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When a lead's turn settles in Monitor and its PR is open, not a draft, mergeable and green, a question card offers to merge, without the lead being told to ask
-- [ ] #2 Clicking Merge makes the lead merge exactly as if the user had typed merge
-- [ ] #3 No card is shown when the PR is not ready, for workers, for threads outside the lifecycle, or in other stages
-- [ ] #4 Not yet merges nothing
-- [ ] #5 Every scenario in the OpenSpec change has a runnable check
+- [x] #1 When a lead's turn settles in Monitor and its PR is open, not a draft, mergeable and green, a question card offers to merge, without the lead being told to ask
+- [x] #2 Clicking Merge makes the lead merge exactly as if the user had typed merge
+- [x] #3 No card is shown when the PR is not ready, for workers, for threads outside the lifecycle, or in other stages
+- [x] #4 Not yet merges nothing
+- [x] #5 Every scenario in the OpenSpec change has a runnable check
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -40,3 +40,9 @@ Shape agreed with the user:
 <!-- SECTION:NOTES:BEGIN -->
 Picked up 2026-12-06. OpenSpec change: offer-merge-when-ready (worktree pi/can-we-move-these-e3e470, draft PR #25). Spike: pi.sendUserMessage is not drawn in the transcript, so Merge sends a displayed custom message of type merge-approved instead; see the change's design.md.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #25 (merge commit 9f0bd3c3). A monitor-stage lead whose PR is ready gets a "PR #N is ready. Merge it?" card; Merge sends a visible merge-approved message that makes the lead merge. Follow-up notes in TASK-170.
+<!-- SECTION:FINAL_SUMMARY:END -->

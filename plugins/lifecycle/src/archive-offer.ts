@@ -14,7 +14,7 @@ export interface ArchiveOfferInput {
   cardOpen: boolean;
 }
 
-export const ARCHIVE_QUESTION = "Task done. Archive this thread and its worker threads?";
+export const ARCHIVE_QUESTION = "Task done. Archive this thread?";
 export const ARCHIVE_OPTION = "Archive task";
 export const KEEP_OPTION = "Keep open";
 

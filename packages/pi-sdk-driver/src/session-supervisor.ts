@@ -1,6 +1,7 @@
 import { access, realpath, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  getAgentDir,
   ModelRegistry,
   ModelRuntime,
   SessionManager,
@@ -62,6 +63,11 @@ import {
   type BuiltinExtension,
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
+import {
+  additionalBuiltinExtensionPaths,
+  builtinExtensionsOverride,
+  settingsPackageManager,
+} from "./bundled-claude-bridge.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
 import { bundledMcpExtension, type BundledMcpServers } from "./bundled-mcp-extension.js";
 import {
@@ -366,6 +372,9 @@ export class SessionSupervisor {
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
   private readonly builtinExtensions: readonly InlineExtension[];
+  private readonly builtinExtensionList: readonly BuiltinExtension[];
+  private readonly isBuiltinEnabled: BuiltinExtensionEnabled;
+  private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
   private readonly bundledMcp: InlineExtension | undefined;
   private readonly additionalSkillPaths: readonly string[];
@@ -390,9 +399,27 @@ export class SessionSupervisor {
       (options.catalogFilePath
         ? new JsonCatalogStore({ catalogFilePath: options.catalogFilePath })
         : new JsonCatalogStore());
-    this.createAgentSessionRuntimeImpl =
+    const createRuntime =
       options.createAgentSessionRuntimeImpl ?? createAgentSessionRuntimeWithNpmFallback;
+    this.createAgentSessionRuntimeImpl = async (createOptions) => {
+      const loaderOptions = createOptions?.resourceLoaderOptions;
+      if (loaderOptions && this.builtinExtensionList.some((builtin) => builtin.extensionPath)) {
+        const cwd = createOptions.cwd ?? process.cwd();
+        loaderOptions.additionalExtensionPaths = await additionalBuiltinExtensionPaths(
+          this.builtinExtensionList,
+          this.isBuiltinEnabled,
+          settingsPackageManager(cwd, createOptions.agentDir ?? this.agentDir ?? getAgentDir()),
+        );
+      }
+      return createRuntime(createOptions);
+    };
     this.builtinExtensions = gatedBuiltinExtensions(
+      options.builtinExtensions ?? [],
+      options.isBuiltinExtensionEnabled ?? (() => true),
+    );
+    this.builtinExtensionList = options.builtinExtensions ?? [];
+    this.isBuiltinEnabled = options.isBuiltinExtensionEnabled ?? (() => true);
+    this.builtinExtensionsOverride = builtinExtensionsOverride(
       options.builtinExtensions ?? [],
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
@@ -430,6 +457,9 @@ export class SessionSupervisor {
       resourceLoaderOptions: {
         ...(this.additionalSkillPaths.length > 0
           ? { additionalSkillPaths: [...this.additionalSkillPaths] }
+          : {}),
+        ...(this.builtinExtensionsOverride
+          ? { extensionsOverride: this.builtinExtensionsOverride }
           : {}),
         extensionFactories: [
           ...this.piAddons,
@@ -1755,6 +1785,22 @@ export class SessionSupervisor {
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
     this.whenIdle(record);
+  }
+
+  /**
+   * Adds a note to the thread's transcript that the user sees and the model reads on its next
+   * turn, without starting one. A note sent during a run lands when that turn ends.
+   */
+  async appendThreadNote(
+    sessionRef: SessionRef,
+    note: { readonly customType: string; readonly text: string },
+  ): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const session = this.requireSession(record);
+    await session.sendCustomMessage(
+      { customType: note.customType, content: note.text, display: true },
+      { triggerTurn: false },
+    );
   }
 
   async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {

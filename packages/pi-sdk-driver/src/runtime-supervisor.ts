@@ -42,6 +42,10 @@ import {
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
 import {
+  additionalBuiltinExtensionPaths,
+  builtinExtensionsOverride,
+} from "./bundled-claude-bridge.js";
+import {
   BUILT_IN_PROVIDER_IDS,
   CustomProviderStore,
   type CustomProviderEntry,
@@ -105,6 +109,8 @@ interface RuntimeContext {
   readonly settingsManager: SettingsManager;
   readonly packageManager: DefaultPackageManager;
   readonly resourceLoader: DefaultResourceLoader;
+  /** The array the loader holds for built-ins loaded by path; a reload refreshes it in place. */
+  readonly builtinPaths: string[];
   /** `registerProvider()` calls this workspace's extensions made, in call order. */
   extensionProviders: readonly ExtensionProviderRegistration[];
   nativeProviders: readonly ExtensionNativeProviderRegistration[];
@@ -562,7 +568,9 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     return [
       ...piAddonExtensions(),
       ...(this.bundledMcpServers ? [bundledMcpExtension(this.bundledMcpServers)] : []),
-      ...this.builtinExtensions.map(({ name, factory }) => ({ name, factory })),
+      ...this.builtinExtensions.flatMap(({ name, factory }) =>
+        factory ? [{ name, factory }] : [],
+      ),
     ];
   }
 
@@ -570,6 +578,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   private createResourceLoader(
     cwd: string,
     settingsManager: SettingsManager,
+    builtinPaths: string[],
   ): DefaultResourceLoader {
     return new DefaultResourceLoader({
       cwd,
@@ -577,7 +586,33 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       settingsManager,
       extensionFactories: this.inventoryExtensionFactories(),
       additionalSkillPaths: [...this.additionalSkillPaths],
+      ...this.builtinPathLoaderOptions(builtinPaths),
     });
+  }
+
+  /**
+   * Load options for built-ins that ship as packages, which pi loads by path like a user's. The
+   * paths array is the one the loader holds, so a reload can refresh it in place.
+   */
+  private builtinPathLoaderOptions(paths: string[]) {
+    const override = builtinExtensionsOverride(
+      this.builtinExtensions,
+      this.isBuiltinExtensionEnabled,
+    );
+    return {
+      ...(this.builtinExtensions.some((builtin) => builtin.extensionPath)
+        ? { additionalExtensionPaths: paths }
+        : {}),
+      ...(override ? { extensionsOverride: override } : {}),
+    };
+  }
+
+  private currentBuiltinPaths(packageManager: DefaultPackageManager): Promise<string[]> {
+    return additionalBuiltinExtensionPaths(
+      this.builtinExtensions,
+      this.isBuiltinExtensionEnabled,
+      packageManager,
+    );
   }
 
   /** Resolves pi's add-ons as `builtin:<name>` resources, like `pi config` does. */
@@ -601,7 +636,8 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
 
     let settingsManager = SettingsManager.create(workspace.path, this.agentDir);
     let packageManager = this.createPackageManager(workspace.path, settingsManager);
-    let resourceLoader = this.createResourceLoader(workspace.path, settingsManager);
+    let builtinPaths = await this.currentBuiltinPaths(packageManager);
+    let resourceLoader = this.createResourceLoader(workspace.path, settingsManager, builtinPaths);
     try {
       await resourceLoader.reload();
     } catch (error) {
@@ -622,7 +658,8 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
 
       settingsManager = fallbackSettingsManager;
       packageManager = this.createPackageManager(workspace.path, settingsManager);
-      resourceLoader = this.createResourceLoader(workspace.path, settingsManager);
+      builtinPaths = await this.currentBuiltinPaths(packageManager);
+      resourceLoader = this.createResourceLoader(workspace.path, settingsManager, builtinPaths);
       await resourceLoader.reload();
     }
 
@@ -632,6 +669,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       settingsManager,
       packageManager,
       resourceLoader,
+      builtinPaths,
       extensionProviders: applied.accepted,
       nativeProviders: applied.acceptedNative,
       modelRuntime: applied.runtime,
@@ -652,6 +690,13 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   }
 
   private async reloadResources(context: RuntimeContext): Promise<void> {
+    if (this.builtinExtensions.some((builtin) => builtin.extensionPath)) {
+      context.builtinPaths.splice(
+        0,
+        context.builtinPaths.length,
+        ...(await this.currentBuiltinPaths(context.packageManager)),
+      );
+    }
     await context.resourceLoader.reload();
     const applied = await this.applyExtensionProviders(context.resourceLoader);
     context.extensionProviders = applied.accepted;
@@ -1119,12 +1164,39 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       )
       .map((extension) => this.buildInlineExtensionRecord(extension));
     records.push(...inlineRecords);
+    for (const builtin of this.builtinExtensions) {
+      const entry = builtin.extensionPath;
+      if (!entry || resolvedRecordPaths.has(extensionPathKey(entry))) continue;
+      const loaded = loadedResult.extensions.find((extension) => extension.resolvedPath === entry);
+      records.push(this.buildBuiltinPathRecord(builtin, loaded));
+    }
 
     return records.sort((left, right) =>
       left.displayName === right.displayName
         ? left.path.localeCompare(right.path)
         : left.displayName.localeCompare(right.displayName),
     );
+  }
+
+  /** A built-in loaded by path. Switched off it is not loaded, and is listed without tools. */
+  private buildBuiltinPathRecord(
+    builtin: BuiltinExtension,
+    loaded: ReturnType<DefaultResourceLoader["getExtensions"]>["extensions"][number] | undefined,
+  ): RuntimeExtensionRecord {
+    const path = builtin.extensionPath ?? builtin.name;
+    return {
+      path,
+      displayName: builtin.displayName,
+      ...(builtin.description ? { description: builtin.description } : {}),
+      enabled: this.isBuiltinExtensionEnabled(builtin.name),
+      sourceInfo: { path, source: "builtin", scope: "temporary", origin: "top-level" },
+      commands: loaded ? [...loaded.commands.keys()].sort((a, b) => a.localeCompare(b)) : [],
+      tools: loaded ? describeTools(loaded.tools) : [],
+      flags: loaded ? [...loaded.flags.keys()].sort((a, b) => a.localeCompare(b)) : [],
+      flagDetails: loaded ? describeFlags(loaded.flags) : [],
+      shortcuts: loaded ? [...loaded.shortcuts.keys()].sort((a, b) => a.localeCompare(b)) : [],
+      diagnostics: [],
+    };
   }
 
   private buildInlineExtensionRecord(

@@ -49,6 +49,14 @@ export const en = {
   "mcp.attention": "{count} MCP servers need attention",
   "mcp.attention_one": "{count} MCP server needs attention",
   "mcp.attention_other": "{count} MCP servers need attention",
+  "claudeCode.attention": "Claude Code needs attention",
+  "claudeCode.notice.title": "Claude models need Claude Code",
+  "claudeCode.notice.missing":
+    "Claude Code is not installed, so the Claude bridge cannot run Claude models. Install it from https://claude.com/claude-code.",
+  "claudeCode.notice.loggedOut":
+    "Claude Code is not logged in. Run `claude auth login` in a terminal, then check again.",
+  "claudeCode.notice.failed": "Claude Code did not answer `claude auth status`: {detail}",
+  "claudeCode.checkAgain": "Check again",
   "mcpCard.title": "MCP servers need attention",
   "mcpCard.open": "Waiting for you",
   "mcpCard.resolved": "Resolved",

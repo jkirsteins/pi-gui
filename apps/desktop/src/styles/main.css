@@ -2986,7 +2986,7 @@
 }
 
 .question-card__body {
-  max-height: min(38vh, 360px);
+  max-height: min(45vh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 4px;
