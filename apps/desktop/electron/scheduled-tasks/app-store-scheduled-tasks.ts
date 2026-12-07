@@ -464,19 +464,24 @@ export function withoutTasksOfArchivedThreads(
   tasks: readonly ScheduledTaskRecord[],
   workspaces: DesktopAppState["workspaces"],
 ): ScheduledTaskRecord[] {
-  const archived = new Set<string>();
+  // A creator is known by session id alone; a target also needs its workspace, so an archived
+  // thread never takes the schedule of a live or unknown thread with the same id elsewhere.
+  const archivedThreads = new Set<string>();
+  const archivedIds = new Set<string>();
   for (const workspace of workspaces) {
     for (const session of workspace.sessions) {
       if (session.archivedAt) {
-        archived.add(session.id);
+        archivedThreads.add(`${workspace.id}:${session.id}`);
+        archivedIds.add(session.id);
       }
     }
   }
   return tasks.filter(
     (task) =>
       !(
-        (task.target.kind === "existing-thread" && archived.has(task.target.sessionId)) ||
-        (task.originSessionId !== undefined && archived.has(task.originSessionId))
+        (task.target.kind === "existing-thread" &&
+          archivedThreads.has(`${task.target.workspaceId}:${task.target.sessionId}`)) ||
+        (task.originSessionId !== undefined && archivedIds.has(task.originSessionId))
       ),
   );
 }
@@ -772,6 +777,22 @@ async function deliverClaimedRun(
 ): Promise<void> {
   const { task, claimedAt, firedAt, sessionRef } = claim;
   try {
+    // An archive can land after the claim was saved. Its deletion is queued ahead of this check,
+    // so the claim is gone or its thread archived by now, and nothing is delivered for it.
+    const wanted = await enqueueMutation(async () => {
+      const current = store.scheduledTasks().find((entry) => entry.id === task.id);
+      if (!current) {
+        return false;
+      }
+      if (hasArchivedTargetOrCreator(store, current)) {
+        await removeTask(store, current.id);
+        return false;
+      }
+      return true;
+    });
+    if (!wanted) {
+      return;
+    }
     let outcome: { readonly userMessageId?: string } | { readonly error: unknown };
     try {
       outcome = {
