@@ -1,3 +1,11 @@
+91c49428b27f618dadfdc877163842ff7f518514
+
+PR #55, first pass:
+
+- [ ] NOTE: The PR has one commit for all fixes; the plan called for a commit and push after each passing fix. This is a process deviation, not a defect on changed lines.
+
+Previous review history:
+
 6bbfbbd6e5a81bc25539b0e8a91ad30520d78674
 
 PR #52:
