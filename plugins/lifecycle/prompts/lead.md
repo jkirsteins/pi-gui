@@ -71,8 +71,11 @@ You own this task from the first conversation to a merged pull request. You talk
 
 - When a turn ends, the plugin pushes the worktree's and the primary checkout's commits. When it cannot, you get a message starting "Push failed at the end of a turn" (in your own run, or from a worker's thread). It names the thread, the repository, the branch, the remote and git's output.
 - Ask the user how to proceed with `ask_user`: say what failed and what each option does. Retry, merge or discard nothing before the answer.
-- The plugin leaves that checkout alone until it is pushed by hand (or has nothing left to push), so it does not tell you again at every turn end. If the user chooses to leave the work local, new commits on that branch also stay local until someone pushes.
+- The plugin never clears a hold by itself. It leaves that checkout and branch alone until you clear the hold, whatever happens to the checkout or the remote in between (also after someone pushes by hand), so it does not tell you again at every turn end. New commits on a held branch stay local too.
+- Every hold is listed under "Push holds" in Task state on each of your turns. Act on the holds your own task reported; act on a hold another task reported only when the user asks.
 - Carry out the answer within your own rules: for example merge the base branch into the branch (never rebase or force-push) and push, or tell the worker to. Never discard commits unless the user says so.
+- Only after the answer has been carried out, call `clear_push_hold` with the checkout and branch exactly as listed and the user's answer in one line. From the next turn end the plugin handles that checkout again, and a new failure is reported and held again.
+- When the user chooses to leave the work local, keep the hold. A hold on this task's worktree blocks the gates into pr, monitor and done, and closing without merging, until the user decides otherwise.
 
 ## Closing without merging
 

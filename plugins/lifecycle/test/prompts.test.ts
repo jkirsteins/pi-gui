@@ -309,7 +309,21 @@ test("the lead asks the user about work the plugin could not push", () => {
   assert.match(push, /Push failed at the end of a turn/);
   assert.match(push, /Ask the user how to proceed with `ask_user`/);
   assert.match(push, /Retry, merge or discard nothing before the answer/i);
-  assert.match(push, /leaves that checkout alone until it is pushed by hand/i);
+  assert.match(push, /The plugin never clears a hold by itself\./);
+  assert.match(
+    push,
+    /leaves that checkout and branch alone until you clear the hold, whatever happens to the checkout or the remote in between/,
+  );
+  assert.match(push, /listed under "Push holds" in Task state/);
+  assert.match(push, /act on a hold another task reported only when the user asks/i);
+  assert.match(
+    push,
+    /Only after the answer has been carried out, call `clear_push_hold` with the checkout and branch exactly as listed and the user's answer/,
+  );
+  assert.match(
+    push,
+    /When the user chooses to leave the work local, keep the hold\. A hold on this task's worktree blocks the gates into pr, monitor and done/,
+  );
   assert.match(
     push,
     /Carry out the answer within your own rules: for example merge the base branch into the branch \(never rebase or force-push\) and push, or tell the worker to\./,
