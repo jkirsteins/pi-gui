@@ -20,3 +20,22 @@ test("ordinary messages carry no project origin", () => {
     parseCrossProjectMessage('Quote: [Message from project "a" in thread "b"]\n\nhi'),
   ).toBeNull();
 });
+
+test("origin header round-trips with and without a title", () => {
+  const plain = { project: "pi-gui", threadId: "ws-1:session-1" };
+  expect(formatCrossProjectMessage(plain, "Body.")).toBe(
+    '[Message from project "pi-gui" in thread "ws-1:session-1"]\n\nBody.',
+  );
+  expect(parseCrossProjectMessage(formatCrossProjectMessage(plain, "Body."))).toEqual({
+    ...plain,
+    body: "Body.",
+  });
+
+  const titled = { ...plain, title: 'Odd "title" \\ with\na line' };
+  const text = formatCrossProjectMessage(titled, "Body.\n\nMore.");
+  expect(
+    text.startsWith('[Message from project "pi-gui" in thread "ws-1:session-1" titled "'),
+  ).toBe(true);
+  expect(parseCrossProjectMessage(text)).toEqual({ ...titled, body: "Body.\n\nMore." });
+  expect(parseCrossProjectMessage(text)?.title).toBe(titled.title);
+});
