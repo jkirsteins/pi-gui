@@ -2,10 +2,10 @@
 
 ## 1. The hub, tested in-process
 
-- [ ] 1.1 Write `apps/desktop/tests/helpers/pid-mcp-server.mjs` (design 11): a stdio MCP server with `whoami` (returns its pid), `crash` (exits before answering), instructions, one resource, and an extra tool when `PID_MCP_EXTRA_TOOL=1`.
-- [ ] 1.2 Write `apps/desktop/tests/unit/mcp-hub.spec.ts` first, with a fake clock and the fixture, naming every unit test exactly as the `mcp-hub.spec.ts` scenarios in `specs/shared-mcp-servers/spec.md`. Drive the hub with `pi-mcp`'s `McpClient` over `StreamableHttpTransport`, as pi does. Verify the tests fail.
-- [ ] 1.3 Add `@earendil-works/pi-mcp` at the version pi uses (1.8.0) to `apps/desktop/package.json` dependencies and to `requiredPackages` in `apps/desktop/scripts/assert-packaged-runtime-deps.mjs`.
-- [ ] 1.4 Add `apps/desktop/electron/mcp/hub/mcp-hub.ts` with `createMcpHub(options)` (design 1, 2, 6, 7, 8, 9):
+- [x] 1.1 Write `apps/desktop/tests/helpers/pid-mcp-server.mjs` (design 11): a stdio MCP server with `whoami` (returns its pid), `crash` (exits before answering), instructions, one resource, and an extra tool when `PID_MCP_EXTRA_TOOL=1`.
+- [x] 1.2 Write `apps/desktop/tests/unit/mcp-hub.spec.ts` first, with a fake clock and the fixture, naming every unit test exactly as the `mcp-hub.spec.ts` scenarios in `specs/shared-mcp-servers/spec.md`. Drive the hub with `pi-mcp`'s `McpClient` over `StreamableHttpTransport`, as pi does. Verify the tests fail.
+- [x] 1.3 Add `@earendil-works/pi-mcp` at the version pi uses (1.8.0) to `apps/desktop/package.json` dependencies and to `requiredPackages` in `apps/desktop/scripts/assert-packaged-runtime-deps.mjs`.
+- [x] 1.4 Add `apps/desktop/electron/mcp/hub/mcp-hub.ts` with `createMcpHub(options)` (design 1, 2, 6, 7, 8, 9):
   - `127.0.0.1` only, token check before routing (401), unknown route or session id 404, no CORS headers;
   - `initialize`, `ping` and `tools/list` from saved answers in `servers.json`, keyed by name and fingerprint; `GET` event stream per session;
   - one copy per route on first use through `McpClient` and `StdioTransport`, shared by concurrent first uses, with the request cancelled when the session drops it;
