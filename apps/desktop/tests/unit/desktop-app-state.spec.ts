@@ -5,6 +5,7 @@ import {
   deriveDesktopAppView,
   initialDesktopHydrationModel,
   reduceDesktopHydration,
+  overlaidSnapshot,
   retryableHydrationTargets,
   updateSnapshot,
   type DesktopHydrationModel,
@@ -447,4 +448,52 @@ test("a state push without the model catalog keeps the catalog the window has", 
   const replaced = snapshot(3);
   const updated = reduceDesktopHydration(model, { type: "state-pushed", state: replaced });
   expect(updated.liveSnapshot).toBe(replaced);
+});
+
+const retitle = (title: string) => (state: DesktopAppState) => ({ ...state, lastError: title });
+
+test("a newer state from main does not undo a pending optimistic change", () => {
+  const model = reduceAll([
+    { type: "state-patched", snapshot: snapshot(1, { lastError: "old title" }) },
+    { type: "optimistic-added", id: 1, patch: retitle("new title") },
+    {
+      type: "state-pushed",
+      state: snapshot(2, { lastError: "old title", composerDraft: "typed" }),
+    },
+  ]);
+  const shown = overlaidSnapshot(model);
+  expect(shown?.revision).toBe(2);
+  expect(shown?.lastError).toBe("new title");
+  expect(shown?.composerDraft).toBe("typed");
+  expect(model.liveSnapshot?.lastError).toBe("old title");
+});
+
+test("settling an optimistic action replaces or drops its change", () => {
+  const base = reduceAll([
+    { type: "state-patched", snapshot: snapshot(1, { lastError: "old" }) },
+    { type: "optimistic-added", id: 1, patch: retitle("one") },
+    { type: "optimistic-added", id: 2, patch: (state) => ({ ...state, composerDraft: "two" }) },
+  ]);
+
+  const succeeded = reduceDesktopHydration(base, {
+    type: "action-settled",
+    id: 1,
+    state: snapshot(3, { lastError: "main one", actionError: "ignored" }),
+  });
+  expect(succeeded.optimistic.map((entry) => entry.id)).toEqual([2]);
+  expect(succeeded.liveSnapshot?.lastError).toBe("main one");
+  expect(succeeded.liveSnapshot).not.toHaveProperty("actionError");
+  expect(overlaidSnapshot(succeeded)?.composerDraft).toBe("two");
+
+  const failed = reduceDesktopHydration(succeeded, { type: "action-settled", id: 2 });
+  expect(failed.optimistic).toEqual([]);
+  expect(overlaidSnapshot(failed)).toBe(failed.liveSnapshot);
+  expect(failed.liveSnapshot?.composerDraft).toBe("");
+
+  const stale = reduceDesktopHydration(
+    reduceDesktopHydration(failed, { type: "optimistic-added", id: 3, patch: retitle("three") }),
+    { type: "action-settled", id: 3, state: snapshot(2, { lastError: "older answer" }) },
+  );
+  expect(stale.liveSnapshot?.lastError).toBe("main one");
+  expect(stale.optimistic).toEqual([]);
 });

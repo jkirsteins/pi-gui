@@ -2144,6 +2144,33 @@ export async function installIpcInvokeControl(
     readonly replacement?: unknown;
   },
 ): Promise<void> {
+  await wrapMainIpcChannels(harness, [channel], {
+    mode: options.mode,
+    sentinel: options.sentinel ?? HYDRATE_TEST_SENTINEL,
+    replacement: options.replacement,
+  });
+}
+
+export interface SlowMainIpcOptions {
+  readonly channels: readonly string[] | "all";
+  readonly delayMs?: number;
+  readonly hold?: boolean;
+  readonly failWith?: string;
+}
+
+interface WrapPatch {
+  readonly mode?: IpcInvokeControlMode;
+  readonly sentinel?: string;
+  readonly replacement?: unknown;
+  readonly slow?: SlowMainIpcOptions;
+}
+
+// Wraps main's IPC invoke handlers from the test process. The control lives only in this helper.
+async function wrapMainIpcChannels(
+  harness: DesktopHarness,
+  channels: readonly string[] | "all",
+  patch: WrapPatch,
+): Promise<void> {
   await harness.electronApp.evaluate(
     ({ ipcMain }, payload) => {
       type InvokeHandler = (...args: unknown[]) => unknown;
@@ -2154,60 +2181,188 @@ export async function installIpcInvokeControl(
         sentinel: string;
         replacement?: unknown;
         original: InvokeHandler;
+        delayMs: number;
+        hold: boolean;
+        failWith?: string;
+        heldResolvers: Array<() => void>;
+        delayResolvers: Array<() => void>;
+        cleared: boolean;
       };
       const invokeHandlers = (
         ipcMain as typeof ipcMain & { readonly _invokeHandlers?: Map<string, InvokeHandler> }
       )._invokeHandlers;
-      const originalHandler = invokeHandlers?.get(payload.channel);
-      if (!originalHandler) {
-        throw new Error(`No IPC handler registered for ${payload.channel}`);
+      if (!invokeHandlers) {
+        throw new Error("Electron ipcMain._invokeHandlers is unavailable");
       }
-
       const store = globalThis as typeof globalThis & {
         __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, Control>;
       };
       store.__PI_TEST_IPC_INVOKE_CONTROL__ ??= {};
-      const existing = store.__PI_TEST_IPC_INVOKE_CONTROL__[payload.channel];
-      if (existing) {
-        existing.mode = payload.mode;
-        existing.sentinel = payload.sentinel;
-        existing.replacement = payload.replacement;
-        return;
+      const controls = store.__PI_TEST_IPC_INVOKE_CONTROL__;
+      const names =
+        payload.channels === "all"
+          ? [...invokeHandlers.keys()].filter((name) => !name.startsWith("ELECTRON_"))
+          : payload.channels;
+
+      for (const name of names) {
+        const originalHandler = invokeHandlers.get(name);
+        if (!originalHandler) {
+          throw new Error(`No IPC handler registered for ${name}`);
+        }
+        let control = controls[name];
+        if (!control) {
+          const created: Control = {
+            mode: "passthrough",
+            invokeCount: 0,
+            rejectCount: 0,
+            sentinel: "",
+            original: originalHandler,
+            delayMs: 0,
+            hold: false,
+            heldResolvers: [],
+            delayResolvers: [],
+            cleared: false,
+          };
+          control = created;
+          controls[name] = created;
+          ipcMain.removeHandler(name);
+          ipcMain.handle(name, async (...args) => {
+            created.invokeCount += 1;
+            if (created.delayMs > 0) {
+              await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, created.delayMs);
+                created.delayResolvers.push(() => {
+                  clearTimeout(timer);
+                  resolve();
+                });
+              });
+            }
+            if (created.cleared) {
+              return created.original(...args);
+            }
+            if (created.hold) {
+              await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
+            }
+            if (created.failWith !== undefined) {
+              created.rejectCount += 1;
+              throw new Error(created.failWith);
+            }
+            if (created.mode === "reject") {
+              created.rejectCount += 1;
+              throw new Error(created.sentinel);
+            }
+            if (created.mode === "replace") {
+              return created.replacement;
+            }
+            if (created.mode === "record") {
+              return undefined;
+            }
+            return created.original(...args);
+          });
+        }
+        if (payload.mode !== undefined) {
+          control.mode = payload.mode;
+          control.sentinel = payload.sentinel ?? control.sentinel;
+          control.replacement = payload.replacement;
+        }
+        if (payload.slow) {
+          control.delayMs = payload.slow.delayMs ?? 0;
+          control.hold = payload.slow.hold ?? false;
+          control.failWith = payload.slow.failWith;
+        }
       }
-
-      const control: Control = {
-        mode: payload.mode,
-        invokeCount: 0,
-        rejectCount: 0,
-        sentinel: payload.sentinel,
-        replacement: payload.replacement,
-        original: originalHandler,
-      };
-      store.__PI_TEST_IPC_INVOKE_CONTROL__[payload.channel] = control;
-
-      ipcMain.removeHandler(payload.channel);
-      ipcMain.handle(payload.channel, async (...args) => {
-        control.invokeCount += 1;
-        if (control.mode === "reject") {
-          control.rejectCount += 1;
-          throw new Error(control.sentinel);
-        }
-        if (control.mode === "replace") {
-          return control.replacement;
-        }
-        if (control.mode === "record") {
-          return undefined;
-        }
-        return control.original(...args);
-      });
     },
-    {
-      channel,
-      mode: options.mode,
-      sentinel: options.sentinel ?? HYDRATE_TEST_SENTINEL,
-      replacement: options.replacement,
-    },
+    { channels, ...patch },
   );
+}
+
+export async function slowMainIpc(
+  harness: DesktopHarness,
+  options: SlowMainIpcOptions,
+): Promise<void> {
+  await wrapMainIpcChannels(harness, options.channels, { slow: options });
+}
+
+export async function releaseMainIpc(harness: DesktopHarness, channel?: string): Promise<void> {
+  await harness.electronApp.evaluate((_electron, target) => {
+    type Control = { hold: boolean; heldResolvers: Array<() => void> };
+    const store = globalThis as typeof globalThis & {
+      __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, Control>;
+    };
+    const controls = store.__PI_TEST_IPC_INVOKE_CONTROL__ ?? {};
+    for (const [name, control] of Object.entries(controls)) {
+      if (target !== undefined && name !== target) {
+        continue;
+      }
+      control.hold = false;
+      for (const resolve of control.heldResolvers.splice(0)) {
+        resolve();
+      }
+    }
+  }, channel);
+}
+
+export async function readMainIpcCalls(harness: DesktopHarness, channel: string): Promise<number> {
+  return harness.electronApp.evaluate((_electron, target) => {
+    const store = globalThis as typeof globalThis & {
+      __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { invokeCount: number }>;
+      __PI_TEST_IPC_RETIRED_COUNTS__?: Record<string, number>;
+    };
+    return (
+      store.__PI_TEST_IPC_INVOKE_CONTROL__?.[target]?.invokeCount ??
+      store.__PI_TEST_IPC_RETIRED_COUNTS__?.[target] ??
+      0
+    );
+  }, channel);
+}
+
+export async function waitForMainIpcCalls(
+  harness: DesktopHarness,
+  channel: string,
+  count: number,
+): Promise<void> {
+  await expect.poll(() => readMainIpcCalls(harness, channel)).toBeGreaterThanOrEqual(count);
+}
+
+export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {
+  await harness.electronApp.evaluate(({ ipcMain }) => {
+    type InvokeHandler = (...args: unknown[]) => unknown;
+    type Control = {
+      invokeCount: number;
+      original: InvokeHandler;
+      heldResolvers: Array<() => void>;
+      delayResolvers: Array<() => void>;
+      cleared: boolean;
+      hold: boolean;
+      delayMs: number;
+      failWith?: string;
+      mode: string;
+    };
+    const store = globalThis as typeof globalThis & {
+      __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, Control>;
+      __PI_TEST_IPC_RETIRED_COUNTS__?: Record<string, number>;
+    };
+    const controls = store.__PI_TEST_IPC_INVOKE_CONTROL__ ?? {};
+    store.__PI_TEST_IPC_RETIRED_COUNTS__ ??= {};
+    for (const [name, control] of Object.entries(controls)) {
+      // An invoke still in its delay is woken here, sees `cleared` and runs unchanged.
+      control.cleared = true;
+      control.hold = false;
+      control.delayMs = 0;
+      control.failWith = undefined;
+      control.mode = "passthrough";
+      for (const resolve of control.delayResolvers.splice(0)) {
+        resolve();
+      }
+      for (const resolve of control.heldResolvers.splice(0)) {
+        resolve();
+      }
+      store.__PI_TEST_IPC_RETIRED_COUNTS__[name] = control.invokeCount;
+      ipcMain.removeHandler(name);
+      ipcMain.handle(name, control.original);
+      delete controls[name];
+    }
+  });
 }
 
 export async function setIpcInvokeControl(
@@ -2293,7 +2448,10 @@ async function runPaletteAction(window: Page, title: "Skills" | "Extensions"): P
   await window.keyboard.press(desktopShortcut("K"));
   await expect(palette).toBeVisible();
   await window.keyboard.type(title);
-  await palette.getByRole("option", { name: new RegExp(`^${title}`) }).first().click();
+  await palette
+    .getByRole("option", { name: new RegExp(`^${title}`) })
+    .first()
+    .click();
   await expect(palette).toHaveCount(0);
 }
 
