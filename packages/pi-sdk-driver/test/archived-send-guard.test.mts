@@ -684,7 +684,7 @@ await test("a shell command that is not the user's is refused, with no extension
   assert.ok(f.record.archivedAt);
   assert.equal(f.record.status, "idle");
   assert.equal(f.record.runningRunId, undefined);
-  assert.equal(f.record.shellRuns.size, 0);
+  assert.equal((f.record as unknown as { shellRuns: Map<string, unknown> }).shellRuns.size, 0);
 });
 
 await test("a shell command that is not the user's does not run when the thread is archived during its extension hook", async () => {
