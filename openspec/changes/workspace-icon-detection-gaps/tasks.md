@@ -29,6 +29,8 @@
 - [x] 6.1 Write "a compression bomb in index.html is listed without inflating it", "every inline declaration is listed in order" and "svg and index.html files over 1 MiB are skipped" in `apps/desktop/tests/unit/workspace-icon-scan.spec.ts`, and change "a base64 png favicon is found" to compare the candidate bytes; confirm the new ones fail; then remove `imageDataFits` and the inflate from `isPngStructureValid` (CRC via `zlib.crc32`), make every passing inline link its own candidate with the `#icon`/`#icon-<n>` naming and document order from design.md, and add the 1 MiB SVG and index.html limits; verify all four pass
 - [x] 6.2 Remove the review-round tests that required the scan to reject structurally valid but undecodable PNGs (wrong inflated size, empty or invalid image data after a valid one); keep the structure cases (bad CRC, missing IEND, empty IDAT); verify the full `workspace-icon-scan.spec.ts` passes
 
+- [ ] 6.3 Write "inline png data with a broken structure is not a candidate" in `workspace-icon-scan.spec.ts` (bad IDAT CRC, no IEND, empty IDAT, a chunk before IHDR, then a valid PNG -> only `index.html#icon-5`; each broken one alone -> no candidates); fold the existing "png data without image data or an end chunk is not a candidate" cases into it or keep both; verify it passes
+
 ## 7. One raster decoder that never blocks the app (TASK-198)
 
 - [x] 7.1 Write "no hand-written PNG decoder remains" (its grep command) and confirm it fails; then rewrite `normalize.ts` to the header pixel cap (PNG IHDR, JPEG SOF, ICO PNG entry) and a required `decodeRaster` (production `decodeWithElectron`), delete `decodePng`, `fitWithin`, `encodePng` and the CRC table from `png.ts`, and pass `decodeRaster` through `WorkspaceIconOwner`; give owner and scan unit tests a stub decoder; remove the decoder-only tests from `workspace-icon-store.spec.ts`; verify the grep check passes and `workspace-icon-owner.spec.ts` and `workspace-icon-store.spec.ts` pass
@@ -40,3 +42,15 @@
 - [x] 8.2 Repeat 5.2 with the new code and verify the same results, with ragetetris still `index.html#icon`
 - [x] 8.3 Verify on the real Electron surface with the verify-pi-gui skill that pi-gui, ragetetris and moo2-redo rows show their icons; capture a screenshot
 - [x] 8.4 Update the "Workspace icons" note in `docs/architecture.md` (one raster decoder, 1024x1024 pixel cap, scan checks without decoding) and verify the links resolve
+
+## 9. Scenarios added by the coverage audit
+
+Existing tests now named by scenarios (no work, keep them passing): "a failing file lookup makes the scan incomplete", "an unreadable favicon stores nothing and is retried", "same rank inline candidates keep document order", "an index.html reached through a symlinked folder is not read", "a FIFO named like an icon or index.html does not block the scan", and the parser tests matched by `-g "commented ones are not|link text inside script or style|cut off by the end of the file"`.
+
+- [ ] 9.1 Write "the depth and file size limits still hold" and "relative and root-relative links resolve" in `workspace-icon-scan.spec.ts`; verify both pass
+- [ ] 9.2 Add the `readFile` scan option (used for `index.html` and AppIcon `Contents.json`) and write "a failing index.html or Contents.json read makes the scan incomplete" in `workspace-icon-scan.spec.ts`; verify it passes
+- [ ] 9.3 Extend "remote and outside icon links are ignored" with the malformed URL-encoded SVG and the URL-encoded (not base64) PNG; extend "svg and index.html files over 1 MiB are skipped" with the linked `brand.svg` case; extend "inline png data with a broken structure is not a candidate" with the IHDR width 0, interlace 2 and valid Adam7 cases (expected `index.html#icon-7`, `index.html#icon-8`); verify all three pass
+- [ ] 9.4 Write "detect icon again ignores the retry delay" in `workspace-icon-owner.spec.ts`; verify it passes
+- [ ] 9.5 Write "ico entries are decoded only within the pixel cap" and "an icns icon is converted by sips and then decoded" (skipped off macOS) in `workspace-icon-store.spec.ts` with a recording stub decoder; reject a decoder result larger than 128x128 in `normalize.ts` if not done yet; verify both pass on macOS
+- [ ] 9.6 Extend the core "a 1024 pixel icon normalizes without blocking the app" with a `favicon.ico` whose only entry is the 1024 noisy PNG; verify it passes with the build prefix command
+

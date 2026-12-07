@@ -32,7 +32,7 @@ Run in `/tmp/icon-spike2` on this Mac (Apple silicon), Node 26 for plain Node co
 
 Remove `SCAN_MAX_MILLISECONDS` and the `maxMilliseconds` option. The entry (5,000), depth (6) and size (5 MiB) limits stay; they depend only on the folder contents. The existing 20,000 file scenario still holds because the entry budget ends the scan.
 
-A scan is incomplete when the project folder itself cannot be opened, or when opening or iterating a folder, or reading an AppIcon `Contents.json` or an index.html, fails with a code other than `ENOENT`, `ENOTDIR`, `EACCES`, `EPERM` or `ELOOP`. Those five describe the folder itself and give the same answer each time; anything else (for example `EMFILE`, `EIO`, `EBUSY`) may go away. For tests, the scan options gain `openDirectory` (default `fs.promises.opendir`), so a test can make one subfolder fail with a chosen error code. `WorkspaceIconOwnerOptions` gains `scanOptions` passed through to the scan, so owner tests can inject the same reader. `scanWorkspaceIcons` returns `{ candidates, incomplete }`: on such an error it skips that folder or file, keeps walking within the limits, and sets `incomplete: true`. An unreadable project root gives `{ candidates: [], incomplete: true }`.
+A scan is incomplete when the project folder itself cannot be opened, or when opening or iterating a folder, or reading an AppIcon `Contents.json` or an index.html, fails with a code other than `ENOENT`, `ENOTDIR`, `EACCES`, `EPERM` or `ELOOP`. Those five describe the folder itself and give the same answer each time; anything else (for example `EMFILE`, `EIO`, `EBUSY`) may go away. For tests, the scan options gain `openDirectory` (default `fs.promises.opendir`), so a test can make one subfolder fail with a chosen error code. Likewise `statFile` replaces the file lookup, and a new `readFile` option replaces the reads of `index.html` and AppIcon `Contents.json`. `WorkspaceIconOwnerOptions` gains `scanOptions` passed through to the scan, so owner tests can inject the same reader. `scanWorkspaceIcons` returns `{ candidates, incomplete }`: on such an error it skips that folder or file, keeps walking within the limits, and sets `incomplete: true`. An unreadable project root gives `{ candidates: [], incomplete: true }`.
 
 - A flag, not a thrown error: the candidates found before or after the failing folder are kept. Per the user's rule, an incomplete scan that found an icon must not be thrown away and rescanned. The existing scan tests change from reading an array to reading `.candidates`.
 - Alternative: keep a much longer deadline. Rejected: any wall-clock limit can still fire under load and save a wrong "none".
@@ -45,7 +45,7 @@ A scan is incomplete when the project folder itself cannot be opened, or when op
 - Incomplete with a candidate that normalizes: store the icon. This is final, like any stored outcome, so `ensureDetected` never queues it again.
 - Incomplete with no candidate that normalizes: store nothing and record the time.
 
-The owner keeps an in-memory map `workspaceId -> time of the last incomplete scan` and skips automatic detection for that project until `retryDelayMs` (new option, default 60,000) has passed. "Detect icon again" ignores the delay. The map is not persisted, so a restart retries at once.
+The owner keeps an in-memory map `workspaceId -> time of the last incomplete scan` and skips automatic detection for that project until `retryDelayMs` (new option, default 60,000) has passed. "Detect icon again" ignores the delay. The map is kept in memory only.
 
 ### Store version 2 drops old "none" outcomes once
 
@@ -77,7 +77,7 @@ A PNG that passes but cannot be decoded (bad row filter, short data) is rejected
 
 `normalize.ts` keeps one raster path:
 
-1. Read the size from the header only: PNG IHDR (also for the largest PNG entry of an ICO) or the first JPEG SOF0-SOF15 frame header (except DHT, JPG and DAC markers). No size, or more than 1,048,576 pixels: reject, no decode.
+1. Read the size from the header only: PNG IHDR (for an ICO, the IHDR of its largest PNG entry; an ICO with only BMP entries has no usable entry and is rejected) or the first JPEG SOF0-SOF15 frame header (except DHT, JPG and DAC markers). No size, or more than 1,048,576 pixels: reject, no decode.
 2. Call the injected `decodeRaster(bytes, 128)`. Production passes `decodeWithElectron` (nativeImage `createFromBuffer`, empty -> undefined, `resize` to fit 128 with `quality: "best"`, `toPNG`).
 3. Accept the output only when its IHDR says at most 128x128.
 
