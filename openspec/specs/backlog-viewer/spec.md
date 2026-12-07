@@ -83,7 +83,7 @@ When the `backlog` CLI cannot be found, the view SHALL say so and show the insta
 #### Scenario: Missing CLI shows an install hint
 
 - **WHEN** a repository has a backlog, no `backlog` executable is on PATH, and the user opens the Backlog view
-- **THEN** the view shows "Backlog.md CLI not found" and "npm i -g backlog.md", and clicking "Threads" in the sidebar still shows the threads view
+- **THEN** the view shows "Backlog.md CLI not found" and "npm i -g backlog.md", and clicking a thread in the sidebar still opens that thread's conversation
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "missing backlog cli shows an install hint"`
 
 #### Scenario: A failing CLI shows its error
