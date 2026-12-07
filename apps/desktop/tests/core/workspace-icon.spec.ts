@@ -530,9 +530,16 @@ test("a 1024 pixel icon normalizes without blocking the app", async () => {
     expect(png.length).toBeGreaterThan(2 * 1024 * 1024);
     expect(png.length).toBeLessThan(5 * 1024 * 1024);
     const jpeg = await jpegOf(harness, png);
+    const ico = Buffer.alloc(6 + 16 + png.length);
+    ico.writeUInt16LE(1, 2);
+    ico.writeUInt16LE(1, 4);
+    ico.writeUInt32LE(png.length, 6 + 8);
+    ico.writeUInt32LE(22, 6 + 12);
+    png.copy(ico, 22);
     for (const [bytes, extension] of [
       [png, "png"],
       [jpeg, "jpg"],
+      [ico, "ico"],
     ] as const) {
       const result = await probe(harness, bytes, extension);
       expect(result.icon?.extension, extension).toBe("png");
