@@ -35,26 +35,21 @@ export interface Options {
 
 export const PASS = '{"pass":true,"failures":[]}';
 
-export function goodPlan(extra = ""): string {
+export function goodPlan(): string {
   return `# Speed up the suite
 
-## Goal
+## Context
 
-The unit suite runs in under 30 seconds.
+The unit suite takes too long.
 
-## Steps
+## Approach
 
-1. Parallelise the slow files.
+Parallelise the slow files.
 
-## Out of scope
+## Verification
 
-Changing product behaviour.
-
-## Checks
-
-- **Verified by:** \`pnpm test:unit\`
-- **Verified by:** \`pnpm lint\`
-${extra}`;
+Run the unit suite.
+`;
 }
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });

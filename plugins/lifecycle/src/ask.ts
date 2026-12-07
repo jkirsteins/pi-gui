@@ -1,7 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { readPlan } from "./plan.ts";
-import { planPath } from "./state.ts";
 import type { Assignment } from "./assign.ts";
 import { parseChange, specFiles } from "./spec.ts";
 
@@ -56,12 +54,12 @@ export function codeSpan(text: string): string {
 }
 
 /** Shortens a long section at a line break, closing a code block the cut would leave open. */
-function cut(markdown: string, file = "proposal.md"): string {
+function cut(markdown: string): string {
   const head = markdown.slice(0, PROPOSAL_LIMIT);
   const lineEnd = head.lastIndexOf("\n");
   const kept = (lineEnd > PROPOSAL_LIMIT / 2 ? head.slice(0, lineEnd) : head).trimEnd();
   const openFence = (kept.match(/^```/gm) ?? []).length % 2 === 1;
-  return `${kept}${openFence ? "\n```\n\n" : " "}... (more in ${file})`;
+  return `${kept}${openFence ? "\n```\n\n" : " "}... (more in proposal.md)`;
 }
 
 function section(markdown: string, heading: string): string {
@@ -140,28 +138,4 @@ export function designSummary(changeDir: string, change: string): string {
     `The full design is in \`openspec/changes/${change}/\`. It passed the script checks and an independent check. Confirm to start building, or type what should change.`,
   );
   return parts.join("\n\n");
-}
-
-/** What the user is shown when asked to approve a plan: its goal and every check. Markdown. */
-export function planSummary(root: string): string {
-  const plan = readPlan(root);
-  const name = relative(root, planPath(root));
-  let goal = plan ? section(plan.text, "goal") : "";
-  if (goal.length > PROPOSAL_LIMIT) goal = cut(goal, name);
-  const checks = plan?.checks ?? [];
-  const parts: string[] = [];
-  if (goal) parts.push(`**Goal**\n\n${goal}`);
-  parts.push(
-    `**Checks** (${checks.length} ${checks.length === 1 ? "check" : "checks"}, each a command that must pass)`,
-    checks.map((check) => `- ${codeSpan(check.command)}`).join("\n"),
-  );
-  parts.push(
-    `The full plan is in \`${name}\`. It passed the script checks and an independent check. Confirm to start building, or type what should change.`,
-  );
-  return parts.join("\n\n");
-}
-
-export function planTabs(root: string): DesignTab[] {
-  const text = readNonBlank(planPath(root));
-  return text ? [{ label: "Plan", markdown: text }] : [];
 }

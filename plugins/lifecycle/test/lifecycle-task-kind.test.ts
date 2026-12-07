@@ -8,18 +8,16 @@ import { join } from "node:path";
 const taskState = (system: string | undefined) =>
   (system ?? "").slice((system ?? "").indexOf("# Task state"));
 
-test("a lead started with the plan flag creates a Plan task", async () => {
-  const h = harness({ flag: "plan", role: "none" });
-  await h.input("Please speed up the tests");
-  assert.deepEqual(h.state(), { stage: "discuss", kind: "plan" });
-});
-
-test("a lead started without the plan flag creates a Spec task", async () => {
-  for (const flag of [undefined, "spec"]) {
+test("the plan flag makes a new task a Plan, anything else a Spec", async () => {
+  const kinds: [string | undefined, "plan" | undefined][] = [
+    ["plan", "plan"],
+    ["spec", undefined],
+    [undefined, undefined],
+  ];
+  for (const [flag, kind] of kinds) {
     const h = harness({ ...(flag ? { flag } : {}), role: "none" });
-    await h.input("Add a greeting");
-    assert.deepEqual(h.state(), { stage: "discuss" });
-    assert.equal(h.state()?.kind, undefined);
+    await h.input("Please speed up the tests");
+    assert.deepEqual(h.state(), { stage: "discuss", ...(kind ? { kind } : {}) }, String(flag));
   }
 });
 
@@ -35,25 +33,28 @@ test("the plan flag does not change a task that already exists", async () => {
   assert.equal(h.state()?.kind, undefined);
 });
 
-test("the task state names the kind, and the plan file only for a Plan task", async () => {
-  const plan = harness({ state: { stage: "design", taskName: "Speed", kind: "plan" } });
-  const planSection = taskState((await plan.beforeAgentStart()).systemPrompt);
+test("the task state and the first lifecycle message name the kind", async () => {
+  const plan = harness({
+    role: "none",
+    state: { stage: "design", taskName: "Speed", kind: "plan" },
+  });
+  await plan.input();
+  const first = await plan.beforeAgentStart();
+  const planSection = taskState(first.systemPrompt);
   assert.match(planSection, /^- Kind: Plan$/m);
   assert.ok(planSection.split("\n").includes(`- Plan file: ${planPath(plan.root)}`));
   assert.doesNotMatch(planSection, /OpenSpec change/);
+  assert.match(first.message?.content ?? "", /kind Plan/);
 
-  const spec = harness({ state: { stage: "design", taskName: "Greeting", change: "greeting" } });
-  const specSection = taskState((await spec.beforeAgentStart()).systemPrompt);
+  const spec = harness({
+    role: "none",
+    state: { stage: "design", taskName: "Greeting", change: "greeting" },
+  });
+  await spec.input();
+  const second = await spec.beforeAgentStart();
+  const specSection = taskState(second.systemPrompt);
   assert.match(specSection, /^- Kind: Spec$/m);
   assert.match(specSection, /^- OpenSpec change: openspec\/changes\/greeting\/$/m);
   assert.doesNotMatch(specSection, /Plan file/);
-});
-
-test("the lifecycle's first message names the task's kind", async () => {
-  const plan = harness({ role: "none", state: { stage: "discuss", kind: "plan" } });
-  await plan.input();
-  assert.match((await plan.beforeAgentStart()).message?.content ?? "", /kind Plan/);
-  const spec = harness({ role: "none", state: { stage: "discuss" } });
-  await spec.input();
-  assert.match((await spec.beforeAgentStart()).message?.content ?? "", /kind Spec/);
+  assert.match(second.message?.content ?? "", /kind Spec/);
 });

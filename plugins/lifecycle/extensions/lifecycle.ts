@@ -14,8 +14,6 @@ import {
   designTabs,
   mayAskUser,
   oneLine,
-  planSummary,
-  planTabs,
   questionTitle,
 } from "../src/ask.ts";
 import {
@@ -38,14 +36,13 @@ import {
   designToBuild,
   merged,
   monitorEntry,
-  planBuildToPr,
+  pushedState,
   planToBuild,
   reviewEntry,
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
-import { planFingerprint } from "../src/plan.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
   createDecision,
@@ -784,10 +781,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     });
     switch (stage) {
       case "build":
-        if (state.kind === "plan") return planToBuild(root, nodeExec);
+        if (state.kind === "plan") return planToBuild(root);
         return state.change ? designToBuild(root, state.change, nodeExec) : needChange();
       case "pr":
-        if (state.kind === "plan") return planBuildToPr(root, nodeExec, state.approvedPlan);
+        if (state.kind === "plan") return pushedState(root, nodeExec);
         return state.change
           ? buildToPr(root, state.change, nodeExec, state.approvedSpec)
           : needChange();
@@ -1063,13 +1060,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const latest = stateOf(place);
     if ((latest.kind === "plan") !== !toPlan || !beforeBuild(latest.stage))
       return text("The task changed while the card was open. The task state is unchanged.");
-    const {
-      change: _change,
-      approvedSpec: _spec,
-      approvedPlan: _plan,
-      kind: _kind,
-      ...kept
-    } = latest;
+    const { change: _change, approvedSpec: _spec, kind: _kind, ...kept } = latest;
     writeState(root, toPlan ? { ...kept, kind: "plan" } : kept);
     const designer = readWorkers(root).designer;
     const reuse = designer
@@ -1077,7 +1068,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       : "There is no designer yet; start one if the work needs it.";
     return text(
       toPlan
-        ? `The user confirmed: the task is now a Plan. The plan file is ${planPath(root)}. ${reuse} The designer writes the plan (Goal, Steps, Out of scope, Checks) and deletes the draft change folder. Then call set_stage with stage build.`
+        ? `The user confirmed: the task is now a Plan. The plan file is ${planPath(root)}. ${reuse} The designer writes the plan and deletes the draft change folder. Then call set_stage with stage build.`
         : `The user confirmed: the task is now a Spec. Call set_stage at the current stage (${latest.stage}) with a \`change\` name. ${reuse} The designer writes the OpenSpec change from the plan, using the plan only as input; the plan file stays on disk and no gate uses it.`,
     );
   }
@@ -1155,77 +1146,68 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         report.push(gateText(`Script gate into ${target}`, gate));
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
-      if (target === "build" && (next.kind === "plan" || next.change)) {
-        const isPlan = next.kind === "plan";
-        const change = next.change ?? "";
-        const dir = changeDir(root, change);
-        const planFile = relative(root, planPath(root));
-        const fingerprint = () => (isPlan ? planFingerprint(root) : specFingerprint(root, change));
-        // Fingerprinted before the checks, so what the user approves is exactly what was checked.
-        const pinned = fingerprint();
-        const files = isPlan
-          ? [{ path: planFile, content: readFileSync(planPath(root), "utf8") }]
-          : readTree(dir, root);
-        const verdict = await gateAgent(ctx, isPlan ? "plan" : "design", files);
-        report.push(
-          verdictText(isPlan ? "Independent plan check" : "Independent design check", verdict),
+      if (target === "build" && next.kind === "plan") {
+        // The whole plan is the card's message; the card scrolls, so no tabs and no model check.
+        const approved = await ctx.ui.confirm(
+          `Execute this plan: ${next.taskName}?`,
+          readFileSync(planPath(root), "utf8"),
+          { signal },
         );
+        if (!approved)
+          return text(
+            `${report.join("\n")}\nThe user did not approve the plan. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+          );
+        report.push("The user approved the plan.");
+      } else if (target === "build" && next.change) {
+        const dir = changeDir(root, next.change);
+        // Fingerprinted before the checks, so what the user approves is exactly what was checked.
+        const fingerprint = specFingerprint(root, next.change);
+        const verdict = await gateAgent(ctx, "design", readTree(dir, root));
+        report.push(verdictText("Independent design check", verdict));
         if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
         // The signal closes the card when the run is stopped. pi passes the options through to
         // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
         const options: ExtensionUIDialogOptions & { tabs: unknown } = {
           signal,
-          tabs: isPlan ? planTabs(root) : designTabs(dir),
+          tabs: designTabs(dir),
         };
         const approved = await ctx.ui.confirm(
-          `${isPlan ? "Approve plan" : "Approve design"}: ${next.taskName}`,
-          isPlan ? planSummary(root) : designSummary(dir, change),
+          `Approve design: ${next.taskName}`,
+          designSummary(dir, next.change),
           options,
         );
-        const what = isPlan ? "plan" : "design";
         if (!approved)
           return text(
-            `${report.join("\n")}\nThe user did not approve the ${what}. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+            `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
           );
-        if (fingerprint() !== pinned)
+        if (specFingerprint(root, next.change) !== fingerprint)
           return text(
-            `${report.join("\n")}\nThe ${isPlan ? "plan" : "specs"} changed while the ${what} was being approved. Stage stays ${current.stage}. Call set_stage again.`,
+            `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
           );
-        if (isPlan) next.approvedPlan = pinned;
-        else next.approvedSpec = pinned;
-        report.push(`The user approved the ${what}.`);
+        next.approvedSpec = fingerprint;
+        report.push("The user approved the design.");
       }
-      if (target === "pr" && (next.kind === "plan" || next.change)) {
-        const isPlan = next.kind === "plan";
+      if (target === "pr" && next.kind !== "plan" && next.change) {
         const diff = await nodeExec(
           "git",
           ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
           { cwd: root },
         );
-        if (diff.code !== 0)
-          return text(
-            `${report.join("\n")}\nThe diff against origin/${place.base ?? "HEAD"} could not be read, so the scope check cannot run:\n${(diff.stderr || diff.stdout).trim()}\nStage stays ${current.stage}.`,
-          );
-        const source = isPlan
-          ? planPath(root)
-          : join(changeDir(root, next.change ?? ""), "proposal.md");
+        const proposal = join(changeDir(root, next.change), "proposal.md");
         const files: GateFile[] = [
           {
-            path: relative(root, source),
-            content: existsSync(source) ? readFileSync(source, "utf8") : "(missing)",
+            path: relative(root, proposal),
+            content: existsSync(proposal) ? readFileSync(proposal, "utf8") : "(missing)",
           },
           { path: "git diff --stat", content: diff.stdout || diff.stderr },
         ];
-        const verdict = await gateAgent(ctx, isPlan ? "plan-scope" : "scope", files);
+        const verdict = await gateAgent(ctx, "scope", files);
         report.push(verdictText("Independent scope check", verdict));
         if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
     }
     // Back in discuss or design the spec is open again, so the old approval no longer stands.
-    if (target === "discuss" || target === "design") {
-      delete next.approvedSpec;
-      delete next.approvedPlan;
-    }
+    if (target === "discuss" || target === "design") delete next.approvedSpec;
     if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
     // Another session may have changed the task while a gate or card was open.
     const latest = stateOf(place);
@@ -1233,8 +1215,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       latest.stage !== current.stage ||
       latest.kind !== current.kind ||
       latest.change !== current.change ||
-      latest.approvedSpec !== current.approvedSpec ||
-      latest.approvedPlan !== current.approvedPlan
+      latest.approvedSpec !== current.approvedSpec
     )
       return text(
         `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,

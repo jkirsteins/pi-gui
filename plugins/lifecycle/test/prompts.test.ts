@@ -314,19 +314,17 @@ test("the shared rules describe the Spec and Plan contracts", () => {
   const rules = read("always.md")
     .split("\n")
     .filter((l) => /^\d+\. /.test(l));
-  const [one, two, , four] = [rules[0] ?? "", rules[1] ?? "", rules[2] ?? "", rules[3] ?? ""];
+  const one = rules[0] ?? "";
+  const four = rules[3] ?? "";
   for (const word of ["Spec task", "OpenSpec change", "Plan task", "plan file", "Task state"]) {
     assert.ok(one.includes(word), `rule 1 lacks ${word}`);
   }
-  assert.match(two, /the Checks section of a plan/);
-  assert.match(two, /\*\*Verified by:\*\*/);
-  assert.match(four, /The designer edits only files under `openspec\/`/);
-  assert.match(four, /in a Plan task also the plan file/);
+  assert.ok(four.includes("The designer edits only files under `openspec/`"));
+  assert.ok(four.includes("in a Plan task the plan file"));
 });
 
 test("the lead knows when Plan fits, never pushes back on it, and how to switch", () => {
-  const lead = read("lead.md");
-  const kind = section(lead, "Task kind");
+  const kind = section(read("lead.md"), "Task kind");
   for (const phrase of [
     "changes no product behaviour",
     "fixing failing tests",
@@ -347,41 +345,45 @@ test("the lead knows when Plan fits, never pushes back on it, and how to switch"
   assert.ok(line, "no line with change, set_stage and current stage");
   assert.match(kind, /send the switch to the existing designer/);
   assert.match(kind, /Do not start a second designer/);
-  assert.doesNotMatch(lead, /switch_to_plan/);
 });
 
-test("the lead runs a Plan task without a change name or an archive step", () => {
+test("the lead runs a Plan task without a change name, checks or an archive step", () => {
   const lead = read("lead.md");
+  const kind = section(lead, "Task kind");
+  assert.ok(kind.includes("read-only") && kind.includes("approves"));
   assert.match(section(lead, "Discuss"), /A Plan task has no change name/);
+  assert.match(section(lead, "Design"), /in a Plan task the card shows the whole plan/);
   const pr = section(lead, "PR");
-  assert.match(pr, /In a Plan task the description holds the whole plan/);
-  assert.match(pr, /the task folder is never committed/);
+  assert.match(pr, /in a Plan task the gate checks only that the work is pushed/);
+  assert.match(pr, /the description holds the whole plan/);
   const line = section(lead, "Review")
     .split("\n")
     .find((l) => l.includes("In a Plan task there is no change to archive"));
   assert.ok(line?.includes("`gh pr ready`"));
 });
 
-test("the designer writes the plan file in a Plan task and drops the draft after a switch", () => {
+test("the designer writes the plan in a Plan task and the change after a switch to Spec", () => {
   const text = read("designer.md");
   for (const phrase of [
     "In a Plan task",
-    "## Goal",
-    "## Steps",
-    "## Out of scope",
-    "## Checks",
+    "read-only",
+    "plan file named under Task state",
+    "planning the work",
+    "Never ask what the repository can answer",
+    "decision complete",
+    "Context",
+    "Approach",
+    "Key changes",
+    "Verification",
+    "Assumptions",
+    "approval card",
     "do not argue for a Spec",
     "delete the draft",
     "openspec new change",
   ]) {
     assert.ok(text.includes(phrase), `designer.md lacks ${phrase}`);
   }
-});
-
-test("the designer writes the OpenSpec change after a switch to Spec and leaves the plan file", () => {
-  const line = read("designer.md")
-    .split("\n")
-    .find((l) => l.includes("After a switch to Spec"));
+  const line = text.split("\n").find((l) => l.includes("After a switch to Spec"));
   assert.ok(line);
   for (const phrase of [
     "OpenSpec change named under Task state",
@@ -392,39 +394,37 @@ test("the designer writes the OpenSpec change after a switch to Spec and leaves 
   }
 });
 
-test("the implementer works from the plan and copies it into the pull request", () => {
+test("the designer's OpenSpec steps are for Spec tasks", () => {
+  const lines = read("designer.md").split("\n");
+  const line = (text: string) => lines.find((l) => l.includes(text)) ?? "";
+  assert.ok(line("openspec new change").startsWith("- In a Spec task,"));
+  assert.ok(line("gets its check as a line").startsWith("- In a Spec task,"));
+  assert.ok(line("Run spikes").includes("in a Plan task record them in the plan"));
+});
+
+test("the implementer follows the plan and puts it in the pull request", () => {
   const text = read("implementer.md");
-  for (const phrase of ["In a Plan task", "Do not edit the plan file", "whole plan"]) {
+  for (const phrase of ["In a Plan task", "follow the plan", "whole plan"]) {
     assert.ok(text.includes(phrase), `implementer.md lacks ${phrase}`);
   }
 });
 
-test("the reviewer judges a plan's checks against its goal", () => {
+test("the reviewer reviews a Plan task against its plan", () => {
   const text = read("reviewer.md");
   const first = text.slice(text.indexOf("First pass"), text.indexOf("Second pass"));
-  const line = first.split("\n").find((l) => l.startsWith("- In a Plan task, judge each check"));
-  assert.ok(line, "no Plan line in the first pass");
-  assert.ok(line.includes("against the plan's goal"));
-  assert.ok(line.includes("BLOCKING"));
+  assert.ok(
+    first
+      .split("\n")
+      .some((l) => l.startsWith("- In a Plan task, review the diff against the plan")),
+  );
   assert.ok(text.includes("should have been a Spec is not a finding"));
 });
 
 test("the babysitter and the backlog instructions cover Plan tasks", () => {
   const babysitter = read("babysitter.md");
-  assert.ok(babysitter.includes("plan's Checks"));
+  assert.ok(babysitter.includes("In a Plan task"));
   assert.ok(!babysitter.includes("the change's"));
   const backlog = read("backlog.md");
   assert.ok(!backlog.includes("means starting its OpenSpec change"));
   assert.ok(backlog.includes("Plan task"));
-});
-
-test("the designer's OpenSpec steps are for Spec tasks, and a Plan records spikes in the plan", () => {
-  const lines = read("designer.md").split("\n");
-  const line = (text: string) => lines.find((l) => l.includes(text)) ?? "";
-  assert.ok(line("openspec new change").startsWith("- In a Spec task,"));
-  assert.ok(line("Every scenario gets its check").length === 0);
-  assert.ok(line("gets its check as a line").startsWith("- In a Spec task,"));
-  const spikes = line("Run spikes");
-  assert.ok(spikes.includes("In a Spec task record the results in `design.md`"));
-  assert.ok(spikes.includes("in a Plan task record them in the plan file"));
 });

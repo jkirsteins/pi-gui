@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
 import { parseChange } from "./spec.ts";
-import { planFingerprint, readPlan, type PlanFile } from "./plan.ts";
 import { planPath, taskDir } from "./state.ts";
 
 export interface GateResult {
@@ -75,49 +74,14 @@ export async function designToBuild(root: string, change: string, exec: Exec): P
   return result(failures);
 }
 
-/** A plain deletion of a file under openspec/changes/: the abandoned draft being removed. */
-const isDraftDeletion = (line: string) =>
-  (line.startsWith(" D ") || line.startsWith("D ")) &&
-  line.slice(3).trim().startsWith("openspec/changes/");
-
-const planName = (root: string) => relative(root, planPath(root));
-
-function planProblems(root: string, plan: PlanFile): string[] {
-  const name = planName(root);
-  const failures: string[] = [];
-  if (plan.checks.length === 0)
-    failures.push(
-      `${name} has no checks. Add a "## Checks" section with lines: - **Verified by:** \`<command that fails when the goal is not reached>\``,
-    );
-  for (const stray of plan.strays) {
-    failures.push(
-      `${name}:${stray.line} "${stray.text}" is in Checks but is not a check. Checks holds only lines starting in column 0: - **Verified by:** \`<command>\``,
-    );
-  }
-  return failures;
-}
-
-/** A plan is approvable when it names runnable checks and no OpenSpec draft is left behind. */
-export async function planToBuild(root: string, exec: Exec): Promise<GateResult> {
-  const plan = readPlan(root);
-  if (!plan) return result([`There is no plan file at ${planName(root)}.`]);
-  const failures = planProblems(root, plan);
-  const status = await exec(
-    "git",
-    ["status", "--porcelain", "--untracked-files=all", "--", "openspec"],
-    {
-      cwd: root,
-    },
-  );
-  const files = status.stdout
-    .split("\n")
-    .filter((line) => line.trim() && !isDraftDeletion(line))
-    .map((line) => line.slice(3).trim());
-  if (files.length > 0)
-    failures.push(
-      `A Plan task has no OpenSpec change, but these files under openspec/ are uncommitted. Delete them (deleting a committed draft under openspec/changes/ is fine) or commit them on purpose:\n${files.join("\n")}`,
-    );
-  return result(failures);
+/** A Plan task needs a plan file with something in it. Nothing else about it is checked. */
+export function planToBuild(root: string): GateResult {
+  const path = planPath(root);
+  const name = relative(root, path);
+  if (!existsSync(path)) return result([`There is no plan file at ${name}.`]);
+  if (readFileSync(path, "utf8").trim() === "")
+    return result([`The plan file ${name} is blank. Write the plan in it.`]);
+  return result([]);
 }
 
 /** Work never sits only on this machine: clean tree, branch on the remote, pull request open. */
@@ -187,38 +151,6 @@ export async function buildToPr(
     if (run.code !== 0) {
       failures.push(
         `Scenario "${s.name}" fails: \`${s.verifiedBy}\` exited ${run.code}.\n${tail(run)}`,
-      );
-    }
-  }
-  return result(failures);
-}
-
-/** Build is finished when everything is pushed and every check of the plan passes when run now. */
-export async function planBuildToPr(
-  root: string,
-  exec: Exec,
-  approvedPlan?: string,
-): Promise<GateResult> {
-  const plan = readPlan(root);
-  if (!plan) return result([`There is no plan file at ${planName(root)}.`]);
-  const problems = planProblems(root, plan);
-  if (plan.checks.length === 0) return result(problems);
-  const failures = [...(await pushedState(root, exec)).failures, ...problems];
-  if (approvedPlan !== undefined && planFingerprint(root) !== approvedPlan) {
-    failures.push(
-      "The plan changed after it was approved. Go back to design (set_stage design) and get the changed plan approved again.",
-    );
-  }
-  const seen = new Map<string, ExecResult>();
-  for (const check of plan.checks) {
-    let run = seen.get(check.command);
-    if (!run) {
-      run = await exec("bash", ["-lc", check.command], { cwd: root, timeoutMs: 30 * 60 * 1000 });
-      seen.set(check.command, run);
-    }
-    if (run.code !== 0) {
-      failures.push(
-        `${planName(root)}:${check.line} check fails: \`${check.command}\` exited ${run.code}.\n${tail(run)}`,
       );
     }
   }

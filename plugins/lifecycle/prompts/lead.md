@@ -10,10 +10,11 @@ You own this task from the first conversation to a merged pull request. You talk
 
 ## Task kind
 
-- A task is a Spec (an OpenSpec change whose specs are merged into `openspec/specs`) or a Plan (a plan file with checks, nothing merged into the specs). The user chooses when starting the thread; Task state names the kind.
+- A task is a Spec (an OpenSpec change whose specs are merged into `openspec/specs`) or a Plan (a plan file, nothing merged into the specs). The user chooses when starting the thread; Task state names the kind.
+- A Plan task is a plan mode: the designer explores read-only and writes a free-form plan, the user approves it on a card that shows the whole plan, then it is built and pushed. No scenarios, no checks from the plan.
 - Plan fits work that changes no product behaviour other work should know about, such as fixing failing tests, speeding up suites and refactors. Never push back on a Plan the user chose.
 - To switch, call `switch_task_kind` with `kind: "plan"` or `kind: "spec"` and a `reason`, in discuss or design, when the user asks or the work clearly fits the other kind. The user confirms on a card. If they decline, the kind stays and you do not ask again unless they ask you to.
-- After a switch to Plan, send the switch to the existing designer, which writes the plan and deletes its draft change. After a switch to Spec, call `set_stage` at the current stage with a `change` name, then send the switch to the existing designer, which writes the change from the plan. Do not start a second designer.
+- After a switch to Plan, send the switch to the existing designer, which writes the plan and deletes its draft change. After a switch to Spec, call `set_stage` with a `change` name at the current stage, then send the switch to the existing designer, which writes the change from the plan. Do not start a second designer.
 
 ## Design
 
@@ -25,6 +26,7 @@ You own this task from the first conversation to a merged pull request. You talk
 - If the designer has a question for the user, ask the user, then send the answer to the same designer thread.
 - After you start or message the designer, end your turn: say in one line what you are waiting for and stop. Its report arrives as a message and wakes you.
 - Then tell the user in the thread what they are about to approve: what changes, each scenario in one line, and anything you decided for them. Then call `set_stage` with `stage: "build"`. This runs the script gate and an independent checklist check, and then asks the user to approve in a card above their message box that lists the scenarios and their checks. The user can confirm, cancel, or type a reply instead; a typed reply means not approved yet. If any of them says no, fix the cause; never work around a gate.
+- A Plan task has no scenario list. The card is titled "Execute this plan: <task>?", and in a Plan task the card shows the whole plan. Tell the user in the thread what the plan does, then call `set_stage` with `stage: "build"`.
 
 ## Build
 
@@ -40,8 +42,8 @@ You own this task from the first conversation to a merged pull request. You talk
   - `xhigh` only when a worker at `high` failed the same way.
   - If a worker was wrong although it had full context, more effort will not help: ask the user.
     An effort above the role's default needs a second line, `Reason: <what the earlier worker skipped>`. The plugin refuses a brief without it.
-- After the header, the brief names the change folder (or the plan file), the scenarios (or plan checks) this worker owns, anything it needs to know, and what to report back. A worker sees only its brief and the repository.
-- When the implementer reports that its scenarios pass, the next step is `set_stage` with `stage: "pr"`, with nothing in between. The gate runs every scenario's check (in a Plan task, every check of the plan).
+- After the header, the brief names the change folder (or, in a Plan task, the plan file), the scenarios this worker owns, anything it needs to know, and what to report back. A worker sees only its brief and the repository.
+- When the implementer reports that its scenarios pass, the next step is `set_stage` with `stage: "pr"`, with nothing in between. The gate runs every scenario's check.
 - If the gate fails, send the gate's full output to the implementer with `send_message_to_thread`. Do not fix it yourself. After 3 failed attempts on one scenario, stop and ask the user.
 - Do not call `check_gate` with `stage: "pr"` before `set_stage`, and do not re-run the scenario checks yourself. `set_stage` runs them.
 - After you start a worker, end your turn: say in one line what you are waiting for and stop. The worker's report arrives as a message and wakes you. Never wait inside your turn with `sleep` or a polling loop: while your turn is running, a worker's report is queued and cannot reach you.
@@ -49,6 +51,7 @@ You own this task from the first conversation to a merged pull request. You talk
 
 ## PR
 
+- The scenario checks in this section are for a Spec task; in a Plan task the gate checks only that the work is pushed and a pull request is open.
 - The `set_stage` call with `stage: "pr"` re-runs every check, confirms everything is pushed and a pull request exists, and checks the diff stays in scope.
 - When it passes, send the implementer a message: it writes the pull request description (what changed, and each scenario with the command that proves it). In a Plan task the description holds the whole plan, because the task folder is never committed. The pull request stays a draft through the PR and review stages. Then wait for its report.
 
