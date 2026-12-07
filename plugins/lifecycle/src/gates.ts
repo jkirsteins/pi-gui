@@ -75,6 +75,11 @@ export async function designToBuild(root: string, change: string, exec: Exec): P
   return result(failures);
 }
 
+/** A plain deletion of a file under openspec/changes/: the abandoned draft being removed. */
+const isDraftDeletion = (line: string) =>
+  (line.startsWith(" D ") || line.startsWith("D ")) &&
+  line.slice(3).trim().startsWith("openspec/changes/");
+
 const planName = (root: string) => relative(root, planPath(root));
 
 function planProblems(root: string, plan: PlanFile): string[] {
@@ -86,7 +91,7 @@ function planProblems(root: string, plan: PlanFile): string[] {
     );
   for (const stray of plan.strays) {
     failures.push(
-      `${name}:${stray.line} "${stray.text}" is in Checks but is not a check. Make it a line: - **Verified by:** \`<command>\``,
+      `${name}:${stray.line} "${stray.text}" is in Checks but is not a check. Checks holds only lines starting in column 0: - **Verified by:** \`<command>\``,
     );
   }
   return failures;
@@ -106,11 +111,11 @@ export async function planToBuild(root: string, exec: Exec): Promise<GateResult>
   );
   const files = status.stdout
     .split("\n")
-    .filter((line) => line.trim() && !line.slice(0, 2).includes("D"))
+    .filter((line) => line.trim() && !isDraftDeletion(line))
     .map((line) => line.slice(3).trim());
   if (files.length > 0)
     failures.push(
-      `A Plan task has no OpenSpec change, but these files under openspec/ are uncommitted. Delete them (a deletion of a committed draft is fine) or commit them on purpose:\n${files.join("\n")}`,
+      `A Plan task has no OpenSpec change, but these files under openspec/ are uncommitted. Delete them (deleting a committed draft under openspec/changes/ is fine) or commit them on purpose:\n${files.join("\n")}`,
     );
   return result(failures);
 }

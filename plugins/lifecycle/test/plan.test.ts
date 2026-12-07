@@ -44,8 +44,6 @@ Changing product behaviour.
 
 ## Checks
 
-The suite must stay fast and green.
-
 - **Verified by:** \`pnpm test:unit\`
 - **Verified by:** \`pnpm lint\`
 `;
@@ -149,18 +147,70 @@ test("the plan gate sees an untracked draft file and a deleted tracked draft in 
   assert.doesNotMatch(r.failures.join("\n"), /unrelated|old\/proposal/);
 });
 
-test("a plan check with an empty command, inside a code fence, or as a numbered item is refused", async () => {
-  const empty = await planToBuild(worktree(goodPlan + "- **Verified by:** `   `\n"), fake({}));
-  assert.equal(empty.ok, false);
-  assert.match(empty.failures.join("\n"), /plan\.md:\d+/);
-  const numbered = await planToBuild(worktree(goodPlan + "1. run it by hand\n"), fake({}));
-  assert.equal(numbered.ok, false);
-  const fenced = await planToBuild(
-    worktree("## Goal\n\nx\n\n## Checks\n~~~md\n- **Verified by:** `true`\n~~~\n"),
+test("only column-0 check lines may stand in Checks: fences, indentation, prose and numbered items are refused", async () => {
+  const marker = "- **Verified by:** `true`";
+  const before = goodPlan.split("## Checks")[0] ?? "";
+  const cases: [string, string, RegExp][] = [
+    ["whitespace-only command", "- **Verified by:** `   `", /plan\.md:\d+/],
+    ["numbered", `${marker}\n1. run manually`, /run manually/],
+    ["plain fence", `~~~md\n${marker}\n~~~`, /is not a check/],
+    ["shorter marker in a longer fence", `~~~~md\n~~~\n${marker}\n~~~~`, /is not a check/],
+    ["repeated info string", `\`\`\`md\n\`\`\`md\n${marker}\n\`\`\``, /is not a check/],
+    ["indented code block", `    ${marker}`, /is not a check/],
+    ["indented check beside a real one", `${marker}\n  ${marker}`, /Verified by/],
+    ["prose", `${marker}\nThe suite must stay green.`, /stay green/],
+  ];
+  for (const [label, body, message] of cases) {
+    const r = await planToBuild(worktree(`${before}## Checks\n\n${body}\n`), fake({}));
+    assert.equal(r.ok, false, label);
+    assert.match(r.failures.join("\n"), message, label);
+  }
+  assert.deepEqual(
+    await planToBuild(worktree(`${before}## Checks\n\n${marker}\n\n${marker}   \n`), fake({})),
+    { ok: true, failures: [] },
+  );
+  const quoted = await planToBuild(
+    worktree(`~~~~md\n## Checks\n~~~\n${marker}\n~~~~\n\n## Goal\n\nx\n`),
     fake({}),
   );
-  assert.equal(fenced.ok, false);
-  assert.match(fenced.failures.join("\n"), /has no checks/);
+  assert.match(quoted.failures.join("\n"), /has no checks/);
+});
+
+test("the plan gate ignores only plain deletions of files under openspec/changes", async () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" });
+  const repo = (file: string, mixed: boolean) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-plan-del-")));
+    git(root, "init", "-q", "-b", "main");
+    mkdirSync(join(root, file, ".."), { recursive: true });
+    writeFileSync(join(root, file), "# Existing\n");
+    git(root, "add", ".");
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "i");
+    mkdirSync(join(planPath(root), ".."), { recursive: true });
+    writeFileSync(planPath(root), goodPlan);
+    if (mixed) {
+      writeFileSync(join(root, file), "# Staged change\n");
+      git(root, "add", "--", file);
+    }
+    rmSync(join(root, file));
+    return root;
+  };
+  const main = await planToBuild(repo("openspec/specs/existing/spec.md", false), nodeExec);
+  assert.equal(main.ok, false);
+  assert.match(main.failures.join("\n"), /openspec\/specs\/existing\/spec\.md/);
+  const mixed = await planToBuild(repo("openspec/changes/old/proposal.md", true), nodeExec);
+  assert.equal(mixed.ok, false);
+  assert.match(mixed.failures.join("\n"), /openspec\/changes\/old\/proposal\.md/);
+  const plain = await planToBuild(repo("openspec/changes/old/proposal.md", false), nodeExec);
+  assert.deepEqual(plain, { ok: true, failures: [] });
+});
+
+test("the plan fingerprint keeps leading whitespace, so an indented heading is not the same plan", () => {
+  const plain = worktree("## Checks\n\n- **Verified by:** `true`\n");
+  const indented = worktree("    ## Checks\n\n- **Verified by:** `true`\n");
+  assert.notEqual(planFingerprint(plain), planFingerprint(indented));
+  const padded = worktree("\n\n## Checks\n\n- **Verified by:** `true`\n\n\n");
+  assert.equal(planFingerprint(padded), planFingerprint(plain));
 });
 
 test("the plan fingerprint changes when spaces inside a command change", () => {
@@ -198,7 +248,7 @@ test("the plan build gate fails on the check that fails and shows its output", a
   );
   assert.equal(r.ok, false);
   const text = r.failures.join("\n");
-  assert.match(text, /plan\.md:20/);
+  assert.match(text, /plan\.md:18/);
   assert.match(text, /pnpm lint/);
   assert.match(text, /2 tests failed/);
   assert.equal(text.includes("pnpm test:unit"), false);
