@@ -11,6 +11,7 @@ import {
 } from "../helpers/backlog-fixtures";
 import {
   assertExists,
+  createPermanentWorktreeFromSidebar,
   createSessionViaIpc,
   getDesktopState,
   waitForWorkspaceByPath,
@@ -179,22 +180,9 @@ test("backlog opens on the selected thread repository", async () => {
   });
 });
 
-/**
- * Fixture setup, not the behaviour under test: the worktree is created through the preload
- * `createWorktree` call instead of the sidebar's "Create permanent worktree" action. Creating it
- * through the UI is covered by tests/core/worktrees.spec.ts; these scenarios only need a
- * registered pi-gui worktree of alpha to exist (gap allowed by tests/AGENTS.md).
- */
 async function createWorktreeOf(window: Page, repoPath: string) {
   const root = await waitForWorkspaceByPath(window, repoPath);
-  const state = await window.evaluate(
-    (workspaceId) => globalThis.window.piApp.createWorktree({ workspaceId }),
-    root.id,
-  );
-  const linked = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
-  assertExists(linked, "Expected the new worktree to be selected");
-  expect(linked.rootWorkspaceId).toBe(root.id);
-  return linked;
+  return createPermanentWorktreeFromSidebar(window, root);
 }
 
 test("a worktree shows the repository backlog", async () => {
@@ -418,7 +406,17 @@ test("detail panel shows all task fields and comments", async () => {
         iso,
       );
     const property = (label: string) => properties.locator(`dt:text-is("${label}") + dd`);
+    // TASK-3 was edited over a minute after it was created, so the two values read differently.
+    expect(await shown(fixtureTask.updatedAt)).not.toBe(await shown(fixtureTask.createdAt));
+    await expect(property("Created").locator("time")).toHaveAttribute(
+      "datetime",
+      fixtureTask.createdAt,
+    );
     await expect(property("Created")).toHaveText(await shown(fixtureTask.createdAt));
+    await expect(property("Updated").locator("time")).toHaveAttribute(
+      "datetime",
+      fixtureTask.updatedAt,
+    );
     await expect(property("Updated")).toHaveText(await shown(fixtureTask.updatedAt));
     await expect(property("Depends on")).toHaveText("TASK-1");
     await expect(property("Depends on").getByRole("button", { name: "TASK-1" })).toBeVisible();

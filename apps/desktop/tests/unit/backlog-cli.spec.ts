@@ -87,7 +87,7 @@ test("parses output captured from backlog 1.57", () => {
     updatedAt: rawDetail.updatedAt,
     description: "Write **release notes** for the next version.",
     implementationPlan: "1. Collect the changes\n2. Write the notes",
-    implementationNotes: "Started from the changelog.",
+    implementationNotes: "Started from the changelog.\n\nReviewed a minute later.",
     finalSummary: "Notes drafted and linked.",
     references: ["https://example.com/release-notes", "docs/releasing.md"],
     acceptanceCriteria: [

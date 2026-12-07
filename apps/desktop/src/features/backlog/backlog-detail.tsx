@@ -37,6 +37,10 @@ function formatDate(value: string | undefined): string {
     : new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+function DateValue({ value }: { readonly value: string | undefined }) {
+  return value ? <time dateTime={value}>{formatDate(value)}</time> : <>Never</>;
+}
+
 function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
@@ -180,8 +184,12 @@ export function BacklogDetail({
               "None"
             )}
           </Property>
-          <Property label="Created">{formatDate(summary.createdAt)}</Property>
-          <Property label="Updated">{formatDate(summary.updatedAt)}</Property>
+          <Property label="Created">
+            <DateValue value={summary.createdAt} />
+          </Property>
+          <Property label="Updated">
+            <DateValue value={summary.updatedAt} />
+          </Property>
         </dl>
 
         {hasThreads ? (

@@ -1715,6 +1715,41 @@ export async function waitForWorkspaceByPath(
   return workspace;
 }
 
+/**
+ * Creates a pi-gui worktree of `root` the way a user does: the folder's actions menu in the
+ * sidebar, then "Create permanent worktree". Switches the sidebar to workspace grouping first when
+ * needed. Resolves with the new worktree, which is selected.
+ */
+export async function createPermanentWorktreeFromSidebar(
+  window: Page,
+  root: WorkspaceRecord,
+): Promise<WorkspaceRecord> {
+  const initial = await getDesktopState(window);
+  const before = new Set(initial.workspaces.map((entry) => entry.id));
+  // The folder's actions menu sits on its header, which only the workspace grouping shows.
+  if (initial.threadGrouping !== "workspace") await chooseThreadGrouping(window, "workspace");
+  await window.getByRole("button", { name: `Workspace actions for ${root.name}` }).click();
+  await window.getByRole("button", { name: "Create permanent worktree" }).click();
+  await expect
+    .poll(
+      async () => {
+        const state = await getDesktopState(window);
+        const selected = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
+        return (
+          selected?.kind === "worktree" &&
+          selected.rootWorkspaceId === root.id &&
+          !before.has(selected.id)
+        );
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  const state = await getDesktopState(window);
+  const worktree = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
+  assertExists(worktree, "Expected the new worktree to be selected");
+  return worktree;
+}
+
 export async function addWorkspaceViaIpc(window: Page, workspacePath: string): Promise<void> {
   await window.evaluate(async (pathValue) => {
     const app = globalThis.window.piApp;
