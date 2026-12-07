@@ -94,8 +94,8 @@ export interface WorkspaceOwnerHost {
     sessionRef: SessionRef,
     options?: { readonly dropNotice?: boolean },
   ): Promise<void>;
-  /** Pauses the active scheduled tasks that target these threads, recording no error. */
-  pauseScheduledTasksForArchivedThreads(threads: readonly SessionRef[]): Promise<void>;
+  /** Deletes the scheduled tasks that target or were created by these threads, recording no error. */
+  deleteScheduledTasksOfThreads(threads: readonly SessionRef[]): Promise<void>;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
@@ -389,7 +389,7 @@ async function archiveSession(
 }
 
 // Nothing in an archived thread keeps going: its run stops, its queue is dropped and its
-// scheduled tasks pause. A thread other than `notified` is owed no notice that its run was stopped.
+// scheduled tasks are deleted. A thread other than `notified` is owed no notice that its run was stopped.
 async function archiveThreads(
   store: WorkspaceOwnerHost,
   threads: readonly WorkspaceSessionTarget[],
@@ -407,7 +407,7 @@ async function archiveThreads(
       archived.push(sessionRef);
     }
   } finally {
-    await store.pauseScheduledTasksForArchivedThreads(archived);
+    await store.deleteScheduledTasksOfThreads(archived);
   }
 }
 
@@ -433,6 +433,7 @@ async function archiveIdleSession(
   // The guarded write comes first: a refused archive leaves pins and titles alone.
   // An agent asked for this, so the user's selection stays where it is.
   await store.driver.archiveSessionIfIdle(sessionRef, expect);
+  await store.deleteScheduledTasksOfThreads([sessionRef]);
   store.clearPendingAutoTitle(sessionRef);
   store.unpinSession(sessionRef);
   return store.refreshState();

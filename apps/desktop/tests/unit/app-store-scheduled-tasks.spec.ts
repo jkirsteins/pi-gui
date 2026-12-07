@@ -612,39 +612,95 @@ test("session_id current binds the calling thread in create and update", async (
   });
 });
 
-test("pausing for archived threads records no error and the task does not fire", async () => {
-  const other = dueIntervalTask({
-    id: "task-2",
+test("deleting the schedules of archived threads matches target or creator and records nothing", async () => {
+  const forB = dueIntervalTask({
+    id: "task-b",
     target: { kind: "existing-thread", workspaceId, sessionId: otherSessionId },
+    originSessionId: otherSessionId,
+    runs: [],
   });
-  const earlierRun = {
-    id: "run-1",
-    sessionId,
-    workspaceId,
-    firedAt: "2026-09-21T11:50:00.000Z",
-    instruction: "Say ping",
-    outcome: "started" as const,
-  };
   const host = createHost({
-    tasks: [dueIntervalTask({ nextRunAt: "2026-09-21T12:10:00.000Z", runs: [earlierRun] }), other],
+    tasks: [
+      dueIntervalTask({ id: "task-a-active" }),
+      dueIntervalTask({
+        id: "task-a-completed",
+        status: "completed",
+        nextRunAt: undefined,
+        completedAt: "2026-09-21T11:40:00.000Z",
+      }),
+      dueIntervalTask({
+        id: "task-a-created",
+        status: "paused",
+        target: { kind: "new-thread", workspaceId },
+        originSessionId: sessionId,
+        nextRunAt: undefined,
+      }),
+      forB,
+    ],
   });
   let persisted = 0;
   host.persistScheduledTasks = async () => {
     persisted += 1;
   };
   const owner = createScheduledTaskOwner(host);
-  await owner.pauseScheduledTasksForArchivedThreads([sessionRef]);
+  await owner.deleteScheduledTasksOfThreads([sessionRef]);
   expect(persisted).toBe(1);
-  expect(host.tasks[0]).toMatchObject({ status: "paused", runs: [earlierRun] });
-  expect(host.tasks[0]?.nextRunAt).toBeUndefined();
+  expect(host.tasks).toEqual([forB]);
+  expect(host.tasks[0]?.runs).toEqual([]);
   expect(host.tasks[0]?.lastError).toBeUndefined();
-  expect(host.tasks[1]).toEqual(other);
 
-  // The thread is archived now; the former next run time passes.
   host.archivedSessionIds.push(sessionId);
   await owner.fireDueScheduledTasks(new Date("2026-09-21T12:20:00.000Z"));
-  expect(host.tasks[0]?.status).toBe("paused");
-  expect(host.tasks[0]?.lastError).toBeUndefined();
-  expect(host.tasks[0]?.runs).toEqual([earlierRun]);
   expect(host.deliverCalls.map((call) => call.sessionRef.sessionId)).toEqual([otherSessionId]);
+});
+
+test("a due task whose target or creator is archived is deleted and never delivered", async () => {
+  const other = dueIntervalTask({
+    id: "task-other",
+    target: { kind: "existing-thread", workspaceId, sessionId: otherSessionId },
+  });
+  const host = createHost({
+    tasks: [
+      dueIntervalTask({
+        id: "task-target",
+        target: { kind: "existing-thread", workspaceId, sessionId: archivedSessionId },
+      }),
+      dueIntervalTask({
+        id: "task-creator",
+        target: { kind: "new-thread", workspaceId },
+        originSessionId: archivedSessionId,
+      }),
+      other,
+    ],
+  });
+  const owner = createScheduledTaskOwner(host);
+  await owner.fireDueScheduledTasks(new Date("2026-09-21T12:20:00.000Z"));
+  expect(host.tasks.map((task) => task.id)).toEqual(["task-other"]);
+  expect(host.deliverCalls.map((call) => call.sessionRef.sessionId)).toEqual([otherSessionId]);
+});
+
+test("a run refused because its thread was archived deletes the task", async () => {
+  const host = createHost({
+    tasks: [dueIntervalTask()],
+    deliver: async () => {
+      host.archivedSessionIds.push(sessionId);
+      throw new Error("The target thread is archived.");
+    },
+  });
+  const owner = createScheduledTaskOwner(host);
+  await owner.fireDueScheduledTasks(new Date("2026-09-21T12:20:00.000Z"));
+  expect(host.tasks).toEqual([]);
+});
+
+test("creating a scheduled task for an archived thread is refused", async () => {
+  const host = createHost();
+  const owner = createScheduledTaskOwner(host);
+  const state = await owner.createScheduledTask({
+    title: "Ping",
+    instruction: "Say ping",
+    schedule: { kind: "interval", everyMs: 60_000 },
+    target: { kind: "existing-thread", workspaceId, sessionId: archivedSessionId },
+  });
+  expect(state.lastError).toBe("Cannot bind a scheduled task to an archived thread.");
+  expect(host.tasks).toEqual([]);
 });

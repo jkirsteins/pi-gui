@@ -573,8 +573,8 @@ export class DesktopAppStore {
       stopThreadRunIfBusy: async (sessionRef, stopOptions) => {
         await this.stopThreadRunIfBusy(sessionRef, stopOptions);
       },
-      pauseScheduledTasksForArchivedThreads: (threads) =>
-        this.scheduledTaskOwner.pauseScheduledTasksForArchivedThreads(threads),
+      deleteScheduledTasksOfThreads: (threads) =>
+        this.scheduledTaskOwner.deleteScheduledTasksOfThreads(threads),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
