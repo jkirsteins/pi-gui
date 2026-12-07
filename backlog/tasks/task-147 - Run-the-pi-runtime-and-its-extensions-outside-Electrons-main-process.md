@@ -4,7 +4,7 @@ title: Run the pi runtime and its extensions outside Electron's main process
 status: In Progress
 assignee: []
 created_date: '2026-12-06T20:35:01Z'
-updated_date: '2026-12-07T11:04:55Z'
+updated_date: '2026-12-07T12:26:36Z'
 labels:
   - desktop
   - driver
@@ -53,4 +53,6 @@ Open questions: which driver calls are synchronous today and need an async bound
 - Crash default (user may still change at design approval): restart the family's process automatically, mark interrupted turns as interrupted without re-running them, keep history and drafts, stop restarting after repeated crashes and show a Restart button.
 - Main becomes the only writer of catalogs.json (today written by main and driver without a lock). pi's auth.json and settings.json already use file locks (checked).
 - Out of scope: native-module ABI. Checked: Electron-as-Node uses ABI 136, system Node 26.4 uses 147, so neither utilityProcess nor ELECTRON_RUN_AS_NODE removes the mismatch.
+
+2026-12-07: scope added by the user: shared MCP servers. Found 27 chrome-devtools-mcp (~2.3 GB) and 26 backlog MCP (~1 GB+) children of pi-gui main, because pi connects every enabled MCP server per session at session start. Each chrome-devtools-mcp is a Foreground app, so each shows as an 'exec' Dock icon. Decided: pi-gui's bundled MCP servers run once per scope (app-wide for stateless servers, per project for backlog, browser server keeps per-thread isolation), start on first use, stop when idle, never show in the Dock, and do not depend on family runtime processes. The user's own mcp.json servers keep pi's behaviour (lead default, open at approval).
 <!-- SECTION:NOTES:END -->
