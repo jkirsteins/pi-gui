@@ -21,6 +21,7 @@ import { buildDisplayTimelineItems } from "../features/conversation/timeline-tur
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel } from "../features/conversation/composer-panel";
+import { RuntimeStatusLine } from "../features/conversation/runtime-status-line";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
@@ -1199,6 +1200,19 @@ export default function App() {
                   onOpen={() => setScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })}
                 />
               ) : null}
+              <RuntimeStatusLine
+                status={selectedSession.runtimeStatus}
+                onRestart={() => {
+                  void api
+                    ?.restartRuntime({
+                      workspaceId: selectedWorkspace.id,
+                      sessionId: selectedSession.id,
+                    })
+                    .catch((error: unknown) => {
+                      console.error("[renderer] restartRuntime failed", error);
+                    });
+                }}
+              />
               <ComposerPanel
                 key={selectedSessionKey}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
