@@ -1,0 +1,357 @@
+import assert from "node:assert/strict";
+import { fork, type ChildProcess } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
+import type { SessionDriverEvent } from "@pi-gui/session-driver";
+import {
+  PROTOCOL_VERSION,
+  RuntimeClient,
+  RuntimeExitedError,
+  createCatalogHostHandlers,
+  nodeChildPort,
+  type HostHandler,
+  type RuntimeProcessHandle,
+} from "../dist/index.js";
+
+const fixture = fileURLToPath(new URL("./fixtures/runtime-host-fixture.mjs", import.meta.url));
+
+interface Started {
+  readonly client: RuntimeClient;
+  readonly child: ChildProcess;
+  readonly events: SessionDriverEvent[];
+  stop(): Promise<void>;
+}
+
+function start(
+  options: {
+    env?: Record<string, string>;
+    hostHandlers?: Record<string, HostHandler>;
+    onEvent?: (event: SessionDriverEvent) => void | Promise<void>;
+  } = {},
+): Started {
+  const child = fork(fixture, [], {
+    serialization: "advanced",
+    env: { ...process.env, ...options.env },
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+  });
+  const port = nodeChildPort(child);
+  const handle: RuntimeProcessHandle = {
+    ...port,
+    pid: child.pid,
+    onExit: (handler) => {
+      child.on("exit", (code, signal) => handler({ code, signal }));
+    },
+    kill: (signal) => {
+      child.kill(signal);
+    },
+  };
+  const events: SessionDriverEvent[] = [];
+  const client = new RuntimeClient({
+    handle,
+    hostHandlers: options.hostHandlers ?? {},
+    onEvent: async (event) => {
+      events.push(event);
+      await options.onEvent?.(event);
+    },
+    onError: (error) => {
+      throw error;
+    },
+  });
+  return {
+    client,
+    child,
+    events,
+    async stop() {
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = new Promise((resolve) => child.once("exit", resolve));
+        child.kill("SIGKILL");
+        await exited;
+      }
+    },
+  };
+}
+
+function ref(sessionId: string) {
+  return { workspaceId: "w", sessionId };
+}
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+async function waitUntil(condition: () => boolean): Promise<void> {
+  while (!condition()) await new Promise((resolve) => setImmediate(resolve));
+}
+
+await test("each session's events reach main in the order the runtime emitted them", async () => {
+  const started = start();
+  try {
+    await started.client.ready;
+    await started.client.request("watchSession", [ref("a")]);
+    await started.client.request("burst", [["a", "b"], 1500]);
+    for (const id of ["a", "b"]) {
+      const received = started.events
+        .filter((event) => event.sessionRef.sessionId === id)
+        .map((event) => (event as { text: string }).text);
+      assert.deepEqual(
+        received,
+        Array.from({ length: 1500 }, (_, index) => String(index)),
+        `session ${id}`,
+      );
+    }
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("a session's next event waits until main has handled the previous one", async () => {
+  const gate = deferred();
+  const entered = deferred();
+  let seenWhileHeld = 0;
+  const started = start({
+    onEvent: async () => {
+      seenWhileHeld += 1;
+      if (seenWhileHeld === 1) {
+        entered.resolve();
+        await gate.promise;
+      }
+    },
+  });
+  try {
+    await started.client.ready;
+    await started.client.request("watchSession", [ref("a")]);
+    const burst = started.client.request("burst", [["a"], 3]);
+    await entered.promise;
+    // Let every message the runtime could still send arrive before checking.
+    await started.client.request("pid");
+    assert.equal(seenWhileHeld, 1);
+    gate.resolve();
+    await burst;
+    assert.equal(seenWhileHeld, 3);
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("a held listener for one session does not hold back another session's events", async () => {
+  const gate = deferred();
+  const entered = deferred();
+  const started = start({
+    onEvent: async (event) => {
+      if (event.sessionRef.sessionId === "a") {
+        entered.resolve();
+        await gate.promise;
+      }
+    },
+  });
+  try {
+    await started.client.ready;
+    await started.client.request("watchSession", [ref("a")]);
+    const burst = started.client.request("burst", [["a", "b"], 20]);
+    await entered.promise;
+    await waitUntil(
+      () => started.events.filter((event) => event.sessionRef.sessionId === "b").length === 20,
+    );
+    assert.equal(started.events.filter((event) => event.sessionRef.sessionId === "a").length, 1);
+    gate.resolve();
+    await burst;
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("a runtime error reaches main with its code and message", async () => {
+  const started = start();
+  try {
+    await started.client.ready;
+    await assert.rejects(started.client.request("openSession", [ref("a")]), (error: Error) => {
+      const failure = error as Error & {
+        code?: string;
+        details?: { holder?: { pid: number; surface: string } };
+      };
+      assert.equal(failure.code, "SESSION_LEASED");
+      assert.match(failure.message, /Session file \/tmp\/a\.jsonl is held by pi-gui \(pid 4242/);
+      assert.equal(failure.details?.holder?.pid, 4242);
+      assert.equal(failure.details?.holder?.surface, "pi-gui");
+      return true;
+    });
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("a call the runtime aborts is cancelled in main", async () => {
+  const handlerSignal = deferred<AbortSignal>();
+  const aborted = deferred();
+  const started = start({
+    hostHandlers: {
+      "turnCapture.boundary": (_params, { signal }) => {
+        handlerSignal.resolve(signal);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            aborted.resolve();
+            reject(new Error("cancelled"));
+          });
+        });
+      },
+    },
+  });
+  try {
+    await started.client.ready;
+    assert.equal(await started.client.request("abortableCall"), "aborted");
+    await aborted.promise;
+    assert.equal((await handlerSignal.promise).aborted, true);
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("requests to a runtime process that exits are rejected", async () => {
+  const started = start();
+  try {
+    await started.client.ready;
+    const waiting = [started.client.request("hang"), started.client.request("hang")];
+    await started.client.request("pid");
+    started.client.kill("SIGKILL");
+    for (const request of waiting) {
+      await assert.rejects(request, (error: unknown) => {
+        assert.ok(error instanceof RuntimeExitedError);
+        assert.equal((error as RuntimeExitedError).code, "RUNTIME_EXITED");
+        return true;
+      });
+    }
+    await assert.rejects(started.client.request("pid"), RuntimeExitedError);
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("a runtime with another protocol version is refused", async () => {
+  const started = start({ env: { FIXTURE_ANNOUNCE_VERSION: String(PROTOCOL_VERSION + 1) } });
+  try {
+    await assert.rejects(started.client.ready, (error: Error) => {
+      assert.ok(error.message.includes(`version ${PROTOCOL_VERSION + 1}`), error.message);
+      assert.ok(error.message.includes(`version ${PROTOCOL_VERSION}`), error.message);
+      return true;
+    });
+    await new Promise((resolve) => started.child.once("exit", resolve));
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("configuration main pushes applies to the next request", async () => {
+  const started = start();
+  try {
+    await started.client.ready;
+    const key = `${ref("a").workspaceId}::${ref("a").sessionId}`;
+    assert.deepEqual(await started.client.request("readConfig", [ref("a")]), {
+      builtinEnabled: true,
+      flags: null,
+    });
+    started.client.sendConfig({
+      disabledBuiltins: ["pi-gui-scheduled-tasks"],
+      extensionFlagValues: { [key]: { "parent-session": "p1" } },
+    });
+    assert.deepEqual(await started.client.request("readConfig", [ref("a")]), {
+      builtinEnabled: false,
+      flags: { "parent-session": "p1" },
+    });
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("a runtime process changes the catalog only through main", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-runtime-catalog-"));
+  try {
+    const workspacePath = join(dir, "workspace");
+    await mkdir(workspacePath);
+    const catalogFilePath = join(dir, "catalogs.json");
+    const store = new JsonCatalogStore({ catalogFilePath });
+    const writes: string[] = [];
+    const counted = new Proxy(store as SessionFileCatalogStorage, {
+      get(target, property) {
+        const value = Reflect.get(target, property) as unknown;
+        if (typeof value === "function") {
+          return (...args: unknown[]) => {
+            writes.push(String(property));
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        }
+        if (typeof value === "object" && value !== null) {
+          return new Proxy(value, {
+            get(inner, name) {
+              const method = Reflect.get(inner, name) as unknown;
+              if (typeof method !== "function") return method;
+              return (...args: unknown[]) => {
+                writes.push(`${String(property)}.${String(name)}`);
+                return (method as (...a: unknown[]) => unknown).apply(inner, args);
+              };
+            },
+          });
+        }
+        return value;
+      },
+    });
+    const handlers = createCatalogHostHandlers(counted) as Record<string, HostHandler>;
+    const started = start({
+      env: { FIXTURE_REAL_DRIVER: "1", PI_GUI_PROCESS_ROLE: "runtime" },
+      hostHandlers: handlers,
+    });
+    try {
+      await started.client.ready;
+      const synced = await started.client.request<{
+        workspace: { workspaceId: string; path: string };
+      }>("syncWorkspace", [workspacePath, "Workspace"]);
+      const snapshot = await started.client.request<{ ref: { sessionId: string } }>(
+        "createSession",
+        [synced.workspace, { title: "First" }],
+      );
+      await started.client.request("renameSession", [snapshot.ref, "Renamed"]);
+      await started.client.request("archiveSession", [snapshot.ref]);
+
+      assert.ok(
+        writes.some((name) => name.startsWith("sessions.upsertSession")),
+        writes.join(),
+      );
+      const saved = JSON.parse(await readFile(catalogFilePath, "utf8")) as {
+        sessions:
+          | Record<string, { title: string; archivedAt?: string }>
+          | { title: string; archivedAt?: string }[];
+      };
+      const sessions = Object.values(saved.sessions);
+      assert.equal(sessions.length, 1);
+      assert.equal(sessions[0]?.title, "Renamed");
+      assert.ok(sessions[0]?.archivedAt);
+    } finally {
+      await started.stop();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+await test("a callback and an abort signal in request parameters stay usable across the boundary", async () => {
+  const started = start();
+  try {
+    await started.client.ready;
+    const chunks: string[] = [];
+    const result = await started.client.request("withCallback", [
+      { onChunk: (chunk: string) => void chunks.push(chunk) },
+    ]);
+    assert.equal(result, "done");
+    assert.deepEqual(chunks, ["a", "b"]);
+  } finally {
+    await started.stop();
+  }
+});

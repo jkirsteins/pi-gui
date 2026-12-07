@@ -49,3 +49,35 @@ export {
 } from "./bundled-mcp.js";
 export type { BundledMcpServerState, BundledMcpSignInOptions } from "./bundled-mcp.js";
 export type { McpCliResult, RunMcpCliOptions } from "./mcp-cli.js";
+export {
+  PROTOCOL_VERSION,
+  RuntimeExitedError,
+  decodeError,
+  electronParentPort,
+  encodeError,
+  isRuntimeMethod,
+  nodeChildPort,
+  nodeParentPort,
+  runtimeSupervisorMethod,
+  sessionKeyOf,
+} from "./process/protocol.js";
+export type {
+  MainToRuntime,
+  RuntimeConfigUpdate,
+  RuntimePort,
+  RuntimeProcessHandle,
+  RuntimeSupervisorMethod,
+  RuntimeToMain,
+  WireError,
+} from "./process/protocol.js";
+export { RuntimeClient } from "./process/runtime-client.js";
+export type { HostHandler, RuntimeClientOptions } from "./process/runtime-client.js";
+export { RuntimeConfigState, startRuntimeHost } from "./process/runtime-host.js";
+export type {
+  RuntimeDriverLike,
+  RuntimeHost,
+  RuntimeHostOptions,
+  RuntimeHostServices,
+  RuntimeRequestHandler,
+} from "./process/runtime-host.js";
+export { createCatalogHostHandlers, createRemoteCatalogStorage } from "./process/remote-catalog.js";

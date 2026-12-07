@@ -2050,6 +2050,13 @@ export class SessionSupervisor {
     });
   }
 
+  /** Closes every open session; used when the process that holds them is about to exit. */
+  async closeAllSessions(): Promise<void> {
+    for (const record of [...this.records.values()]) {
+      await this.closeSession(record.ref);
+    }
+  }
+
   private async ensureRecord(sessionRef: SessionRef): Promise<ManagedSessionRecord> {
     const key = sessionKey(sessionRef);
     const existing = this.records.get(key);

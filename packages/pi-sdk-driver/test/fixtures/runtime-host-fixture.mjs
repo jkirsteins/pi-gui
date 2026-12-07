@@ -1,0 +1,111 @@
+// Runs the runtime host under plain Node child_process.fork, with a scripted fake driver.
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  PiSdkDriver,
+  SessionLeasedError,
+  createRemoteCatalogStorage,
+  nodeParentPort,
+  startRuntimeHost,
+} from "../../dist/index.js";
+
+const port = nodeParentPort(process);
+let scripted = {};
+
+if (process.env.FIXTURE_ANNOUNCE_VERSION) {
+  port.postMessage({
+    kind: "ready",
+    protocolVersion: Number(process.env.FIXTURE_ANNOUNCE_VERSION),
+    pid: process.pid,
+  });
+  setInterval(() => undefined, 1000);
+} else {
+  startRuntimeHost({
+    port,
+    buildDriver: async (services) => {
+      const listeners = new Set();
+      const emit = async (event) => {
+        for (const listener of listeners) await listener(event);
+      };
+      const ref = (id) => ({ workspaceId: "w", sessionId: id });
+      const fake = {
+        subscribe(_ref, listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        async closeAllSessions() {},
+        async openSession() {
+          throw new SessionLeasedError("/tmp/a.jsonl", {
+            pid: 4242,
+            hostname: "h",
+            startedAt: "2026-01-01T00:00:00.000Z",
+            surface: "pi-gui",
+          });
+        },
+      };
+      scripted = {
+        async burst(sessionIds, count) {
+          await Promise.all(
+            sessionIds.map(async (id) => {
+              for (let index = 0; index < count; index += 1) {
+                await emit({
+                  type: "assistantDelta",
+                  sessionRef: ref(id),
+                  timestamp: "t",
+                  text: String(index),
+                });
+              }
+            }),
+          );
+        },
+        async abortableCall() {
+          const controller = new AbortController();
+          const call = services.callMain("turnCapture.boundary", [{}], {
+            signal: controller.signal,
+          });
+          setImmediate(() => controller.abort());
+          await call.catch(() => undefined);
+          return "aborted";
+        },
+        async hang() {
+          return new Promise(() => undefined);
+        },
+        async readConfig(sessionRef) {
+          return {
+            builtinEnabled: services.config.isBuiltinEnabled("pi-gui-scheduled-tasks"),
+            flags: services.config.extensionFlagValuesFor(sessionRef) ?? null,
+          };
+        },
+        async withCallback(options) {
+          options.onChunk("a");
+          await options.onChunk("b");
+          return "done";
+        },
+        async pid() {
+          return process.pid;
+        },
+      };
+      if (process.env.FIXTURE_REAL_DRIVER) {
+        const agentDir = await mkdtemp(join(tmpdir(), "pi-fixture-agent-"));
+        return new PiSdkDriver({
+          agentDir,
+          catalogStorage: createRemoteCatalogStorage((method, params) =>
+            services.callMain(method, params),
+          ),
+        });
+      }
+      return fake;
+    },
+    extraHandlers: () =>
+      new Proxy(
+        {},
+        {
+          get: (_target, name) =>
+            typeof scripted[name] === "function"
+              ? (params) => scripted[name](...params)
+              : undefined,
+        },
+      ),
+  });
+}
