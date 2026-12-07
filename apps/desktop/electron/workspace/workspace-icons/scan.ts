@@ -17,6 +17,8 @@ export interface WorkspaceIconCandidate {
   readonly kind: WorkspaceIconKind;
   /** Set when the image is inlined in an HTML file; `absolutePath` is then that file. */
   readonly inline?: { readonly extension: "svg" | "png"; readonly bytes: Buffer };
+  /** Position among the inline links of the same file, so equal ranks keep document order. */
+  readonly order?: number;
 }
 
 export interface WorkspaceIconScanOptions {
@@ -42,6 +44,8 @@ export interface WorkspaceIconScanResult {
 export const SCAN_MAX_ENTRIES = 5_000;
 export const SCAN_MAX_DEPTH = 6;
 export const SCAN_MAX_FILE_BYTES = 5 * 1024 * 1024;
+/** Text checks (SVG, HTML) read every byte, so their input stays small. */
+export const SCAN_MAX_TEXT_BYTES = 1024 * 1024;
 
 const RANK: Record<WorkspaceIconKind, number> = {
   appiconset: 1,
@@ -107,7 +111,14 @@ export async function scanWorkspaceIcons(
   };
 
   const usable = (absolutePath: string) =>
-    isUsableFile(absolutePath, maxFileBytes, statFile, noteError);
+    isUsableFile(
+      absolutePath,
+      absolutePath.toLowerCase().endsWith(".svg")
+        ? Math.min(maxFileBytes, SCAN_MAX_TEXT_BYTES)
+        : maxFileBytes,
+      statFile,
+      noteError,
+    );
 
   const add = async (relative: string[], kind: WorkspaceIconKind, absolutePath: string) => {
     if (!(await usable(absolutePath))) return;
@@ -267,10 +278,14 @@ function androidDensity(path: string): number {
 }
 
 function rankCandidates(candidates: WorkspaceIconCandidate[]): WorkspaceIconCandidate[] {
+  const group = (candidate: WorkspaceIconCandidate) =>
+    candidate.inline ? candidate.path.split("#")[0]! : candidate.path;
   return [...candidates].sort(
     (a, b) =>
       a.rank - b.rank ||
       a.path.split("/").length - b.path.split("/").length ||
+      group(a).localeCompare(group(b)) ||
+      (a.order ?? 0) - (b.order ?? 0) ||
       a.path.localeCompare(b.path),
   );
 }
@@ -472,6 +487,7 @@ function decodeDataIcon(
   }
   if (bytes.length === 0 || bytes.length > maxFileBytes) return undefined;
   if (mediaType === "image/svg+xml") {
+    if (bytes.length > SCAN_MAX_TEXT_BYTES) return undefined;
     return isWellFormedSvg(bytes) ? { extension: "svg", bytes } : undefined;
   }
   if (mediaType === "image/png" && base64 && isPngStructureValid(bytes))
@@ -498,7 +514,7 @@ async function readHtmlIcons(input: {
     if (!htmlReal.startsWith(projectReal + sep)) return [];
     const bytes = await readPinnedFile(htmlAbsolute, {
       containedIn: projectPath,
-      maxBytes: maxFileBytes,
+      maxBytes: Math.min(maxFileBytes, SCAN_MAX_TEXT_BYTES),
       ...(input.beforeOpen ? { beforeOpen: input.beforeOpen } : {}),
     });
     if (!bytes) return [];
@@ -509,19 +525,21 @@ async function readHtmlIcons(input: {
   }
 
   const candidates: WorkspaceIconCandidate[] = [];
-  const seenInline = new Set<string>();
+  const inlineCount = { "apple-touch": 0, declared: 0 };
   for (const link of parseIconLinks(html)) {
     if (/^data:/i.test(link.href)) {
-      if (seenInline.has(link.kind)) continue;
+      inlineCount[link.kind] += 1;
+      const position = inlineCount[link.kind];
       const inline = decodeDataIcon(link.href, maxFileBytes);
       if (!inline) continue;
-      seenInline.add(link.kind);
+      const name = link.kind === "apple-touch" ? "apple-touch-icon" : "icon";
       candidates.push({
-        path: `${htmlPath}#${link.kind === "apple-touch" ? "apple-touch-icon" : "icon"}`,
+        path: `${htmlPath}#${name}${position === 1 ? "" : `-${position}`}`,
         absolutePath: htmlAbsolute,
         rank: RANK[link.kind],
         kind: link.kind,
         inline,
+        order: position,
       });
       continue;
     }

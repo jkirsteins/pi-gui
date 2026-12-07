@@ -1,4 +1,4 @@
-import { deflateSync, inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -195,18 +195,6 @@ function chunk(type: string, body: Buffer): Buffer {
   return out;
 }
 
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-
-function crc32(bytes: Uint8Array): number {
-  let c = 0xffffffff;
-  for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff]! ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
 function paeth(a: number, b: number, c: number): number {
   const p = a + b - c;
   const pa = Math.abs(p - a);
@@ -215,14 +203,16 @@ function paeth(a: number, b: number, c: number): number {
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
-/** Checks the chunk structure only: IHDR first with sane values, an IDAT, IEND last, every CRC. */
+/**
+ * Checks the chunk structure only, without decompressing anything: signature, IHDR first with
+ * sane values, every chunk complete with a correct CRC, a non-empty IDAT and IEND last.
+ */
 export function isPngStructureValid(bytes: Uint8Array): boolean {
   if (!isPng(bytes)) return false;
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 8;
   let first = true;
-  let header: { width: number; height: number; depth: number; colorType: number; adam7: boolean };
-  const data: Buffer[] = [];
+  let sawData = false;
   while (offset + 12 <= buffer.length) {
     const length = buffer.readUInt32BE(offset);
     const end = offset + 12 + length;
@@ -242,45 +232,13 @@ export function isPngStructureValid(bytes: Uint8Array): boolean {
       if (buffer[offset + 18] !== 0 || buffer[offset + 19] !== 0 || buffer[offset + 20]! > 1) {
         return false;
       }
-      header = { width, height, depth, colorType, adam7: buffer[offset + 20] === 1 };
       first = false;
     } else if (type === "IDAT") {
-      data.push(buffer.subarray(offset + 8, offset + 8 + length));
+      sawData ||= length > 0;
     } else if (type === "IEND") {
-      return length === 0 && imageDataFits(header!, Buffer.concat(data));
+      return length === 0 && sawData;
     }
     offset = end;
   }
   return false;
-}
-
-/** True when the IDAT bytes inflate to exactly the size the header's dimensions call for. */
-function imageDataFits(
-  header: { width: number; height: number; depth: number; colorType: number; adam7: boolean },
-  compressed: Buffer,
-): boolean {
-  if (compressed.length === 0) return false;
-  const bitsPerPixel = header.depth * ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[header.colorType] ?? 1);
-  const passes = header.adam7
-    ? [
-        [0, 0, 8, 8],
-        [4, 0, 8, 8],
-        [0, 4, 4, 8],
-        [2, 0, 4, 4],
-        [0, 2, 2, 4],
-        [1, 0, 2, 2],
-        [0, 1, 1, 2],
-      ]
-    : [[0, 0, 1, 1]];
-  let expected = 0;
-  for (const [x, y, dx, dy] of passes) {
-    const width = Math.ceil((header.width - x!) / dx!);
-    const height = Math.ceil((header.height - y!) / dy!);
-    if (width > 0 && height > 0) expected += height * (1 + Math.ceil((width * bitsPerPixel) / 8));
-  }
-  try {
-    return inflateSync(compressed, { maxOutputLength: expected + 1 }).length === expected;
-  } catch {
-    return false;
-  }
 }

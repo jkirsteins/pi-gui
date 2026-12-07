@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { crc32, deflateSync } from "node:zlib";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { lstat, mkdir, mkdtemp, opendir, rm, symlink, writeFile } from "node:fs/promises";
@@ -11,7 +11,7 @@ import {
   normalizeIcon,
   normalizeIconBytes,
 } from "../../electron/workspace/workspace-icons/normalize";
-import { encodePng } from "../../electron/workspace/workspace-icons/png";
+import { badFilterPng, flatPng, makePng } from "../helpers/png-fixture";
 import {
   chooseWorkspaceIcons,
   type WorkspaceIconPickRequest,
@@ -371,9 +371,7 @@ test("icons of other projects are not taken", async () => {
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>';
 
-function pngOf(width: number, height: number): Buffer {
-  return encodePng({ width, height, data: new Uint8Array(width * height * 4).fill(255) });
-}
+const pngOf = flatPng;
 
 function tinyPng(): Buffer {
   return pngOf(32, 32);
@@ -399,11 +397,8 @@ test("a base64 png favicon is found", async () => {
   });
   const { candidates } = await scanWorkspaceIcons(root);
   expect(paths(candidates)).toEqual(["public/index.html#icon"]);
-  const icon = await normalizeIconBytes(
-    candidates[0]!.inline!.bytes,
-    candidates[0]!.inline!.extension,
-  );
-  expect(icon?.extension).toBe("png");
+  expect(candidates[0]!.inline?.extension).toBe("png");
+  expect(candidates[0]!.inline?.bytes.equals(tinyPng())).toBe(true);
 });
 
 test("a base64 svg favicon is found", async () => {
@@ -600,25 +595,8 @@ test("a <!-- inside an attribute and link text inside script or style are handle
   expect(paths((await scanWorkspaceIcons(after)).candidates)).toEqual(["index.html#icon"]);
 });
 
-function adam7Png(idat: Buffer = Buffer.from([0, 255, 0, 0, 255])): Buffer {
-  const chunk = (type: string, body: Buffer) => {
-    const out = Buffer.alloc(12 + body.length);
-    out.writeUInt32BE(body.length, 0);
-    out.write(type, 4, "latin1");
-    body.copy(out, 8);
-    out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length);
-    return out;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(1, 0);
-  header.writeUInt32BE(1, 4);
-  header.set([8, 6, 0, 0, 1], 8);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", idat.length === 0 ? idat : deflateSync(idat)),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
+function adam7Png(): Buffer {
+  return makePng(1, 1, { interlace: 1, raw: Buffer.from([0, 255, 0, 0, 255]) });
 }
 
 test("an interlaced png favicon is a candidate and a damaged one is not", async () => {
@@ -660,18 +638,18 @@ test("a link tag cut off by the end of the file is not used", async () => {
   }
 });
 
-test("png data without image data or of the wrong size is not a candidate", async () => {
+test("png data without image data or an end chunk is not a candidate", async () => {
   const uri = (bytes: Buffer) =>
     `<link rel="icon" href="data:image/png;base64,${bytes.toString("base64")}">`;
-  for (const bad of [adam7Png(Buffer.alloc(0)), adam7Png(Buffer.from([0, 255, 0]))]) {
+  const full = pngOf(8, 8);
+  const noEnd = full.subarray(0, full.length - 12);
+  for (const bad of [makePng(8, 8, { idat: Buffer.alloc(0) }), noEnd]) {
     expect(
       (await scanWorkspaceIcons(await project({ "index.html": uri(bad) }))).candidates,
     ).toEqual([]);
   }
-  const root = await project({
-    "index.html": `${uri(adam7Png(Buffer.alloc(0)))}\n${uri(adam7Png())}`,
-  });
-  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual(["index.html#icon"]);
+  const root = await project({ "index.html": `${uri(noEnd)}\n${uri(adam7Png())}` });
+  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual(["index.html#icon-2"]);
 });
 
 test("an svg element with a repeated attribute is rejected", async () => {
@@ -680,4 +658,86 @@ test("an svg element with a repeated attribute is rejected", async () => {
   expect(normalizeIconBytes(svg('width="1" width="2"'), "svg")).toBeUndefined();
   expect(normalizeIconBytes(svg('xmlns:a="x" a:b="1" a:b="2"'), "svg")).toBeUndefined();
   expect(normalizeIconBytes(svg('href="1" xlink:href="2"'), "svg")?.extension).toBe("svg");
+});
+
+const pngLink = (bytes: Buffer, rel = "icon") =>
+  `<link rel="${rel}" href="data:image/png;base64,${bytes.toString("base64")}">`;
+const svgLink = (svg: string, rel = "icon") =>
+  `<link rel="${rel}" href="data:image/svg+xml,${encodeURIComponent(svg)}">`;
+
+test("a compression bomb in index.html is listed without inflating it", async () => {
+  test.setTimeout(60_000);
+  const zeros = Buffer.alloc(1 << 20);
+  // 16384x16384 needs about 2.8 MB of base64, over the 1 MiB index.html limit; 8192x8192 fits.
+  const side = 8_192;
+  const rowBytes = 1 + side * 8;
+  const idat = (await import("node:zlib")).createDeflate();
+  const parts: Buffer[] = [];
+  idat.on("data", (part: Buffer) => parts.push(part));
+  const finished = new Promise<void>((resolve) => idat.on("end", resolve));
+  let remaining = rowBytes * side;
+  while (remaining > 0) {
+    const size = Math.min(remaining, zeros.length);
+    if (!idat.write(zeros.subarray(0, size))) await new Promise((r) => idat.once("drain", r));
+    remaining -= size;
+  }
+  idat.end();
+  await finished;
+  const bomb = makePng(side, side, { idat: Buffer.concat(parts) });
+  expect(bomb.length).toBeLessThan(4 * 1024 * 1024);
+  const root = await project({ "index.html": pngLink(bomb) });
+  const histogram = monitorEventLoopDelay({ resolution: 5 });
+  histogram.enable();
+  const rssBefore = process.memoryUsage().rss;
+  const result = await scanWorkspaceIcons(root);
+  histogram.disable();
+  expect(paths(result.candidates)).toEqual(["index.html#icon"]);
+  expect(histogram.max / 1e6).toBeLessThan(100);
+  expect((process.memoryUsage().rss - rssBefore) / 1024 / 1024).toBeLessThan(100);
+});
+
+test("every inline declaration is listed in order", async () => {
+  const truncated = SVG.slice(0, -6);
+  const root = await project({
+    "index.html": [
+      pngLink(badFilterPng(32, 32)),
+      svgLink(truncated),
+      svgLink(SVG),
+      pngLink(pngOf(32, 32), "apple-touch-icon"),
+    ].join("\n"),
+  });
+  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual([
+    "index.html#apple-touch-icon",
+    "index.html#icon",
+    "index.html#icon-3",
+  ]);
+});
+
+test("same rank inline candidates keep document order", async () => {
+  const root = await project({
+    "index.html": Array.from({ length: 11 }, () => svgLink(SVG)).join("\n"),
+  });
+  const names = paths((await scanWorkspaceIcons(root)).candidates);
+  expect(names[0]).toBe("index.html#icon");
+  expect(names.slice(1)).toEqual(Array.from({ length: 10 }, (_, n) => `index.html#icon-${n + 2}`));
+});
+
+test("svg and index.html files over 1 MiB are skipped", async () => {
+  const padded = (bytes: number) =>
+    `<svg xmlns="http://www.w3.org/2000/svg"><desc>${"x".repeat(bytes)}</desc></svg>`;
+  const big = await project({ "public/favicon.svg": padded(1_500_000) });
+  expect((await scanWorkspaceIcons(big)).candidates).toEqual([]);
+  const small = await project({ "public/favicon.svg": padded(900 * 1024) });
+  expect(paths((await scanWorkspaceIcons(small)).candidates)).toEqual(["public/favicon.svg"]);
+
+  const bigHtml = await project({
+    "index.html": `${svgLink(SVG)}<!-- ${"x".repeat(1_500_000)} -->`,
+  });
+  expect((await scanWorkspaceIcons(bigHtml)).candidates).toEqual([]);
+  const smallHtml = await project({
+    "index.html": `${svgLink(SVG)}<!-- ${"x".repeat(900 * 1024)} -->`,
+  });
+  expect(paths((await scanWorkspaceIcons(smallHtml)).candidates)).toEqual(["index.html#icon"]);
+  const bigInline = await project({ "index.html": svgLink(padded(1_500_000)) });
+  expect((await scanWorkspaceIcons(bigInline)).candidates).toEqual([]);
 });
