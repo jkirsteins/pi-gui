@@ -70,6 +70,7 @@ import {
   SETUP_QUESTION,
 } from "../src/setup.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
+import { turnEndPush } from "../src/turn-end-push.ts";
 import {
   findCheckout,
   readBase,
@@ -93,6 +94,7 @@ function loadAssets(root: string): Assets {
 
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
+const REPORT_TO_PARENT_EVENT = "pi-gui:report-to-parent";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -172,6 +174,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
   let runs = 0;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
+  /** Set when the turn-end push ran in this run's `agent_before_settle`. */
+  let boundaryRan = false;
   /** The setup is offered only before a thread's first run. */
   let firstRunDone = false;
 
@@ -339,6 +343,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
   // A new run in this thread (the user's message, a worker's report) closes an open merge card.
   pi.on("agent_start", async () => {
+    boundaryRan = false;
     runs += 1;
     mergeCard?.abort();
     mergeCard = undefined;
@@ -545,6 +550,81 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       systemPrompt: `${event.systemPrompt}\n\n${sections.join("\n\n")}`,
       ...(message ? { message: { customType: "lifecycle", content: message, display: true } } : {}),
     };
+  });
+
+  function isChildThread(): boolean {
+    const parent = pi.getFlag(PARENT_FLAG);
+    return typeof parent === "string" && parent !== "";
+  }
+
+  /** The report of a turn-end push that could not finish, or undefined. Never throws. */
+  async function turnEndReport(ctx: ExtensionContext): Promise<string | undefined> {
+    try {
+      place ??= await locate(ctx);
+      if (!place?.active) return undefined;
+      const role = assignment.kind === "role" ? assignment.role : "thread";
+      const result = await turnEndPush({
+        exec: nodeExec,
+        worktree: place.checkout.root,
+        primary: place.checkout.primary,
+        role,
+        title: pi.getSessionName() ?? role,
+        sessionId: ctx.sessionManager.getSessionId(),
+      });
+      return result.report;
+    } catch (error) {
+      console.warn("[lifecycle] turn-end push failed:", error);
+      return undefined;
+    }
+  }
+
+  const WORKER_NOTE =
+    "Your lead was told and asks the user. Do not ask the user, and do not retry, merge or discard anything.";
+
+  function tellLead(ctx: ExtensionContext, report: string): void {
+    pi.events.emit(REPORT_TO_PARENT_EVENT, {
+      sessionId: ctx.sessionManager.getSessionId(),
+      message: report,
+    });
+  }
+
+  // The push finishes before the thread is idle; a continuation lets the lead act on a failure.
+  pi.on("agent_before_settle" as never, async (event: { entries?: unknown[] }, ctx: ExtensionContext) => {
+    boundaryRan = true;
+    const report = await turnEndReport(ctx);
+    if (!report) return undefined;
+    const entries = [...(event.entries ?? [])];
+    const note = (content: string) => ({
+      type: "custom_message",
+      customType: "lifecycle-push",
+      content,
+      display: true,
+    });
+    if (isChildThread()) {
+      tellLead(ctx, report);
+      return { entries: [...entries, note(WORKER_NOTE)] };
+    }
+    return {
+      entries: [...entries, note(report)],
+      ...(assignment.kind === "blocked" ? {} : { continue: true }),
+    };
+  });
+
+  // A stopped run skips the boundary. It still pushes, and starts no new turn.
+  pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
+    if (boundaryRan) {
+      boundaryRan = false;
+      return;
+    }
+    void turnEndReport(ctx).then((report) => {
+      if (!report) return;
+      if (isChildThread()) {
+        tellLead(ctx, report);
+        pi.sendMessage({ customType: "lifecycle-push", content: WORKER_NOTE, display: true });
+      } else {
+        pi.sendMessage({ customType: "lifecycle-push", content: report, display: true });
+      }
+    });
   });
 
   let archiveCardOpen = false;
