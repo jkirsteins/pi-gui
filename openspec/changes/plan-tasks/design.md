@@ -43,7 +43,7 @@ Environment Worktree; the selected project has `openspec/config.yaml` (new `Work
 
 ### 6. Plan gates
 
-- **design -> build** (`planToBuild`): fails only when the plan file is missing or holds only whitespace. Runs no command. Then `confirm("Execute this plan: <task>?", <plan file text>, { signal })`. A confirm card with a message and no tabs shows the message as markdown in a scrolling box (`question-card.tsx`, `.question-card__body` has `max-height: min(45vh, 480px); overflow-y: auto`), so the whole plan fits however long it is. No gate-model check. Nothing is stored on approval; editing the plan afterwards does nothing; going back to design and forward again asks again.
+- **design -> build** (`planToBuild`): fails only when the plan file is missing or holds only whitespace. Then `confirm("Execute this plan: <task>?", <plan file text>, { signal })`. A confirm card with a message and no tabs shows the message as markdown in a scrolling box (`question-card.tsx`, `.question-card__body` has `max-height: min(45vh, 480px); overflow-y: auto`), so the whole plan fits however long it is. No gate-model check. Nothing is stored on approval; editing the plan afterwards does nothing; going back to design and forward again asks again.
 - **build -> pr**: `pushedState` only (clean tree, branch pushed, open pull request). No checks, no scope check.
 - Review, monitor and done gates do not depend on the kind.
 - `set_stage` with `change` in a Plan task is refused ("A Plan task has no OpenSpec change"). The Spec path is unchanged.

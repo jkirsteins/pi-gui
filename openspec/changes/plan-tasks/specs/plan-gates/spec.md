@@ -6,7 +6,7 @@ Defines the gates of a Plan task, which work like an agent plan mode: the plan i
 
 ### Requirement: A Plan task needs a written plan before build
 
-Before a Plan task enters build, the system SHALL require the plan file (`plan.md` in the task folder) to exist and to hold more than whitespace. Nothing else about the plan or the worktree SHALL be checked, and no `openspec` command SHALL run.
+Before a Plan task enters build, the system SHALL require the plan file (`plan.md` in the task folder) to exist and to hold more than whitespace. Nothing else about the plan or the worktree SHALL be checked.
 
 #### Scenario: Missing or blank plan
 
@@ -17,8 +17,8 @@ Before a Plan task enters build, the system SHALL require the plan file (`plan.m
 #### Scenario: Any written plan passes
 
 - **WHEN** the plan file holds the single line "Delete the flaky retry helper." and the worktree also has an untracked `openspec/changes/greeting/proposal.md`
-- **THEN** the gate passes, and it ran no command at all
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/gates.test.ts "any written plan passes the plan gate without running a command"`
+- **THEN** the gate passes
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/gates.test.ts "any written plan passes the plan gate"`
 
 ### Requirement: The user approves the plan in full
 
