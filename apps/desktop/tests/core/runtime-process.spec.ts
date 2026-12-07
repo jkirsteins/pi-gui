@@ -318,7 +318,7 @@ test("an extension's environment change stays inside its family", async () => {
     await expect(reply(rig.window, "result: value:").last()).toBeVisible();
     await expect(reply(rig.window, "result: value:from-lead")).toHaveCount(0);
     const child = (await sessionChildren(rig.window))[0]!;
-    await selectSession(rig.window, child.title);
+    await selectById(rig.window, child.id);
     await expect(reply(rig.window, "result: value:from-lead")).toBeVisible();
     await send(rig.window, "tool report_path");
     await expect(reply(rig.window, "PATH:").last()).toBeVisible();
@@ -328,6 +328,17 @@ test("an extension's environment change stays inside its family", async () => {
     await tearDown(rig);
   }
 });
+
+async function selectById(window: Page, sessionId: string): Promise<void> {
+  const state = await getDesktopState(window);
+  const workspace = state.workspaces.find((entry) =>
+    entry.sessions.some((session) => session.id === sessionId),
+  )!;
+  await window.evaluate((target) => globalThis.window.piApp!.selectSession(target), {
+    workspaceId: workspace.id,
+    sessionId,
+  });
+}
 
 async function sessionChildren(window: Page) {
   const state = await getDesktopState(window);
