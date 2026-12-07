@@ -75,7 +75,7 @@ test("the plan checklist asks for failing, unattended checks that cover the goal
   assert.match(prompt, /without a human/i);
   assert.match(prompt, /goal, its steps and what is out of scope/i);
   assert.match(prompt, /every part of the goal is covered/i);
-  assert.match(prompt, /assumption/i);
+  assert.match(prompt, /^\d+\. The plan states no assumption as untested \(/m);
   assert.match(prompt, /Faster suite\./);
   const items = prompt.slice(prompt.indexOf("Checklist:"), prompt.indexOf("Reply with"));
   assert.doesNotMatch(items, /spec|behaviou?r/i);

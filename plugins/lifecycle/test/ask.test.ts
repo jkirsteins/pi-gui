@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 import { planPath } from "../src/state.ts";
 import {
@@ -273,7 +273,7 @@ Make the suite fast.
   assert.match(summary, /Make the suite fast\./);
   assert.match(summary, /`pnpm test:unit`/);
   assert.match(summary, /`pnpm lint`/);
-  assert.match(summary, /plan\.md/);
+  assert.ok(summary.includes(`\`${relative(root, planPath(root))}\``));
   assert.doesNotMatch(summary, /Split the slow file/);
   assert.deepEqual(planTabs(root), [{ label: "Plan", markdown: text }]);
 });

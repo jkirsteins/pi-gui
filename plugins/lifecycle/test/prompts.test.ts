@@ -417,3 +417,14 @@ test("the babysitter and the backlog instructions cover Plan tasks", () => {
   assert.ok(!backlog.includes("means starting its OpenSpec change"));
   assert.ok(backlog.includes("Plan task"));
 });
+
+test("the designer's OpenSpec steps are for Spec tasks, and a Plan records spikes in the plan", () => {
+  const lines = read("designer.md").split("\n");
+  const line = (text: string) => lines.find((l) => l.includes(text)) ?? "";
+  assert.ok(line("openspec new change").startsWith("- In a Spec task,"));
+  assert.ok(line("Every scenario gets its check").length === 0);
+  assert.ok(line("gets its check as a line").startsWith("- In a Spec task,"));
+  const spikes = line("Run spikes");
+  assert.ok(spikes.includes("In a Spec task record the results in `design.md`"));
+  assert.ok(spikes.includes("in a Plan task record them in the plan file"));
+});
