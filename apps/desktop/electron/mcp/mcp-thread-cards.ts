@@ -79,7 +79,7 @@ export interface McpSessionCards {
 const REPORT_WAIT_MS = 5_000;
 
 export const MCP_SEND_BLOCKED_MESSAGE =
-  "The MCP servers on the card above must be signed in, reconnected or skipped first.";
+  "MCP servers in this thread must be signed in, reconnected or skipped before you can send.";
 
 /**
  * The MCP cards of every thread: pi's "MCP servers need attention" warning turned into rows the
@@ -168,7 +168,10 @@ export class McpThreadCards {
       : undefined;
   }
 
-  /** The transcript with the thread's cards placed after the items they follow. */
+  /**
+   * The transcript with the thread's cards placed in it. An open card follows the last item; a
+   * resolved card stays after the item that was last while it was open.
+   */
   placeInto(
     sessionRef: SessionRef,
     transcript: readonly TranscriptMessage[],
@@ -176,15 +179,14 @@ export class McpThreadCards {
   ): readonly TranscriptMessage[] {
     const session = this.sessions.get(sessionKey(sessionRef));
     if (!session || session.cards.length === 0) return transcript;
-    if (transcriptLoaded) {
-      for (const card of session.cards) {
-        if (card.anchor === "pending") {
-          const last = transcript.at(-1);
-          card.anchor = last ? { after: last.id } : "start";
-        }
-      }
-    }
     const items = session.cards.map((card) => this.itemOf(sessionRef, card));
+    if (transcriptLoaded) {
+      const last = transcript.at(-1);
+      const tail: McpCardAnchor = last ? { after: last.id } : "start";
+      session.cards.forEach((card, index) => {
+        if (!items[index]!.resolved || card.anchor === "pending") card.anchor = tail;
+      });
+    }
     const placed = session.placed;
     if (
       placed &&
@@ -203,7 +205,8 @@ export class McpThreadCards {
     session.cards.forEach((card, index) => {
       const item = items[index]!;
       const { anchor } = card;
-      if (anchor === "start") atStart.push(item);
+      if (!item.resolved) atEnd.push(item);
+      else if (anchor === "start") atStart.push(item);
       else if (typeof anchor === "object" && known.has(anchor.after)) {
         after.set(anchor.after, [...(after.get(anchor.after) ?? []), item]);
       } else atEnd.push(item);
