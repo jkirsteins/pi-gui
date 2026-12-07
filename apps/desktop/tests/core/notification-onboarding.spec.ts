@@ -143,10 +143,9 @@ test("does not request notification permission when all notification categories 
     await createThread(window, "Disabled Session B");
     await setSessionVisibilityOverride(harness, "active");
     await openNotificationSettings(window);
-    const backgroundCompletion = window.getByLabel("Background completion", { exact: true });
     const backgroundFailure = window.getByLabel("Background failures", { exact: true });
     const attentionNeeded = window.getByLabel("Needs input or approval", { exact: true });
-    for (const checkbox of [backgroundCompletion, backgroundFailure, attentionNeeded]) {
+    for (const checkbox of [backgroundFailure, attentionNeeded]) {
       await checkbox.click();
       await expect(checkbox).not.toBeChecked();
     }

@@ -36,6 +36,7 @@ test("set_stage asks to approve the design with the change as tabs", async () =>
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    events: { emit: () => true },
     getSessionName: () => undefined,
     setSessionName: () => {},
     appendEntry: () => {},
