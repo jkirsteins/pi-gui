@@ -1,31 +1,126 @@
 import type { InlineExtension, McpServerConfig } from "@earendil-works/pi-coding-agent";
 
+/** How many copies of a shared server run: one for the app, per project, or per thread. */
+export type SharedMcpScope = "app" | "project" | "thread";
+
 /** An MCP server the app adds to every session, as `pi.registerMcpServer()` takes it. */
 export interface BundledMcpServer {
   readonly name: string;
   readonly config: McpServerConfig;
+  /** Set on a local server the app runs once per scope instead of once per session. */
+  readonly scope?: SharedMcpScope;
 }
 
 /** The bundled servers that are switched on; read each time a session loads or reloads. */
 export type BundledMcpServers = () => readonly BundledMcpServer[];
 
+/** Where a session reaches a shared server: the hub's URL and the header that lets it in. */
+export interface SharedMcpServerAddress {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+/** What an extension offers on pi's event bus as `pi-gui:shared-mcp-server`. */
+export interface SharedMcpServerOffer {
+  readonly name: string;
+  readonly scope: SharedMcpScope;
+  readonly project: string;
+  readonly config: McpServerConfig;
+  /** Called, before `emit` returns, with the address when the app takes the offer. */
+  readonly accept: (address: Promise<SharedMcpServerAddress>) => void;
+}
+
+export type SharedMcpServerRequest =
+  | {
+      readonly name: string;
+      readonly session: { readonly sessionId: string; readonly cwd: string };
+    }
+  | { readonly name: string; readonly offer: Omit<SharedMcpServerOffer, "accept"> };
+
+/** The app's answer: the address of the server, or undefined when it does not take the request. */
+export type SharedMcpServer = (
+  request: SharedMcpServerRequest,
+) => Promise<SharedMcpServerAddress> | undefined;
+
+export const SHARED_MCP_SERVER_EVENT = "pi-gui:shared-mcp-server";
+
 /**
  * Registers the app's bundled MCP servers with `pi.registerMcpServer()`, so pi's `mcp` extension
  * connects them next to the `mcp.json` servers. pi gives an `mcp.json` server of the same name
  * precedence. Registrations are not saved, so every load registers again with the current list.
+ *
+ * A server with a scope is registered when the session starts, by the address `sharedMcpServer`
+ * gives; when it gives none, the server runs as a local command of this session. The extension also
+ * passes `pi-gui:shared-mcp-server` offers from pi's event bus to `sharedMcpServer`.
  */
-export function bundledMcpExtension(servers: BundledMcpServers): InlineExtension {
+export function bundledMcpExtension(
+  servers: BundledMcpServers,
+  sharedMcpServer?: SharedMcpServer,
+): InlineExtension {
   return {
     name: "pi-gui-bundled-mcp",
     hidden: true,
     factory: (pi) => {
+      const scoped: BundledMcpServer[] = [];
       for (const server of servers()) {
+        if (server.scope && "command" in server.config) {
+          scoped.push(server);
+          continue;
+        }
         try {
           pi.registerMcpServer(server.name, server.config);
         } catch (error) {
           console.warn(`[pi-gui] bundled MCP server "${server.name}" not registered:`, error);
         }
       }
+
+      pi.events.on(SHARED_MCP_SERVER_EVENT, (event) => {
+        const offer = event as Partial<SharedMcpServerOffer> | undefined;
+        if (!offer?.name || typeof offer.accept !== "function") return;
+        const { accept, ...request } = offer as SharedMcpServerOffer;
+        try {
+          const address = sharedMcpServer?.({ name: request.name, offer: request });
+          if (address) accept(address);
+        } catch (error) {
+          console.warn(`[pi-gui] shared MCP server offer "${request.name}" failed:`, error);
+        }
+      });
+
+      if (scoped.length === 0) return;
+      pi.on("session_start", async (_event, ctx) => {
+        const session = {
+          sessionId: ctx.sessionManager.getSessionId(),
+          cwd: ctx.sessionManager.getCwd?.() ?? ctx.cwd,
+        };
+        await Promise.all(
+          scoped.map(async (server) => {
+            try {
+              const address = await sharedMcpServer?.({ name: server.name, session });
+              pi.registerMcpServer(
+                server.name,
+                address ? sharedConfig(server.config, address) : server.config,
+              );
+            } catch (error) {
+              console.warn(`[pi-gui] bundled MCP server "${server.name}" not registered:`, error);
+            }
+          }),
+        );
+      });
     },
   };
+}
+
+/** The server's config with its command replaced by the address that reaches it. */
+export function sharedConfig(
+  config: McpServerConfig,
+  address: SharedMcpServerAddress,
+): McpServerConfig {
+  const {
+    command: _command,
+    args: _args,
+    env: _env,
+    cwd: _cwd,
+    ...kept
+  } = config as McpServerConfig & Record<string, unknown>;
+  return { ...kept, url: address.url, headers: { ...address.headers } } as McpServerConfig;
 }
