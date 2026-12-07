@@ -123,6 +123,15 @@
   margin: 0 auto;
 }
 
+.empty-panel__project-icon {
+  width: 48px;
+  height: 48px;
+  margin-top: 4px;
+  border-radius: 10px;
+  object-fit: contain;
+  user-select: none;
+}
+
 .empty-panel__meta {
   display: flex;
   flex-wrap: wrap;

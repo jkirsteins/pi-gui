@@ -126,17 +126,20 @@ export function buildWorkspaceRecords(
   lastViewedAtBySession: Map<string, string>,
   lastInteractedAtBySession: Map<string, string>,
   pinnedAtBySession: Map<string, string>,
+  iconUrlFor: (workspaceId: string) => string | undefined,
 ): WorkspaceRecord[] {
   const workspaceRoots = resolveWorkspaceRoots(workspaces, worktrees);
 
   return workspaces.map((workspace) => {
     const rootWorkspaceId = workspaceRoots.get(workspace.workspaceId);
+    const iconUrl = iconUrlFor(rootWorkspaceId ?? workspace.workspaceId);
 
     return {
       id: workspace.workspaceId,
       name: workspace.displayName,
       path: workspace.path,
       lastOpenedAt: workspace.lastOpenedAt,
+      ...(iconUrl ? { iconUrl } : {}),
       kind: rootWorkspaceId ? "worktree" : "primary",
       isGitRepository:
         Boolean(rootWorkspaceId) ||

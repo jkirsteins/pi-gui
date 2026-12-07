@@ -57,6 +57,7 @@ import {
   useClaudeCodeStatus,
 } from "../claude-code/use-claude-code-status";
 import { useMcpStatus } from "../mcp/use-mcp-status";
+import { WorkspaceProjectIcon } from "./workspace-project-icon";
 import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle, type ThreadStage } from "./stage-title";
@@ -907,6 +908,9 @@ function WorkspaceFolderContent(
               </span>
             ) : null}
           </span>
+          {workspace.iconUrl ? (
+            <WorkspaceProjectIcon className="workspace-row__project-icon" url={workspace.iconUrl} />
+          ) : null}
           <span className="workspace-row__name">{workspace.name}</span>
         </button>
         <span className="workspace-row__actions">
@@ -996,6 +1000,26 @@ function WorkspaceFolderContent(
                   }
                 >
                   Edit name
+                </button>
+                {workspace.iconUrl ? (
+                  <button
+                    className="workspace-menu__item"
+                    type="button"
+                    onClick={(event) =>
+                      wsMenu.runWorkspaceMenuAction(event, () => wsMenu.hideIcon(workspace))
+                    }
+                  >
+                    Hide icon
+                  </button>
+                ) : null}
+                <button
+                  className="workspace-menu__item"
+                  type="button"
+                  onClick={(event) =>
+                    wsMenu.runWorkspaceMenuAction(event, () => wsMenu.detectIcon(workspace))
+                  }
+                >
+                  Detect icon again
                 </button>
                 <button
                   className="workspace-menu__item workspace-menu__item--danger"

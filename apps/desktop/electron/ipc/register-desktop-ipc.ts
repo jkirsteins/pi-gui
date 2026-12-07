@@ -93,6 +93,8 @@ type WorkspaceOwner = Pick<
   | "selectWorkspace"
   | "renameWorkspace"
   | "removeWorkspace"
+  | "hideWorkspaceIcon"
+  | "detectWorkspaceIcon"
   | "reorderWorkspaces"
   | "createWorktree"
   | "removeWorktree"
@@ -375,6 +377,16 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.removeWorkspace, (event, rawWorkspaceId: unknown) =>
     run(event, () =>
       owners.workspace.removeWorkspace(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
+    ),
+  );
+  ipcMain.handle(desktopIpc.hideWorkspaceIcon, (event, rawWorkspaceId: unknown) =>
+    run(event, () =>
+      owners.workspace.hideWorkspaceIcon(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
+    ),
+  );
+  ipcMain.handle(desktopIpc.detectWorkspaceIcon, (event, rawWorkspaceId: unknown) =>
+    run(event, () =>
+      owners.workspace.detectWorkspaceIcon(expectNonEmptyString(rawWorkspaceId, "workspaceId")),
     ),
   );
   ipcMain.handle(desktopIpc.reorderWorkspaces, (event, rawOrder: unknown) =>
