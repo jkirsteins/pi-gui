@@ -277,19 +277,24 @@ test("a review on the fallback model is reported to the lead and the user", () =
 
 test("the always-push rule says the plugin pushes at turn end and agents still push", () => {
   const rule = /^6\. Always push\..*$/m.exec(read("always.md"))?.[0] ?? "";
-  assert.match(rule, /when a turn ends the plugin commits/i);
-  assert.match(rule, /designer, implementer, babysitter/);
-  assert.match(rule, /not (for )?the lead or the reviewer/i);
+  assert.match(rule, /when a turn ends the plugin commits what is left in the worktree/i);
+  assert.match(rule, /designer, implementer, babysitter or a thread with no role/);
+  assert.match(rule, /not for the lead or the reviewer/i);
   assert.match(rule, /pushes the worktree's commits for every role/i);
   assert.match(rule, /pushes the primary checkout's commits/i);
-  assert.match(rule, /still commit and push yourself/i);
-  assert.match(rule, /goes to the lead, who asks the user/i);
+  assert.match(rule, /You still commit and push yourself as before/i);
+  assert.match(
+    rule,
+    /A push the plugin cannot make goes to the lead, who asks the user; a worker never asks the user about it\./,
+  );
 });
 
 test("the backlog instructions say the plugin pushes backlog commits at turn end", () => {
   const line = /^- Use the backlog tools.*$/m.exec(read("backlog.md"))?.[0] ?? "";
-  assert.match(line, /commit them there/);
-  assert.match(line, /plugin pushes those commits when the turn ends/);
+  assert.match(
+    line,
+    /in the repository's primary checkout and commit them there; the plugin pushes those commits when the turn ends\./,
+  );
 });
 
 test("the designer leaves commits to the plugin at turn end", () => {
@@ -301,8 +306,13 @@ test("the designer leaves commits to the plugin at turn end", () => {
 
 test("the lead asks the user about work the plugin could not push", () => {
   const push = section(read("lead.md"), "Work the plugin could not push");
-  assert.match(push, /`ask_user`/);
-  assert.match(push, /retry, merge or discard nothing before/i);
-  assert.match(push, /leaves (that|the) checkout alone until it is pushed by hand/i);
-  assert.match(push, /carry out the answer/i);
+  assert.match(push, /Push failed at the end of a turn/);
+  assert.match(push, /Ask the user how to proceed with `ask_user`/);
+  assert.match(push, /Retry, merge or discard nothing before the answer/i);
+  assert.match(push, /leaves that checkout alone until it is pushed by hand/i);
+  assert.match(
+    push,
+    /Carry out the answer within your own rules: for example merge the base branch into the branch \(never rebase or force-push\) and push, or tell the worker to\./,
+  );
+  assert.match(push, /Never discard commits unless the user says so/);
 });
