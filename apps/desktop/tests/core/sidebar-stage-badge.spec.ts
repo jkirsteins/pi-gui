@@ -21,6 +21,7 @@ import {
 
 const BADGE_TITLE = "[Design] Default to worktree";
 const DONE_TITLE = "[Done] Ship the pill";
+const MERGED_TITLE = "[Merged] Land the pill";
 const CLOSED_TITLE = "[Closed] Drop the pill";
 const READY_TITLE = "[Ready] Merge the pill";
 const OTHER_TITLE = "Plain sibling thread";
@@ -63,6 +64,11 @@ async function launchWithBadges(name: string) {
     userText: "Synthetic closed thread",
     assistantText: "Closed reply",
   });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: MERGED_TITLE,
+    userText: "Synthetic merged thread",
+    assistantText: "Merged reply",
+  });
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [workspacePath],
@@ -71,6 +77,7 @@ async function launchWithBadges(name: string) {
   });
   const window = await harness.firstWindow();
   await waitForWorkspaceByPath(window, workspacePath);
+  await showAllThreads(window);
   const designRow = window
     .locator(".session-row")
     .filter({ has: window.locator(".session-row__stage--design") });
@@ -80,9 +87,12 @@ async function launchWithBadges(name: string) {
   const closedRow = window
     .locator(".session-row")
     .filter({ has: window.locator(".session-row__stage--closed") });
+  const mergedRow = window
+    .locator(".session-row")
+    .filter({ has: window.locator(".session-row__stage--merged") });
   const otherRow = window.locator(".session-row", { hasText: OTHER_TITLE });
   await expect(designRow.locator(".session-row__stage")).toHaveText("Design");
-  return { harness, window, designRow, doneRow, closedRow, otherRow };
+  return { harness, window, designRow, doneRow, closedRow, mergedRow, otherRow };
 }
 
 async function applyTheme(
@@ -101,13 +111,20 @@ async function applyTheme(
   await expect(window.getByLabel("Color preset")).toHaveValue(presetId);
   await window.getByRole("button", { name: "Back to app" }).click();
   await expect(window.locator(".main")).toBeVisible();
+  await showAllThreads(window);
+}
+
+/** The sidebar lists five threads until it is expanded; the badge threads are six. */
+async function showAllThreads(window: Page) {
+  const showMore = window.getByRole("button", { name: /^Show more/ });
+  if (await showMore.count()) await showMore.first().click();
 }
 
 async function settle(window: Page) {
   await window.mouse.move(1, 1);
-  // A row that re-renders when its thread's runtime reports ready cancels its transitions;
-  // cancelled counts as done here.
   await window.evaluate(() =>
+    // A row that re-renders when its thread's runtime reports ready cancels its transitions;
+    // cancelled counts as done here.
     Promise.allSettled(document.getAnimations().map((animation) => animation.finished)),
   );
 }
@@ -117,9 +134,8 @@ async function expectLegibleBadge(
   stages: readonly string[],
 ): Promise<void> {
   test.setTimeout(180_000);
-  const { harness, window, designRow, doneRow, closedRow, otherRow } = await launchWithBadges(
-    `stage-badge-${variant}`,
-  );
+  const { harness, window, designRow, doneRow, closedRow, mergedRow, otherRow } =
+    await launchWithBadges(`stage-badge-${variant}`);
 
   try {
     for (const preset of themePresets) {
@@ -129,6 +145,7 @@ async function expectLegibleBadge(
         [designRow, "design row selected"],
         [doneRow, "done row selected"],
         [closedRow, "closed row selected"],
+        [mergedRow, "merged row selected"],
         [otherRow, "unselected"],
       ] as const) {
         await selected.locator(".session-row__select").click();
@@ -180,9 +197,17 @@ test("done badge has the same pill shape as other stages", async () => {
   }
 });
 
-test("closed badge reads done with the same pill shape", async () => {
+test("closed badge reads closed with the same pill shape", async () => {
+  await expectBadgeShape("closed", "Closed");
+});
+
+test("merged badge reads merged with the same pill shape", async () => {
+  await expectBadgeShape("merged", "Merged");
+});
+
+async function expectBadgeShape(stage: "closed" | "merged", word: string): Promise<void> {
   test.setTimeout(180_000);
-  const { harness, window } = await launchWithBadges("stage-badge-closed-shape");
+  const { harness, window } = await launchWithBadges(`stage-badge-${stage}-shape`);
   try {
     const metrics = (selector: string) =>
       window.locator(selector).evaluate((el) => {
@@ -204,16 +229,16 @@ test("closed badge reads done with the same pill shape", async () => {
         };
       });
     const design = await metrics(".session-row__stage--design");
-    const closed = await metrics(".session-row__stage--closed");
-    expect(closed.text).toBe("Done");
-    expect(closed.title).toBe("Stage: Done, closed without merging");
-    expect(closed.label).toBe("Stage: Done, closed without merging");
-    expect(closed.svgs).toBe(0);
-    expect(closed.box).toEqual(design.box);
+    const badge = await metrics(`.session-row__stage--${stage}`);
+    expect(badge.text).toBe(word);
+    expect(badge.title).toBe(`Stage: ${word}`);
+    expect(badge.label).toBe(`Stage: ${word}`);
+    expect(badge.svgs).toBe(0);
+    expect(badge.box).toEqual(design.box);
   } finally {
     await harness.close();
   }
-});
+}
 
 test("closed badge is red in every theme", async () => {
   await expectBadgeColors("closed");
@@ -222,6 +247,15 @@ test("closed badge is red in every theme", async () => {
 test("closed badge text is legible", async () => {
   await expectLegibleBadge("light", ["closed"]);
   await expectLegibleBadge("dark", ["closed"]);
+});
+
+test("merged badge is purple in every theme", async () => {
+  await expectBadgeColors("merged");
+});
+
+test("merged badge text is legible", async () => {
+  await expectLegibleBadge("light", ["merged"]);
+  await expectLegibleBadge("dark", ["merged"]);
 });
 
 test("done badge is green in every theme", async () => {
@@ -236,7 +270,9 @@ test("ready badge keeps neutral colors", async () => {
   await expectBadgeColors("ready");
 });
 
-async function expectBadgeColors(stage: "design" | "done" | "ready" | "closed"): Promise<void> {
+async function expectBadgeColors(
+  stage: "design" | "done" | "ready" | "closed" | "merged",
+): Promise<void> {
   test.setTimeout(300_000);
   const { harness, window, otherRow } = await launchWithBadges(`stage-badge-colors-${stage}`);
   try {
@@ -251,7 +287,14 @@ async function expectBadgeColors(stage: "design" | "done" | "ready" | "closed"):
           const cs = getComputedStyle(el);
           return { border: cs.borderTopColor, text: cs.color, background: cs.backgroundColor };
         });
-        const accent = stage === "done" ? "--success" : stage === "closed" ? "--error" : undefined;
+        const accent =
+          stage === "done"
+            ? "--success"
+            : stage === "closed"
+              ? "--error"
+              : stage === "merged"
+                ? "--merged"
+                : undefined;
         const expectedBorder = accent ? tokens[accent]! : tokens["--line-strong"]!;
         const expectedText = accent
           ? mix(tokens[accent]!, tokens["--text-strong"]!, 0.6)

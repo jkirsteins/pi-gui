@@ -782,7 +782,7 @@
 .session-row__title-line {
   min-width: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
 }
 
 .session-row__title {
@@ -1194,6 +1194,11 @@
   color: color-mix(in srgb, var(--success) 40%, var(--text-strong));
 }
 
+.session-row__stage--merged {
+  border-color: var(--merged);
+  color: color-mix(in srgb, var(--merged) 40%, var(--text-strong));
+}
+
 .session-row__stage--closed {
   border-color: var(--error);
   color: color-mix(in srgb, var(--error) 40%, var(--text-strong));
@@ -1207,6 +1212,10 @@
   height: 12px;
   margin-left: 6px;
   color: var(--muted-soft);
+}
+
+.session-row__model-mark[data-model-mark="openai"] {
+  color: var(--text-strong);
 }
 
 .session-row__model-mark svg {

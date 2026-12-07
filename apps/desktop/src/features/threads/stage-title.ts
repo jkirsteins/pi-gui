@@ -8,6 +8,7 @@ const STAGES = [
   "Monitor",
   "Ready",
   "Done",
+  "Merged",
   "Closed",
 ] as const;
 export type ThreadStage = (typeof STAGES)[number];

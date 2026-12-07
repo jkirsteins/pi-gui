@@ -156,3 +156,30 @@ contracts. `context-rail` covers turn timing markers. The viewport spec records 
 timing is diagnostic, not a shared-runner CI threshold. The real-provider verification recipe
 also checks reading during active streaming and retains `scroll-frames.json`. Row anchors
 preserve offsets; they do not preserve the exact word after reflow within a large message.
+
+## Renderer actions
+
+A renderer action that calls main goes through `runStateAction` in
+[`apps/desktop/src/app/actions/use-desktop-actions.ts`](../apps/desktop/src/app/actions/use-desktop-actions.ts),
+which never rejects and returns an outcome (`skipped`, `succeeded`, `failed`).
+
+- The tracker ([`action-tracker.ts`](../apps/desktop/src/app/actions/action-tracker.ts)) keeps one
+  status per key (idle, pending, failed). A second start of a pending key runs nothing. The
+  spinner appears only after 150 ms. Keys name the change and its target
+  ([`action-keys.ts`](../apps/desktop/src/app/actions/action-keys.ts)), so a row, a menu item and a
+  shortcut all see the same pending state. Errors show inline (`ActionErrorAlert`) until dismissed
+  or the key starts again, without Electron's "Error invoking remote method" prefix.
+- An optional `optimistic` patch is shown on top of the live state by the hydration model
+  (`overlaidSnapshot` in `desktop-app-state.ts`), so a newer pushed state does not undo it. It is
+  dropped when the action settles; success shows main's answer, failure shows main's current value.
+  Patches are pure and use `patchSession` and `patchWorkspace` from `state-patches.ts`.
+- Main marks the answer of the request whose own work failed with `actionError`
+  ([`action-error-scope.ts`](../apps/desktop/electron/application/action-error-scope.ts), an
+  `AsyncLocalStorage` scope applied in `register-desktop-ipc.ts`). It is never stored or pushed,
+  and the renderer does not infer failure from the global `lastError`.
+- Core specs slow, hold or fail main's handlers with `slowMainIpc`, `releaseMainIpc`,
+  `waitForMainIpcCalls`, `readMainIpcCalls` and `clearSlowMainIpc` in `tests/helpers/electron-app.ts`.
+  The control lives only in the test helpers; app sources must not mention it.
+
+Actions not yet moved to the helper still use `updateSnapshot`; see the call-site survey in
+`openspec/changes/responsive-action-foundation/design.md`.
