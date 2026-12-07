@@ -4,7 +4,7 @@ title: Pause running threads when machine load is high to keep throughput optima
 status: To Do
 assignee: []
 created_date: '2026-12-06T23:31:26Z'
-updated_date: '2026-12-07T11:06:23Z'
+updated_date: '2026-12-07T11:06:28Z'
 labels:
   - scheduling
   - performance
@@ -40,6 +40,8 @@ Open questions for whoever picks this up:
 - [ ] #3 The thread the user is currently viewing or typing in is never auto-paused
 - [ ] #4 The sidebar and thread header show a clear paused-for-load state, and the user can resume a thread manually
 - [ ] #5 Threshold and behaviour (on/off, limits) are configurable in Settings
+- [ ] #6 A configurable cap limits how many turns run at once across all threads; a thread over the cap shows 'Waiting for a free slot' and starts when a slot frees, with no lost messages
+- [ ] #7 Idle threads and threads waiting for the user do not count against the cap
 <!-- AC:END -->
 
 ## Implementation Notes
