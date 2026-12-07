@@ -1,3 +1,4 @@
+import type { Dir } from "node:fs";
 import { lstat, opendir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
@@ -15,15 +16,21 @@ export interface WorkspaceIconCandidate {
 
 export interface WorkspaceIconScanOptions {
   readonly maxEntries?: number;
-  readonly maxMilliseconds?: number;
   readonly maxDepth?: number;
   readonly maxFileBytes?: number;
   /** ICNS files can only be converted on macOS, so elsewhere they are not candidates. */
   readonly allowIcns?: boolean;
+  /** Opens a folder for listing; tests replace it to simulate read errors. */
+  readonly openDirectory?: (path: string) => Promise<Dir>;
+}
+
+export interface WorkspaceIconScanResult {
+  readonly candidates: WorkspaceIconCandidate[];
+  /** True when a read failed for a reason that may go away, so the result may be missing icons. */
+  readonly incomplete: boolean;
 }
 
 export const SCAN_MAX_ENTRIES = 5_000;
-export const SCAN_MAX_MILLISECONDS = 2_000;
 export const SCAN_MAX_DEPTH = 6;
 export const SCAN_MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -65,9 +72,9 @@ const ANDROID_DENSITY = ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"];
 export async function scanWorkspaceIcons(
   projectPath: string,
   options: WorkspaceIconScanOptions = {},
-): Promise<WorkspaceIconCandidate[]> {
+): Promise<WorkspaceIconScanResult> {
   const maxEntries = options.maxEntries ?? SCAN_MAX_ENTRIES;
-  const deadline = Date.now() + (options.maxMilliseconds ?? SCAN_MAX_MILLISECONDS);
+  const openDirectory = options.openDirectory ?? opendir;
   const maxDepth = options.maxDepth ?? SCAN_MAX_DEPTH;
   const maxFileBytes = options.maxFileBytes ?? SCAN_MAX_FILE_BYTES;
   const allowIcns = options.allowIcns ?? process.platform === "darwin";
@@ -82,7 +89,11 @@ export async function scanWorkspaceIcons(
 
   const found: WorkspaceIconCandidate[] = [];
   let visited = 0;
-  const budgetLeft = () => visited < maxEntries && Date.now() < deadline;
+  let incomplete = false;
+  const budgetLeft = () => visited < maxEntries;
+  const noteError = (error: unknown) => {
+    if (!isStableReadError(error)) incomplete = true;
+  };
 
   const add = async (relative: string[], kind: WorkspaceIconKind, absolutePath: string) => {
     if (!(await isUsableFile(absolutePath, maxFileBytes))) return;
@@ -101,8 +112,10 @@ export async function scanWorkspaceIcons(
       if (!budgetLeft()) break;
       let handle;
       try {
-        handle = await opendir(directory.absolute);
-      } catch {
+        handle = await openDirectory(directory.absolute);
+      } catch (error) {
+        if (directory.relative.length === 0) incomplete = true;
+        else noteError(error);
         continue;
       }
       const directoryName = directory.relative[directory.relative.length - 1]?.toLowerCase() ?? "";
@@ -119,7 +132,7 @@ export async function scanWorkspaceIcons(
           if (entry.isDirectory()) {
             if (name.startsWith(".") || IGNORED_DIRECTORIES.has(lower)) continue;
             if (lower.endsWith(".appiconset")) {
-              const icon = await resolveAppIcon(absolute, maxFileBytes);
+              const icon = await resolveAppIcon(absolute, maxFileBytes, openDirectory, noteError);
               if (icon) await add([...relative, icon], "appiconset", join(absolute, icon));
               continue;
             }
@@ -136,6 +149,8 @@ export async function scanWorkspaceIcons(
           const kind = classify({ stem, extension, directoryName, parentName, relative });
           if (kind) await add(relative, kind, absolute);
         }
+      } catch (error) {
+        noteError(error);
       } finally {
         await handle.close().catch(() => undefined);
       }
@@ -143,7 +158,14 @@ export async function scanWorkspaceIcons(
     level = next;
   }
 
-  return rankCandidates(dedupeAndroidDensities(found));
+  return { candidates: rankCandidates(dedupeAndroidDensities(found)), incomplete };
+}
+
+const STABLE_READ_ERRORS = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"]);
+
+function isStableReadError(error: unknown): boolean {
+  const code = isRecord(error) ? error.code : undefined;
+  return typeof code === "string" && STABLE_READ_ERRORS.has(code);
 }
 
 function classify(input: {
@@ -165,7 +187,7 @@ function classify(input: {
   if (directoryName.startsWith("mipmap-") && stem === "ic_launcher" && extension === "png") {
     return "android";
   }
-  if (stem === "favicon") return "favicon";
+  if (/^favicon([-_].+)?$/.test(stem)) return "favicon";
   if (/^(logo|icon)([-_@.]?[a-z0-9]+)?$/.test(stem) && extension !== "ico") {
     if (input.relative.length === 1 || ASSET_DIRECTORIES.has(directoryName)) return "logo";
   }
@@ -215,12 +237,24 @@ async function isUsableFile(absolutePath: string, maxFileBytes: number): Promise
 }
 
 /** The largest image named by an AppIcon set's `Contents.json`, else its largest file. */
-async function resolveAppIcon(setPath: string, maxFileBytes: number): Promise<string | undefined> {
+async function resolveAppIcon(
+  setPath: string,
+  maxFileBytes: number,
+  openDirectory: (path: string) => Promise<Dir>,
+  noteError: (error: unknown) => void,
+): Promise<string | undefined> {
   let best: { readonly filename: string; readonly pixels: number } | undefined;
   try {
     const contentsPath = join(setPath, "Contents.json");
     if (!(await isUsableFile(contentsPath, maxFileBytes))) throw new Error("no Contents.json");
-    const contents = JSON.parse(await readFile(contentsPath, "utf8")) as unknown;
+    let text: string;
+    try {
+      text = await readFile(contentsPath, "utf8");
+    } catch (error) {
+      noteError(error);
+      throw error;
+    }
+    const contents = JSON.parse(text) as unknown;
     const images = isRecord(contents) && Array.isArray(contents.images) ? contents.images : [];
     for (const image of images) {
       if (!isRecord(image) || typeof image.filename !== "string") continue;
@@ -237,7 +271,7 @@ async function resolveAppIcon(setPath: string, maxFileBytes: number): Promise<st
 
   let largest: { readonly filename: string; readonly bytes: number } | undefined;
   try {
-    const handle = await opendir(setPath);
+    const handle = await openDirectory(setPath);
     for await (const entry of handle) {
       if (!entry.isFile() || !/\.(png|jpe?g)$/i.test(entry.name)) continue;
       const info = await lstat(join(setPath, entry.name));
@@ -245,7 +279,8 @@ async function resolveAppIcon(setPath: string, maxFileBytes: number): Promise<st
         largest = { filename: entry.name, bytes: info.size };
       }
     }
-  } catch {
+  } catch (error) {
+    noteError(error);
     return undefined;
   }
   return largest?.filename;

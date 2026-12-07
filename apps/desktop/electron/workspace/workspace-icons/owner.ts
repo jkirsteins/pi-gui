@@ -115,7 +115,7 @@ export class WorkspaceIconOwner {
 
   private async detectNow(workspace: IconWorkspace): Promise<void> {
     this.options.onScan?.(workspace.path);
-    const candidates = await scanWorkspaceIcons(workspace.path);
+    const { candidates } = await scanWorkspaceIcons(workspace.path);
     const ordered = await chooseWorkspaceIcons(candidates, {
       projectName: workspace.name,
       pick: async (request) => {

@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { opendir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -54,13 +55,13 @@ test("an iOS AppIcon set is found", async () => {
     [`${set}/icon-180.png`]: "png",
     [`${set}/icon-1024.png`]: "png",
   });
-  const candidates = await scanWorkspaceIcons(root);
+  const { candidates } = await scanWorkspaceIcons(root);
   expect(paths(candidates)).toEqual([`${set}/icon-1024.png`]);
 });
 
 test("electron and web icons are found", async () => {
   const root = await project({ "build/icon.png": "png", "public/favicon.svg": "<svg/>" });
-  expect(paths(await scanWorkspaceIcons(root)).sort()).toEqual([
+  expect(paths((await scanWorkspaceIcons(root)).candidates).sort()).toEqual([
     "build/icon.png",
     "public/favicon.svg",
   ]);
@@ -74,7 +75,7 @@ test("tauri, android, apple-touch and logo icons are found", async () => {
     "web/apple-touch-icon.png": "png",
     "assets/logo.png": "png",
   });
-  const candidates = await scanWorkspaceIcons(root);
+  const { candidates } = await scanWorkspaceIcons(root);
   expect(paths(candidates).sort()).toEqual([
     "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
     "assets/logo.png",
@@ -94,7 +95,7 @@ test("dependency folders are skipped", async () => {
     "node_modules/some-lib/logo.png": "png",
     "ios/Pods/Thing/favicon.png": "png",
   });
-  expect(await scanWorkspaceIcons(root)).toEqual([]);
+  expect((await scanWorkspaceIcons(root)).candidates).toEqual([]);
 });
 
 test("a huge folder does not stall the scan", async () => {
@@ -106,13 +107,14 @@ test("a huge folder does not stall the scan", async () => {
     ),
   );
   const started = Date.now();
-  await expect(scanWorkspaceIcons(root)).resolves.toBeInstanceOf(Array);
+  const result = await scanWorkspaceIcons(root);
+  expect(result.candidates).toBeInstanceOf(Array);
   expect(Date.now() - started).toBeLessThan(3_000);
 });
 
 test("files over the size limit are ignored", async () => {
   const root = await project({ "build/icon.png": "x".repeat(64) });
-  expect(await scanWorkspaceIcons(root, { maxFileBytes: 16 })).toEqual([]);
+  expect((await scanWorkspaceIcons(root, { maxFileBytes: 16 })).candidates).toEqual([]);
 });
 
 interface RecordedPick {
@@ -139,13 +141,13 @@ const SEVERAL = [
 
 async function several(): Promise<WorkspaceIconCandidate[]> {
   const root = await project(Object.fromEntries(SEVERAL.map((path) => [path, "png"])));
-  return scanWorkspaceIcons(root, { allowIcns: false });
+  return (await scanWorkspaceIcons(root, { allowIcns: false })).candidates;
 }
 
 test("a single candidate is used without a model request", async () => {
   const root = await project({ "build/icon.png": "png" });
   const picker = fakePicker("build/icon.png");
-  const chosen = await chooseWorkspaceIcons(await scanWorkspaceIcons(root), {
+  const chosen = await chooseWorkspaceIcons((await scanWorkspaceIcons(root)).candidates, {
     projectName: "solo",
     pick: picker.pick,
   });
@@ -279,7 +281,7 @@ test("symlinked AppIcon images and Contents.json pointing outside the project ar
   );
   await symlink(join(outside, "private.png"), join(root, set, "icon.png"));
   await symlink(join(outside, "Contents.json"), join(root, set, "Contents.json"));
-  expect(await scanWorkspaceIcons(root)).toEqual([]);
+  expect((await scanWorkspaceIcons(root)).candidates).toEqual([]);
 
   const plain = await project({
     [`${set}/Contents.json`]: JSON.stringify({
@@ -287,5 +289,45 @@ test("symlinked AppIcon images and Contents.json pointing outside the project ar
     }),
   });
   await symlink(join(outside, "private.png"), join(plain, set, "icon.png"));
-  expect(await scanWorkspaceIcons(plain)).toEqual([]);
+  expect((await scanWorkspaceIcons(plain)).candidates).toEqual([]);
+});
+
+function failingReader(failing: string, code: string) {
+  return async (path: string) => {
+    if (path.endsWith(`/${failing}`)) throw Object.assign(new Error(code), { code });
+    return opendir(path);
+  };
+}
+
+test("a busy app still finds the icon", async () => {
+  const files: Record<string, string> = { "apps/desktop/resources/icon.png": "png" };
+  for (let index = 0; index < 600; index += 1) {
+    files[`${["apps", "packages", "docs"][index % 3]}/pkg${index % 20}/f${index}.txt`] = "";
+  }
+  const root = await project(files);
+  const scan = scanWorkspaceIcons(root);
+  const until = Date.now() + 2_500;
+  while (Date.now() < until) {
+    // Block the event loop.
+  }
+  const result = await scan;
+  expect(paths(result.candidates)).toContain("apps/desktop/resources/icon.png");
+});
+
+test("an unreadable project folder makes the scan incomplete", async () => {
+  const root = join(await mkdtemp(join(tmpdir(), "pi-icon-scan-")), "missing");
+  const result = await scanWorkspaceIcons(root);
+  expect(result).toEqual({ candidates: [], incomplete: true });
+});
+
+test("a failing subfolder read makes the scan incomplete", async () => {
+  const root = await project({ "build/icon.png": "png", "docs/readme.txt": "" });
+  const failed = await scanWorkspaceIcons(root, { openDirectory: failingReader("docs", "EIO") });
+  expect(paths(failed.candidates)).toEqual(["build/icon.png"]);
+  expect(failed.incomplete).toBe(true);
+  const forbidden = await scanWorkspaceIcons(root, {
+    openDirectory: failingReader("docs", "EACCES"),
+  });
+  expect(paths(forbidden.candidates)).toEqual(["build/icon.png"]);
+  expect(forbidden.incomplete).toBe(false);
 });

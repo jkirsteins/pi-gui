@@ -1,0 +1,186 @@
+## MODIFIED Requirements
+
+### Requirement: The scan is bounded
+
+The icon scan SHALL stop after visiting 5,000 directory entries, SHALL NOT descend more than 6 folders deep, and SHALL ignore files larger than 5 MiB, returning whatever candidates it found within those limits. Elapsed time and how busy the app is SHALL NOT stop the scan or change its result.
+
+#### Scenario: A huge folder does not stall the scan
+
+- **WHEN** a project contains a folder with 20,000 files and a `public/favicon.png`
+- **THEN** the scan finishes within 3 seconds
+- **AND** it does not throw
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a huge folder does not stall the scan"`
+
+#### Scenario: A busy app still finds the icon
+
+- **WHEN** a project laid out like pi-gui (`apps/desktop/resources/icon.png`, plus 600 other files spread over `apps/`, `packages/` and `docs/` folders that are scanned first) is scanned, and the event loop is blocked for 2.5 seconds right after the scan starts
+- **THEN** the scan resolves with `apps/desktop/resources/icon.png` as a candidate
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a busy app still finds the icon"`
+
+### Requirement: The project icon is stored and detection runs once
+
+The app SHALL store a copy of the chosen icon, at most 128x128 pixels for raster images, in its own user data, together with the outcome per project (icon, none found, or hidden). It SHALL detect a project's icon automatically only when no stored outcome exists, SHALL store "none found" only after a complete scan, and SHALL never write into the project folder.
+
+#### Scenario: The icon survives a restart without a new scan
+
+- **WHEN** a project's icon was detected, and the app is quit and started again
+- **THEN** the project's folder row shows the same icon
+- **AND** no scan runs for that project during startup
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "the icon survives a restart without a new scan"`
+
+#### Scenario: A raster icon is stored as a small PNG
+
+- **WHEN** a 1024x1024 PNG candidate is stored as a project's icon
+- **THEN** the stored file is a PNG inside the app's user data folder whose width and height are both at most 128 pixels
+- **AND** no file was created or changed inside the project folder
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-store.spec.ts -g "a raster icon is stored as a small PNG"`
+
+#### Scenario: A project without icons is not scanned again on restart
+
+- **WHEN** a project with no candidates was scanned, and the app is quit and started again
+- **THEN** no scan runs for that project during startup
+- **AND** its folder row shows no project icon
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "a project without icons is not scanned again on restart"`
+
+#### Scenario: Deleting the source file keeps the stored icon
+
+- **WHEN** a project's icon was detected and its source file is then deleted from the project folder
+- **THEN** the folder row still shows the stored icon
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "deleting the source file keeps the stored icon"`
+
+## ADDED Requirements
+
+### Requirement: A scan that cannot finish is marked incomplete
+
+When the project folder cannot be read, or reading a folder or file inside it fails with an error other than the entry being missing, not a folder, forbidden or a symlink loop, the scan SHALL still return the candidates it found and SHALL mark its result as incomplete. A scan without such an error SHALL be marked complete.
+
+#### Scenario: An unreadable project folder makes the scan incomplete
+
+- **WHEN** the scan runs for a project path that does not exist
+- **THEN** the scan resolves with no candidates and marked incomplete
+- **AND** it does not throw
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "an unreadable project folder makes the scan incomplete"`
+
+#### Scenario: A failing subfolder read makes the scan incomplete
+
+- **WHEN** a project contains `build/icon.png` and a `docs/` folder, and the scan is given an injected directory reader that throws an error with code `EIO` when opening `docs` and reads every other folder normally
+- **THEN** the scan resolves with `build/icon.png` as a candidate and marked incomplete
+- **AND** with an injected reader that throws `EACCES` for `docs` instead, the scan resolves with `build/icon.png` and marked complete
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a failing subfolder read makes the scan incomplete"`
+
+### Requirement: An incomplete scan that found an icon is final
+
+When an incomplete scan has candidates, the app SHALL choose and store the icon as after a complete scan. That stored icon SHALL be a final outcome: the app SHALL NOT scan the project again automatically, also after the retry delay.
+
+#### Scenario: An icon found by an incomplete scan is kept
+
+- **WHEN** the icon owner, with a retry delay of 500 ms and an injected directory reader that throws `EIO` for `docs`, runs detection for a project containing `build/icon.png` and `docs/`
+- **THEN** after detection finishes the project is stored with an icon whose source is `build/icon.png`
+- **AND** asking for detection again right away, and again after 600 ms, starts no new scan
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-owner.spec.ts -g "an icon found by an incomplete scan is kept"`
+
+### Requirement: An incomplete scan without an icon is retried later
+
+When an incomplete scan has no candidates, or none of its candidates can be turned into a stored icon, the app SHALL store no outcome for the project and SHALL detect it again automatically, but not before a retry delay (one minute by default) has passed. Only a complete scan SHALL store "none found".
+
+#### Scenario: An incomplete scan stores nothing and is retried after the delay
+
+- **WHEN** the icon owner, with a retry delay of 500 ms, runs detection for a project whose folder does not exist yet, and for a second project containing only a `build/icon.png` that is not a valid image plus a `docs/` folder whose read throws `EIO`
+- **THEN** after detection finishes no outcome is stored for either project
+- **AND** asking for detection again right away starts no new scan
+- **AND** after the first folder is created with `build/icon.png` and the delay has passed, asking for detection again stores that icon
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-owner.spec.ts -g "an incomplete scan stores nothing and is retried after the delay"`
+
+### Requirement: Old "none found" outcomes are detected once more
+
+When the app loads icon outcomes saved in store format version 1, it SHALL drop their "none found" outcomes once, so those projects are detected again, SHALL keep their icon and hidden outcomes, and SHALL save in format version 2 from then on.
+
+#### Scenario: Old "none found" outcomes are detected once more
+
+- **WHEN** the saved icon file is version 1 with project A stored as "none", project B as "hidden" and project C as "icon", and A's folder contains `docs/itch/favicon-blackhole-512.png`
+- **THEN** after loading and asking for detection of A, B and C, a scan runs for A only and A is stored with an icon
+- **AND** B is still hidden and C keeps its icon
+- **AND** the saved file is version 2
+- **AND** a new owner loading that file and asking for detection of A, B and C runs no scan
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-owner.spec.ts -g "old none found outcomes are detected once more"`
+
+### Requirement: Favicon name variants are favicons
+
+An image file whose name without extension is `favicon`, or `favicon` followed by `-` or `_` and more characters, SHALL be a favicon candidate wherever the scan visits it. Names that only contain `icon` after another word (such as `webometer-icon`) SHALL NOT become candidates by this rule.
+
+#### Scenario: Named favicon variants are found
+
+- **WHEN** a project laid out like moo2-redo contains `docs/itch/favicon-blackhole-512.png`, `docs/itch/favicon-monogram-512.png`, `static/favicon_dark.png`, a 1324x222 `docs/itch/logo.png`, and `build/` and `dist/` folders with generated `index.html` files and other images
+- **THEN** the scan returns exactly the two `favicon-*-512.png` files and `static/favicon_dark.png` as candidates
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "named favicon variants are found"`
+
+#### Scenario: Icons of other projects are not taken
+
+- **WHEN** a project laid out like kirsteins.me contains only `src/img/webometer-icon.png`, `src/img/vgw-icon.png`, `src/img/wordlike-icon.png` and source files, and no `index.html`
+- **THEN** the scan returns no candidates
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "icons of other projects are not taken"`
+
+### Requirement: Inline icons in index.html are candidates
+
+The scan SHALL read icon links (`rel` token `icon` or `apple-touch-icon`) in the project's root `index.html` and `public/index.html`, in any attribute order and across lines. A `data:image/svg+xml` href (URL-encoded or base64) that decodes to an SVG, or a `data:image/png;base64` href that decodes to a PNG, SHALL be a candidate named `<html path>#icon` or `#apple-touch-icon`. Its SVG SHALL be stored and served like an SVG file.
+
+#### Scenario: An inline SVG favicon is found
+
+- **WHEN** a project laid out like ragetetris has no icon files and a root `index.html` whose `<link>` tag puts `rel="icon"` and a URL-encoded `href="data:image/svg+xml,%3Csvg ...%3E"` on separate lines
+- **THEN** the scan returns exactly one candidate, `index.html#icon`
+- **AND** normalizing it yields an SVG whose content starts with `<svg`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "an inline svg favicon is found"`
+
+#### Scenario: A base64 PNG favicon is found
+
+- **WHEN** a project's only icon is `<link rel="shortcut icon" href="data:image/png;base64,...">` in `public/index.html`, holding a valid 32x32 PNG
+- **THEN** the scan returns exactly one candidate, `public/index.html#icon`
+- **AND** normalizing it yields a PNG
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a base64 png favicon is found"`
+
+#### Scenario: A base64 SVG favicon is found
+
+- **WHEN** a project's only icon is `<link rel="icon" href="data:image/svg+xml;base64,...">` in its root `index.html`, holding a valid base64-encoded SVG
+- **THEN** the scan returns exactly one candidate, `index.html#icon`
+- **AND** normalizing it yields an SVG whose content starts with `<svg`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a base64 svg favicon is found"`
+
+#### Scenario: An inline SVG icon is shown inertly
+
+- **WHEN** a project folder's only icon is an inline `data:image/svg+xml` link in its root `index.html` whose SVG contains a `<script>` that sets a global and an `<image href="https://example.invalid/x.png">`, and the project is added with one thread
+- **THEN** within 10 seconds the folder row shows an image whose source is a `pi-workspace-icon:` URL
+- **AND** the global is not set in the renderer
+- **AND** no request to `example.invalid` is made
+- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/workspace-icon.spec.ts -g "an inline svg icon is shown inertly"`
+
+### Requirement: Icon files linked from index.html are candidates
+
+For such a link with a relative or root-relative path href (query and fragment ignored), the scan SHALL resolve a relative href against the html file's folder and a root-relative href against the project folder, then `public/`. A regular image file of at most 5 MiB found there SHALL be a candidate under its project-relative path, listed once even when the file scan also finds it.
+
+#### Scenario: A linked icon file is found once
+
+- **WHEN** a project's root `index.html` has `<link rel="icon" href="/brand/mark.png?v=3">` and `<link rel="apple-touch-icon" href="/apple-touch-icon.png">`, and the files are `public/brand/mark.png` and `public/apple-touch-icon.png`
+- **THEN** the scan returns `public/apple-touch-icon.png` and `public/brand/mark.png` as candidates, in that order
+- **AND** each path appears exactly once
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a linked icon file is found once"`
+
+### Requirement: Icon links never reach outside the project
+
+An icon link SHALL yield nothing when its href is remote (`http:`, `https:`, `//host`), a data URI of another type or invalid content, or a path to a missing file or a file that is outside the project folder after resolving symlinks. The scan SHALL never make a network request.
+
+#### Scenario: Remote and outside icon links are ignored
+
+- **WHEN** a project's root `index.html` has icon links to a local HTTP server URL, a `//` URL to that server, `../outside.png` (an existing image next to the project folder), `linked/escape.png` where `linked` is a symlink to a folder outside the project, `/missing.png`, `data:image/svg+xml,not-an-svg` and `data:image/gif;base64,R0lGODlhAQABAAAAACw=`
+- **THEN** the scan returns no candidates
+- **AND** the local HTTP server received no request
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "remote and outside icon links are ignored"`
+
+### Requirement: Declared icons rank between apple-touch icons and favicon files
+
+A candidate from an `apple-touch-icon` link SHALL rank as an apple-touch icon. A candidate from an `icon` link SHALL rank below apple-touch and Android launcher icons and above favicon files found by name.
+
+#### Scenario: A declared icon ranks between apple-touch icons and favicon files
+
+- **WHEN** a project has `web/apple-touch-icon.png`, `static/favicon.png`, `assets/logo.png` and a root `index.html` with an inline SVG `rel="icon"` link
+- **THEN** the scan returns, in order, `web/apple-touch-icon.png`, `index.html#icon`, `static/favicon.png`, `assets/logo.png`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-icon-scan.spec.ts -g "a declared icon ranks between apple-touch icons and favicon files"`
