@@ -4,6 +4,7 @@ title: Let a scenario's check be proven by a CI job instead of a local run
 status: To Do
 assignee: []
 created_date: '2026-12-07T11:29:14Z'
+updated_date: '2026-12-07T16:23:57Z'
 labels:
   - lifecycle
   - gates
@@ -39,3 +40,9 @@ Note: CI only runs after a pull request exists, so a CI-proven check cannot be e
 - [ ] #5 The lifecycle plugin contains nothing specific to pi-gui or to one CI provider's job names; the project's scenarios supply the names
 - [ ] #6 pi-gui's instructions or ci-baseline doc say when to prove a scenario by its desktop core CI job rather than a local run
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07: GitHub Actions has never run in jkirsteins/pi-gui (0 workflow runs, Actions enabled; draft PRs #49 and #50 to jk show no checks). The repository's CI has to actually run on pull requests before a scenario can be proven by a CI job here.
+<!-- SECTION:NOTES:END -->
