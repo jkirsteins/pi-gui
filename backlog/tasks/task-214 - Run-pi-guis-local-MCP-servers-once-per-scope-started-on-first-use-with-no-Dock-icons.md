@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:39:04Z'
-updated_date: '2026-12-07T12:45:10Z'
+updated_date: '2026-12-07T12:55:31Z'
 labels:
   - mcp
   - desktop
@@ -59,4 +59,6 @@ TASK-147 keeps one cross-over scenario ("a family runtime crash leaves shared MC
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-07: the draft in doc-2 has 23 scenarios, not 24: the family-crash cross-over scenario stayed in TASK-147's change. The draft's design (section 'Relation to TASK-147') adds a driver option `sharedMcpServer(name, scopeKey)`, a plain callback while the driver runs in main, which TASK-147 later turns into a runtime-to-main call; keep that seam.
+
+OpenSpec change: shared-mcp-servers (openspec/changes/shared-mcp-servers/ in worktree implement-task-214-b17a4f). Design written 2026-12-07 from the TASK-147 draft, re-checked against the code; build gate passes.
 <!-- SECTION:NOTES:END -->

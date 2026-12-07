@@ -91,6 +91,31 @@ import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
 import { applySnapshotIfNewer } from "../../app/desktop-app-state";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import {
+  threadActionKeys,
+  PICK_WORKSPACE_KEY,
+  THREAD_GROUPING_KEY,
+  threadArchiveKey,
+  threadPinKey,
+  workspaceActionKeys,
+  workspaceIconKey,
+  workspaceRemoveKey,
+  workspaceRenameKey,
+  worktreeCreateKey,
+  worktreeRemoveKey,
+} from "../../app/actions/action-keys";
+import {
+  useActionStatuses,
+  useActiveActionKeys,
+  logUnexpectedActionError,
+  usePendingKeys,
+  type RunStateAction,
+} from "../../app/actions/use-desktop-actions";
 
 interface SidebarProps {
   readonly activeView: AppView;
@@ -109,6 +134,7 @@ interface SidebarProps {
     setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
     action: () => Promise<DesktopAppState>,
   ) => Promise<DesktopAppState>;
+  readonly runStateAction: RunStateAction;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
   readonly onOpenSkills: (workspaceId?: string) => void;
@@ -188,6 +214,7 @@ export function Sidebar(props: SidebarProps) {
     onUnarchiveSession,
     threadShortcutOrderRef,
     expandedThreads: [expandedThreads, setExpandedThreads],
+    runStateAction,
   } = props;
 
   const { t } = useTranslation();
@@ -222,6 +249,18 @@ export function Sidebar(props: SidebarProps) {
     });
   const commandHeld = useThreadShortcutHintsVisible(api.platform);
   const collapsedFolderIds = new Set(collapsedWorkspaceIds);
+  const groupingStatuses = useActionStatuses([THREAD_GROUPING_KEY]);
+  const pickFolderStatuses = useActionStatuses([PICK_WORKSPACE_KEY]);
+  const groupingBusy = isActionBusy(groupingStatuses);
+  const pickFolderBusy = isActionBusy(pickFolderStatuses);
+  const threadsHeaderStatuses = useActionStatuses([THREAD_GROUPING_KEY, PICK_WORKSPACE_KEY]);
+  const pickFolder = () => {
+    void runStateAction({
+      key: PICK_WORKSPACE_KEY,
+      label: "Opening folder...",
+      run: () => api.pickWorkspace(),
+    }).catch(logUnexpectedActionError);
+  };
   const setFolderCollapsed = (workspaceId: string, collapsed: boolean) => {
     void updateSnapshot(setSnapshot, () => api.setWorkspaceCollapsed(workspaceId, collapsed)).catch(
       (error: unknown) => {
@@ -539,50 +578,47 @@ export function Sidebar(props: SidebarProps) {
         <div className="section__head">
           <span>Threads</span>
           <div className="section__tools">
+            <ActionPendingIndicator statuses={groupingStatuses} />
             <ThreadGroupingControl
               grouping={threadGrouping}
+              busy={groupingBusy}
               onChange={(grouping) => {
-                void updateSnapshot(setSnapshot, () => api.setThreadGrouping(grouping)).catch(
-                  (error: unknown) => {
-                    console.error("[renderer] setThreadGrouping failed", error);
-                  },
-                );
+                void runStateAction({
+                  key: THREAD_GROUPING_KEY,
+                  label: "Changing grouping...",
+                  run: () => api.setThreadGrouping(grouping),
+                }).catch(logUnexpectedActionError);
               }}
             />
+            <ActionPendingIndicator statuses={pickFolderStatuses} />
             <button
               aria-label="Open folder"
+              aria-busy={pickFolderBusy ? true : undefined}
               className="icon-button"
+              disabled={pickFolderBusy}
               type="button"
-              onClick={() => {
-                void updateSnapshot(setSnapshot, () => api.pickWorkspace()).catch(
-                  (error: unknown) => {
-                    console.error("[renderer] pickWorkspace failed", error);
-                  },
-                );
-              }}
+              onClick={pickFolder}
             >
               <FolderIcon />
             </button>
           </div>
         </div>
+        <ActionErrorAlert className="action-error--section" statuses={threadsHeaderStatuses} />
 
         {visibleWorkspaces.length === 0 ? (
           <div className="empty-state" data-testid="empty-state">
             <h2>No folders yet</h2>
             <p>Open a project folder to start building a workspace and session list.</p>
             <button
+              aria-busy={pickFolderBusy ? true : undefined}
               className="button button--primary"
+              disabled={pickFolderBusy}
               type="button"
-              onClick={() => {
-                void updateSnapshot(setSnapshot, () => api.pickWorkspace()).catch(
-                  (error: unknown) => {
-                    console.error("[renderer] pickWorkspace failed", error);
-                  },
-                );
-              }}
+              onClick={pickFolder}
             >
               Open first folder
             </button>
+            <ActionPendingIndicator statuses={pickFolderStatuses} />
           </div>
         ) : (
           <DndContext
@@ -873,16 +909,42 @@ function WorkspaceFolderContent(
   // like Codex; with no threads to fold, the row just selects the folder.
   const toggleCollapsed = threads?.length ? onToggleCollapsed : undefined;
   const collapsible = toggleCollapsed !== undefined;
-  const history =
-    threads && !collapsed ? threadHistoryPreview(threads, historyExpanded) : undefined;
+  // A thread whose action shows progress or an error stays listed, even in a collapsed folder
+  // or beyond the history preview, so its feedback row is reachable.
+  const activeActionKeys = useActiveActionKeys();
+  const hasActionFeedback = (thread: ThreadListEntry) =>
+    threadActionKeys(thread.workspaceId, thread.session.id).some((key) =>
+      activeActionKeys.has(key),
+    );
+  const history = threads
+    ? (() => {
+        const preview = collapsed
+          ? { visible: [] as readonly ThreadListEntry[], overflow: false }
+          : threadHistoryPreview(threads, historyExpanded);
+        const shown = new Set(preview.visible);
+        const extra = threads.filter((thread) => !shown.has(thread) && hasActionFeedback(thread));
+        if (collapsed && extra.length === 0) return undefined;
+        const visible =
+          extra.length === 0
+            ? preview.visible
+            : threads.filter((thread) => shown.has(thread) || extra.includes(thread));
+        return { visible, overflow: preview.overflow };
+      })()
+    : undefined;
 
   const workspaceActive =
     workspace.id === selectedWorkspace?.id || workspace.id === selectedWorkspace?.rootWorkspaceId;
   const linkedWorktree = linkedWorktreeByWorkspaceId.get(workspace.id);
+  const folderActionKeys = workspaceActionKeys(workspace.id, linkedWorktree?.id);
+  const folderStatuses = useActionStatuses(folderActionKeys);
+  const pendingFolderActions = usePendingKeys(folderActionKeys);
 
   return (
     <>
-      <div className={`workspace-row ${workspaceActive ? "workspace-row--active" : ""}`}>
+      <div
+        className={`workspace-row ${workspaceActive ? "workspace-row--active" : ""}`}
+        aria-busy={isActionBusy(folderStatuses) ? true : undefined}
+      >
         <button
           className={`workspace-row__select ${dragHandleProps ? "workspace-row__select--draggable" : ""}`}
           onClick={() => {
@@ -915,6 +977,7 @@ function WorkspaceFolderContent(
           <span className="workspace-row__name">{workspace.name}</span>
         </button>
         <span className="workspace-row__actions">
+          <ActionPendingIndicator statuses={folderStatuses} />
           {onNewThread ? (
             <button
               aria-label={`New thread in ${workspace.name}`}
@@ -968,6 +1031,7 @@ function WorkspaceFolderContent(
                 {linkedWorktree ? (
                   <button
                     className="workspace-menu__item workspace-menu__item--danger"
+                    disabled={pendingFolderActions.has(worktreeRemoveKey(linkedWorktree.id))}
                     type="button"
                     onClick={(event) =>
                       wsMenu.runWorkspaceMenuAction(event, () =>
@@ -983,6 +1047,7 @@ function WorkspaceFolderContent(
                 ) : (
                   <button
                     className="workspace-menu__item"
+                    disabled={pendingFolderActions.has(worktreeCreateKey(workspace.id))}
                     type="button"
                     onClick={(event) =>
                       wsMenu.runWorkspaceMenuAction(event, () =>
@@ -995,6 +1060,7 @@ function WorkspaceFolderContent(
                 )}
                 <button
                   className="workspace-menu__item"
+                  disabled={pendingFolderActions.has(workspaceRenameKey(workspace.id))}
                   type="button"
                   onClick={(event) =>
                     wsMenu.runWorkspaceMenuAction(event, () => wsMenu.startRename(workspace))
@@ -1005,6 +1071,7 @@ function WorkspaceFolderContent(
                 {workspace.iconUrl ? (
                   <button
                     className="workspace-menu__item"
+                    disabled={pendingFolderActions.has(workspaceIconKey(workspace.id))}
                     type="button"
                     onClick={(event) =>
                       wsMenu.runWorkspaceMenuAction(event, () => wsMenu.hideIcon(workspace))
@@ -1015,6 +1082,7 @@ function WorkspaceFolderContent(
                 ) : null}
                 <button
                   className="workspace-menu__item"
+                  disabled={pendingFolderActions.has(workspaceIconKey(workspace.id))}
                   type="button"
                   onClick={(event) =>
                     wsMenu.runWorkspaceMenuAction(event, () => wsMenu.detectIcon(workspace))
@@ -1024,6 +1092,7 @@ function WorkspaceFolderContent(
                 </button>
                 <button
                   className="workspace-menu__item workspace-menu__item--danger"
+                  disabled={pendingFolderActions.has(workspaceRemoveKey(workspace.id))}
                   type="button"
                   onClick={(event) =>
                     wsMenu.runWorkspaceMenuAction(event, () => wsMenu.removeWorkspace(workspace))
@@ -1077,6 +1146,7 @@ function WorkspaceFolderContent(
           </div>
         </form>
       ) : null}
+      <ActionErrorAlert statuses={folderStatuses} />
       {history && onSelectSession && onArchiveSession && onSetSessionPinned ? (
         <>
           <div className="session-list session-list--history">
@@ -1241,9 +1311,11 @@ function HistoryToggle({
 
 function ThreadGroupingControl({
   grouping,
+  busy,
   onChange,
 }: {
   readonly grouping: ThreadGrouping;
+  readonly busy: boolean;
   readonly onChange: (grouping: ThreadGrouping) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -1358,7 +1430,9 @@ function ThreadGroupingControl({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="Customize Sidebar"
+        aria-busy={busy ? true : undefined}
         className="icon-button"
+        disabled={busy}
         type="button"
         onClick={() => {
           if (open) {
@@ -1676,6 +1750,14 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     ref,
   ) {
     const indicatorVariant = threadIndicator(thread);
+    const actionStatuses = useActionStatuses(
+      threadActionKeys(thread.workspaceId, thread.session.id),
+    );
+    const pendingActions = usePendingKeys([
+      threadPinKey(thread.workspaceId, thread.session.id),
+      threadArchiveKey(thread.workspaceId, thread.session.id),
+    ]);
+    const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
     const tree = useContext(ThreadListContext);
     const threadKey = sessionThreadKey(thread);
@@ -1710,6 +1792,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
           className={classes}
           data-sidebar-indicator={indicatorVariant}
           data-session-pinned={pinned ? "true" : "false"}
+          aria-busy={showActionFeedback && isActionBusy(actionStatuses) ? true : undefined}
           data-session-id={thread.session.id}
           data-parent-thread={thread.parentKey}
           data-thread-shortcut={shortcutBadge ? String(shortcutBadge.slot) : undefined}
@@ -1815,16 +1898,21 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               <span className="session-row__shortcut" aria-hidden="true">
                 {shortcutBadge.label}
               </span>
-            ) : (
+            ) : showActionFeedback &&
+              actionStatuses.some(
+                (status) => status.phase === "pending" && status.indicatorVisible,
+              ) ? null : (
               <span className="session-row__time">
                 {formatRelativeTime(sessionLastInteractedAt(thread.session))}
               </span>
             )}
+            {showActionFeedback ? <ActionPendingIndicator statuses={actionStatuses} /> : null}
             <span className="session-row__action-cluster">
               {!archived ? (
                 <button
                   aria-label={`${pinned ? "Unpin" : "Pin"} ${thread.session.title}${actionContext}`}
                   aria-pressed={pinned}
+                  disabled={pendingActions.has(threadPinKey(thread.workspaceId, thread.session.id))}
                   className="icon-button session-row__action session-row__pin-action"
                   type="button"
                   onClick={(event) => {
@@ -1839,6 +1927,9 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 <button
                   aria-label={`${archived ? "Restore" : "Archive"} ${thread.session.title}${actionContext}`}
                   className="icon-button session-row__action"
+                  disabled={pendingActions.has(
+                    threadArchiveKey(thread.workspaceId, thread.session.id),
+                  )}
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
@@ -1907,6 +1998,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             </div>
           </form>
         ) : null}
+        {showActionFeedback ? <ActionErrorAlert statuses={actionStatuses} /> : null}
         {tree && !overlay && childrenOpen && children.length > 0 ? (
           <div
             className="session-tree__children"
