@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-06T14:47:38Z'
-updated_date: '2026-12-07T11:12:50Z'
+updated_date: '2026-12-07T17:33:12Z'
 labels:
   - lifecycle
   - plugin
@@ -55,4 +55,6 @@ The plugin has no turn-end hook today (no agent_end or turn_end handler in plugi
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-07: picked up as OpenSpec change push-on-turn-end. User decisions: push every commit ahead of the remote in the primary checkout, not only backlog commits (criteria #7 and #8 dropped). Uncommitted changes in the primary checkout are never committed. Only roles that edit files (designer, implementer, babysitter, no role) auto-commit the worktree; every role pushes. Backlog commits keep going directly to jk (routing them through PRs is out of scope for now).
+
+2026-12-07 (later): after review found repeated bugs in the push-hold logic, the user cut the change to the core. At every turn end the plugin pushes the worktree and primary checkout when ahead, reports failures (worker -> lead, lead asks the user) and retries at the next turn end. No auto-commit (criterion #1 dropped), no holds, no push queue. Criterion #5 now reads: nothing is merged or discarded before the user answers; a plain push is retried at each turn end.
 <!-- SECTION:NOTES:END -->
