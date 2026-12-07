@@ -1,9 +1,10 @@
 ---
 id: TASK-174
 title: Clean up personal MCP and Datadog skill files after bundling ships
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T22:41:44Z'
+updated_date: '2026-12-07T12:24:01Z'
 labels:
   - mcp
 dependencies: []
@@ -24,11 +25,17 @@ The change bundle-mcp-servers-and-skills makes pi-gui ship vercel, cloudflare, o
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A backup of ~/.pi/agent/mcp.json and of the seven dd-* skill folders exists before anything is removed
-- [ ] #2 ~/.pi/agent/mcp.json no longer defines vercel, cloudflare or openrouter; any other entries are unchanged
-- [ ] #3 ~/.pi/agent/skills holds no dd-* folders
-- [ ] #4 ~/.pi/agent/mcp-auth.json is not edited by the cleanup
+- [x] #1 A backup of ~/.pi/agent/mcp.json and of the seven dd-* skill folders exists before anything is removed
+- [x] #2 ~/.pi/agent/mcp.json no longer defines vercel, cloudflare or openrouter; any other entries are unchanged
+- [x] #3 ~/.pi/agent/skills holds no dd-* folders
+- [x] #4 ~/.pi/agent/mcp-auth.json is not edited by the cleanup
 - [ ] #5 Vercel is signed in again from pi-gui Settings and its stored tokens include a refresh token and the offline_access scope
 - [ ] #6 pi-gui Settings > MCP servers shows vercel, cloudflare, openrouter and chrome-devtools as bundled and connected
 - [ ] #7 pi-gui Settings > Skills lists the seven dd-* skills coming from pup
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07: Cause of the repeated Vercel sign-in confirmed: the hand-made vercel entry in ~/.pi/agent/mcp.json overrode the bundled server, so the stored grant had scope=openid and no refresh token. Backup in ~/.pi/agent-backup-2026-12-07/. mcp.json now has empty mcpServers, dd-* folders removed, mcp-auth.json unchanged (sha256 0b4714ab...). Remaining: sign in to Vercel again from pi-gui Settings and check the grant has a refresh token and offline_access (AC 5), then AC 6 and 7.
+<!-- SECTION:NOTES:END -->
