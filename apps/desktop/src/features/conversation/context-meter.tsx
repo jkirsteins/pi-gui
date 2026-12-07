@@ -1,9 +1,10 @@
-import { useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import type {
   SessionPlanLimit,
   SessionPromptCache,
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
+import { estimatePlanLimit, type PlanLimitEstimate } from "./plan-limit-estimate";
 
 interface ContextMeterProps {
   readonly usage: SessionUsageSnapshot | undefined;
@@ -21,6 +22,7 @@ export function ContextMeter({ usage }: ContextMeterProps) {
   const cardId = useId();
   const now = useNow(open && hasCountdown(usage));
   const context = usage?.context;
+  const planLimits = usage?.planLimits;
   if (!usage || !context) return null;
 
   const percent = context.tokens === null ? null : (context.tokens / context.contextWindow) * 100;
@@ -86,19 +88,24 @@ export function ContextMeter({ usage }: ContextMeterProps) {
             ) : null}
             <CacheRow cache={usage.cache} now={now} />
           </section>
-          {usage.planLimits && usage.planLimits.limits.length > 0 ? (
+          {planLimits && planLimits.limits.length > 0 ? (
             <section className="context-meter__section">
               <h3 className="context-meter__heading">Plan limits</h3>
-              {usage.planLimits.limits.map((limit) => (
-                <Row
-                  key={limit.windowMinutes}
-                  label={`${formatPercent(limit.usedPercent)} of ${windowLabel(limit)} limit`}
-                  value={
-                    limit.resetsAt
-                      ? `resets in ${formatDuration(Date.parse(limit.resetsAt) - now)}`
-                      : ""
-                  }
-                />
+              {planLimits.limits.map((limit) => (
+                <Fragment key={limit.windowMinutes}>
+                  <Row
+                    label={`${formatPercent(limit.usedPercent)} of ${windowLabel(limit)} limit`}
+                    value={
+                      limit.resetsAt
+                        ? `resets in ${formatDuration(Date.parse(limit.resetsAt) - now)}`
+                        : ""
+                    }
+                  />
+                  <EstimateNote
+                    estimate={estimatePlanLimit(limit, planLimits.reportedAt, now)}
+                    now={now}
+                  />
+                </Fragment>
               ))}
             </section>
           ) : null}
@@ -129,6 +136,25 @@ function Row({ label, value }: { readonly label: string; readonly value: string 
       <span>{label}</span>
       <span className="context-meter__value">{value}</span>
     </div>
+  );
+}
+
+function EstimateNote({
+  estimate,
+  now,
+}: {
+  readonly estimate: PlanLimitEstimate | undefined;
+  readonly now: number;
+}) {
+  if (!estimate) return null;
+  if (estimate.kind === "reached") return <p className="context-meter__note">Limit reached</p>;
+  if (estimate.kind === "lasts") {
+    return <p className="context-meter__note">At this pace: lasts until reset</p>;
+  }
+  return (
+    <p className="context-meter__note" data-tone="warning">
+      {`At this pace: out in ${formatDuration(estimate.runsOutAt - now)}, ${formatDuration(estimate.resetsAt - estimate.runsOutAt)} before reset`}
+    </p>
   );
 }
 
