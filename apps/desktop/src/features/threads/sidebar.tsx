@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type MutableRefObject,
 } from "react";
+import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "./model-mark-logos";
 import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
 import { createPortal } from "react-dom";
 import {
@@ -2041,22 +2042,35 @@ function StageBadge({ stage }: { readonly stage: ThreadStage }) {
 }
 
 function ModelMarkGlyph({ mark }: { mark: ModelMark }) {
-  return mark === "claude" ? (
-    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="currentColor">
-      <path d="M8 1.5 9.2 6.1 13.4 3.4 10.7 7.6 14.5 8 10.7 8.4 13.4 12.6 9.2 9.9 8 14.5 6.8 9.9 2.6 12.6 5.3 8.4 1.5 8 5.3 7.6 2.6 3.4 6.8 6.1Z" />
-    </svg>
-  ) : (
+  if (mark === "claude") {
+    return (
+      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+        <path d={CLAUDE_LOGO_PATH} fill="#D97757" />
+      </svg>
+    );
+  }
+  if (mark === "openai") {
+    return (
+      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+        <path d={OPENAI_LOGO_PATH} fill="currentColor" fillRule="evenodd" />
+      </svg>
+    );
+  }
+  return (
     <svg
-      viewBox="0 0 16 16"
+      viewBox="2.5 2.5 15 15"
       width="12"
       height="12"
       aria-hidden="true"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.3"
     >
-      <path d="M8 2 13.2 5v6L8 14 2.8 11V5Z" />
-      <path d="M8 5.2 10.7 6.8v3.2L8 11.6 5.3 10V6.8Z" />
+      <path
+        d="M10 3.3 15.8 6.4v7.2L10 16.7 4.2 13.6V6.4L10 3.3Z"
+        strokeLinejoin="round"
+        strokeWidth="1.4"
+      />
+      <path d="M4.5 6.65 10 9.7l5.5-3.05M10 9.8v6.5" strokeWidth="1.2" />
     </svg>
   );
 }
