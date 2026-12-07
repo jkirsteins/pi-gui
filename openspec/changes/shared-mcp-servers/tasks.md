@@ -15,7 +15,7 @@
   - the app's executable replaced by `process.execPath`;
   - waiting requests of an exited copy failed with `MCP server "<name>" exited before it answered`;
   - an `onCopies` callback on every start and stop.
-  Verify every `mcp-hub.spec.ts` scenario command passes.
+    Verify every `mcp-hub.spec.ts` scenario command passes.
 
 ## 2. Main's side and the driver
 
@@ -39,6 +39,6 @@
 
 ## 5. Docs and integration
 
-- [ ] 5.1 Add an "MCP hub" row to the owner table in `docs/architecture.md` (responsibility: pi-gui's local MCP servers once per scope; interface: a loopback address with an access token per route, routes defined only by main) and a short paragraph on scopes, the saved answers in `mcp-hub/servers.json`, and that `mcp.json` and remote servers are unchanged. Verify `pnpm format:check` passes.
+- [x] 5.1 Add an "MCP hub" row to the owner table in `docs/architecture.md` (responsibility: pi-gui's local MCP servers once per scope; interface: a loopback address with an access token per route, routes defined only by main) and a short paragraph on scopes, the saved answers in `mcp-hub/servers.json`, and that `mcp.json` and remote servers are unchanged. Verify `pnpm format:check` passes.
 - [ ] 5.2 Run `openspec validate shared-mcp-servers --strict`, `pnpm check` and the full core suite `pnpm --dir apps/desktop run test:e2e:core`. Fix every failure. Then run every scenario command of this change once more and confirm each exits 0.
 - [ ] 5.3 Run the desktop flows from `.agents/skills/verify-pi-gui/SKILL.md` on the real Electron surface with a real provider: send, stream, threads, tools, stop, drafts and restart. Then open several threads in one project with the lifecycle on, use the backlog and the browser from two of them, and record in the pull request: the number of `backlog mcp start` and `chrome-devtools-mcp` processes under the app, the hub process, and that the Dock shows no extra icon.

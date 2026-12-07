@@ -73,7 +73,7 @@ The hub runs only definitions main sent. Its logic lives in `apps/desktop/electr
 | Scope     | Key                                                                                     | Server                              | Copy's working folder |
 | --------- | --------------------------------------------------------------------------------------- | ----------------------------------- | --------------------- |
 | `app`     | `app`                                                                                   | test servers                        | the user's home       |
-| `project` | the project folder: for bundled servers the path of the session workspace's root workspace (`rootWorkspaceId ?? id`); for the backlog offer, the primary checkout the lifecycle sends | `backlog`, test servers | the project folder |
+| `project` | the project folder: for bundled servers the primary checkout that git reports for the session's folder (`git rev-parse --git-common-dir`), the folder itself outside git, which holds before the app has registered a new worktree; for the backlog offer, the primary checkout the lifecycle sends | `backlog`, test servers | the project folder |
 | `thread`  | the session id                                                                          | `chrome-devtools`                   | the session's folder  |
 
 - Scope is part of a bundled definition. `chrome-devtools` is `thread`. A local test definition in `PI_APP_TEST_BUNDLED_MCP_SERVERS` may set `scope`; without one it is `thread`, the scope that never shares state. The parser removes `scope` before the config reaches pi.
@@ -93,7 +93,7 @@ type SharedMcpServerRequest =
 type SharedMcpServer = (request: SharedMcpServerRequest) => Promise<{ url: string; headers: Record<string, string> }> | undefined;
 ```
 
-- Main computes the scope key, not the driver: only main knows a workspace's root workspace. The address is `{ url: <route>, headers: { Authorization: "Bearer <token>" } }`.
+- Main computes the scope key, not the driver: only main resolves a session's project. The address is `{ url: <route>, headers: { Authorization: "Bearer <token>" } }`.
 - `bundledMcpServers` keeps its shape, `() => enabled servers`. A local entry now carries its `scope`.
 - `bundledMcpExtension` keeps registering entries with a `url` in its factory, as today (the remote servers; also all the Settings inventory sees). For each entry with a `scope` it calls `sharedMcpServer({ name, session })` in `session_start` and registers `{ url, headers, exposure, description }`. A reload or a new session runs `session_start` again and registers the new address.
 - When TASK-147 moves pi into runtime processes, `sharedMcpServer` becomes a runtime-to-main call, and the token and port go into the runtime configuration. Nothing else in this design changes.
