@@ -17,6 +17,7 @@ import {
   type CustomProviderProbeResult,
   type PupSkillsStatus,
 } from "../../contracts/ipc";
+import { withActionErrorScope } from "../application/action-error-scope";
 import type { DesktopAppStore } from "../application/app-store";
 import type { ClaudeCodeCheck } from "../claude-code/claude-code-check";
 import type { McpStatusOwner } from "../mcp/mcp-status-owner";
@@ -281,9 +282,11 @@ export function registerDesktopIpc({
     (input, request) => workbench.save(trackWorkbenchSender(request.contents), input),
   );
   const run = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
-    windows.runStateAction(senderWindow(windows, event), action);
+    withActionErrorScope(() => windows.runStateAction(senderWindow(windows, event), action));
   const immediate = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
-    windows.runImmediateStateAction(senderWindow(windows, event), action);
+    withActionErrorScope(() =>
+      windows.runImmediateStateAction(senderWindow(windows, event), action),
+    );
   const requireWorkspacePath = (event: IpcMainInvokeEvent, rawWorkspaceId: unknown): string => {
     windows.windowForSender(event.sender);
     const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
@@ -357,7 +360,7 @@ export function registerDesktopIpc({
     run(event, () => owners.workspace.addWorkspace(expectNonEmptyString(rawPath, "workspacePath"))),
   );
   ipcMain.handle(desktopIpc.pickWorkspace, (event) =>
-    capabilities.pickWorkspace(senderWindow(windows, event)),
+    withActionErrorScope(() => capabilities.pickWorkspace(senderWindow(windows, event))),
   );
   ipcMain.handle(desktopIpc.selectWorkspace, (event, rawWorkspaceId: unknown) =>
     run(event, () =>
