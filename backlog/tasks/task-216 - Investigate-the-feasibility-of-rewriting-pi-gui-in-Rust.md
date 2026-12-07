@@ -4,12 +4,20 @@ title: Investigate the feasibility of rewriting pi-gui in Rust
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:47:27Z'
-updated_date: '2026-12-07T12:50:37Z'
+updated_date: '2026-12-07T13:14:02Z'
 labels:
   - rust
   - architecture
   - investigation
 dependencies: []
+references:
+  - >-
+    backlog/tasks/task-219 -
+    Epic-workflow-run-a-backlog-parent-tasks-dependency-graph-as-parallel-task-leads-shown-as-its-own-kind-of-thread.md
+  - >-
+    backlog/tasks/task-143 -
+    Per-project-merge-queue-that-verifies-the-post-merge-result-remotely-and-shows-progress-in-the-sidebar.md
+  - plugins/lifecycle
 priority: high
 type: spike
 ordinal: 0
@@ -50,4 +58,32 @@ Related: TASK-187 (throttle threads under high machine load) and TASK-147 (pi ru
 - [ ] #7 Each option has an effort estimate and its main risks
 - [ ] #8 Performance claims (UI latency, startup time, memory, many concurrent threads) are backed by measurements from throwaway spikes or clearly marked as assumptions
 - [ ] #9 The report ends with a clear go / no-go / partial recommendation and, if go, a migration path and the first concrete step
+- [ ] #10 The report assesses whether the SDLC lifecycle can become a moddable core: it names each candidate contract (task tracker, change contract format, stages and gates, roles, code host and CI, orchestration), says which should be swappable and which fixed, sketches how a plugin implements one, and says whether this should be built before, with or without the Rust rewrite
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added by the user 2026-12-07: also investigate whether the SDLC lifecycle can be abstracted into a "moddable core".
+
+Idea: the app has its own concept of the SDLC and stays opinionated (it ships one good default), but the contracts and their implementations can be swapped. The app provides the way to configure your own SDLC. A plugin is one concrete implementation of one or more contracts, and can bundle what it needs: MCP servers, skills, prompts, checks.
+
+Example: Backlog.md is one implementation of a generic task-management contract. Jira, Linear or GitHub Issues could be others.
+
+Today these are hard-wired in plugins/lifecycle and are candidates for contracts (for the investigation to confirm or reject):
+- Task tracker: Backlog.md through its MCP server (prompts/backlog.md, src/backlog.ts).
+- Change contract and acceptance-criteria format: OpenSpec, with a "Verified by" command per scenario (src/spec.ts, bin/check-specs.mjs, the openspec-* skills).
+- Stages and gates: discuss -> design -> build -> pr -> review -> monitor -> done (src/stages.ts, src/gates.ts, src/gate-agent.ts).
+- Roles, their prompts, models and efforts: lead, designer, implementer, reviewer, babysitter (roles.json, prompts/*.md, src/roles.ts).
+- Code host, PRs and CI: GitHub through gh (src/merge-ready.ts, src/push-guard.ts); merge strategy and the planned merge queue (TASK-143).
+- Worker orchestration: one task lead per task today; epic workflows proposed in TASK-219 and TASK-217.
+- Edit guards, notifications and user questions (src/guard.ts, src/notifications.ts, src/ask.ts).
+
+Questions for the report:
+- Which of these are real contracts with more than one plausible implementation, and which should stay fixed core opinions.
+- What each contract's interface would be (data model, events, the tools exposed to agents), and how a plugin declares which contracts it implements.
+- How a user configures their SDLC: choose stages, gates and roles, or only swap implementations under a fixed lifecycle.
+- How this fits the "one product identity" requirement: plugins are product-level SDLC modules, never pi or opencode extensions shown to the user.
+- Whether the abstraction can be built first in the current TypeScript stack (lower risk, proves the contracts) before or independently of a Rust rewrite.
+- Prior art to compare with: VS Code contribution points, Backstage plugins, Terraform providers, configurable Jira workflows, protocol-based contracts such as LSP and MCP.
+<!-- SECTION:NOTES:END -->
