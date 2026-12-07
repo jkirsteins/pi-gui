@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T19:50:13Z'
+updated_date: '2026-12-07T13:12:02Z'
 labels:
   - lifecycle
   - merge-queue
@@ -21,6 +22,12 @@ references:
   - >-
     backlog/tasks/task-142 -
     Offer-to-merge-a-ready-pull-request-from-a-question-card.md
+  - >-
+    backlog/tasks/task-217 -
+    Project-lead-one-project-wide-chat-that-drives-an-umbrella-task-and-its-dependency-graph-to-merged-PRs.md
+  - >-
+    backlog/tasks/task-219 -
+    Epic-workflow-run-a-backlog-parent-tasks-dependency-graph-as-parallel-task-leads-shown-as-its-own-kind-of-thread.md
 priority: medium
 type: feature
 ordinal: 143000
@@ -85,3 +92,9 @@ When a task is told to merge, its PR is not merged immediately. It is added to a
 - [ ] #7 The sidebar shows merge queue progress: queued position, the PR at the head, and its current step
 - [ ] #8 Every scenario in the OpenSpec change has a runnable check
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Related, 2026-12-07: TASK-219 (epic workflow) and TASK-217 (project lead) both plan to merge an epic's PRs in dependency order through this queue. If either is built, the queue may need to accept an ordering constraint (do not merge a PR before the PRs it depends on), not only FIFO.
+<!-- SECTION:NOTES:END -->
