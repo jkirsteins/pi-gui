@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
 import {
   createNamedThread,
   fireDueScheduledTasks,
@@ -198,11 +198,20 @@ test("a scheduled run can use the scheduled-task tools while it is still running
           throw new Error("Scheduled-task test hooks are unavailable");
         }
         const { createRequire } = process.getBuiltinModule("module");
-        const { PiSdkDriver: Driver } = createRequire(input.entry)("@pi-gui/pi-sdk-driver") as {
-          PiSdkDriver: typeof PiSdkDriver;
+        const { RuntimeClient: Client } = createRequire(input.entry)("@pi-gui/pi-sdk-driver") as {
+          RuntimeClient: typeof RuntimeClient;
         };
+        // Threads run in runtime processes now, so a request main sends is patched at its client.
+        const patches: Record<string, (params: unknown[]) => Promise<unknown>> = {};
+        const forwardRequest = Client.prototype.request;
+        Client.prototype.request = function (this: unknown, method, params, options) {
+          const patch = patches[method];
+          return patch
+            ? patch([...(params ?? [])])
+            : forwardRequest.call(this as RuntimeClient, method, params, options);
+        } as typeof forwardRequest;
         let listed = "";
-        Driver.prototype.sendUserMessage = async function (ref) {
+        patches.sendUserMessage = async function ([ref]: [SessionRef]) {
           const result = await runTool({
             toolName: "list_scheduled_tasks",
             sessionRef: ref,

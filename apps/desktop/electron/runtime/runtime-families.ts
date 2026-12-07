@@ -156,6 +156,8 @@ export class RuntimeRouter {
     string,
     Set<(event: SessionDriverEvent) => void | Promise<void>>
   >();
+  /** Where a thread lives before its family key is known: a thread being created, say. */
+  private readonly homes = new Map<string, Family>();
   private workspace: Family | undefined;
   private nextTemporaryFamily = 1;
   private readonly crashLimit: number;
@@ -185,7 +187,7 @@ export class RuntimeRouter {
 
   private familyFor(ref: SessionRef): Family {
     const key = this.familyKeyOf(ref);
-    let family = this.families.get(key);
+    let family = this.families.get(key) ?? this.homes.get(key);
     if (!family) {
       family = this.newFamily(key, "family", `family ${key}`);
       this.families.set(key, family);
@@ -285,6 +287,7 @@ export class RuntimeRouter {
 
   private adopt(temporary: Family, ref: SessionRef): void {
     this.families.delete(temporary.key);
+    this.homes.delete(sessionKeyOf(ref));
     temporary.key = sessionKeyOf(ref);
     this.families.set(temporary.key, temporary);
     temporary.refs.set(sessionKeyOf(ref), ref);
@@ -448,6 +451,11 @@ export class RuntimeRouter {
         await this.deliver(event);
       },
       onPong: (n) => this.handlePong(family, instance, n),
+      onHostCall: (method, params) => {
+        if (method !== "views.changed") return;
+        const target = (params[0] as { target?: SessionRef } | undefined)?.target;
+        if (target) this.homes.set(sessionKeyOf(target), family);
+      },
       onExit: (info) => this.handleExit(family, instance, info),
       onError: (error) => this.options.log?.("a runtime call failed", error),
     });

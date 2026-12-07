@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
 import type { SessionMessageInput } from "@pi-gui/session-driver";
 import {
   createNamedThread,
@@ -102,16 +102,28 @@ test("adds transcript selections to chat with comments and sends them before the
       (_electron, input) => {
         const { createRequire } = process.getBuiltinModule("module");
         const load = createRequire(input.entry);
-        const { PiSdkDriver: Driver } = load("@pi-gui/pi-sdk-driver") as {
-          PiSdkDriver: typeof PiSdkDriver;
+        const { RuntimeClient: Client } = load("@pi-gui/pi-sdk-driver") as {
+          RuntimeClient: typeof RuntimeClient;
         };
+        // Threads run in runtime processes now, so a request main sends is patched at its client.
+        const patches: Record<string, (params: unknown[]) => Promise<unknown>> = {};
+        const forwardRequest = Client.prototype.request;
+        Client.prototype.request = function (this: unknown, method, params, options) {
+          const patch = patches[method];
+          return patch
+            ? patch([...(params ?? [])])
+            : forwardRequest.call(this as RuntimeClient, method, params, options);
+        } as typeof forwardRequest;
         const sent: SessionMessageInput[] = [];
         const hooks = globalThis as {
           __annotationSends?: SessionMessageInput[];
           __failNextAnnotationSend?: boolean;
         };
         hooks.__annotationSends = sent;
-        Driver.prototype.sendUserMessage = async function (_ref, message) {
+        patches.sendUserMessage = async function ([_ref, message]: [
+          SessionRef,
+          SessionMessageInput,
+        ]) {
           if (hooks.__failNextAnnotationSend) {
             hooks.__failNextAnnotationSend = false;
             throw new Error("Simulated send failure");

@@ -25,10 +25,7 @@ test.beforeAll(async () => {
 
 const target = { workspaceId: "workspace-a", sessionId: "session-a" };
 
-type OwnerOptions = Omit<
-  ConstructorParameters<typeof DesktopExtensionViewOwner>[0],
-  "viewRuntime"
->;
+type OwnerOptions = Omit<ConstructorParameters<typeof DesktopExtensionViewOwner>[0], "viewRuntime">;
 
 /**
  * Joins a view owner to the runtime-side view host in this process, as the runtime process and

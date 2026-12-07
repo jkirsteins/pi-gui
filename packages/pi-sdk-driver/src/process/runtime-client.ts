@@ -19,6 +19,8 @@ export interface RuntimeClientOptions {
   /** Delivered one at a time per session; the runtime sends the next only after this settles. */
   readonly onEvent?: (event: SessionDriverEvent) => void | Promise<void>;
   readonly onPong?: (n: number) => void;
+  /** Sees every call from the runtime before its handler runs. */
+  readonly onHostCall?: (method: string, params: unknown[]) => void;
   readonly onExit?: (info: { code: number | null; signal: string | null }) => void;
   readonly protocolVersion?: number;
   readonly onError?: (error: unknown) => void;
@@ -191,6 +193,7 @@ export class RuntimeClient {
     const controller = new AbortController();
     this.hostCalls.set(message.id, controller);
     try {
+      this.options.onHostCall?.(message.method, message.params);
       const value = await this.runHostCall(message.method, message.params, controller.signal);
       if (message.wantsResponse !== false) {
         this.send({ kind: "response", id: message.id, ok: true, value });
