@@ -424,6 +424,40 @@ async function resolveRepositoryRoot(workspacePath: string): Promise<string> {
   return canonicalPath(output.trim());
 }
 
+/**
+ * The checkout a linked worktree was made from. Git does not record it when the git directory
+ * lives elsewhere (`--separate-git-dir`), so candidates (catalog paths, then the first entry of
+ * `git worktree list`) are accepted only if they are a work tree of the same repository.
+ */
+export async function resolveWorktreeProjectRoot(
+  worktreePath: string,
+  candidatePaths: readonly string[] = [],
+): Promise<string> {
+  const commonDirOf = async (path: string) =>
+    canonicalPath(
+      (
+        await runGit(["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
+      ).trim(),
+    );
+  const wantedCommonDir = await commonDirOf(worktreePath);
+  const listed = (await runGit(["-C", worktreePath, "worktree", "list", "--porcelain"]))
+    .split("\n")
+    .find((line) => line.startsWith("worktree "))
+    ?.slice("worktree ".length)
+    .trim();
+  for (const candidate of [...candidatePaths, ...(listed ? [listed] : [])]) {
+    try {
+      const root = await resolveRepositoryRoot(candidate);
+      if ((await commonDirOf(root)) === wantedCommonDir) {
+        return root;
+      }
+    } catch {
+      // Not a work tree of this repository; try the next candidate.
+    }
+  }
+  throw new Error(`Cannot find the project checkout of worktree ${worktreePath}.`);
+}
+
 async function inspectGitWorkspace(workspacePath: string): Promise<GitWorkspaceInspection> {
   const canonicalPathValue = await canonicalPath(workspacePath);
   const commonDirPath = (

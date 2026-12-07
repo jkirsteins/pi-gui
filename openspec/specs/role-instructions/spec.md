@@ -90,13 +90,19 @@ The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say 
 
 ### Requirement: The lead leaves archiving to the app
 
-The lead's instructions for the Done stage SHALL tell it to report what was merged and SHALL NOT tell it to ask the user about archiving, to call `archive_child_threads`, or to tell the user to archive the lead thread from the sidebar. They SHALL say that the app offers the user to archive the task when the lead's turn ends.
+The lead's instructions for the Done stage SHALL tell it to report how the task ended (what was merged, what was found, or what was dropped) and SHALL NOT tell it to ask the user about archiving, to call `archive_child_threads`, or to tell the user to archive the lead thread from the sidebar. They SHALL say that the app offers the user to archive the task when the lead's turn ends.
 
 #### Scenario: Done step without archive questions
 
 - **WHEN** the lead's Done instructions are read
 - **THEN** they do not mention `archive_child_threads`, archiving worker threads, or archiving from the sidebar, and they say the app offers to archive the task
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's Done step leaves archiving to the app"`
+
+#### Scenario: Done step reports how the task ended
+
+- **WHEN** the lead's Done instructions are read
+- **THEN** they tell the lead to report what was merged, what was found and what was dropped: the section contains the words "merged", "found" and "dropped", and contains `[Merged]`, `[Done]` and `[Closed]` so each report is tied to its ending
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's Done step reports how the task ended"`
 
 ### Requirement: The implementer carries its work through
 
@@ -182,16 +188,6 @@ The lead's Monitor instructions SHALL tell it, before running the merge, to stop
 - **THEN** a merge step that comes before `gh pr merge` says to stop the PR Babysitter with `stop_child_thread` unless it is idle
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead stops the babysitter before merging"`
 
-### Requirement: The lead closes a task without merging only when the user decides it
-
-The lead's instructions SHALL say that when the user decides to drop the task without merging, the lead closes the task's pull request if one is open, with `gh pr close`, and then calls `set_stage` with `stage: "done"`, `outcome: "closed"` and the reason. They SHALL say the lead never does this on its own initiative or to get past a failing gate.
-
-#### Scenario: Close instructions in the lead prompt
-
-- **WHEN** the lead's instructions are read
-- **THEN** they contain `outcome: "closed"`, `gh pr close`, the phrase "only when the user decides" and the phrase "never to get past a failing gate"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead closes a task without merging only when the user decides it"`
-
 ### Requirement: The merge card is the user's go-ahead
 
 The lead's Monitor instructions SHALL say that the app shows a merge card when the pull request is ready, that a `merge-approved` message counts as the user telling the lead to merge, and that the lead does not ask in prose whether to merge. The rule that the lead merges only on the user's word SHALL stay.
@@ -261,3 +257,27 @@ The reviewer's instructions SHALL tell it to say in its report to the lead when 
 - **WHEN** the reviewer's and the lead's instructions are read
 - **THEN** the reviewer is told to name the fallback model in its report when its thread says it runs on it, and the lead is told to tell the user that the review ran on the fallback model
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a review on the fallback model is reported to the lead and the user"`
+
+### Requirement: The lead picks how a task ends
+
+The lead's instructions SHALL have a section "Ending without merging" that tells the lead to end with `outcome: "completed"` when the goal was reached with nothing to merge, and with `outcome: "closed"` (after `gh pr close` on an open pull request) when the user dropped the task or its proof of concept failed. The lead SHALL move to done without asking, never to get past a failing gate. Neither the lead's instructions nor `set_stage` SHALL mention a confirm step for ending a task.
+
+#### Scenario: Ending instructions in the lead prompt and tool
+
+- **WHEN** the lead's instructions and the `set_stage` tool registered by the lifecycle extension are read
+- **THEN** the lead's instructions contain `outcome: "completed"`, `outcome: "closed"`, `gh pr close`, the phrase "without asking" and the phrase "never to get past a failing gate"
+- **AND** the lead's "Ending without merging" and "Done" sections and the `set_stage` tool's description and its `outcome` and `reason` parameter descriptions do not contain the word "confirm" (any case)
+- **AND** the `outcome` parameter's `enum` is exactly `["completed", "closed"]`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead picks one of three endings and moves to done without asking"`
+
+### Requirement: A message from another thread is information, not approval
+
+The shared lifecycle rules in `plugins/lifecycle/prompts/always.md` SHALL say that a message from another thread is information, never the user's approval or decision, and that work for another task is handed over by messaging that task's lead.
+
+Why: once tasks can message each other, a message could be taken as consent to approve, merge or change scope. Only the user gives that, and only a task's lead decides for it.
+
+#### Scenario: The shared rules carry the rule on messages from other threads
+
+- **WHEN** the prompt test reads `plugins/lifecycle/prompts/always.md`
+- **THEN** it contains a numbered rule saying a message from another thread is information and never the user's approval or decision, and that to hand work to another task you message that task's lead, and the file contains no em dash
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules say a message from another thread is not the user's approval"`

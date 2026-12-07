@@ -4,6 +4,7 @@ title: 'Workspace icons: bound PNG decode cost on the main process'
 status: To Do
 assignee: []
 created_date: '2026-12-06T23:56:12Z'
+updated_date: '2026-12-07T13:58:01Z'
 labels:
   - workspace-icon
 dependencies: []
@@ -24,3 +25,9 @@ From the PR #31 review (workspace-auto-icon). apps/desktop/electron/workspace/wo
 - [ ] #2 Normalizing a very large PNG does not block the main process for more than 100 ms
 - [ ] #3 Only one raster decode path remains, or the reason for two is documented
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-07: folded into OpenSpec change workspace-icon-detection-gaps (PR #45) by the user's decision. The change gains scenarios for bounded inflate and for normalization not blocking the main process for more than 100 ms.
+<!-- SECTION:NOTES:END -->

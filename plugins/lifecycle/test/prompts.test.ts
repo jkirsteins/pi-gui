@@ -211,12 +211,38 @@ test("the lead stops the babysitter before merging", () => {
   assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
 });
 
-test("the lead closes a task without merging only when the user decides it", () => {
+test("the lead picks one of three endings and moves to done without asking", async () => {
   const lead = read("lead.md");
+  assert.match(lead, /outcome: "completed"/);
   assert.match(lead, /outcome: "closed"/);
   assert.match(lead, /gh pr close/);
-  assert.match(lead, /only when the user decides/);
+  assert.match(lead, /without asking/);
   assert.match(lead, /never to get past a failing gate/);
+  const tools = new Map<string, { description: string; parameters: any }>();
+  const fakePi = new Proxy(
+    { registerTool: (tool: any) => tools.set(tool.name, tool) },
+    { get: (target, key) => (key in target ? (target as any)[key] : () => undefined) },
+  );
+  const { default: lifecycle } = await import("../extensions/lifecycle.ts");
+  lifecycle(fakePi as never);
+  const setStage = tools.get("set_stage");
+  assert.ok(setStage, "set_stage is registered");
+  const props = setStage.parameters.properties;
+  assert.deepEqual(props.outcome.enum, ["completed", "closed"]);
+  for (const text of [
+    section(lead, "Ending without merging"),
+    section(lead, "Done"),
+    setStage.description,
+    props.outcome.description,
+    props.reason.description,
+  ])
+    assert.doesNotMatch(text, /confirm/i);
+});
+
+test("the lead's Done step reports how the task ended", () => {
+  const done = section(read("lead.md"), "Done");
+  for (const word of ["merged", "found", "dropped", "[Merged]", "[Done]", "[Closed]"])
+    assert.ok(done.includes(word), `Done step lacks ${word}`);
 });
 
 test("the lead starts each worker role once and sends later work to the same thread", () => {
@@ -273,4 +299,13 @@ test("a review on the fallback model is reported to the lead and the user", () =
     read("lead.md"),
     /^- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model/m,
   );
+});
+
+test("the shared rules say a message from another thread is not the user's approval", () => {
+  const always = read("always.md");
+  const rule = /^\d+\. .*message from another thread.*$/im.exec(always)?.[0] ?? "";
+  assert.match(rule, /information/i);
+  assert.match(rule, /never the user's approval or decision/i);
+  assert.match(rule, /message that task's lead/i);
+  assert.doesNotMatch(always, /\u2014/);
 });
