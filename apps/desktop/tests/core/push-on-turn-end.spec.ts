@@ -93,7 +93,6 @@ test("a worker's rejected push reaches its lead as a message", async () => {
       userMessages(request)[0]?.startsWith("Lead this task.") === true;
     const isChildRequest = (request: ScriptedChatRequest) =>
       userMessages(request)[0]?.startsWith("Role: implementer") === true;
-    const leadRequestsBefore = rig.server.requests.filter(isLeadRequest).length;
     const created = await createChild(
       rig.harness,
       lead,
@@ -102,22 +101,21 @@ test("a worker's rejected push reaches its lead as a message", async () => {
     const childSessionId = String(created.details?.childSessionId);
     const child = await childOf(rig.window, lead, childSessionId);
 
-    // The lead's first model request after the delivery carries the report; the child's never do.
-    await expect
-      .poll(() => rig.server.requests.filter(isLeadRequest).length, { timeout: 60_000 })
-      .toBeGreaterThan(leadRequestsBefore);
-    const firstAfterDelivery = rig.server.requests.filter(isLeadRequest)[leadRequestsBefore];
-    expect(userMessages(firstAfterDelivery!).some((message) => message.includes(REPORT))).toBe(
-      true,
+    // Other messages, such as the "[Worker run ended]" notice, may reach the lead first. The
+    // check waits for the lead request that contains the report, whatever comes before it.
+    const leadRequestWithReport = () =>
+      rig.server.requests
+        .filter(isLeadRequest)
+        .find((request) => userMessages(request).some((message) => message.includes(REPORT)));
+    await expect.poll(() => leadRequestWithReport() !== undefined, { timeout: 60_000 }).toBe(true);
+    const report = userMessages(leadRequestWithReport()!).find((message) =>
+      message.includes(REPORT),
     );
-    const report = rig.server.requests
-      .filter(isLeadRequest)
-      .flatMap(userMessages)
-      .find((message) => message.includes(REPORT));
     expect(report).toContain(childSessionId);
     expect(report).toContain("Branch: pi/ship");
     expect(report).toContain("remote: origin");
     expect(report).toContain("refused by hook");
+    expect(report).toContain("ask_user");
     const childReports = rig.server.requests
       .filter(isChildRequest)
       .flatMap(userMessages)
