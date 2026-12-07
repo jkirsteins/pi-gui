@@ -8,7 +8,9 @@ const MARK_BY_PROVIDER: Record<string, ModelMark> = {
 };
 
 export function modelMark(provider: string | undefined): ModelMark {
-  return (provider !== undefined && MARK_BY_PROVIDER[provider]) || "generic";
+  return provider !== undefined && Object.hasOwn(MARK_BY_PROVIDER, provider)
+    ? MARK_BY_PROVIDER[provider]!
+    : "generic";
 }
 
 export const MODEL_MARK_LABEL: Record<ModelMark, string> = {

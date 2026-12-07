@@ -12,9 +12,23 @@ test("providers map to the Claude mark, the OpenAI mark or the generic mark", ()
       "openai-codex",
       "kimi-coding",
       "openrouter",
+      "constructor",
+      "__proto__",
+      "toString",
       undefined,
     ].map(modelMark),
-  ).toEqual(["claude", "claude", "openai", "openai", "generic", "generic", "generic"]);
+  ).toEqual([
+    "claude",
+    "claude",
+    "openai",
+    "openai",
+    "generic",
+    "generic",
+    "generic",
+    "generic",
+    "generic",
+    "generic",
+  ]);
 });
 
 test("vendored logo paths are the upstream logos", () => {

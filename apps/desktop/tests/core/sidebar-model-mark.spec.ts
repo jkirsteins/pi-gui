@@ -145,6 +145,8 @@ test("child threads show the mark of their saved model at launch", async () => {
       const marks = row(ids[child.key]).getByRole("img");
       await expect(marks).toHaveCount(1);
       await expect(marks).toHaveAccessibleName(LABELS[child.key]);
+      await expect(marks.locator("svg")).toHaveCount(1);
+      await expect(marks.locator("svg path")).toHaveCount(LABELS[child.key] === "Model" ? 2 : 1);
     }
     await expect(row(ids.parent).getByRole("img")).toHaveCount(0);
   } finally {
@@ -194,13 +196,17 @@ test("mark colors follow the brand and the theme", async () => {
         row(key)
           .getByRole("img")
           .locator("path")
-          .first()
-          .evaluate((node, prop) => getComputedStyle(node)[prop], property);
+          .evaluateAll(
+            (nodes, prop) => nodes.map((node) => getComputedStyle(node)[prop]),
+            property,
+          );
       for (const key of ["claudeBridge", "anthropic"] as const) {
-        expect(await computed(key, "fill")).toBe("rgb(217, 119, 87)");
+        expect(await computed(key, "fill")).toEqual(["rgb(217, 119, 87)"]);
       }
       for (const key of ["openaiCodex", "openai"] as const) {
-        const value = luminance(await computed(key, "fill"));
+        const fills = await computed(key, "fill");
+        expect(fills).toHaveLength(1);
+        const value = luminance(fills[0]!);
         if (theme === "light") expect(value).toBeLessThan(0.2);
         else expect(value).toBeGreaterThan(0.6);
       }
@@ -213,7 +219,7 @@ test("mark colors follow the brand and the theme", async () => {
         return color;
       });
       for (const key of ["kimi", "none"] as const) {
-        expect(await computed(key, "stroke")).toBe(muted);
+        expect(await computed(key, "stroke")).toEqual([muted, muted]);
       }
     }
   } finally {
@@ -238,16 +244,13 @@ test("the mark is vertically centered on the title", async () => {
         const context = document.createElement("canvas").getContext("2d")!;
         context.font = getComputedStyle(title).font;
         const capHeight = context.measureText("H").actualBoundingBoxAscent;
-        const markBox = mark.getBoundingClientRect();
-        const boxes = [...mark.querySelectorAll("path")].map((path) => {
-          const bbox = path.getBBox();
-          return { top: bbox.y, bottom: bbox.y + bbox.height };
-        });
-        const viewBox = mark.viewBox.baseVal;
-        const scale = markBox.height / viewBox.height;
-        const top = Math.min(...boxes.map((box) => box.top));
-        const bottom = Math.max(...boxes.map((box) => box.bottom));
-        const markCenter = markBox.top + ((top + bottom) / 2 - viewBox.y) * scale;
+        const rects = [...mark.querySelectorAll("path")].map((path) =>
+          path.getBoundingClientRect(),
+        );
+        const markCenter =
+          (Math.min(...rects.map((rect) => rect.top)) +
+            Math.max(...rects.map((rect) => rect.bottom))) /
+          2;
         return Math.abs(markCenter - (baseline - capHeight / 2));
       });
       expect(offset, child.title).toBeLessThan(1);
