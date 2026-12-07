@@ -73,6 +73,50 @@ test("the lead is told to record the backlog task id with set_stage", () => {
   assert.match(read("backlog.md"), /`set_stage`/);
 });
 
+test("the lead starts a designer and never edits files itself", () => {
+  const lead = read("lead.md");
+  assert.match(lead, /never change files, not with the edit tools, and not through bash/i);
+  const design = section(lead, "Design");
+  assert.match(design, /Role: designer \| Effort:/);
+  assert.match(design, /every decision from discuss/i);
+  assert.match(design, /back to the same designer thread/i);
+  assert.doesNotMatch(design, /then write `proposal\.md`/i);
+  assert.doesNotMatch(design, /openspec new change/);
+});
+
+test("the lead has the implementer write the PR description and archive the change", () => {
+  const lead = read("lead.md");
+  const pr = section(lead, "PR");
+  assert.match(pr, /implementer[^\n]*writes the pull request description/i);
+  const review = section(lead, "Review");
+  assert.match(
+    review,
+    /implementer to archive the change[^\n]*`openspec archive <name> -y`[^\n]*push[^\n]*`gh pr ready`/i,
+  );
+});
+
+test("the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead", () => {
+  const text = read("designer.md");
+  assert.match(text, /^# Your role: designer/);
+  assert.match(text, /spikes in a throwaway folder outside the worktree/i);
+  assert.match(text, /openspec new change/);
+  assert.match(text, /\*\*Verified by:\*\*/);
+  assert.match(text, /Edit only files under `openspec\/`/);
+  assert.match(text, /Do not run git commit/);
+  assert.match(text, /`check_gate` with `stage: "build"`/);
+  assert.match(text, /report the question to the lead/i);
+  assert.match(text, /`send_message_to_thread`/);
+});
+
+test("the shared rules say the lead edits no files and the designer edits only the spec", () => {
+  const rule = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("4. "));
+  assert.ok(rule);
+  assert.match(rule, /The lead edits no files/);
+  assert.match(rule, /The designer edits only files under `openspec\/`/);
+});
+
 test("the lead treats the merge card as the go-ahead and does not ask in prose", () => {
   const monitor = section(read("lead.md"), "Monitor");
   assert.match(monitor, /merge card/i);

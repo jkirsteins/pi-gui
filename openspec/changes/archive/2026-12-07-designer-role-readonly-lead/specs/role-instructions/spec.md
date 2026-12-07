@@ -1,0 +1,41 @@
+## ADDED Requirements
+
+### Requirement: The lead delegates the design and edits no files
+
+The lead's instructions SHALL say that the lead never changes files, including through bash. Their Design section SHALL have the lead start one designer, give it every decision from discuss, and send gate failures and the user's rejections back to that same designer thread, and SHALL NOT have the lead write the change's files itself.
+
+#### Scenario: The lead's instructions hand the design to a designer
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** they say the lead never changes files, including through bash; the Design section starts a designer with the `Role: designer` header, gives it the decisions from discuss, sends gate failures and rejections back to the same designer thread, and does not tell the lead to write the change's files
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts a designer and never edits files itself"`
+
+### Requirement: The implementer does the lead's former file work
+
+The lead's instructions SHALL tell the lead to have the implementer write the pull request description and mark the pull request ready after the PR gate passes, and to have the implementer archive the change (`openspec archive <name> -y`) as the last commit of the pull request and push it once no blocking review finding is open.
+
+#### Scenario: PR description and archive go to the implementer
+
+- **WHEN** the lead's instructions are read
+- **THEN** the PR section has the implementer write the pull request description and run `gh pr ready`, and the Review section has the implementer run `openspec archive` as the last commit and push
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead has the implementer write the PR description and archive the change"`
+
+### Requirement: Designer instructions
+
+The plugin SHALL have designer instructions (`plugins/lifecycle/prompts/designer.md`) that tell the designer to test assumptions in spikes, write the change with every scenario's check, keep to `openspec/` without committing, pass `check_gate` for build, and take questions to the lead instead of guessing.
+
+#### Scenario: The designer's instructions cover its whole job
+
+- **WHEN** `plugins/lifecycle/prompts/designer.md` is read
+- **THEN** it starts with `# Your role: designer` and covers spikes outside the worktree, the OpenSpec CLI, the "Verified by" line, editing only `openspec/`, not committing, `check_gate` for build, questions to the lead, and reporting with `send_message_to_thread`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead"`
+
+### Requirement: The shared rules say who edits what
+
+The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say that the lead edits no files and that the designer edits only `openspec/` in the worktree.
+
+#### Scenario: Edit rules by role in the shared rules
+
+- **WHEN** `plugins/lifecycle/prompts/always.md` is read
+- **THEN** it says the lead edits no files and the designer edits only `openspec/`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules say the lead edits no files and the designer edits only the spec"`

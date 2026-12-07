@@ -45,6 +45,7 @@ async function setup(gh: GhReply, confirms = true) {
       name = value;
     },
     appendEntry: () => {},
+    registerFlag: () => {},
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerMcpServer: () => {},

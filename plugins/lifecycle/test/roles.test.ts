@@ -57,20 +57,20 @@ test("the implementer runs on Sonnet, the reviewer on GPT-6.2 Sol and every othe
   assert.equal(reviewer.provider, "openai-codex");
   assert.equal(reviewer.modelId, "gpt-6.2-sol");
   assert.equal(reviewer.effort, "high");
-  for (const role of ["lead", "babysitter", "gate"] as const) {
+  for (const role of ["lead", "designer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
   }
 });
 
 test("every role but the reviewer runs through the Claude Code bridge", () => {
-  for (const role of ["lead", "implementer", "babysitter", "gate"] as const) {
+  for (const role of ["lead", "designer", "implementer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
   }
   assert.equal(resolveRole("reviewer", table).provider, "openai-codex");
 });
 
 test("only the reviewer has a fallback model, and it is Opus on the bridge", () => {
-  for (const role of ["lead", "implementer", "babysitter", "gate"] as const) {
+  for (const role of ["lead", "designer", "implementer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).fallback, undefined, role);
   }
   assert.deepEqual(resolveRole("reviewer", table).fallback, {
@@ -81,6 +81,12 @@ test("only the reviewer has a fallback model, and it is Opus on the bridge", () 
 
 test("the lead defaults to high effort", () => {
   assert.equal(resolveRole("lead", table).effort, "high");
+});
+
+test("the designer runs on Opus with high effort by default", () => {
+  const r = resolveRole("designer", table);
+  assert.equal(r.modelId, "claude-opus-5-5");
+  assert.equal(r.effort, "high");
 });
 
 test("a brief's effort replaces the table default but never the model", () => {
@@ -114,8 +120,8 @@ test("a header wrapped in backticks or bold is still read", () => {
   assert.deepEqual(parseBrief("> Role: reviewer | Effort: low | Task: bump pi"), want);
 });
 
-test("the roles are lead, implementer, reviewer and babysitter, with no verifier", () => {
-  assert.deepEqual([...ROLES], ["lead", "implementer", "reviewer", "babysitter"]);
+test("the roles are lead, designer, implementer, reviewer and babysitter, with no verifier", () => {
+  assert.deepEqual([...ROLES], ["lead", "designer", "implementer", "reviewer", "babysitter"]);
   assert.deepEqual(Object.keys(table).sort(), [...ROLES, "gate"].sort());
 });
 
