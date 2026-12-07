@@ -4,7 +4,7 @@ title: Pause running threads when machine load is high to keep throughput optima
 status: To Do
 assignee: []
 created_date: '2026-12-06T23:31:26Z'
-updated_date: '2026-12-07T11:04:54Z'
+updated_date: '2026-12-07T11:06:23Z'
 labels:
   - scheduling
   - performance
@@ -46,4 +46,13 @@ Open questions for whoever picks this up:
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-07: decided while scoping TASK-147 (pi runtime per thread family). The concurrency cap belongs here, not in the process model: a cap on turns running at once (for example 5), counted across all thread families, configurable; threads over the cap show a visible 'Waiting for a free slot' indicator. Load-based throttling on top later. Reason: machine load comes mostly from tool child processes (tests, builds), not pi's own event loop, so capping pi processes would not cap load.
+
+2026-12-07: more context from scoping TASK-147 (OpenSpec change `pi-runtime-process`):
+- Related tasks: TASK-147 moves pi out of Electron's main process, with one pi runtime process per thread family (a root thread plus every thread it started; a lead and its workers share a process). TASK-204 adds pending/progress states to every UI action. This task does not depend on either: every turn starts through main (sendUserMessage, orchestration, scheduled tasks), so the cap and pause decision can live in main whatever the process layout. After TASK-147, a whole family is a natural unit to pause.
+- Rejected as a load control: a fixed pool of pi processes, or spawning pi processes based on CPU. pi's own process mostly waits on model APIs. The load (about 550 seen) comes from tool child processes: tests, builds, simulators. Throttle turns, not processes.
+- Count running turns, not open threads. A thread that is idle or waiting for the user (for example a lead that ended its turn while waiting for a worker report) must not hold a slot, or slots run out while nothing is working.
+- Deadlock risk: if a running turn waits inside the turn for another thread that is queued behind the cap, neither moves. Today leads end their turn instead of polling, but check gate runs (set_stage runs long Verified-by commands) and any in-turn waits before relying on that.
+- Load signal: count the descendant processes pi-gui started (tool children), not only pi's own processes, plus system load from outside pi-gui as the description already says.
+- UI rule from the user: 'blocked' means freeze (never acceptable) or wait (acceptable only with a visible indicator such as 'Waiting for a free slot' or 'Paused - high load'). Never leave a queued or paused thread looking idle.
+- Checks: no wall-clock or real-load thresholds, since they flake under exactly the load this task handles. Inject the load signal and the slot count through a test hook, and assert queue, pause and resume states deterministically.
 <!-- SECTION:NOTES:END -->
