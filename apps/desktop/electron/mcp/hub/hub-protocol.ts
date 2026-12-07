@@ -17,5 +17,7 @@ export type HubInbound =
 /** Messages from the hub process to main. */
 export type HubOutbound =
   | { readonly type: "ready"; readonly port: number }
+  /** The port main asked for is taken by another program; the hub exits instead of moving. */
+  | { readonly type: "port-taken" }
   | { readonly type: "copies"; readonly copies: readonly McpCopyInfo[] }
   | { readonly type: "done"; readonly id: number };

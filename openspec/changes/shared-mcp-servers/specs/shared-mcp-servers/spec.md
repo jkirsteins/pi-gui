@@ -177,7 +177,7 @@ The system SHALL keep the Settings switches, the MCP status in Settings and the 
 #### Scenario: The bundled browser server works through the hub and shows in Settings
 
 - **WHEN** the bundled Chrome DevTools server is switched on and a thread opens a local page with it and takes a snapshot
-- **THEN** Settings shows the server as connected with its tool count, and the thread shows the page's known text
+- **THEN** Settings shows the server as connected with its tool count, the thread shows the page's known text, and the app's list of MCP server copies holds the browser copy as a child of the hub process
 - **Verified by:** `pnpm --dir apps/desktop run test:core:bundled-mcp -g "a thread reads a local page through the bundled chrome devtools server"`
 
 #### Scenario: The switch still hides a bundled server
@@ -200,12 +200,12 @@ The system SHALL keep the Settings switches, the MCP status in Settings and the 
 
 #### Scenario: A user's mcp.json server still replaces a bundled one
 
-- **WHEN** the user's `mcp.json` defines a server with a bundled server's name
-- **THEN** threads use the `mcp.json` server and the bundled one receives no request
-- **Verified by:** `pnpm --dir apps/desktop run test:core:bundled-mcp -g "an mcp.json server with a bundled server's name replaces it"`
+- **WHEN** the user's `mcp.json` defines a server with the name of a shared local server, which the hub would otherwise run, and a thread calls that server's tool
+- **THEN** the thread uses the `mcp.json` server, and the hub starts no copy of the shared server, not even to read its answers
+- **Verified by:** `pnpm --dir apps/desktop run test:core:shared-mcp -g "an mcp.json server with the name of a shared server replaces its hub registration"`
 
 #### Scenario: The packaged app runs the browser server through its hub
 
 - **WHEN** the packaged app starts with a PATH of only system directories and no saved server answers
-- **THEN** Settings shows the bundled Chrome DevTools server as connected with its tool count
+- **THEN** Settings shows the bundled Chrome DevTools server as connected with its tool count, the packaged hub's utility process runs, and the hub has saved the server's answers
 - **Verified by:** `pnpm --dir apps/desktop run test:prod:packaged-mcp-status -g "packaged app connects the bundled chrome devtools server"`

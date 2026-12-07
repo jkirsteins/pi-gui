@@ -56,6 +56,8 @@ export interface McpHubOptions {
 
 export interface McpHub {
   readonly port: number;
+  /** The address the hub listens on. */
+  readonly host: string;
   define(definition: McpServerDefinition): void;
   /** Stops every copy of the server. */
   stop(name: string): Promise<void>;
@@ -82,7 +84,10 @@ interface Copy {
   readonly pid: number;
   inflight: number;
   lastUsed: number;
+  /** Set once the connection is closing or closed: calls on it fail and the route needs a new copy. */
   exited: boolean;
+  /** Settles once the server's process has exited; the route stays taken until then. */
+  readonly gone: Promise<void>;
 }
 
 interface Session {
@@ -108,6 +113,10 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
   const starting = new Map<string, Promise<Copy>>();
   const readers = new Map<string, Promise<SavedAnswers>>();
   const readerCopies = new Set<McpCopyInfo>();
+  /** Servers whose process is starting, by name, so a switch-off can end them before they connect. */
+  const connecting = new Map<string, Set<StdioTransport>>();
+  /** Servers switched off: nothing starts for them until a route of the name is defined again. */
+  const stopped = new Set<string>();
   const sessions = new Map<string, Session>();
   const sockets = new Set<Socket>();
   const saved = await loadSavedAnswers(options.savedAnswersPath);
@@ -161,8 +170,15 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
     );
   }
 
+  const switchedOff = (definition: McpServerDefinition): Error =>
+    new Error(`MCP server "${definition.name}" is switched off`);
+
   async function connect(definition: McpServerDefinition) {
+    if (stopped.has(definition.name)) throw switchedOff(definition);
     const transport = transportFor(definition);
+    const pendingTransports = connecting.get(definition.name) ?? new Set<StdioTransport>();
+    pendingTransports.add(transport);
+    connecting.set(definition.name, pendingTransports);
     const client = new Client({
       name: "pi-gui-mcp-hub",
       version: "1",
@@ -171,11 +187,17 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
     });
     try {
       await client.connect(transport);
+      if (stopped.has(definition.name)) throw switchedOff(definition);
     } catch (error) {
       await client.close().catch(() => undefined);
-      throw failure(definition, error, transport.stderr);
+      await transport.close().catch(() => undefined);
+      throw stopped.has(definition.name)
+        ? switchedOff(definition)
+        : failure(definition, error, transport.stderr);
+    } finally {
+      pendingTransports.delete(transport);
     }
-    return { client, pid: transport.pid ?? 0 };
+    return { client, transport, pid: transport.pid ?? 0 };
   }
 
   function answersOf(
@@ -204,19 +226,21 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
   }
 
   async function readAnswers(definition: McpServerDefinition): Promise<SavedAnswers> {
-    const { client, pid } = await connect(definition);
+    const { client, transport, pid } = await connect(definition);
     const info: McpCopyInfo = { name: definition.name, scopeKey: ANSWERS_SCOPE_KEY, pid };
     readerCopies.add(info);
     publishCopies();
     try {
       const answers = answersOf(definition, client, await client.listTools());
+      if (stopped.has(definition.name)) throw switchedOff(definition);
       saved.set(definition.name, answers);
       await persistAnswers();
       return answers;
     } catch (error) {
-      throw failure(definition, error);
+      throw stopped.has(definition.name) ? switchedOff(definition) : failure(definition, error);
     } finally {
       await client.close().catch(() => undefined);
+      await transport.close().catch(() => undefined);
       readerCopies.delete(info);
       publishCopies();
     }
@@ -243,7 +267,9 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
   }
 
   async function startCopy(definition: McpServerDefinition): Promise<Copy> {
-    const { client, pid } = await connect(definition);
+    const { client, transport, pid } = await connect(definition);
+    let markGone: () => void = () => undefined;
+    const gone = new Promise<void>((resolve) => (markGone = resolve));
     const copy: Copy = {
       definition,
       scopeKey: definition.scopeKey,
@@ -253,13 +279,20 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
       inflight: 1,
       lastUsed: now(),
       exited: false,
+      gone,
     };
+    // The client reports a close before the server's process has exited, so the route is freed
+    // only by the process's own exit: a call during a stop must not start a second copy.
     client.onClose(() => {
+      copy.exited = true;
+    });
+    transport.onClose(() => {
       copy.exited = true;
       if (copies.get(definition.route) === copy) {
         copies.delete(definition.route);
         publishCopies();
       }
+      markGone();
     });
     client.onNotification("notifications/tools/list_changed", () => {
       syncTools(copy).catch(() => undefined);
@@ -272,9 +305,16 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
     return copy;
   }
 
-  function copyFor(definition: McpServerDefinition): Promise<Copy> {
-    const running = copies.get(definition.route);
-    if (running) return Promise.resolve(running);
+  async function copyFor(definition: McpServerDefinition): Promise<Copy> {
+    if (stopped.has(definition.name)) throw switchedOff(definition);
+    for (
+      let running = copies.get(definition.route);
+      running;
+      running = copies.get(definition.route)
+    ) {
+      if (!running.exited) return running;
+      await running.gone;
+    }
     let pending = starting.get(definition.route);
     if (!pending) {
       pending = startCopy(definition).finally(() => starting.delete(definition.route));
@@ -285,10 +325,7 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
 
   async function stopCopy(copy: Copy): Promise<void> {
     await copy.client.close().catch(() => undefined);
-    if (copies.get(copy.definition.route) === copy) {
-      copies.delete(copy.definition.route);
-      publishCopies();
-    }
+    await copy.gone;
   }
 
   async function stopWhere(predicate: (copy: Copy) => boolean): Promise<void> {
@@ -515,6 +552,7 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
   });
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : 0;
+  const host = typeof address === "object" && address ? address.address : "";
 
   const intervalMs = options.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
   const timer =
@@ -527,10 +565,23 @@ export async function createMcpHub(options: McpHubOptions): Promise<McpHub> {
 
   const hub: McpHub = {
     port,
+    host,
     define: (definition) => {
+      stopped.delete(definition.name);
       definitions.set(definition.route, definition);
     },
-    stop: (name) => stopWhere((copy) => copy.definition.name === name),
+    stop: async (name) => {
+      stopped.add(name);
+      for (const [route, definition] of definitions) {
+        if (definition.name === name) definitions.delete(route);
+      }
+      await Promise.all([
+        ...[...(connecting.get(name) ?? [])].map((transport) =>
+          transport.close().catch(() => undefined),
+        ),
+        stopWhere((copy) => copy.definition.name === name),
+      ]);
+    },
     expireIdle: () => stopWhere((copy) => copy.inflight === 0),
     sweepIdle: () =>
       stopWhere((copy) => copy.inflight === 0 && now() - copy.lastUsed >= MCP_SERVER_IDLE_MS),

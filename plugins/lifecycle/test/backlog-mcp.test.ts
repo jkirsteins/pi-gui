@@ -1,11 +1,28 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
+/** The binary the lifecycle starts: the one a login shell finds, or the bare name. */
+const expectedCommand =
+  (() => {
+    try {
+      return execFileSync("bash", ["-lc", "command -v backlog"], { encoding: "utf8" }).trim();
+    } catch {
+      return "";
+    }
+  })() || "backlog";
+const DIRECT_TOOLS = Object.fromEntries(
+  ["task_create", "task_list", "task_search", "task_view", "task_edit"].map((name) => [
+    name,
+    "direct",
+  ]),
+);
+
 type Address = { url: string; headers: Record<string, string> };
 
 /** Starts the real lifecycle extension in a project with a backlog, with a fake pi. */
@@ -59,9 +76,17 @@ test("the backlog server goes through the shared MCP hub when the offer is accep
   assert.equal(offers[0]?.name, "backlog");
   assert.equal(offers[0]?.scope, "project");
   assert.equal(offers[0]?.project, project);
-  const local = offers[0]?.config as { args: string[]; env: Record<string, string> };
+  const local = offers[0]?.config as {
+    command: string;
+    args: string[];
+    env: Record<string, string>;
+    toolExposure: unknown;
+  };
+  assert.equal(local.command, expectedCommand);
+  assert.match(basename(local.command), /^backlog(\.exe|\.cmd)?$/);
   assert.deepEqual(local.args, ["mcp", "start"]);
-  assert.equal(local.env.BACKLOG_CWD, project);
+  assert.deepEqual(local.env, { BACKLOG_CWD: project });
+  assert.deepEqual(local.toolExposure, DIRECT_TOOLS);
 
   assert.equal(registered.length, 1);
   const config = registered[0]?.config ?? {};
@@ -70,8 +95,9 @@ test("the backlog server goes through the shared MCP hub when the offer is accep
   assert.deepEqual(config.headers, address.headers);
   assert.equal(config.exposure, "deferred");
   assert.match(String(config.description), /backlog/i);
-  assert.ok(config.toolExposure);
+  assert.deepEqual(config.toolExposure, DIRECT_TOOLS);
   assert.equal("command" in config, false);
+  assert.equal("args" in config, false);
   assert.equal("env" in config, false);
 });
 
@@ -80,10 +106,13 @@ test("without an accepted offer the backlog server is registered as the local co
   assert.equal(offers.length, 1);
   assert.equal(registered.length, 1);
   const config = registered[0]?.config ?? {};
-  assert.equal(typeof config.command, "string");
+  assert.equal(config.command, expectedCommand);
   assert.deepEqual(config.args, ["mcp", "start"]);
   assert.deepEqual(config.env, { BACKLOG_CWD: project });
+  assert.equal(config.exposure, "deferred");
+  assert.deepEqual(config.toolExposure, DIRECT_TOOLS);
   assert.equal("url" in config, false);
+  assert.equal("headers" in config, false);
 });
 
 test("a failed hub address falls back to the local backlog command", async () => {
@@ -94,8 +123,11 @@ test("a failed hub address falls back to the local backlog command", async () =>
   });
   assert.equal(registered.length, 1);
   const config = registered[0]?.config ?? {};
-  assert.equal(typeof config.command, "string");
+  assert.equal(config.command, expectedCommand);
   assert.deepEqual(config.args, ["mcp", "start"]);
   assert.deepEqual(config.env, { BACKLOG_CWD: project });
+  assert.equal(config.exposure, "deferred");
+  assert.deepEqual(config.toolExposure, DIRECT_TOOLS);
   assert.equal("url" in config, false);
+  assert.equal("headers" in config, false);
 });

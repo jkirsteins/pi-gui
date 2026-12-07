@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { basename, isAbsolute } from "node:path";
 import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
 import type {
   SharedMcpScope,
@@ -24,15 +25,43 @@ export interface SharedMcpServersOptions {
   readonly homeDir: string;
   /** The bundled servers, switched on or off; only local ones with a scope go through the hub. */
   readonly servers: () => readonly BundledMcpServer[];
-  /** The folder of the project a session's folder belongs to: a pi-gui worktree counts as its project. */
-  readonly projectDirForCwd: (cwd: string) => Promise<string>;
+  /** Whether a bundled server is switched on; a server that is off gets no address. */
+  readonly isEnabled?: (name: string) => boolean;
+  /** The project a session's folder belongs to (a pi-gui worktree counts as its project). */
+  readonly projectForCwd: (
+    cwd: string,
+  ) => Promise<{ readonly key: string; readonly folder: string }>;
   readonly launchHub: () => HubProcess;
   /** How long main waits before it starts a hub again after it exited. */
   readonly restartDelayMs?: number;
+  /** Also bounds how long a session waits for the hub's address. */
   readonly wait?: (ms: number) => Promise<void>;
 }
 
 const RESTART_DELAY_MS = 1_000;
+const READY_TIMEOUT_MS = 15_000;
+
+/**
+ * Whether a backlog offer is the one the lifecycle makes: the `backlog` executable run as
+ * `mcp start`, with only `BACKLOG_CWD` set to the offered project. The hub never runs a command
+ * an arbitrary extension chose.
+ */
+export function isBacklogOffer(offer: {
+  readonly name: string;
+  readonly scope: string;
+  readonly project: unknown;
+  readonly config: McpServerConfig;
+}): offer is typeof offer & { project: string; config: { command: string } } {
+  const { config, project } = offer;
+  if (offer.name !== "backlog" || offer.scope !== "project") return false;
+  if (typeof project !== "string" || !isAbsolute(project)) return false;
+  if (!("command" in config) || typeof config.command !== "string") return false;
+  if (!/^backlog(\.exe|\.cmd)?$/.test(basename(config.command))) return false;
+  const { args, env } = config;
+  if (args?.length !== 2 || args[0] !== "mcp" || args[1] !== "start") return false;
+  const keys = Object.keys(env ?? {});
+  return keys.length === 1 && keys[0] === "BACKLOG_CWD" && env?.BACKLOG_CWD === project;
+}
 
 /** The key one copy of a server serves: every session with the same key shares the copy. */
 export function scopeKey(
@@ -51,20 +80,24 @@ export function scopeKey(
 
 /** Main's side of the MCP hub: starts and restarts it, and gives sessions the address of a server. */
 export class SharedMcpServers {
-  private readonly token = randomBytes(32).toString("base64url");
+  private token = randomBytes(32).toString("base64url");
   private readonly definitions = new Map<string, McpServerDefinition>();
   private readonly routes = new Map<string, string>();
   private readonly acks = new Map<number, () => void>();
   private hub: HubProcess | undefined;
   private port = 0;
-  private ready: Promise<number> = Promise.resolve(0);
+  private ready: Promise<number>;
   private markReady: (port: number) => void = () => undefined;
+  private readySettled = false;
+  private portTaken = false;
   private mirror: readonly McpCopyInfo[] = [];
   private nextAck = 1;
   private disposed = false;
   private listening = false;
 
-  constructor(private readonly options: SharedMcpServersOptions) {}
+  constructor(private readonly options: SharedMcpServersOptions) {
+    this.ready = new Promise((resolve) => (this.markReady = resolve));
+  }
 
   /** Starts the hub; resolves once it listens. */
   start(): Promise<void> {
@@ -80,31 +113,20 @@ export class SharedMcpServers {
     if ("session" in request) {
       const server = this.localServer(request.name);
       if (!server?.scope || !("command" in server.config)) return undefined;
+      if (this.options.isEnabled && !this.options.isEnabled(server.name)) return undefined;
       const { scope, config } = server;
       const { sessionId, cwd } = request.session;
-      return this.options.projectDirForCwd(cwd).then((projectDir) => {
-        const key = scopeKey(scope, { sessionId, projectDir });
+      return this.options.projectForCwd(cwd).then((project) => {
+        const key = scopeKey(scope, { sessionId, projectDir: project.key });
         const folder =
-          scope === "app" ? this.options.homeDir : scope === "project" ? projectDir : cwd;
+          scope === "app" ? this.options.homeDir : scope === "project" ? project.folder : cwd;
         return this.addressOf(this.define(server.name, key, config, folder));
       });
     }
     const { offer } = request;
-    const config = offer.config;
-    if (
-      offer.name !== "backlog" ||
-      offer.scope !== "project" ||
-      typeof offer.project !== "string" ||
-      !offer.project ||
-      !("command" in config) ||
-      config.args?.length !== 2 ||
-      config.args[0] !== "mcp" ||
-      config.args[1] !== "start"
-    ) {
-      return undefined;
-    }
+    if (!isBacklogOffer(offer)) return undefined;
     return this.addressOf(
-      this.define(offer.name, `project:${offer.project}`, config, offer.project),
+      this.define(offer.name, `project:${offer.project}`, offer.config, offer.project),
     );
   }
 
@@ -113,7 +135,7 @@ export class SharedMcpServers {
     const server = this.localServer(name);
     if (!server?.scope || !("command" in server.config)) return undefined;
     this.define(name, "status", server.config, this.options.homeDir, `status-${name}`);
-    const port = await this.ready;
+    const port = await this.waitForPort();
     return {
       url: `http://127.0.0.1:${port}/status/${encodeURIComponent(name)}`,
       headers: this.headers(),
@@ -122,6 +144,9 @@ export class SharedMcpServers {
 
   /** Stops every copy of the server, for a server that is switched off. */
   stop(name: string): Promise<void> {
+    for (const [route, definition] of this.definitions) {
+      if (definition.name === name) this.definitions.delete(route);
+    }
     return this.request({ type: "stop", name });
   }
 
@@ -178,8 +203,22 @@ export class SharedMcpServers {
     return route;
   }
 
+  /** The hub's port once it listens; rejects when it does not come up in time. */
+  private async waitForPort(): Promise<number> {
+    const wait = this.options.wait ?? waitFor;
+    let timedOut = false;
+    const timeout = wait(READY_TIMEOUT_MS).then(() => {
+      timedOut = true;
+      throw new Error("The MCP hub did not start in time");
+    });
+    timeout.catch(() => undefined);
+    const port = await Promise.race([this.ready, timeout]);
+    if (timedOut) throw new Error("The MCP hub did not start in time");
+    return port;
+  }
+
   private async addressOf(route: string): Promise<SharedMcpServerAddress> {
-    const port = await this.ready;
+    const port = await this.waitForPort();
     return { url: `http://127.0.0.1:${port}/mcp/${route}`, headers: this.headers() };
   }
 
@@ -195,7 +234,7 @@ export class SharedMcpServers {
 
   private launch(): void {
     this.listening = false;
-    this.ready = new Promise((resolve) => (this.markReady = resolve));
+    this.portTaken = false;
     const hub = this.options.launchHub();
     this.hub = hub;
     hub.onMessage((message) => {
@@ -207,10 +246,13 @@ export class SharedMcpServers {
         }
         this.port = message.port;
         this.listening = true;
+        this.readySettled = true;
         for (const definition of this.definitions.values()) {
           hub.postMessage({ type: "define", definition });
         }
         this.markReady(message.port);
+      } else if (message.type === "port-taken") {
+        this.portTaken = true;
       } else if (message.type === "copies") {
         this.mirror = message.copies;
       } else {
@@ -221,14 +263,23 @@ export class SharedMcpServers {
     hub.onExit(() => {
       if (this.hub === hub) this.hub = undefined;
       this.listening = false;
+      if (this.readySettled) {
+        // Waiters during the downtime wait for the next hub, not for the old port.
+        this.readySettled = false;
+        this.ready = new Promise((resolve) => (this.markReady = resolve));
+      }
+      if (this.portTaken) {
+        // Sessions still send the old token to whatever owns the old port, so it dies with it.
+        console.warn(`[pi-gui] mcp hub port ${this.port} is taken; moving with a new access token`);
+        this.port = 0;
+        this.token = randomBytes(32).toString("base64url");
+      }
       this.mirror = [];
       for (const resolve of this.acks.values()) resolve();
       this.acks.clear();
       if (this.disposed) return;
       console.warn("[pi-gui] mcp hub exited; starting it again");
-      const wait =
-        this.options.wait ??
-        ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+      const wait = this.options.wait ?? waitFor;
       wait(this.options.restartDelayMs ?? RESTART_DELAY_MS)
         .then(() => {
           if (!this.disposed) this.launch();
@@ -243,4 +294,8 @@ export class SharedMcpServers {
       savedAnswersPath: this.options.savedAnswersPath,
     });
   }
+}
+
+function waitFor(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 }

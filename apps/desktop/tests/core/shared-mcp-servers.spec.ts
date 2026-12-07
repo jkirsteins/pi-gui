@@ -23,6 +23,7 @@ import {
   type ScriptedOpenAiServer,
   type ScriptedReply,
 } from "../helpers/scripted-openai-server";
+import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 
 const execFileAsync = promisify(execFile);
 const pidServerFile = resolve(__dirname, "..", "helpers", "pid-mcp-server.mjs");
@@ -65,6 +66,9 @@ function scripted(plans: Readonly<Record<string, readonly Step[]>>) {
     if (!marker) return { text: "Nothing to do" };
     const results = request.messages.slice(asked).filter((message) => message.role === "tool");
     const step = plans[marker]?.[results.length];
+    if (step && step.tool !== "tool_search" && !request.toolNames.includes(step.tool)) {
+      return { text: `Search found no ${step.tool}` };
+    }
     if (step) return { tool: step.tool, args: step.args };
     return { text: `Tool answered: ${results.at(-1)?.content}` };
   };
@@ -109,6 +113,8 @@ function pidOf(text: string): number {
 
 interface SetUpOptions {
   readonly bundled: Record<string, unknown>;
+  /** The global `mcp.json` servers; no `mcp.json` is written when omitted. */
+  readonly mcpJson?: Record<string, unknown>;
   readonly workspaces?: readonly string[];
 }
 
@@ -147,6 +153,9 @@ async function setUp(
       },
     }),
   );
+  if (options.mcpJson) {
+    await writeFile(join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: options.mcpJson }));
+  }
   const workspaces = options.workspaces ?? [await makeWorkspace("shared-mcp-workspace")];
   return {
     userDataDir,
@@ -406,10 +415,12 @@ test("an idle shared server stops and starts again on the next call", async () =
 
     await expireIdle(harness);
     expect(await runningCopies(harness, "pid")).toEqual([]);
+    expect(alive(before)).toBe(false);
 
     await send(window, "call again");
     const after = pidOf(await resultOf(fixture.model, "call again", whoami));
     expect(after).not.toBe(before);
+    expect(alive(before)).toBe(false);
     expect((await runningCopies(harness, "pid")).map((copy) => copy.pid)).toEqual([after]);
   } finally {
     await harness.close();
@@ -417,11 +428,11 @@ test("an idle shared server stops and starts again on the next call", async () =
   }
 });
 
-/** A page the browser server opens, served from the test. */
-async function startPage(path: string) {
+/** A page the browser server opens, served from the test; its title differs from its address. */
+async function startPage(path: string, title: string) {
   const server = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/html" });
-    response.end(`<!doctype html><title>Known page ${path}</title><h1>Known page ${path}</h1>`);
+    response.end(`<!doctype html><title>${title}</title><h1>${title}</h1>`);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
@@ -438,7 +449,8 @@ const listPages = "mcp__chrome_devtools__list_pages";
 
 test("two threads using the browser server do not see each other's pages", async () => {
   test.setTimeout(420_000);
-  const page = await startPage("lead-only-4821");
+  const knownTitle = "Lead Browser Title 4821";
+  const page = await startPage("lead-page", knownTitle);
   const leadSteps = [
     ...findAndCall("new_page", newPage, { url: page.url }),
     ...findAndCall("list_pages", listPages),
@@ -452,7 +464,13 @@ test("two threads using the browser server do not see each other's pages", async
   try {
     const window = await harness.firstWindow();
     const leadPages = await startThread(window, fixture, "lead browses", leadSteps);
-    expect(leadPages).toContain("lead-only-4821");
+    // list_pages prints "<id>: <title> (<url>)": the title is on the lead's own page.
+    expect(leadPages).toMatch(
+      new RegExp(
+        `^\\d+: ${knownTitle} \\(${page.url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`,
+        "m",
+      ),
+    );
 
     await runOrchestrationRuntimeTool(harness, {
       toolName: "create_child_thread",
@@ -461,7 +479,10 @@ test("two threads using the browser server do not see each other's pages", async
       params: { prompt: "child lists" },
     });
     const childPages = await resultOf(fixture.model, "child lists", childSteps);
-    expect(childPages).not.toContain("lead-only-4821");
+    // The child's listing worked (it names its own pages) and holds nothing of the lead's.
+    expect(childPages).toMatch(/^## Pages\n\d+: /);
+    expect(childPages).not.toContain(knownTitle);
+    expect(childPages).not.toContain("lead-page");
 
     const browsers = await runningCopies(harness, "chrome-devtools");
     expect(browsers).toHaveLength(2);
@@ -472,19 +493,24 @@ test("two threads using the browser server do not see each other's pages", async
   }
 });
 
-async function descendants(root: number): Promise<number[]> {
-  const { stdout } = await execFileAsync("ps", ["-axo", "pid=,ppid="]);
+async function descendants(root: number): Promise<{ pid: number; command: string }[]> {
+  const { stdout } = await execFileAsync("ps", ["-axo", "pid=,ppid=,command="], {
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const commands = new Map<number, string>();
   const children = new Map<number, number[]>();
   for (const line of stdout.split("\n")) {
-    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
-    if (pid === undefined || ppid === undefined || Number.isNaN(pid)) continue;
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (!match) continue;
+    const [pid, ppid] = [Number(match[1]), Number(match[2])];
+    commands.set(pid, match[3]!);
     children.set(ppid, [...(children.get(ppid) ?? []), pid]);
   }
-  const found: number[] = [];
+  const found: { pid: number; command: string }[] = [];
   const pending = [root];
   while (pending.length > 0) {
     const next = pending.pop()!;
-    found.push(next);
+    found.push({ pid: next, command: commands.get(next) ?? "" });
     pending.push(...(children.get(next) ?? []));
   }
   return found;
@@ -502,7 +528,8 @@ async function applicationTypes(): Promise<Map<number, string>> {
 test("shared MCP server processes are not foreground apps on macOS", async () => {
   test.skip(process.platform !== "darwin", "Only macOS has a Dock");
   test.setTimeout(420_000);
-  const page = await startPage("dock-check");
+  const title = "Dock Check Page 9137";
+  const page = await startPage("dock-check", title);
   const steps = findAndCall("new_page", newPage, { url: page.url });
   const fixture = await setUp({
     bundled: { "chrome-devtools": true },
@@ -511,15 +538,23 @@ test("shared MCP server processes are not foreground apps on macOS", async () =>
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
-    await startThread(window, fixture, "open the page", steps);
+    // new_page succeeded, so the server started Chrome and the page loaded in it.
+    const opened = await startThread(window, fixture, "open the page", steps);
+    expect(opened).toContain(title);
     const [copy] = await runningCopies(harness, "chrome-devtools");
     expect(copy).toBeDefined();
     const tree = await descendants(copy!.pid);
-    expect(tree.length).toBeGreaterThan(1);
+    const chrome = tree.filter(
+      (entry) =>
+        /Chrome|Chromium|chrome-headless-shell/.test(entry.command) &&
+        !entry.command.includes("--type="),
+    );
+    expect(chrome.length, "Chrome runs under the server").toBeGreaterThan(0);
     const types = await applicationTypes();
-    // The server must be known to macOS at all, or the check below would prove nothing.
+    // macOS must know the server and Chrome, or the check below would prove nothing.
     expect(types.get(copy!.pid)).toBeDefined();
-    const foreground = tree.filter((pid) => types.get(pid) === "Foreground");
+    for (const entry of chrome) expect(types.get(entry.pid), entry.command).toBeDefined();
+    const foreground = tree.filter((entry) => types.get(entry.pid) === "Foreground");
     expect(foreground).toEqual([]);
   } finally {
     await harness.close();
@@ -541,13 +576,16 @@ test("a shared server that crashes fails only its own call and starts again", as
     await send(window, "crash call");
     const failure = await resultOf(fixture.model, "crash call", crash);
     expect(failure).toContain('MCP server "pid" exited before it answered');
-    await expect(window.getByTestId("transcript")).toContainText(
-      'MCP server "pid" exited before it answered',
-    );
+    // The tool row itself shows the failure, with the tool's name and the error text.
+    const failedRow = window.getByTestId("transcript").locator(".timeline-tool--error");
+    await expect(failedRow).toHaveCount(1);
+    await expect(failedRow).toContainText("crash");
+    await expect(failedRow).toContainText('MCP server "pid" exited before it answered');
 
     await send(window, "last call");
     const after = pidOf(await resultOf(fixture.model, "last call", whoami));
     expect(after).not.toBe(before);
+    await expect(window.getByTestId("transcript").locator(".timeline-tool--error")).toHaveCount(1);
   } finally {
     await harness.close();
     await fixture.model.close();
@@ -596,8 +634,13 @@ test("switching a shared server off stops its running copies", async () => {
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
-    await startThread(window, fixture, "call it", whoami);
+    const before = pidOf(await startThread(window, fixture, "call it", whoami));
     expect(await runningCopies(harness, "pid")).toHaveLength(1);
+    expect(alive(before)).toBe(true);
+    // While the server was on, the model was offered its tool.
+    expect(
+      fixture.model.requests.some((request) => request.toolNames.includes("mcp__pid__whoami")),
+    ).toBe(true);
 
     await openMcpSettings(window);
     const toggle = row(window, "pid").getByRole("switch", { name: "Enable pid" });
@@ -609,13 +652,48 @@ test("switching a shared server off stops its running copies", async () => {
     );
     await backToApp(window);
     await expect.poll(() => copies(harness)).toEqual([]);
+    await expect.poll(() => alive(before)).toBe(false);
 
     await send(window, "call it after the switch");
-    const answer = await resultOf(fixture.model, "call it after the switch", whoami);
-    expect(answer).not.toMatch(/pid=\d+/);
+    await expect(window.getByTestId("transcript")).toContainText(
+      "Search found no mcp__pid__whoami",
+    );
+    // The model's requests after the switch were offered none of the server's tools.
+    const after = fixture.model.requests.filter((request) =>
+      request.messages.some((message) => message.content === "call it after the switch"),
+    );
+    expect(after.length).toBeGreaterThan(0);
+    for (const request of after) {
+      expect(request.toolNames.filter((name) => name.startsWith("mcp__pid__"))).toEqual([]);
+    }
     expect(await copies(harness)).toEqual([]);
   } finally {
     await harness.close();
     await fixture.model.close();
+  }
+});
+
+test("an mcp.json server with the name of a shared server replaces its hub registration", async () => {
+  test.setTimeout(300_000);
+  const log = join(await makeUserDataDir(), "starts.log");
+  const configured = await startOAuthMcpServer({ requireSignIn: false, toolName: "whoami" });
+  const fixture = await setUp({
+    bundled: pidServer("app", log),
+    mcpJson: { pid: { url: configured.url, exposure: "deferred" } },
+    plans: { "use whoami": whoami },
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    const answer = await startThread(window, fixture, "use whoami", whoami);
+    expect(answer).toContain("echo-result-from-server");
+    expect(configured.toolCalls).toEqual([{ name: "whoami", arguments: {} }]);
+    // The hub registration was shadowed: no copy of the shared server started, for the call or
+    // for reading its answers.
+    expect(await copies(harness)).toEqual([]);
+    expect(await started(log)).toEqual([]);
+  } finally {
+    await harness.close();
+    await Promise.all([fixture.model.close(), configured.close()]);
   }
 });

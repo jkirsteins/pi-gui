@@ -1,5 +1,6 @@
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { connect } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { McpClient } from "@earendil-works/pi-mcp";
@@ -110,37 +111,111 @@ async function whoami(client: McpClient): Promise<number> {
   return Number(pid);
 }
 
-function post(url: string, authorization: string | undefined): Promise<Response> {
+function request(
+  url: string,
+  method: "POST" | "GET" | "DELETE",
+  options: {
+    readonly authorization?: string;
+    readonly session?: string;
+    readonly body?: object;
+  } = {},
+): Promise<Response> {
+  const controller = new AbortController();
   return fetch(url, {
-    method: "POST",
+    method,
+    signal: controller.signal,
     headers: {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
-      ...(authorization ? { authorization } : {}),
+      ...(options.authorization ? { authorization: options.authorization } : {}),
+      ...(options.session ? { "mcp-session-id": options.session } : {}),
     },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        protocolVersion: "2025-11-25",
-        capabilities: {},
-        clientInfo: { name: "raw", version: "1" },
-      },
-    }),
+    ...(method === "POST" ? { body: JSON.stringify(options.body ?? initializeBody) } : {}),
+  }).then((response) => {
+    if (method === "GET" && response.status === 200) setTimeout(() => controller.abort(), 50);
+    return response;
   });
 }
+
+const initializeBody = {
+  jsonrpc: "2.0",
+  id: 1,
+  method: "initialize",
+  params: {
+    protocolVersion: "2025-11-25",
+    capabilities: {},
+    clientInfo: { name: "raw", version: "1" },
+  },
+};
 
 test("the hub refuses requests without its access token", async () => {
   await withRig(async (rig) => {
     rig.define("pid");
-    const route = rig.url("pid");
-    expect((await post(route, undefined)).status).toBe(401);
-    expect((await post(route, "Bearer wrong")).status).toBe(401);
+    const routes = [rig.url("pid"), `http://127.0.0.1:${rig.hub.port}/status/pid`];
+    const methods = ["POST", "GET", "DELETE"] as const;
+    for (const url of routes) {
+      for (const method of methods) {
+        for (const authorization of [undefined, "Bearer wrong", token, `Bearer ${token}x`]) {
+          expect(
+            (await request(url, method, { ...(authorization ? { authorization } : {}) })).status,
+            `${method} ${url} with ${authorization}`,
+          ).toBe(401);
+        }
+      }
+    }
     expect(rig.pidsSeen.size).toBe(0);
-    expect((await post(route, `Bearer ${token}`)).status).toBe(200);
-    expect(rig.pidsSeen.size).toBe(1);
-    expect((await post(rig.url("undefined-route"), `Bearer ${token}`)).status).toBe(404);
+
+    // With the token the same routes answer: a real result, not an error.
+    for (const url of routes) {
+      const initialized = await request(url, "POST", { authorization: `Bearer ${token}` });
+      expect(initialized.status).toBe(200);
+      const session = initialized.headers.get("mcp-session-id") ?? "";
+      expect(session).not.toBe("");
+      const answer = (await initialized.json()) as {
+        result?: { serverInfo?: unknown };
+        error?: unknown;
+      };
+      expect(answer.error).toBeUndefined();
+      expect(answer.result?.serverInfo).toBeDefined();
+      const listed = await request(url, "POST", {
+        authorization: `Bearer ${token}`,
+        session,
+        body: { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      });
+      const tools = (await listed.json()) as { result?: { tools: { name: string }[] } };
+      expect(tools.result?.tools.map((tool) => tool.name)).toContain("whoami");
+      expect(
+        (await request(url, "GET", { authorization: `Bearer ${token}`, session })).status,
+      ).toBe(200);
+      expect(
+        (await request(url, "DELETE", { authorization: `Bearer ${token}`, session })).status,
+      ).toBe(200);
+    }
+    // Only the answers were read: nothing a thread uses was started.
+    expect(rig.hub.copies()).toEqual([]);
+
+    for (const url of [
+      rig.url("undefined-route"),
+      `http://127.0.0.1:${rig.hub.port}/status/nothing`,
+    ]) {
+      expect((await request(url, "POST", { authorization: `Bearer ${token}` })).status).toBe(404);
+    }
+
+    // The listener is loopback only: the machine's other addresses refuse connections.
+    expect(rig.hub.host).toBe("127.0.0.1");
+    const external = Object.values(networkInterfaces())
+      .flat()
+      .find((entry) => entry && entry.family === "IPv4" && !entry.internal);
+    if (!external) return;
+    const outcome = await new Promise<string>((resolve) => {
+      const socket = connect({ host: external.address, port: rig.hub.port });
+      socket.once("connect", () => {
+        socket.destroy();
+        resolve("connected");
+      });
+      socket.once("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? "error"));
+    });
+    expect(outcome).toBe("ECONNREFUSED");
   });
 });
 
@@ -187,16 +262,28 @@ test("saved instructions and resources reach sessions and a resource read starts
 test("a changed tool list replaces the saved one and reaches connected sessions", async () => {
   await withRig(async (rig) => {
     rig.define("pid");
-    const session = await rig.connect("pid");
-    expect((await session.listTools()).map((tool) => tool.name)).not.toContain("extra");
-    const changed = new Promise<void>((resolve) => {
-      session.onNotification("notifications/tools/list_changed", () => resolve());
-    });
+    const sessions = await Promise.all([
+      rig.connect("pid"),
+      rig.connect("pid"),
+      rig.connect("pid"),
+    ]);
+    for (const session of sessions) {
+      expect((await session.listTools()).map((tool) => tool.name)).not.toContain("extra");
+    }
+    const changed = sessions.map(
+      (session) =>
+        new Promise<void>((resolve) => {
+          session.onNotification("notifications/tools/list_changed", () => resolve());
+        }),
+    );
 
     rig.define("pid", { env: { PID_MCP_EXTRA_TOOL: "1" } });
-    await whoami(session);
-    await changed;
-    expect((await session.listTools()).map((tool) => tool.name)).toContain("extra");
+    // Only the first session calls; the others only wait.
+    await whoami(sessions[0]!);
+    await Promise.all(changed);
+    for (const session of sessions) {
+      expect((await session.listTools()).map((tool) => tool.name)).toContain("extra");
+    }
     const saved = JSON.parse(await readFile(rig.savedAnswersPath, "utf8")) as Record<
       string,
       { tools: { name: string }[] }
@@ -205,32 +292,40 @@ test("a changed tool list replaces the saved one and reaches connected sessions"
   });
 });
 
+const TEN_MINUTES = 600_000;
+
 test("a shared server stops once the idle time has passed since its last call", async () => {
+  expect(MCP_SERVER_IDLE_MS).toBe(TEN_MINUTES);
   await withRig(async (rig) => {
     rig.define("a");
     rig.define("b");
     const a = await rig.connect("a");
     const b = await rig.connect("b");
     const start = rig.clock.now;
-
-    await whoami(a);
-    const held = b.callTool("hold");
-    await rig.copyOf("b");
-
-    rig.clock.now = start + MCP_SERVER_IDLE_MS - 1;
-    await whoami(a);
-    rig.clock.now = start + 2 * (MCP_SERVER_IDLE_MS - 1);
-    await rig.hub.sweepIdle();
-    expect(
+    const names = () =>
       rig.hub
         .copies()
         .map((copy) => copy.name)
-        .sort(),
-    ).toEqual(["a", "b"]);
+        .sort();
 
-    rig.clock.now = start + MCP_SERVER_IDLE_MS - 1 + MCP_SERVER_IDLE_MS;
+    await whoami(a);
+    const held = b.callTool("hold");
+    // `holding` is answered by the server that got `hold`: the call is in flight there.
+    for (;;) {
+      const counted = await b.callTool("holding");
+      const text = counted.content[0];
+      if (text && "text" in text && text.text === "holding=1") break;
+    }
+
+    rig.clock.now = start + TEN_MINUTES - 1;
+    await whoami(a);
+    rig.clock.now = start + 2 * (TEN_MINUTES - 1);
     await rig.hub.sweepIdle();
-    expect(rig.hub.copies().map((copy) => copy.name)).toEqual(["b"]);
+    expect(names()).toEqual(["a", "b"]);
+
+    rig.clock.now = start + TEN_MINUTES - 1 + TEN_MINUTES;
+    await rig.hub.sweepIdle();
+    expect(names()).toEqual(["b"]);
 
     await b.callTool("release");
     await held;
@@ -239,9 +334,18 @@ test("a shared server stops once the idle time has passed since its last call", 
 
 test("a server defined with the app's executable runs with the hub's executable", async () => {
   await withRig(async (rig) => {
-    rig.define("pid", { command: appExecPath });
+    rig.define("pid", {
+      command: appExecPath,
+      env: { PID_MCP_MARKER: "kept", ELECTRON_RUN_AS_NODE: "1" },
+    });
     const session = await rig.connect("pid");
-    expect(await whoami(session)).toBeGreaterThan(0);
+    const text = async (name: string, args?: Record<string, unknown>) => {
+      const content = (await session.callTool(name, args)).content[0];
+      return content && "text" in content ? content.text : "";
+    };
+    expect(await text("execpath")).toBe(`exec=${process.execPath}`);
+    expect(await text("getenv", { name: "PID_MCP_MARKER" })).toBe("env=kept");
+    expect(await text("getenv", { name: "ELECTRON_RUN_AS_NODE" })).toBe("env=1");
   });
 });
 
@@ -263,5 +367,103 @@ test("a crashed server fails its waiting calls and leaves other servers running"
         .map((copy) => copy.name)
         .sort(),
     ).toEqual(["a", "b"]);
+  });
+});
+
+async function waitForStarts(log: string, count: number): Promise<number[]> {
+  let pids: number[] = [];
+  await expect
+    .poll(async () => {
+      pids = (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean).map(Number);
+      return pids.length;
+    })
+    .toBeGreaterThanOrEqual(count);
+  return pids;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("a switch-off ends a first start that is still connecting", async () => {
+  await withRig(async (rig) => {
+    const dir = await mkdtemp(join(tmpdir(), "mcp-hub-gate-"));
+    const log = join(dir, "starts.log");
+    const gate = join(dir, "gate");
+    rig.define("pid", { env: { PID_MCP_LOG: log } });
+    const session = await rig.connect("pid");
+    expect(await waitForStarts(log, 1)).toHaveLength(1);
+
+    rig.define("pid", { env: { PID_MCP_LOG: log, PID_MCP_GATE: gate } });
+    const call = session.callTool("whoami").then(
+      () => "answered",
+      (error: Error) => error.message,
+    );
+    const [, starting] = await waitForStarts(log, 2);
+    expect(alive(starting!)).toBe(true);
+
+    await rig.hub.stop("pid");
+    expect(alive(starting!)).toBe(false);
+    await writeFile(gate, "");
+    expect(await call).toContain("switched off");
+    expect(rig.hub.copies()).toEqual([]);
+    expect(rig.pidsSeen.has(starting!)).toBe(false);
+  });
+});
+
+test("a switch-off ends a cold answers reader and refuses its saved answers", async () => {
+  await withRig(async (rig) => {
+    const dir = await mkdtemp(join(tmpdir(), "mcp-hub-gate-"));
+    const log = join(dir, "starts.log");
+    const gate = join(dir, "gate");
+    rig.define("pid", { env: { PID_MCP_LOG: log, PID_MCP_GATE: gate } });
+    const connecting = rig.connect("pid").then(
+      () => "connected",
+      (error: Error) => error.message,
+    );
+    const [reader] = await waitForStarts(log, 1);
+    await rig.hub.stop("pid");
+    expect(alive(reader!)).toBe(false);
+    await writeFile(gate, "");
+    expect(await connecting).not.toBe("connected");
+    const saved = await readFile(rig.savedAnswersPath, "utf8").catch(() => "{}");
+    expect(Object.keys(JSON.parse(saved) as object)).not.toContain("pid");
+  });
+});
+
+test("a switched off server answers its old routes with 404 until a route is defined again", async () => {
+  await withRig(async (rig) => {
+    rig.define("pid");
+    const session = await rig.connect("pid");
+    await whoami(session);
+    await rig.hub.stop("pid");
+    expect(rig.hub.copies()).toEqual([]);
+    expect(
+      (await request(rig.url("pid"), "POST", { authorization: `Bearer ${token}` })).status,
+    ).toBe(404);
+
+    rig.define("pid");
+    const again = await rig.connect("pid");
+    expect(await whoami(again)).toBeGreaterThan(0);
+  });
+});
+
+test("a call during a stop waits for the old process to exit before it starts another", async () => {
+  await withRig(async (rig) => {
+    rig.define("pid", { env: { PID_MCP_EXIT_DELAY_MS: "800" } });
+    const session = await rig.connect("pid");
+    const first = await whoami(session);
+
+    const expiring = rig.hub.expireIdle();
+    const second = await whoami(session);
+    expect(second).not.toBe(first);
+    expect(alive(first)).toBe(false);
+    await expiring;
+    expect(rig.hub.copies().map((copy) => copy.pid)).toEqual([second]);
   });
 });

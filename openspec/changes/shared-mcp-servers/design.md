@@ -55,7 +55,7 @@ Main and the hub talk over `parentPort` messages:
 | main -> hub | `start { token, port, appExecPath, savedAnswersPath }`      | Listen on `port` (0 on first start) and use these values. |
 | hub -> main | `ready { port }`                                            | Listening. Main keeps the port for restarts.              |
 | main -> hub | `define { route, name, scopeKey, command, args, env, cwd }` | A route the hub may serve. Re-sent after a restart.       |
-| main -> hub | `stop { name }`                                             | Stop every copy of that server (switched off).            |
+| main -> hub | `stop { name }`                                             | Stop every copy, starting copy and answers reader of that server, forget its routes, refuse starts (switched off).            |
 | main -> hub | `expireIdle {}`                                             | Test hook: stop every copy with no request in flight.     |
 | hub -> main | `copies { copies: [{ name, scopeKey, pid }] }`              | Sent on every start and stop of a copy. Main mirrors it.  |
 
@@ -121,7 +121,7 @@ pi.events.emit("pi-gui:shared-mcp-server", {
 - If `accept` was called by the time `emit` returns, the lifecycle awaits the address and registers `{ ...localConfig without command, args, env, url, headers }`. If the address fails, it registers `localConfig` and logs a warning.
 - Otherwise it registers `localConfig`, as today.
 - The lifecycle registers the hub address itself, instead of pi-gui registering `backlog` for it (as the earlier draft had it). pi refuses a registration of a name that another extension owns, so with pi-gui as owner the lifecycle's re-registration after `backlog_init` would throw, and its `unregisterMcpServer("backlog")` would do nothing.
-- pi-gui's `bundledMcpExtension` listens on the bus in its factory, so it is listening before any `session_start`. It calls `sharedMcpServer({ name, offer })`, which decides synchronously. Main takes only `name: "backlog"`, `scope: "project"` with `args: ["mcp", "start"]`, and declines everything else, so the hub never runs a command an arbitrary extension chose. When main takes it, the listener calls `accept` with main's promise before returning.
+- pi-gui's `bundledMcpExtension` listens on the bus in its factory, so it is listening before any `session_start`. It calls `sharedMcpServer({ name, offer })`, which decides synchronously. Main takes only `name: "backlog"`, `scope: "project"`, an absolute project folder, the `backlog` executable (the bare name or a path ending in it) with `args: ["mcp", "start"]` and no environment but `BACKLOG_CWD` set to that folder, and declines everything else, so the hub never runs a command an arbitrary extension chose. When main takes it, the listener calls `accept` with main's promise before returning.
 - Main defines the route with the offered command, arguments and environment, and the offered project as scope key.
 - `backlog_init`'s re-registration goes through the same offer. The project had no backlog before, so no copy of it ran.
 
@@ -141,7 +141,7 @@ When a definition's command equals the app's main executable (`appExecPath`, sen
 ### 8. Crashes
 
 - **A server exits.** Every request waiting on that copy fails with a JSON-RPC error `MCP server "<name>" exited before it answered`. pi shows it as a failed tool row with that text (spiked). The copy is dropped, and the next use starts a new one. Other copies are untouched.
-- **The hub exits.** Its server copies see their stdin close and exit (spiked for `chrome-devtools-mcp` with Chrome, and for `backlog`). Main sees the utility process exit, waits one second so a hub that cannot start does not spin, starts a new hub with the same token and port, and sends every route again. If the port is taken, the new hub listens on a new port and main uses it for every later registration; sessions registered with the old address reach the hub again after their next reload or reopening, and main logs the change. A session's next request carries an old session id, gets 404, and pi opens a new session and retries once (spiked). Requests that were in flight fail.
+- **The hub exits.** Its server copies see their stdin close and exit (spiked for `chrome-devtools-mcp` with Chrome, and for `backlog`). Main sees the utility process exit, waits one second so a hub that cannot start does not spin, starts a new hub with the same token and port, and sends every route again. If the port is taken, the new hub does not move by itself: it says so and exits, and main starts it on a new port with a new access token, so the old token that sessions still send to the old port is dead. Sessions registered with the old address reach the hub again after their next reload or reopening, and main logs the change. Until a hub listens, a session's address request waits for the next hub and fails after 15 seconds, so the lifecycle falls back to its local command. A session's next request carries an old session id, gets 404, and pi opens a new session and retries once (spiked). Requests that were in flight fail.
 - **Quit.** Main kills the hub on quit. Its copies exit the same way.
 
 ### 9. Access

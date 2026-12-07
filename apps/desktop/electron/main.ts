@@ -38,7 +38,7 @@ import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
-import { projectDirOf } from "./mcp/project-dir";
+import { projectOf } from "./mcp/project-dir";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
@@ -1056,7 +1056,8 @@ app
       savedAnswersPath: path.join(configuredUserDataDir, "mcp-hub", "servers.json"),
       homeDir: os.homedir(),
       servers: () => bundledServers,
-      projectDirForCwd: projectDirOf,
+      isEnabled: (name) => store.isBundledMcpServerEnabled(name),
+      projectForCwd: projectOf,
       launchHub: launchHubProcess,
     });
     sharedMcpServers = sharedMcp;
