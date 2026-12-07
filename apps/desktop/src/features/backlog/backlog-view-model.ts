@@ -195,17 +195,6 @@ export function isBlocked(
   });
 }
 
-/** Threads whose title carries the task ID, as the sidebar reads it. */
-export function linkedThreads<T extends { readonly title: string }>(
-  taskId: string,
-  threads: readonly T[],
-): T[] {
-  const wanted = taskId.toLowerCase();
-  return threads.filter(
-    (thread) => splitStageTitle(thread.title).backlogTask?.toLowerCase() === wanted,
-  );
-}
-
 /** Threads grouped by the task ID in their title (lower case), each list newest first. */
 export function threadsByTaskId<
   T extends { readonly title: string; readonly lastActiveAt: string },

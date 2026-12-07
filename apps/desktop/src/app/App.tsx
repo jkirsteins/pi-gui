@@ -1025,6 +1025,7 @@ export default function App() {
           )}
           onSetActiveView={setActiveView}
           backlogAvailable={backlog.available}
+          backlogDiscovered={backlog.discovered}
           backlogWorkspaceIds={backlog.workspaceIds}
           onOpenBacklogTask={sidebarDrawer.thenDismiss(backlog.openTask)}
           onOpenSkills={openSkills}

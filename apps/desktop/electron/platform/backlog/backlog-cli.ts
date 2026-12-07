@@ -82,6 +82,7 @@ function toSummary(raw: unknown): BacklogTaskSummary {
     dependencies: strings(raw.dependencies),
     acceptanceCriteriaCompleted: count(raw.acceptanceCriteriaCompleted),
     acceptanceCriteriaCount: count(raw.acceptanceCriteriaCount),
+    isReady: typeof raw.isReady === "boolean" ? raw.isReady : true,
     ...(typeof raw.ordinal === "number" ? { ordinal: raw.ordinal } : {}),
     ...(createdAt ? { createdAt } : {}),
     ...(updatedAt ? { updatedAt } : {}),

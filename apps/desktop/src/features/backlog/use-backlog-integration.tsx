@@ -37,6 +37,8 @@ export function useBacklogIntegration({
   openThread,
 }: BacklogIntegrationInput): {
   readonly available: boolean;
+  /** Repository discovery has answered for the current workspaces. */
+  readonly discovered: boolean;
   readonly workspaceIds: ReadonlySet<string>;
   readonly openTask: (workspaceId: string, taskId: string) => void;
   readonly view: ReactNode;
@@ -47,7 +49,7 @@ export function useBacklogIntegration({
     .filter((workspace) => workspace.kind === "primary")
     .map((workspace) => `${workspace.id}:${workspace.path}`)
     .join("|");
-  const repositories = useBacklogRepositories(api, signature);
+  const { repositories, ready: discovered } = useBacklogRepositories(api, signature);
   const available = repositories.some((repository) => repository.hasBacklog);
   const workspaceIds = useMemo(() => {
     const withBacklog = new Set(
@@ -126,5 +128,5 @@ export function useBacklogIntegration({
       </button>
     ) : null;
 
-  return { available, workspaceIds, openTask, view, taskChip };
+  return { available, discovered, workspaceIds, openTask, view, taskChip };
 }

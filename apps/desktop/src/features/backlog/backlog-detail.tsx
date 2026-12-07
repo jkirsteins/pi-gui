@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { BacklogTaskDetail, BacklogTaskSummary } from "../../../contracts/backlog";
 import { formatRelativeTime } from "../../lib/string-utils";
-import { MessageMarkdown } from "../conversation/message-markdown";
+import { BacklogMarkdown } from "./backlog-markdown";
 import { splitStageTitle } from "../threads/stage-title";
 import { StageBadge } from "../threads/sidebar";
 import { CloseIcon } from "../../ui/icons";
@@ -214,7 +214,7 @@ export function BacklogDetail({
         ) : null}
         {full?.description ? (
           <Section title="Description">
-            <MessageMarkdown text={full.description} />
+            <BacklogMarkdown text={full.description} />
           </Section>
         ) : null}
         {full && full.acceptanceCriteria.length > 0 ? (
@@ -237,17 +237,17 @@ export function BacklogDetail({
         ) : null}
         {full?.implementationPlan ? (
           <Section title="Implementation plan">
-            <MessageMarkdown text={full.implementationPlan} />
+            <BacklogMarkdown text={full.implementationPlan} />
           </Section>
         ) : null}
         {full?.implementationNotes ? (
           <Section title="Implementation notes">
-            <MessageMarkdown text={full.implementationNotes} />
+            <BacklogMarkdown text={full.implementationNotes} />
           </Section>
         ) : null}
         {full?.finalSummary ? (
           <Section title="Final summary">
-            <MessageMarkdown text={full.finalSummary} />
+            <BacklogMarkdown text={full.finalSummary} />
           </Section>
         ) : null}
         {full && full.comments.length > 0 ? (
@@ -263,7 +263,7 @@ export function BacklogDetail({
                       <time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
                     ) : null}
                   </div>
-                  <MessageMarkdown text={comment.body} />
+                  <BacklogMarkdown text={comment.body} />
                 </li>
               ))}
             </ol>

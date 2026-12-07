@@ -20,6 +20,8 @@ export interface BacklogTaskSummary {
   readonly dependencies: readonly string[];
   readonly acceptanceCriteriaCompleted: number;
   readonly acceptanceCriteriaCount: number;
+  /** Backlog.md's own readiness: not done and no unfinished dependency. */
+  readonly isReady: boolean;
   readonly ordinal?: number;
   readonly createdAt?: string;
   readonly updatedAt?: string;

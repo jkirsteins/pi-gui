@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   BacklogErrorKind,
   BacklogRepository,
@@ -21,17 +21,28 @@ function problemFromError(error: unknown): BacklogProblem {
   return { kind: "cli-error", message: error instanceof Error ? error.message : String(error) };
 }
 
-/** Repositories the Backlog view can offer, reread when the set of workspaces changes or the window refocuses. */
+/**
+ * Repositories the Backlog view can offer, reread when the set of workspaces changes or the window
+ * refocuses. `ready` is true once an answer for the current set of workspaces has arrived.
+ */
 export function useBacklogRepositories(
   api: PiDesktopApi | undefined,
   workspaceSignature: string,
-): readonly BacklogRepository[] {
-  const [repositories, setRepositories] = useState<readonly BacklogRepository[]>([]);
+): { readonly repositories: readonly BacklogRepository[]; readonly ready: boolean } {
+  const [loaded, setLoaded] = useState<{
+    readonly signature: string;
+    readonly repositories: readonly BacklogRepository[];
+  }>();
+  const signatureRef = useRef(workspaceSignature);
+  signatureRef.current = workspaceSignature;
   const refresh = useCallback(() => {
     if (!api) return;
+    const signature = signatureRef.current;
     api
       .listBacklogRepositories({ counts: false })
-      .then(setRepositories)
+      .then((repositories) => {
+        if (signature === signatureRef.current) setLoaded({ signature, repositories });
+      })
       .catch((error: unknown) => {
         console.error("[renderer] listBacklogRepositories failed", error);
       });
@@ -40,7 +51,10 @@ export function useBacklogRepositories(
     refresh();
   }, [refresh, workspaceSignature]);
   useEffect(() => api?.onWindowFocused(refresh), [api, refresh]);
-  return repositories;
+  return {
+    repositories: loaded?.repositories ?? [],
+    ready: loaded?.signature === workspaceSignature,
+  };
 }
 
 export type BacklogListState =

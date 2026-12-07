@@ -7,7 +7,8 @@ import {
   filterTasks,
   groupTasks,
   isBlocked,
-  linkedThreads,
+  threadsByTaskId,
+  boardColumns,
   sortTasks,
 } from "../../src/features/backlog/backlog-view-model";
 
@@ -22,6 +23,7 @@ function task(id: string, patch: Partial<BacklogTaskSummary> = {}): BacklogTaskS
     dependencies: [],
     acceptanceCriteriaCompleted: 0,
     acceptanceCriteriaCount: 0,
+    isReady: true,
     ...patch,
   };
 }
@@ -164,13 +166,26 @@ test("a dependency that is not done blocks a task", () => {
 
 test("linked threads are matched by the id in the title", () => {
   const threads = [
-    { id: "a", title: "[Build] TASK-7: A" },
-    { id: "b", title: "Implementer: TASK-7: A" },
-    { id: "c", title: "[Review] TASK-77: B" },
-    { id: "d", title: "Fix TASK-7 later" },
+    { id: "a", title: "[Build] TASK-7: A", lastActiveAt: "2026-01-01T00:00:00Z" },
+    { id: "b", title: "Implementer: TASK-7: A", lastActiveAt: "2026-01-02T00:00:00Z" },
+    { id: "c", title: "[Review] TASK-77: B", lastActiveAt: "2026-01-03T00:00:00Z" },
+    { id: "d", title: "Fix TASK-7 later", lastActiveAt: "2026-01-04T00:00:00Z" },
   ];
-  expect(linkedThreads("TASK-7", threads).map((thread) => thread.id)).toEqual(["a", "b"]);
-  expect(linkedThreads("task-7", threads).map((thread) => thread.id)).toEqual(["a", "b"]);
+  const byTask = threadsByTaskId(threads);
+  // Newest first, as the detail panel lists them and "Open thread" picks the first.
+  expect(byTask.get("task-7")?.map((thread) => thread.id)).toEqual(["b", "a"]);
+  expect(byTask.get("task-77")?.map((thread) => thread.id)).toEqual(["c"]);
+  expect([...byTask.keys()].sort()).toEqual(["task-7", "task-77"]);
+});
+
+test("board keeps one column per configured status when no task matches", () => {
+  expect(boardColumns([], STATUSES, "manual", false).map((column) => column.label)).toEqual([
+    "To Do",
+    "In Progress",
+  ]);
+  expect(boardColumns([], STATUSES, "manual", true).map((column) => column.label)).toEqual(
+    STATUSES,
+  );
 });
 
 test("backlog styles use only defined theme variables", async () => {

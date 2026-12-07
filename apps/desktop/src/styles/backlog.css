@@ -590,3 +590,13 @@
   display: grid;
   gap: 2px;
 }
+
+.backlog-board__empty {
+  margin: 0 0 8px;
+  color: var(--muted-strong);
+  font-size: 13px;
+}
+
+.backlog-markdown__image {
+  color: var(--muted);
+}

@@ -314,18 +314,31 @@ export function BacklogView({
   );
   const threadsByTask = useMemo(() => threadsByTaskId(repositoryThreads), [repositoryThreads]);
 
+  /**
+   * Selects a task opened from outside its row (sidebar, top bar, a dependency), first undoing
+   * whatever hides that row: a search that does not match it, or done tasks being hidden.
+   */
+  const reveal = useCallback(
+    (taskId: string) => {
+      const found = tasks.find((task) => task.id.toLowerCase() === taskId.toLowerCase());
+      if (!found) {
+        setSelectedTaskId(undefined);
+        setNotice(`${taskId} was not found in ${repository?.name ?? "this repository"}`);
+        return;
+      }
+      setNotice(undefined);
+      if (filterTasks([found], query).length === 0) setQuery("");
+      if (found.status === done && !prefs.showDone) updatePrefs({ showDone: true });
+      setSelectedTaskId(found.id);
+    },
+    [tasks, repository?.name, query, done, prefs.showDone, updatePrefs],
+  );
+
   useEffect(() => {
     if (!pendingTaskId || !ready) return;
-    const found = tasks.find((task) => task.id.toLowerCase() === pendingTaskId.toLowerCase());
     setPendingTaskId(undefined);
-    if (!found) {
-      setSelectedTaskId(undefined);
-      setNotice(`${pendingTaskId} was not found in ${repository?.name ?? "this repository"}`);
-      return;
-    }
-    setSelectedTaskId(found.id);
-    if (found.status === done && !prefs.showDone) updatePrefs({ showDone: true });
-  }, [pendingTaskId, ready, tasks, repository?.name, done, prefs.showDone, updatePrefs]);
+    reveal(pendingTaskId);
+  }, [pendingTaskId, ready, reveal]);
 
   const selectedTask = tasks.find((task) => task.id === selectedTaskId);
   const detail = useBacklogTask(
@@ -452,7 +465,7 @@ export function BacklogView({
         Loading tasks...
       </p>
     );
-  } else if (searched.length === 0) {
+  } else if (searched.length === 0 && prefs.layout !== "board") {
     body = (
       <p className="backlog-empty" role="status" data-testid="backlog-no-tasks">
         {tasks.length === 0 ? "No tasks yet" : "No tasks match"}
@@ -460,33 +473,40 @@ export function BacklogView({
     );
   } else if (prefs.layout === "board") {
     body = (
-      <div className="backlog-board" data-testid="backlog-board">
-        {groups.map((group) => (
-          <section
-            className="backlog-column"
-            key={group.key}
-            data-column={group.label}
-            aria-label={group.label}
-          >
-            <header className="backlog-column__header">
-              <StatusIcon status={group.label} done={group.label === done} />
-              <span className="backlog-group__name">{group.label}</span>
-              <span className="backlog-group__count">{group.tasks.length}</span>
-            </header>
-            <div className="backlog-column__cards">
-              {group.tasks.map((task) => (
-                <TaskCard
-                  key={task.id}
-                  task={task}
-                  meta={metaFor(task)}
-                  selected={task.id === selectedTaskId}
-                  onSelect={select}
-                />
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
+      <>
+        {searched.length === 0 ? (
+          <p className="backlog-board__empty" role="status" data-testid="backlog-no-tasks">
+            {tasks.length === 0 ? "No tasks yet" : "No tasks match"}
+          </p>
+        ) : null}
+        <div className="backlog-board" data-testid="backlog-board">
+          {groups.map((group) => (
+            <section
+              className="backlog-column"
+              key={group.key}
+              data-column={group.label}
+              aria-label={group.label}
+            >
+              <header className="backlog-column__header">
+                <StatusIcon status={group.label} done={group.label === done} />
+                <span className="backlog-group__name">{group.label}</span>
+                <span className="backlog-group__count">{group.tasks.length}</span>
+              </header>
+              <div className="backlog-column__cards">
+                {group.tasks.map((task) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    meta={metaFor(task)}
+                    selected={task.id === selectedTaskId}
+                    onSelect={select}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      </>
     );
   } else {
     body = (
@@ -716,7 +736,7 @@ export function BacklogView({
           statuses={statuses}
           threads={threadsByTask.get(selectedTask.id.toLowerCase()) ?? []}
           onClose={() => select(undefined)}
-          onSelectTask={select}
+          onSelectTask={reveal}
           onOpenThread={onOpenThread}
           onStartThread={startThread}
         />

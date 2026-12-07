@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   addFixtureTask,
@@ -15,6 +17,7 @@ import {
   type DesktopHarness,
 } from "../helpers/electron-app";
 
+const FIXTURES = join(__dirname, "..", "fixtures", "backlog-viewer");
 const BUILD = "[Build] TASK-2: Sidebar polish";
 const IMPLEMENTER = "Implementer: TASK-2: Sidebar polish";
 const GONE = "[Build] TASK-404: Gone";
@@ -89,17 +92,29 @@ async function withApp(
   }
 }
 
+async function waitForBacklogDiscovery(window: Page): Promise<void> {
+  await expect(window.locator(".sidebar__nav")).toHaveAttribute("data-backlog-state", "ready");
+}
+
 test("backlog nav item is shown when a repository has a backlog", async () => {
-  await withApp({}, async ({ fixture, window }) => {
-    // The default fixture registers alpha, beta and gamma; use only alpha here.
-    void fixture;
+  const fixture = await createBacklogFixture();
+  // The scenario's setup: one registered git repository, and it has backlog/config.yml.
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [fixture.alpha],
+  });
+  try {
+    await waitForBacklogDiscovery(window);
     const items = window.locator(".sidebar__nav .sidebar__nav-item");
-    const labels = await items.allInnerTexts();
-    const scheduled = labels.findIndex((label) => label.trim() === "Scheduled");
-    await expect(items.nth(scheduled + 1)).toHaveText("Backlog");
+    const labels = (await items.allInnerTexts()).map((label) => label.trim());
+    const scheduled = labels.indexOf("Scheduled");
+    expect(scheduled).toBeGreaterThanOrEqual(0);
+    expect(labels[scheduled + 1]).toBe("Backlog");
     await window.getByRole("button", { name: "Backlog", exact: true }).click();
     await expect(window.getByRole("heading", { name: "Backlog", exact: true })).toBeVisible();
-  });
+    await expect(window.getByTestId("backlog-view")).toBeVisible();
+  } finally {
+    await harness.close();
+  }
 });
 
 test("backlog nav item is hidden without any backlog", async () => {
@@ -108,6 +123,8 @@ test("backlog nav item is hidden without any backlog", async () => {
     repositories: [fixture.gamma],
   });
   try {
+    // Discovery is asynchronous; only its answer for this workspace makes the absence meaningful.
+    await waitForBacklogDiscovery(window);
     await expect(window.getByRole("button", { name: "Scheduled", exact: true })).toBeVisible();
     await expect(window.getByTestId("sidebar-backlog")).toHaveCount(0);
     await expect(window.getByRole("button", { name: "Backlog", exact: true })).toHaveCount(0);
@@ -162,6 +179,12 @@ test("backlog opens on the selected thread repository", async () => {
   });
 });
 
+/**
+ * Fixture setup, not the behaviour under test: the worktree is created through the preload
+ * `createWorktree` call instead of the sidebar's "Create permanent worktree" action. Creating it
+ * through the UI is covered by tests/core/worktrees.spec.ts; these scenarios only need a
+ * registered pi-gui worktree of alpha to exist (gap allowed by tests/AGENTS.md).
+ */
 async function createWorktreeOf(window: Page, repoPath: string) {
   const root = await waitForWorkspaceByPath(window, repoPath);
   const state = await window.evaluate(
@@ -312,6 +335,14 @@ test("board shows one column per status", async () => {
     await expect(columns.nth(1)).toHaveAttribute("data-column", "In Progress");
     await expect(columns.nth(1).locator(".backlog-card")).toHaveCount(2);
     await expect(window.locator('.backlog-column[data-column="Done"]')).toHaveCount(0);
+    // Columns come from the configured statuses, not from the tasks that match the search.
+    await window.getByLabel("Search tasks").fill("zzz-no-such-task");
+    await expect(window.locator(".backlog-card")).toHaveCount(0);
+    await expect(columns).toHaveCount(2);
+    await expect(columns.nth(0)).toHaveAttribute("data-column", "To Do");
+    await expect(columns.nth(1)).toHaveAttribute("data-column", "In Progress");
+    await expect(window.getByTestId("backlog-no-tasks")).toHaveText("No tasks match");
+    await window.getByLabel("Search tasks").fill("");
     await sortButton(window).click();
     for (const name of ["Status", "Priority", "Milestone", "No grouping"]) {
       await expect(
@@ -372,8 +403,25 @@ test("detail panel shows all task fields and comments", async () => {
     await expect(properties).toContainText("m-0");
     await expect(properties).toContainText("docs");
     await expect(properties).toContainText("release");
-    await expect(properties).toContainText("Created");
-    await expect(properties).toContainText("Updated");
+    const fixtureTask = (
+      JSON.parse(await readFile(join(FIXTURES, "alpha", "task-task-3.json"), "utf8")) as {
+        task: { createdAt: string; updatedAt: string; comments: { createdAt: string }[] };
+      }
+    ).task;
+    const shown = (iso: string) =>
+      window.evaluate(
+        (value) =>
+          new Date(Date.parse(value)).toLocaleString(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }),
+        iso,
+      );
+    const property = (label: string) => properties.locator(`dt:text-is("${label}") + dd`);
+    await expect(property("Created")).toHaveText(await shown(fixtureTask.createdAt));
+    await expect(property("Updated")).toHaveText(await shown(fixtureTask.updatedAt));
+    await expect(property("Depends on")).toHaveText("TASK-1");
+    await expect(property("Depends on").getByRole("button", { name: "TASK-1" })).toBeVisible();
     await expect(panel.getByText("release notes", { exact: false }).first()).toBeVisible();
     await expect(panel.locator("strong")).toHaveText("release notes");
     await expect(panel.getByRole("checkbox", { name: "Notes list every change" })).toBeChecked();
@@ -390,8 +438,12 @@ test("detail panel shows all task fields and comments", async () => {
     await expect(comments.nth(0)).toContainText("First comment: drafted the outline.");
     await expect(comments.nth(0)).toContainText("ann");
     await expect(comments.nth(1)).toContainText("Second comment: waiting for review.");
-    await expect(comments.locator("time")).toHaveCount(2);
-    await expect(comments.nth(0).locator("time")).not.toHaveText("");
+    const [firstAt, secondAt] = fixtureTask.comments.map((comment) => comment.createdAt);
+    expect(firstAt).not.toBe(secondAt);
+    await expect(comments.nth(0).locator("time")).toHaveAttribute("datetime", firstAt!);
+    await expect(comments.nth(0).locator("time")).toHaveText(await shown(firstAt!));
+    await expect(comments.nth(1).locator("time")).toHaveAttribute("datetime", secondAt!);
+    await expect(comments.nth(1).locator("time")).toHaveText(await shown(secondAt!));
   });
 });
 
@@ -426,6 +478,25 @@ test("html in task text is not rendered", async () => {
   });
 });
 
+test("markdown images in task text are not loaded", async () => {
+  await withApp({}, async ({ window }) => {
+    await openBacklogOn(window, "alpha");
+    await taskRow(window, "TASK-5").click();
+    const panel = detail(window);
+    // TASK-5's description is "Low priority cleanup. ![tracking pixel](https://example.com/pixel.png)".
+    await expect(panel.getByText("Low priority cleanup.")).toBeVisible();
+    await expect(panel.getByText("[tracking pixel]")).toBeVisible();
+    await expect(panel.locator("img")).toHaveCount(0);
+    expect(
+      await window.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some((entry) => entry.name.startsWith("https://example.com/")),
+      ),
+    ).toBe(false);
+  });
+});
+
 test("clicking a dependency opens that task", async () => {
   await withApp({}, async ({ window }) => {
     await openBacklogOn(window, "alpha");
@@ -433,6 +504,21 @@ test("clicking a dependency opens that task", async () => {
     await expect(window.getByTestId("backlog-detail-id")).toHaveText("TASK-2");
     await detail(window).getByRole("button", { name: "TASK-1", exact: true }).click();
     await expect(window.getByTestId("backlog-detail-id")).toHaveText("TASK-1");
+    await expect(taskRow(window, "TASK-1")).toHaveAttribute("aria-selected", "true");
+
+    // TASK-2 also depends on TASK-6, which is Done and so hidden: opening it must show its row.
+    await taskRow(window, "TASK-2").click();
+    await expect(taskRow(window, "TASK-6")).toHaveCount(0);
+    await detail(window).getByRole("button", { name: "TASK-6", exact: true }).click();
+    await expect(window.getByTestId("backlog-detail-id")).toHaveText("TASK-6");
+    await expect(taskRow(window, "TASK-6")).toBeVisible();
+    await expect(taskRow(window, "TASK-6")).toHaveAttribute("aria-selected", "true");
+
+    // A dependency hidden by the search is shown too.
+    await taskRow(window, "TASK-2").click();
+    await window.getByLabel("Search tasks").fill("sidebar");
+    await expect(taskRow(window, "TASK-1")).toHaveCount(0);
+    await detail(window).getByRole("button", { name: "TASK-1", exact: true }).click();
     await expect(taskRow(window, "TASK-1")).toHaveAttribute("aria-selected", "true");
   });
 });
@@ -527,7 +613,12 @@ test("sidebar task id opens the task in backlog", async () => {
       name: "Open TASK-2 in Backlog",
     });
     await expect(button).toHaveText("TASK-2");
+    // The Backlog view is already open with a search that hides TASK-2.
+    await openBacklogOn(window, "alpha");
+    await window.getByLabel("Search tasks").fill("onboarding");
+    await expect(taskRow(window, "TASK-2")).toHaveCount(0);
     await button.click();
+    await expect(taskRow(window, "TASK-2")).toBeVisible();
     await expect(window.getByTestId("backlog-view")).toBeVisible();
     await expect(picker(window)).toHaveText("alpha");
     await expect(taskRow(window, "TASK-2")).toHaveAttribute("aria-selected", "true");
@@ -536,7 +627,13 @@ test("sidebar task id opens the task in backlog", async () => {
 });
 
 test("clicking the title of a linked row still opens the thread", async () => {
-  await withApp({ alphaThreads: [BUILD] }, async ({ window }) => {
+  await withApp({ alphaThreads: [BUILD, PLAIN] }, async ({ window }) => {
+    // Start from another thread, so the click is what selects the linked one.
+    await window
+      .locator(".session-row", { hasText: PLAIN })
+      .locator(".session-row__select")
+      .click();
+    await expect(window.locator(".chat-header__title")).toHaveText(PLAIN);
     await stagedThread(window, BUILD).locator(".session-row__title").click();
     await expect(window.locator(".chat-header__title")).toHaveText(BUILD);
     await expect(window.getByTestId("backlog-view")).toHaveCount(0);

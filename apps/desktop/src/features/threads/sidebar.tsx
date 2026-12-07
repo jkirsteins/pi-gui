@@ -108,6 +108,8 @@ interface SidebarProps {
   readonly onSetActiveView: (view: AppView) => void;
   /** Some registered repository has a Backlog.md backlog. */
   readonly backlogAvailable: boolean;
+  /** Repository discovery has answered, so `backlogAvailable` is final for these workspaces. */
+  readonly backlogDiscovered: boolean;
   /** Workspaces (repositories and their worktrees) whose repository has a backlog. */
   readonly backlogWorkspaceIds: ReadonlySet<string>;
   readonly onOpenBacklogTask: (workspaceId: string, taskId: string) => void;
@@ -500,7 +502,10 @@ export function Sidebar(props: SidebarProps) {
           <span>New thread</span>
         </button>
 
-        <div className="sidebar__nav">
+        <div
+          className="sidebar__nav"
+          data-backlog-state={props.backlogDiscovered ? "ready" : "loading"}
+        >
           <button
             className={`sidebar__nav-item ${activeView === "threads" ? "sidebar__nav-item--active" : ""}`}
             type="button"
