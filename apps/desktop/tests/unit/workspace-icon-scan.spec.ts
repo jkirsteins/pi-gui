@@ -1,3 +1,4 @@
+import { crc32, deflateSync } from "node:zlib";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { lstat, mkdir, mkdtemp, opendir, rm, symlink, writeFile } from "node:fs/promises";
@@ -529,4 +530,106 @@ test("icon links with a > inside a quoted attribute are found and commented ones
   expect((await scanWorkspaceIcons(second)).candidates).toEqual([]);
   const third = await project({ "index.html": `<!-- x -->${link("icon")}` });
   expect(paths((await scanWorkspaceIcons(third)).candidates)).toEqual(["index.html#icon"]);
+});
+
+test("a file swapped between the containment check and the open is not read", async () => {
+  const outside = await project({ "secret.png": pngOf(8, 8) });
+  const root = await project({ "icon.png": pngOf(8, 8) });
+  const swap = async (path: string) => {
+    await rm(path);
+    await symlink(join(outside, "secret.png"), path);
+  };
+  expect(
+    await normalizeIcon(join(root, "icon.png"), { containedIn: root, beforeOpen: swap }),
+  ).toBeUndefined();
+
+  const html = await project({
+    "index.html": `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(SVG)}">`,
+  });
+  const other = await project({
+    "index.html": `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(SVG)}">`,
+  });
+  const result = await scanWorkspaceIcons(html, {
+    beforeOpen: async (path) => {
+      await rm(path);
+      await symlink(join(other, "index.html"), path);
+    },
+  });
+  expect(result.candidates).toEqual([]);
+});
+
+test("svg content is checked whole and must be well formed", async () => {
+  const svg = (inner: string, attributes = 'xmlns="http://www.w3.org/2000/svg"') =>
+    Buffer.from(`<svg ${attributes}>${inner}</svg>`);
+  const accepted = [
+    svg(`<desc>${"x".repeat(70_000)}</desc><rect/>`),
+    svg('<!-- a > b --><g id="a>b"><path d="M0 0"/></g><![CDATA[ <x> ]]><?pi x?>'),
+    Buffer.from(
+      '<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd" [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>',
+    ),
+  ];
+  for (const bytes of accepted) expect(normalizeIconBytes(bytes, "svg")?.extension).toBe("svg");
+  const rejected = [
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><g></svg>'),
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><g></h></svg>'),
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect'),
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg><svg/>'),
+    Buffer.from('<svg a="1><g/></svg>'),
+    Buffer.from("<html><svg/></html>"),
+  ];
+  for (const bytes of rejected) expect(normalizeIconBytes(bytes, "svg")).toBeUndefined();
+});
+
+test("a <!-- inside an attribute and link text inside script or style are handled", async () => {
+  const link = `<link title="<!--" rel="icon" href="data:image/svg+xml,${encodeURIComponent(SVG)}">`;
+  const real = await project({ "index.html": `<head>${link}</head>` });
+  expect(paths((await scanWorkspaceIcons(real)).candidates)).toEqual(["index.html#icon"]);
+  const fake = await project({
+    "index.html": [
+      `<script>const t = '<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(SVG)}">';</script>`,
+      `<style>/* <link rel="apple-touch-icon" href="/a.png"> */</style>`,
+      "<!-- done -->",
+    ].join("\n"),
+    "public/a.png": pngOf(8, 8),
+  });
+  expect((await scanWorkspaceIcons(fake)).candidates).toEqual([]);
+  const after = await project({
+    "index.html": `<script>x</script>${link}`,
+  });
+  expect(paths((await scanWorkspaceIcons(after)).candidates)).toEqual(["index.html#icon"]);
+});
+
+function adam7Png(): Buffer {
+  const chunk = (type: string, body: Buffer) => {
+    const out = Buffer.alloc(12 + body.length);
+    out.writeUInt32BE(body.length, 0);
+    out.write(type, 4, "latin1");
+    body.copy(out, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header.set([8, 6, 0, 0, 1], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255]))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("an interlaced png favicon is a candidate and a damaged one is not", async () => {
+  const good = adam7Png();
+  const root = await project({
+    "index.html": `<link rel="icon" href="data:image/png;base64,${good.toString("base64")}">`,
+  });
+  expect(paths((await scanWorkspaceIcons(root)).candidates)).toEqual(["index.html#icon"]);
+  const damaged = Buffer.from(good);
+  damaged[damaged.length - 20] = damaged[damaged.length - 20]! ^ 0xff;
+  const broken = await project({
+    "index.html": `<link rel="icon" href="data:image/png;base64,${damaged.toString("base64")}">`,
+  });
+  expect((await scanWorkspaceIcons(broken)).candidates).toEqual([]);
 });

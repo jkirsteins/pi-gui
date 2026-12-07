@@ -1,7 +1,11 @@
 import { workspaceIconUrl, workspaceIdFromIconUrl } from "../../../contracts/workspace-icon";
 import { chooseWorkspaceIcons, type WorkspaceIconPickRequest } from "./choose";
 import { normalizeIcon, normalizeIconBytes, type NormalizeIconOptions } from "./normalize";
-import { isStableReadError, scanWorkspaceIcons, type WorkspaceIconScanOptions } from "./scan";
+import {
+  isTransientFilesystemError,
+  scanWorkspaceIcons,
+  type WorkspaceIconScanOptions,
+} from "./scan";
 import { WorkspaceIconStore } from "./store";
 
 export interface IconWorkspace {
@@ -152,7 +156,7 @@ export class WorkspaceIconOwner {
         ...(this.options.readFile ? { readFile: this.options.readFile } : {}),
         containedIn: workspace.path,
         onError: (error) => {
-          if (!isStableReadError(error)) unreadable = true;
+          if (isTransientFilesystemError(error)) unreadable = true;
         },
       };
       const icon = candidate.inline

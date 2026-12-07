@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { extname, join, sep } from "node:path";
+import { extname, join } from "node:path";
 import { promisify } from "node:util";
+import { readPinnedFile } from "./contained-file";
+import { isWellFormedSvg } from "./svg";
 import { decodePng, encodePng, fitWithin, isPng } from "./png";
 
 const execFileAsync = promisify(execFile);
@@ -24,6 +26,8 @@ export interface NormalizeIconOptions {
   readonly onError?: (error: unknown) => void;
   /** Reads file bytes; tests replace it to simulate read errors. */
   readonly readFile?: (path: string) => Promise<Buffer>;
+  /** Runs between the containment check and the open; tests use it to swap the file. */
+  readonly beforeOpen?: (path: string) => Promise<void>;
 }
 
 /** Turns a candidate image into the stored form: a PNG of at most 128x128, or an SVG kept as is. */
@@ -33,26 +37,20 @@ export async function normalizeIcon(
 ): Promise<NormalizedIcon | undefined> {
   try {
     const extension = extname(filePath).toLowerCase().slice(1);
-    let target = filePath;
-    if (options.containedIn !== undefined) {
-      const root = await realpath(options.containedIn);
-      target = await realpath(filePath);
-      if (!target.startsWith(root + sep)) return undefined;
-    }
-    const info = await stat(target);
-    if (!info.isFile() || info.size === 0 || info.size > MAX_SOURCE_BYTES) return undefined;
-    if (extension === "icns") return await normalizeIcns(target, options);
-    return normalizeIconBytes(await (options.readFile ?? readFile)(target), extension, options);
+    const bytes = options.readFile
+      ? await options.readFile(filePath)
+      : await readPinnedFile(filePath, {
+          maxBytes: MAX_SOURCE_BYTES,
+          ...(options.containedIn !== undefined ? { containedIn: options.containedIn } : {}),
+          ...(options.beforeOpen ? { beforeOpen: options.beforeOpen } : {}),
+        });
+    if (!bytes) return undefined;
+    if (extension === "icns") return await normalizeIcns(bytes, options);
+    return normalizeIconBytes(bytes, extension, options);
   } catch (error) {
     options.onError?.(error);
     return undefined;
   }
-}
-
-/** An SVG document needs an opening tag and a closing one (or to be self-closing). */
-export function looksLikeSvg(bytes: Buffer): boolean {
-  const head = bytes.toString("utf8", 0, Math.min(bytes.length, 64 * 1024));
-  return /<svg[\s>]/i.test(head) && (/<\/svg\s*>/i.test(head) || /<svg\b[^>]*\/>/i.test(head));
 }
 
 /** Like `normalizeIcon`, for image bytes that are not in a file (an icon inlined in HTML). */
@@ -64,7 +62,7 @@ export function normalizeIconBytes(
   try {
     if (bytes.length === 0 || bytes.length > MAX_SOURCE_BYTES) return undefined;
     if (extension === "svg") {
-      return looksLikeSvg(bytes) ? { extension: "svg", bytes } : undefined;
+      return isWellFormedSvg(bytes) ? { extension: "svg", bytes } : undefined;
     }
     if (extension === "ico") return normalizeRaster(largestPngInIco(bytes), options);
     return normalizeRaster(bytes, options);
@@ -108,16 +106,18 @@ function largestPngInIco(bytes: Buffer): Buffer | undefined {
 }
 
 async function normalizeIcns(
-  filePath: string,
+  bytes: Buffer,
   options: NormalizeIconOptions,
 ): Promise<NormalizedIcon | undefined> {
   if (process.platform !== "darwin") return undefined;
   const directory = await mkdtemp(join(tmpdir(), "pi-gui-icns-"));
   try {
+    const input = join(directory, "input.icns");
+    await writeFile(input, bytes);
     const output = join(directory, "icon.png");
     await execFileAsync(
       "/usr/bin/sips",
-      ["-s", "format", "png", "-Z", String(ICON_MAX_PIXELS * 2), filePath, "--out", output],
+      ["-s", "format", "png", "-Z", String(ICON_MAX_PIXELS * 2), input, "--out", output],
       { timeout: 10_000 },
     );
     return normalizeRaster(await readFile(output), options);

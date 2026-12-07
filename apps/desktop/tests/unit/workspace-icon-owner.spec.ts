@@ -210,3 +210,26 @@ test("an unreadable favicon stores nothing and is retried", async () => {
     expect((await savedFile(userData)).entries["ws-1"]?.status, failing).toBe("icon");
   }
 });
+
+test("a corrupt icns is not usable and none is stored once", async () => {
+  const userData = await tempDir("pi-icon-owner-data-");
+  const project = await tempDir("pi-icon-owner-project-");
+  await put(project, "build/icon.icns", "this is not an icns file");
+  const scans: string[] = [];
+  const owner = new WorkspaceIconOwner({
+    userDataDir: userData,
+    pick: async () => null,
+    onChanged: () => undefined,
+    onScan: (path) => scans.push(path),
+    retryDelayMs: 0,
+    scanOptions: { allowIcns: true },
+  });
+  await owner.initialize();
+  const ws = workspace("ws-1", project);
+  owner.ensureDetected([ws]);
+  await owner.idle();
+  expect((await savedFile(userData)).entries["ws-1"]?.status).toBe("none");
+  owner.ensureDetected([ws]);
+  await owner.idle();
+  expect(scans).toHaveLength(1);
+});

@@ -214,3 +214,40 @@ function paeth(a: number, b: number, c: number): number {
   const pc = Math.abs(p - c);
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
+
+/** Checks the chunk structure only: IHDR first with sane values, an IDAT, IEND last, every CRC. */
+export function isPngStructureValid(bytes: Uint8Array): boolean {
+  if (!isPng(bytes)) return false;
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 8;
+  let first = true;
+  let sawData = false;
+  while (offset + 12 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const end = offset + 12 + length;
+    if (end > buffer.length) return false;
+    const type = buffer.toString("latin1", offset + 4, offset + 8);
+    if (crc32(buffer.subarray(offset + 4, offset + 8 + length)) !== buffer.readUInt32BE(end - 4)) {
+      return false;
+    }
+    if (first) {
+      if (type !== "IHDR" || length !== 13) return false;
+      const width = buffer.readUInt32BE(offset + 8);
+      const height = buffer.readUInt32BE(offset + 12);
+      const depth = buffer[offset + 16]!;
+      const colorType = buffer[offset + 17]!;
+      if (width < 1 || height < 1 || width > 16_384 || height > 16_384) return false;
+      if (![1, 2, 4, 8, 16].includes(depth) || ![0, 2, 3, 4, 6].includes(colorType)) return false;
+      if (buffer[offset + 18] !== 0 || buffer[offset + 19] !== 0 || buffer[offset + 20]! > 1) {
+        return false;
+      }
+      first = false;
+    } else if (type === "IDAT") {
+      sawData = true;
+    } else if (type === "IEND") {
+      return sawData && length === 0;
+    }
+    offset = end;
+  }
+  return false;
+}

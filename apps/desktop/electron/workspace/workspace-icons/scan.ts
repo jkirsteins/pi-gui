@@ -1,7 +1,8 @@
 import type { Dir, Stats } from "node:fs";
 import { lstat, opendir, readFile, realpath } from "node:fs/promises";
-import { looksLikeSvg } from "./normalize";
-import { decodePng, isPng } from "./png";
+import { readPinnedFile } from "./contained-file";
+import { isPngStructureValid } from "./png";
+import { isWellFormedSvg } from "./svg";
 import { basename, dirname, join, relative as relativePath, sep } from "node:path";
 
 export type WorkspaceIconKind =
@@ -28,6 +29,8 @@ export interface WorkspaceIconScanOptions {
   readonly openDirectory?: (path: string) => Promise<Dir>;
   /** Looks up a file without following symlinks; tests replace it to simulate read errors. */
   readonly statFile?: (path: string) => Promise<Stats>;
+  /** Runs between the containment check and the open of an index.html; tests use it to swap it. */
+  readonly beforeOpen?: (path: string) => Promise<void>;
 }
 
 export interface WorkspaceIconScanResult {
@@ -183,6 +186,7 @@ export async function scanWorkspaceIcons(
         imageExtensions,
         usable,
         noteError,
+        ...(options.beforeOpen ? { beforeOpen: options.beforeOpen } : {}),
       })),
     );
   }
@@ -191,6 +195,12 @@ export async function scanWorkspaceIcons(
 }
 
 const STABLE_READ_ERRORS = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"]);
+
+/** A filesystem error that may go away: it has an `E...` code that is not a stable one. */
+export function isTransientFilesystemError(error: unknown): boolean {
+  const code = isRecord(error) ? error.code : undefined;
+  return typeof code === "string" && /^E[A-Z0-9]+$/.test(code) && !STABLE_READ_ERRORS.has(code);
+}
 
 export function isStableReadError(error: unknown): boolean {
   const code = isRecord(error) ? error.code : undefined;
@@ -351,31 +361,94 @@ interface HtmlIconLink {
   readonly href: string;
 }
 
+const RAW_TEXT_ELEMENTS = new Set([
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+]);
+
+/** Reads icon `<link>` tags in one pass, skipping comments and the text of raw-text elements. */
 function parseIconLinks(html: string): HtmlIconLink[] {
   const links: HtmlIconLink[] = [];
-  const withoutComments = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-  for (const tag of withoutComments.matchAll(/<link\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
-    const attributes = new Map<string, string>();
-    for (const match of tag[1]!.matchAll(
-      /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g,
-    )) {
-      const name = match[1]!.toLowerCase();
-      if (!attributes.has(name)) attributes.set(name, match[2] ?? match[3] ?? match[4] ?? "");
+  let index = 0;
+  while (index < html.length) {
+    const open = html.indexOf("<", index);
+    if (open < 0) break;
+    if (html.startsWith("<!--", open)) {
+      const end = html.indexOf("-->", open + 4);
+      if (end < 0) break;
+      index = end + 3;
+      continue;
     }
-    const href = attributes.get("href")?.trim();
-    const tokens = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
-    if (!href) continue;
-    if (
-      tokens.some(
-        (token) => token === "apple-touch-icon" || token === "apple-touch-icon-precomposed",
-      )
-    ) {
-      links.push({ kind: "apple-touch", href });
-    } else if (tokens.includes("icon")) {
-      links.push({ kind: "declared", href });
+    const named = /^<([A-Za-z][^\s/>]*)/.exec(html.slice(open, open + 64));
+    if (!named) {
+      const end = /^<[!?]/.test(html.slice(open, open + 2)) ? html.indexOf(">", open) : -1;
+      index = end < 0 ? open + 1 : end + 1;
+      continue;
+    }
+    const name = named[1]!.toLowerCase();
+    const tag = readTag(html, open + 1 + named[1]!.length);
+    index = tag.next;
+    if (name === "link") {
+      const href = tag.attributes.get("href")?.trim();
+      const tokens = (tag.attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
+      if (!href) continue;
+      if (tokens.some((t) => t === "apple-touch-icon" || t === "apple-touch-icon-precomposed")) {
+        links.push({ kind: "apple-touch", href });
+      } else if (tokens.includes("icon")) {
+        links.push({ kind: "declared", href });
+      }
+    } else if (RAW_TEXT_ELEMENTS.has(name)) {
+      const close = new RegExp(`</${name}[\\s/>]`, "gi");
+      close.lastIndex = tag.next;
+      const found = close.exec(html);
+      if (!found) break;
+      index = found.index;
     }
   }
   return links;
+}
+
+/** Reads attributes up to the tag's closing `>`, the way a browser does: quotes only open values. */
+function readTag(
+  html: string,
+  from: number,
+): { readonly attributes: Map<string, string>; readonly next: number } {
+  const attributes = new Map<string, string>();
+  let cursor = from;
+  while (cursor < html.length) {
+    while (/[\s/]/.test(html[cursor] ?? "x")) cursor += 1;
+    if (html[cursor] === ">") return { attributes, next: cursor + 1 };
+    const nameStart = cursor;
+    while (cursor < html.length && !/[\s/>=]/.test(html[cursor]!)) cursor += 1;
+    if (cursor === nameStart) cursor += 1;
+    const name = html.slice(nameStart, cursor).toLowerCase();
+    while (/\s/.test(html[cursor] ?? "x")) cursor += 1;
+    let value = "";
+    if (html[cursor] === "=") {
+      cursor += 1;
+      while (/\s/.test(html[cursor] ?? "x")) cursor += 1;
+      const quote = html[cursor];
+      if (quote === '"' || quote === "'") {
+        const close = html.indexOf(quote, cursor + 1);
+        if (close < 0) return { attributes, next: html.length };
+        value = html.slice(cursor + 1, close);
+        cursor = close + 1;
+      } else {
+        const valueStart = cursor;
+        while (cursor < html.length && !/[\s>]/.test(html[cursor]!)) cursor += 1;
+        value = html.slice(valueStart, cursor);
+      }
+    }
+    if (name && !attributes.has(name)) attributes.set(name, value);
+  }
+  return { attributes, next: html.length };
 }
 
 function decodeDataIcon(
@@ -398,9 +471,9 @@ function decodeDataIcon(
   }
   if (bytes.length === 0 || bytes.length > maxFileBytes) return undefined;
   if (mediaType === "image/svg+xml") {
-    return looksLikeSvg(bytes) ? { extension: "svg", bytes } : undefined;
+    return isWellFormedSvg(bytes) ? { extension: "svg", bytes } : undefined;
   }
-  if (mediaType === "image/png" && base64 && isPng(bytes) && decodePng(bytes))
+  if (mediaType === "image/png" && base64 && isPngStructureValid(bytes))
     return { extension: "png", bytes };
   return undefined;
 }
@@ -412,6 +485,7 @@ async function readHtmlIcons(input: {
   readonly imageExtensions: ReadonlySet<string>;
   readonly usable: (absolutePath: string) => Promise<boolean>;
   readonly noteError: (error: unknown) => void;
+  readonly beforeOpen?: (path: string) => Promise<void>;
 }): Promise<WorkspaceIconCandidate[]> {
   const { projectPath, htmlPath, maxFileBytes, imageExtensions, usable, noteError } = input;
   const htmlAbsolute = join(projectPath, htmlPath);
@@ -421,9 +495,13 @@ async function readHtmlIcons(input: {
     projectReal = await realpath(projectPath);
     const htmlReal = await realpath(htmlAbsolute);
     if (!htmlReal.startsWith(projectReal + sep)) return [];
-    const info = await lstat(htmlReal);
-    if (!info.isFile() || info.size > maxFileBytes) return [];
-    html = await readFile(htmlReal, "utf8");
+    const bytes = await readPinnedFile(htmlAbsolute, {
+      containedIn: projectPath,
+      maxBytes: maxFileBytes,
+      ...(input.beforeOpen ? { beforeOpen: input.beforeOpen } : {}),
+    });
+    if (!bytes) return [];
+    html = bytes.toString("utf8");
   } catch (error) {
     noteError(error);
     return [];
