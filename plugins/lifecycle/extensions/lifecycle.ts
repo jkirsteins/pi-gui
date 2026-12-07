@@ -995,6 +995,93 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     },
   });
 
+  pi.registerTool({
+    name: "switch_task_kind",
+    label: "Switch task kind",
+    description:
+      "Ask the user to switch this task to a Plan or back to a Spec, in discuss or design. Shows a confirm card with your reason. Only the user's confirmation switches the kind. The existing designer is reused. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["spec", "plan"], description: "The kind to switch to." },
+        reason: { type: "string", description: "Why the task should switch, shown to the user." },
+      },
+      required: ["kind", "reason"],
+    } as never,
+    execute(_id, params, signal, _onUpdate, ctx) {
+      const run = setStageQueue.then(() => switchTaskKind(params, signal, ctx));
+      setStageQueue = run.catch(() => undefined);
+      return run;
+    },
+  });
+
+  async function switchTaskKind(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionContext,
+  ) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text(
+        "Only the task lead asks to switch the kind. Report to your parent thread instead.",
+      );
+    const { kind, reason } = params as { kind?: unknown; reason?: unknown };
+    if (kind !== "spec" && kind !== "plan")
+      return text("The kind must be `spec` or `plan`. The task state is unchanged.");
+    const root = place.checkout.root;
+    const current = stateOf(place);
+    const toPlan = kind === "plan";
+    const label = (plan: boolean) => (plan ? "Plan" : "Spec");
+    if ((current.kind === "plan") === toPlan)
+      return text(`The task is already a ${label(toPlan)}. The task state is unchanged.`);
+    const beforeBuild = (stage: Stage) => stage === "discuss" || stage === "design";
+    if (!beforeBuild(current.stage))
+      return text(
+        `The design is already approved (stage ${current.stage}), so the kind can no longer change. The task state is unchanged.`,
+      );
+    const why = typeof reason === "string" ? reason.trim() : "";
+    if (!why) return text('A switch needs a "reason". The task state is unchanged.');
+    if (!ctx.hasUI)
+      return text(
+        "Switching the kind needs the user's confirmation in the app, and this thread has no UI. The task state is unchanged.",
+      );
+    const meaning = toPlan
+      ? `A Plan task has no OpenSpec change and nothing goes to \`openspec/specs\`.${current.change ? ` The draft in \`openspec/changes/${current.change}/\` will be folded into the plan and deleted.` : ""}`
+      : "A Spec task gets an OpenSpec change whose specs are merged into `openspec/specs`. The plan file stays on disk as input only.";
+    const approved = await ctx.ui.confirm(
+      `Switch this task to a ${label(toPlan)}?`,
+      `${why}\n\n${meaning}`,
+      { signal },
+    );
+    const stays = label(!toPlan);
+    if (!approved || signal?.aborted)
+      return text(
+        `The user did not switch the task: it stays a ${stays}. Do not ask again unless the user asks you to.`,
+      );
+    // The card can stay open for a while, so the state is read again.
+    const latest = stateOf(place);
+    if ((latest.kind === "plan") !== !toPlan || !beforeBuild(latest.stage))
+      return text("The task changed while the card was open. The task state is unchanged.");
+    const {
+      change: _change,
+      approvedSpec: _spec,
+      approvedPlan: _plan,
+      kind: _kind,
+      ...kept
+    } = latest;
+    writeState(root, toPlan ? { ...kept, kind: "plan" } : kept);
+    const designer = readWorkers(root).designer;
+    const reuse = designer
+      ? `The existing designer is session id ${designer.sessionId}. Send the switch to it with send_message_to_thread and do not start a second designer.`
+      : "There is no designer yet; start one if the work needs it.";
+    return text(
+      toPlan
+        ? `The user confirmed: the task is now a Plan. The plan file is ${planPath(root)}. ${reuse} The designer writes the plan (Goal, Steps, Out of scope, Checks) and deletes the draft change folder. Then call set_stage with stage build.`
+        : `The user confirmed: the task is now a Spec. Call set_stage at the current stage (${latest.stage}) with a \`change\` name. ${reuse} The designer writes the OpenSpec change from the plan, using the plan only as input; the plan file stays on disk and no gate uses it.`,
+    );
+  }
+
   async function setStage(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext) {
     place ??= await locate(ctx);
     if (!place?.active) return text("The task lifecycle is not active in this folder.");

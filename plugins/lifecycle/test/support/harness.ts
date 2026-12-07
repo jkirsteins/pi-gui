@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import lifecycle from "../../extensions/lifecycle.ts";
@@ -90,7 +98,8 @@ export function harness(options: Options = {}) {
   for (const [rel, text] of Object.entries(options.files ?? {})) write(rel, text);
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-openspec-")));
-  writeFileSync(join(bin, "openspec"), "#!/bin/sh\nexit 0\n");
+  const openspecLog = join(bin, "openspec.log");
+  writeFileSync(join(bin, "openspec"), `#!/bin/sh\necho "$@" >> "${openspecLog}"\nexit 0\n`);
   chmodSync(join(bin, "openspec"), 0o755);
   writeFileSync(
     join(bin, "gh"),
@@ -181,6 +190,7 @@ export function harness(options: Options = {}) {
     prompts,
     messages,
     write,
+    openspecCalls: () => (existsSync(openspecLog) ? readFileSync(openspecLog, "utf8") : ""),
     state: () => readState(root),
     /** Runs the tool and returns its reply text. */
     async call(name: string, params: unknown, hasUI?: boolean): Promise<string> {
