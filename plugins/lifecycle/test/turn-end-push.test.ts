@@ -492,6 +492,17 @@ defineCase("a git operation that starts while gh runs stops the commit and the p
       assert.equal(existsSync(w.holdFile), false, label);
       assert.equal(repos[WT]!.dirty.length, shape === "dirty" ? 1 : 0, label);
     }
+    // An operation that starts while the plugin commits stops the push, which is rechecked last.
+    const committing = { [WT]: repo({ dirty: [" M a"] }), [PRIMARY]: repo({ branch: "jk" }) };
+    const w = world(committing);
+    committing[WT]!.onCommit = () => {
+      if (kind === "unmerged") committing[WT]!.unmerged = "100644 abc 1\tclash\n";
+      else w.mark(WT, kind);
+    };
+    const { report, calls } = await run(w);
+    assert.equal(report, undefined, `${kind} during commit`);
+    assert.equal(ran(calls, "git push").length, 0, `${kind} during commit`);
+    assert.equal(existsSync(w.holdFile), false, `${kind} during commit`);
   }
 });
 

@@ -382,7 +382,7 @@ async function handleCheckout(
   // Two pushes of the same commit can race: done only if every push URL has exactly the tip.
   const tip = (await read(["rev-parse", source])) ?? "";
   const shas = await destinationShas(exec, dir, remote, current);
-  if (tip && shas !== undefined && shas.every((sha) => sha === tip)) return undefined;
+  if (shas !== undefined && shas.every((sha) => sha === tip)) return undefined;
   const after = await read(["rev-list", "--count", source, "--not", `--remotes=${remote}`]);
   return fail(
     "rejected by the remote",
