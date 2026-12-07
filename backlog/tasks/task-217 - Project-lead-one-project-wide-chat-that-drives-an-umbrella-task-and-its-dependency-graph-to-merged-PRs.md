@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:56:25Z'
+updated_date: '2026-12-07T12:57:42Z'
 labels:
   - lifecycle
   - orchestration
@@ -51,3 +52,9 @@ Related: TASK-22 (child completion notice), TASK-85 (stalled lead backstop), TAS
 - [ ] #4 The project lead lists every open PR from every task in the project and merges ready ones in dependency order, only after the user approves
 - [ ] #5 Asked about the project, the project lead answers from live state: each task's stage, its PR, and what it waits on
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Relation to TASK-24 (Chief), decided by the user 2026-12-07: keep both tasks separate and linked. The Chief is the thin cross-repo router with a task ledger; the project lead is per repository and actively schedules an umbrella task's dependency graph and merges in order. Share state where it makes sense (the Chief's tasks.md ledger holds the same per-task data the project lead needs), but neither task depends on the other.
+<!-- SECTION:NOTES:END -->
