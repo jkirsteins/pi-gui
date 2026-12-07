@@ -120,11 +120,14 @@ test("a task's kind is saved and read back, and anything but plan reads as Spec"
   writeState(dir, { stage: "design", kind: "plan" });
   assert.equal(readState(dir)?.kind, "plan");
   assert.equal(planPath(dir), join(taskDir(dir), "plan.md"));
-  writeState(dir, { stage: "design" });
-  assert.equal(readState(dir)?.kind, undefined);
-  writeFileSync(
-    join(taskDir(dir), "state.json"),
-    JSON.stringify({ stage: "design", kind: "banana" }),
-  );
-  assert.equal(readState(dir)?.kind, undefined);
+  const saved = {
+    stage: "design",
+    taskName: "Greeting",
+    backlogTask: "TASK-9",
+    change: "greeting",
+  };
+  for (const extra of [{}, { kind: "banana" }]) {
+    writeFileSync(join(taskDir(dir), "state.json"), JSON.stringify({ ...saved, ...extra }));
+    assert.deepEqual(readState(dir), saved, JSON.stringify(extra));
+  }
 });

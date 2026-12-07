@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { test } from "node:test";
 import type { Exec, ExecResult } from "../src/exec.ts";
 import { planPath } from "../src/state.ts";
@@ -323,10 +332,26 @@ test("the plan gate fails when the plan file is missing or blank", () => {
 });
 
 test("any written plan passes the plan gate without running a command", () => {
-  const root = worktree();
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-plan-nocmd-")));
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
   mkdirSync(join(root, "openspec/changes/greeting"), { recursive: true });
   writeFileSync(join(root, "openspec/changes/greeting/proposal.md"), "draft\n");
   mkdirSync(join(planPath(root), ".."), { recursive: true });
   writeFileSync(planPath(root), "Delete the flaky retry helper.\n");
-  assert.deepEqual(planToBuild(root), { ok: true, failures: [] });
+
+  // Shims for the commands a gate could run; each records its call.
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-shims-")));
+  const log = join(bin, "calls.log");
+  for (const name of ["git", "openspec", "gh", "bash", "sh"]) {
+    writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\nexit 0\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${oldPath}`;
+  try {
+    assert.deepEqual(planToBuild(root), { ok: true, failures: [] });
+  } finally {
+    process.env.PATH = oldPath;
+  }
+  assert.equal(existsSync(log), false, existsSync(log) ? readFileSync(log, "utf8") : "");
 });
