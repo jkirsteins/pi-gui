@@ -515,3 +515,152 @@ await test("a refused send does not undo a Stop that came while it was being sav
   assert.equal(f.record.runningRunId, undefined);
   assert.ok(f.record.archivedAt);
 });
+
+await test("the last archived check and the hand-over to pi are one synchronous step", async () => {
+  const f = fixture();
+  stubSessionContext(f);
+  const archivedAtPrompt: (string | undefined)[] = [];
+  Object.assign(f.record.session, {
+    prompt: async () => {
+      archivedAtPrompt.push(f.record.archivedAt);
+    },
+  });
+  // An archive lands one microtask turn after the send reads the archive state for its last
+  // check, the earliest gap a check that itself yields would leave open.
+  let archivedAt: string | undefined;
+  let landed = false;
+  Object.defineProperty(f.record, "archivedAt", {
+    configurable: true,
+    get() {
+      const stack = new Error().stack ?? "";
+      if (!landed && /sendCheckedMessage/.test(stack) && !/buildSnapshot/.test(stack)) {
+        landed = true;
+        queueMicrotask(() => {
+          archivedAt = "2026-10-24T00:00:00Z";
+        });
+      }
+      return archivedAt;
+    },
+    set(value: string | undefined) {
+      archivedAt = value;
+    },
+  });
+  await f.supervisor
+    .sendUserMessage(f.record.ref, { text: "scheduled ping" })
+    .catch(() => undefined);
+  assert.ok(landed, "the send read the archive state for its last check");
+  assert.ok(archivedAt, "the archive landed during the send");
+  assert.deepEqual(
+    archivedAtPrompt.filter((value) => value !== undefined),
+    [],
+    "no prompt reached pi while the record was archived",
+  );
+});
+
+await test("a refused send leaves a config change that came while it was being saved", async () => {
+  const f = streamingFixture();
+  let level = "off";
+  Object.assign(f.record.session.sessionManager, {
+    buildSessionContext: () => ({ thinkingLevel: level, model: null }),
+  });
+  Object.assign(f.supervisor, {
+    applySessionThinkingLevel: () => {
+      level = "high";
+    },
+  });
+  f.record.config = undefined;
+  const hold = holdFirstWrite(f);
+  const sending = f.supervisor.sendUserMessage(f.record.ref, {
+    text: "scheduled ping",
+    deliverAs: "followUp",
+  });
+  const outcome = assert.rejects(sending, /The target thread is archived\./);
+  while (hold.state.writes === 0) await ticks(1);
+  await f.supervisor.setSessionThinkingLevel(f.record.ref, "high");
+  await f.supervisor.archiveSession(f.record.ref);
+  hold.release();
+  await outcome;
+  assert.deepEqual(f.record.config, { thinkingLevel: "high" });
+});
+
+await test("a new queued message that is not the user's is checked again just before it reaches pi", async () => {
+  const f = streamingFixture();
+  const handed: string[] = [];
+  let firstHandOver!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    firstHandOver = resolve;
+  });
+  let letFirstGo!: () => void;
+  const firstGate = new Promise<void>((resolve) => {
+    letFirstGo = resolve;
+  });
+  Object.assign(f.record.session, {
+    followUp: async (text: string) => {
+      handed.push(text);
+      if (handed.length === 1) {
+        firstHandOver();
+        await firstGate;
+      }
+    },
+    getFollowUpMessages: () => handed,
+    clearQueue: () => {
+      handed.length = 0;
+    },
+  });
+  const replacing = f.supervisor.replaceQueuedMessages(f.record.ref, [
+    queued("q1", "first"),
+    queued("q2", "second"),
+  ]);
+  const outcome = assert.rejects(replacing, /The target thread is archived\./);
+  await firstStarted;
+  await f.supervisor.archiveSession(f.record.ref);
+  letFirstGo();
+  await outcome;
+  assert.deepEqual(handed, ["first"]);
+  assert.deepEqual(
+    f.record.queuedMessages.map((message: { id: string }) => message.id),
+    ["q1"],
+  );
+});
+
+await test("a message already queued does not start in a thread that was archived", async () => {
+  const f = queueFixture();
+  f.record.runningRunId = "run";
+  f.record.status = "running";
+  await f.supervisor.replaceQueuedMessages(f.record.ref, [queued("q1", "first")]);
+  await f.supervisor.archiveSession(f.record.ref);
+  f.record.runningRunId = undefined;
+  f.record.status = "idle";
+  (
+    f.supervisor as unknown as { startQueuedMessageWhenIdle(record: unknown): void }
+  ).startQueuedMessageWhenIdle(f.record);
+  await f.record.piQueueSync.catch(() => undefined);
+  await ticks();
+  assert.deepEqual(f.started, []);
+  assert.ok(f.record.archivedAt);
+});
+
+await test("a shell command that is not the user's does not run in a thread archived while it was being saved", async () => {
+  const f = fixture();
+  stubSessionContext(f);
+  Object.assign(f.record, { shellRuns: new Map(), eventQueue: Promise.resolve() });
+  let executed = 0;
+  Object.assign(f.record.session, {
+    extensionRunner: undefined,
+    executeBash: async () => {
+      executed += 1;
+      return { output: "", exitCode: 0, cancelled: false, truncated: false };
+    },
+    recordBashResult: () => undefined,
+  });
+  Object.assign(f.record.session.sessionManager, { getLeafEntry: () => undefined });
+  const hold = holdFirstWrite(f);
+  const sending = f.supervisor
+    .sendUserMessage(f.record.ref, { text: "!echo hi" })
+    .catch(() => undefined);
+  while (hold.state.writes === 0) await ticks(1);
+  await f.supervisor.archiveSession(f.record.ref);
+  hold.release();
+  await sending;
+  assert.equal(executed, 0);
+});

@@ -2,7 +2,6 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
 import {
   createNamedThread,
   getDesktopState,
@@ -23,7 +22,6 @@ import {
   selectedRef,
   sessionOf,
   startStopWorkRig,
-  userMessages,
   type StopWorkRig,
 } from "../helpers/stop-work-rig";
 
@@ -228,31 +226,33 @@ test("send_message_to_thread to an archived thread is refused", async () => {
     expect(result.details?.status).not.toBe("sent");
     expect(result.details?.status).not.toBe("queued");
     // Barrier: a message to live thread C goes through the same delivery path after the refused
-    // one. Once its model request has arrived and the threads are idle again, a delivery to B
-    // that was only deferred would have started by now, and any agent request but C's is B's.
+    // one. Requests are attributed by the session pi sends with them, never by their text. Once
+    // C's request has arrived and the threads are idle again, a delivery to B that was only
+    // deferred would have started by now.
     await createNamedThread(rig.window, "Thread C");
     const c = await selectedRef(rig.window);
-    const before = rig.server.requests.length;
     const barrier = await runOrchestrationRuntimeTool(rig.harness, {
       toolName: "send_message_to_thread",
       sessionRef: a,
       params: { thread_id: c.sessionId, message: "BARRIER MESSAGE" },
     });
     expect(barrier.details?.error).toBeUndefined();
-    const isBarrier = (request: ScriptedChatRequest) =>
-      userMessages(request).some((message) => message.includes("BARRIER MESSAGE"));
+    const agentRequests = () =>
+      rig.server.requests.slice(requestsBefore).filter((request) => !isTitleRequest(request));
     await expect
-      .poll(() => rig.server.requests.slice(before).some(isBarrier), { timeout: 30_000 })
+      .poll(() => agentRequests().some((request) => request.sessionId === c.sessionId), {
+        timeout: 30_000,
+      })
       .toBe(true);
     for (const ref of [a, b, c]) {
       await expect.poll(async () => (await sessionOf(rig.window, ref))?.status).toBe("idle");
     }
     expect((await sessionOf(rig.window, b))?.archivedAt).toBeTruthy();
-    expect(
-      rig.server.requests
-        .slice(requestsBefore)
-        .filter((request) => !isTitleRequest(request) && !isBarrier(request)),
-    ).toEqual([]);
+    const requests = agentRequests();
+    // Every agent request names its session, so none can be hiding as C's; none is B's.
+    expect(requests.filter((request) => request.sessionId === undefined)).toEqual([]);
+    expect(requests.filter((request) => request.sessionId === b.sessionId)).toEqual([]);
+    expect(requests.every((request) => request.sessionId === c.sessionId)).toBe(true);
   } finally {
     await rig.close();
   }

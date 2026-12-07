@@ -1337,7 +1337,9 @@ export class SessionSupervisor {
         await this.emit(record, this.shellItemEvent(record, liveItem));
         // A Stop during that announcement found no command to abort. Nothing awaits between this
         // check and executeBash registering its abort controller, so none can slip past it.
-        const cancelled = run.cancelRequested;
+        // A command that is not the user's does not run in an archived thread either.
+        const cancelled =
+          run.cancelRequested || Boolean(input.refusesArchived && record.archivedAt);
         const result = cancelled
           ? { output: "", exitCode: undefined, cancelled: true, truncated: false }
           : await session.executeBash(
@@ -1433,7 +1435,6 @@ export class SessionSupervisor {
       status: record.status,
       updatedAt: record.updatedAt,
       preview: record.preview,
-      config: record.config,
     };
     const runId = isQueuedMessage || isExtensionCommand ? undefined : crypto.randomUUID();
     if (!isQueuedMessage && !isExtensionCommand) {
@@ -1455,10 +1456,10 @@ export class SessionSupervisor {
     mine.preview = record.preview;
     // Refuses a message that is not the user's once the thread is archived, and undoes only
     // what this send changed: a Stop or another change that came meanwhile is left alone.
-    const refuseIfArchived = async (): Promise<Error | undefined> => {
-      if (!input.refusesArchived || !record.archivedAt || input.extensionCommandOnly) {
-        return undefined;
-      }
+    // The check is synchronous: nothing may await between it and handing the message to pi.
+    const mustRefuse = (): boolean =>
+      Boolean(input.refusesArchived && record.archivedAt && !input.extensionCommandOnly);
+    const undoRefusedSend = async (): Promise<Error> => {
       if (runId !== undefined) {
         record.promptStarting = false;
         if (record.runningRunId === runId) {
@@ -1468,7 +1469,8 @@ export class SessionSupervisor {
       }
       if (record.updatedAt === mine.updatedAt) record.updatedAt = before.updatedAt;
       if (record.preview === mine.preview) record.preview = before.preview;
-      record.config = before.config;
+      // A config edit that came meanwhile stays: take the config from the runtime as it is now.
+      record.config = deriveSessionConfig(session.sessionManager);
       await this.persistSnapshot(record).catch(() => undefined);
       await this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
       this.whenIdle(record);
@@ -1489,8 +1491,7 @@ export class SessionSupervisor {
     }
     // An archive can land during the awaits above. This check comes after the last await before
     // the prompt, and a queued message is checked again inside its queue step.
-    const refusal = await refuseIfArchived();
-    if (refusal) throw refusal;
+    if (mustRefuse()) throw await undoRefusedSend();
     let refused: Error | undefined;
 
     try {
@@ -1528,8 +1529,8 @@ export class SessionSupervisor {
           if (!current.isStreaming) throw finished();
           // The step waited for earlier ones; an archive may have landed meanwhile. Nothing
           // awaits between this check and handing the message to pi's queue.
-          if (input.refusesArchived && record.archivedAt && !input.extensionCommandOnly) {
-            refused = await refuseIfArchived();
+          if (mustRefuse()) {
+            refused = await undoRefusedSend();
             return;
           }
           record.queuedMessages = [...record.queuedMessages, entry];
@@ -1652,38 +1653,54 @@ export class SessionSupervisor {
     if (messages.some((message) => message.mode === "steer" && parseShellCommand(message.text))) {
       throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
     }
-    await this.changeQueue(record, (session) => {
-      // The app's list can still hold messages pi has delivered; they must not go back to pi.
-      forgetDeliveredQueuedMessages(record, session);
-      const next = messages.filter((message) => !record.startedQueuedMessageIds.has(message.id));
-      // An archived thread takes only what its queue already holds (an edit or removal), or a
-      // message the user sends now. A copy of something Stop cleared would restart it.
-      if (record.archivedAt) {
-        const queuedIds = new Set(record.queuedMessages.map((message) => message.id));
-        const added = next.filter((message) => !queuedIds.has(message.id));
-        if (
-          added.length > 0 &&
-          !(
-            options.restoresArchived &&
-            added.every((message) => !record.acceptedQueuedMessageIds.has(message.id))
-          )
-        ) {
-          throw new Error(ARCHIVED_THREAD_ERROR);
+    // Messages new to the queue that are not the user's. Each is checked again, with nothing
+    // awaited before it reaches pi, because earlier messages are handed over first.
+    const refusable = new Set<string>();
+    let refusedAfterArchive = false;
+    await this.changeQueue(
+      record,
+      (session) => {
+        // The app's list can still hold messages pi has delivered; they must not go back to pi.
+        forgetDeliveredQueuedMessages(record, session);
+        const next = messages.filter((message) => !record.startedQueuedMessageIds.has(message.id));
+        // An archived thread takes only what its queue already holds (an edit or removal), or a
+        // message the user sends now. A copy of something Stop cleared would restart it.
+        if (record.archivedAt) {
+          const queuedIds = new Set(record.queuedMessages.map((message) => message.id));
+          const added = next.filter((message) => !queuedIds.has(message.id));
+          if (
+            added.length > 0 &&
+            !(
+              options.restoresArchived &&
+              added.every((message) => !record.acceptedQueuedMessageIds.has(message.id))
+            )
+          ) {
+            throw new Error(ARCHIVED_THREAD_ERROR);
+          }
         }
-      }
-      record.queuedMessages = next.map((message) => cloneQueuedMessage(message));
-      record.queuedStartFailed = false;
-      // A newly queued message from the user brings the thread back from the archive, as a
-      // direct send does. Editing, removing, or a late copy of a message accepted before
-      // (Stop clears the queue) does not.
-      let accepted = false;
-      for (const message of record.queuedMessages) {
-        if (record.acceptedQueuedMessageIds.has(message.id)) continue;
-        record.acceptedQueuedMessageIds.add(message.id);
-        accepted = true;
-      }
-      if (accepted) record.archivedAt = undefined;
-    });
+        record.queuedMessages = next.map((message) => cloneQueuedMessage(message));
+        record.queuedStartFailed = false;
+        // A newly queued message from the user brings the thread back from the archive, as a
+        // direct send does. Editing, removing, or a late copy of a message accepted before
+        // (Stop clears the queue) does not.
+        let accepted = false;
+        for (const message of record.queuedMessages) {
+          if (record.acceptedQueuedMessageIds.has(message.id)) continue;
+          record.acceptedQueuedMessageIds.add(message.id);
+          accepted = true;
+          if (!options.restoresArchived) refusable.add(message.id);
+        }
+        if (accepted && options.restoresArchived) record.archivedAt = undefined;
+      },
+      (message) => {
+        if (!refusable.has(message.id) || !record.archivedAt) return false;
+        record.queuedMessages = record.queuedMessages.filter((entry) => entry.id !== message.id);
+        record.acceptedQueuedMessageIds.delete(message.id);
+        refusedAfterArchive = true;
+        return true;
+      },
+    );
+    if (refusedAfterArchive) throw new Error(ARCHIVED_THREAD_ERROR);
 
     record.updatedAt = nowIso();
     await this.persistSnapshot(record);
@@ -1700,12 +1717,13 @@ export class SessionSupervisor {
   private changeQueue(
     record: ManagedSessionRecord,
     update: (session: AgentSession) => boolean | void = () => undefined,
+    refuse?: (message: SessionQueuedMessage) => boolean,
   ): Promise<void> {
     return this.queueStep(record, async (session) => {
       // An update that changed nothing returns false, and pi's queue is left as it is.
       if (update(session) === false) return;
       session.clearQueue();
-      await this.queueWithPi(session, record.queuedMessages);
+      await this.queueWithPi(session, record.queuedMessages, refuse);
     });
   }
 
@@ -1732,10 +1750,12 @@ export class SessionSupervisor {
   private async queueWithPi(
     session: AgentSession,
     messages: readonly SessionQueuedMessage[],
+    refuse?: (message: SessionQueuedMessage) => boolean,
   ): Promise<void> {
     // A shell command never goes to pi's queue, and neither does anything behind it: pi would
     // run those in the turn, ahead of the command.
     for (const message of heldByPi(messages)) {
+      if (refuse?.(message)) continue;
       const images = message.attachments?.flatMap(
         (attachment: NonNullable<SessionQueuedMessage["attachments"]>[number]) =>
           attachment.kind === "image"
@@ -1776,7 +1796,8 @@ export class SessionSupervisor {
         let first: SessionQueuedMessage | undefined;
         let sent: Promise<void> | undefined;
         await this.changeQueue(record, (session) => {
-          if (record.queuedStartFailed || isRecordBusy(record)) return false;
+          // A thread archived with messages still queued starts none of them.
+          if (record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) return false;
           if (record.reloadPending || record.reloadInFlight) {
             record.queuedStartRecheck = true;
             return false;
