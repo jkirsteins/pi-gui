@@ -4,6 +4,7 @@ title: Investigate the feasibility of rewriting pi-gui in Rust
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:47:27Z'
+updated_date: '2026-12-07T12:50:25Z'
 labels:
   - rust
   - architecture
@@ -19,28 +20,32 @@ ordinal: 0
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Highest priority (user request, 2026-12-07).
 
-Investigate whether pi-gui could and should be rewritten in Rust, and produce a written recommendation. This is a research spike: no rewrite happens in this task.
+Investigate whether pi-gui could and should be rebuilt in Rust, and produce a written recommendation. This is a research spike: no rewrite happens in this task.
 
-Current stack (for context): pnpm monorepo, ~700 TypeScript files. apps/desktop is an Electron app (main / preload / renderer, React renderer). packages/pi-sdk-driver is a thin layer over pi-mono (the pi coding agent runtime, TypeScript/Node). packages/session-driver, catalogs, extension-ui support it. Desktop extensions (examples/desktop-extensions/*) are TypeScript. Tests are Playwright (unit + e2e on the real Electron surface).
+The goal is the product, not the current architecture. The rebuilt app must cover the full functionality pi-gui has today, but it does not have to keep today's structure.
 
-Questions the investigation must answer:
-- Runtime: pi itself (pi-mono) is TypeScript/Node. Would a Rust app embed Node, spawn pi as a sidecar process (RPC/stdio), or require a Rust port of the pi runtime? Cost and risk of each.
-- Shell/UI options: Tauri (keep the React renderer, Rust backend), or a native Rust UI (egui, iced, Slint, Dioxus, gpui). What would carry over from the current renderer and what would be rewritten.
-- What moves to Rust and what stays: main process, IPC, session storage, worktree/git handling, terminal (node-pty replacement), MCP clients, extension host.
-- Extension compatibility: how existing TypeScript desktop extensions and pi extensions would keep working.
-- Concrete gains to expect: memory, startup time, bundle size, CPU under many concurrent threads (see TASK-187 on load), and whether they are measured or assumed.
-- Platform support: macOS, Windows, Linux packaging and auto-update.
-- Test and verification story: how Playwright-style real-surface verification would work on the new stack.
-- Effort estimate and a migration path (big-bang vs incremental, e.g. Tauri shell first while keeping the renderer and a Node sidecar).
+Minimum requirements for the target product (user, 2026-12-07; more may follow):
+- An opinionated harness: the app decides how agents work, it is not a thin shell around someone else's tool.
+- Support for different model providers.
+- Lifecycle management (discuss -> design -> build -> pr -> review -> monitor -> done, roles, gates, workers) bundled into the product. It does not have to be a plugin.
+- Bundled MCP servers and bundled skills.
+- It may use pi or opencode as building blocks, but does not have to. Users must never see lower-level details such as "this is a pi plugin" or "this is an opencode extension". The product has one identity.
+- All functionality covered by the OpenSpec specs in openspec/specs (43 capabilities today, for example task-stages, build-gate, review-gate, role-models, bundled-lifecycle, bundled-mcp-servers, bundled-skills, scheduled-tasks, child-thread-control, sidebar-*, mcp-sign-in, usage-warning, user-questions, thread-archive).
+- Performant, with a fast UI.
 
-Back claims with small throwaway spikes where possible (e.g. a Tauri shell driving pi over a sidecar), rather than assumptions.
+Current stack, for context: pnpm monorepo of about 700 TypeScript files. apps/desktop is an Electron app with a React renderer. packages/pi-sdk-driver sits over pi-mono (the pi agent runtime, TypeScript/Node). Lifecycle, MCP servers and skills are currently delivered partly as pi extensions/plugins. Tests are Playwright against the real Electron surface.
+
+Related: TASK-187 (throttle threads under high machine load) and TASK-147 (pi runtime per thread family) touch the same performance and process-model questions.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A written feasibility report exists in the backlog docs covering runtime, UI shell, extensions, terminal, platforms, testing and migration path
-- [ ] #2 The report compares at least: Tauri + existing React renderer with a Node/pi sidecar, a native Rust UI, and staying on Electron
-- [ ] #3 Each option has an effort estimate and its main risks
-- [ ] #4 Performance gains claimed in the report are backed by measurements from a spike or clearly marked as assumptions
-- [ ] #5 The report ends with a clear go / no-go / partial recommendation and, if go, the first concrete step
+- [ ] #1 A written feasibility report exists as a backlog document
+- [ ] #2 The report maps every capability in openspec/specs, plus any current feature not yet in a spec, to how the Rust product would provide it, and names any that would be lost or degraded
+- [ ] #3 The report shows how each minimum requirement is met: opinionated harness, multiple model providers, bundled lifecycle management, bundled MCP servers and skills, no exposed lower-level building blocks, performance and fast UI
+- [ ] #4 The report compares at least: building on pi, building on opencode, an own agent core in Rust, and staying on the current Electron + pi stack
+- [ ] #5 The report compares UI approaches, at least a web-based shell such as Tauri and a native Rust UI, on UI speed, effort and reuse of the current renderer
+- [ ] #6 Each option has an effort estimate and its main risks
+- [ ] #7 Performance claims (UI latency, startup time, memory, many concurrent threads) are backed by measurements from throwaway spikes or clearly marked as assumptions
+- [ ] #8 The report ends with a clear go / no-go / partial recommendation and, if go, a migration path and the first concrete step
 <!-- AC:END -->
