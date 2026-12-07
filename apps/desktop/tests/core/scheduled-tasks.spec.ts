@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
+import type { SessionRef } from "@pi-gui/session-driver";
 import {
   createNamedThread,
   fireDueScheduledTasks,

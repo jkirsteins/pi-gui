@@ -1137,7 +1137,9 @@ app
         idleGraceMs:
           Number.isFinite(idleGraceOverride) && idleGraceOverride >= 0 ? idleGraceOverride : 60_000,
         onProcessLost: (refs) => {
-          for (const ref of refs) void extensionViewOwner?.dropTarget(ref);
+          for (const ref of refs) {
+            extensionViewOwner?.dropTarget(ref).catch(() => undefined);
+          }
         },
       },
       onBuiltinExtensionToggled: (name) => {

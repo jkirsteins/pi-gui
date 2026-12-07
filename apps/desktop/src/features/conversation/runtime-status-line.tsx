@@ -4,10 +4,14 @@ import { useTranslation } from "../../i18n";
 /** Why a thread's work waits: its family's pi runtime is starting, restarting, busy or crash-looping. */
 export function RuntimeStatusLine({
   status,
-  onRestart,
+  target,
+  api,
 }: {
   readonly status: RuntimeStatus | undefined;
-  readonly onRestart: () => void;
+  readonly target: { readonly workspaceId: string; readonly sessionId: string };
+  readonly api:
+    | { restartRuntime(target: { workspaceId: string; sessionId: string }): Promise<void> }
+    | undefined;
 }) {
   const { t } = useTranslation();
   if (!status) {
@@ -35,7 +39,11 @@ export function RuntimeStatusLine({
           type="button"
           className="runtime-status__action"
           data-testid="runtime-restart"
-          onClick={onRestart}
+          onClick={() => {
+            api?.restartRuntime(target).catch((error: unknown) => {
+              console.error("[renderer] restartRuntime failed", error);
+            });
+          }}
         >
           {action}
         </button>

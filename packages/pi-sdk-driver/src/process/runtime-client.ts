@@ -169,7 +169,7 @@ export class RuntimeClient {
         return;
       }
       case "call":
-        void this.handleCall(message);
+        this.handleCall(message).catch((error: unknown) => this.options.onError?.(error));
         return;
       case "cancel":
         this.hostCalls.get(message.id)?.abort();

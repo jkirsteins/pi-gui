@@ -49,7 +49,9 @@ test("every orchestration and scheduled-task call reaches main's handler for the
       return Promise.resolve(textResult(`result of ${method}`) as never);
     };
   const orchestration: OrchestrationRuntimeBridge = {
-    muteNotifications: (ctx) => void record("muteNotifications")(ctx),
+    muteNotifications: (ctx) => {
+      record("muteNotifications")(ctx).catch(() => undefined);
+    },
     archiveTask: record("archiveTask"),
     standDownTask: record("standDownTask"),
     archiveChildThreads: record("archiveChildThreads"),

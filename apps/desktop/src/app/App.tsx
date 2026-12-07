@@ -1202,16 +1202,8 @@ export default function App() {
               ) : null}
               <RuntimeStatusLine
                 status={selectedSession.runtimeStatus}
-                onRestart={() => {
-                  void api
-                    ?.restartRuntime({
-                      workspaceId: selectedWorkspace.id,
-                      sessionId: selectedSession.id,
-                    })
-                    .catch((error: unknown) => {
-                      console.error("[renderer] restartRuntime failed", error);
-                    });
-                }}
+                target={{ workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }}
+                api={api}
               />
               <ComposerPanel
                 key={selectedSessionKey}

@@ -4865,7 +4865,7 @@ export class DesktopAppStore {
       return;
     }
     const key = sessionKey(sessionRef);
-    void this.handleSessionEvent(
+    this.enqueueSessionEvent(
       {
         type: "sessionUpdated",
         sessionRef,

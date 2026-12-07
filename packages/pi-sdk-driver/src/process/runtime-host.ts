@@ -232,7 +232,7 @@ export function startRuntimeHost(options: RuntimeHostOptions): RuntimeHost {
         config.apply(message.config);
         break;
       case "request":
-        void handleRequest(message);
+        handleRequest(message).catch(() => undefined);
         break;
       case "cancelRequest":
         running.get(message.id)?.abort();
@@ -255,7 +255,7 @@ export function startRuntimeHost(options: RuntimeHostOptions): RuntimeHost {
         post({ kind: "pong", n: message.n });
         break;
       case "shutdown":
-        void shutdown();
+        shutdown().catch(() => undefined);
         break;
     }
   });

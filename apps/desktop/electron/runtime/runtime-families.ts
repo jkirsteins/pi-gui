@@ -306,7 +306,7 @@ export class RuntimeRouter {
       const key = sessionKeyOf(ref);
       instance.opened.set(key, ref);
       family.refs.set(key, ref);
-      if (this.listeners.has(key)) void this.watch(instance, ref);
+      if (this.listeners.has(key)) this.watch(instance, ref).catch(() => undefined);
     }
   }
 
@@ -387,7 +387,7 @@ export class RuntimeRouter {
     set.add(listener);
     const family = this.families.get(this.familyKeyOf(ref));
     const instance = family?.process;
-    if (instance?.opened.has(key)) void this.watch(instance, ref);
+    if (instance?.opened.has(key)) this.watch(instance, ref).catch(() => undefined);
     return () => {
       set.delete(listener);
       if (set.size > 0) return;
@@ -529,7 +529,7 @@ export class RuntimeRouter {
     const opened = new Map<string, SessionRef>();
     for (const ref of previous?.opened ?? []) opened.set(sessionKeyOf(ref), ref);
     for (const [key, ref] of instance.opened) opened.set(key, ref);
-    void this.recover(
+    this.recover(
       family,
       {
         opened: [...opened.values()],
@@ -537,7 +537,7 @@ export class RuntimeRouter {
         running: previous?.running ?? [],
       },
       instance.endedByUser ? "user" : "crash",
-    );
+    ).catch((error: unknown) => this.options.log?.("recovery failed", error));
   }
 
   // -------------------------------------------------------------- recovery
@@ -632,7 +632,9 @@ export class RuntimeRouter {
       family.process.endedByUser = true;
       family.process.client.kill("SIGKILL");
     } else if (family.state === "crashLoop" && family.crashed) {
-      void this.recover(family, family.crashed, "manual");
+      this.recover(family, family.crashed, "manual").catch((error: unknown) =>
+        this.options.log?.("recovery failed", error),
+      );
     }
   }
 

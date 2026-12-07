@@ -424,6 +424,13 @@ test("quitting the app ends every runtime process", async () => {
   }
 });
 
+function lastRequest(
+  requests: readonly ScriptedChatRequest[],
+  matches: (request: ScriptedChatRequest) => boolean,
+): ScriptedChatRequest | undefined {
+  return [...requests].reverse().find(matches);
+}
+
 function status(window: Page) {
   return window.getByTestId("runtime-status");
 }
@@ -589,7 +596,7 @@ test("the interrupted notice is saved in the thread and reaches the model", asyn
     await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
     await send(rig.window, "say next");
     await expect(reply(rig.window, "said: next")).toBeVisible();
-    const request = rig.model.requests.findLast((entry) =>
+    const request = lastRequest(rig.model.requests, (entry) =>
       entry.messages.some((message) => message.content === "say next"),
     );
     expect(JSON.stringify(request?.messages)).toContain(INTERRUPTED);
@@ -783,7 +790,7 @@ test("switching a built-in off in Settings reaches an open thread's runtime", as
         { workspaceId: id, on: enabled },
       );
     const offers = (marker: string) =>
-      rig.model.requests.findLast((request) =>
+      lastRequest(rig.model.requests, (request) =>
         request.messages.some((message) => message.content === marker),
       )?.toolNames;
     await toggle(false);
