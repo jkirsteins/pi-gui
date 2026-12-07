@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -103,7 +110,16 @@ async function setUp(options: Options = {}) {
     const results: unknown[] = [];
     for (const handler of handlers.get(event) ?? []) results.push(await handler(payload, ctx));
     return results.find((r) => r !== undefined) as
-      { entries?: Array<{ content?: string; display?: boolean }>; continue?: boolean } | undefined;
+      | {
+          entries?: Array<{
+            type?: string;
+            customType?: string;
+            content?: string;
+            display?: boolean;
+          }>;
+          continue?: boolean;
+        }
+      | undefined;
   };
   await fire("session_start");
   const commit = (name = "a.txt") => {
@@ -121,7 +137,7 @@ async function setUp(options: Options = {}) {
   const done = () => {
     process.env.PATH = oldPath;
   };
-  return { wt, primary, fire, sent, emitted, commit, remoteHead, done };
+  return { wt, primary, base, remote, fire, sent, emitted, commit, remoteHead, done };
 }
 
 test("threads of every role in every stage push before they settle", async () => {
@@ -185,19 +201,22 @@ test("a thread outside a lifecycle task commits and pushes nothing", async () =>
   }
   const inPrimary = await setUp({ role: "lead" });
   try {
-    writeFileSync(join(inPrimary.primary, "loose.txt"), "l\n");
     mkdirSync(join(inPrimary.primary, "openspec"));
     writeFileSync(join(inPrimary.primary, "openspec", "config.yaml"), "schema: x\n");
     git(inPrimary.primary, "add", ".");
     git(inPrimary.primary, "commit", "-q", "-m", "ahead");
+    writeFileSync(join(inPrimary.primary, "README.md"), "changed\n");
+    writeFileSync(join(inPrimary.primary, "loose.txt"), "l\n");
     const handlers = new Map<string, Handler[]>();
+    const sent: unknown[] = [];
+    const emitted: unknown[] = [];
     const fakePi = {
       on: (event: string, handler: Handler) =>
         handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-      events: { emit: () => true },
+      events: { emit: (...args: unknown[]) => emitted.push(args) },
       getSessionName: () => undefined,
       setSessionName: () => {},
-      sendMessage: () => {},
+      sendMessage: (...args: unknown[]) => sent.push(args),
       appendEntry: () => {},
       registerTool: () => {},
       registerFlag: () => {},
@@ -213,11 +232,21 @@ test("a thread outside a lifecycle task commits and pushes nothing", async () =>
     };
     lifecycle(fakePi as never);
     for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
+    const snapshot = () => ({
+      head: git(inPrimary.primary, "rev-parse", "HEAD"),
+      status: git(inPrimary.primary, "status", "--porcelain"),
+      files: readFileSync(join(inPrimary.primary, "README.md"), "utf8"),
+      remote: git(inPrimary.base, "--git-dir", inPrimary.remote, "rev-parse", "refs/heads/main"),
+    });
+    const before = snapshot();
     for (const handler of handlers.get("agent_before_settle") ?? [])
       assert.equal(await handler({ entries: [] }, ctx), undefined);
-    const ahead = git(inPrimary.primary, "rev-parse", "HEAD");
-    const remoteMain = git(inPrimary.primary, "rev-parse", "origin/main");
-    assert.notEqual(ahead, remoteMain);
+    for (const handler of handlers.get("agent_settled") ?? [])
+      await handler({ aborted: false }, ctx);
+    await sleep(500);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual(sent, []);
+    assert.deepEqual(emitted, []);
   } finally {
     inPrimary.done();
   }
@@ -230,6 +259,8 @@ test("a lead's failed push continues its run with the report and an ask_user ins
     const result = await t.fire("agent_before_settle", { entries: [] });
     assert.equal(result?.continue, true);
     const message = result?.entries?.at(-1);
+    assert.equal(message?.type, "custom_message");
+    assert.equal(message?.customType, "lifecycle-push");
     assert.equal(message?.display, true);
     assert.match(message?.content ?? "", /refused by hook/);
     assert.match(message?.content ?? "", /ask_user/);
@@ -250,6 +281,8 @@ test("a worker's failed push is sent to its lead and the worker does not continu
     const result = await t.fire("agent_before_settle", { entries: [] });
     assert.equal(result?.continue, undefined);
     const note = result?.entries?.at(-1);
+    assert.equal(note?.type, "custom_message");
+    assert.equal(note?.customType, "lifecycle-push");
     assert.equal(note?.display, true);
     assert.match(note?.content ?? "", /lead was told/);
     assert.match(note?.content ?? "", /Do not ask the user/);

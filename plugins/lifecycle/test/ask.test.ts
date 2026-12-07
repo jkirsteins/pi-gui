@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import lifecycle from "../extensions/lifecycle.ts";
 import {
   answerText,
   askError,
@@ -240,7 +242,66 @@ test("a check that contains a backtick is still shown as code", () => {
   assert.equal(codeSpan("echo `date`"), "`` echo `date` ``");
 });
 
-test("only leads and ordinary threads may ask the user", () => {
+/** The ask_user tool of a thread with `role` in a lifecycle task worktree, called through the extension. */
+async function askAs(role: string): Promise<string> {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-ask-")));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  git(main, "init", "-q", "-b", "main");
+  writeFileSync(join(main, "README.md"), "x\n");
+  git(main, "add", ".");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
+  const wt = `${main}-wt`;
+  git(main, "worktree", "add", "-q", wt, "-b", "pi/ask");
+  mkdirSync(join(wt, "openspec"), { recursive: true });
+  writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
+  const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
+  const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
+  const fakePi = {
+    on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    events: { emit: () => true },
+    getSessionName: () => undefined,
+    setSessionName: () => {},
+    sendMessage: () => {},
+    appendEntry: () => {},
+    registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
+      tools.set(tool.name, tool),
+    registerFlag: () => {},
+    getFlag: () => undefined,
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+  };
+  const entries = [
+    { type: "custom", customType: "lifecycle-role", data: { kind: "role", role, task: "t" } },
+  ];
+  const ctx = {
+    cwd: wt,
+    hasUI: false,
+    sessionManager: { getEntries: () => entries, getSessionId: () => "s" },
+    ui: { select: async () => undefined, setStatus: () => {} },
+  };
+  lifecycle(fakePi as never);
+  for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
+  const result = (await tools
+    .get("ask_user")!
+    .execute(
+      "id",
+      { question: "Q?", context: "c", options: ["a", "b"] },
+      undefined,
+      undefined,
+      ctx,
+    )) as { content: { text: string }[] };
+  return result.content[0]!.text;
+}
+
+test("only leads and ordinary threads may ask the user", async () => {
+  for (const role of ["implementer", "designer", "reviewer", "babysitter"]) {
+    const refusal = await askAs(role);
+    assert.match(refusal, /Workers do not ask the user/, role);
+    assert.match(refusal, /Put the question to your lead/, role);
+  }
+  // A lead is not refused; with no UI it is told to ask in its reply instead.
+  assert.match(await askAs("lead"), /cannot show a question card/);
   assert.equal(mayAskUser(true, { kind: "role", role: "lead" }), true);
   assert.equal(mayAskUser(false, { kind: "none" }), true);
   assert.equal(mayAskUser(false, { kind: "role", role: "implementer" }), true);
