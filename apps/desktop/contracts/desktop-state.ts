@@ -526,6 +526,8 @@ export interface DesktopAppState {
   readonly startupDiagnostics: readonly StartupDiagnostic[];
   readonly revision: number;
   readonly lastError?: string;
+  /** Set only on the answer to the request whose own work failed; never stored or pushed. */
+  readonly actionError?: string;
 }
 
 export interface CreateSessionInput {

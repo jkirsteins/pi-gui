@@ -1,0 +1,110 @@
+import { useCallback, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import type { DesktopAppState } from "../../../contracts/desktop-state";
+import { applySnapshotIfNewer, type OptimisticPatch } from "../desktop-app-state";
+import {
+  createActionTracker,
+  describeActionError,
+  type ActionStatus,
+  type ActionTracker,
+} from "./action-tracker";
+
+export const desktopActionTracker: ActionTracker = createActionTracker();
+
+export type ActionOutcome =
+  | { readonly kind: "skipped" }
+  | { readonly kind: "succeeded"; readonly state: DesktopAppState }
+  | { readonly kind: "failed"; readonly error: string; readonly state?: DesktopAppState };
+
+export interface StateActionRequest {
+  readonly key: string;
+  readonly label: string;
+  readonly run: () => Promise<DesktopAppState>;
+  /** Shown on top of the live state until the action settles. Must be pure. */
+  readonly optimistic?: OptimisticPatch;
+}
+
+export type RunStateAction = (request: StateActionRequest) => Promise<ActionOutcome>;
+
+export interface StateActionDeps {
+  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
+  readonly addOptimistic: (patch: OptimisticPatch) => number;
+  readonly settleOptimistic: (id: number, state?: DesktopAppState) => void;
+}
+
+/** Never rejects: a caller that must keep work on failure checks the outcome. */
+export function createStateActionRunner(
+  deps: StateActionDeps,
+  tracker: ActionTracker = desktopActionTracker,
+): RunStateAction {
+  return async ({ key, label, run, optimistic }) => {
+    const ticket = tracker.begin(key, label);
+    if (!ticket) {
+      return { kind: "skipped" };
+    }
+    const optimisticId = optimistic ? deps.addOptimistic(optimistic) : undefined;
+    const applyAnswer = (state?: DesktopAppState) => {
+      if (optimisticId !== undefined) {
+        deps.settleOptimistic(optimisticId, state);
+      } else if (state) {
+        applySnapshotIfNewer(deps.setSnapshot, state);
+      }
+    };
+    try {
+      const state = await run();
+      applyAnswer(state);
+      if (state.actionError !== undefined) {
+        tracker.settle(ticket, { ok: false, error: state.actionError });
+        return { kind: "failed", error: state.actionError, state };
+      }
+      tracker.settle(ticket, { ok: true });
+      return { kind: "succeeded", state };
+    } catch (error) {
+      applyAnswer();
+      tracker.settle(ticket, { ok: false, error });
+      return { kind: "failed", error: describeActionError(error) };
+    }
+  };
+}
+
+export type ValueActionOutcome<T> =
+  | { readonly kind: "skipped" }
+  | { readonly kind: "succeeded"; readonly value: T }
+  | { readonly kind: "failed"; readonly error: string };
+
+/** Same lifecycle for a call that does not return app state. */
+export async function runAction<T>(
+  request: { readonly key: string; readonly label: string; readonly run: () => Promise<T> },
+  tracker: ActionTracker = desktopActionTracker,
+): Promise<ValueActionOutcome<T>> {
+  const ticket = tracker.begin(request.key, request.label);
+  if (!ticket) {
+    return { kind: "skipped" };
+  }
+  try {
+    const value = await request.run();
+    tracker.settle(ticket, { ok: true });
+    return { kind: "succeeded", value };
+  } catch (error) {
+    tracker.settle(ticket, { ok: false, error });
+    return { kind: "failed", error: describeActionError(error) };
+  }
+}
+
+export function useStateActionRunner(deps: StateActionDeps): RunStateAction {
+  const { setSnapshot, addOptimistic, settleOptimistic } = deps;
+  return useCallback(
+    (request) => createStateActionRunner({ setSnapshot, addOptimistic, settleOptimistic })(request),
+    [setSnapshot, addOptimistic, settleOptimistic],
+  );
+}
+
+/** The pending status of the first pending key, else the first failure, else idle. */
+export function useActionStatus(keys: string | readonly string[]): ActionStatus {
+  return useSyncExternalStore(desktopActionTracker.subscribe, () =>
+    desktopActionTracker.status(keys),
+  );
+}
+
+export function dismissAction(key: string): void {
+  desktopActionTracker.dismiss(key);
+}

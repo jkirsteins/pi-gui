@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -52,10 +53,19 @@ export type DesktopAppView =
 
 export type HydrationTarget = "state" | "selected-transcript";
 
+/** A pure change shown on top of the live state while its action is pending. */
+export type OptimisticPatch = (state: DesktopAppState) => DesktopAppState;
+
+export interface OptimisticEntry {
+  readonly id: number;
+  readonly patch: OptimisticPatch;
+}
+
 export interface DesktopHydrationModel {
   readonly nextAttemptId: number;
   readonly bridgeMissing: boolean;
   readonly liveSnapshot: DesktopAppState | null;
+  readonly optimistic: readonly OptimisticEntry[];
   readonly stateInFlightId: number | null;
   readonly stateFailed: boolean;
   readonly transcriptInFlightId: number | null;
@@ -77,6 +87,8 @@ export type DesktopHydrationEvent =
   | { readonly type: "state-pull-failed"; readonly attemptId: number }
   | { readonly type: "state-pushed"; readonly state: PiDesktopStatePush }
   | { readonly type: "state-patched"; readonly snapshot: DesktopAppState | null }
+  | { readonly type: "optimistic-added"; readonly id: number; readonly patch: OptimisticPatch }
+  | { readonly type: "action-settled"; readonly id: number; readonly state?: DesktopAppState }
   | { readonly type: "extension-ui-pushed"; readonly update: SessionExtensionUiUpdate }
   | { readonly type: "transcript-pull-started"; readonly attemptId: number }
   | {
@@ -91,6 +103,8 @@ export interface DesktopAppSession {
   readonly view: DesktopAppView;
   readonly snapshot: DesktopAppState | null;
   readonly selectedTranscript: SelectedTranscriptRecord | null;
+  readonly addOptimistic: (patch: OptimisticPatch) => number;
+  readonly settleOptimistic: (id: number, state?: DesktopAppState) => void;
   readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
   readonly retry: () => void;
   readonly relaunch: () => void;
@@ -125,6 +139,7 @@ export function initialDesktopHydrationModel(): DesktopHydrationModel {
     nextAttemptId: 1,
     bridgeMissing: false,
     liveSnapshot: null,
+    optimistic: [],
     stateInFlightId: null,
     stateFailed: false,
     transcriptInFlightId: null,
@@ -140,6 +155,34 @@ function mergeLiveSnapshot(
   incoming: DesktopAppState,
 ): DesktopAppState {
   return current && incoming.revision < current.revision ? current : incoming;
+}
+
+function withoutActionError(state: DesktopAppState): DesktopAppState {
+  if (state.actionError === undefined) {
+    return state;
+  }
+  const { actionError: _dropped, ...rest } = state;
+  return rest;
+}
+
+let overlayCache: {
+  live: DesktopAppState;
+  optimistic: readonly OptimisticEntry[];
+  result: DesktopAppState;
+} | null = null;
+
+/** The live state with pending optimistic patches applied in start order. */
+export function overlaidSnapshot(model: DesktopHydrationModel): DesktopAppState | null {
+  const live = model.liveSnapshot;
+  if (!live || model.optimistic.length === 0) {
+    return live;
+  }
+  if (overlayCache && overlayCache.live === live && overlayCache.optimistic === model.optimistic) {
+    return overlayCache.result;
+  }
+  const result = model.optimistic.reduce((state, entry) => entry.patch(state), live);
+  overlayCache = { live, optimistic: model.optimistic, result };
+  return result;
 }
 
 function selectedSessionKey(snapshot: DesktopAppState | null): string {
@@ -246,6 +289,19 @@ export function reduceDesktopHydration(
     }
     case "state-patched":
       return withLiveSnapshot(current, event.snapshot);
+    case "optimistic-added":
+      return { ...current, optimistic: [...current.optimistic, { id: event.id, patch: event.patch }] };
+    case "action-settled": {
+      const optimistic = current.optimistic.filter((entry) => entry.id !== event.id);
+      if (!event.state) {
+        return { ...current, optimistic };
+      }
+      const answer = withoutActionError(event.state);
+      return {
+        ...withLiveSnapshot(current, mergeLiveSnapshot(current.liveSnapshot, answer)),
+        optimistic,
+      };
+    }
     case "extension-ui-pushed": {
       // Before the first state arrives there is nothing to patch; that state includes this UI.
       const live = current.liveSnapshot;
@@ -340,10 +396,11 @@ export function deriveDesktopAppView(model: DesktopHydrationModel): DesktopAppVi
       retrying: false,
     };
   }
-  if (model.liveSnapshot) {
+  const snapshot = overlaidSnapshot(model);
+  if (snapshot) {
     return {
       kind: "ready",
-      snapshot: model.liveSnapshot,
+      snapshot,
       transcript: deriveTranscriptView(model),
     };
   }
@@ -501,6 +558,22 @@ export function useDesktopAppState(): DesktopAppSession {
     setModel(reduced);
   }, []);
 
+  const nextOptimisticId = useRef(1);
+  const addOptimistic = useCallback(
+    (patch: OptimisticPatch) => {
+      const id = nextOptimisticId.current++;
+      apply({ type: "optimistic-added", id, patch });
+      return id;
+    },
+    [apply],
+  );
+  const settleOptimistic = useCallback(
+    (id: number, state?: DesktopAppState) => apply({ type: "action-settled", id, state }),
+    [apply],
+  );
+
+  const view = useMemo(() => deriveDesktopAppView(model), [model]);
+
   const retry = useCallback(() => {
     const api = window.piApp;
     if (!api) {
@@ -528,9 +601,11 @@ export function useDesktopAppState(): DesktopAppSession {
   }, []);
 
   return {
-    view: deriveDesktopAppView(model),
-    snapshot: model.liveSnapshot,
+    view,
+    snapshot: view.kind === "ready" ? view.snapshot : null,
     selectedTranscript: model.transcriptRecord,
+    addOptimistic,
+    settleOptimistic,
     setSnapshot,
     retry,
     relaunch,
@@ -550,7 +625,8 @@ export function applySnapshotIfNewer(
   setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
   incoming: DesktopAppState,
 ): void {
-  setSnapshot((current) => (current && incoming.revision < current.revision ? current : incoming));
+  const answer = withoutActionError(incoming);
+  setSnapshot((current) => (current && answer.revision < current.revision ? current : answer));
 }
 
 export function updateSnapshot(
