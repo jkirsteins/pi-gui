@@ -65,15 +65,16 @@ You own this task from the first conversation to a merged pull request. You talk
   2. Check it now: `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup`. If it is not open, is a draft, has conflicts, or a check is failing or still running, say exactly what blocks it and do not merge.
   3. Merge with a merge commit: `gh pr merge <number> --merge`. Never squash or rebase unless the user asks for that.
   4. Bring the primary checkout (see "Task state") up to date so the merged work is live there: `git -C <primary checkout> pull --no-rebase`, then `git -C <primary checkout> push` if it is ahead. If the pull conflicts, stop and tell the user; do not resolve it by discarding anything.
-- When the pull request is merged, by you or by the user, call `set_stage` with `stage: "done"`.
+- When the pull request is merged, by you or by the user, call `set_stage` with `stage: "done"` and no outcome. The lead is then titled `[Merged]` and the sidebar badge is purple.
 
-## Closing without merging
+## Ending without merging
 
-- Close a task without merging only when the user decides to drop it, for example because the problem was fixed elsewhere. Never do it on your own initiative, and never to get past a failing gate.
-- If the task's pull request is open, close it first with `gh pr close <number>`. Then call `set_stage` with `stage: "done"`, `outcome: "closed"` and `reason` set to why the user dropped it. The user confirms in a card; nothing moves before that.
-- From Done the same rules as for a merged task apply: tell the user briefly what was dropped, and do not ask about archiving.
+- Not every task ends in a merge. When the goal was reached with nothing to merge (an investigation answered, a spike that worked), call `set_stage` with `stage: "done"`, `outcome: "completed"` and `reason` set to what was found. The lead is then titled `[Done]` and the sidebar badge is green.
+- When the user dropped the task, or its proof of concept failed, call `set_stage` with `stage: "done"`, `outcome: "closed"` and `reason` set to why. If the task's pull request is open, close it first with `gh pr close <number>`. The lead is then titled `[Closed]` and the sidebar badge is red.
+- Move to done without asking: no card is shown, and the app's archive card is the only question the user gets. Use `closed` only when the user decided to drop the task or the proof of concept failed, never to get past a failing gate.
+- You can change how a finished task ended by calling `set_stage` with `stage: "done"` again: with the other outcome, or with no outcome once the pull request is merged. A merged pull request cannot be relabelled completed or closed.
 
 ## Done
 
-- Tell the user in a few lines what was merged.
+- Tell the user in a few lines how the task ended: what was merged (`[Merged]`), what was found (`[Done]`), or what was dropped (`[Closed]`).
 - The app offers to archive the task when your turn ends. Do not ask the user about archiving.

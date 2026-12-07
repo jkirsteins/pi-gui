@@ -2,6 +2,13 @@ import type { ReactNode } from "react";
 import type { SessionRecord } from "../../../contracts/desktop-state";
 import { formatShortcut } from "../../../contracts/ipc";
 import {
+  threadArchiveKey,
+  threadPinKey,
+  threadReadKey,
+  threadRenameKey,
+} from "../../app/actions/action-keys";
+import { usePendingKeys } from "../../app/actions/use-desktop-actions";
+import {
   ArchiveIcon,
   CheckIcon,
   ClockIcon,
@@ -30,6 +37,8 @@ export interface ThreadAction {
   readonly title: string;
   readonly icon: ReactNode;
   readonly hint?: string;
+  /** The tracker key of the request this action starts; the item is disabled while it is pending. */
+  readonly busyKey?: string;
   readonly run: () => void;
 }
 
@@ -66,12 +75,14 @@ export function buildThreadActions(
   const { session } = subject;
   const archived = Boolean(session.archivedAt);
   const pinned = Boolean(session.pinnedAt);
+  const id = { workspace: subject.workspaceId, session: session.id };
   const actions: ThreadAction[] = [
     {
       id: "rename-thread",
       title: "Rename thread",
       icon: <PencilIcon />,
       hint: renameThreadShortcut(handlers.platform),
+      busyKey: threadRenameKey(id.workspace, id.session),
       run: () => handlers.startRename(subject),
     },
   ];
@@ -80,6 +91,7 @@ export function buildThreadActions(
       id: "restore-thread",
       title: "Restore thread",
       icon: <RestoreIcon />,
+      busyKey: threadArchiveKey(id.workspace, id.session),
       run: () => handlers.restore(subject),
     });
   } else {
@@ -88,6 +100,7 @@ export function buildThreadActions(
         id: "pin-thread",
         title: pinned ? "Unpin thread" : "Pin thread",
         icon: <PinIcon filled={pinned} />,
+        busyKey: threadPinKey(id.workspace, id.session),
         run: () => handlers.setPinned(subject, !pinned),
       },
       {
@@ -95,6 +108,7 @@ export function buildThreadActions(
         title: "Archive thread",
         icon: <ArchiveIcon />,
         hint: archiveThreadShortcut(handlers.platform),
+        busyKey: threadArchiveKey(id.workspace, id.session),
         run: () => handlers.archive(subject),
       },
     );
@@ -104,6 +118,7 @@ export function buildThreadActions(
       id: "mark-read",
       title: "Mark as read",
       icon: <CheckIcon />,
+      busyKey: threadReadKey(id.workspace, id.session),
       run: () => handlers.markRead(subject),
     });
   }
@@ -130,6 +145,10 @@ interface ThreadActionsMenuProps {
 }
 
 export function ThreadActionsMenu({ actions, className }: ThreadActionsMenuProps) {
+  const busyKeys = actions.flatMap((action) => (action.busyKey ? [action.busyKey] : []));
+  const pending = usePendingKeys(busyKeys);
+  const isBusy = (action: ThreadAction) =>
+    action.busyKey !== undefined && pending.has(action.busyKey);
   return (
     <div className={`workspace-menu ${className}`} role="menu">
       {actions.map((action) => (
@@ -137,6 +156,7 @@ export function ThreadActionsMenu({ actions, className }: ThreadActionsMenuProps
           key={action.id}
           className="workspace-menu__item"
           data-thread-action={action.id}
+          disabled={isBusy(action)}
           type="button"
           onClick={(event) => {
             event.preventDefault();

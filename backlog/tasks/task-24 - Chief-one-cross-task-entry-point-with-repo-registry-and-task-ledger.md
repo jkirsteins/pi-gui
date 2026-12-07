@@ -4,6 +4,7 @@ title: 'Chief: one cross-task entry point with repo registry and task ledger'
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:03:58Z'
+updated_date: '2026-12-07T13:12:01Z'
 labels:
   - chief
   - ux
@@ -15,6 +16,12 @@ references:
   - >-
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
     design.md
+  - >-
+    backlog/tasks/task-217 -
+    Project-lead-one-project-wide-chat-that-drives-an-umbrella-task-and-its-dependency-graph-to-merged-PRs.md
+  - >-
+    backlog/tasks/task-219 -
+    Epic-workflow-run-a-backlog-parent-tasks-dependency-graph-as-parallel-task-leads-shown-as-its-own-kind-of-thread.md
 priority: medium
 type: feature
 ordinal: 24000
@@ -59,3 +66,11 @@ This is deferred item 4. It needs the start-thread fork patch and is much better
 - [ ] #8 After quitting and relaunching with a task mid-run, the Chief's first reply lists that task and offers to continue it
 - [ ] #9 When a task's PR is merged and the user says yes, the task's threads are archived and its tasks.md entry is marked closed
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Related: TASK-217 (project lead), decided by the user 2026-12-07 to stay a separate, linked task. The project lead is a per-repository chat that drives an umbrella task's dependency graph (parallel task leads, waits on merges, merges in order). The Chief stays the thin cross-repo router. Share the task ledger data where it makes sense; neither task depends on the other.
+
+Related, 2026-12-07: TASK-219 (epic workflow), an alternative to TASK-217 where plain code runs a backlog parent task's dependency graph as a new kind of thread. The Chief stays the thin cross-repo router; it could later start an epic workflow the same way it starts a task thread.
+<!-- SECTION:NOTES:END -->

@@ -76,7 +76,6 @@ const launchingChildren = new Set<string>();
  * Children their parent stopped with stop_child_thread, by session key, until they run again.
  * Such a child counts as finished for archive_child_threads whatever its last run's outcome.
  */
-const stoppedByParent = new Set<string>();
 const execFileAsync = promisify(execFile);
 
 interface OrchestrationStateView {
@@ -108,14 +107,8 @@ interface OrchestrationOwnerHost {
   ensureSessionReady(sessionRef: SessionRef): Promise<SessionSnapshot | undefined>;
   /** The driver's report of how the session's newest assistant reply ended. */
   lastRunOutcome(sessionRef: SessionRef): SessionRunOutcome | undefined;
-  /**
-   * Archives only if the driver confirms nothing is in flight and the last run outcome
-   * is still `expect.lastRunOutcome`; throws otherwise.
-   */
-  archiveIdleSession(
-    sessionRef: SessionRef,
-    expect: { readonly lastRunOutcome?: SessionRunOutcome },
-  ): Promise<void>;
+  /** Archives only if the driver confirms nothing is in flight; throws otherwise. */
+  archiveIdleSession(sessionRef: SessionRef): Promise<void>;
   /**
    * The Stop button's steps for a thread that is running or has queued messages; returns
    * whether there was anything to stop. `dropNotice` forgets the notice owed to its parent.
@@ -724,7 +717,7 @@ async function archiveChildThreadsToolResult(
   for (const threadId of new Set(threadIds)) {
     try {
       const child = ownDirectChild(store, parentRef, threadId);
-      await archiveFinishedChild(store, child);
+      await archiveIdleChild(store, child);
       updateChildSupervisionLoop(store, child.id, "stop", "Child thread archived.");
       archived.push(child.id);
     } catch (error) {
@@ -770,7 +763,6 @@ async function stopChildThreadToolResult(
     const stopped = await store.stopThreadRunIfBusy(ref, { dropNotice: true });
     const parentTitle = store.sessionFromState(parentRef)?.title ?? parentRef.sessionId;
     await store.appendThreadNote(ref, `Stopped by parent thread "${parentTitle}": ${input.reason}`);
-    stoppedByParent.add(sessionKey(ref));
     updateChildSupervisionLoop(store, child.id, "stop", `Stopped by parent: ${input.reason}`);
     await store.persistUiState();
     store.emit();
@@ -815,11 +807,11 @@ function ownDirectChild(
 }
 
 /**
- * The app decides that a child's work is finished; the driver only guarantees that
- * nothing is in flight and the run outcome it saw is unchanged at the moment of the
- * write. A child that starts or stops a turn after the check is refused by the driver.
+ * The app checks that a child is idle whatever its last run outcome; the driver
+ * guarantees nothing is in flight at the moment of the write. A child that starts a
+ * turn after the check is refused by the driver.
  */
-async function archiveFinishedChild(
+async function archiveIdleChild(
   store: OrchestrationOwnerHost,
   child: OrchestrationChildThread,
 ): Promise<void> {
@@ -829,12 +821,9 @@ async function archiveFinishedChild(
   // Opening a cold child awaits; the user may have restored a grandchild or archived the
   // child meanwhile, so every check runs again once the session is ready.
   assertArchivableChild(store, ref);
-  const unfinished = unfinishedChildReason(store, ref);
-  if (unfinished) throw new Error(`${unfinished}; it was not archived.`);
-  // The app's copy of the outcome can trail the runtime; the driver re-checks it at the write.
-  await store.archiveIdleSession(ref, {
-    lastRunOutcome: stoppedByParent.has(sessionKey(ref)) ? store.lastRunOutcome(ref) : "completed",
-  });
+  const busy = busyChildReason(store, ref);
+  if (busy) throw new Error(`${busy}; it was not archived.`);
+  await store.archiveIdleSession(ref);
 }
 
 function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): void {
@@ -852,23 +841,14 @@ function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): 
   if (openDescendant) throw new Error("This child has its own unarchived child threads.");
 }
 
-/**
- * Finished means idle with an empty queue, and the driver reports the newest reply
- * completed normally: not stopped, failed, cut off, or followed by an unanswered message.
- */
-function unfinishedChildReason(store: OrchestrationOwnerHost, ref: SessionRef): string | undefined {
+/** Busy means running, with queued messages, or not yet started; any last run outcome is idle. */
+function busyChildReason(store: OrchestrationOwnerHost, ref: SessionRef): string | undefined {
   const session = store.sessionFromState(ref);
-  const status = session ? toOrchestrationStatus(session.status, ref, store) : "failed";
+  if (!session) return "Child thread was not found";
+  const status = toOrchestrationStatus(session.status, ref, store);
   if (status === "running" || status === "waiting")
     return "Child thread is running or has queued messages";
   if (status === "queued") return "Child thread has not started its work";
-  if (status === "failed") return "Child thread's last run failed";
-  // Its parent ended this child's work on purpose; how the cut-off run ended does not matter.
-  if (stoppedByParent.has(sessionKey(ref))) return undefined;
-  const outcome = store.lastRunOutcome(ref);
-  if (outcome === "stopped") return "Child thread's last run was stopped before it finished";
-  if (outcome === "incomplete") return "Child thread's last turn did not end with a reply";
-  if (outcome !== "completed") return "Child thread's last run did not complete";
   return undefined;
 }
 
@@ -1259,9 +1239,6 @@ function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDr
     return;
   }
   const key = sessionKey(event.sessionRef);
-  if (stoppedByParent.has(key) && store.sessionFromState(event.sessionRef)?.status === "running") {
-    stoppedByParent.delete(key);
-  }
   const child = store
     .orchestrationChildren()
     .find((entry) => entry.noticeDue && sessionKey(childSessionRef(entry)) === key);

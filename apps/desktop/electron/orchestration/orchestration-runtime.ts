@@ -341,13 +341,13 @@ function createArchiveChildThreadsTool(
 ): ToolDefinition<any, OrchestrationToolDetails> {
   return {
     name: archiveChildThreadsToolName,
-    label: "Archive completed child threads",
+    label: "Archive idle child threads",
     description:
-      "Archive completed direct child threads of the current thread, preserving their history and drafts. Running, queued, incomplete and unrelated threads are skipped. Archived threads can be restored from the sidebar.",
+      "Archive idle direct child threads of the current thread (not running, no queued messages, started their work), whatever their last run outcome, preserving their history and drafts. Running, queued, not-started and unrelated threads are skipped. Archived threads can be restored from the sidebar.",
     promptSnippet:
-      "archive_child_threads: archive completed child threads only when the user requests it.",
+      "archive_child_threads: archive idle child threads only when the user requests it.",
     promptGuidelines: [
-      "Only use archive_child_threads after the user explicitly asks to archive completed child threads; never archive proactively.",
+      "Only use archive_child_threads after the user explicitly asks to archive idle child threads; never archive proactively.",
       "Use list_threads and read_thread to identify your own children and confirm their requested work is finished. A stopped model turn alone does not prove the task is done.",
       "Pass exact thread ids and report the archived and skipped results. Never stop tasks or discard queued messages to make them eligible.",
     ],
@@ -359,7 +359,7 @@ function createArchiveChildThreadsTool(
           items: { type: "string" },
           minItems: 1,
           maxItems: 100,
-          description: "Exact completed direct child thread ids returned by list_threads.",
+          description: "Exact idle direct child thread ids returned by list_threads.",
         },
       },
       required: ["thread_ids"],
@@ -404,7 +404,7 @@ function createStopChildThreadTool(
       "Stop a direct child thread whose work must end now, for example because its pull request was merged: its run ends, its queued messages are dropped, and its transcript notes who stopped it and why.",
     promptSnippet: "stop_child_thread: stop a direct child thread whose work must end now.",
     promptGuidelines: [
-      "Use stop_child_thread only when a child's work must end now, for example because its pull request was merged. It is not a way to make a child eligible for archive_child_threads.",
+      "Use stop_child_thread only when a child's work must end now, for example because its pull request was merged. An idle child needs no stop before archive_child_threads.",
       "Always give the reason; the child's transcript shows it.",
     ],
     parameters: {
