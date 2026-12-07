@@ -218,8 +218,16 @@ export interface SyncWorkspaceResult {
   readonly sessions: SessionCatalogSnapshot["sessions"];
 }
 
-/** A send as the supervisor runs it; only a direct send revives an archived thread. */
-type SendInput = SessionMessageInput & { readonly revivesArchived?: boolean };
+/**
+ * A send as the supervisor runs it. A direct send refuses an archived thread unless the user
+ * sent it (revivesArchived); a queued message starting does neither.
+ */
+type SendInput = SessionMessageInput & {
+  readonly revivesArchived?: boolean;
+  readonly refusesArchived?: boolean;
+};
+
+const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
 
 interface ManagedSessionRecord {
   ref: SessionRef;
@@ -1178,7 +1186,11 @@ export class SessionSupervisor {
     try {
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
-      sending = this.sendReadyMessage(record, { ...input, revivesArchived: true });
+      sending = this.sendReadyMessage(record, {
+        ...input,
+        revivesArchived: input.restoresArchived === true,
+        refusesArchived: input.restoresArchived !== true,
+      });
     } finally {
       record.sendsSettling -= 1;
     }
@@ -1189,6 +1201,11 @@ export class SessionSupervisor {
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
     const isExtensionCommand = this.isExtensionCommand(session, input.text);
+    // Checked here, with no await since the send's last one, so an archive that landed
+    // meanwhile is never undone by a message that is not the user's.
+    if (input.refusesArchived && record.archivedAt && !isExtensionCommand) {
+      throw new Error(ARCHIVED_THREAD_ERROR);
+    }
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
@@ -1420,10 +1437,8 @@ export class SessionSupervisor {
     record.runningRunId = runId ?? record.runningRunId;
     record.status = isQueuedMessage || isExtensionCommand ? record.status : "running";
     record.updatedAt = nowIso();
-    // A prompt sent to a thread brings it back from the archive, as the app already does
-    // before a send. This also undoes an agent archive that landed while the caller was
-    // still preparing the send. A queued message starting does not: the user may have
-    // archived the thread while it ran.
+    // The user's own prompt to a thread brings it back from the archive. A queued message
+    // starting does not: the user may have archived the thread while it ran.
     if (input.revivesArchived && !isExtensionCommand) record.archivedAt = undefined;
     record.config = deriveSessionConfig(session.sessionManager);
     // A card button's command is not something the user said, so it leaves the preview.
@@ -1585,6 +1600,7 @@ export class SessionSupervisor {
   async replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
+    options: { readonly restoresArchived?: boolean } = {},
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
@@ -1594,14 +1610,19 @@ export class SessionSupervisor {
     await this.changeQueue(record, (session) => {
       // The app's list can still hold messages pi has delivered; they must not go back to pi.
       forgetDeliveredQueuedMessages(record, session);
-      record.queuedMessages = messages
-        .filter((message) => !record.startedQueuedMessageIds.has(message.id))
-        .map((message) => cloneQueuedMessage(message));
+      const next = messages.filter((message) => !record.startedQueuedMessageIds.has(message.id));
+      if (
+        record.archivedAt &&
+        !options.restoresArchived &&
+        next.some((message) => !record.acceptedQueuedMessageIds.has(message.id))
+      ) {
+        throw new Error(ARCHIVED_THREAD_ERROR);
+      }
+      record.queuedMessages = next.map((message) => cloneQueuedMessage(message));
       record.queuedStartFailed = false;
-      // A newly queued message is a send, so it brings the thread back from the archive as a
-      // direct send does. This undoes an agent archive that landed while the app was still
-      // preparing the queue change. Editing, removing, or a late copy of a message accepted
-      // before (Stop clears the queue) does not.
+      // A newly queued message from the user brings the thread back from the archive, as a
+      // direct send does. Editing, removing, or a late copy of a message accepted before
+      // (Stop clears the queue) does not.
       let accepted = false;
       for (const message of record.queuedMessages) {
         if (record.acceptedQueuedMessageIds.has(message.id)) continue;

@@ -143,6 +143,11 @@ export interface SessionMessageInput {
    * that come from an extension's button, so a button can never start a model turn.
    */
   readonly extensionCommandOnly?: boolean;
+  /**
+   * Set only for the user's own composer send. Every other message to an archived session is
+   * refused; this one brings the session back from the archive.
+   */
+  readonly restoresArchived?: boolean;
 }
 
 export interface CreateSessionOptions {
@@ -419,6 +424,7 @@ export interface SessionDriver {
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
+    options?: { readonly restoresArchived?: boolean },
   ): Promise<void>;
   cancelCurrentRun(sessionRef: SessionRef): Promise<void>;
   setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void>;
