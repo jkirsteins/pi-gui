@@ -909,13 +909,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         },
         outcome: {
           type: "string",
-          enum: ["closed"],
+          enum: ["completed", "closed"],
           description:
-            'Only with stage "done": "closed" drops the task without merging, after the user confirms. Needs "reason".',
+            'Only with stage "done", to end without a merged pull request: "completed" when the goal was reached with nothing to merge, "closed" when the task was dropped or its proof of concept failed. Needs "reason". Leave it out when the pull request was merged.',
         },
         reason: {
           type: "string",
-          description: 'Why the task is closed without merging. Required with outcome "closed".',
+          description: "Why the task ended without merging. Required with an outcome.",
         },
       },
       required: ["stage"],
@@ -959,33 +959,26 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
 
       const closing = input.outcome !== undefined;
+      let endingReason: string | undefined;
       if (closing) {
-        if (input.outcome !== "closed")
-          return text('Unknown outcome. The only outcome is "closed".');
+        if (input.outcome !== "closed" && input.outcome !== "completed")
+          return text('Unknown outcome. The outcomes are "completed" and "closed".');
         if (target !== "done")
           return text('An outcome goes only with stage "done". The task state is unchanged.');
         const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-        if (!reason) return text('Closing needs a "reason". The task state is unchanged.');
+        if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
         const gate = await closable(root, nodeExec);
         if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
-        const approved = await ctx.ui.confirm(
-          `Close without merging: ${next.taskName}`,
-          `Reason: ${reason}\n\nThe task moves to Done without a merged pull request. pi-gui stops the threads the lead started and completes their scheduled tasks, and offers to archive the task.`,
-          { signal },
-        );
-        if (!approved)
-          return text(
-            `The user did not confirm closing the task. Stage stays ${current.stage}. If a reply from them follows as a message, act on it.`,
-          );
-        next.outcome = "closed";
+        next.outcome = input.outcome;
+        endingReason = reason;
       } else {
         const skip = transitionError(current.stage, target);
         if (skip) return text(skip);
         delete next.outcome;
       }
 
-      // A closed task at done needs the merged gate to become a merged one.
-      const reopensAsMerged = !closing && target === "done" && current.outcome === "closed";
+      // A finished task with an outcome needs the merged gate to become a merged one.
+      const reopensAsMerged = !closing && target === "done" && current.outcome !== undefined;
       const forward =
         reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
       const report: string[] = [];
@@ -1049,6 +1042,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       nameLead(place);
       showStage(ctx, target);
       report.push(`Stage is now ${target}.`);
+      if (endingReason) report.push(`Ended as ${next.outcome}: ${endingReason}`);
       if (signalsTaskDone(assignment, current.stage, target)) {
         // pi-gui stops the threads this lead started and completes their scheduled tasks.
         pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
