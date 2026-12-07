@@ -20,7 +20,7 @@
     "references": [],
     "modifiedFiles": [],
     "ordinal": 1000,
-    "createdAt": "2026-12-06T23:02:38Z",
+    "createdAt": "2026-12-07T16:21:07Z",
     "updatedAt": null,
     "dueDate": null,
     "isReady": true,
@@ -46,11 +46,24 @@
           "completed": false,
           "dependencyDepth": null,
           "dependentDepth": 1
+        },
+        {
+          "id": "TASK-3",
+          "title": "Ship the release notes",
+          "status": "In Progress",
+          "state": "resolved",
+          "completed": false,
+          "dependencyDepth": null,
+          "dependentDepth": 1
         }
       ],
       "edges": [
         {
           "from": "TASK-2",
+          "to": "TASK-1"
+        },
+        {
+          "from": "TASK-3",
           "to": "TASK-1"
         }
       ]

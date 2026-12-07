@@ -36,7 +36,8 @@ const SETS = {
         labels: ["ui", "sidebar", "a11y"],
         ac: ["Row spacing matches the design", "Keyboard focus is visible", "Badges align"],
         checkAc: [1],
-        deps: ["TASK-1"],
+        // TASK-6 is Done; dependencies on later tasks are set once every task exists.
+        laterDeps: ["TASK-1", "TASK-6"],
         description: "Tidy the sidebar rows.",
       },
       {
@@ -46,6 +47,7 @@ const SETS = {
         type: "feature",
         milestone: "Q1 polish",
         labels: ["docs", "release"],
+        deps: ["TASK-1"],
         description: "Write **release notes** for the next version.",
         ac: ["Notes list every change", "Notes are reviewed"],
         checkAc: [1],
@@ -63,7 +65,7 @@ const SETS = {
         title: "Tidy the changelog",
         status: "To Do",
         priority: "low",
-        description: "Low priority cleanup.",
+        description: "Low priority cleanup. ![tracking pixel](https://example.com/pixel.png)",
       },
       {
         title: "Remove dead code",
@@ -125,12 +127,20 @@ function build(name, set) {
       const edit = ["task", "edit", id];
       for (const index of task.checkAc ?? []) edit.push("--check-ac", String(index));
       if (edit.length > 3) backlog(dir, ...edit);
-      for (const comment of task.comments ?? []) {
+      for (const [index, comment] of (task.comments ?? []).entries()) {
+        // Comment times have one-second resolution; wait so each comment has its own.
+        if (index > 0) execFileSync("sleep", ["1.2"]);
         const add = ["task", "edit", id, "--comment", comment.body];
         if (comment.author) add.push("--comment-author", comment.author);
         backlog(dir, ...add);
       }
       if (task.status === "Done") backlog(dir, "task", "edit", id, "-s", "Done");
+    });
+
+    set.tasks.forEach((task, index) => {
+      if (task.laterDeps) {
+        backlog(dir, "task", "edit", `TASK-${index + 1}`, "--dep", task.laterDeps.join(","));
+      }
     });
 
     const out = join(here, name);

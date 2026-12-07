@@ -20,8 +20,8 @@
     "references": [],
     "modifiedFiles": [],
     "ordinal": 6000,
-    "createdAt": "2026-12-06T23:02:41Z",
-    "updatedAt": "2026-12-06T23:02:42Z",
+    "createdAt": "2026-12-07T16:21:10Z",
+    "updatedAt": "2026-12-07T16:21:10Z",
     "dueDate": null,
     "isReady": false,
     "path": "backlog/tasks/task-6 - Remove-dead-code.md",
@@ -37,9 +37,23 @@
           "completed": true,
           "dependencyDepth": 0,
           "dependentDepth": 0
+        },
+        {
+          "id": "TASK-2",
+          "title": "Sidebar polish",
+          "status": "To Do",
+          "state": "resolved",
+          "completed": false,
+          "dependencyDepth": null,
+          "dependentDepth": 1
         }
       ],
-      "edges": []
+      "edges": [
+        {
+          "from": "TASK-2",
+          "to": "TASK-6"
+        }
+      ]
     },
     "readiness": {
       "isReady": false,

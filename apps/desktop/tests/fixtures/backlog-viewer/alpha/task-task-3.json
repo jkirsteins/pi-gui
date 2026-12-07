@@ -19,17 +19,19 @@
     "parentTaskId": null,
     "acceptanceCriteriaCompleted": 1,
     "acceptanceCriteriaCount": 2,
-    "dependencies": [],
+    "dependencies": [
+      "TASK-1"
+    ],
     "references": [
       "https://example.com/release-notes",
       "docs/releasing.md"
     ],
     "modifiedFiles": [],
     "ordinal": 3000,
-    "createdAt": "2026-12-06T23:02:39Z",
-    "updatedAt": "2026-12-06T23:02:40Z",
+    "createdAt": "2026-12-07T16:21:08Z",
+    "updatedAt": "2026-12-07T16:21:10Z",
     "dueDate": null,
-    "isReady": true,
+    "isReady": false,
     "path": "backlog/tasks/task-3 - Ship-the-release-notes.md",
     "description": "Write **release notes** for the next version.",
     "dependencyGraph": {
@@ -43,14 +45,30 @@
           "completed": false,
           "dependencyDepth": 0,
           "dependentDepth": 0
+        },
+        {
+          "id": "TASK-1",
+          "title": "Write the onboarding copy",
+          "status": "To Do",
+          "state": "resolved",
+          "completed": false,
+          "dependencyDepth": 1,
+          "dependentDepth": null
         }
       ],
-      "edges": []
+      "edges": [
+        {
+          "from": "TASK-3",
+          "to": "TASK-1"
+        }
+      ]
     },
     "readiness": {
-      "isReady": true,
-      "isBlocked": false,
-      "blockingDependencies": [],
+      "isReady": false,
+      "isBlocked": true,
+      "blockingDependencies": [
+        "TASK-1"
+      ],
       "missingDependencies": []
     },
     "documentation": [],
@@ -74,13 +92,13 @@
       {
         "index": 1,
         "body": "First comment: drafted the outline.",
-        "createdAt": "2026-12-06T23:02:40Z",
+        "createdAt": "2026-12-07T16:21:08Z",
         "author": "ann"
       },
       {
         "index": 2,
         "body": "Second comment: waiting for review.",
-        "createdAt": "2026-12-06T23:02:40Z",
+        "createdAt": "2026-12-07T16:21:10Z",
         "author": null
       }
     ],

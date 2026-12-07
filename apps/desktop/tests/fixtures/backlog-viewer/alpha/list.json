@@ -21,7 +21,7 @@
       "references": [],
       "modifiedFiles": [],
       "ordinal": 1000,
-      "createdAt": "2026-12-06T23:02:38Z",
+      "createdAt": "2026-12-07T16:21:07Z",
       "updatedAt": null,
       "dueDate": null,
       "isReady": true
@@ -46,13 +46,14 @@
       "acceptanceCriteriaCompleted": 1,
       "acceptanceCriteriaCount": 3,
       "dependencies": [
-        "TASK-1"
+        "TASK-1",
+        "TASK-6"
       ],
       "references": [],
       "modifiedFiles": [],
       "ordinal": 2000,
-      "createdAt": "2026-12-06T23:02:38Z",
-      "updatedAt": "2026-12-06T23:02:39Z",
+      "createdAt": "2026-12-07T16:21:07Z",
+      "updatedAt": "2026-12-07T16:21:11Z",
       "dueDate": null,
       "isReady": false
     },
@@ -74,17 +75,19 @@
       "parentTaskId": null,
       "acceptanceCriteriaCompleted": 1,
       "acceptanceCriteriaCount": 2,
-      "dependencies": [],
+      "dependencies": [
+        "TASK-1"
+      ],
       "references": [
         "https://example.com/release-notes",
         "docs/releasing.md"
       ],
       "modifiedFiles": [],
       "ordinal": 3000,
-      "createdAt": "2026-12-06T23:02:39Z",
-      "updatedAt": "2026-12-06T23:02:40Z",
+      "createdAt": "2026-12-07T16:21:08Z",
+      "updatedAt": "2026-12-07T16:21:10Z",
       "dueDate": null,
-      "isReady": true
+      "isReady": false
     },
     {
       "id": "TASK-4",
@@ -105,7 +108,7 @@
       "references": [],
       "modifiedFiles": [],
       "ordinal": 4000,
-      "createdAt": "2026-12-06T23:02:40Z",
+      "createdAt": "2026-12-07T16:21:10Z",
       "updatedAt": null,
       "dueDate": null,
       "isReady": true
@@ -129,7 +132,7 @@
       "references": [],
       "modifiedFiles": [],
       "ordinal": 5000,
-      "createdAt": "2026-12-06T23:02:41Z",
+      "createdAt": "2026-12-07T16:21:10Z",
       "updatedAt": null,
       "dueDate": null,
       "isReady": true
@@ -153,8 +156,8 @@
       "references": [],
       "modifiedFiles": [],
       "ordinal": 6000,
-      "createdAt": "2026-12-06T23:02:41Z",
-      "updatedAt": "2026-12-06T23:02:42Z",
+      "createdAt": "2026-12-07T16:21:10Z",
+      "updatedAt": "2026-12-07T16:21:10Z",
       "dueDate": null,
       "isReady": false
     },
@@ -177,8 +180,8 @@
       "references": [],
       "modifiedFiles": [],
       "ordinal": 7000,
-      "createdAt": "2026-12-06T23:02:42Z",
-      "updatedAt": "2026-12-06T23:02:42Z",
+      "createdAt": "2026-12-07T16:21:11Z",
+      "updatedAt": "2026-12-07T16:21:11Z",
       "dueDate": null,
       "isReady": false
     }

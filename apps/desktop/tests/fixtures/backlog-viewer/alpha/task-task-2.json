@@ -21,13 +21,14 @@
     "acceptanceCriteriaCompleted": 1,
     "acceptanceCriteriaCount": 3,
     "dependencies": [
-      "TASK-1"
+      "TASK-1",
+      "TASK-6"
     ],
     "references": [],
     "modifiedFiles": [],
     "ordinal": 2000,
-    "createdAt": "2026-12-06T23:02:38Z",
-    "updatedAt": "2026-12-06T23:02:39Z",
+    "createdAt": "2026-12-07T16:21:07Z",
+    "updatedAt": "2026-12-07T16:21:11Z",
     "dueDate": null,
     "isReady": false,
     "path": "backlog/tasks/task-2 - Sidebar-polish.md",
@@ -52,12 +53,25 @@
           "completed": false,
           "dependencyDepth": 1,
           "dependentDepth": null
+        },
+        {
+          "id": "TASK-6",
+          "title": "Remove dead code",
+          "status": "Done",
+          "state": "resolved",
+          "completed": true,
+          "dependencyDepth": 1,
+          "dependentDepth": null
         }
       ],
       "edges": [
         {
           "from": "TASK-2",
           "to": "TASK-1"
+        },
+        {
+          "from": "TASK-2",
+          "to": "TASK-6"
         }
       ]
     },

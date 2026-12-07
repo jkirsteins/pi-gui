@@ -20,12 +20,12 @@
     "references": [],
     "modifiedFiles": [],
     "ordinal": 5000,
-    "createdAt": "2026-12-06T23:02:41Z",
+    "createdAt": "2026-12-07T16:21:10Z",
     "updatedAt": null,
     "dueDate": null,
     "isReady": true,
     "path": "backlog/tasks/task-5 - Tidy-the-changelog.md",
-    "description": "Low priority cleanup.",
+    "description": "Low priority cleanup. ![tracking pixel](https://example.com/pixel.png)",
     "dependencyGraph": {
       "root": "TASK-5",
       "nodes": [
