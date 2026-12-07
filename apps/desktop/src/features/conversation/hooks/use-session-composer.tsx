@@ -410,10 +410,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     ) {
       return;
     }
-    if (requiresModelSelection) {
-      return;
-    }
-
     submitComposerDraft();
   };
 
