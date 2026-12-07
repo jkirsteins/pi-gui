@@ -589,11 +589,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
   }
 
   // The push finishes before the thread is idle; a continuation lets the lead act on a failure.
-  pi.on("agent_before_settle" as never, async (event: { entries?: unknown[] }, ctx: ExtensionContext) => {
+  pi.on("agent_before_settle" as never, async (event: unknown, ctx: ExtensionContext) => {
     boundaryRan = true;
     const report = await turnEndReport(ctx);
     if (!report) return undefined;
-    const entries = [...(event.entries ?? [])];
+    const settling = event as { entries?: unknown[] };
+    const entries = [...(settling.entries ?? [])];
     const note = (content: string) => ({
       type: "custom_message",
       customType: "lifecycle-push",

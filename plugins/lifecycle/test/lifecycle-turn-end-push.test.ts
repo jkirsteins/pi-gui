@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -45,7 +39,10 @@ async function setUp(options: Options = {}) {
   git(primary, "remote", "add", "origin", remote);
   git(primary, "push", "-q", "-u", "origin", "main");
   if (rejecting) {
-    writeFileSync(join(remote, "hooks", "pre-receive"), "#!/bin/sh\necho refused by hook >&2\nexit 1\n");
+    writeFileSync(
+      join(remote, "hooks", "pre-receive"),
+      "#!/bin/sh\necho refused by hook >&2\nexit 1\n",
+    );
     chmodSync(join(remote, "hooks", "pre-receive"), 0o755);
   }
   const wt = join(base, "wt");
@@ -64,7 +61,13 @@ async function setUp(options: Options = {}) {
   const sent: Array<{ message: { content?: unknown; display?: boolean }; options: unknown }> = [];
   const emitted: Array<{ event: string; payload: unknown }> = [];
   const entries = role
-    ? [{ type: "custom", customType: "lifecycle-role", data: { kind: "role", role, task: "ship it" } }]
+    ? [
+        {
+          type: "custom",
+          customType: "lifecycle-role",
+          data: { kind: "role", role, task: "ship it" },
+        },
+      ]
     : [];
   const fakePi = {
     on: (event: string, handler: Handler) =>
@@ -100,8 +103,7 @@ async function setUp(options: Options = {}) {
     const results: unknown[] = [];
     for (const handler of handlers.get(event) ?? []) results.push(await handler(payload, ctx));
     return results.find((r) => r !== undefined) as
-      | { entries?: Array<{ content?: string; display?: boolean }>; continue?: boolean }
-      | undefined;
+      { entries?: Array<{ content?: string; display?: boolean }>; continue?: boolean } | undefined;
   };
   await fire("session_start");
   const commit = (name = "a.txt") => {
@@ -232,7 +234,10 @@ test("a lead's failed push continues its run with the report and an ask_user ins
     assert.match(message?.content ?? "", /refused by hook/);
     assert.match(message?.content ?? "", /ask_user/);
     assert.match(message?.content ?? "", /Retry, merge or discard nothing/);
-    assert.deepEqual(t.emitted.filter((e) => e.event === "pi-gui:report-to-parent"), []);
+    assert.deepEqual(
+      t.emitted.filter((e) => e.event === "pi-gui:report-to-parent"),
+      [],
+    );
   } finally {
     t.done();
   }

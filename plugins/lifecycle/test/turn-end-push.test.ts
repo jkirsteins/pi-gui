@@ -58,7 +58,11 @@ function world(repos: Record<string, Repo>) {
       case "rev-parse":
         if (rest.includes("--git-common-dir")) return ok(`${gitDir}\n`);
         if (rest[0] === "--git-path")
-          return ok(rest[1] === "MERGE_HEAD" && r.mergeHead ? join(gitDir, "MERGE_HEAD") : join(gitDir, `no-${rest[1]}`));
+          return ok(
+            rest[1] === "MERGE_HEAD" && r.mergeHead
+              ? join(gitDir, "MERGE_HEAD")
+              : join(gitDir, `no-${rest[1]}`),
+          );
         if (rest.includes("@{u}")) return r.upstream ? ok("origin/x\n") : bad("no upstream");
         return ok(`${r.headSha}\n`);
       case "remote":
@@ -115,7 +119,10 @@ const ran = (calls: string[], prefix: string) => calls.filter((c) => c.startsWit
 
 test("only the designer, implementer, babysitter and a thread with no role commit", async () => {
   for (const role of ["designer", "implementer", "babysitter", "thread", "lead", "reviewer"]) {
-    const { calls } = await run({ [WT]: repo({ status: " M a\n" }), [PRIMARY]: repo({ branch: "jk" }) }, role);
+    const { calls } = await run(
+      { [WT]: repo({ status: " M a\n" }), [PRIMARY]: repo({ branch: "jk" }) },
+      role,
+    );
     const commits = ran(calls, "git commit").length;
     const adds = ran(calls, "git add -A").length;
     const edits = role !== "lead" && role !== "reviewer";
@@ -125,7 +132,10 @@ test("only the designer, implementer, babysitter and a thread with no role commi
 });
 
 test("commits not on the remote are pushed", async () => {
-  const { calls, report } = await run({ [WT]: repo({ unpushed: 2 }), [PRIMARY]: repo({ branch: "jk" }) });
+  const { calls, report } = await run({
+    [WT]: repo({ unpushed: 2 }),
+    [PRIMARY]: repo({ branch: "jk" }),
+  });
   const pushes = ran(calls, "git push");
   assert.deepEqual(pushes, ["git push --porcelain origin HEAD:refs/heads/pi/task"]);
   assert.equal(ran(calls, "git commit").length, 0);
@@ -134,7 +144,10 @@ test("commits not on the remote are pushed", async () => {
 
 test("nothing to push runs no commit, push or gh and reports nothing", async () => {
   const { calls, report } = await run({ [WT]: repo(), [PRIMARY]: repo({ branch: "jk" }) });
-  assert.equal(ran(calls, "git commit").length + ran(calls, "git push").length + ran(calls, "gh").length, 0);
+  assert.equal(
+    ran(calls, "git commit").length + ran(calls, "git push").length + ran(calls, "gh").length,
+    0,
+  );
   assert.equal(report, undefined);
 });
 
@@ -172,7 +185,10 @@ test("a detached HEAD is never committed and is reported only when it holds unpu
 });
 
 test("a primary checkout that is only behind is not pushed", async () => {
-  const { calls, report } = await run({ [WT]: repo(), [PRIMARY]: repo({ branch: "jk", unpushed: 0 }) });
+  const { calls, report } = await run({
+    [WT]: repo(),
+    [PRIMARY]: repo({ branch: "jk", unpushed: 0 }),
+  });
   assert.equal(ran(calls, "git push").length, 0);
   assert.equal(report, undefined);
 });
@@ -212,7 +228,10 @@ test("a failed commit is reported and an index lock is not", async () => {
   assert.equal(ran(hook.calls, "git push").length, 0);
 
   const lock = await run({
-    [WT]: repo({ status: " M a\n", commitError: "fatal: Unable to create '.git/index.lock': File exists." }),
+    [WT]: repo({
+      status: " M a\n",
+      commitError: "fatal: Unable to create '.git/index.lock': File exists.",
+    }),
     [PRIMARY]: repo({ branch: "jk" }),
   });
   assert.equal(lock.report, undefined);
@@ -241,14 +260,38 @@ test("a failed push whose branch is already at HEAD on the remote is not reporte
 
 test("no case runs a rebase, force push, reset, merge or discard", async () => {
   const scenarios: Array<{ repos: Record<string, Repo>; role?: string }> = [
-    { repos: { [WT]: repo({ status: " M a\n", unpushed: 2 }), [PRIMARY]: repo({ branch: "jk", unpushed: 1 }) } },
-    { repos: { [WT]: repo({ unpushed: 1, pushError: true }), [PRIMARY]: repo({ branch: "jk" }) }, role: "lead" },
+    {
+      repos: {
+        [WT]: repo({ status: " M a\n", unpushed: 2 }),
+        [PRIMARY]: repo({ branch: "jk", unpushed: 1 }),
+      },
+    },
+    {
+      repos: { [WT]: repo({ unpushed: 1, pushError: true }), [PRIMARY]: repo({ branch: "jk" }) },
+      role: "lead",
+    },
     { repos: { [WT]: repo({ branch: "", unpushed: 1 }), [PRIMARY]: repo({ branch: "jk" }) } },
-    { repos: { [WT]: repo({ mergeHead: true, unpushed: 1 }), [PRIMARY]: repo({ branch: "jk", upstream: false, unpushed: 1 }) } },
-    { repos: { [WT]: repo({ status: " M a\n", commitError: "x" }), [PRIMARY]: repo({ branch: "jk" }) } },
-    { repos: { [WT]: repo({ unpushed: 1, prs: [{ number: 1, state: "CLOSED" }] }), [PRIMARY]: repo({ branch: "jk" }) } },
+    {
+      repos: {
+        [WT]: repo({ mergeHead: true, unpushed: 1 }),
+        [PRIMARY]: repo({ branch: "jk", upstream: false, unpushed: 1 }),
+      },
+    },
+    {
+      repos: {
+        [WT]: repo({ status: " M a\n", commitError: "x" }),
+        [PRIMARY]: repo({ branch: "jk" }),
+      },
+    },
+    {
+      repos: {
+        [WT]: repo({ unpushed: 1, prs: [{ number: 1, state: "CLOSED" }] }),
+        [PRIMARY]: repo({ branch: "jk" }),
+      },
+    },
   ];
-  const deny = /^git (rebase|reset|merge|pull|checkout|restore|clean|stash|fetch|branch -[dD])|^git push .*(--force|-f\b|--force-with-lease| \+)/;
+  const deny =
+    /^git (rebase|reset|merge|pull|checkout|restore|clean|stash|fetch|branch -[dD])|^git push .*(--force|-f\b|--force-with-lease| \+)/;
   for (const s of scenarios) {
     const { calls } = await run(s.repos, s.role);
     for (const call of calls) assert.doesNotMatch(call, deny, call);

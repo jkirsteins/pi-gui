@@ -489,7 +489,8 @@ export function createOrchestrationRuntimeExtension(
     });
     pi.events.on(reportToParentEvent, (data) => {
       const ctx = ownContext(data);
-      if (!ctx || !isRecord(data) || typeof data.message !== "string" || !data.message.trim()) return;
+      if (!ctx || !isRecord(data) || typeof data.message !== "string" || !data.message.trim())
+        return;
       bridge.reportToParent(ctx, data.message).catch((error: unknown) => {
         console.error("[orchestration] report to parent failed:", error);
       });

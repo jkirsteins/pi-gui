@@ -138,14 +138,22 @@ async function handleCheckout(
   const detached = current === "";
   let remote: string | undefined;
   if (!detached) remote = await out(["config", "--get", `branch.${current}.remote`]);
-  if (!remote) remote = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
+  if (!remote)
+    remote = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
   const branchLabel = detached ? DETACHED : current;
 
   const edits = which === "this task's worktree" && EDITING_ROLES.has(input.role);
-  const dirty =
-    edits && ((await out(["status", "--porcelain"])) ?? "") !== "";
+  const dirty = edits && ((await out(["status", "--porcelain"])) ?? "") !== "";
   const countUnpushed = async () =>
-    Number((await out(["rev-list", "--count", "HEAD", "--not", remote ? `--remotes=${remote}` : "--remotes"])) ?? "0") || 0;
+    Number(
+      (await out([
+        "rev-list",
+        "--count",
+        "HEAD",
+        "--not",
+        remote ? `--remotes=${remote}` : "--remotes",
+      ])) ?? "0",
+    ) || 0;
   const unpushed = await countUnpushed();
 
   const holds = readHolds(holdFile);
@@ -198,7 +206,8 @@ async function handleCheckout(
     }
   }
 
-  const hasUpstream = (await out(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])) !== undefined;
+  const hasUpstream =
+    (await out(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])) !== undefined;
   const pushed = await git(
     exec,
     dir,
@@ -208,8 +217,14 @@ async function handleCheckout(
   if (pushed.code === 0) return undefined;
 
   const local = (await out(["rev-parse", "HEAD"])) ?? "";
-  const listed = await git(exec, dir, ["ls-remote", remote, `refs/heads/${current}`], LS_REMOTE_TIMEOUT_MS);
-  if (listed.code === 0 && local && listed.stdout.trim().split(/\s+/)[0] === local) return undefined;
+  const listed = await git(
+    exec,
+    dir,
+    ["ls-remote", remote, `refs/heads/${current}`],
+    LS_REMOTE_TIMEOUT_MS,
+  );
+  if (listed.code === 0 && local && listed.stdout.trim().split(/\s+/)[0] === local)
+    return undefined;
   return fail(
     "rejected by the remote",
     lastLines(`${pushed.stdout}\n${pushed.stderr}`),

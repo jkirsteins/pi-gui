@@ -75,6 +75,7 @@ Commands the module may run: `git rev-parse`, `git remote`, `git config --get`, 
 - App: `orchestration-runtime.ts` adds `reportToParentEvent = "pi-gui:report-to-parent"` and `reportToParent(ctx, message)` on `OrchestrationRuntimeBridge`, routed with the existing `ownContext` check. `main.ts` implements it: find the orchestration child whose child session is `ctx`'s session, then `store.sendMessageToThreadToolResult(childRef, { threadId: <parent session id>, message })`. A thread with no recorded parent is logged and dropped; the worker's own thread still shows the note.
 
 Rejected alternatives:
+
 - Doing the push in `agent_settled` only: the thread would already be idle and the user could see "done" with work unpushed; a lead could not continue in the same run.
 - Sending the worker back to push or to message its lead itself: depends on the agent, which is what failed.
 - The plugin raising the question card itself: the options depend on what failed and need the lead to carry them out; the lead's `ask_user` card gives the user the context.

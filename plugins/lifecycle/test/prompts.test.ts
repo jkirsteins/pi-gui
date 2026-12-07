@@ -274,3 +274,35 @@ test("a review on the fallback model is reported to the lead and the user", () =
     /^- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model/m,
   );
 });
+
+test("the always-push rule says the plugin pushes at turn end and agents still push", () => {
+  const rule = /^6\. Always push\..*$/m.exec(read("always.md"))?.[0] ?? "";
+  assert.match(rule, /when a turn ends the plugin commits/i);
+  assert.match(rule, /designer, implementer, babysitter/);
+  assert.match(rule, /not (for )?the lead or the reviewer/i);
+  assert.match(rule, /pushes the worktree's commits for every role/i);
+  assert.match(rule, /pushes the primary checkout's commits/i);
+  assert.match(rule, /still commit and push yourself/i);
+  assert.match(rule, /goes to the lead, who asks the user/i);
+});
+
+test("the backlog instructions say the plugin pushes backlog commits at turn end", () => {
+  const line = /^- Use the backlog tools.*$/m.exec(read("backlog.md"))?.[0] ?? "";
+  assert.match(line, /commit them there/);
+  assert.match(line, /plugin pushes those commits when the turn ends/);
+});
+
+test("the designer leaves commits to the plugin at turn end", () => {
+  const designer = read("designer.md");
+  assert.match(designer, /Do not run git commit\./);
+  assert.match(designer, /plugin commits and pushes what you wrote when your turn ends/);
+  assert.doesNotMatch(designer, /implementer commits the change/);
+});
+
+test("the lead asks the user about work the plugin could not push", () => {
+  const push = section(read("lead.md"), "Work the plugin could not push");
+  assert.match(push, /`ask_user`/);
+  assert.match(push, /retry, merge or discard nothing before/i);
+  assert.match(push, /leaves (that|the) checkout alone until it is pushed by hand/i);
+  assert.match(push, /carry out the answer/i);
+});
