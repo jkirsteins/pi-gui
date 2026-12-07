@@ -14,6 +14,8 @@ import {
   designTabs,
   mayAskUser,
   oneLine,
+  planSummary,
+  planTabs,
   questionTitle,
 } from "../src/ask.ts";
 import {
@@ -36,11 +38,14 @@ import {
   designToBuild,
   merged,
   monitorEntry,
+  planBuildToPr,
+  planToBuild,
   reviewEntry,
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed } from "../src/guard.ts";
+import { planFingerprint } from "../src/plan.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
   createDecision,
@@ -72,6 +77,7 @@ import {
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
   findCheckout,
+  planPath,
   readBase,
   readState,
   writeState,
@@ -93,6 +99,7 @@ function loadAssets(root: string): Assets {
 
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
+const TASK_KIND_FLAG = "pi-gui-task-kind";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -155,11 +162,18 @@ function showStage(ctx: ExtensionContext, stage: Stage): void {
   showStatus(ctx, `Stage: ${stageLabel(stage)}`);
 }
 
+const kindLabel = (state: TaskState) => (state.kind === "plan" ? "Plan" : "Spec");
+
 const hasOpenSpec = (dir: string) => existsSync(join(dir, "openspec", "config.yaml"));
 
 function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: Exec) {
   pi.registerFlag(PARENT_FLAG, {
     description: "Session id of the thread that started this one. Set by pi-gui for child threads.",
+    type: "string",
+  });
+  pi.registerFlag(TASK_KIND_FLAG, {
+    description:
+      'Kind of the task a new thread starts: "plan", or anything else for a Spec task. Set by pi-gui.',
     type: "string",
   });
   let place: Place | undefined;
@@ -444,7 +458,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     }
     if (next.kind === "role") {
       // A thread the user starts in a task worktree leads that task. Its model is the user's choice.
-      if (!readState(p.checkout.root)) writeState(p.checkout.root, { stage: "discuss" });
+      if (!readState(p.checkout.root))
+        writeState(p.checkout.root, {
+          stage: "discuss",
+          ...(pi.getFlag(TASK_KIND_FLAG) === "plan" ? { kind: "plan" as const } : {}),
+        });
     }
     remember(next);
   }
@@ -550,7 +568,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           "# Task state",
           `- Stage: ${state.stage}`,
           `- Task: ${task ?? "(not named yet)"}`,
-          `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
+          `- Kind: ${kindLabel(state)}`,
+          state.kind === "plan"
+            ? `- Plan file: ${planPath(place.checkout.root)}`
+            : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
           `- Worktree: ${place.checkout.root}`,
           `- Primary checkout: ${place.checkout.primary}`,
           workersLine(place.checkout.root),
@@ -566,7 +587,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         message = `Lifecycle: ${assignment.error} This thread kept its current model and has no role.`;
       } else if (assignment.kind === "role" && !announced) {
         const model = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown model";
-        message = `Lifecycle: role ${roleLabel(assignment.role)}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
+        message = `Lifecycle: role ${roleLabel(assignment.role)}, kind ${kindLabel(state)}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
         announced = true;
       }
       nameLead(place);
@@ -665,10 +686,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (!place?.active) return;
     const path = (event.input as { path?: unknown } | undefined)?.path;
     if (typeof path !== "string") return;
-    const stage = stateOf(place).stage;
+    const { stage, kind } = stateOf(place);
     const target = resolve(ctx.cwd, path);
     const role = assignment.kind === "role" ? assignment.role : undefined;
-    if (editAllowed(stage, target, place.checkout.root, role)) return;
+    if (editAllowed(stage, target, place.checkout.root, role, kind)) return;
     const rel = relative(place.checkout.root, target);
     return {
       block: true,
@@ -680,7 +701,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
             : role === "lead"
               ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
               : role === "designer"
-                ? "The designer edits only openspec/ in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer."
+                ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
                 : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
@@ -763,8 +784,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     });
     switch (stage) {
       case "build":
+        if (state.kind === "plan") return planToBuild(root, nodeExec);
         return state.change ? designToBuild(root, state.change, nodeExec) : needChange();
       case "pr":
+        if (state.kind === "plan") return planBuildToPr(root, nodeExec, state.approvedPlan);
         return state.change
           ? buildToPr(root, state.change, nodeExec, state.approvedSpec)
           : needChange();
@@ -943,7 +966,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         },
         change: {
           type: "string",
-          description: "OpenSpec change name (kebab-case folder under openspec/changes/).",
+          description:
+            "OpenSpec change name (kebab-case folder under openspec/changes/). For Spec tasks only; a Plan task has no change.",
         },
         backlog_task: {
           type: "string",
@@ -997,6 +1021,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       return text(
         `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
       );
+    if (requestedChange && current.kind === "plan")
+      return text(
+        'A Plan task has no OpenSpec change, so "change" is not accepted. The task state is unchanged. To use an OpenSpec change, ask the user to switch the task to a Spec with switch_task_kind.',
+      );
     const locked = changeLockError(current, requestedChange);
     if (locked) return text(locked);
     const next: TaskState = {
@@ -1040,56 +1068,73 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         report.push(gateText(`Script gate into ${target}`, gate));
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
-      if (target === "build" && next.change) {
-        const dir = changeDir(root, next.change);
+      if (target === "build" && (next.kind === "plan" || next.change)) {
+        const isPlan = next.kind === "plan";
+        const change = next.change ?? "";
+        const dir = changeDir(root, change);
+        const planFile = relative(root, planPath(root));
+        const fingerprint = () => (isPlan ? planFingerprint(root) : specFingerprint(root, change));
         // Fingerprinted before the checks, so what the user approves is exactly what was checked.
-        const fingerprint = specFingerprint(root, next.change);
-        const verdict = await gateAgent(ctx, "design", readTree(dir, root));
-        report.push(verdictText("Independent design check", verdict));
+        const pinned = fingerprint();
+        const files = isPlan
+          ? [{ path: planFile, content: readFileSync(planPath(root), "utf8") }]
+          : readTree(dir, root);
+        const verdict = await gateAgent(ctx, isPlan ? "plan" : "design", files);
+        report.push(
+          verdictText(isPlan ? "Independent plan check" : "Independent design check", verdict),
+        );
         if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
         // The signal closes the card when the run is stopped. pi passes the options through to
         // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
         const options: ExtensionUIDialogOptions & { tabs: unknown } = {
           signal,
-          tabs: designTabs(dir),
+          tabs: isPlan ? planTabs(root) : designTabs(dir),
         };
         const approved = await ctx.ui.confirm(
-          `Approve design: ${next.taskName}`,
-          designSummary(dir, next.change),
+          `${isPlan ? "Approve plan" : "Approve design"}: ${next.taskName}`,
+          isPlan ? planSummary(root) : designSummary(dir, change),
           options,
         );
+        const what = isPlan ? "plan" : "design";
         if (!approved)
           return text(
-            `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+            `${report.join("\n")}\nThe user did not approve the ${what}. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
           );
-        if (specFingerprint(root, next.change) !== fingerprint)
+        if (fingerprint() !== pinned)
           return text(
-            `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
+            `${report.join("\n")}\nThe ${isPlan ? "plan" : "specs"} changed while the ${what} was being approved. Stage stays ${current.stage}. Call set_stage again.`,
           );
-        next.approvedSpec = fingerprint;
-        report.push("The user approved the design.");
+        if (isPlan) next.approvedPlan = pinned;
+        else next.approvedSpec = pinned;
+        report.push(`The user approved the ${what}.`);
       }
-      if (target === "pr" && next.change) {
+      if (target === "pr" && (next.kind === "plan" || next.change)) {
+        const isPlan = next.kind === "plan";
         const diff = await nodeExec(
           "git",
           ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
           { cwd: root },
         );
-        const proposal = join(changeDir(root, next.change), "proposal.md");
+        const source = isPlan
+          ? planPath(root)
+          : join(changeDir(root, next.change ?? ""), "proposal.md");
         const files: GateFile[] = [
           {
-            path: relative(root, proposal),
-            content: existsSync(proposal) ? readFileSync(proposal, "utf8") : "(missing)",
+            path: relative(root, source),
+            content: existsSync(source) ? readFileSync(source, "utf8") : "(missing)",
           },
           { path: "git diff --stat", content: diff.stdout || diff.stderr },
         ];
-        const verdict = await gateAgent(ctx, "scope", files);
+        const verdict = await gateAgent(ctx, isPlan ? "plan-scope" : "scope", files);
         report.push(verdictText("Independent scope check", verdict));
         if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
     }
     // Back in discuss or design the spec is open again, so the old approval no longer stands.
-    if (target === "discuss" || target === "design") delete next.approvedSpec;
+    if (target === "discuss" || target === "design") {
+      delete next.approvedSpec;
+      delete next.approvedPlan;
+    }
     if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
     writeState(root, { ...next, stage: target });
     nameLead(place);

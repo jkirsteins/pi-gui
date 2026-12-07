@@ -1,0 +1,243 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import lifecycle from "../../extensions/lifecycle.ts";
+import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
+import { writeWorkers } from "../../src/workers.ts";
+
+type Handler = (event: unknown, ctx: unknown) => unknown;
+type Tool = { execute: (...args: unknown[]) => Promise<{ content: { text: string }[] }> };
+
+export interface Options {
+  state?: TaskState;
+  flag?: string;
+  /** The role saved in the session: lead by default; "none" saves nothing. */
+  role?: "lead" | "designer" | "implementer" | "none";
+  hasUI?: boolean;
+  confirm?: (title: string, message: string) => boolean;
+  gate?: (prompt: string) => string;
+  designer?: boolean;
+  /** The branch has a commit pushed to a local remote, and a fake `gh` reports an open draft pull request. */
+  pushed?: boolean;
+  plan?: string;
+  /** Files written into the worktree, by relative path. */
+  files?: Record<string, string>;
+}
+
+export const PASS = '{"pass":true,"failures":[]}';
+
+export function goodPlan(extra = ""): string {
+  return `# Speed up the suite
+
+## Goal
+
+The unit suite runs in under 30 seconds.
+
+## Steps
+
+1. Parallelise the slow files.
+
+## Out of scope
+
+Changing product behaviour.
+
+## Checks
+
+- **Verified by:** \`pnpm test:unit\`
+- **Verified by:** \`pnpm lint\`
+${extra}`;
+}
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+
+/** A task worktree of a repository with OpenSpec, a fake `pi`, and a fake `openspec` on PATH. */
+export function harness(options: Options = {}) {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-kind-")));
+  git(main, "init", "-q", "-b", "main");
+  mkdirSync(join(main, "openspec", "changes"), { recursive: true });
+  writeFileSync(join(main, "openspec", "config.yaml"), "schema: spec-driven\n");
+  writeFileSync(join(main, "README.md"), "x\n");
+  git(main, "add", ".");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
+  const root = `${main}-wt`;
+  git(main, "worktree", "add", "-q", root, "-b", "pi/kind");
+  if (options.pushed) {
+    const remote = `${main}-origin`;
+    git(main, "init", "-q", "--bare", remote);
+    git(main, "remote", "add", "origin", remote);
+    git(main, "push", "-q", "origin", "main");
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", "a.ts"), "export const a = 1;\n");
+    git(root, "add", ".");
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "a");
+    git(root, "push", "-q", "-u", "origin", "pi/kind");
+  }
+  if (options.state) writeState(root, options.state);
+  if (options.designer)
+    writeWorkers(root, {
+      designer: {
+        sessionId: "designer-session",
+        threadId: "t1",
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    });
+  const write = (rel: string, text: string) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  if (options.plan !== undefined) write(planPath(root).slice(root.length + 1), options.plan);
+  for (const [rel, text] of Object.entries(options.files ?? {})) write(rel, text);
+
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-openspec-")));
+  writeFileSync(join(bin, "openspec"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(bin, "openspec"), 0o755);
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\necho '{"number":7,"state":"OPEN","isDraft":true,"url":"u"}'\n`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
+
+  const handlers = new Map<string, Handler[]>();
+  const tools = new Map<string, Tool>();
+  const messages: unknown[] = [];
+  const flags: Record<string, unknown> = { "pi-gui-task-kind": options.flag };
+  const fakePi = {
+    on: (event: string, handler: Handler) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    events: { emit: () => true, on: () => {} },
+    getSessionName: () => undefined,
+    setSessionName: () => {},
+    appendEntry: () => {},
+    sendMessage: (message: unknown) => messages.push(message),
+    registerTool: (tool: { name: string } & Tool) => tools.set(tool.name, tool),
+    registerFlag: () => {},
+    getFlag: (name: string) => flags[name],
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+  };
+  const asked: { title: string; message: string; options: { signal?: unknown; tabs?: unknown } }[] =
+    [];
+  const prompts: string[] = [];
+  const role = options.role ?? "lead";
+  const ctx = {
+    cwd: root,
+    hasUI: options.hasUI ?? true,
+    signal: undefined,
+    model: { provider: "p", id: "m" },
+    thinkingLevel: "medium",
+    sessionManager: {
+      getEntries: () =>
+        role === "none"
+          ? []
+          : [{ type: "custom", customType: "lifecycle-role", data: { kind: "role", role } }],
+      getSessionId: () => "s",
+    },
+    modelRegistry: {
+      find: () => ({ id: "gate" }),
+      complete: async (
+        _model: unknown,
+        request: { messages: { content: { text: string }[] }[] },
+      ) => {
+        const prompt = request.messages[0]?.content[0]?.text ?? "";
+        prompts.push(prompt);
+        return { content: [{ type: "text", text: (options.gate ?? (() => PASS))(prompt) }] };
+      },
+    },
+    ui: {
+      setStatus: () => {},
+      confirm: async (
+        title: string,
+        message: string,
+        opts: { signal?: unknown; tabs?: unknown },
+      ) => {
+        asked.push({ title, message, options: opts });
+        return (options.confirm ?? (() => true))(title, message);
+      },
+    },
+  };
+
+  let started: Promise<void> | undefined;
+  const start = () =>
+    (started ??= (async () => {
+      lifecycle(fakePi as never);
+      for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
+    })());
+
+  async function withPath<T>(run: () => Promise<T>): Promise<T> {
+    const old = process.env.PATH;
+    process.env.PATH = `${bin}${delimiter}${old}`;
+    try {
+      return await run();
+    } finally {
+      process.env.PATH = old;
+    }
+  }
+
+  return {
+    root,
+    main,
+    asked,
+    prompts,
+    messages,
+    write,
+    state: () => readState(root),
+    /** Runs the tool and returns its reply text. */
+    async call(name: string, params: unknown, hasUI?: boolean): Promise<string> {
+      await start();
+      const tool = tools.get(name);
+      if (!tool) throw new Error(`no tool ${name}`);
+      const useCtx = hasUI === undefined ? ctx : { ...ctx, hasUI };
+      return withPath(async () => {
+        const reply = await tool.execute(
+          "call",
+          params,
+          new AbortController().signal,
+          undefined,
+          useCtx,
+        );
+        return reply.content.map((part) => part.text).join("\n");
+      });
+    },
+    hasTool: async (name: string) => {
+      await start();
+      return tools.has(name);
+    },
+    /** The first message of a thread: the input hook, then the run's start. */
+    async input(text = "hello") {
+      await start();
+      for (const handler of handlers.get("input") ?? []) await handler({ text }, ctx);
+    },
+    async beforeAgentStart(prompt = "hello"): Promise<{
+      systemPrompt?: string;
+      message?: { content: string };
+    }> {
+      await start();
+      let result: { systemPrompt?: string; message?: { content: string } } = {};
+      for (const handler of handlers.get("before_agent_start") ?? []) {
+        result =
+          ((await handler(
+            { prompt, systemPrompt: "", messageType: "user" },
+            ctx,
+          )) as typeof result) ?? result;
+      }
+      return result;
+    },
+    /** Returns the block decision of the edit guard for a write to `rel`, or undefined. */
+    async guard(
+      rel: string,
+      toolName = "write",
+    ): Promise<{ block: boolean; reason: string } | undefined> {
+      await start();
+      let out: { block: boolean; reason: string } | undefined;
+      for (const handler of handlers.get("tool_call") ?? []) {
+        out =
+          ((await handler(
+            { toolName, toolCallId: "c", input: { path: join(root, rel) } },
+            ctx,
+          )) as typeof out) ?? out;
+      }
+      return out;
+    },
+  };
+}
