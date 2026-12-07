@@ -1011,6 +1011,7 @@ export default function App() {
             ),
           )}
           onSetActiveView={setActiveView}
+          onOpenSkills={openSkills}
           onOpenSettings={openSettings}
           onArchiveSession={threadMenu.archive}
           onSelectSession={sidebarDrawer.thenDismiss(handleSelectSession)}

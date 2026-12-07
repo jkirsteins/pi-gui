@@ -23,6 +23,7 @@ import {
   type McpServersSnapshot,
   type McpWorkspaceStatus,
   type NewMcpServerInput,
+  type PupSkillsStatus,
   type ChangedFilesResult,
   type DesktopNotificationPermissionStatus,
   type WorkspaceFilePreview,
@@ -127,6 +128,8 @@ contextBridge.exposeInMainWorld("piApp", {
   drawsWindowControls: process.argv.includes(drawWindowControlsArgument),
   versions: process.versions,
   ping: () => ipcRenderer.invoke(desktopIpc.ping) as Promise<string>,
+  getPupSkillsStatus: () =>
+    ipcRenderer.invoke(desktopIpc.getPupSkillsStatus) as Promise<PupSkillsStatus>,
   getState: () => ipcRenderer.invoke(desktopIpc.stateRequest) as Promise<DesktopAppState>,
   getTaskWorkbenchTemplate: (target: SessionRef) =>
     ipcRenderer.invoke(
@@ -435,6 +438,13 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.setMcpServerEnabled,
       workspaceId,
       scope,
+      name,
+      enabled,
+    ) as Promise<DesktopAppState>,
+  setBundledMcpServerEnabled: (workspaceId: string, name: string, enabled: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.setBundledMcpServerEnabled,
+      workspaceId,
       name,
       enabled,
     ) as Promise<DesktopAppState>,

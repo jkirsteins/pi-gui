@@ -35,6 +35,8 @@ import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
+import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
 import { TurnCheckpointStore } from "./workbench/checkpoint-store";
@@ -79,6 +81,7 @@ import {
   platformShortcutModifier,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type PupSkillsStatus,
 } from "../contracts/ipc";
 import {
   assertComposerImageBytes,
@@ -119,6 +122,7 @@ const themeManager = new ThemeManager();
 const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
+const silentSessionIds = new Set<string>();
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -202,6 +206,9 @@ const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
+    muteNotifications: (ctx) => {
+      silentSessionIds.add(ctx.sessionManager.getSessionId());
+    },
     archiveTask: async (ctx) => {
       await store.initialize();
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -1021,6 +1028,18 @@ app
           reject: (error: Error) => void;
         }
       | undefined;
+    // Before the first thread starts, so every thread loads the skills of the pup installed now.
+    const pupSkillsDir = path.join(configuredUserDataDir, "pup-skills");
+    const pupSkillsStatus: PupSkillsStatus = await installPupSkills({
+      dir: pupSkillsDir,
+      env: process.env,
+    }).catch((error: unknown) => ({
+      state: "failed" as const,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    if (pupSkillsStatus.state !== "ok") {
+      console.warn("[main] Datadog skills from pup are unavailable:", pupSkillsStatus);
+    }
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
@@ -1066,6 +1085,7 @@ app
           extensionViews.invalidateRuntime(target, generation),
       },
       openUrl: openMcpSignInUrl,
+      additionalSkillPaths: [pupSkillsDir],
       builtinExtensions: [
         {
           name: "pi-gui-thread-orchestration",
@@ -1113,6 +1133,11 @@ app
       ...(appTestMode
         ? { onWorkspaceIconScan: (projectPath: string) => workspaceIconScans.push(projectPath) }
         : {}),
+      bundledMcpServers: bundledMcpServers({
+        env: process.env,
+        execPath: process.execPath,
+        chromeDevtoolsBin: resolveChromeDevtoolsMcpBin({ isPackaged: app.isPackaged }),
+      }),
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
     protocol.handle(WORKSPACE_ICON_SCHEME, (request) => store.workspaceIconResponse(request.url));
@@ -1139,6 +1164,18 @@ app
         },
         signInFinished: (result) => store.mcpSignInFinished(result),
         now: () => Date.now(),
+        bundled: {
+          servers: () =>
+            store.listBundledMcpServers().map((server) => ({
+              name: server.name,
+              enabled: store.isBundledMcpServerEnabled(server.name),
+            })),
+          configuredNames: (workspaceId) => store.listMcpServerNames(workspaceId),
+          read: (workspaceId, names) => store.readBundledMcpStatus(workspaceId, names),
+          signIn: (workspaceId, name, options) =>
+            store.signInBundledMcpServer(workspaceId, name, options),
+          signOut: (workspaceId, name) => store.signOutBundledMcpServer(workspaceId, name),
+        },
       },
       { staleAfterMs: mcpStaleAfterMs() },
     );
@@ -1240,6 +1277,7 @@ app
           forceActiveWindow: true,
         });
       },
+      silentSessionIds,
     );
     stopNotifications = notificationManager.start();
     if (!isDev) {
@@ -1276,6 +1314,7 @@ app
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {
+        pupSkillsStatus: () => pupSkillsStatus,
         ping: () =>
           devReloadMarkersEnabled
             ? `pi desktop ready:${MAIN_DEV_RELOAD_MARKER}`

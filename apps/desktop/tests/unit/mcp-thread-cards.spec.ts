@@ -414,3 +414,38 @@ test("a folder's status change publishes the threads in that folder", () => {
   cards.statusChanged({ workspaceId: "w2", checking: false, signIns: [] });
   expect(published).toEqual(["c"]);
 });
+
+test("a server switched off in Settings no longer blocks the thread", () => {
+  const { cards, state } = setUp({
+    w1: {
+      servers: [
+        { name: "vercel", scope: "global", state: "needs-auth", toolCount: 0, usesOAuth: true },
+        { name: "down", scope: "global", state: "failed", toolCount: 0, usesOAuth: false },
+      ],
+    },
+  });
+  cards.acceptWarning(
+    sessionA,
+    warning({ name: "vercel", kind: "needs-auth" }, { name: "down", kind: "failed" }),
+    "start",
+  );
+  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+
+  state.statuses.w1 = {
+    servers: [
+      {
+        name: "vercel",
+        scope: "global",
+        origin: "bundled",
+        enabled: false,
+        state: "disabled",
+        toolCount: 0,
+        usesOAuth: false,
+      },
+      { name: "down", scope: "global", state: "disabled", toolCount: 0, usesOAuth: false },
+    ],
+  };
+  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  const [card] = cardsIn(cards.placeInto(sessionA, [], true));
+  expect(card?.resolved).toBe(true);
+});

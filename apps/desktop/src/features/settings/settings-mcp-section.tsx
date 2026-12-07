@@ -1,6 +1,7 @@
 import { useTranslation, type Translate } from "../../i18n";
 import { useCallback, useEffect, useState } from "react";
 import type {
+  McpBundledServerRecord,
   McpServerRecord,
   McpServerScope,
   McpServersSnapshot,
@@ -18,6 +19,10 @@ export interface McpSettingsActions {
   readonly onRemoveServer: (name: string) => Promise<string | undefined>;
   readonly onSetServerEnabled: (
     scope: McpServerScope,
+    name: string,
+    enabled: boolean,
+  ) => Promise<string | undefined>;
+  readonly onSetBundledServerEnabled: (
     name: string,
     enabled: boolean,
   ) => Promise<string | undefined>;
@@ -100,6 +105,8 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
   );
 
   const servers = snapshot?.servers ?? [];
+  const bundledServers = snapshot?.bundledServers ?? [];
+  const rowCount = servers.length + bundledServers.length;
   const problems = [
     ...(error ? [error] : []),
     ...(snapshot?.errors ?? []),
@@ -120,7 +127,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             <span className="settings-row__description settings-warning">{problem}</span>
           </div>
         ))}
-        {snapshot && servers.length === 0 ? (
+        {snapshot && rowCount === 0 ? (
           <div className="settings-row" data-testid="mcp-servers-empty">
             <span className="settings-row__description">
               {t("ui.noMCPServersYetServersComeFromValueWhichPiInThe", {
@@ -129,7 +136,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             </span>
           </div>
         ) : null}
-        {servers.length > 0 ? (
+        {rowCount > 0 ? (
           <div className="settings-row">
             <span className="settings-row__description">{t("mcp.checkedByPi")}</span>
             <div className="settings-row__control">
@@ -176,6 +183,36 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             }}
             onToggle={(enabled) =>
               run(() => actions.onSetServerEnabled(server.scope, server.name, enabled))
+            }
+          />
+        ))}
+        {bundledServers.map((server) => (
+          <BundledMcpServerRow
+            disabled={pending}
+            key={`bundled:${server.name}`}
+            server={server}
+            connection={status?.servers?.find(
+              (candidate) => candidate.name === server.name && candidate.origin === "bundled",
+            )}
+            checking={status === undefined || status.checking}
+            signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
+            onSignIn={() => {
+              window.piApp
+                ?.signInMcpServer(workspaceId, "global", server.name)
+                .catch((signInError: unknown) => setError(errorText(signInError)));
+            }}
+            onCancelSignIn={() => {
+              window.piApp
+                ?.cancelMcpSignIn(workspaceId, server.name)
+                .catch((cancelError: unknown) => setError(errorText(cancelError)));
+            }}
+            onSignOut={() => {
+              window.piApp
+                ?.signOutMcpServer(workspaceId, "global", server.name)
+                .catch((signOutError: unknown) => setError(errorText(signOutError)));
+            }}
+            onToggle={(enabled) =>
+              run(() => actions.onSetBundledServerEnabled(server.name, enabled))
             }
           />
         ))}
@@ -250,24 +287,14 @@ function McpServerRow({
         ) : null}
       </div>
       <div className="settings-row__actions">
-        {signIn ? (
-          <button className="button button--secondary" type="button" onClick={onCancelSignIn}>
-            {t("settings.common.cancel")}
-          </button>
-        ) : connection?.usesOAuth && connection.state === "needs-auth" ? (
-          <button className="button" disabled={disabled} type="button" onClick={onSignIn}>
-            {t("mcp.signIn")}
-          </button>
-        ) : connection?.usesOAuth && connection.state === "connected" ? (
-          <button
-            className="button button--secondary"
-            disabled={disabled}
-            type="button"
-            onClick={onSignOut}
-          >
-            {t("mcp.signOut")}
-          </button>
-        ) : null}
+        <McpSignInButton
+          connection={connection}
+          disabled={disabled}
+          signIn={signIn}
+          onCancelSignIn={onCancelSignIn}
+          onSignIn={onSignIn}
+          onSignOut={onSignOut}
+        />
         {server.scope === "global" ? (
           <button
             className="button button--secondary"
@@ -287,6 +314,120 @@ function McpServerRow({
       </div>
     </div>
   );
+}
+
+/** A server pi-gui ships: marked as bundled, with sign-in like an `mcp.json` server. */
+function BundledMcpServerRow({
+  server,
+  connection,
+  checking,
+  signIn,
+  disabled,
+  onSignIn,
+  onCancelSignIn,
+  onSignOut,
+  onToggle,
+}: {
+  readonly server: McpBundledServerRecord;
+  readonly connection: McpServerStatus | undefined;
+  readonly checking: boolean;
+  readonly signIn: McpSignInProgress | undefined;
+  readonly disabled: boolean;
+  readonly onSignIn: () => void;
+  readonly onCancelSignIn: () => void;
+  readonly onSignOut: () => void;
+  readonly onToggle: (enabled: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="settings-row"
+      data-testid="mcp-server-row"
+      data-server-name={server.name}
+      data-origin="bundled"
+    >
+      <div className="settings-row__label">
+        <div className="settings-row__title">
+          {server.name}{" "}
+          <span
+            className="mcp-bundled-tag"
+            data-testid="mcp-server-bundled"
+            title={t("mcp.bundled.title")}
+          >
+            {t("mcp.bundled")}
+          </span>
+        </div>
+        {server.description ? (
+          <div className="settings-row__description">{server.description}</div>
+        ) : null}
+        <div className="settings-row__description">{server.target}</div>
+        {server.enabled ? (
+          <McpConnectionLine checking={checking} connection={connection} signIn={signIn} />
+        ) : (
+          <div
+            className="settings-row__description mcp-state mcp-state--disabled"
+            data-testid="mcp-server-state"
+            data-state="disabled"
+          >
+            {t("mcp.state.off")}
+          </div>
+        )}
+      </div>
+      <div className="settings-row__actions">
+        <McpSignInButton
+          connection={server.enabled ? connection : undefined}
+          disabled={disabled}
+          signIn={signIn}
+          onCancelSignIn={onCancelSignIn}
+          onSignIn={onSignIn}
+          onSignOut={onSignOut}
+        />
+        <SettingsSwitch
+          checked={server.enabled}
+          disabled={disabled}
+          label={t("ui.enableValue4", { name: server.name })}
+          onChange={onToggle}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Sign in, Sign out, or Cancel while a sign-in runs; nothing for a server without OAuth. */
+function McpSignInButton({
+  connection,
+  signIn,
+  disabled,
+  onSignIn,
+  onCancelSignIn,
+  onSignOut,
+}: {
+  readonly connection: McpServerStatus | undefined;
+  readonly signIn: McpSignInProgress | undefined;
+  readonly disabled: boolean;
+  readonly onSignIn: () => void;
+  readonly onCancelSignIn: () => void;
+  readonly onSignOut: () => void;
+}) {
+  const { t } = useTranslation();
+  return signIn ? (
+    <button className="button button--secondary" type="button" onClick={onCancelSignIn}>
+      {t("settings.common.cancel")}
+    </button>
+  ) : connection?.usesOAuth && connection.state === "needs-auth" ? (
+    <button className="button" disabled={disabled} type="button" onClick={onSignIn}>
+      {t("mcp.signIn")}
+    </button>
+  ) : connection?.usesOAuth && connection.state === "connected" ? (
+    <button
+      className="button button--secondary"
+      disabled={disabled}
+      type="button"
+      onClick={onSignOut}
+    >
+      {t("mcp.signOut")}
+    </button>
+  ) : null;
 }
 
 /** The server's state as pi reported it, its error, and the link while a sign-in waits. */

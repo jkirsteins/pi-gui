@@ -42,7 +42,11 @@ async function thread(cwd: string, role: string, sessionId: string) {
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
-    events: { emit: (event: string, data: unknown) => emitted.push({ event, data }) },
+    events: {
+      emit: (event: string, data: unknown) => {
+        if (event === TASK_DONE_EVENT) emitted.push({ event, data });
+      },
+    },
   };
   const entries = [
     { type: "custom", customType: "lifecycle-role", data: { kind: "role", role, task: "ship it" } },

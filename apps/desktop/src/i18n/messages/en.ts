@@ -33,6 +33,15 @@ export const en = {
   "mcp.providerSignIn": "Sign in with the {provider} provider in Settings > Providers.",
   "mcp.signIn": "Sign in",
   "mcp.signOut": "Sign out",
+  "pup.attention": "Datadog skills need pup",
+  "pup.notice.title": "The Datadog skills need pup",
+  "pup.notice.missing":
+    "pi-gui takes the Datadog dd-* skills from pup, Datadog's command line tool, each time it starts. pup is not installed.",
+  "pup.notice.failed": "pup could not install the Datadog skills:",
+  "pup.notice.install": "Install or update pup, then restart pi-gui:",
+  "mcp.bundled": "Bundled",
+  "mcp.bundled.title": "Ships with pi-gui. An mcp.json server of the same name replaces it.",
+  "mcp.state.off": "Off",
   "mcp.signIn.starting": "Starting sign-in...",
   "mcp.signIn.waiting": "Waiting for sign-in in your browser",
   "mcp.signIn.copyLink": "Copy link",
@@ -253,7 +262,7 @@ export const en = {
   "settings.notifications.access.descriptionGranted":
     "macOS will allow pi-gui to show desktop notifications for background thread updates.",
   "settings.notifications.access.descriptionDenied":
-    "macOS notifications are turned off for pi-gui. Enable them in System Settings to receive background completion alerts.",
+    "macOS notifications are turned off for pi-gui. Enable them in System Settings to receive failure and approval alerts.",
   "settings.notifications.access.descriptionDefault":
     "pi-gui has not asked macOS for desktop notification access yet.",
   "settings.notifications.access.descriptionUnsupported":
@@ -270,8 +279,6 @@ export const en = {
   "settings.notifications.groupInApp": "In-app alerts",
   "settings.notifications.groupInApp.description":
     "Choose which background events should try to notify once macOS access is enabled.",
-  "settings.notifications.completion.title": "Background completion",
-  "settings.notifications.completion.description": "Notify when a background session finishes.",
   "settings.notifications.failures.title": "Background failures",
   "settings.notifications.failures.description": "Notify when a background session fails.",
   "settings.notifications.attention.title": "Needs input or approval",
