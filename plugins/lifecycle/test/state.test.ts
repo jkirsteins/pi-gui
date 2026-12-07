@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { nodeExec } from "../src/exec.ts";
-import { findCheckout, readBase, readState, writeState } from "../src/state.ts";
+import {
+  findCheckout,
+  planPath,
+  readBase,
+  readState,
+  taskDir,
+  writeState,
+} from "../src/state.ts";
 
 function repo(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-state-")));
@@ -113,4 +120,15 @@ test("the completed and closed outcomes are saved and read back", () => {
     JSON.stringify({ stage: "done", outcome: "abandoned" }),
   );
   assert.deepEqual(readState(dir), { stage: "done" });
+});
+
+test("a task's kind is saved and read back, and anything but plan reads as Spec", () => {
+  const dir = repo();
+  writeState(dir, { stage: "design", kind: "plan" });
+  assert.equal(readState(dir)?.kind, "plan");
+  assert.equal(planPath(dir), join(taskDir(dir), "plan.md"));
+  writeState(dir, { stage: "design" });
+  assert.equal(readState(dir)?.kind, undefined);
+  writeFileSync(join(taskDir(dir), "state.json"), JSON.stringify({ stage: "design", kind: "banana" }));
+  assert.equal(readState(dir)?.kind, undefined);
 });

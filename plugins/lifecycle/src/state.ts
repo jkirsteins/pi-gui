@@ -19,6 +19,10 @@ export interface TaskState {
   change?: string;
   /** Fingerprint of the change's delta specs when the user approved the design. */
   approvedSpec?: string;
+  /** Only "plan" is written; anything else is a Spec task. */
+  kind?: "plan";
+  /** Fingerprint of the plan file when the user approved a Plan task's design. */
+  approvedPlan?: string;
   /** Set at done when the task ended without a merged pull request. */
   outcome?: "closed" | "completed";
   /** The user chose "Keep open" on the archive card; the card is not shown again. */
@@ -39,6 +43,10 @@ const IGNORE_LINE = ".pi/task/";
 
 export function taskDir(root: string): string {
   return join(root, ".pi", "task");
+}
+
+export function planPath(root: string): string {
+  return join(taskDir(root), "plan.md");
 }
 
 export async function findCheckout(cwd: string, exec: Exec): Promise<Checkout | undefined> {
@@ -65,6 +73,8 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.backlogTask === "string" ? { backlogTask: raw.backlogTask } : {}),
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
+      ...(raw.kind === "plan" ? { kind: "plan" as const } : {}),
+      ...(typeof raw.approvedPlan === "string" ? { approvedPlan: raw.approvedPlan } : {}),
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
