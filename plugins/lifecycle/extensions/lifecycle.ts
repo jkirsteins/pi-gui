@@ -70,7 +70,7 @@ import {
   SETUP_QUESTION,
 } from "../src/setup.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
-import { turnEndPush } from "../src/turn-end-push.ts";
+import { clearPushHold, listPushHolds, turnEndPush, type PushHold } from "../src/turn-end-push.ts";
 import {
   findCheckout,
   readBase,
@@ -517,6 +517,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           `- Worktree: ${place.checkout.root}`,
           `- Primary checkout: ${place.checkout.primary}`,
           workersLine(place.checkout.root),
+          ...(assignment.kind === "role" && assignment.role === "lead"
+            ? [holdsLines(await listPushHolds(nodeExec, place.checkout.root), place.checkout.root)]
+            : []),
           place.base
             ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
             : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
@@ -663,6 +666,17 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         archiveCardOpen = false;
       });
   });
+
+  function holdsLines(holds: PushHold[], root: string): string {
+    if (holds.length === 0) return "- Push holds: none.";
+    return [
+      "- Push holds (the plugin leaves these checkouts alone until you clear them with clear_push_hold after the user has answered):",
+      ...holds.map(
+        (hold) =>
+          `  - ${hold.checkout}, branch ${hold.branch}: ${hold.reason} (reported ${hold.at.slice(0, 10)}, ${hold.worktree === root ? "reported by this task" : `reported by the task in ${hold.worktree}`})`,
+      ),
+    ].join("\n");
+  }
 
   function workersLine(root: string): string {
     const workers = Object.entries(readWorkers(root));
@@ -817,6 +831,62 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         return undefined;
     }
   }
+
+  pi.registerTool({
+    name: "clear_push_hold",
+    label: "Clear push hold",
+    description:
+      "Clear a push hold after the user has answered how to proceed and the answer has been carried out. The plugin leaves a held checkout and branch alone until then. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        checkout: {
+          type: "string",
+          description: "The checkout path exactly as listed under Push holds in Task state.",
+        },
+        branch: {
+          type: "string",
+          description: "The branch exactly as listed; (detached HEAD) for a detached one.",
+        },
+        answer: {
+          type: "string",
+          description:
+            "One line: the user's answer that you carried out, for example: merged origin/jk in and pushed.",
+        },
+      },
+      required: ["checkout", "branch", "answer"],
+    } as never,
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const { checkout, branch, answer } = params as {
+        checkout?: unknown;
+        branch?: unknown;
+        answer?: unknown;
+      };
+      place ??= await locate(ctx);
+      if (!place?.active) return text("The task lifecycle is not active in this folder.");
+      if (!(assignment.kind === "role" && assignment.role === "lead"))
+        return text(
+          "Only the task lead clears push holds. Report to your lead with send_message_to_thread and stop.",
+        );
+      const standing = async () => {
+        const holds = await listPushHolds(nodeExec, place!.checkout.root);
+        return holds.length === 0
+          ? "No push holds stand."
+          : `Holds that stand:\n${holds.map((h) => `- ${h.checkout}, branch ${h.branch}`).join("\n")}`;
+      };
+      if (typeof answer !== "string" || !answer.trim())
+        return text(
+          `Nothing changed: give the user's answer that you carried out as "answer".\n${await standing()}`,
+        );
+      if (typeof checkout !== "string" || typeof branch !== "string")
+        return text(`Nothing changed: give "checkout" and "branch".\n${await standing()}`);
+      const cleared = await clearPushHold(nodeExec, place.checkout.root, checkout, branch);
+      if (!cleared.cleared) return text(`Nothing changed: ${cleared.reason}\n${await standing()}`);
+      return text(
+        `The push hold on ${checkout}, branch ${branch}, is cleared (${answer.trim()}). From the next turn end the plugin handles it again; a new failure is reported and held again.`,
+      );
+    },
+  });
 
   pi.registerTool({
     name: "backlog_init",
