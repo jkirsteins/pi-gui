@@ -10,7 +10,7 @@ import {
   type RuntimePort,
 } from "@pi-gui/pi-sdk-driver";
 import { buildRuntimeBuiltins } from "./runtime-builtins";
-import { trackChildProcessGroups } from "./child-tracking";
+import { endTrackedChildGroups, trackChildProcessGroups } from "./child-tracking";
 import { RUNTIME_CONFIG_ENV, type RuntimeStaticConfig } from "./runtime-config";
 import { waitForStartGate } from "./start-gate";
 
@@ -39,7 +39,10 @@ const config = JSON.parse(rawConfig) as RuntimeStaticConfig;
 startRuntimeHost({
   port: parentPort(),
   beforeReady: () => waitForStartGate({ env: process.env, testMode: config.testMode }),
-  onShutdown: () => process.exit(0),
+  onShutdown: () => {
+    endTrackedChildGroups();
+    process.exit(0);
+  },
   buildDriver: (services) => {
     notifyMain = (method, params) => services.notifyMain(method, params);
     for (const [method, params] of unreported.splice(0)) notifyMain(method, params);

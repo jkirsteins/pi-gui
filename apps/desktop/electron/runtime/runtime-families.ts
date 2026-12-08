@@ -10,7 +10,6 @@ import type {
   CreateSessionOptions,
   ExtensionFlagValues,
   SessionDriverEvent,
-  SessionQueuedMessage,
   SessionRef,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
@@ -23,11 +22,13 @@ import {
 } from "./process-inspection";
 
 export type { RuntimeStatus };
-type FamilyState = "stopped" | "starting" | "ready" | "busy" | "restarting" | "crashLoop";
+type FamilyState = "stopped" | "starting" | "ready" | "busy" | "crashed" | "crashLoop";
 
 export const HEARTBEAT_INTERVAL_MS = 500;
 export const BUSY_AFTER_MS = 1_000;
 export const CRASH_LIMIT = 3;
+/** How long a process asked to stop may take before main kills it. */
+export const STOP_BUDGET_MS = 5_000;
 export const INTERRUPTED_NOTE = {
   customType: "pi-gui:runtime-interrupted",
   text: "Interrupted: the pi runtime stopped unexpectedly",
@@ -47,12 +48,7 @@ export const systemClock: RouterClock = {
 
 /** What the router needs to know about threads, which main's store owns. */
 export interface RouterThreads {
-  /** Shown in a window, running, has queued messages, or waits on a question or dialog. */
-  isInUse(ref: SessionRef): boolean;
   isRunning(ref: SessionRef): boolean;
-  queuedMessages(ref: SessionRef): readonly SessionQueuedMessage[];
-  closeQuestions(refs: readonly SessionRef[]): void;
-  markNotRunning(ref: SessionRef): void;
 }
 
 export interface RuntimeRouterOptions {
@@ -69,9 +65,13 @@ export interface RuntimeRouterOptions {
   readonly threads: RouterThreads;
   onEvent(event: SessionDriverEvent, subscription: string): Promise<void>;
   onStatusChanged(): void;
-  /** A family's process is gone, with the threads it held open. */
-  onProcessLost?(refs: readonly SessionRef[], expected: boolean): void;
-  readonly idleGraceMs: number;
+  /**
+   * A family's process is gone, with the threads it held open: stopped by main, crashed, or
+   * killed by the user's Restart pi.
+   */
+  onProcessLost?(refs: readonly SessionRef[], cause: "stop" | "crash" | "user"): void;
+  /** Whether a thread of the family with this root key is still unarchived. */
+  hasUnarchivedThread?(familyKey: string): Promise<boolean>;
   readonly crashLimit?: number;
   /** Lists the processes on the machine, to check a child's identity before ending it. */
   inspectProcesses?(): Promise<ProcessInfo[]>;
@@ -88,6 +88,8 @@ interface Instance {
   lastConfig: string | undefined;
   readonly lastFlags: Map<string, string>;
   expected: boolean;
+  /** Main killed it after it did not stop in time: its groups are ended as after a crash. */
+  forced: boolean;
   endedByUser: boolean;
   ready: boolean;
   heartbeat: unknown;
@@ -106,16 +108,6 @@ interface Instance {
   markExited(): void;
 }
 
-interface Held {
-  opened: SessionRef[];
-  watched: Set<string>;
-  running: SessionRef[];
-  /** Main's queued messages per thread when the process was lost, before anything replaced them. */
-  queued: Map<string, readonly SessionQueuedMessage[]>;
-  /** The threads that were in use when the process was lost; closing their questions must not drop them. */
-  inUse: Set<string>;
-}
-
 interface Family {
   key: string;
   readonly kind: "family" | "workspace";
@@ -124,18 +116,16 @@ interface Family {
   process: Instance | undefined;
   crashCount: number;
   readonly refs: Map<string, SessionRef>;
-  inFlight: number;
-  idleTimer: unknown;
   /** Resolved and replaced on every state change. */
   changed: Settled;
-  /** The process a recovery is reopening the family's sessions in; requests wait for it. */
-  recoveringInstance: Instance | undefined;
-  /** Ending the children of the family's last process, if it had any; a new one starts after. */
+  /** Ending the children of the family's lost process, if it had any; a new one starts after. */
   childrenEnding: Promise<void> | undefined;
-  /** What the process held when the guard stopped restarts, for Restart. */
-  crashed: Held | undefined;
-  /** Carried across crashes that happen during recovery itself, until recovery completes. */
-  held: Held | undefined;
+  /** Threads that were running when the process was lost: each gets the note on next use. */
+  readonly interrupted: Map<string, SessionRef>;
+  /** The process now starting replaces one that crashed or was restarted. */
+  afterCrash: boolean;
+  /** The last process exited unexpectedly (not by the user's Restart pi). */
+  unexpected: boolean;
 }
 
 interface Settled {
@@ -242,13 +232,11 @@ export class RuntimeRouter {
       process: undefined,
       crashCount: 0,
       refs: new Map(),
-      inFlight: 0,
-      idleTimer: undefined,
       changed: deferred(),
-      recoveringInstance: undefined,
       childrenEnding: undefined,
-      crashed: undefined,
-      held: undefined,
+      interrupted: new Map(),
+      afterCrash: false,
+      unexpected: false,
     };
   }
 
@@ -304,7 +292,7 @@ export class RuntimeRouter {
       this.afterRequest(temporary, snapshot.ref, "createSession", [], snapshot);
       return snapshot;
     } catch (error) {
-      this.usageChanged();
+      this.families.delete(temporary.key);
       throw error;
     }
   }
@@ -358,21 +346,22 @@ export class RuntimeRouter {
     params: readonly unknown[],
     options?: { signal?: AbortSignal; ifRunning?: boolean },
   ): Promise<T> {
-    family.inFlight += 1;
-    this.cancelIdle(family);
-    try {
-      // A relay to a process that already runs (extension views): never start or wait for one.
-      const instance = options?.ifRunning
-        ? this.runningProcess(family)
-        : await this.ensureProcess(family);
-      this.pushConfig(instance, ref);
-      const result = await instance.client.request<T>(method, params, options);
-      if (family.kind === "workspace") family.crashCount = 0;
-      return result;
-    } finally {
-      family.inFlight -= 1;
-      this.usageChanged();
+    // A relay to a process that already runs (extension views): never start or wait for one.
+    const instance = options?.ifRunning
+      ? this.runningProcess(family)
+      : await this.ensureProcess(family);
+    this.pushConfig(instance, ref);
+    const key = ref ? sessionKeyOf(ref) : undefined;
+    if (ref && key && family.interrupted.has(key)) {
+      // Removed first, so the note is saved at most once, also if this process crashes next.
+      family.interrupted.delete(key);
+      await instance.client
+        .request("appendThreadNote", [ref, INTERRUPTED_NOTE])
+        .catch((error: unknown) => this.options.log?.("saving the interrupted note failed", error));
     }
+    const result = await instance.client.request<T>(method, params, options);
+    if (family.kind === "workspace") family.crashCount = 0;
+    return result;
   }
 
   private runningProcess(family: Family): Instance {
@@ -387,15 +376,15 @@ export class RuntimeRouter {
     for (;;) {
       if (this.quitting) throw new RuntimeExitedError("pi-gui is quitting");
       if (family.state === "crashLoop") throw new RuntimeCrashLoopError();
-      if (family.state === "stopped") {
-        // A recovery whose new process could not start (another protocol version) resumes.
-        if (family.held) {
-          this.recover(family, family.held, "resume").catch((error: unknown) =>
-            this.options.log?.("recovery failed", error),
-          );
-        } else {
-          this.startProcess(family, "starting");
+      if (!family.process && (family.state === "stopped" || family.state === "crashed")) {
+        // Nothing the lost process started may still act when the new one starts.
+        const ending = family.childrenEnding;
+        if (ending) {
+          await ending;
+          if (family.childrenEnding === ending) family.childrenEnding = undefined;
+          continue;
         }
+        this.startProcess(family, family.state === "crashed");
       }
       const current = family.process;
       if (!current) {
@@ -407,14 +396,10 @@ export class RuntimeRouter {
         await current.exited;
         continue;
       }
-      if (
-        current.ready &&
-        family.recoveringInstance !== current &&
-        (family.state === "ready" || family.state === "busy")
-      ) {
+      if (current.ready && (family.state === "ready" || family.state === "busy")) {
         return current;
       }
-      // Starting, or reopening sessions after a crash. If this process exits first, the request
+      // Starting. If this process exits first, the request
       // fails: it never silently moves on to whatever process comes next.
       const exitedFirst = await Promise.race([
         current.exited.then(() => true),
@@ -507,7 +492,7 @@ export class RuntimeRouter {
 
   // -------------------------------------------------------------- lifecycle
 
-  private startProcess(family: Family, reason: "starting" | "restarting"): Instance {
+  private startProcess(family: Family, afterCrash: boolean): Instance {
     const handle = this.options.spawn({ kind: family.kind, label: family.label });
     const instance: Instance = {
       client: undefined as unknown as RuntimeClient,
@@ -517,6 +502,7 @@ export class RuntimeRouter {
       lastConfig: undefined,
       lastFlags: new Map(),
       expected: false,
+      forced: false,
       endedByUser: false,
       ready: false,
       heartbeat: undefined,
@@ -551,9 +537,8 @@ export class RuntimeRouter {
       onError: (error) => this.options.log?.("a runtime call failed", error),
     });
     family.process = instance;
-    // Requests waiting for a process wake up for this one, even when the state stays the same.
-    if (family.state === reason) this.signalChange(family);
-    else this.setState(family, reason);
+    family.afterCrash = afterCrash;
+    this.setState(family, "starting");
     instance.client.ready.then(
       () => {
         if (family.process !== instance) return;
@@ -565,8 +550,9 @@ export class RuntimeRouter {
           ...(config.bundledMcpServers ? { bundledMcpServers: config.bundledMcpServers } : {}),
         });
         this.scheduleHeartbeat(family, instance);
-        if (reason === "starting") this.setState(family, "ready");
-        else this.signalChange(family);
+        family.afterCrash = false;
+        family.unexpected = false;
+        this.setState(family, "ready");
       },
       (error: unknown) => {
         // Another protocol version: the process can never work. It is not a crash; the requests
@@ -590,7 +576,6 @@ export class RuntimeRouter {
     family.state = state;
     this.signalChange(family);
     this.options.onStatusChanged();
-    if (state === "ready") this.evaluateIdle(family);
   }
 
   private scheduleHeartbeat(family: Family, instance: Instance): void {
@@ -598,10 +583,7 @@ export class RuntimeRouter {
       if (family.process !== instance) return;
       const outstanding = instance.outstandingPing;
       if (outstanding) {
-        if (
-          this.clock.now() - outstanding.sentAt > BUSY_AFTER_MS &&
-          (family.state === "ready" || family.state === "restarting")
-        ) {
+        if (this.clock.now() - outstanding.sentAt > BUSY_AFTER_MS && family.state === "ready") {
           this.setState(family, "busy");
         }
       } else {
@@ -617,7 +599,7 @@ export class RuntimeRouter {
     if (instance.outstandingPing?.n !== n) return;
     instance.outstandingPing = undefined;
     if (family.process === instance && family.state === "busy") {
-      this.setState(family, family.recoveringInstance === instance ? "restarting" : "ready");
+      this.setState(family, "ready");
     }
   }
 
@@ -629,45 +611,28 @@ export class RuntimeRouter {
   private handleExit(family: Family, instance: Instance): void {
     instance.markExited();
     this.stopHeartbeat(instance);
-    // Whatever its commands started ends with it, whatever the reason it stopped. A new process
-    // for the family starts only after this, so nothing of the old one still acts.
-    const groups = new Map(instance.childGroups);
-    instance.childGroups.clear();
-    const ending = groups.size > 0 ? this.endChildGroups(groups) : undefined;
-    if (family.recoveringInstance === instance) family.recoveringInstance = undefined;
     if (family.process !== instance) return;
-    family.childrenEnding = ending;
     family.process = undefined;
-    this.options.onProcessLost?.([...instance.opened.values()], instance.expected);
-    // Expected exits include a new process with another protocol version: a recovery that was
-    // in progress keeps what it holds and resumes with the next request.
+    const refs = [...instance.opened.values()];
+    // On a clean stop the runtime ended its own groups. Otherwise nobody did: end them here, and
+    // start a new process only after that.
+    const lost = !instance.expected || instance.forced;
+    if (lost && instance.childGroups.size > 0) {
+      family.childrenEnding = this.endChildGroups(new Map(instance.childGroups));
+    }
     if (instance.expected) {
+      this.options.onProcessLost?.(refs, "stop");
       this.setState(family, "stopped");
       return;
     }
-    const previous = family.held;
-    const opened = new Map<string, SessionRef>();
-    for (const ref of previous?.opened ?? []) opened.set(sessionKeyOf(ref), ref);
-    for (const [key, ref] of instance.opened) opened.set(key, ref);
-    // Read main's queues now: the new process's first snapshots report empty queues. A thread
-    // the last recovery already reopened and watched reports its queue from that process.
-    const queued = new Map(previous?.queued ?? []);
-    const inUse = new Set(previous?.inUse ?? []);
-    for (const [key, ref] of opened) {
-      if (!queued.has(key)) queued.set(key, [...this.options.threads.queuedMessages(ref)]);
-      if (this.options.threads.isInUse(ref)) inUse.add(key);
+    for (const ref of refs) {
+      if (this.options.threads.isRunning(ref)) family.interrupted.set(sessionKeyOf(ref), ref);
     }
-    this.recover(
-      family,
-      {
-        opened: [...opened.values()],
-        watched: new Set([...(previous?.watched ?? []), ...instance.watched]),
-        running: previous?.running ?? [],
-        queued,
-        inUse,
-      },
-      instance.endedByUser ? "user" : "crash",
-    ).catch((error: unknown) => this.options.log?.("recovery failed", error));
+    const cause = instance.endedByUser ? "user" : "crash";
+    this.options.onProcessLost?.(refs, cause);
+    family.unexpected = cause === "crash";
+    if (cause === "crash") family.crashCount += 1;
+    this.setState(family, family.crashCount >= this.crashLimit ? "crashLoop" : "crashed");
   }
 
   /**
@@ -698,116 +663,6 @@ export class RuntimeRouter {
     }
   }
 
-  // -------------------------------------------------------------- recovery
-
-  private async recover(
-    family: Family,
-    held: Held,
-    kind: "crash" | "user" | "manual" | "resume",
-  ): Promise<void> {
-    const refs = held.opened;
-    if (family.kind === "family" && kind !== "resume") {
-      this.options.threads.closeQuestions(refs);
-      const newlyStopped = refs.filter(
-        (ref) =>
-          this.options.threads.isRunning(ref) &&
-          !held.running.some((entry) => sessionKeyOf(entry) === sessionKeyOf(ref)),
-      );
-      for (const ref of newlyStopped) this.options.threads.markNotRunning(ref);
-      held.running = [...held.running, ...newlyStopped];
-    }
-    if (kind === "crash") {
-      family.crashCount += 1;
-      if (family.crashCount >= this.crashLimit) {
-        family.crashed = held;
-        family.held = undefined;
-        family.recoveringInstance = undefined;
-        this.setState(family, "crashLoop");
-        return;
-      }
-    } else if (kind === "manual") {
-      family.crashCount = 0;
-      family.crashed = undefined;
-    }
-    family.held = held;
-    this.setState(family, "restarting");
-    // Nothing the old process started may still act when the new one reports the interruption.
-    const ending = family.childrenEnding;
-    if (ending) {
-      await ending;
-      if (family.held !== held || this.processOf(family)) return;
-    }
-    const instance = this.startProcess(family, "restarting");
-    family.recoveringInstance = instance;
-    try {
-      await instance.client.ready;
-      const queuedOf = (ref: SessionRef) => held.queued.get(sessionKeyOf(ref)) ?? [];
-      const inUse = refs.filter(
-        (ref) =>
-          held.inUse.has(sessionKeyOf(ref)) ||
-          this.options.threads.isInUse(ref) ||
-          queuedOf(ref).length > 0 ||
-          held.running.some((entry) => sessionKeyOf(entry) === sessionKeyOf(ref)),
-      );
-      for (const ref of inUse) {
-        if (!this.isCurrent(family, instance)) return;
-        const key = sessionKeyOf(ref);
-        try {
-          this.pushConfig(instance, ref);
-          await instance.client.request("openSession", [ref]);
-          instance.opened.set(key, ref);
-          // The queue goes back before the watch, so main never sees it empty.
-          const queued = queuedOf(ref);
-          if (queued.length > 0) {
-            await instance.client
-              .request("replaceQueuedMessages", [ref, queued])
-              .catch((error: unknown) => {
-                if (error instanceof RuntimeExitedError) throw error;
-                this.options.log?.("re-applying queued messages failed", error);
-              });
-          }
-          // A re-applied queue is watched even with no listener, so main's queue comes from this
-          // process from now on, and a later crash never replays a message it started.
-          if (queued.length > 0 || this.listeners.has(key) || held.watched.has(key)) {
-            await this.watch(instance, ref);
-          }
-          if (!this.isCurrent(family, instance)) return;
-          held.queued.delete(key);
-        } catch (error) {
-          if (error instanceof RuntimeExitedError) return;
-          this.options.log?.(`reopening ${key} failed`, error);
-        }
-      }
-      for (const ref of [...held.running]) {
-        if (!this.isCurrent(family, instance)) return;
-        await instance.client
-          .request("appendThreadNote", [ref, INTERRUPTED_NOTE])
-          .catch((error: unknown) => {
-            if (error instanceof RuntimeExitedError) throw error;
-            this.options.log?.("saving the interrupted note failed", error);
-          });
-        // Saved once: a later crash does not add it again.
-        held.running = held.running.filter((entry) => sessionKeyOf(entry) !== sessionKeyOf(ref));
-      }
-    } catch (error) {
-      if (!(error instanceof RuntimeExitedError)) this.options.log?.("recovery failed", error);
-      return;
-    }
-    if (!this.isCurrent(family, instance)) return;
-    family.held = undefined;
-    family.recoveringInstance = undefined;
-    if (family.state === "busy") this.signalChange(family);
-    else this.setState(family, "ready");
-  }
-
-  private processOf(family: Family): Instance | undefined {
-    return family.process;
-  }
-
-  private isCurrent(family: Family, instance: Instance): boolean {
-    return family.process === instance;
-  }
-
   // ----------------------------------------------------------- user actions
 
   /** Restart pi for a busy family, or Restart after the crash guard stopped restarts. */
@@ -817,113 +672,82 @@ export class RuntimeRouter {
     if (family.state === "busy" && family.process) {
       family.process.endedByUser = true;
       family.process.client.kill("SIGKILL");
-    } else if (family.state === "crashLoop" && family.crashed) {
-      this.recover(family, family.crashed, "manual").catch((error: unknown) =>
-        this.options.log?.("recovery failed", error),
-      );
+    } else if (family.state === "crashLoop") {
+      family.crashCount = 0;
+      this.setState(family, "stopped");
     }
   }
 
-  // ------------------------------------------------------------------ idle
+  // ------------------------------------------------------------------ stop
 
-  /** Call when a thread's use may have changed: shown, running, queued, or a question. */
-  usageChanged(): void {
-    for (const family of this.families.values()) this.evaluateIdle(family);
+  /** The thread was archived: when no thread of its family is left unarchived, stop the family. */
+  async archived(ref: SessionRef): Promise<void> {
+    const key = this.familyKeyOf(ref);
+    const family = this.families.get(key);
+    if (!family?.process || !this.options.hasUnarchivedThread) return;
+    if (await this.options.hasUnarchivedThread(key)) return;
+    this.stopInstance(family.process, STOP_BUDGET_MS);
   }
 
-  private familyInUse(family: Family): boolean {
-    if (family.inFlight > 0) return true;
-    for (const ref of family.refs.values()) {
-      if (this.options.threads.isInUse(ref)) return true;
-    }
-    return false;
-  }
-
-  private cancelIdle(family: Family): void {
-    if (family.idleTimer === undefined) return;
-    this.clock.clearTimeout(family.idleTimer);
-    family.idleTimer = undefined;
-  }
-
-  private evaluateIdle(family: Family): void {
-    if (family.kind === "workspace") return;
-    // Already asked to stop: it is closing its sessions and must not be asked again.
-    if (family.process?.expected) return;
-    if (!family.process || (family.state !== "ready" && family.state !== "busy")) {
-      this.cancelIdle(family);
-      return;
-    }
-    if (this.familyInUse(family)) {
-      this.cancelIdle(family);
-      return;
-    }
-    if (family.idleTimer !== undefined) return;
-    family.idleTimer = this.clock.setTimeout(() => {
-      family.idleTimer = undefined;
-      if (this.familyInUse(family) || !family.process) return;
-      this.stopFamily(family);
-    }, this.options.idleGraceMs);
-  }
-
-  private stopFamily(family: Family): void {
-    const instance = family.process;
-    if (!instance || instance.expected) return;
+  /**
+   * Asks a process to stop once: it closes its sessions, ends its process groups and exits. One
+   * still alive after `budgetMs` is killed, and its groups are ended as after a crash.
+   */
+  private stopInstance(instance: Instance, budgetMs: number): void {
+    if (instance.expected || instance.client.exited) return;
     instance.expected = true;
+    if (!instance.ready) {
+      // It holds no session yet: nothing to close.
+      instance.forced = true;
+      instance.client.kill("SIGKILL");
+      return;
+    }
     instance.client.shutdown();
+    const timer = this.clock.setTimeout(() => {
+      if (instance.client.exited) return;
+      instance.forced = true;
+      instance.client.kill("SIGKILL");
+    }, budgetMs);
+    instance.exited.then(() => this.clock.clearTimeout(timer)).catch(() => undefined);
   }
 
-  /** Quit: asks every process to stop, and kills the ones still alive when `budgetMs` has passed. */
+  /** Quit: stops every process within `budgetMs`, and ends every family's lost children. */
   async shutdownAll(budgetMs: number): Promise<void> {
     this.quitting = true;
     const families = [...this.families.values(), ...(this.workspace ? [this.workspace] : [])];
     const instances = families
       .map((family) => family.process)
       .filter((instance): instance is Instance => instance !== undefined);
-    if (instances.length > 0) await this.stopAll(instances, budgetMs);
-    // Every family's children end with the app, also those of a process that stopped earlier.
+    for (const instance of instances) this.stopInstance(instance, budgetMs);
+    await Promise.all(instances.map((instance) => instance.exited));
     await Promise.all(families.map((family) => family.childrenEnding));
-  }
-
-  private async stopAll(instances: readonly Instance[], budgetMs: number): Promise<void> {
-    await new Promise<void>((resolve) => {
-      let remaining = instances.length;
-      const timer = this.clock.setTimeout(() => {
-        for (const instance of instances) instance.client.kill("SIGKILL");
-      }, budgetMs);
-      for (const instance of instances) {
-        instance.expected = true;
-        instance.client.shutdown();
-        instance.handle.onExit(() => {
-          remaining -= 1;
-          if (remaining === 0) {
-            this.clock.clearTimeout(timer);
-            resolve();
-          }
-        });
-        if (instance.client.exited) {
-          remaining -= 1;
-        }
-      }
-      if (remaining === 0) {
-        this.clock.clearTimeout(timer);
-        resolve();
-      }
-    });
   }
 
   // ----------------------------------------------------------------- status
 
   statusOf(ref: SessionRef): RuntimeStatus | undefined {
     const family = this.families.get(this.familyKeyOf(ref));
-    switch (family?.state) {
+    return family ? this.statusOfFamily(family) : undefined;
+  }
+
+  private statusOfFamily(family: Family): RuntimeStatus | undefined {
+    switch (family.state) {
       case "starting":
-      case "restarting":
+        return family.afterCrash ? "restarting" : "starting";
+      case "crashed":
+        return family.unexpected ? "stoppedUnexpectedly" : undefined;
       case "busy":
       case "crashLoop":
         return family.state;
       default:
         return undefined;
     }
+  }
+
+  /** The workspace runtime's status, for Settings. */
+  workspaceStatus(): "starting" | "restarting" | undefined {
+    const status = this.workspace ? this.statusOfFamily(this.workspace) : undefined;
+    return status === "starting" || status === "restarting" ? status : undefined;
   }
 
   /**
@@ -952,13 +776,7 @@ export class RuntimeRouter {
 
   /** Whether any family shows a status now. */
   hasStatus(): boolean {
-    return [...this.families.values()].some(
-      (family) =>
-        family.state === "starting" ||
-        family.state === "restarting" ||
-        family.state === "busy" ||
-        family.state === "crashLoop",
-    );
+    return [...this.families.values()].some((family) => this.statusOfFamily(family));
   }
 
   /** What the app reports for tests and diagnostics. */

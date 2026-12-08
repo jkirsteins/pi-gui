@@ -99,12 +99,14 @@ export class RuntimeDriver {
     return this.forSession(ref, "openSession", ref);
   }
 
-  archiveSession(ref: SessionRef): Promise<void> {
-    return this.forSession(ref, "archiveSession", ref);
+  async archiveSession(ref: SessionRef): Promise<void> {
+    await this.forSession(ref, "archiveSession", ref);
+    await this.router.archived(ref);
   }
 
-  archiveSessionIfIdle(ref: SessionRef): Promise<void> {
-    return this.forSession(ref, "archiveSessionIfIdle", ref);
+  async archiveSessionIfIdle(ref: SessionRef): Promise<void> {
+    await this.forSession(ref, "archiveSessionIfIdle", ref);
+    await this.router.archived(ref);
   }
 
   unarchiveSession(ref: SessionRef): Promise<void> {

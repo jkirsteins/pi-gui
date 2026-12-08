@@ -123,7 +123,8 @@ export interface SessionRecord {
  * What the thread view shows while its family's runtime process cannot answer:
  * starting, restarting after a crash or restart, busy (blocked), or crash-looping.
  */
-export type RuntimeStatus = "starting" | "restarting" | "busy" | "crashLoop";
+export type RuntimeStatus =
+  "starting" | "restarting" | "stoppedUnexpectedly" | "busy" | "crashLoop";
 
 export type OrchestrationChildThreadStatus =
   "queued" | "running" | "waiting" | "complete" | "failed";
@@ -535,6 +536,8 @@ export interface DesktopAppState {
   readonly collapsedWorkspaceIds: readonly string[];
   readonly enableTransparency: boolean;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
+  /** Set while the workspace runtime, which Settings reads from, is not ready. */
+  readonly workspaceRuntimeStatus?: "starting" | "restarting";
   readonly revision: number;
   readonly lastError?: string;
   /** Set only on the answer to the request whose own work failed; never stored or pushed. */

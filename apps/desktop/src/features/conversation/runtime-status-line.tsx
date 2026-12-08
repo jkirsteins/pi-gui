@@ -26,7 +26,9 @@ export function RuntimeStatusLine({
         ? t("runtime.restarting")
         : status === "busy"
           ? t("runtime.busy")
-          : t("runtime.crashLoop");
+          : status === "stoppedUnexpectedly"
+            ? t("runtime.stoppedUnexpectedly")
+            : t("runtime.crashLoop");
   const action =
     status === "busy"
       ? t("runtime.restartPi")

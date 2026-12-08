@@ -1,7 +1,6 @@
 export const RUNTIME_CONFIG_ENV = "PI_GUI_RUNTIME_CONFIG";
 export const PROCESS_ROLE_ENV = "PI_GUI_PROCESS_ROLE";
 export const START_GATE_ENV = "PI_APP_TEST_RUNTIME_START_GATE";
-export const IDLE_GRACE_ENV = "PI_APP_RUNTIME_IDLE_GRACE_MS";
 
 /** Everything a runtime process needs that main does not change while it runs. */
 export interface RuntimeStaticConfig {

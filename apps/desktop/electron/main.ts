@@ -19,7 +19,6 @@ import {
 } from "@pi-gui/pi-sdk-driver";
 import { createMainHostHandlers } from "./runtime/main-host-handlers";
 import { createRuntimeSpawner } from "./runtime/spawn-runtime";
-import { IDLE_GRACE_ENV } from "./runtime/runtime-config";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -1127,7 +1126,6 @@ app
     protocol.handle(DESKTOP_EXTENSION_SCHEME, (request) =>
       extensionViews.assetResponse(request.url),
     );
-    const idleGraceOverride = Number(process.env[IDLE_GRACE_ENV]);
     const spawnRuntime = createRuntimeSpawner({
       entryPath: runtimeEntryPath,
       baseConfig: {
@@ -1162,13 +1160,10 @@ app
       getWindow: () => mainWindow,
       shouldKeepSessionDialogs: (sessionRef) =>
         windowOwner?.isSessionVisibleInAnotherWindow(sessionRef) ?? false,
-      isSessionShown: (sessionRef) => Boolean(windowOwner?.windowShowingSession(sessionRef)),
       runtime: {
         spawn: spawnRuntime,
         hostHandlers,
         claudeBridgeBundled,
-        idleGraceMs:
-          Number.isFinite(idleGraceOverride) && idleGraceOverride >= 0 ? idleGraceOverride : 60_000,
         onProcessLost: (refs) => {
           for (const ref of refs) {
             extensionViewOwner?.dropTarget(ref).catch(() => undefined);

@@ -349,6 +349,7 @@ export const en = {
   "runtime.restarting": "Restarting pi...",
   "runtime.busy": "pi is busy",
   "runtime.restartPi": "Restart pi",
+  "runtime.stoppedUnexpectedly": "pi stopped unexpectedly",
   "runtime.crashLoop": "The pi runtime keeps crashing",
   "runtime.restart": "Restart",
 } as const;

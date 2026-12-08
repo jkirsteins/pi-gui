@@ -221,7 +221,6 @@ export interface DesktopRuntimeOptions {
   /** Main's answers to calls from the runtime, besides the catalog's. */
   readonly hostHandlers: Readonly<Record<string, HostHandler>>;
   readonly claudeBridgeBundled: boolean;
-  readonly idleGraceMs: number;
   readonly clock?: RouterClock;
   readonly onProcessLost?: (refs: readonly SessionRef[]) => void;
 }
@@ -235,8 +234,6 @@ export interface DesktopAppStoreOptions {
   readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
   /** How main reaches the runtime processes that run pi. */
   readonly runtime: DesktopRuntimeOptions;
-  /** Whether a window shows the thread; a shown thread keeps its runtime process. */
-  readonly isSessionShown?: (sessionRef: SessionRef) => boolean;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
@@ -383,7 +380,6 @@ export class DesktopAppStore {
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
     const runtime = options.runtime;
     this.builtinNames = builtinIdentities({ claudeBridgeBundled: runtime.claudeBridgeBundled });
-    const isSessionShown = options.isSessionShown ?? (() => false);
     this.runtimeRouter = new RuntimeRouter({
       spawn: runtime.spawn,
       ...(runtime.clock ? { clock: runtime.clock } : {}),
@@ -422,35 +418,39 @@ export class DesktopAppStore {
           : undefined;
       },
       threads: {
-        isInUse: (sessionRef) =>
-          isSessionShown(sessionRef) ||
-          this.isSelectedSession(sessionRef) ||
-          this.sessionFromState(sessionRef)?.status === "running" ||
-          this.getQueuedComposerMessages(sessionRef).length > 0 ||
-          (this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs
-            .length ?? 0) > 0,
         isRunning: (sessionRef) => this.sessionFromState(sessionRef)?.status === "running",
-        queuedMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
-        closeQuestions: (refs) => this.dropQuestionsOfExitedRuntime(refs),
-        markNotRunning: (sessionRef) => this.markSessionInterrupted(sessionRef),
+      },
+      hasUnarchivedThread: async (familyKey) => {
+        const { sessions } = await this.catalogStore.sessions.listSessions();
+        return sessions.some(
+          (entry) =>
+            !entry.archivedAt && this.runtimeRouter.familyKeyOf(entry.sessionRef) === familyKey,
+        );
       },
       onEvent: async () => undefined,
       onStatusChanged: () => {
         this.emit();
       },
-      onProcessLost: (refs, expected) => {
-        // A stopped family's threads are closed; opening one again opens and watches it anew.
-        // After a crash the router reopens and re-watches them itself.
-        if (expected) {
+      onProcessLost: (refs, cause) => {
+        if (cause !== "stop") {
+          // Nobody can answer the dead process's questions, its turns are over, and its queue is
+          // handed back to the user: nothing is ever sent again on its own.
+          this.dropQuestionsOfExitedRuntime(refs);
           for (const sessionRef of refs) {
-            const key = sessionKey(sessionRef);
-            this.sessionState.sessionSubscriptions.get(key)?.();
-            this.sessionState.sessionSubscriptions.delete(key);
+            this.moveQueuedMessagesToDraft(sessionRef);
+            if (this.sessionFromState(sessionRef)?.status === "running") {
+              this.markSessionInterrupted(sessionRef);
+            }
           }
+        }
+        // The family's threads are closed; opening one again opens and watches it anew.
+        for (const sessionRef of refs) {
+          const key = sessionKey(sessionRef);
+          this.sessionState.sessionSubscriptions.get(key)?.();
+          this.sessionState.sessionSubscriptions.delete(key);
         }
         runtime.onProcessLost?.(refs);
       },
-      idleGraceMs: runtime.idleGraceMs,
       log: (message, error) => console.warn(`[runtime] ${message}`, error),
     });
     // The hub exited: every runtime's sessions drop its addresses and ask for new ones.
@@ -803,9 +803,31 @@ export class DesktopAppStore {
 
   async initialize(): Promise<void> {
     if (!this.initPromise) {
-      this.initPromise = this.initializeInternal();
+      this.initPromise = this.initializeInternal().then(() => this.startStartupSync());
     }
     return this.initPromise;
+  }
+
+  private startupSyncTargets: [string, string | undefined][] = [];
+
+  /** Syncs the startup workspaces in the background, then refreshes the state. */
+  private startStartupSync(): void {
+    const targets = this.startupSyncTargets.splice(0);
+    if (targets.length === 0) return;
+    void (async () => {
+      const diagnostics = await Promise.all(
+        targets.map(([workspacePath, displayName]) =>
+          this.syncStartupWorkspace(workspacePath, displayName),
+        ),
+      );
+      await this.refreshState({ refreshWorktrees: true, markSelectedSessionViewed: false });
+      this.publishStartupDiagnostics([
+        ...this.state.startupDiagnostics,
+        ...diagnostics.filter((diagnostic): diagnostic is StartupDiagnostic => Boolean(diagnostic)),
+      ]);
+    })().catch((error: unknown) => {
+      console.error("[app-store] startup workspace sync failed", error);
+    });
   }
 
   async getState(): Promise<DesktopAppState> {
@@ -2722,16 +2744,8 @@ export class DesktopAppStore {
         workspacesToSync.set(ws.path, ws.displayName);
       }
 
-      const syncDiagnostics = await Promise.all(
-        [...workspacesToSync.entries()].map(([workspacePath, displayName]) =>
-          this.syncStartupWorkspace(workspacePath, displayName),
-        ),
-      );
-      startupDiagnostics.push(
-        ...syncDiagnostics.filter((diagnostic): diagnostic is StartupDiagnostic =>
-          Boolean(diagnostic),
-        ),
-      );
+      // Scanning session files runs in the workspace runtime; the window must not wait for it.
+      this.startupSyncTargets = [...workspacesToSync.entries()];
 
       await this.refreshState({
         selectedWorkspaceId: persisted.selectedWorkspaceId,
@@ -4866,13 +4880,17 @@ export class DesktopAppStore {
     for (const listener of this.listeners) {
       listener(snapshot);
     }
-    this.runtimeRouter.usageChanged();
     this.runtimeRouter.configChanged();
     return snapshot;
   }
 
   /** Projects each family's runtime status onto its threads. */
-  private withRuntimeStatus(state: DesktopAppState): DesktopAppState {
+  private withRuntimeStatus(input: DesktopAppState): DesktopAppState {
+    const workspaceStatus = this.runtimeRouter.workspaceStatus();
+    const { workspaceRuntimeStatus: _previous, ...rest } = input;
+    const state: DesktopAppState = workspaceStatus
+      ? { ...rest, workspaceRuntimeStatus: workspaceStatus }
+      : rest;
     const active = this.runtimeRouter.hasStatus();
     if (!active && !this.projectedRuntimeStatus) {
       return state;
@@ -4946,7 +4964,6 @@ export class DesktopAppStore {
           ...(this.sessionState.sessionUsageBySession.get(key)
             ? { usage: this.sessionState.sessionUsageBySession.get(key) }
             : {}),
-          queuedMessages: this.getQueuedComposerMessages(sessionRef),
         },
       },
       key,
@@ -4978,6 +4995,33 @@ export class DesktopAppStore {
   /** Test mode: one request to a thread's runtime process, to drain the channel before it. */
   async roundTripForTest(sessionRef: SessionRef): Promise<void> {
     await this.runtimeRouter.request(sessionRef, "getSessionSchemaInfo", [sessionRef]);
+  }
+
+  /**
+   * Hands a lost process's queued messages back to the user: their texts go after the draft,
+   * each separated by a blank line, their attachments join the composer's, and the queue empties.
+   */
+  private moveQueuedMessagesToDraft(sessionRef: SessionRef): void {
+    const queued = this.getQueuedComposerMessages(sessionRef);
+    if (queued.length === 0) return;
+    const key = sessionKey(sessionRef);
+    const draft = [
+      this.sessionState.composerDraftsBySession.get(key) ?? "",
+      ...queued.map((m) => m.text),
+    ]
+      .filter((part) => part.trim())
+      .join("\n\n");
+    this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
+    const attachments = queued.flatMap((message) => message.attachments);
+    if (attachments.length > 0) {
+      this.sessionState.composerAttachmentsBySession.set(key, [
+        ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
+        ...attachments,
+      ]);
+    }
+    this.sessionState.queuedComposerMessagesBySession.delete(key);
+    this.sessionState.queuedComposerEditsBySession.delete(key);
+    this.emit();
   }
 
   /** The runtime processes now running, for tests and diagnostics. */
