@@ -1431,3 +1431,60 @@ test("a crash ends the shell commands its family's process started", async () =>
     await tearDown(rig);
   }
 });
+
+/** Runs a user shell command that leaves `sleep 300` running in the background; its pid. */
+async function leaveBackgroundSleep(rig: Rig, title: string): Promise<number> {
+  const pidFile = rig.file(`${title.replace(/\W/g, "-")}-sleep-pid`);
+  await send(
+    rig.window,
+    `!sleep 300 </dev/null >/dev/null 2>&1 & echo $! > ${JSON.stringify(pidFile)}`,
+  );
+  await expect.poll(() => existsSync(pidFile)).toBe(true);
+  await expect.poll(async () => (await readFile(pidFile, "utf8")).trim().length).toBeGreaterThan(0);
+  const pid = Number((await readFile(pidFile, "utf8")).trim());
+  expect(alive(pid)).toBe(true);
+  // The shell command itself has finished; only its background process is left.
+  const id = await sessionIdOf(rig.window, title);
+  await expect
+    .poll(
+      async () =>
+        (await getDesktopState(rig.window)).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === id)?.status,
+    )
+    .toBe("idle");
+  return pid;
+}
+
+test("a background process a shell command left behind ends when its family stops", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp({ env: { PI_APP_RUNTIME_IDLE_GRACE_MS: "0" } });
+  let sleepPid: number | undefined;
+  try {
+    await createNamedThread(rig.window, "Background stop");
+    const runtimePid = await familyPid(rig, "Background stop");
+    sleepPid = await leaveBackgroundSleep(rig, "Background stop");
+    await createNamedThread(rig.window, "Other family");
+    await expect.poll(() => alive(runtimePid)).toBe(false);
+    await expect.poll(() => alive(sleepPid!)).toBe(false);
+  } finally {
+    if (sleepPid && alive(sleepPid)) process.kill(sleepPid, "SIGKILL");
+    await tearDown(rig);
+  }
+});
+
+test("a background process a shell command left behind ends when its family crashes", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  let sleepPid: number | undefined;
+  try {
+    await createNamedThread(rig.window, "Background crash");
+    sleepPid = await leaveBackgroundSleep(rig, "Background crash");
+    await send(rig.window, "tool crash_runtime");
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    expect(alive(sleepPid)).toBe(false);
+  } finally {
+    if (sleepPid && alive(sleepPid)) process.kill(sleepPid, "SIGKILL");
+    await tearDown(rig);
+  }
+});

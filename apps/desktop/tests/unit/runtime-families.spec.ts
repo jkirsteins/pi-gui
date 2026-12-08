@@ -133,8 +133,9 @@ class FakeProcess implements RuntimeProcessHandle {
           }),
         );
       };
-      if (this.world.holdMethods.has(request.method)) this.held.set(request.id, respond);
-      else respond();
+      if (this.world.holdMethods.has(request.method) || this.world.holdWhen?.(this, request)) {
+        this.held.set(request.id, respond);
+      } else respond();
     }
   }
 
@@ -151,8 +152,13 @@ class FakeProcess implements RuntimeProcessHandle {
 class World {
   readonly clock = new FakeClock();
   protocolVersion = 1;
+  holdWhen?: (process: FakeProcess, request: { method: string; params: unknown[] }) => boolean;
   /** Questions and dialogs waiting for an answer in main, by thread. */
   readonly questions = new Map<string, string[]>();
+  /** The machine's processes as the router's inspection sees them. */
+  table: { pid: number; pgid: number; startTime: string }[] = [];
+  readonly inspections: number[] = [];
+  readonly signals: ({ pid: number } | { pgid: number })[] = [];
   onRequest?: (process: FakeProcess, request: { method: string; params: unknown[] }) => void;
   private nextCallId = 1000;
   /** A call the runtime makes into main, as `process` sends it. */
@@ -227,6 +233,13 @@ class World {
         this.statusChanges.push(this.spawned.length);
       },
       idleGraceMs: 60_000,
+      inspectProcesses: async () => {
+        this.inspections.push(this.table.length);
+        return this.table.map((entry) => ({ ...entry }));
+      },
+      signal: (target) => {
+        this.signals.push(target);
+      },
       ...overrides,
     });
     return this.router;
@@ -538,6 +551,7 @@ test("a crash reopens the family's sessions and ends running turns as interrupte
     "watchSession",
     "openSession",
     "replaceQueuedMessages",
+    "watchSession",
     "openSession",
     "appendThreadNote",
   ]);
@@ -608,6 +622,7 @@ test("a user restart kills only its family and recovers it like a crash", async 
     "openSession",
     "openSession",
     "replaceQueuedMessages",
+    "watchSession",
     "appendThreadNote",
   ]);
   expect(replacement.methods()).not.toContain("sendUserMessage");
@@ -915,26 +930,6 @@ test("a new process that blocks while its sessions reopen shows busy and can be 
   expect(router.statusOf(ref("a"))).toBeUndefined();
 });
 
-test("a process that is lost has the children it still runs ended", async () => {
-  const world = new World();
-  const ended: { pid: number; group: boolean }[] = [];
-  world.makeRouter({ endChildProcess: (pid, group) => ended.push({ pid, group }) });
-  await open(world, "a");
-  const [first] = world.processes();
-  world.call(first!, "runtime.childStarted", [{ pid: 501, group: true }]);
-  world.call(first!, "runtime.childStarted", [{ pid: 502, group: false }]);
-  world.call(first!, "runtime.childStarted", [{ pid: 503, group: false }]);
-  world.call(first!, "runtime.childExited", [503]);
-  await flush();
-  expect(ended).toEqual([]);
-  first!.crash();
-  await flush();
-  expect(ended).toEqual([
-    { pid: 501, group: true },
-    { pid: 502, group: false },
-  ]);
-});
-
 test("a change to main's settings reaches running processes without waiting for a request", async () => {
   const world = new World();
   let disabled: string[] = [];
@@ -977,4 +972,261 @@ test("a family asked to stop is asked once, while it closes its sessions", async
   world.clock.advance(1);
   await flush();
   expect(first!.messages.filter((m) => m.kind === "shutdown")).toHaveLength(1);
+});
+
+// ---------------------------------------------------------------- child processes
+
+/** A family whose process reported children, as `runtime.childStarted` and `childExited`. */
+async function withChildren(world: World, router: RuntimeRouter) {
+  await open(world, "a");
+  const [first] = world.processes();
+  const started = async (pid: number, group: boolean) => {
+    world.call(first!, "runtime.childStarted", [{ pid, group }]);
+    await flush();
+  };
+  const exited = async (pid: number) => {
+    world.call(first!, "runtime.childExited", [pid]);
+    await flush();
+  };
+  void router;
+  return { first: first!, started, exited };
+}
+
+test("a process group whose leader exited is ended when its family stops or crashes", async () => {
+  for (const how of ["stop", "crash"] as const) {
+    const world = new World();
+    const router = world.makeRouter({ idleGraceMs: 0 });
+    // A shell command that left `sleep 300 &` behind: the shell (leader) exits, sleep stays.
+    world.table = [{ pid: 700, pgid: 700, startTime: "t700" }];
+    const { first, started, exited } = await withChildren(world, router);
+    await started(700, true);
+    world.table = [{ pid: 701, pgid: 700, startTime: "t701" }];
+    await exited(700);
+    if (how === "stop") {
+      world.inUse.delete(keyOf("a"));
+      router.usageChanged();
+      world.clock.advance(1);
+    } else {
+      first.crash();
+    }
+    await flush();
+    expect(world.signals, how).toEqual([{ pgid: 700 }]);
+  }
+});
+
+test("a process group leader whose pid was reused is not signalled", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.table = [{ pid: 700, pgid: 700, startTime: "t700" }];
+  const { first, started } = await withChildren(world, router);
+  await started(700, true);
+  // The group ended and an unrelated process got pid 700, as the leader of its own group.
+  world.table = [{ pid: 700, pgid: 700, startTime: "other" }];
+  first.crash();
+  await flush();
+  expect(world.signals).toEqual([]);
+});
+
+test("a process group with no member left is not signalled", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.table = [{ pid: 700, pgid: 700, startTime: "t700" }];
+  const { first, started, exited } = await withChildren(world, router);
+  await started(700, true);
+  world.table = [];
+  await exited(700);
+  first.crash();
+  await flush();
+  expect(world.signals).toEqual([]);
+});
+
+test("a single child whose pid was reused is not signalled, and a live one is", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.table = [
+    { pid: 800, pgid: 1, startTime: "t800" },
+    { pid: 801, pgid: 1, startTime: "t801" },
+  ];
+  const { first, started } = await withChildren(world, router);
+  await started(800, false);
+  await started(801, false);
+  world.table = [
+    { pid: 800, pgid: 1, startTime: "reused" },
+    { pid: 801, pgid: 1, startTime: "t801" },
+  ];
+  first.crash();
+  await flush();
+  expect(world.signals).toEqual([{ pid: 801 }]);
+});
+
+test("records of children that are gone are pruned once a family has many", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.table = Array.from({ length: 70 }, (_, index) => ({
+    pid: 1000 + index,
+    pgid: 1,
+    startTime: `t${index}`,
+  }));
+  const { first, started } = await withChildren(world, router);
+  for (let index = 0; index < 64; index += 1) await started(1000 + index, false);
+  // All but one of them are gone, without their exit being reported.
+  world.table = [{ pid: 1000, pgid: 1, startTime: "t0" }, ...world.table.slice(64)];
+  const before = world.inspections.length;
+  expect(router.processes()[0]!.children).toBe(64);
+  await started(1064, false);
+  expect(world.inspections.length).toBe(before + 1);
+  expect(router.processes()[0]!.children).toBe(2);
+  first.crash();
+  await flush();
+  // Only the live ones are left to end: the survivor and the newest.
+  expect(world.signals).toEqual([{ pid: 1000 }, { pid: 1064 }]);
+  expect(world.inspections.at(-1)).toBe(world.table.length);
+});
+
+// ---------------------------------------------------------------- recovery across restarts
+
+test("a new process with another protocol version during recovery fails the waiting request, and the next request resumes the recovery", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  router.subscribe(ref("a"), () => undefined);
+  await open(world, "a");
+  await flush();
+  world.running.add(keyOf("a"));
+  world.queued.set(keyOf("a"), [{ id: "m1" }]);
+  world.gated = true;
+  world.processes()[0]!.crash();
+  await flush();
+  const waiting = router.request(ref("a"), "getSessionTree", [ref("a")]);
+  const failed = expect(waiting).rejects.toThrow(/version 2.*version 1/);
+  await flush();
+  world.protocolVersion = 2;
+  world.processes()[1]!.sendReady();
+  await failed;
+  await flush();
+
+  world.protocolVersion = 1;
+  world.gated = false;
+  await router.request(ref("a"), "getSessionTree", [ref("a")]);
+  const third = world.processes()[2]!;
+  expect(third.methods()).toEqual([
+    "openSession",
+    "replaceQueuedMessages",
+    "watchSession",
+    "appendThreadNote",
+    "getSessionTree",
+  ]);
+  expect(third.requests.find((r) => r.method === "replaceQueuedMessages")!.params).toEqual([
+    ref("a"),
+    [{ id: "m1" }],
+  ]);
+  expect(router.statusOf(ref("a"))).toBeUndefined();
+  expect(router.crashCountOf(ref("a"))).toBe(1);
+});
+
+/** A sessionUpdated event from `process` that reports `queued` as the thread's queue. */
+function reportQueue(process: FakeProcess, id: string, queued: unknown[]): void {
+  process.emit({
+    kind: "event",
+    seq: 1,
+    subscription: keyOf(id),
+    event: {
+      type: "sessionUpdated",
+      sessionRef: ref(id),
+      timestamp: "t",
+      snapshot: { status: "running", queuedMessages: queued },
+    },
+  });
+}
+
+test("a message the new process already started is not sent again after a second crash", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.links.set(keyOf("b"), "a");
+  router.subscribe(ref("a"), (event) => {
+    if (event.type === "sessionUpdated") {
+      world.queued.set(keyOf("a"), [...(event.snapshot.queuedMessages ?? [])] as never);
+    }
+  });
+  await open(world, "a", "b");
+  await flush();
+  world.queued.set(keyOf("a"), [{ id: "q" }]);
+  // In the second process, a's follow-up starts as soon as it is watched; b's reopen hangs.
+  world.onRequest = (process, request) => {
+    if (process === world.processes()[1] && request.method === "watchSession") {
+      reportQueue(process, "a", []);
+    }
+  };
+  world.holdWhen = (process, request) =>
+    process === world.processes()[1] &&
+    request.method === "openSession" &&
+    (request.params[0] as { sessionId: string }).sessionId === "b";
+  world.processes()[0]!.crash();
+  await flush();
+  expect(world.queued.get(keyOf("a"))).toEqual([]);
+  world.processes()[1]!.crash();
+  await flush();
+  const replayed = world
+    .processes()
+    .flatMap((process) => process.requests.filter((r) => r.method === "replaceQueuedMessages"));
+  expect(replayed).toHaveLength(1);
+});
+
+test("a queue not yet re-applied when a second crash hits is re-applied once", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.links.set(keyOf("b"), "a");
+  await open(world, "a", "b");
+  world.queued.set(keyOf("a"), [{ id: "qa" }]);
+  world.queued.set(keyOf("b"), [{ id: "qb" }]);
+  world.holdWhen = (process, request) =>
+    process === world.processes()[1] &&
+    request.method === "openSession" &&
+    (request.params[0] as { sessionId: string }).sessionId === "b";
+  world.processes()[0]!.crash();
+  await flush();
+  world.processes()[1]!.crash();
+  await flush();
+  const forB = world
+    .processes()
+    .flatMap((process) =>
+      process.requests.filter(
+        (r) =>
+          r.method === "replaceQueuedMessages" &&
+          (r.params[0] as { sessionId: string }).sessionId === "b",
+      ),
+    );
+  expect(forB.map((r) => r.params[1])).toEqual([[{ id: "qb" }]]);
+  expect(router.statusOf(ref("a"))).toBeUndefined();
+});
+
+test("across two crashes the interrupted note is saved once per running thread", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.links.set(keyOf("c"), "a");
+  await open(world, "a", "c");
+  world.running.add(keyOf("a"));
+  world.running.add(keyOf("c"));
+  const noteFor = (request: { method: string; params: unknown[] }) =>
+    request.method === "appendThreadNote"
+      ? (request.params[0] as { sessionId: string }).sessionId
+      : undefined;
+  // In the second process a's note is saved, then the process crashes before c's.
+  world.holdWhen = (process, request) =>
+    process === world.processes()[1] && noteFor(request) === "c";
+  world.onRequest = (process, request) => {
+    if (process === world.processes()[1] && noteFor(request) === "c") {
+      setImmediate(() => process.crash());
+    }
+  };
+  world.processes()[0]!.crash();
+  await flush();
+  await flush();
+  expect(world.processes()).toHaveLength(3);
+  const saved = world
+    .processes()
+    .flatMap((process) =>
+      process.requests.filter((r) => noteFor(r) && !process.held.has(r.id)).map(noteFor),
+    );
+  expect(saved.sort()).toEqual(["a", "c"]);
+  expect(router.statusOf(ref("a"))).toBeUndefined();
 });
