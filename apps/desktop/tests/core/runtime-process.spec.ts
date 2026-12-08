@@ -604,8 +604,20 @@ test("a runtime crash restarts the family and marks the running turn interrupted
   try {
     await withDraft(rig, "Crash A");
     const before = await familyPid(rig, "Crash A");
-    await send(rig.window, "tool crash_runtime");
+    // The draft is typed while the turn runs, before the crash.
+    const go = await armCrash(rig, "draft");
     await rig.window.getByTestId("composer").fill("kept draft");
+    const crashId = await sessionIdOf(rig.window, "Crash A");
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(rig.window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.id === crashId)?.status,
+      )
+      .toBe("running");
+    expect(await familyPid(rig, "Crash A")).toBe(before);
+    await writeFile(go, "");
     await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
     await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
     await expect(reply(rig.window, "said: earlier exchange")).toBeVisible();
@@ -1105,6 +1117,10 @@ test("drafts, thread switching and an app restart work with runtime processes", 
       await selectSession(second.window, "Draft A");
       await expect(second.window.getByTestId("composer")).toHaveValue("a draft in A");
       await expect(reply(second.window, "said: history a")).toBeVisible();
+      await selectSession(second.window, "Draft B");
+      await expect(reply(second.window, "said: history b")).toBeVisible();
+      await selectSession(second.window, "Draft A");
+      await expect(second.window.getByTestId("composer")).toHaveValue("a draft in A");
       await send(second.window, "say after restart");
       await expect(reply(second.window, "said: after restart")).toBeVisible();
     } finally {
