@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-08T19:49:31Z'
+updated_date: '2026-12-08T19:51:17Z'
 labels:
   - desktop
   - performance
@@ -34,3 +35,9 @@ Direction: write the process start time in the start record (from `process.hrtim
 - [ ] #3 The report has a Startup section listing those milestones and the blocks that happened before the window was shown
 - [ ] #4 A core test with a test hook that blocks during startup sees the block attributed to a named startup section
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08: the user timed startup by hand at a couple of seconds from launch to a usable window, and expects it to be instant. Once this task gives startup numbers, file tasks for the largest startup steps.
+<!-- SECTION:NOTES:END -->
