@@ -428,3 +428,134 @@ test("the babysitter and the backlog instructions cover Plan tasks", () => {
   assert.ok(!backlog.includes("means starting its OpenSpec change"));
   assert.ok(backlog.includes("Plan task"));
 });
+
+function containsAll(text: string, phrases: string[]) {
+  for (const p of phrases) assert.ok(text.includes(p), `missing: ${p}`);
+}
+const lineWith = (text: string, phrase: string) => {
+  const line = text.split("\n").find((l) => l.includes(phrase));
+  assert.ok(line, `no line with: ${phrase}`);
+  return line;
+};
+
+test("the lead sends blocking findings through the designer and points the implementer at its plan", () => {
+  const lead = read("lead.md");
+  const review = section(lead, "Review");
+  containsAll(review, [
+    "Blocking findings go to the designer first, never straight to the implementer",
+    "word for word, with the fix round number",
+    "existing designer thread with `send_message_to_thread`",
+    "Send the implementer the findings the designer accepted",
+    "`Review fix round <N>`",
+    "Add no design choices of your own",
+    "If the designer accepted no finding, skip the implementer",
+    "At most 2 fix rounds, and each round goes through the designer",
+    "Never lower the bar",
+  ]);
+  assert.ok(!lead.includes("Blocking findings go to the implementer"));
+});
+
+test("the lead sends refuted findings to the reviewer and kept ones to the user", () => {
+  containsAll(section(read("lead.md"), "Review"), [
+    "designer's reasons for every refuted finding",
+    "withdraws each refuted finding or keeps it open",
+    "keeps after the designer refuted it goes to the user",
+    "the designer's reasons and the reviewer's answer",
+    "You do not decide it",
+    "If the user wants it fixed, it goes to the designer",
+    "send the user's words to the reviewer",
+    "Never drop a finding silently",
+  ]);
+});
+
+test("the designer checks each review finding and writes a decision-complete fix plan", () => {
+  const triage = section(read("designer.md"), "Review findings");
+  containsAll(triage, [
+    "claim to check, not an order",
+    "Reproduce it when you can",
+    "Do not agree without checking",
+    "Do not dismiss a finding you have not checked",
+    "Refute a finding only with evidence",
+    "the command you ran and its result",
+    "simpler design that removes the problem instead of patching it",
+    "Check that a fix is needed at all",
+    "decision-complete fix plan",
+    "never seen the code",
+    "the files and functions to change",
+    "the names and signatures",
+    "the test that proves the fix",
+    "Leave no choice open",
+  ]);
+  containsAll(lineWith(triage, "`## Review fix round <N>`"), [
+    "`tasks.md`",
+    "in a Plan task, at the end of the plan file",
+    "Do not change earlier sections",
+  ]);
+  containsAll(lineWith(triage, "`send_message_to_thread`"), [
+    "accepted or refuted",
+    "the section to point the implementer at",
+  ]);
+});
+
+test("a review fix that changes a scenario goes back through design", () => {
+  const line = lineWith(section(read("lead.md"), "Review"), "fix changes what a scenario says");
+  const at = ['stage: "design"', 'stage: "build"', 'stage: "pr"', 'stage: "review"'].map((p) => {
+    const i = line.indexOf(p);
+    assert.notEqual(i, -1, p);
+    return i;
+  });
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  assert.ok(line.includes("same fix round"));
+  containsAll(
+    lineWith(section(read("designer.md"), "Review findings"), "fix changes what a scenario says"),
+    ["do not edit the specs", "Report the scenario and its new wording", "back to design"],
+  );
+});
+
+test("the reviewer withdraws or keeps a refuted finding in its second pass", () => {
+  const text = read("reviewer.md");
+  containsAll(text.slice(text.indexOf("Second pass")), [
+    "For a finding the designer refuted, check the designer's reasons against the code",
+    "mark it `[x]` and append ` -- Withdrawn:",
+    "leave it `[ ]` and append ` -- Kept:",
+    "Withdraw only when the reasons show the finding was wrong, never to finish sooner",
+    "When the lead passes on the user's decision to close a finding you kept",
+    "` -- Closed by the user:",
+  ]);
+});
+
+test("the implementer follows the designer's review fix plan", () => {
+  containsAll(lineWith(read("implementer.md"), "Review fixes follow the designer's plan"), [
+    "`Review fix round <N>`",
+    "Fix one finding at a time, and write its test first",
+    "Do not choose another approach",
+    "report the problem to the lead",
+    "commit `tasks.md` with the fix",
+  ]);
+});
+
+test("the designer writes a minimum viable contract in simplified technical English", () => {
+  const text = read("designer.md");
+  containsAll(lineWith(text, "minimum viable contract"), [
+    "fewest requirements and scenarios",
+    "one scenario per behaviour, not one per sentence of a prompt",
+    "Merge scenarios that check the same behaviour",
+    "already exists and is already covered",
+    "a guard nobody asked for",
+    "one test, not a unit test plus a thread-level test",
+  ]);
+  containsAll(lineWith(text, "simplified technical English"), [
+    "the proposal",
+    "the design",
+    "the tasks",
+    "the specs and their scenarios",
+    "the plan file",
+    "short sentences",
+    "common words",
+    "one idea per sentence",
+    "active voice",
+    "em dashes",
+    "standard keyboard",
+  ]);
+  assert.doesNotMatch(text, /—/);
+});

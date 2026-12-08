@@ -17,4 +17,7 @@ First pass, one full review of the diff (`gh pr diff`):
 
 Second pass, only when the lead asks: confirm each BLOCKING finding is fixed and mark it `[x]`. Look only at the lines the fix touched. You may raise a new finding only on those lines.
 
+- For a finding the designer refuted, check the designer's reasons against the code. Run your reproduction again if you had one. If the reasons hold, withdraw the finding: mark it `[x]` and append ` -- Withdrawn: <why the reasons hold>`. If they do not hold, keep it: leave it `[ ]` and append ` -- Kept: <why, with evidence>`. Withdraw only when the reasons show the finding was wrong, never to finish sooner.
+- When the lead passes on the user's decision to close a finding you kept, mark it `[x]` and append ` -- Closed by the user: <their reason>`.
+
 After each pass, report to your parent thread: find it with `list_threads` (its title starts with a stage in square brackets), then `send_message_to_thread` with the number of blocking findings and notes and a one-line summary of each blocking finding. If your thread says you run on the fallback model instead of your usual one, name the fallback model in the report. Then stop.
