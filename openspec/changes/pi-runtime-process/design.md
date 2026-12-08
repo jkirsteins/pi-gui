@@ -123,6 +123,7 @@ The protocol is versioned and typed, and lives in `packages/pi-sdk-driver/src/pr
 ```ts
 type MainToRuntime =
   | { kind: "request"; id: number; method: RuntimeMethod; params: unknown[] }
+  | { kind: "cancelRequest"; id: number } // main aborted the signal it passed in params
   | { kind: "response"; id: number; ok: true; value: unknown }
   | { kind: "response"; id: number; ok: false; error: WireError }
   | { kind: "eventAck"; seq: number }
@@ -136,7 +137,7 @@ type RuntimeToMain =
   | { kind: "response"; id: number; ok: false; error: WireError }
   | { kind: "call"; id: number; method: HostMethod; params: unknown[] }
   | { kind: "cancel"; id: number } // the runtime aborted its own call
-  | { kind: "event"; seq: number; event: SessionDriverEvent }
+  | { kind: "event"; seq: number; event: SessionDriverEvent; subscription: string }
   | { kind: "pong"; n: number };
 
 interface WireError {
@@ -151,7 +152,8 @@ interface WireError {
   - `RuntimeMethod` is every `SessionDriver` method except `subscribe`, plus the `PiSdkDriver` extras main uses: `appendThreadNote`, `archiveSessionIfIdle`, `reloadSessionWhenIdle`, `getTranscript`, `getSessionSchemaInfo` and `getSessionFilePath`.
   - Further methods: `watchSession` / `unwatchSession` (replacing `subscribe`), `closeSessions`, the extension view methods (section 7) and, on the workspace runtime, the `RuntimeSupervisor` methods main uses.
   - `listMcpServers` becomes async. `builtinExtensionName` is computed in main from the built-in names it already knows.
-  - Main never cancels a request it sent: Stop is its own request (`cancelCurrentRun`). So version 1 has no main-to-runtime `cancel`.
+  - Stop is its own request (`cancelCurrentRun`). Some workspace runtime methods take callbacks and an `AbortSignal` (`login` callbacks, `runMcpCli`'s `onStdout` and `signal`). Main encodes a function in the params as `{ __fn: id }` and a signal as `{ __signal }`. The runtime turns a `__fn` into a function that calls main back (host method `callback`), and a `__signal` into a signal that aborts when main sends `cancelRequest` for that request.
+  - A request for a family whose process main has asked to stop (idle stop) is not sent to that process. It waits until the process has exited, then a new process starts and takes it. So no request reaches a process that is closing its sessions.
 - **Calls (runtime -> main).** `HostMethod` covers:
   - `catalog.*`: every `SessionFileCatalogStorage` method;
   - `turnCapture.boundary`: cancellable;
@@ -168,6 +170,7 @@ interface WireError {
   - Main runs each session's events through its own per-session queue and acks after its listeners finish.
   - This keeps today's backpressure: a session's next event waits for main. It also keeps per-session order: one ordered channel, and the driver already serialises per session.
   - Sessions do not block each other, because each session's queue awaits only its own acks.
+  - Each event carries `subscription`, the session key it was watched under. Main queues and delivers by that key, not by the event's own `sessionRef`. An extension that switches its pi runtime to a new session in place (`newSession`, `fork`) emits events for the new session under the old subscription, and main must still deliver them.
   - The 79 us round trip makes a per-event ack affordable: one streamed reply is hundreds of events, not hundreds of thousands.
 - **Errors.** Thrown errors become `WireError` and are rebuilt as `Error` with the same `name`, `message`, `code` and `details`. `SessionLeasedError` sends `holder` in `details`, and main's `isSessionLeasedError` already accepts `code === "SESSION_LEASED"`.
 - **Exit.** When the process exits, every waiting request rejects with `RuntimeExitedError` (`code: "RUNTIME_EXITED"`), and every waiting runtime-to-main call is dropped. Each process instance has its own channel object, so nothing from an exited instance can reach a later one.
@@ -177,7 +180,8 @@ interface WireError {
     - disabled built-ins;
     - enabled bundled MCP servers;
     - extension flag values per session;
-    - the static options: `agentDir`, `additionalSkillPaths`, `turnCaptureTimeoutMs`, the lifecycle root, `claudeBridgeBundled`, main's `execPath`, the test gates, and the MCP hub's address and access token from TASK-214 (section 14).
+    - the static options: `agentDir`, `additionalSkillPaths`, `turnCaptureTimeoutMs`, the lifecycle root, `claudeBridgeBundled`, main's `execPath` and the test gates. These static options travel once, at spawn, as JSON in the environment variable `PI_GUI_RUNTIME_CONFIG`; the pushed `config` messages carry the values that change.
+  - `sharedMcpLostGeneration`, raised by main each time its MCP hub is lost (section 14).
   - The first `config` arrives before any request. Updates go out whenever main changes one of these values, and the channel orders them before later requests.
   - Pushing keeps the driver's callbacks synchronous and leaves main as the owner. Main pushes extension flag values for a session before its first request to that family, and again when they change.
 
@@ -196,7 +200,8 @@ interface WireError {
   - `bundledClaudeBridge()` when enabled.
 - **Thread lookup.** A bridge method sends `{ cwd, sessionId }` taken from its `ExtensionContext`. Main resolves the thread with `findSessionRefByCwdAndSessionId`, as `sessionRefFromExtensionContext` does today, then runs the same store method it calls now.
 - **Notification muting.** `muteNotifications` becomes a call that needs no response.
-- **Schedule merge.** `updateScheduledTask` sends the tool's raw schedule fields instead of `resolveSchedule`. Main applies `parseRepeatSchedule(mergeScheduleFields(existing, fields))`.
+- **Schedule merge.** `updateScheduledTask` sends the tool's raw schedule fields (`scheduleFields`) instead of `resolveSchedule`. Main applies `parseRepeatSchedule(mergeScheduleFields(existing, fields))`.
+- **Calling thread's workspace.** A runtime knows the calling thread's folder and session id, not its pi-gui workspace id. Where a scheduled-task tool fills in the caller's workspace (`session_id: "current"`, or no `workspace_id`), the runtime sends the stand-in `@caller`, and main replaces it with the workspace it resolves from `{ cwd, sessionId }`.
 - **Test hooks.** The `runOrchestrationRuntimeTool` and `runScheduledTaskRuntimeTool` hooks keep testing main's handlers directly.
 - **Shared state.** The lifecycle plugin's `dock.ts` keeps its `globalThis` store per process. All of a session's extensions share its family process, so that store needs no change.
 - **Claude bridge environment.** The Claude bridge's write to `process.env` is one case of the process-wide state that now stays inside a family. The environment isolation scenario proves the general case.
@@ -213,7 +218,7 @@ interface WireError {
   A new runtime-side view host, next to `desktop-extension-bridge.ts`, keeps the declarations with their `backend` functions. It runs `declaration.backend()` and `createFacetHost`, and owns each connection's `createChordServerConnection`.
 
 - **Declarations.** `views.changed` carries declarations without `backend`: a runtime-assigned `declarationId`, `id`, `title`, `source`, and `frontend` as a string.
-- **Activation and connections.** Main asks the runtime to `views.activate(target, generation, declarationId)` once the assets pass validation. Main also asks it to `views.connect`, `views.receive` and `views.close`. Frame-bound messages come back as `views.message`.
+- **Activation and connections.** Main asks the runtime to `views.activate(target, generation, declarationId)` once the assets pass validation. Main also asks it to `views.connect`, `views.receive` and `views.close`, and `views.dispose` to dispose a backend whose view was removed, replaced or activated too late. When a thread's extensions are invalidated, the runtime revokes first and disposes its backends afterwards, so a stalled backend cannot hold up the invalidation. View requests go only to a running process: they never start one. Frame-bound messages come back as `views.message`.
 - **Limits.** The transport's message and pending limits stay where they are enforced today.
 
 ### 8. Process lifetime
@@ -227,7 +232,7 @@ interface WireError {
   - main has a request in flight for it.
 - **Stop.** Once no thread of the family has been in use for the grace period (60 s; `PI_APP_RUNTIME_IDLE_GRACE_MS` overrides it, and tests set 0):
   - main sends `shutdown`;
-  - the runtime closes every session, so `session_shutdown` handlers run and leases are released;
+  - the runtime closes every session (`closeAllSessions`, added to the driver), so `session_shutdown` handlers run and leases are released;
   - the runtime exits 0;
   - main marks that exit as expected.
 - **Unused families stop.** This changes today's behaviour, where background sessions stay open forever. An extension timer in a thread that nobody is using stops with its family.
@@ -269,7 +274,7 @@ interface WireError {
 
 - **Restart pi (user-requested restart).** The "Restart pi" button next to "pi is busy" calls a restart IPC for the family. Main then:
   1. records the family's current process instance as ended by the user, so its exit is expected and not counted as a crash;
-  2. kills it with `process.kill(pid, "SIGKILL")` (`TerminateProcess` on Windows);
+  2. kills it with `process.kill(pid, "SIGKILL")` (`TerminateProcess` on Windows), never with `utilityProcess.kill()`;
   3. on its exit, runs steps 1-3 and 5-6 of the crash path above, skipping step 4.
 
   The result for the user is the same as after a crash: a new process, sessions in use reopened, running turns ended with the saved interrupted note, nothing re-sent, drafts and queued messages kept. The crash count is neither raised nor reset. Main ignores a restart request for a family that is not busy or has no process.
@@ -408,21 +413,27 @@ This change **depends on TASK-214** (OpenSpec change `shared-mcp-servers`), whic
 - TASK-214 runs pi-gui's local MCP servers (the bundled Chrome DevTools server and the lifecycle's backlog server) once per scope in an MCP hub, a utility process that main starts.
 - It adds the driver option `sharedMcpServer(name, scopeKey)`. Main answers it with the hub URL and access token header that a session registers with `pi.registerMcpServer()`.
 
-This change keeps that working across the process boundary and does nothing more:
+This change keeps that working across the process boundary and does nothing more. As merged, TASK-214's option is `sharedMcpServer(request)`, where the request names a bundled server and the calling session (`{ sessionId, cwd }`), or carries an offer from the lifecycle's backlog server. It returns the address, or `undefined` to refuse.
 
-- `sharedMcpServer` becomes the runtime-to-main call `mcpHub.server`. Main answers it exactly as it answers the callback in TASK-214.
-- The hub's address and access token are part of the static runtime config (section 4), so the runtime has them before its first session starts.
+- `sharedMcpServer` becomes the runtime-to-main call `mcpHub.server`. Main answers it with `SharedMcpServers.sharedMcpServer`, exactly as the in-process callback did.
+- The answer is the whole address: the hub URL for that server and scope, and a `headers` object holding the access token. So the hub's port and token are **not** in the static runtime config; the runtime never needs them on their own.
+- In-process, a refusal was a synchronous `undefined`. Across the boundary the answer is asynchronous, so main rejects the call instead. Both callers already treat a rejection as a refusal and fall back to running the server as a local command of the session: `bundledMcpExtension` and the lifecycle's backlog offer. The only visible difference is a warning line in the runtime's log.
+- TASK-214's `onSharedMcpServersLost` (main saw the hub exit) reaches the runtimes as the config field `sharedMcpLostGeneration`. Main raises it and pushes it to every running process; the runtime calls its listeners when it grows, and sessions drop the old addresses and ask again.
+- The pushed list of bundled servers keeps each server's `scope`, which tells the session to ask for a hub address.
 - The hub belongs to main, not to any family. A family crash, restart or idle stop does not touch it. Its servers keep running for other families, and a restarted family reconnects.
 
 The scenario "A crash leaves shared MCP servers working" (runtime-recovery) checks this. Its test uses three things from TASK-214:
 
 - the test server fixture (`tests/helpers/pid-mcp-server.mjs`);
-- the test-mode bundled server switch;
-- the `mcpServers()` test hook.
+- the test-mode bundled server switch: `PI_APP_TEST_BUNDLED_MCP_SERVERS` with a `pid` entry whose `scope` is `"app"`; the model finds its `mcp__pid__whoami` tool with `tool_search`;
+- the `mcpServers()` test hook, which returns `{ name, scopeKey, pid }` per running copy; the copy with `scopeKey` `"answers"` only serves Settings and is left out.
 
 So the check needs the hub, and can pass only once TASK-214 is merged.
 
 ## Risks / Trade-offs
+
+- [Some pi code still loads in main] -> Main still imports the `@pi-gui/pi-sdk-driver` package, so the pi library is loaded there, but no extension code runs in main. Main also keeps three MCP operations that use pi's MCP classes and run no extension: Settings' status read of bundled servers (`readBundledMcpStatus`), and bundled server sign-in and sign-out. Thread title and workspace icon generation stay in main as designed (section 2).
+- [Visible change: a thread's first open after launch shows "Starting pi..." before its transcript] -> The transcript comes from the thread's runtime process, which starts on demand, so after launch the first thread shows "Starting pi..." and then its transcript, instead of the transcript at once.
 
 - [Memory: about 160 MB per running family plus the workspace runtime] -> Families stop when unused. Memory scales with active tasks, not threads. The number is in the proposal so the user can weigh it.
 - [First open of a family costs about 0.55 s warm, 0.9 s cold, before session load] -> "Starting pi..." shows during it. pi is no longer loaded in main at startup, which partly offsets it.
