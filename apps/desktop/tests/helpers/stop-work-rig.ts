@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { expect, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
@@ -7,6 +9,7 @@ import type { ScheduledTaskRecord } from "../../contracts/scheduled-tasks";
 import {
   getDesktopState,
   launchDesktop,
+  makeGitWorkspace,
   makeUserDataDir,
   runOrchestrationRuntimeTool,
   runScheduledTaskRuntimeTool,
@@ -57,11 +60,15 @@ export async function startStopWorkRig(options: {
   readonly envOverrides?: Readonly<Record<string, string | undefined>>;
   /** Runs once the agent dir is written and before the app starts, e.g. to seed sessions. */
   readonly seed?: (agentDir: string) => Promise<void>;
+  /** Further workspaces the app opens at start, after `workspacePath`. */
+  readonly extraWorkspaces?: readonly string[];
+  /** A user data folder to use instead of a new temporary one. */
+  readonly userDataDir?: string;
 }): Promise<StopWorkRig> {
   const server = await startScriptedOpenAiServer((request) =>
     isTitleRequest(request) ? { text: "Thread title" } : options.reply(request),
   );
-  const userDataDir = await makeUserDataDir();
+  const userDataDir = options.userDataDir ?? (await makeUserDataDir());
   const agentDir = join(userDataDir, "agent");
   await mkdir(agentDir, { recursive: true });
   await seedAgentDir(agentDir, {
@@ -102,7 +109,7 @@ export async function startStopWorkRig(options: {
   await options.seed?.(agentDir);
   const harness = await launchDesktop(userDataDir, {
     agentDir,
-    initialWorkspaces: [options.workspacePath],
+    initialWorkspaces: [options.workspacePath, ...(options.extraWorkspaces ?? [])],
     scrubProviderEnv: true,
     testMode: "background",
     ...(options.envOverrides ? { envOverrides: options.envOverrides } : {}),
@@ -207,4 +214,26 @@ export async function archiveFromSidebar(window: Page, title: string): Promise<v
   const row = window.locator(".session-list .session-row").filter({ hasText: title }).first();
   await row.hover();
   await row.getByLabel(`Archive ${title}`).click();
+}
+
+const runGit = promisify(execFile);
+
+/**
+ * A linked worktree of a fresh git repo that holds a lifecycle task at `stage`, so the app's
+ * built-in lifecycle plugin gives a thread there the task tools. Open the returned path.
+ */
+export async function makeLifecycleTaskWorktree(name: string, stage = "build"): Promise<string> {
+  const repo = await makeGitWorkspace(name);
+  await mkdir(join(repo, "openspec"), { recursive: true });
+  await writeFile(join(repo, "openspec", "config.yaml"), "schema: spec-driven\n");
+  await runGit("git", ["add", "."], { cwd: repo });
+  await runGit("git", ["commit", "-m", "Use OpenSpec"], { cwd: repo });
+  const worktree = `${repo}-task`;
+  await runGit("git", ["worktree", "add", "-b", `pi/${name}`, worktree], { cwd: repo });
+  await mkdir(join(worktree, ".pi", "task"), { recursive: true });
+  await writeFile(
+    join(worktree, ".pi", "task", "state.json"),
+    JSON.stringify({ stage, taskName: "Lag workload task", change: "lag-workload-task" }),
+  );
+  return worktree;
 }
