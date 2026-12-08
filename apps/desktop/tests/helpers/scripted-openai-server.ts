@@ -21,6 +21,8 @@ export interface ScriptedChatRequest {
 export type ScriptedReply =
   | { readonly hang: true }
   | { readonly text: string; readonly finishReason?: "stop" | "length" }
+  /** Text streamed in parts; the reply stops after the first part until `pause` resolves. */
+  | { readonly chunks: readonly string[]; readonly pause: Promise<void> }
   | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
   | { readonly status: number; readonly error: string };
 
@@ -113,6 +115,12 @@ export async function startScriptedOpenAiServer(
           null,
         );
         chunk({}, "tool_calls");
+      } else if ("chunks" in next) {
+        const [first, ...rest] = next.chunks;
+        chunk({ role: "assistant", content: first ?? "" }, null);
+        await next.pause;
+        for (const part of rest) chunk({ content: part }, null);
+        chunk({}, "stop");
       } else {
         chunk({ role: "assistant", content: next.text }, null);
         chunk({}, next.finishReason ?? "stop");

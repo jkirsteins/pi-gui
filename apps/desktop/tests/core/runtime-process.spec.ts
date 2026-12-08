@@ -447,6 +447,49 @@ function lastRequest(
   return [...requests].reverse().find(matches);
 }
 
+/**
+ * `stream <word>` replies "streamed <word> part one", pauses until `release(word)`, then adds
+ * " and part two". Everything else goes to `directives`.
+ */
+function pausedStreams() {
+  const gates = new Map<string, { promise: Promise<void>; release: () => void }>();
+  const gate = (word: string) => {
+    let entry = gates.get(word);
+    if (!entry) {
+      let release!: () => void;
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      entry = { promise, release };
+      gates.set(word, entry);
+    }
+    return entry;
+  };
+  return {
+    reply: (request: ScriptedChatRequest): ScriptedReply => {
+      const last = [...request.messages].reverse().find((message) => message.role === "user");
+      const word = /^stream (\S+)$/.exec(last?.content ?? "")?.[1];
+      if (!word || request.messages.at(-1)?.role !== "user") return directives(request);
+      return {
+        chunks: [`streamed ${word} part one`, " and part two"],
+        pause: gate(word).promise,
+      };
+    },
+    release: (word: string) => gate(word).release(),
+  };
+}
+
+/** The reply streams: its first part shows while the turn still runs, then the rest arrives. */
+async function expectStreamed(window: Page, word: string, release: () => void): Promise<void> {
+  await expect(reply(window, `streamed ${word} part one`)).toHaveText(`streamed ${word} part one`);
+  await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+  release();
+  await expect(reply(window, `streamed ${word} part one`)).toHaveText(
+    `streamed ${word} part one and part two`,
+  );
+  await expect(window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+}
+
 function status(window: Page) {
   return window.getByTestId("runtime-status");
 }
@@ -501,7 +544,8 @@ test("the window keeps reacting while an extension blocks its family's process",
 
 test("another family's thread streams a reply while one family is blocked", async () => {
   test.setTimeout(150_000);
-  const rig = await setUp();
+  const streams = pausedStreams();
+  const rig = await setUp({ reply: streams.reply });
   const gate = rig.file("stream-gate");
   try {
     await createNamedThread(rig.window, "Stream A");
@@ -510,11 +554,13 @@ test("another family's thread streams a reply while one family is blocked", asyn
     await startBlocked(rig, gate);
     await expect(status(rig.window)).toContainText("pi is busy");
     await selectSession(rig.window, "Stream B");
-    await send(rig.window, "say streaming");
-    await expect(reply(rig.window, "said: streaming")).toBeVisible();
-    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    await send(rig.window, "stream b");
+    await expectStreamed(rig.window, "b", () => streams.release("b"));
     expect(existsSync(gate)).toBe(true);
+    await selectSession(rig.window, "Stream A");
+    await expect(status(rig.window)).toContainText("pi is busy");
   } finally {
+    streams.release("b");
     await rm(gate, { force: true });
     await tearDown(rig);
   }
@@ -1010,17 +1056,27 @@ test("reloading a thread's extensions gives its view a new runtime backend", asy
 
 test("send, stream, a tool and stop work through a runtime process", async () => {
   test.setTimeout(150_000);
-  const rig = await setUp();
+  const streams = pausedStreams();
+  const rig = await setUp({ reply: streams.reply });
   try {
     await createNamedThread(rig.window, "Flow A");
-    await send(rig.window, "say streamed reply");
-    await expect(reply(rig.window, "said: streamed reply")).toBeVisible();
+    await send(rig.window, "stream flow");
+    await expectStreamed(rig.window, "flow", () => streams.release("flow"));
     await runTool(rig, "Flow A", "report_pid");
+    const toolRow = rig.window
+      .getByTestId("transcript")
+      .locator(".timeline-tool", { hasText: "report_pid" });
+    await expect(toolRow).toHaveCount(1);
+    await expect(reply(rig.window, "result: pid:")).toHaveText(
+      `result: pid:${await familyPid(rig, "Flow A")}`,
+    );
     await send(rig.window, "hang");
     await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
     await rig.window.getByTestId("send").click();
     await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    await expect.poll(() => rig.model.pendingRequestCount()).toBe(0);
   } finally {
+    streams.release("flow");
     await tearDown(rig);
   }
 });
