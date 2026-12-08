@@ -42,7 +42,7 @@ import {
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
-import { editAllowed } from "../src/guard.ts";
+import { editAllowed, isChangeSpec } from "../src/guard.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
   createDecision,
@@ -697,9 +697,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
             ? "The worker record changes only through the lifecycle plugin, when a worker thread is created or can no longer be reached."
             : role === "lead"
               ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
-              : role === "designer"
-                ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
-                : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
+              : role === "designer" && isChangeSpec(rel)
+                ? 'The user approved this change\'s specs, so from build onwards they change only back in design. Report the spec change to the lead: it calls set_stage with stage "design" and sends the work back to you.'
+                : role === "designer"
+                  ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
+                  : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
 
