@@ -108,7 +108,7 @@ Start only after TASK-214 (change `shared-mcp-servers`) is merged: task 4.2 and 
 
 ## 7. Integration
 
-- [ ] 7.1 (core suite: 8 failures that also fail on the base commit; see the pull request) Run `pnpm check` and the full core suite `pnpm --dir apps/desktop run test:e2e:core`. Fix every failure. Then run every scenario command of this change once more and confirm each exits 0.
+- [ ] 7.1 (core suite after merging jk: 653 passed, 2 failed; one fixed, one not reproducible; see the pull request) Run `pnpm check` and the full core suite `pnpm --dir apps/desktop run test:e2e:core`. Fix every failure. Then run every scenario command of this change once more and confirm each exits 0.
 - [ ] 7.2 Run the desktop flows from `.agents/skills/verify-pi-gui/SKILL.md` on the real Electron surface with a real provider:
   - send, stream, threads, tools, stop, drafts and restart;
   - a thread with a slow-loading extension installed, to see "Starting pi..." and "pi is busy" in practice;
