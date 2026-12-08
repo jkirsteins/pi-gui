@@ -1,5 +1,6 @@
 // Runs the runtime host under plain Node child_process.fork, with a scripted fake driver.
-import { mkdtemp } from "node:fs/promises";
+import { appendFileSync } from "node:fs";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineFacet, defineService } from "@earendil-works/chord";
@@ -78,12 +79,6 @@ if (process.env.FIXTURE_ANNOUNCE_VERSION) {
         async hang() {
           return new Promise(() => undefined);
         },
-        async readConfig(sessionRef) {
-          return {
-            builtinEnabled: services.config.isBuiltinEnabled("pi-gui-scheduled-tasks"),
-            flags: services.config.extensionFlagValuesFor(sessionRef) ?? null,
-          };
-        },
         async signalState(options) {
           return options.signal.aborted;
         },
@@ -125,11 +120,35 @@ if (process.env.FIXTURE_ANNOUNCE_VERSION) {
       };
       if (process.env.FIXTURE_REAL_DRIVER) {
         const agentDir = await mkdtemp(join(tmpdir(), "pi-fixture-agent-"));
+        await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages: [] }));
+        const record = (line) => {
+          if (process.env.FIXTURE_RECORD) appendFileSync(process.env.FIXTURE_RECORD, line + "\n");
+        };
+        // Wired to the pushed configuration exactly as the app's runtime entry wires it.
         return new PiSdkDriver({
           agentDir,
           catalogStorage: createRemoteCatalogStorage((method, params) =>
             services.callMain(method, params),
           ),
+          isBuiltinExtensionEnabled: services.config.isBuiltinEnabled,
+          extensionFlagValuesForSession: (ref) => services.config.extensionFlagValuesFor(ref),
+          builtinExtensions: [
+            {
+              name: "fixture-gated",
+              displayName: "Gated",
+              factory: (pi) => {
+                pi.on("session_start", () => record("gated loaded"));
+              },
+            },
+            {
+              name: "fixture-flag-reader",
+              displayName: "Flag reader",
+              factory: (pi) => {
+                pi.registerFlag("env", { type: "string", description: "Target environment" });
+                pi.on("session_start", () => record("flag " + String(pi.getFlag("env"))));
+              },
+            },
+          ],
         });
       }
       return fake;

@@ -265,24 +265,44 @@ await test("a runtime with another protocol version is refused", async () => {
 });
 
 await test("configuration main pushes applies to the next request", async () => {
-  const started = start();
+  const dir = await mkdtemp(join(tmpdir(), "pi-runtime-config-"));
   try {
-    await started.client.ready;
-    const key = `${ref("a").workspaceId}::${ref("a").sessionId}`;
-    assert.deepEqual(await started.client.request("readConfig", [ref("a")]), {
-      builtinEnabled: true,
-      flags: null,
+    const workspacePath = join(dir, "workspace");
+    await mkdir(workspacePath);
+    const recordFile = join(dir, "record.log");
+    const store = new JsonCatalogStore({ catalogFilePath: join(dir, "catalogs.json") });
+    const started = start({
+      env: { FIXTURE_REAL_DRIVER: "1", FIXTURE_RECORD: recordFile },
+      hostHandlers: createCatalogHostHandlers(store) as Record<string, HostHandler>,
     });
-    started.client.sendConfig({
-      disabledBuiltins: ["pi-gui-scheduled-tasks"],
-      extensionFlagValues: { [key]: { "parent-session": "p1" } },
-    });
-    assert.deepEqual(await started.client.request("readConfig", [ref("a")]), {
-      builtinEnabled: false,
-      flags: { "parent-session": "p1" },
-    });
+    const records = async () =>
+      (await readFile(recordFile, "utf8").catch(() => "")).split("\n").filter(Boolean);
+    try {
+      await started.client.ready;
+      const synced = await started.client.request<{ workspace: { workspaceId: string } }>(
+        "syncWorkspace",
+        [workspacePath, "Workspace"],
+      );
+      const snapshot = await started.client.request<{
+        ref: { workspaceId: string; sessionId: string };
+      }>("createSession", [synced.workspace, { title: "Config" }]);
+      // Before any push: the built-in loads and the flag has no value.
+      assert.deepEqual(await records(), ["gated loaded", "flag undefined"]);
+      await started.client.request("closeSession", [snapshot.ref]);
+      await rm(recordFile, { force: true });
+
+      const key = `${snapshot.ref.workspaceId}::${snapshot.ref.sessionId}`;
+      started.client.sendConfig({
+        disabledBuiltins: ["fixture-gated"],
+        extensionFlagValues: { [key]: { env: "pushed" } },
+      });
+      await started.client.request("openSession", [snapshot.ref]);
+      assert.deepEqual(await records(), ["flag pushed"]);
+    } finally {
+      await started.stop();
+    }
   } finally {
-    await started.stop();
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
