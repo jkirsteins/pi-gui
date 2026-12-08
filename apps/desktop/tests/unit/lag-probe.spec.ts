@@ -1,0 +1,339 @@
+import { mkdtempSync, readdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import {
+  createLagProbe,
+  tagMethodGroups,
+  tagMethods,
+  wrapIpcMain,
+  type LagProbe,
+  type LagProbeOptions,
+} from "../../electron/diagnostics/lag-probe-core";
+import { openRecording } from "../../electron/diagnostics/lag-probe-files";
+import { recordingFileName, type LagRecord } from "../../electron/diagnostics/lag-probe-format";
+import { createRendererLagProbe } from "../../electron/diagnostics/lag-probe-renderer-core";
+
+const START_INFO = {
+  appVersion: "1.0.0",
+  electronVersion: "37",
+  platform: "darwin",
+  cores: 10,
+  pid: 42,
+};
+
+interface Harness {
+  readonly probe: LagProbe;
+  readonly clock: { time: number; now(): number };
+  readonly timers: { intervals: { callback: () => void; ms: number }[] };
+  readonly writes: LagRecord[][];
+  readonly cpu: { machineCpuPct: number; appCpuPct: number };
+  /** Fires the tick, flush, summary or load timer. */
+  fire(name: "tick" | "flush" | "summary" | "load"): void;
+  /** Flushes and returns every record written so far. */
+  records(): LagRecord[];
+}
+
+const TIMER_ORDER = ["tick", "flush", "summary", "load"] as const;
+
+function harness(overrides: Partial<LagProbeOptions> = {}, startAt = 1_000_000): Harness {
+  const clock = {
+    time: startAt,
+    now() {
+      return this.time;
+    },
+  };
+  const timers = { intervals: [] as { callback: () => void; ms: number }[] };
+  const writes: LagRecord[][] = [];
+  const cpu = { machineCpuPct: 70, appCpuPct: 10 };
+  const probe = createLagProbe({
+    enabled: true,
+    process: "main",
+    clock,
+    timers: {
+      setInterval(callback, ms) {
+        timers.intervals.push({ callback, ms });
+        return timers.intervals.length - 1;
+      },
+      clearInterval() {},
+    },
+    sink: { write: (records) => void writes.push([...records]) },
+    cpu: { read: () => ({ load1: 3, cores: 10, ...cpu }) },
+    startInfo: START_INFO,
+    ...overrides,
+  });
+  const api: Harness = {
+    probe,
+    clock,
+    timers,
+    writes,
+    cpu,
+    fire(name) {
+      timers.intervals[TIMER_ORDER.indexOf(name)]?.callback();
+    },
+    records() {
+      api.fire("flush");
+      return writes.flat();
+    },
+  };
+  probe.start();
+  return api;
+}
+
+const blocks = (records: readonly LagRecord[]) =>
+  records.flatMap((record) => (record.type === "block" ? [record] : []));
+
+function lateTick(h: Harness, delayMs: number): void {
+  h.clock.time += 50 + delayMs;
+  h.fire("tick");
+}
+
+test.describe("lag probe core", () => {
+  test("a disabled probe starts no timers and runs sections directly", () => {
+    const timerCalls: number[] = [];
+    const writes: unknown[] = [];
+    const probe = createLagProbe({
+      enabled: false,
+      process: "main",
+      clock: { now: () => 0 },
+      timers: {
+        setInterval(_callback, ms) {
+          timerCalls.push(ms);
+          return 0;
+        },
+        clearInterval() {},
+      },
+      sink: { write: (records) => void writes.push(records) },
+      startInfo: START_INFO,
+    });
+    expect(probe.section("anything", () => 42)).toBe(42);
+    probe.start();
+    probe.shutdown();
+    expect(timerCalls).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  test("section wrappers time handlers and methods under their names", () => {
+    const h = harness();
+    const handlers = new Map<string, (event: never, ...args: never[]) => unknown>();
+    const ipcMain = {
+      handle: (channel: string, listener: (event: never, ...args: never[]) => unknown) =>
+        void handlers.set(channel, listener),
+      on: () => undefined,
+    };
+    wrapIpcMain(ipcMain, h.probe);
+    ipcMain.handle("x:slow", () => {
+      h.clock.time += 120;
+      return "handled";
+    });
+    ipcMain.handle("x:throws", () => {
+      throw new Error("boom");
+    });
+    const driver = tagMethods(
+      {
+        open() {
+          h.clock.time += 80 - 30;
+          h.probe.section("inner", () => {
+            h.clock.time += 30;
+          });
+          return "opened";
+        },
+      },
+      "driver:",
+      h.probe,
+    );
+    const catalog = tagMethodGroups(
+      {
+        sessions: {
+          upsertSession() {
+            h.clock.time += 10;
+            return "saved";
+          },
+        },
+      },
+      "catalog:",
+      h.probe,
+    );
+    expect(handlers.get("x:slow")?.({} as never)).toBe("handled");
+    expect(() => handlers.get("x:throws")?.({} as never)).toThrow("boom");
+    expect(driver.open()).toBe("opened");
+    expect(catalog.sessions.upsertSession()).toBe("saved");
+    h.fire("summary");
+    const summary = h.records().find((record) => record.type === "summary");
+    if (summary?.type !== "summary") throw new Error("no summary");
+    expect(summary.sections["ipc:x:slow"]).toMatchObject({ calls: 1, total: 120 });
+    expect(summary.sections["ipc:x:throws"]).toMatchObject({ calls: 1 });
+    expect(summary.sections["driver:open"]).toMatchObject({ calls: 1, total: 50 });
+    expect(summary.sections["inner"]).toMatchObject({ calls: 1, total: 30 });
+    expect(summary.sections["catalog:sessions.upsertSession"]).toMatchObject({
+      calls: 1,
+      total: 10,
+    });
+  });
+
+  test("block attribution clips sections to the tick window", () => {
+    const probe = harness({}, 1000);
+    probe.clock.time = 980;
+    probe.probe.section("a", () => {
+      probe.clock.time = 1020;
+    });
+    probe.clock.time = 1030;
+    probe.probe.section("b", () => {
+      probe.clock.time = 1230;
+    });
+    probe.clock.time = 1250;
+    probe.fire("tick");
+    const [block] = blocks(probe.records());
+    expect(block).toMatchObject({
+      delay: 200,
+      sections: [
+        ["b", 200],
+        ["a", 20],
+      ],
+      untagged: 0,
+    });
+  });
+
+  test("a system suspend does not count as a block", () => {
+    const h = harness();
+    h.probe.suspend();
+    h.clock.time += 10_000;
+    h.probe.resume();
+    h.fire("tick");
+    const records = h.records();
+    expect(blocks(records)).toEqual([]);
+    expect(records.map((record) => record.type)).toEqual(
+      expect.arrayContaining(["suspend", "resume"]),
+    );
+  });
+
+  test("blocks carry the busy flag of the latest load sample", () => {
+    const h = harness();
+    h.cpu.machineCpuPct = 70;
+    h.cpu.appCpuPct = 10;
+    h.fire("load");
+    lateTick(h, 100);
+    h.cpu.machineCpuPct = 50;
+    h.fire("load");
+    lateTick(h, 100);
+    const records = h.records();
+    const loads = records.flatMap((record) => (record.type === "load" ? [record] : []));
+    expect(loads.map((load) => load.busy)).toEqual([true, false]);
+    expect(blocks(records).map((block) => block.busy)).toEqual([true, false]);
+  });
+
+  test("the probe's work is bounded in a simulated hour", () => {
+    const h = harness();
+    const periods = h.timers.intervals.map((timer) => timer.ms);
+    const fired = periods.map(() => 0);
+    const next = [...periods];
+    const origin = h.clock.time;
+    let bytes = 0;
+    h.writes.length = 0;
+    const names = Array.from({ length: 50 }, (_, index) => `section-${index}`);
+    const stepMs = 50;
+    for (let elapsed = stepMs; elapsed <= 3_600_000; elapsed += stepMs) {
+      h.clock.time = origin + elapsed;
+      for (const name of names) {
+        for (let call = 0; call < 5; call++) h.probe.section(name, () => undefined);
+      }
+      h.timers.intervals.forEach((timer, index) => {
+        if ((next[index] ?? 0) <= elapsed) {
+          next[index] = elapsed + (periods[index] ?? 0);
+          fired[index] = (fired[index] ?? 0) + 1;
+          timer.callback();
+        }
+      });
+    }
+    for (const records of h.writes) bytes += JSON.stringify(records).length;
+    const [ticks = 0, flushes = 0, summaries = 0, loads = 0] = fired;
+    expect(ticks).toBeLessThanOrEqual(20 * 3600);
+    expect(flushes).toBeLessThanOrEqual(3600 / 5);
+    expect(loads).toBeLessThanOrEqual(3600 / 5);
+    expect(summaries).toBeLessThanOrEqual(3600 / 30);
+    expect(h.writes.length).toBeLessThanOrEqual(3600 / 5);
+    expect(bytes).toBeLessThanOrEqual(2 * 1024 * 1024);
+
+    const busy = harness();
+    const tags = Array.from({ length: 40 }, (_, index) => `ipc:pi-gui:long-channel-name-${index}`);
+    for (const tag of tags) busy.probe.section(tag, () => void (busy.clock.time += 5));
+    lateTick(busy, 100);
+    const [block] = blocks(busy.records());
+    expect(block?.sections.length).toBeGreaterThan(0);
+    expect(block?.sections.length).toBeLessThanOrEqual(30);
+    expect(JSON.stringify(block).length).toBeLessThanOrEqual(1024);
+  });
+
+  test("old recordings are pruned and other files are kept", () => {
+    const directory = mkdtempSync(join(tmpdir(), "lag-probe-prune-"));
+    try {
+      const base = Date.UTC(2026, 0, 1);
+      const names = Array.from({ length: 25 }, (_, index) =>
+        recordingFileName(base + index * 60_000, 100 + index),
+      );
+      for (const name of names) writeFileSync(join(directory, name), "{}\n");
+      writeFileSync(join(directory, "notes.txt"), "keep me");
+      const created = openRecording(directory, 999, base + 100 * 60_000);
+      const remaining = readdirSync(directory).sort();
+      expect(remaining).toEqual(
+        [...names.slice(6), recordingFileName(base + 100 * 60_000, 999), "notes.txt"].sort(),
+      );
+      expect(created.endsWith(recordingFileName(base + 100 * 60_000, 999))).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("a hidden window makes no blocks", () => {
+    const h = rendererHarness();
+    h.document.visibilityState = "hidden";
+    h.document.fire();
+    h.advanceAndTick(1000);
+    h.advanceAndTick(1000);
+    h.document.visibilityState = "visible";
+    h.document.fire();
+    h.advanceAndTick(1000);
+    h.advanceAndTick(350);
+    h.renderer.probe.shutdown();
+    const found = blocks(h.written);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ process: "renderer", delay: 300 });
+  });
+});
+
+function rendererHarness() {
+  const clock = {
+    time: 5_000_000,
+    now() {
+      return this.time;
+    },
+  };
+  const written: LagRecord[] = [];
+  const timers: (() => void)[] = [];
+  const listeners: (() => void)[] = [];
+  const document = {
+    visibilityState: "visible",
+    addEventListener: (_type: "visibilitychange", listener: () => void) =>
+      void listeners.push(listener),
+    fire: () => listeners.forEach((listener) => listener()),
+  };
+  const renderer = createRendererLagProbe({
+    clock,
+    timers: {
+      setInterval: (callback) => void timers.push(callback) ?? timers.length - 1,
+      clearInterval() {},
+    },
+    sink: { write: (records) => void written.push(...records) },
+    document,
+  });
+  renderer.probe.start();
+  return {
+    renderer,
+    document,
+    written,
+    advanceAndTick(ms: number) {
+      clock.time += ms;
+      timers[0]?.();
+    },
+  };
+}

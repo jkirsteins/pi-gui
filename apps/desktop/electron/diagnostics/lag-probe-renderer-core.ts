@@ -1,0 +1,115 @@
+import {
+  createLagProbe,
+  type LagProbe,
+  type LagProbeClock,
+  type LagProbeSink,
+  type LagProbeTimers,
+} from "./lag-probe-core";
+import { LAG_PROBE_SLOW_FRAME_MS, LAG_PROBE_SLOW_INTERACTION_MS } from "./lag-probe-format";
+
+export interface LagVisibilitySource {
+  readonly visibilityState: string;
+  addEventListener(type: "visibilitychange", listener: () => void): void;
+}
+
+export interface LagFrameEntry {
+  readonly startTime: number;
+  readonly duration: number;
+  readonly blockingDuration?: number;
+  readonly renderStart?: number;
+  readonly styleAndLayoutStart?: number;
+  readonly scripts?: readonly { readonly duration: number }[];
+}
+
+export interface LagEventEntry {
+  readonly name: string;
+  readonly duration: number;
+  readonly startTime: number;
+  readonly processingStart: number;
+  readonly processingEnd: number;
+  readonly target?: {
+    readonly tagName?: string;
+    getAttribute?(name: string): string | null;
+  } | null;
+}
+
+export interface RendererLagProbeOptions {
+  readonly clock: LagProbeClock;
+  readonly timers: LagProbeTimers;
+  readonly sink: LagProbeSink;
+  readonly document: LagVisibilitySource;
+  readonly isFocused?: () => boolean;
+}
+
+export interface RendererLagProbe {
+  readonly probe: LagProbe;
+  onLongAnimationFrame(entry: LagFrameEntry): void;
+  onEvent(entry: LagEventEntry): void;
+}
+
+const INTERACTION_EVENTS = new Set([
+  "keydown",
+  "keyup",
+  "keypress",
+  "click",
+  "dblclick",
+  "mousedown",
+  "mouseup",
+  "pointerdown",
+  "pointerup",
+]);
+/** A tick this late means the machine slept; there is no suspend event in a renderer. */
+const SLEEP_DELAY_MS = 10_000;
+
+export function createRendererLagProbe(options: RendererLagProbeOptions): RendererLagProbe {
+  const probe = createLagProbe({
+    enabled: true,
+    process: "renderer",
+    clock: options.clock,
+    timers: options.timers,
+    sink: options.sink,
+    ignoreDelayOverMs: SLEEP_DELAY_MS,
+    ...(options.isFocused ? { isFocused: options.isFocused } : {}),
+  });
+  const { document } = options;
+  if (document.visibilityState === "hidden") probe.setPaused(true);
+  document.addEventListener("visibilitychange", () =>
+    probe.setPaused(document.visibilityState === "hidden"),
+  );
+  return {
+    probe,
+    onLongAnimationFrame(entry) {
+      if (entry.duration < LAG_PROBE_SLOW_FRAME_MS) return;
+      const end = entry.startTime + entry.duration;
+      const scriptsMs = (entry.scripts ?? []).reduce((total, script) => total + script.duration, 0);
+      const beforeRender = entry.renderStart ? entry.renderStart - entry.startTime : entry.duration;
+      const styleLayout = entry.styleAndLayoutStart
+        ? Math.max(0, end - entry.styleAndLayoutStart)
+        : 0;
+      probe.add({
+        type: "frame",
+        at: options.clock.now(),
+        duration: entry.duration,
+        script: Math.max(0, scriptsMs > 0 ? scriptsMs : beforeRender),
+        styleLayout,
+        blocking: entry.blockingDuration ?? 0,
+      });
+    },
+    onEvent(entry) {
+      if (entry.duration < LAG_PROBE_SLOW_INTERACTION_MS || !INTERACTION_EVENTS.has(entry.name)) {
+        return;
+      }
+      const target = entry.target;
+      probe.add({
+        type: "interaction",
+        at: options.clock.now(),
+        name: entry.name,
+        target:
+          target?.getAttribute?.("data-testid") || target?.tagName?.toLowerCase() || "unknown",
+        duration: entry.duration,
+        inputDelay: Math.max(0, entry.processingStart - entry.startTime),
+        processing: Math.max(0, entry.processingEnd - entry.processingStart),
+      });
+    },
+  };
+}
