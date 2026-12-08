@@ -291,6 +291,17 @@ test("the mark is centered with the trailing icons", async () => {
     for (const key of keys) {
       const row = window.locator(`.session-row[data-session-id="${ids[key]}"]`);
       await expect(row).toBeVisible();
+      if (key === "task" || key === "worktree") {
+        await expect(row.locator(".session-row__backlog-task")).toHaveText(
+          key === "task" ? "TASK-147" : "TASK-148",
+        );
+        const below = await row.evaluate(
+          (node) =>
+            node.querySelector(".session-row__backlog-task")!.getBoundingClientRect().top >=
+            node.querySelector(".session-row__title")!.getBoundingClientRect().bottom - 1,
+        );
+        expect(below, `${key} task line`).toBe(true);
+      }
       const m = await row.evaluate((node) => {
         const box = (selector: string) => {
           const rect = node.querySelector(selector)?.getBoundingClientRect();
@@ -304,18 +315,16 @@ test("the mark is centered with the trailing icons", async () => {
           time: box(".session-row__time"),
         };
       });
-      if (key === "none" || key === "kimi" || m.mark) {
-        expect(m.mark, key).not.toBeNull();
-        expect(m.time, key).not.toBeNull();
-        expect(Math.abs(m.mark!.center - m.time!.center), `${key} time`).toBeLessThanOrEqual(1);
-        const next = key === "worktree" ? m.arrow : m.time;
-        if (key === "worktree") {
-          expect(Math.abs(m.mark!.center - m.arrow!.center), "arrow").toBeLessThanOrEqual(1);
-        }
-        const gap = next!.left - m.mark!.right;
-        expect(gap, `${key} gap`).toBeGreaterThanOrEqual(0);
-        expect(gap, `${key} gap`).toBeLessThanOrEqual(8);
+      expect(m.mark, key).not.toBeNull();
+      expect(m.time, key).not.toBeNull();
+      expect(Math.abs(m.mark!.center - m.time!.center), `${key} time`).toBeLessThanOrEqual(1);
+      const next = key === "worktree" ? m.arrow : m.time;
+      if (key === "worktree") {
+        expect(Math.abs(m.mark!.center - m.arrow!.center), "arrow").toBeLessThanOrEqual(1);
       }
+      const gap = next!.left - m.mark!.right;
+      expect(gap, `${key} gap`).toBeGreaterThanOrEqual(0);
+      expect(gap, `${key} gap`).toBeLessThanOrEqual(8);
     }
   } finally {
     await harness.close();
@@ -368,7 +377,17 @@ test("the mark stays visible on hover and focus", async () => {
     await check("hover");
 
     await window.mouse.move(0, 0);
-    await row.locator(".session-row__select").focus();
+    const select = row.locator(".session-row__select");
+    await select.focus();
+    await window.keyboard.press("Shift+Tab");
+    for (let step = 0; step < 8; step += 1) {
+      await window.keyboard.press("Tab");
+      if (await select.evaluate((node) => node === document.activeElement)) break;
+    }
+    await expect(select).toBeFocused();
+    expect(await select.evaluate((node) => node.matches(":focus-visible")), "keyboard focus").toBe(
+      true,
+    );
     await check("focus");
   } finally {
     await harness.close();
