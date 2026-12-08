@@ -44,5 +44,6 @@ Net change against the base branch `jk`:
 - `apps/desktop/src/features/threads/sidebar.tsx` and `workspace-project-icon.tsx`: the folder row reports its icon load state as `data-project-icon`.
 - Tests: `apps/desktop/tests/helpers/png-fixture.ts` and `apps/desktop/tests/unit/workspace-icon-owner.spec.ts` are added; `apps/desktop/tests/unit/workspace-icon-scan.spec.ts`, `workspace-icon-store.spec.ts` and `apps/desktop/tests/core/workspace-icon.spec.ts` are modified.
 - `docs/architecture.md`: the "Workspace icons" note is updated.
+- `.pi/task/review-log.md`: this change's review record (the reviewer's findings for PR #45). It is not product code.
 - `workspace-icons.json` stays at version 1. Old "none" entries are treated as no entry and rescanned.
 - Raster icons above 1024x1024 pixels are no longer used.
