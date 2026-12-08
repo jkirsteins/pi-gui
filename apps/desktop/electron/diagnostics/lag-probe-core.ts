@@ -477,8 +477,8 @@ interface IpcRegistrar {
 export function wrapIpcRegistrar(registrar: IpcRegistrar, runner: LagSectionRunner): void {
   const handle = registrar.handle.bind(registrar);
   registrar.handle = (channel, listener) =>
-    handle(channel, (event, ...args) =>
-      runner.section(`ipc:${channel}`, () => listener(event, ...args)),
+    handle(channel, (...args: unknown[]) =>
+      runner.section(`ipc:${channel}`, () => Reflect.apply(listener, undefined, args) as unknown),
     );
   timeEmitter(registrar, "ipc:", runner);
 }
