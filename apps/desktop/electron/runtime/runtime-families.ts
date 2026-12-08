@@ -18,9 +18,8 @@ import type {
 import type { RuntimeStatus } from "../../contracts/desktop-state";
 import {
   inspectProcesses as inspectSystemProcesses,
-  signalProcess,
+  signalProcessGroup,
   type ProcessInfo,
-  type SignalTarget,
 } from "./process-inspection";
 
 export type { RuntimeStatus };
@@ -77,7 +76,7 @@ export interface RuntimeRouterOptions {
   /** Lists the processes on the machine, to check a child's identity before ending it. */
   inspectProcesses?(): Promise<ProcessInfo[]>;
   /** Ends a process or a process group. */
-  signal?(target: SignalTarget): void;
+  signal?(pgid: number): void;
   log?(message: string, error?: unknown): void;
 }
 
@@ -96,27 +95,16 @@ interface Instance {
   nextPing: number;
   /** Why the process never became usable (another protocol version); set before it exits. */
   startError: Error | undefined;
-  /** Child processes the runtime started that may still run, by pid. */
-  readonly children: Map<number, ChildRecord>;
+  /**
+   * Process groups the runtime's commands started (pi's shell and MCP servers start each command
+   * as a group), by group id, with main's clock when the start was reported. A group stays here
+   * after its leader exits: processes it left in the background are still in it.
+   */
+  readonly childGroups: Map<number, number>;
   /** Resolves when the process has exited. */
   readonly exited: Promise<void>;
   markExited(): void;
 }
-
-/**
- * A child process a runtime started. A group (`detached`) stays recorded after its leader exits,
- * because processes it started in the background are still in it.
- */
-interface ChildRecord {
-  readonly pid: number;
-  readonly group: boolean;
-  /** As the system listed it when the child was reported; proves a pid was not reused. */
-  startTime: string | undefined;
-  leaderExited: boolean;
-}
-
-/** Above this many records, the next report prunes the records of processes that are gone. */
-const CHILD_RECORDS_BEFORE_PRUNE = 64;
 
 interface Held {
   opened: SessionRef[];
@@ -194,8 +182,6 @@ export interface RuntimeProcessInfo {
   readonly pid: number | undefined;
   readonly state: FamilyState;
   readonly sessionKeys: readonly string[];
-  /** Child processes it started that may still run. */
-  readonly children: number;
 }
 
 /** Routes requests to one runtime process per thread family, plus one workspace runtime. */
@@ -537,23 +523,15 @@ export class RuntimeRouter {
       outstandingPing: undefined,
       nextPing: 1,
       startError: undefined,
-      children: new Map(),
+      childGroups: new Map(),
       ...exitSignal(),
     };
     (instance as { client: RuntimeClient }).client = new RuntimeClient({
       handle,
       hostHandlers: {
         ...this.options.hostHandlers,
-        "runtime.childStarted": ([child]) => {
-          const { pid, group } = child as { pid: number; group: boolean };
-          this.recordChild(instance, pid, group);
-        },
-        "runtime.childExited": ([pid]) => {
-          const record = instance.children.get(pid as number);
-          if (!record) return;
-          // A group keeps its record: its background processes are still in it.
-          if (record.group) record.leaderExited = true;
-          else instance.children.delete(record.pid);
+        "runtime.childStarted": ([pgid]) => {
+          instance.childGroups.set(pgid as number, this.clock.now());
         },
       },
       onEvent: async (event, subscription) => {
@@ -653,9 +631,9 @@ export class RuntimeRouter {
     this.stopHeartbeat(instance);
     // Whatever its commands started ends with it, whatever the reason it stopped. A new process
     // for the family starts only after this, so nothing of the old one still acts.
-    const records = [...instance.children.values()];
-    instance.children.clear();
-    const ending = records.length > 0 ? this.endChildren(records) : undefined;
+    const groups = new Map(instance.childGroups);
+    instance.childGroups.clear();
+    const ending = groups.size > 0 ? this.endChildGroups(groups) : undefined;
     if (family.recoveringInstance === instance) family.recoveringInstance = undefined;
     if (family.process !== instance) return;
     family.childrenEnding = ending;
@@ -692,71 +670,30 @@ export class RuntimeRouter {
     ).catch((error: unknown) => this.options.log?.("recovery failed", error));
   }
 
-  private inspect(): Promise<ProcessInfo[]> {
-    return (this.options.inspectProcesses ?? inspectSystemProcesses)();
-  }
-
-  private signal(target: SignalTarget): void {
-    try {
-      (this.options.signal ?? signalProcess)(target);
-    } catch (error) {
-      this.options.log?.("ending a runtime's child process failed", error);
-    }
-  }
-
-  private recordChild(instance: Instance, pid: number, group: boolean): void {
-    const record: ChildRecord = { pid, group, startTime: undefined, leaderExited: false };
-    instance.children.set(pid, record);
-    const pruning = instance.children.size > CHILD_RECORDS_BEFORE_PRUNE;
-    this.inspect()
-      .then((list) => {
-        const self = list.find((entry) => entry.pid === pid);
-        if (self) record.startTime = self.startTime;
-        else if (group) record.leaderExited = true;
-        else if (instance.children.get(pid) === record) instance.children.delete(pid);
-        if (pruning) this.pruneChildren(instance, list);
-      })
-      .catch((error: unknown) => this.options.log?.("listing processes failed", error));
-  }
-
-  /** Drops records of groups with no member left and of single processes that are gone. */
-  private pruneChildren(instance: Instance, list: readonly ProcessInfo[]): void {
-    for (const [pid, record] of instance.children) {
-      const alive = record.group
-        ? list.some((entry) => entry.pgid === pid)
-        : list.some((entry) => entry.pid === pid);
-      if (!alive) instance.children.delete(pid);
-    }
-  }
-
   /**
-   * Ends recorded children, from one list of the system's processes. A pid can be reused once
-   * its process is gone, so a process is ended only if it is provably the one recorded.
+   * Ends the process groups a runtime's commands started, from one list of the system's
+   * processes. A group id is skipped if no process is in it, or if its id now names a process
+   * that started more than a second after the group was reported: the id was reused.
    */
-  private async endChildren(records: readonly ChildRecord[]): Promise<void> {
-    if (records.length === 0) return;
+  private async endChildGroups(groups: ReadonlyMap<number, number>): Promise<void> {
     let list: ProcessInfo[];
     try {
-      list = await this.inspect();
+      list = await (this.options.inspectProcesses ?? inspectSystemProcesses)();
     } catch (error) {
       this.options.log?.("listing processes failed; leaving a runtime's children", error);
       return;
     }
-    for (const record of records) {
-      const self = list.find((entry) => entry.pid === record.pid);
-      if (record.group) {
-        if (self) {
-          if (record.startTime !== undefined && self.startTime === record.startTime) {
-            this.signal({ pgid: record.pid });
-          } else {
-            this.options.log?.(`not ending process group ${record.pid}: its pid was reused`);
-          }
-        } else if (list.some((entry) => entry.pgid === record.pid)) {
-          // No process can take a pid that still names a process group: this is the group.
-          this.signal({ pgid: record.pid });
-        }
-      } else if (self && record.startTime !== undefined && self.startTime === record.startTime) {
-        this.signal({ pid: record.pid });
+    for (const [pgid, reportedAt] of groups) {
+      if (!list.some((entry) => entry.pgid === pgid)) continue;
+      const leader = list.find((entry) => entry.pid === pgid);
+      if (leader && Date.parse(leader.startTime) > reportedAt + 1_000) {
+        this.options.log?.(`not ending process group ${pgid}: its id was reused`);
+        continue;
+      }
+      try {
+        (this.options.signal ?? signalProcessGroup)(pgid);
+      } catch (error) {
+        this.options.log?.(`ending process group ${pgid} failed`, error);
       }
     }
   }
@@ -1036,7 +973,6 @@ export class RuntimeRouter {
               pid: family.process.handle.pid,
               state: family.state,
               sessionKeys: [...family.process.opened.keys()],
-              children: family.process.children.size,
             },
           ]
         : [],

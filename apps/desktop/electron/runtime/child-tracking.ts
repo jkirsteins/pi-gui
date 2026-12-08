@@ -1,22 +1,11 @@
 import type { ChildProcess } from "node:child_process";
 
-/** A child process a runtime started, as main needs it to end the child if the runtime dies. */
-export interface TrackedChild {
-  readonly pid: number;
-  /** Started in its own process group, so its whole group can be ended. */
-  readonly group: boolean;
-}
-
 /**
- * Reports every child process this process starts, and its exit. A crashed runtime cannot end
- * its children (shell commands, local MCP servers), so main ends them from these reports.
- * Patches `child_process.spawn`, which `exec`, `execFile` and `fork` do not go through; the
- * shell tool and MCP clients use `spawn`.
+ * Reports every process group this process starts: a child spawned with `detached: true`, as
+ * pi's shell tool and MCP clients start theirs. A crashed runtime cannot end them, so main ends
+ * them from these reports. Children that are not their own group are not tracked.
  */
-export function trackChildProcesses(report: {
-  started(child: TrackedChild): void;
-  exited(pid: number): void;
-}): void {
+export function trackChildProcessGroups(report: (pgid: number) => void): void {
   // The module object itself: named ES imports of `spawn` follow it after `syncBuiltinESMExports`.
   const childProcess = process.getBuiltinModule("node:child_process");
   const { syncBuiltinESMExports } = process.getBuiltinModule("node:module");
@@ -27,11 +16,7 @@ export function trackChildProcesses(report: {
       (arg): arg is { detached?: boolean } =>
         typeof arg === "object" && arg !== null && !Array.isArray(arg),
     );
-    const pid = child.pid;
-    if (pid !== undefined) {
-      report.started({ pid, group: options?.detached === true });
-      child.once("exit", () => report.exited(pid));
-    }
+    if (options?.detached === true && child.pid !== undefined) report(child.pid);
     return child;
   };
   childProcess.spawn = tracked as typeof childProcess.spawn;

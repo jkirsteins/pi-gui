@@ -10,7 +10,7 @@ import {
   type RuntimePort,
 } from "@pi-gui/pi-sdk-driver";
 import { buildRuntimeBuiltins } from "./runtime-builtins";
-import { trackChildProcesses, type TrackedChild } from "./child-tracking";
+import { trackChildProcessGroups } from "./child-tracking";
 import { RUNTIME_CONFIG_ENV, type RuntimeStaticConfig } from "./runtime-config";
 import { waitForStartGate } from "./start-gate";
 
@@ -30,10 +30,7 @@ const reportChild = (method: string, params: unknown[]): void => {
   if (notifyMain) notifyMain(method, params);
   else unreported.push([method, params]);
 };
-trackChildProcesses({
-  started: (child: TrackedChild) => reportChild("runtime.childStarted", [child]),
-  exited: (pid: number) => reportChild("runtime.childExited", [pid]),
-});
+trackChildProcessGroups((pgid) => reportChild("runtime.childStarted", [pgid]));
 
 const rawConfig = process.env[RUNTIME_CONFIG_ENV];
 if (!rawConfig) throw new Error(`${RUNTIME_CONFIG_ENV} is not set`);

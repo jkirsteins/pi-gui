@@ -4,16 +4,11 @@ import { execFile } from "node:child_process";
 export interface ProcessInfo {
   readonly pid: number;
   readonly pgid: number;
-  /** The start time exactly as the system prints it; compared only for equality. */
+  /** As `ps` prints it (`lstart`); `Date.parse` reads it. */
   readonly startTime: string;
 }
 
-export type SignalTarget = { readonly pid: number } | { readonly pgid: number };
-
-/**
- * Every process on the machine, from one `ps` run. Windows has no process groups and no `ps`;
- * there the list is empty, so nothing is ever matched and nothing is ended.
- */
+/** Every process on the machine, from one `ps` run. Windows has no process groups: empty. */
 export function inspectProcesses(): Promise<ProcessInfo[]> {
   if (process.platform === "win32") return Promise.resolve([]);
   return new Promise((resolve, reject) => {
@@ -26,26 +21,22 @@ export function inspectProcesses(): Promise<ProcessInfo[]> {
           reject(error);
           return;
         }
-        resolve(parseProcessList(stdout));
+        const list: ProcessInfo[] = [];
+        for (const line of stdout.split("\n")) {
+          const match = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
+          if (match)
+            list.push({ pid: Number(match[1]), pgid: Number(match[2]), startTime: match[3]! });
+        }
+        resolve(list);
       },
     );
   });
 }
 
-export function parseProcessList(output: string): ProcessInfo[] {
-  const list: ProcessInfo[] = [];
-  for (const line of output.split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
-    if (!match) continue;
-    list.push({ pid: Number(match[1]), pgid: Number(match[2]), startTime: match[3]! });
-  }
-  return list;
-}
-
-/** SIGKILL to one process or to a whole process group; a target already gone is fine. */
-export function signalProcess(target: SignalTarget): void {
+/** SIGKILL to a whole process group; a group already gone is fine. */
+export function signalProcessGroup(pgid: number): void {
   try {
-    process.kill("pid" in target ? target.pid : -target.pgid, "SIGKILL");
+    process.kill(-pgid, "SIGKILL");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
   }
