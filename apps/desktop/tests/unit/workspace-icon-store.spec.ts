@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { normalizeIcon } from "../../electron/workspace/workspace-icons/normalize";
 import { pngSize } from "../../electron/workspace/workspace-icons/png";
-import { flatPng, makePng, stubDecodeRaster } from "../helpers/png-fixture";
+import { bombPng, flatPng, makePng, stubDecodeRaster } from "../helpers/png-fixture";
 import {
   WorkspaceIconStore,
   decodeWorkspaceIconsFile,
@@ -20,14 +20,16 @@ test("saved outcomes round trip and replaced icon files are removed", async () =
   const store = new WorkspaceIconStore(userData);
   await store.load();
   await store.setIcon("ws-1", { extension: "png", bytes: flatPng(8, 8) }, "a.png");
-  await store.setNone("ws-2");
+  await store.setHidden("ws-2");
   await store.setIcon("ws-1", { extension: "png", bytes: flatPng(9, 9) }, "b.png");
   expect(await readdir(join(userData, "workspace-icons"))).toHaveLength(1);
 
   const reopened = new WorkspaceIconStore(userData);
   await reopened.load();
   expect(reopened.get("ws-1")).toMatchObject({ status: "icon", sourcePath: "b.png" });
-  expect(reopened.get("ws-2")?.status).toBe("none");
+  expect(reopened.get("ws-2")?.status).toBe("hidden");
+  await reopened.remove("ws-2");
+  expect(reopened.get("ws-2")).toBeUndefined();
   expect((await reopened.readIcon("ws-1"))?.contentType).toBe("image/png");
 
   await reopened.setHidden("ws-1");
@@ -41,10 +43,11 @@ test("a corrupt icon file is rejected and not overwritten", async () => {
   await writeFile(filePath, "{ not json");
   const store = new WorkspaceIconStore(userData);
   await expect(store.load()).rejects.toThrow(/invalid/);
-  await expect(store.setNone("ws-1")).rejects.toThrow();
+  await expect(store.setHidden("ws-1")).rejects.toThrow();
   expect(await readFile(filePath, "utf8")).toBe("{ not json");
 
   for (const invalid of [
+    { version: 2, entries: {} },
     { version: 3, entries: {} },
     { version: 1, entries: {}, extra: true },
     { version: 1, entries: { a: { status: "icon", detectedAt: "x" } } },
@@ -81,16 +84,16 @@ test("icon sources are normalized by kind", async () => {
   await writeFile(join(directory, "f.ico"), icoOf(makePng(1025, 1024)));
   await writeFile(join(directory, "g.png"), makePng(1024, 1024));
 
-  expect((await normalizeIcon(join(directory, "a.svg"), options))?.extension).toBe("svg");
-  expect(await normalizeIcon(join(directory, "b.svg"), options)).toBeUndefined();
-  const fromIco = await normalizeIcon(join(directory, "c.ico"), options);
+  expect((await normalizeIcon(directory, "a.svg", options))?.extension).toBe("svg");
+  expect(await normalizeIcon(directory, "b.svg", options)).toBeUndefined();
+  const fromIco = await normalizeIcon(directory, "c.ico", options);
   expect(pngSize(fromIco!.bytes)).toEqual({ width: 4, height: 4 });
-  expect(await normalizeIcon(join(directory, "d.ico"), options)).toBeUndefined();
-  expect(await normalizeIcon(join(directory, "e.png"), options)).toBeUndefined();
+  expect(await normalizeIcon(directory, "d.ico", options)).toBeUndefined();
+  expect(await normalizeIcon(directory, "e.png", options)).toBeUndefined();
   const count = decoded.length;
-  expect(await normalizeIcon(join(directory, "f.ico"), options)).toBeUndefined();
+  expect(await normalizeIcon(directory, "f.ico", options)).toBeUndefined();
   expect(decoded).toHaveLength(count);
-  expect((await normalizeIcon(join(directory, "g.png"), options))?.extension).toBe("png");
+  expect((await normalizeIcon(directory, "g.png", options))?.extension).toBe("png");
 });
 
 function recordingDecoder(output: Buffer) {
@@ -138,7 +141,7 @@ test("ico entries are decoded only within the pixel cap", async () => {
   await writeFile(join(directory, "bmp.ico"), icoWithBmpOnly());
 
   const small = recordingDecoder(flatPng(16, 16));
-  const icon = await normalizeIcon(join(directory, "small.ico"), small);
+  const icon = await normalizeIcon(directory, "small.ico", small);
   expect(icon?.extension).toBe("png");
   const size = pngSize(icon!.bytes)!;
   expect(Math.max(size.width, size.height)).toBeLessThanOrEqual(128);
@@ -147,12 +150,12 @@ test("ico entries are decoded only within the pixel cap", async () => {
 
   for (const name of ["huge.ico", "bmp.ico"]) {
     const stub = recordingDecoder(flatPng(16, 16));
-    expect(await normalizeIcon(join(directory, name), stub), name).toBeUndefined();
+    expect(await normalizeIcon(directory, name, stub), name).toBeUndefined();
     expect(stub.calls, name).toHaveLength(0);
   }
 
   const tooLarge = recordingDecoder(flatPng(256, 256));
-  expect(await normalizeIcon(join(directory, "small.ico"), tooLarge)).toBeUndefined();
+  expect(await normalizeIcon(directory, "small.ico", tooLarge)).toBeUndefined();
 });
 
 test("an icns icon is converted by sips and then decoded", async () => {
@@ -168,7 +171,7 @@ test("an icns icon is converted by sips and then decoded", async () => {
     join(directory, "icon.icns"),
   ]);
   const stub = recordingDecoder(flatPng(16, 16));
-  const icon = await normalizeIcon(join(directory, "icon.icns"), stub);
+  const icon = await normalizeIcon(directory, "icon.icns", stub);
   expect(icon?.extension).toBe("png");
   const size = pngSize(icon!.bytes)!;
   expect(Math.max(size.width, size.height)).toBeLessThanOrEqual(128);
@@ -176,4 +179,40 @@ test("an icns icon is converted by sips and then decoded", async () => {
   const decoded = pngSize(stub.calls[0]!);
   expect(decoded).toBeDefined();
   expect(Math.max(decoded!.width, decoded!.height)).toBeLessThanOrEqual(256);
+});
+
+function jpegWithSize(width: number, height: number): Buffer {
+  // SOI, a minimal SOF0 frame header with the given size, EOI. Only the header is read.
+  const frame = Buffer.alloc(2 + 2 + 15);
+  frame.set([0xff, 0xc0], 0);
+  frame.writeUInt16BE(17, 2);
+  frame[4] = 8;
+  frame.writeUInt16BE(height, 5);
+  frame.writeUInt16BE(width, 7);
+  frame[9] = 3;
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), frame, Buffer.from([0xff, 0xd9])]);
+}
+
+test("large images are rejected before decoding", async () => {
+  const directory = await tempDir("pi-icon-large-");
+  const allowed = makePng(1024, 1024);
+  await writeFile(join(directory, "huge.png"), makePng(8000, 8000));
+  await writeFile(join(directory, "huge.jpg"), jpegWithSize(8000, 8000));
+  await writeFile(join(directory, "bomb.png"), await bombPng(16_384, 0));
+  await writeFile(join(directory, "wide.png"), makePng(1025, 1024));
+  await writeFile(join(directory, "ok.png"), allowed);
+  const stub = recordingDecoder(flatPng(16, 16));
+  const results: Record<string, string | undefined> = {};
+  for (const name of ["huge.png", "huge.jpg", "bomb.png", "wide.png", "ok.png"]) {
+    results[name] = (await normalizeIcon(directory, name, stub))?.extension;
+  }
+  expect(results).toEqual({
+    "huge.png": undefined,
+    "huge.jpg": undefined,
+    "bomb.png": undefined,
+    "wide.png": undefined,
+    "ok.png": "png",
+  });
+  expect(stub.calls).toHaveLength(1);
+  expect(stub.calls[0]!.equals(allowed)).toBe(true);
 });

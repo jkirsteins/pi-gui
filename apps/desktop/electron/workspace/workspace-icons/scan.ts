@@ -1,9 +1,7 @@
-import type { Dir, Stats } from "node:fs";
-import { lstat, opendir, readFile, realpath } from "node:fs/promises";
-import { readPinnedFile } from "./contained-file";
-import { isPngStructureValid } from "./png";
-import { isWellFormedSvg } from "./svg";
-import { basename, dirname, join, relative as relativePath, sep } from "node:path";
+import type { Dir } from "node:fs";
+import { opendir, realpath } from "node:fs/promises";
+import { basename, join, posix } from "node:path";
+import { projectFileSize, readProjectFile } from "./contained-file";
 
 export type WorkspaceIconKind =
   "appiconset" | "build-icon" | "apple-touch" | "android" | "declared" | "favicon" | "logo";
@@ -27,26 +25,14 @@ export interface WorkspaceIconScanOptions {
   readonly maxFileBytes?: number;
   /** ICNS files can only be converted on macOS, so elsewhere they are not candidates. */
   readonly allowIcns?: boolean;
-  /** Opens a folder for listing; tests replace it to simulate read errors. */
+  /** Opens a folder for listing; tests replace it to count or fail reads. */
   readonly openDirectory?: (path: string) => Promise<Dir>;
-  /** Looks up a file without following symlinks; tests replace it to simulate read errors. */
-  readonly statFile?: (path: string) => Promise<Stats>;
-  /** Runs between the containment check and the open of an index.html; tests use it to swap it. */
-  readonly beforeOpen?: (path: string) => Promise<void>;
-  /** Reads index.html and AppIcon Contents.json files; tests replace it to simulate read errors. */
-  readonly readFile?: (path: string) => Promise<Buffer>;
-}
-
-export interface WorkspaceIconScanResult {
-  readonly candidates: WorkspaceIconCandidate[];
-  /** True when a read failed for a reason that may go away, so the result may be missing icons. */
-  readonly incomplete: boolean;
 }
 
 export const SCAN_MAX_ENTRIES = 5_000;
 export const SCAN_MAX_DEPTH = 6;
 export const SCAN_MAX_FILE_BYTES = 5 * 1024 * 1024;
-/** Text checks (SVG, HTML) read every byte, so their input stays small. */
+/** SVG icons and index.html files are text; larger ones are skipped. */
 export const SCAN_MAX_TEXT_BYTES = 1024 * 1024;
 
 const RANK: Record<WorkspaceIconKind, number> = {
@@ -88,10 +74,9 @@ const ANDROID_DENSITY = ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"];
 export async function scanWorkspaceIcons(
   projectPath: string,
   options: WorkspaceIconScanOptions = {},
-): Promise<WorkspaceIconScanResult> {
+): Promise<WorkspaceIconCandidate[]> {
   const maxEntries = options.maxEntries ?? SCAN_MAX_ENTRIES;
   const openDirectory = options.openDirectory ?? opendir;
-  const statFile = options.statFile ?? lstat;
   const maxDepth = options.maxDepth ?? SCAN_MAX_DEPTH;
   const maxFileBytes = options.maxFileBytes ?? SCAN_MAX_FILE_BYTES;
   const allowIcns = options.allowIcns ?? process.platform === "darwin";
@@ -104,27 +89,30 @@ export async function scanWorkspaceIcons(
     ...(allowIcns ? ["icns"] : []),
   ]);
 
+  let projectReal: string;
+  try {
+    projectReal = await realpath(projectPath);
+  } catch {
+    return [];
+  }
   const found: WorkspaceIconCandidate[] = [];
   let visited = 0;
-  let incomplete = false;
   const budgetLeft = () => visited < maxEntries;
-  const noteError = (error: unknown) => {
-    if (!isStableReadError(error)) incomplete = true;
-  };
 
-  const usable = (absolutePath: string) =>
-    isUsableFile(
-      absolutePath,
-      absolutePath.toLowerCase().endsWith(".svg")
+  /** A regular, non-symlinked project file within the size limit (1 MiB for SVG). */
+  const usable = async (relativePath: string) =>
+    (await projectFileSize(
+      projectReal,
+      relativePath,
+      relativePath.toLowerCase().endsWith(".svg")
         ? Math.min(maxFileBytes, SCAN_MAX_TEXT_BYTES)
         : maxFileBytes,
-      statFile,
-      noteError,
-    );
+    )) !== undefined;
 
-  const add = async (relative: string[], kind: WorkspaceIconKind, absolutePath: string) => {
-    if (!(await usable(absolutePath))) return;
-    found.push({ path: relative.join("/"), absolutePath, rank: RANK[kind], kind });
+  const add = async (relative: string[], kind: WorkspaceIconKind) => {
+    const path = relative.join("/");
+    if (!(await usable(path))) return;
+    found.push({ path, absolutePath: join(projectPath, ...relative), rank: RANK[kind], kind });
   };
 
   // Breadth first, so shallow project icons are seen before a deep tree can spend the budget.
@@ -140,9 +128,7 @@ export async function scanWorkspaceIcons(
       let handle;
       try {
         handle = await openDirectory(directory.absolute);
-      } catch (error) {
-        if (directory.relative.length === 0) incomplete = true;
-        else noteError(error);
+      } catch {
         continue;
       }
       const directoryName = directory.relative[directory.relative.length - 1]?.toLowerCase() ?? "";
@@ -159,14 +145,12 @@ export async function scanWorkspaceIcons(
           if (entry.isDirectory()) {
             if (name.startsWith(".") || IGNORED_DIRECTORIES.has(lower)) continue;
             if (lower.endsWith(".appiconset")) {
-              const icon = await resolveAppIcon(absolute, {
+              const icon = await resolveAppIcon(relative.join("/"), absolute, {
+                projectReal,
                 maxFileBytes,
                 openDirectory,
-                statFile,
-                noteError,
-                readFile: options.readFile,
               });
-              if (icon) await add([...relative, icon], "appiconset", join(absolute, icon));
+              if (icon) await add([...relative, icon], "appiconset");
               continue;
             }
             // `build` mostly holds output; only its icon files and an `icons` folder are of interest.
@@ -180,10 +164,10 @@ export async function scanWorkspaceIcons(
           if (!imageExtensions.has(extension)) continue;
           const stem = dot < 0 ? lower : lower.slice(0, dot);
           const kind = classify({ stem, extension, directoryName, parentName, relative });
-          if (kind) await add(relative, kind, absolute);
+          if (kind) await add(relative, kind);
         }
-      } catch (error) {
-        noteError(error);
+      } catch {
+        // A folder that fails part way keeps what it listed so far.
       } finally {
         await handle.close().catch(() => undefined);
       }
@@ -195,31 +179,16 @@ export async function scanWorkspaceIcons(
     found.push(
       ...(await readHtmlIcons({
         projectPath,
+        projectReal,
         htmlPath,
         maxFileBytes,
         imageExtensions,
         usable,
-        noteError,
-        ...(options.beforeOpen ? { beforeOpen: options.beforeOpen } : {}),
-        ...(options.readFile ? { readFile: options.readFile } : {}),
       })),
     );
   }
 
-  return { candidates: rankCandidates(dedupeAndroidDensities(dedupeByPath(found))), incomplete };
-}
-
-const STABLE_READ_ERRORS = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"]);
-
-/** A filesystem error that may go away: it has an `E...` code that is not a stable one. */
-export function isTransientFilesystemError(error: unknown): boolean {
-  const code = isRecord(error) ? error.code : undefined;
-  return typeof code === "string" && /^E[A-Z0-9]+$/.test(code) && !STABLE_READ_ERRORS.has(code);
-}
-
-export function isStableReadError(error: unknown): boolean {
-  const code = isRecord(error) ? error.code : undefined;
-  return typeof code === "string" && STABLE_READ_ERRORS.has(code);
+  return rankCandidates(dedupeAndroidDensities(dedupeByPath(found)));
 }
 
 function classify(input: {
@@ -294,46 +263,23 @@ function rankCandidates(candidates: WorkspaceIconCandidate[]): WorkspaceIconCand
   );
 }
 
-async function isUsableFile(
-  absolutePath: string,
-  maxFileBytes: number,
-  statFile: (path: string) => Promise<Stats>,
-  noteError: (error: unknown) => void,
-): Promise<boolean> {
-  try {
-    const info = await statFile(absolutePath);
-    return info.isFile() && info.size > 0 && info.size <= maxFileBytes;
-  } catch (error) {
-    noteError(error);
-    return false;
-  }
-}
-
 /** The largest image named by an AppIcon set's `Contents.json`, else its largest file. */
 async function resolveAppIcon(
+  setRelative: string,
   setPath: string,
   io: {
+    readonly projectReal: string;
     readonly maxFileBytes: number;
     readonly openDirectory: (path: string) => Promise<Dir>;
-    readonly statFile: (path: string) => Promise<Stats>;
-    readonly noteError: (error: unknown) => void;
-    readonly readFile?: ((path: string) => Promise<Buffer>) | undefined;
   },
 ): Promise<string | undefined> {
-  const { maxFileBytes, openDirectory, statFile, noteError, readFile: readContents } = io;
+  const { projectReal, maxFileBytes, openDirectory } = io;
+  const sizeOf = (filename: string) =>
+    projectFileSize(projectReal, `${setRelative}/${filename}`, maxFileBytes);
   let best: { readonly filename: string; readonly pixels: number } | undefined;
   try {
-    const contentsPath = join(setPath, "Contents.json");
-    if (!(await isUsableFile(contentsPath, maxFileBytes, statFile, noteError)))
-      throw new Error("no Contents.json");
-    let text: string;
-    try {
-      text = (await (readContents ?? readFile)(contentsPath)).toString("utf8");
-    } catch (error) {
-      noteError(error);
-      throw error;
-    }
-    const contents = JSON.parse(text) as unknown;
+    const bytes = await readProjectFile(projectReal, `${setRelative}/Contents.json`, maxFileBytes);
+    const contents = bytes ? (JSON.parse(bytes.toString("utf8")) as unknown) : undefined;
     const images = isRecord(contents) && Array.isArray(contents.images) ? contents.images : [];
     for (const image of images) {
       if (!isRecord(image) || typeof image.filename !== "string") continue;
@@ -341,8 +287,7 @@ async function resolveAppIcon(
       if (!/\.(png|jpe?g)$/i.test(filename)) continue;
       const pixels = pixelsOf(image.size, image.scale);
       if (best && pixels <= best.pixels) continue;
-      if (await isUsableFile(join(setPath, filename), maxFileBytes, statFile, noteError))
-        best = { filename, pixels };
+      if ((await sizeOf(filename)) !== undefined) best = { filename, pixels };
     }
   } catch {
     // Without a readable Contents.json the largest file by size is the best guess.
@@ -354,13 +299,12 @@ async function resolveAppIcon(
     const handle = await openDirectory(setPath);
     for await (const entry of handle) {
       if (!entry.isFile() || !/\.(png|jpe?g)$/i.test(entry.name)) continue;
-      const info = await statFile(join(setPath, entry.name));
-      if (info.isFile() && info.size <= maxFileBytes && (!largest || info.size > largest.bytes)) {
-        largest = { filename: entry.name, bytes: info.size };
+      const size = await sizeOf(entry.name);
+      if (size !== undefined && (!largest || size > largest.bytes)) {
+        largest = { filename: entry.name, bytes: size };
       }
     }
-  } catch (error) {
-    noteError(error);
+  } catch {
     return undefined;
   }
   return largest?.filename;
@@ -491,43 +435,34 @@ function decodeDataIcon(
     return undefined;
   }
   if (bytes.length === 0 || bytes.length > maxFileBytes) return undefined;
+  // The data is not judged here; normalization decides whether it is a usable image.
   if (mediaType === "image/svg+xml") {
     if (bytes.length > SCAN_MAX_TEXT_BYTES) return undefined;
-    return isWellFormedSvg(bytes) ? { extension: "svg", bytes } : undefined;
+    return /<svg[\s>/]/i.test(bytes.toString("utf8")) ? { extension: "svg", bytes } : undefined;
   }
-  if (mediaType === "image/png" && base64 && isPngStructureValid(bytes))
-    return { extension: "png", bytes };
+  if (mediaType === "image/png" && base64) return { extension: "png", bytes };
   return undefined;
 }
 
 async function readHtmlIcons(input: {
   readonly projectPath: string;
+  readonly projectReal: string;
   readonly htmlPath: string;
   readonly maxFileBytes: number;
   readonly imageExtensions: ReadonlySet<string>;
-  readonly usable: (absolutePath: string) => Promise<boolean>;
-  readonly noteError: (error: unknown) => void;
-  readonly beforeOpen?: (path: string) => Promise<void>;
-  readonly readFile?: (path: string) => Promise<Buffer>;
+  readonly usable: (relativePath: string) => Promise<boolean>;
 }): Promise<WorkspaceIconCandidate[]> {
-  const { projectPath, htmlPath, maxFileBytes, imageExtensions, usable, noteError } = input;
-  const htmlAbsolute = join(projectPath, htmlPath);
+  const { projectPath, projectReal, htmlPath, maxFileBytes, imageExtensions, usable } = input;
   let html: string;
-  let projectReal: string;
   try {
-    projectReal = await realpath(projectPath);
-    const htmlReal = await realpath(htmlAbsolute);
-    if (!htmlReal.startsWith(projectReal + sep)) return [];
-    const bytes = await readPinnedFile(htmlAbsolute, {
-      containedIn: projectPath,
-      maxBytes: Math.min(maxFileBytes, SCAN_MAX_TEXT_BYTES),
-      ...(input.beforeOpen ? { beforeOpen: input.beforeOpen } : {}),
-      ...(input.readFile ? { readFile: input.readFile } : {}),
-    });
+    const bytes = await readProjectFile(
+      projectReal,
+      htmlPath,
+      Math.min(maxFileBytes, SCAN_MAX_TEXT_BYTES),
+    );
     if (!bytes) return [];
     html = bytes.toString("utf8");
-  } catch (error) {
-    noteError(error);
+  } catch {
     return [];
   }
 
@@ -542,7 +477,7 @@ async function readHtmlIcons(input: {
       const name = link.kind === "apple-touch" ? "apple-touch-icon" : "icon";
       candidates.push({
         path: `${htmlPath}#${name}${position === 1 ? "" : `-${position}`}`,
-        absolutePath: htmlAbsolute,
+        absolutePath: join(projectPath, htmlPath),
         rank: RANK[link.kind],
         kind: link.kind,
         inline,
@@ -562,24 +497,16 @@ async function readHtmlIcons(input: {
       ? linkPath.slice(linkPath.lastIndexOf(".") + 1).toLowerCase()
       : "";
     if (!imageExtensions.has(extension)) continue;
-    const bases = linkPath.startsWith("/")
-      ? [projectPath, join(projectPath, "public")]
-      : [dirname(htmlAbsolute)];
-    for (const base of bases) {
-      const absolute = join(base, linkPath);
-      let real: string;
-      try {
-        real = await realpath(absolute);
-      } catch (error) {
-        noteError(error);
-        continue;
-      }
-      if (!real.startsWith(projectReal + sep) || !(await usable(real))) continue;
-      const relative = relativePath(projectPath, absolute);
-      if (relative.startsWith("..")) continue;
+    // Resolved lexically; a path that leaves the project is rejected before any file access.
+    const tries = linkPath.startsWith("/")
+      ? [linkPath.slice(1), `public/${linkPath.slice(1)}`]
+      : [`${posix.dirname(htmlPath)}/${linkPath}`];
+    for (const attempt of tries) {
+      const relative = insideProject(attempt);
+      if (!relative || !(await usable(relative))) continue;
       candidates.push({
-        path: relative.split(sep).join("/"),
-        absolutePath: absolute,
+        path: relative,
+        absolutePath: join(projectPath, relative),
         rank: RANK[link.kind],
         kind: link.kind,
       });
@@ -587,4 +514,19 @@ async function readHtmlIcons(input: {
     }
   }
   return candidates;
+}
+
+/** Resolves `.` and `..` in a project-relative path; undefined when it would leave the project. */
+function insideProject(path: string): string | undefined {
+  const parts: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (parts.length === 0) return undefined;
+      parts.pop();
+    } else {
+      parts.push(part);
+    }
+  }
+  return parts.length > 0 ? parts.join("/") : undefined;
 }

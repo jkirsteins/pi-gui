@@ -1,4 +1,4 @@
-import { lstat, opendir, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -6,6 +6,7 @@ import { flatPng, stubDecodeRaster } from "../helpers/png-fixture";
 import {
   WorkspaceIconOwner,
   type IconWorkspace,
+  type WorkspaceIconOwnerOptions,
 } from "../../electron/workspace/workspace-icons/owner";
 
 const png = (): Buffer => flatPng(4, 4);
@@ -19,14 +20,7 @@ async function put(root: string, relative: string, contents: Buffer | string): P
   await writeFile(join(root, relative), contents);
 }
 
-function failingReader(failing: string, code: string) {
-  return async (path: string) => {
-    if (path.endsWith(`/${failing}`)) throw Object.assign(new Error(code), { code });
-    return opendir(path);
-  };
-}
-
-function makeOwner(userDataDir: string, retryDelayMs = 500) {
+function makeOwner(userDataDir: string, extra: Partial<WorkspaceIconOwnerOptions> = {}) {
   const scans: string[] = [];
   const owner = new WorkspaceIconOwner({
     userDataDir,
@@ -34,229 +28,109 @@ function makeOwner(userDataDir: string, retryDelayMs = 500) {
     decodeRaster: stubDecodeRaster,
     onChanged: () => undefined,
     onScan: (path) => scans.push(path),
-    scanOptions: { openDirectory: failingReader("docs", "EIO") },
-    retryDelayMs,
+    ...extra,
   });
   return { owner, scans };
 }
 
 const workspace = (id: string, path: string): IconWorkspace => ({ id, path, name: id });
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function savedFile(userDataDir: string): Promise<{
+interface SavedFile {
   version: number;
-  entries: Record<string, { status: string; sourcePath?: string }>;
-}> {
-  return JSON.parse(await readFile(join(userDataDir, "workspace-icons.json"), "utf8")) as Awaited<
-    ReturnType<typeof savedFile>
-  >;
+  entries: Record<string, { status: string; file?: string; sourcePath?: string }>;
 }
 
-test("an icon found by an incomplete scan is kept", async () => {
-  const userData = await tempDir("pi-icon-owner-data-");
-  const project = await tempDir("pi-icon-owner-project-");
-  await put(project, "build/icon.png", png());
-  await mkdir(join(project, "docs"));
-  const { owner, scans } = makeOwner(userData);
-  await owner.initialize();
-  const ws = workspace("ws-1", project);
+async function savedFile(userDataDir: string): Promise<SavedFile> {
+  return JSON.parse(await readFile(join(userDataDir, "workspace-icons.json"), "utf8")) as SavedFile;
+}
 
-  owner.ensureDetected([ws]);
-  await owner.idle();
-  expect((await savedFile(userData)).entries["ws-1"]).toMatchObject({
-    status: "icon",
-    sourcePath: "build/icon.png",
-  });
-  expect(scans).toHaveLength(1);
+async function storedIcons(userDataDir: string): Promise<string[]> {
+  return readdir(join(userDataDir, "workspace-icons")).catch(() => []);
+}
 
-  owner.ensureDetected([ws]);
-  await owner.idle();
-  await sleep(600);
-  owner.ensureDetected([ws]);
-  await owner.idle();
-  expect(scans).toHaveLength(1);
-});
-
-test("an incomplete scan stores nothing and is retried after the delay", async () => {
+test("projects without an icon are scanned once per start", async () => {
   const userData = await tempDir("pi-icon-owner-data-");
   const base = await tempDir("pi-icon-owner-project-");
-  const missing = join(base, "later");
-  const invalid = join(base, "invalid");
-  await put(invalid, "build/icon.png", "not an image");
-  await mkdir(join(invalid, "docs"));
-  const { owner, scans } = makeOwner(userData);
-  await owner.initialize();
-  const first = workspace("ws-missing", missing);
-  const second = workspace("ws-invalid", invalid);
-
-  owner.ensureDetected([first, second]);
-  await owner.idle();
-  expect(scans).toEqual([missing, invalid]);
-  expect(owner.iconUrlFor("ws-missing")).toBeUndefined();
-  expect(owner.iconUrlFor("ws-invalid")).toBeUndefined();
-  await expect(readFile(join(userData, "workspace-icons.json"), "utf8")).rejects.toThrow();
-
-  owner.ensureDetected([first, second]);
-  await owner.idle();
-  expect(scans).toHaveLength(2);
-
-  await put(missing, "build/icon.png", png());
-  await sleep(600);
-  owner.ensureDetected([first]);
-  await owner.idle();
-  expect(scans).toHaveLength(3);
-  expect((await savedFile(userData)).entries["ws-missing"]).toMatchObject({
-    status: "icon",
-    sourcePath: "build/icon.png",
-  });
-});
-
-test("old none found outcomes are detected once more", async () => {
-  const userData = await tempDir("pi-icon-owner-data-");
-  const base = await tempDir("pi-icon-owner-project-");
-  const [a, b, c] = ["a", "b", "c"].map((name) => join(base, name));
-  await put(a!, "docs/itch/favicon-blackhole-512.png", png());
-  await mkdir(b!);
-  await mkdir(c!);
-  await mkdir(join(userData, "workspace-icons"));
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => join(base, name));
+  for (const folder of [a, b, c, d]) await mkdir(folder!);
   const iconFile = "0123456789ab-ba9876543210.png";
-  const storedPng = png();
-  await writeFile(join(userData, "workspace-icons", iconFile), storedPng);
+  await mkdir(join(userData, "workspace-icons"));
+  await writeFile(join(userData, "workspace-icons", iconFile), png());
   const detectedAt = "2026-01-01T00:00:00.000Z";
-  await writeFile(
-    join(userData, "workspace-icons.json"),
-    JSON.stringify({
-      version: 1,
-      entries: {
-        "ws-a": { status: "none", detectedAt },
-        "ws-b": { status: "hidden", detectedAt },
-        "ws-c": { status: "icon", file: iconFile, sourcePath: "old.png", detectedAt },
-      },
-    }),
-  );
-  const all = [workspace("ws-a", a!), workspace("ws-b", b!), workspace("ws-c", c!)];
+  const entries = {
+    "ws-a": { status: "none", detectedAt },
+    "ws-b": { status: "hidden", detectedAt },
+    "ws-c": { status: "icon", file: iconFile, sourcePath: "old.png", detectedAt },
+  };
+  await writeFile(join(userData, "workspace-icons.json"), JSON.stringify({ version: 1, entries }));
+  const all = [
+    workspace("ws-a", a!),
+    workspace("ws-b", b!),
+    workspace("ws-c", c!),
+    workspace("ws-d", d!),
+  ];
 
-  const scans: string[] = [];
-  const open = () =>
-    new WorkspaceIconOwner({
-      userDataDir: userData,
-      pick: async () => null,
-      decodeRaster: stubDecodeRaster,
-      onChanged: () => undefined,
-      onScan: (path) => scans.push(path),
-    });
-  const first = open();
-  await first.initialize();
-  first.ensureDetected(all);
-  await first.idle();
-  expect(scans).toEqual([a]);
+  const first = makeOwner(userData);
+  await first.owner.initialize();
+  first.owner.ensureDetected(all);
+  await first.owner.idle();
+  first.owner.ensureDetected(all);
+  await first.owner.idle();
+  expect([...first.scans].sort()).toEqual([a, d].sort());
   const saved = await savedFile(userData);
-  expect(saved.version).toBe(2);
-  expect(saved.entries["ws-a"]).toMatchObject({
-    status: "icon",
-    sourcePath: "docs/itch/favicon-blackhole-512.png",
+  expect(saved.version).toBe(1);
+  expect(saved.entries).toEqual({ "ws-b": entries["ws-b"], "ws-c": entries["ws-c"] });
+
+  const next = makeOwner(userData);
+  await next.owner.initialize();
+  next.owner.ensureDetected(all);
+  await next.owner.idle();
+  expect([...next.scans].sort()).toEqual([a, d].sort());
+});
+
+test("an unreadable candidate is skipped", async () => {
+  const userData = await tempDir("pi-icon-owner-data-");
+  const base = await tempDir("pi-icon-owner-project-");
+  const both = join(base, "both");
+  const only = join(base, "only");
+  await put(both, "build/icon.png", png());
+  await put(both, "public/favicon.png", png());
+  await put(only, "build/icon.png", png());
+  const eio = () => Object.assign(new Error("EIO"), { code: "EIO" });
+  const { owner } = makeOwner(userData, {
+    readFile: async (path) => {
+      if (path.endsWith("/build/icon.png")) throw eio();
+      return readFile(path);
+    },
   });
-  expect(saved.entries["ws-b"]?.status).toBe("hidden");
-  expect(saved.entries["ws-c"]).toMatchObject({ status: "icon", sourcePath: "old.png" });
-
-  const second = open();
-  await second.initialize();
-  second.ensureDetected(all);
-  await second.idle();
-  expect(scans).toEqual([a]);
-  const url = second.iconUrlFor("ws-c");
-  expect(url).toBeDefined();
-  const served = await second.iconResponse(url!);
-  expect(served.status).toBe(200);
-  expect(Buffer.from(await served.arrayBuffer()).equals(storedPng)).toBe(true);
+  await owner.initialize();
+  await owner.detect(workspace("ws-both", both));
+  await owner.detect(workspace("ws-only", only));
+  const saved = await savedFile(userData);
+  expect(saved.entries["ws-both"]).toMatchObject({
+    status: "icon",
+    sourcePath: "public/favicon.png",
+  });
+  expect(saved.entries["ws-only"]).toBeUndefined();
+  expect(owner.iconUrlFor("ws-only")).toBeUndefined();
+  expect(await storedIcons(userData)).toEqual([saved.entries["ws-both"]!.file]);
 });
 
-test("an unreadable favicon stores nothing and is retried", async () => {
-  for (const failing of ["lstat", "readFile"] as const) {
-    const userData = await tempDir("pi-icon-owner-data-");
-    const project = await tempDir("pi-icon-owner-project-");
-    await put(project, "public/favicon.png", png());
-    const eio = () => Object.assign(new Error("EIO"), { code: "EIO" });
-    let broken = true;
-    const scans: string[] = [];
-    const owner = new WorkspaceIconOwner({
-      userDataDir: userData,
-      pick: async () => null,
-      decodeRaster: stubDecodeRaster,
-      onChanged: () => undefined,
-      onScan: (path) => scans.push(path),
-      retryDelayMs: 300,
-      scanOptions: {
-        statFile: async (path) => {
-          if (broken && failing === "lstat" && path.endsWith("favicon.png")) throw eio();
-          return lstat(path);
-        },
-      },
-      readFile: async (path) => {
-        if (broken && failing === "readFile") throw eio();
-        return readFile(path);
-      },
-    });
-    await owner.initialize();
-    const ws = workspace("ws-1", project);
-    owner.ensureDetected([ws]);
-    await owner.idle();
-    expect(scans, failing).toHaveLength(1);
-    expect(owner.iconUrlFor("ws-1"), failing).toBeUndefined();
-    await expect(readFile(join(userData, "workspace-icons.json"), "utf8")).rejects.toThrow();
-
-    broken = false;
-    await sleep(400);
-    owner.ensureDetected([ws]);
-    await owner.idle();
-    expect(scans, failing).toHaveLength(2);
-    expect((await savedFile(userData)).entries["ws-1"]?.status, failing).toBe("icon");
-  }
-});
-
-test("a corrupt icns is not usable and none is stored once", async () => {
+test("detecting again with no icon left shows no icon", async () => {
   const userData = await tempDir("pi-icon-owner-data-");
   const project = await tempDir("pi-icon-owner-project-");
-  await put(project, "build/icon.icns", "this is not an icns file");
-  const scans: string[] = [];
-  const owner = new WorkspaceIconOwner({
-    userDataDir: userData,
-    pick: async () => null,
-    decodeRaster: stubDecodeRaster,
-    onChanged: () => undefined,
-    onScan: (path) => scans.push(path),
-    retryDelayMs: 0,
-    scanOptions: { allowIcns: true },
-  });
+  await put(project, "build/icon.png", png());
+  const { owner } = makeOwner(userData);
   await owner.initialize();
   const ws = workspace("ws-1", project);
-  owner.ensureDetected([ws]);
-  await owner.idle();
-  expect((await savedFile(userData)).entries["ws-1"]?.status).toBe("none");
-  owner.ensureDetected([ws]);
-  await owner.idle();
-  expect(scans).toHaveLength(1);
-});
-
-test("detect icon again ignores the retry delay", async () => {
-  const userData = await tempDir("pi-icon-owner-data-");
-  const project = join(await tempDir("pi-icon-owner-project-"), "later");
-  const { owner, scans } = makeOwner(userData, 60_000);
-  await owner.initialize();
-  const ws = workspace("ws-later", project);
-  owner.ensureDetected([ws]);
-  await owner.idle();
-  expect(scans).toHaveLength(1);
-
-  await put(project, "build/icon.png", png());
-  owner.ensureDetected([ws]);
-  await owner.idle();
-  expect(scans).toHaveLength(1);
-
   await owner.detect(ws);
-  expect(scans).toHaveLength(2);
-  expect((await savedFile(userData)).entries["ws-later"]).toMatchObject({
-    status: "icon",
-    sourcePath: "build/icon.png",
-  });
+  const stored = (await savedFile(userData)).entries["ws-1"];
+  expect(stored?.status).toBe("icon");
+  expect(await storedIcons(userData)).toEqual([stored!.file]);
+
+  await rm(join(project, "build", "icon.png"));
+  await owner.detect(ws);
+  expect(owner.iconUrlFor("ws-1")).toBeUndefined();
+  expect((await savedFile(userData)).entries["ws-1"]).toBeUndefined();
+  expect(await storedIcons(userData)).toEqual([]);
 });

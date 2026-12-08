@@ -1,46 +1,57 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
-import { sep } from "node:path";
-
-export interface ReadPinnedFileOptions {
-  /** When set, the file must be inside this folder once symlinks are resolved. */
-  readonly containedIn?: string;
-  readonly maxBytes: number;
-  /** Runs between the first containment check and the open; tests use it to swap the file. */
-  readonly beforeOpen?: (path: string) => Promise<void>;
-  /** Replaces reading from the verified handle; tests use it to simulate read errors. */
-  readonly readFile?: (path: string) => Promise<Buffer>;
-}
-
-const inside = (path: string, root: string) => path.startsWith(root + sep);
+import { join, sep } from "node:path";
 
 /**
- * Reads a regular file through one open handle. Containment is verified against that handle (the
- * path must still resolve inside the folder to the same file), so replacing the path between a
- * check and the open cannot redirect the read. Returns undefined for a file that is not
- * acceptable; filesystem errors are thrown.
+ * The project file at `relativePath`, but only when no part of its path inside the project is a
+ * symlink: its real path must equal `projectReal` joined with the relative path.
  */
-export async function readPinnedFile(
-  path: string,
-  options: ReadPinnedFileOptions,
-): Promise<Buffer | undefined> {
-  const root = options.containedIn === undefined ? undefined : await realpath(options.containedIn);
-  if (root !== undefined && !inside(await realpath(path), root)) return undefined;
-  await options.beforeOpen?.(path);
-  // A FIFO or device would block an open, so only a regular file is opened, and without waiting.
-  if (!(await lstat(await realpath(path))).isFile()) return undefined;
-  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+async function projectFilePath(
+  projectReal: string,
+  relativePath: string,
+): Promise<string | undefined> {
+  const path = join(projectReal, relativePath);
+  if (!path.startsWith(projectReal + sep)) return undefined;
+  return (await realpath(path)) === path ? path : undefined;
+}
+
+/**
+ * The size of a regular, non-empty project file within `maxBytes`, or undefined when the file is
+ * missing, a symlink (anywhere inside the project), not a regular file or too large.
+ */
+export async function projectFileSize(
+  projectReal: string,
+  relativePath: string,
+  maxBytes: number,
+): Promise<number | undefined> {
   try {
-    const opened = await handle.stat();
-    if (!opened.isFile() || opened.size === 0 || opened.size > options.maxBytes) return undefined;
-    if (root !== undefined) {
-      const real = await realpath(path);
-      if (!inside(real, root)) return undefined;
-      const current = await lstat(real);
-      if (current.dev !== opened.dev || current.ino !== opened.ino) return undefined;
-    }
-    const bytes = options.readFile ? await options.readFile(path) : await handle.readFile();
-    return bytes.length <= options.maxBytes ? bytes : undefined;
+    const path = await projectFilePath(projectReal, relativePath);
+    if (!path) return undefined;
+    const info = await lstat(path);
+    return info.isFile() && info.size > 0 && info.size <= maxBytes ? info.size : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Reads a regular project file of at most `maxBytes` under the same symlink rule. The open never
+ * follows a final symlink and never waits on a FIFO or device. Returns undefined for a file that
+ * is not acceptable; filesystem errors are thrown.
+ */
+export async function readProjectFile(
+  projectReal: string,
+  relativePath: string,
+  maxBytes: number,
+): Promise<Buffer | undefined> {
+  const path = await projectFilePath(projectReal, relativePath);
+  if (!path || !(await lstat(path)).isFile()) return undefined;
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size === 0 || info.size > maxBytes) return undefined;
+    const bytes = await handle.readFile();
+    return bytes.length <= maxBytes ? bytes : undefined;
   } finally {
     await handle.close();
   }

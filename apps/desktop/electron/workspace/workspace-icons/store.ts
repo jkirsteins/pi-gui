@@ -16,7 +16,7 @@ export interface WorkspaceIconEntry {
 }
 
 interface WorkspaceIconsFile {
-  readonly version: 1 | 2;
+  readonly version: 1;
   readonly entries: Readonly<Record<string, WorkspaceIconEntry>>;
 }
 
@@ -43,12 +43,10 @@ export class WorkspaceIconStore {
     if (result.corrupted && !result.recovered) {
       throw new Error("Workspace icon metadata is invalid; the original file was retained.");
     }
-    const saved = result.value === undefined ? undefined : decodeWorkspaceIconsFile(result.value);
-    // Version 1 saved "none" after scans cut short by a deadline, so those projects are detected again.
     this.entries = new Map(
-      Object.entries(saved?.entries ?? {}).filter(
-        ([, entry]) => saved?.version !== 1 || entry.status !== "none",
-      ),
+      result.value === undefined
+        ? []
+        : Object.entries(decodeWorkspaceIconsFile(result.value).entries),
     );
     this.loaded = true;
   }
@@ -76,8 +74,10 @@ export class WorkspaceIconStore {
     });
   }
 
-  setNone(workspaceId: string): Promise<void> {
-    return this.commit(workspaceId, { status: "none", detectedAt: new Date().toISOString() });
+  /** Forgets a project's outcome and its stored icon file. */
+  async remove(workspaceId: string): Promise<void> {
+    if (!this.entries.has(workspaceId)) return;
+    await this.commit(workspaceId, undefined);
   }
 
   setHidden(workspaceId: string): Promise<void> {
@@ -101,17 +101,19 @@ export class WorkspaceIconStore {
     }
   }
 
-  private async commit(workspaceId: string, entry: WorkspaceIconEntry): Promise<void> {
+  private async commit(workspaceId: string, entry: WorkspaceIconEntry | undefined): Promise<void> {
     const previous = this.entries.get(workspaceId);
-    const next = new Map(this.entries).set(workspaceId, entry);
-    const state: WorkspaceIconsFile = { version: 2, entries: Object.fromEntries(next) };
+    const next = new Map(this.entries);
+    if (entry) next.set(workspaceId, entry);
+    else next.delete(workspaceId);
+    const state: WorkspaceIconsFile = { version: 1, entries: Object.fromEntries(next) };
     await writeFileAtomicQueued(
       this.filePath,
       `${JSON.stringify(state)}\n`,
       decodeWorkspaceIconsFile,
     );
     this.entries = next;
-    if (previous?.file && previous.file !== entry.file) {
+    if (previous?.file && previous.file !== entry?.file) {
       await unlink(join(this.iconsDirectory, previous.file)).catch(() => undefined);
     }
   }
@@ -121,7 +123,7 @@ export function decodeWorkspaceIconsFile(value: unknown): WorkspaceIconsFile {
   if (
     !isRecord(value) ||
     Object.keys(value).some((key) => key !== "version" && key !== "entries") ||
-    (value.version !== 1 && value.version !== 2) ||
+    value.version !== 1 ||
     !isRecord(value.entries)
   ) {
     throw new Error("Workspace icon metadata is invalid or unsupported; original data retained.");
@@ -130,7 +132,7 @@ export function decodeWorkspaceIconsFile(value: unknown): WorkspaceIconsFile {
   for (const [workspaceId, raw] of Object.entries(value.entries)) {
     entries[workspaceId] = decodeEntry(raw);
   }
-  return { version: value.version, entries };
+  return { version: 1, entries };
 }
 
 function decodeEntry(raw: unknown): WorkspaceIconEntry {

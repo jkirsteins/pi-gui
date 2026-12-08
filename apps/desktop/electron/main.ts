@@ -1,4 +1,3 @@
-import { probeNormalizeIcon } from "./workspace/workspace-icons/probe";
 import {
   app,
   BrowserWindow,
@@ -1238,8 +1237,6 @@ app
           setWorkspaceIconPick: (answer: string | null) => {
             pickWorkspaceIconOverride = async () => answer;
           },
-          normalizeWorkspaceIconProbe: (base64: string, extension: string) =>
-            probeNormalizeIcon(base64, extension),
           workspaceIconsSettled: () => store.workspaceIconsSettled(),
           workspaceIconScans: () => [...workspaceIconScans],
           hasDeferredThreadTitle: () => Boolean(deferredThreadTitle),

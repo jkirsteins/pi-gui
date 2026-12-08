@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import { realpath } from "node:fs/promises";
 import { promisify } from "node:util";
-import { readPinnedFile } from "./contained-file";
-import { isWellFormedSvg } from "./svg";
+import { readProjectFile } from "./contained-file";
 import { isPng, pngSize } from "./png";
 
 const execFileAsync = promisify(execFile);
@@ -13,6 +13,7 @@ export const ICON_MAX_PIXELS = 128;
 /** The largest raster image that is decoded, by the size its header declares (1024x1024). */
 export const ICON_MAX_SOURCE_PIXELS = 1024 * 1024;
 const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
+const MAX_SVG_BYTES = 1024 * 1024;
 
 export interface NormalizedIcon {
   readonly extension: "png" | "svg";
@@ -22,37 +23,35 @@ export interface NormalizedIcon {
 export interface NormalizeIconOptions {
   /** Decodes an image and returns it as PNG bytes fitted within `maxSide` pixels per side. */
   readonly decodeRaster: (bytes: Buffer, maxSide: number) => Buffer | undefined;
-  /** When set, the file must resolve (symlinks followed, right before it is read) inside this folder. */
-  readonly containedIn?: string;
-  /** Called with the error when the file cannot be read, so the caller can tell that from a bad image. */
-  readonly onError?: (error: unknown) => void;
-  /** Reads file bytes; tests replace it to simulate read errors. */
-  readonly readFile?: (path: string) => Promise<Buffer>;
-  /** Runs between the containment check and the open; tests use it to swap the file. */
-  readonly beforeOpen?: (path: string) => Promise<void>;
+  /** Replaces reading the project file; tests use it to simulate read errors. */
+  readonly readFile?: (path: string) => Promise<Buffer | undefined>;
 }
 
 /** Turns a candidate image into the stored form: a PNG of at most 128x128, or an SVG kept as is. */
 export async function normalizeIcon(
-  filePath: string,
+  projectPath: string,
+  relativePath: string,
   options: NormalizeIconOptions,
 ): Promise<NormalizedIcon | undefined> {
   try {
-    const extension = extname(filePath).toLowerCase().slice(1);
+    const extension = extname(relativePath).toLowerCase().slice(1);
+    const projectReal = await realpath(projectPath);
+    const limit = extension === "svg" ? MAX_SVG_BYTES : MAX_SOURCE_BYTES;
     const bytes = options.readFile
-      ? await options.readFile(filePath)
-      : await readPinnedFile(filePath, {
-          maxBytes: MAX_SOURCE_BYTES,
-          ...(options.containedIn !== undefined ? { containedIn: options.containedIn } : {}),
-          ...(options.beforeOpen ? { beforeOpen: options.beforeOpen } : {}),
-        });
+      ? await options.readFile(join(projectReal, relativePath))
+      : await readProjectFile(projectReal, relativePath, limit);
     if (!bytes) return undefined;
     if (extension === "icns") return await normalizeIcns(bytes, options);
     return normalizeIconBytes(bytes, extension, options);
-  } catch (error) {
-    options.onError?.(error);
+  } catch {
+    // An unreadable candidate is simply not usable; the owner tries the next one.
     return undefined;
   }
+}
+
+/** True when the text contains an `<svg` tag; the content is not otherwise checked. */
+export function containsSvgTag(bytes: Buffer): boolean {
+  return /<svg[\s>/]/i.test(bytes.toString("utf8"));
 }
 
 /** Like `normalizeIcon`, for image bytes that are not in a file (an icon inlined in HTML). */
@@ -64,7 +63,9 @@ export function normalizeIconBytes(
   try {
     if (bytes.length === 0 || bytes.length > MAX_SOURCE_BYTES) return undefined;
     if (extension === "svg") {
-      return isWellFormedSvg(bytes) ? { extension: "svg", bytes } : undefined;
+      return bytes.length <= MAX_SVG_BYTES && containsSvgTag(bytes)
+        ? { extension: "svg", bytes }
+        : undefined;
     }
     if (extension === "ico") return normalizeRaster(largestPngInIco(bytes), options);
     return normalizeRaster(bytes, options);
