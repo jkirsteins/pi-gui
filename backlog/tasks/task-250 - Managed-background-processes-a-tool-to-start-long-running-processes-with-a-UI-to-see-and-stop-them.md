@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-08T17:29:43Z'
+updated_date: '2026-12-08T19:50:24Z'
 labels:
   - desktop
   - runtime
@@ -42,3 +43,9 @@ Until this lands, a background process started with `&` dies about 60 s after it
 - [ ] #5 Background processes started without the tool still end when their family's pi process stops, and the tool's description tells agents so
 - [ ] #6 Quitting pi-gui ends every managed process, or asks first if any is running
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08: TASK-147 dropped the 60 s idle stop. A family's pi process now lives until its task is archived or done, or the app quits, so background processes started with `&` survive while their task is open. This task is still useful for visibility and explicit stop, but no longer urgent for dev servers.
+<!-- SECTION:NOTES:END -->
