@@ -321,19 +321,30 @@ test("an extension's environment change stays inside its family", async () => {
     await expect.poll(async () => (await sessionChildren(rig.window)).length).toBe(1);
     await createNamedThread(rig.window, "Env other");
     await send(rig.window, "tool read_env");
-    await expect(reply(rig.window, "result: value:").last()).toBeVisible();
-    await expect(reply(rig.window, "result: value:from-lead")).toHaveCount(0);
+    // The other family reads no value at all.
+    await expect(reply(rig.window, "result: value:")).toHaveText("result: value:");
+    await expectRuntimePath(rig, "Env other");
     const child = (await sessionChildren(rig.window))[0]!;
     await selectById(rig.window, child.id);
-    await expect(reply(rig.window, "result: value:from-lead")).toBeVisible();
-    await send(rig.window, "tool report_path");
-    await expect(reply(rig.window, "PATH:").last()).toBeVisible();
-    const mainPath = await rig.harness.electronApp.evaluate(() => process.env.PATH);
-    await expect(reply(rig.window, `PATH:${mainPath}`).last()).toBeVisible();
+    await expect(reply(rig.window, "result: value:")).toHaveText("result: value:from-lead");
+    await expectRuntimePath(rig, child.title);
+    await selectById(rig.window, await sessionIdOf(rig.window, "Env lead"));
+    await expectRuntimePath(rig, "Env lead");
   } finally {
     await tearDown(rig);
   }
 });
+
+/** The selected thread's runtime reports exactly main's PATH. */
+async function expectRuntimePath(rig: Rig, label: string): Promise<void> {
+  const mainPath = await rig.harness.electronApp.evaluate(() => process.env.PATH ?? "");
+  const before = await reply(rig.window, "result: PATH:").count();
+  await send(rig.window, "tool report_path");
+  await expect(reply(rig.window, "result: PATH:")).toHaveCount(before + 1);
+  await expect(reply(rig.window, "result: PATH:").last(), label).toHaveText(
+    `result: PATH:${mainPath}`,
+  );
+}
 
 async function selectById(window: Page, sessionId: string): Promise<void> {
   const state = await getDesktopState(window);
