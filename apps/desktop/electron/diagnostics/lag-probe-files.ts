@@ -31,17 +31,63 @@ export function openRecording(directory: string, pid: number, nowMs: number): st
 }
 
 export interface RecordingIo {
-  /** Writes `text` at byte `position` of the recording; calls back when done. */
+  /** Writes `text` at byte `position` of the recording; calls back when every byte is written. */
   writeAt(position: number, text: string, done: (error: Error | null) => void): void;
   writeAtSync(position: number, text: string): void;
 }
 
-export function fileRecordingIo(path: string): RecordingIo {
+/** The positional file calls the recording needs; they may write fewer bytes than asked. */
+export interface PositionalFs {
+  write(
+    fd: number,
+    buffer: Buffer,
+    offset: number,
+    length: number,
+    position: number,
+    done: (error: Error | null, bytesWritten: number) => void,
+  ): void;
+  writeSync(fd: number, buffer: Buffer, offset: number, length: number, position: number): number;
+}
+
+const nodeFs: PositionalFs = { write: writeAsync, writeSync };
+
+/** Writes every byte even when the file system reports a short write, so offsets stay valid. */
+export function fileRecordingIo(path: string, fs: PositionalFs = nodeFs): RecordingIo {
   const fd = openSync(path, "r+");
   return {
-    writeAt: (position, text, done) =>
-      writeAsync(fd, text, position, "utf8", (error) => done(error)),
-    writeAtSync: (position, text) => void writeSync(fd, text, position, "utf8"),
+    writeAt(position, text, done) {
+      const buffer = Buffer.from(text);
+      const step = (written: number): void => {
+        if (written >= buffer.length) return done(null);
+        fs.write(
+          fd,
+          buffer,
+          written,
+          buffer.length - written,
+          position + written,
+          (error, bytes) => {
+            if (error) return done(error);
+            if (bytes <= 0) return done(new Error("The recording write made no progress."));
+            step(written + bytes);
+          },
+        );
+      };
+      step(0);
+    },
+    writeAtSync(position, text) {
+      const buffer = Buffer.from(text);
+      for (let written = 0; written < buffer.length;) {
+        const bytes = fs.writeSync(
+          fd,
+          buffer,
+          written,
+          buffer.length - written,
+          position + written,
+        );
+        if (bytes <= 0) throw new Error("The recording write made no progress.");
+        written += bytes;
+      }
+    },
   };
 }
 

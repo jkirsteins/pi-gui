@@ -4,13 +4,11 @@ import {
   type LagEventEntry,
   type LagFrameEntry,
 } from "./lag-probe-renderer-core";
+import { timeEmitter } from "./lag-probe-core";
 import type { LagRecord } from "./lag-probe-format";
 
-type IpcListener = (...args: any[]) => void;
-
 interface IpcRendererLike {
-  on(channel: string, listener: IpcListener): unknown;
-  removeListener(channel: string, listener: IpcListener): unknown;
+  emit(channel: string, ...args: unknown[]): boolean;
   send(channel: string, ...args: unknown[]): void;
 }
 
@@ -61,19 +59,8 @@ export function installPreloadLagProbe(
   });
   const { probe } = renderer;
 
-  const wrapped = new Map<string, WeakMap<object, IpcListener>>();
-  const addListener = ipcRenderer.on.bind(ipcRenderer);
-  const removeListener = ipcRenderer.removeListener.bind(ipcRenderer);
-  ipcRenderer.on = (channel, listener) => {
-    const timed: IpcListener = (...args) =>
-      probe.section(`ipc:${channel}`, () => Reflect.apply(listener, undefined, args) as unknown);
-    let byListener = wrapped.get(channel);
-    if (!byListener) wrapped.set(channel, (byListener = new WeakMap()));
-    byListener.set(listener, timed);
-    return addListener(channel, timed);
-  };
-  ipcRenderer.removeListener = (channel, listener) =>
-    removeListener(channel, wrapped.get(channel)?.get(listener) ?? listener);
+  // Electron delivers pushed messages through `emit`, so every listener is covered unchanged.
+  timeEmitter(ipcRenderer, "ipc:", probe);
 
   observe("long-animation-frame", (entry) => renderer.onLongAnimationFrame(entry as LagFrameEntry));
   observe("event", (entry) => renderer.onEvent(entry as LagEventEntry), { durationThreshold: 100 });

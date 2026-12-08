@@ -87,6 +87,20 @@ test.describe("lag report", () => {
     expect(await report(join(fixtures, "runs", "run-1"))).toContain("Machine load");
   });
 
+  test("a multi-run report carries every column of the single-run tables", async () => {
+    const session = join(fixtures, "session.jsonl");
+    const headers = (text: string) =>
+      text
+        .split("\n")
+        .filter(
+          (line, index, lines) => line.startsWith("| ") && lines[index + 1]?.startsWith("| ---"),
+        );
+    const single = headers(await report(session));
+    const multi = headers(await report(session, session));
+    expect(single.length).toBeGreaterThan(0);
+    for (const header of single) expect(multi, header).toContain(header);
+  });
+
   test("the report command writes a file, finds the latest recording and rejects bad input", () => {
     const directory = mkdtempSync(join(tmpdir(), "lag-report-"));
     try {

@@ -12,7 +12,11 @@ import {
   type LagProbe,
   type LagProbeOptions,
 } from "../../electron/diagnostics/lag-probe-core";
-import { RecordingSink, openRecording } from "../../electron/diagnostics/lag-probe-files";
+import {
+  RecordingSink,
+  fileRecordingIo,
+  openRecording,
+} from "../../electron/diagnostics/lag-probe-files";
 import {
   decodeRendererBatch,
   recordingFileName,
@@ -125,7 +129,7 @@ test.describe("lag probe core", () => {
     const registrar = {
       handle: (channel: string, listener: (event: never, ...args: never[]) => unknown) =>
         void handlers.set(channel, listener),
-      on: () => undefined,
+      emit: () => false,
     };
     wrapIpcRegistrar(registrar, h.probe);
     registrar.handle("x:slow", () => {
@@ -290,21 +294,111 @@ test.describe("lag probe core", () => {
     expect(h.writes.flat().map((record) => record.type)).toEqual(["start"]);
   });
 
-  test("an ipcMain-style emitter keeps its receiver and can remove the original listener", () => {
+  test("every way to add and remove an ipcMain listener keeps working and is timed", () => {
     const h = harness();
     const emitter = new EventEmitter() as EventEmitter & { handle: () => void };
     emitter.handle = () => undefined;
     wrapIpcRegistrar(emitter as never, h.probe);
-    const seen: unknown[] = [];
-    const listener = function (this: unknown) {
-      seen.push(this);
+    const calls: string[] = [];
+    const named = (name: string) =>
+      function (this: unknown) {
+        calls.push(this === emitter ? name : `${name}:wrong-this`);
+        h.clock.time += 10;
+      };
+    const channel = "x:channel";
+
+    const on = named("on");
+    emitter.on(channel, on);
+    emitter.emit(channel);
+    emitter.removeListener(channel, on);
+    emitter.emit(channel);
+
+    for (const add of ["once", "prependListener", "prependOnceListener", "addListener"] as const) {
+      const listener = named(add);
+      emitter[add](channel, listener);
+      emitter.removeListener(channel, listener);
+      emitter.emit(channel);
+      const again = named(`${add}-off`);
+      emitter[add](channel, again);
+      emitter.off(channel, again);
+      emitter.emit(channel);
+    }
+    emitter.on(channel, named("all"));
+    emitter.removeAllListeners(channel);
+    emitter.emit(channel);
+
+    const once = named("once-fires");
+    emitter.once(channel, once);
+    emitter.emit(channel);
+    emitter.emit(channel);
+    emitter.prependListener(channel, named("first"));
+    emitter.on(channel, named("second"));
+    emitter.emit(channel);
+
+    expect(calls).toEqual(["on", "once-fires", "first", "second"]);
+    h.fire("summary");
+    const summary = h.records().find((record) => record.type === "summary");
+    if (summary?.type !== "summary") throw new Error("no summary");
+    expect(summary.sections["ipc:x:channel"]?.total).toBeGreaterThanOrEqual(40);
+  });
+
+  test("a block record stays within 1 KB even for one very long tag", () => {
+    const busy = harness();
+    const tag = `ipc:${"x".repeat(1_100)}`;
+    busy.probe.section(tag, () => void (busy.clock.time += 120));
+    lateTick(busy, 100);
+    const [block] = blocks(busy.records());
+    expect(block).toBeTruthy();
+    expect(Buffer.byteLength(JSON.stringify(block))).toBeLessThanOrEqual(1024);
+    const tagged = block?.sections.reduce((total, [, self]) => total + self, 0) ?? 0;
+    expect((block?.untagged ?? 0) + tagged).toBeCloseTo(block?.delay ?? 0, 1);
+  });
+
+  test("the recording survives short writes without a gap", () => {
+    const content = Buffer.alloc(200);
+    const shortFs = {
+      write: (
+        _fd: number,
+        buffer: Buffer,
+        offset: number,
+        length: number,
+        position: number,
+        done: (error: Error | null, bytes: number) => void,
+      ) => {
+        const bytes = Math.min(3, length);
+        buffer.copy(content, position, offset, offset + bytes);
+        done(null, bytes);
+      },
+      writeSync: (
+        _fd: number,
+        buffer: Buffer,
+        offset: number,
+        length: number,
+        position: number,
+      ) => {
+        const bytes = Math.min(3, length);
+        buffer.copy(content, position, offset, offset + bytes);
+        return bytes;
+      },
     };
-    emitter.on("x:channel", listener);
-    emitter.emit("x:channel");
-    emitter.removeListener("x:channel", listener);
-    emitter.emit("x:channel");
-    expect(seen).toEqual([emitter]);
-    expect(emitter.listenerCount("x:channel")).toBe(0);
+    const directory = mkdtempSync(join(tmpdir(), "lag-probe-short-"));
+    try {
+      const path = join(directory, "r.jsonl");
+      writeFileSync(path, "");
+      const sink = new RecordingSink(fileRecordingIo(path, shortFs));
+      sink.write([{ type: "start", at: 1 }]);
+      sink.write([{ type: "load", at: 2 }]);
+      sink.writeSync([{ type: "end", at: 3 }]);
+      const lines = content
+        .toString("utf8")
+        .replace(/\0+$/, "")
+        .trim()
+        .split("\n")
+        .map((line) => (JSON.parse(line) as { type: string }).type);
+      expect(lines).toEqual(["start", "load", "end"]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test("render spans that overlap are not counted twice", () => {

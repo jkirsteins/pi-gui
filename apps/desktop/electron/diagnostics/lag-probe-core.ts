@@ -345,8 +345,17 @@ export class LagProbe implements LagSectionRunner {
       busy: this.latestLoad.busy,
       focused: isFocused ? isFocused() : false,
     });
-    while (top.length > 1 && utf8Bytes(JSON.stringify(build())) > LAG_PROBE_MAX_BLOCK_BYTES) {
-      top = top.slice(0, -1);
+    const size = () => utf8Bytes(JSON.stringify(build()));
+    while (top.length > 0 && size() > LAG_PROBE_MAX_BLOCK_BYTES) {
+      const [only] = top;
+      if (top.length === 1 && only && only[0].length > 1) {
+        // One section left: cut its tag down; its time stays attributed to the shortened name.
+        const excess = size() - LAG_PROBE_MAX_BLOCK_BYTES;
+        top = [[only[0].slice(0, Math.max(1, only[0].length - excess)), only[1]]];
+        if (size() > LAG_PROBE_MAX_BLOCK_BYTES) top = [];
+      } else {
+        top = top.slice(0, -1);
+      }
     }
     this.push(build());
   }
@@ -456,23 +465,35 @@ type IpcListener = (event: any, ...args: any[]) => unknown;
 
 interface IpcRegistrar {
   handle(channel: string, listener: IpcListener): unknown;
-  on(channel: string, listener: IpcListener): unknown;
+  emit(channel: string, ...args: unknown[]): boolean;
 }
 
-/** Replaces `handle` and `on` so each handler runs in an `ipc:<channel>` section. */
+/**
+ * Times every IPC handler as `ipc:<channel>`. `handle` listeners are wrapped (a channel has one
+ * handler, removed by channel). `on`-style listeners are left alone: Electron dispatches them
+ * through the emitter's `emit`, so timing `emit` covers `on`, `once`, `prependListener` and the
+ * rest without changing how any listener is added, removed or called.
+ */
 export function wrapIpcRegistrar(registrar: IpcRegistrar, runner: LagSectionRunner): void {
   const handle = registrar.handle.bind(registrar);
-  const on = registrar.on.bind(registrar);
-  const timed = (channel: string, listener: IpcListener, emitter: boolean): IpcListener => {
-    const wrapper = function (this: unknown, ...args: unknown[]) {
-      return runner.section(`ipc:${channel}`, () => Reflect.apply(listener, this, args) as unknown);
-    };
-    // Node's EventEmitter matches `removeListener(channel, original)` against `.listener`.
-    if (emitter) Object.assign(wrapper, { listener });
-    return wrapper;
-  };
-  registrar.handle = (channel, listener) => handle(channel, timed(channel, listener, false));
-  registrar.on = (channel, listener) => on(channel, timed(channel, listener, true));
+  registrar.handle = (channel, listener) =>
+    handle(channel, (event, ...args) =>
+      runner.section(`ipc:${channel}`, () => listener(event, ...args)),
+    );
+  timeEmitter(registrar, "ipc:", runner);
+}
+
+/** Replaces `emitter.emit` so each channel's listeners run as one section named `prefix + channel`. */
+export function timeEmitter(
+  emitter: { emit(channel: string, ...args: unknown[]): boolean },
+  prefix: string,
+  runner: LagSectionRunner,
+): void {
+  const emit = emitter.emit.bind(emitter);
+  emitter.emit = (channel, ...args) =>
+    typeof channel === "string"
+      ? runner.section(`${prefix}${channel}`, () => emit(channel, ...args))
+      : emit(channel, ...args);
 }
 
 /** Validates a renderer batch and stores it; a block's busy flag is the machine's at the block's time. */

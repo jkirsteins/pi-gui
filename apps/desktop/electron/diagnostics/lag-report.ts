@@ -31,6 +31,14 @@ export interface ReportRun {
   readonly workload?: WorkloadInfo;
 }
 
+const INTERACTION_HEADER = [
+  "Event",
+  "Count",
+  "p50 ms",
+  "Max ms",
+  "Max input delay ms",
+  "Max processing ms",
+];
 const TOP_SOURCES = 15;
 const TOP_SECTIONS = 10;
 const UNTAGGED = "(untagged)";
@@ -345,10 +353,7 @@ function interactionsSection(entry: RunAnalysis): string {
       formatNumber(Math.max(...items.map((item) => item.inputDelay))),
       formatNumber(Math.max(...items.map((item) => item.processing))),
     ]);
-  return [
-    "## Slow interactions",
-    table(["Event", "Count", "p50 ms", "Max ms", "Max input delay ms", "Max processing ms"], rows),
-  ].join("\n\n");
+  return ["## Slow interactions", table(INTERACTION_HEADER, rows)].join("\n\n");
 }
 
 function singleReport(entry: RunAnalysis, header: readonly string[]): string {
@@ -549,17 +554,18 @@ function medianInteractions(analyses: readonly RunAnalysis[]): string {
     const per = analyses.map((entry) =>
       entry.interactions.filter((i) => `${i.name} on ${i.target}` === key),
     );
+    const across = (pick: (items: LagInteractionRecord[]) => number) =>
+      formatNumber(median(per.map(pick)));
     return [
       key,
-      formatNumber(median(per.map((items) => items.length))),
-      formatNumber(median(per.map((items) => Math.max(0, ...items.map((i) => i.duration))))),
-      formatNumber(median(per.map((items) => Math.max(0, ...items.map((i) => i.inputDelay))))),
+      across((items) => items.length),
+      across((items) => median(items.map((i) => i.duration))),
+      across((items) => Math.max(0, ...items.map((i) => i.duration))),
+      across((items) => Math.max(0, ...items.map((i) => i.inputDelay))),
+      across((items) => Math.max(0, ...items.map((i) => i.processing))),
     ];
   });
-  return [
-    "## Slow interactions (median of runs)",
-    table(["Event", "Count", "Max ms", "Max input delay ms"], rows),
-  ].join("\n\n");
+  return ["## Slow interactions (median of runs)", table(INTERACTION_HEADER, rows)].join("\n\n");
 }
 
 function multiReport(analyses: readonly RunAnalysis[], header: readonly string[]): string {
