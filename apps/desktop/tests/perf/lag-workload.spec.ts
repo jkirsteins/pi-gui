@@ -96,9 +96,11 @@ async function runningSessions(
 
 /** The sidebar shows five threads per group until "Show more" is pressed. */
 async function showAllThreads(window: Page, atLeast: number): Promise<void> {
-  const more = window.getByRole("button", { name: "Show more", exact: true });
+  const more = window.locator('.thread-history-toggle[aria-expanded="false"]');
   while ((await sidebarRowCount(window)) < atLeast && (await more.count()) > 0) {
+    const before = await sidebarRowCount(window);
     await more.first().click();
+    await expect.poll(() => sidebarRowCount(window)).toBeGreaterThan(before);
   }
 }
 
@@ -268,7 +270,7 @@ test("a lag workload run", async () => {
       expect(target, "a streaming thread to type into").toBeTruthy();
       const row = window.locator(`[data-session-id="${target!.sessionId}"] .session-row__select`);
       while ((await row.count()) === 0) {
-        await window.getByRole("button", { name: "Show more", exact: true }).first().click();
+        await window.locator('.thread-history-toggle[aria-expanded="false"]').first().click();
       }
       await row.click();
       await expect
