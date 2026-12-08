@@ -1,5 +1,4 @@
-import childProcess, { type ChildProcess } from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
+import type { ChildProcess } from "node:child_process";
 
 /** A child process a runtime started, as main needs it to end the child if the runtime dies. */
 export interface TrackedChild {
@@ -18,6 +17,9 @@ export function trackChildProcesses(report: {
   started(child: TrackedChild): void;
   exited(pid: number): void;
 }): void {
+  // The module object itself: named ES imports of `spawn` follow it after `syncBuiltinESMExports`.
+  const childProcess = process.getBuiltinModule("node:child_process");
+  const { syncBuiltinESMExports } = process.getBuiltinModule("node:module");
   const original = childProcess.spawn;
   const tracked = function (this: unknown, ...args: unknown[]): ChildProcess {
     const child = (original as (...a: unknown[]) => ChildProcess).apply(this, args);
