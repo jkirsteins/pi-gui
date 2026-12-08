@@ -123,3 +123,23 @@ test("in a Plan task the designer may edit the plan file and nothing else in the
   assert.equal(editAllowed("design", review, root, "designer"), false);
   assert.equal(editAllowed("design", "/repo/wt/src/a.ts", root, "designer", "plan"), false);
 });
+
+test("after approval the designer may not edit the change's specs but may write a fix plan", () => {
+  const spec = "/repo/wt/openspec/changes/x/specs/a/spec.md";
+  const stages = ["discuss", "design", "build", "pr", "review", "monitor", "done"] as const;
+  for (const stage of stages) {
+    const frozen = stage !== "discuss" && stage !== "design";
+    assert.equal(editAllowed(stage, spec, root, "designer"), !frozen, stage);
+    if (!frozen) continue;
+    assert.equal(editAllowed(stage, "/repo/wt/openspec/changes/x/tasks.md", root, "designer"), true);
+    assert.equal(editAllowed(stage, "/repo/wt/openspec/changes/x/design.md", root, "designer"), true);
+    assert.equal(
+      editAllowed(stage, "/repo/wt/openspec/changes/archive/2026-01-01-x/specs/a/spec.md", root, "designer"),
+      true,
+    );
+    assert.equal(editAllowed(stage, planPath(root), root, "designer", "plan"), true);
+  }
+  for (const role of ["implementer", "reviewer", "babysitter", undefined] as const) {
+    assert.equal(editAllowed("review", spec, root, role), true, String(role));
+  }
+});
