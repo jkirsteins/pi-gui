@@ -4,6 +4,7 @@ title: 'Lag workload: option to load the user''s pi extensions and MCP servers'
 status: To Do
 assignee: []
 created_date: '2026-12-08T17:35:42Z'
+updated_date: '2026-12-08T17:52:17Z'
 labels:
   - desktop
   - performance
@@ -30,3 +31,9 @@ Direction: an opt-in flag (for example `--with-extensions <list>` or `--agent-di
 - [ ] #2 The report lists which extensions were loaded in each run
 - [ ] #3 A run with a test extension that blocks on each new thread shows that block in the main-process report before TASK-147
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08: checked the user's real setup. It has no custom mcp.json servers, but its `settings.json` installs the package `npm:pi-claude-bridge@0.13.2`. That is the provider extension behind the user's default model, and it runs in Electron main today. The workload skips it because it uses a scripted model. The workload also has no bundled MCP servers: `bundled-mcp-servers.ts` returns an empty list when `PI_APP_TEST_MODE` is set, so vercel, cloudflare, openrouter, chrome-devtools and backlog are all off. Scope of this task should include optionally enabling the bundled MCP servers and loading pi-claude-bridge (with the scripted model still answering, if the bridge allows it).
+<!-- SECTION:NOTES:END -->
