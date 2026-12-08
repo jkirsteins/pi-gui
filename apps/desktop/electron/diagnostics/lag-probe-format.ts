@@ -89,6 +89,8 @@ export interface LagSummaryRecord extends RecordBase {
   readonly loopDelay: { readonly p50: number; readonly p99: number; readonly max: number };
   readonly probeMs: number;
   readonly sectionCalls: number;
+  /** This process's own measured cost of one section call. */
+  readonly sectionCostNs?: number;
 }
 
 export interface LagLoadRecord extends RecordBase, LagLoadSample {
@@ -151,6 +153,7 @@ const RENDERER_RECORD_TYPES: ReadonlySet<string> = new Set([
   "summary",
 ]);
 const MAX_BATCH_RECORDS = 1_000;
+const MAX_SUMMARY_SECTIONS = 1_000;
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -160,6 +163,29 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isSectionTotals(value: unknown): boolean {
+  return (
+    isPlainObject(value) &&
+    Object.keys(value).length <= MAX_SUMMARY_SECTIONS &&
+    Object.values(value).every(
+      (entry) =>
+        isPlainObject(entry) &&
+        isFiniteNumber(entry.calls) &&
+        isFiniteNumber(entry.total) &&
+        isFiniteNumber(entry.max),
+    )
+  );
+}
+
+function isLoopDelay(value: unknown): boolean {
+  return (
+    isPlainObject(value) &&
+    isFiniteNumber(value.p50) &&
+    isFiniteNumber(value.p99) &&
+    isFiniteNumber(value.max)
+  );
+}
+
 function validRendererRecord(value: unknown): value is LagRecord {
   if (!isPlainObject(value) || typeof value.type !== "string") return false;
   if (!RENDERER_RECORD_TYPES.has(value.type) || !isFiniteNumber(value.at)) return false;
@@ -167,6 +193,7 @@ function validRendererRecord(value: unknown): value is LagRecord {
     case "block":
       return (
         value.process === "renderer" &&
+        typeof value.focused === "boolean" &&
         isFiniteNumber(value.delay) &&
         Array.isArray(value.sections) &&
         value.sections.length <= 30 &&
@@ -198,8 +225,9 @@ function validRendererRecord(value: unknown): value is LagRecord {
       return (
         value.process === "renderer" &&
         isFiniteNumber(value.intervalMs) &&
-        isPlainObject(value.sections) &&
-        isPlainObject(value.loopDelay) &&
+        isSectionTotals(value.sections) &&
+        isLoopDelay(value.loopDelay) &&
+        (value.sectionCostNs === undefined || isFiniteNumber(value.sectionCostNs)) &&
         isFiniteNumber(value.probeMs) &&
         isFiniteNumber(value.sectionCalls)
       );

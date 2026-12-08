@@ -66,7 +66,7 @@ Renderer: 2 blocks, 240 ms blocked in total
 
 ## Slow frames
 
-2 frames of 50 ms or more, 180 ms in total (p50 60 ms, max 120 ms). Script 130 ms, style and layout 40 ms.
+2 frames of 50 ms or more, 180 ms in total (p50 90 ms, max 120 ms). Script 130 ms, style and layout 40 ms.
 
 ## Slow interactions
 

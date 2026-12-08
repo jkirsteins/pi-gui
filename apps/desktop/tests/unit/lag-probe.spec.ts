@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { mkdtempSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,12 +7,17 @@ import {
   createLagProbe,
   tagMethodGroups,
   tagMethods,
+  storeRendererBatch,
   wrapIpcRegistrar,
   type LagProbe,
   type LagProbeOptions,
 } from "../../electron/diagnostics/lag-probe-core";
-import { openRecording } from "../../electron/diagnostics/lag-probe-files";
-import { recordingFileName, type LagRecord } from "../../electron/diagnostics/lag-probe-format";
+import { RecordingSink, openRecording } from "../../electron/diagnostics/lag-probe-files";
+import {
+  decodeRendererBatch,
+  recordingFileName,
+  type LagRecord,
+} from "../../electron/diagnostics/lag-probe-format";
 import { createRendererLagProbe } from "../../electron/diagnostics/lag-probe-renderer-core";
 
 const START_INFO = {
@@ -255,13 +261,143 @@ test.describe("lag probe core", () => {
     expect(bytes).toBeLessThanOrEqual(2 * 1024 * 1024);
 
     const busy = harness();
-    const tags = Array.from({ length: 40 }, (_, index) => `ipc:pi-gui:long-channel-name-${index}`);
+    const tags = Array.from(
+      { length: 30 },
+      (_, index) => `ipc:channel-${String(index).padStart(2, "0")}`,
+    );
     for (const tag of tags) busy.probe.section(tag, () => void (busy.clock.time += 5));
     lateTick(busy, 100);
     const [block] = blocks(busy.records());
+    expect(block?.sections).toHaveLength(30);
+    expect(Buffer.byteLength(JSON.stringify(block))).toBeLessThanOrEqual(1024);
+  });
+
+  test("an oversized block record drops its smallest sections to stay within 1 KB", () => {
+    const busy = harness();
+    for (let index = 0; index < 40; index++) {
+      const tag = `ipc:pi-gui:very-long-channel-name-number-${index}`;
+      busy.probe.section(tag, () => void (busy.clock.time += 3 + index / 100));
+    }
+    lateTick(busy, 100);
+    const [block] = blocks(busy.records());
     expect(block?.sections.length).toBeGreaterThan(0);
-    expect(block?.sections.length).toBeLessThanOrEqual(30);
-    expect(JSON.stringify(block).length).toBeLessThanOrEqual(1024);
+    expect(block?.sections.length).toBeLessThan(30);
+    expect(Buffer.byteLength(JSON.stringify(block))).toBeLessThanOrEqual(1024);
+  });
+
+  test("start writes the start record at once", () => {
+    const h = harness();
+    expect(h.writes.flat().map((record) => record.type)).toEqual(["start"]);
+  });
+
+  test("an ipcMain-style emitter keeps its receiver and can remove the original listener", () => {
+    const h = harness();
+    const emitter = new EventEmitter() as EventEmitter & { handle: () => void };
+    emitter.handle = () => undefined;
+    wrapIpcRegistrar(emitter as never, h.probe);
+    const seen: unknown[] = [];
+    const listener = function (this: unknown) {
+      seen.push(this);
+    };
+    emitter.on("x:channel", listener);
+    emitter.emit("x:channel");
+    emitter.removeListener("x:channel", listener);
+    emitter.emit("x:channel");
+    expect(seen).toEqual([emitter]);
+    expect(emitter.listenerCount("x:channel")).toBe(0);
+  });
+
+  test("render spans that overlap are not counted twice", () => {
+    const h = harness();
+    h.probe.recordSpan("render:timeline", 1010, 1110);
+    h.probe.recordSpan("render:composer", 1050, 1120);
+    h.probe.recordSpan("render:app", 1000, 1130);
+    h.fire("summary");
+    const summary = h.records().find((record) => record.type === "summary");
+    if (summary?.type !== "summary") throw new Error("no summary");
+    const own = Object.values(summary.sections).reduce((total, entry) => total + entry.total, 0);
+    expect(own).toBe(130);
+    expect(summary.sections["render:app"]?.total).toBe(20);
+    expect(summary.sections["render:timeline"]?.total).toBe(100);
+  });
+
+  test("renderer observer callbacks count toward the probe's own time", () => {
+    const r = rendererHarness();
+    r.renderer.onEvent({
+      name: "keydown",
+      duration: 150,
+      startTime: 0,
+      processingStart: 0,
+      processingEnd: 1,
+      target: {
+        tagName: "DIV",
+        getAttribute: () => {
+          r.clock.time += 50;
+          return null;
+        },
+      },
+    });
+    r.renderer.probe.shutdown();
+    const summary = r.written.find((record) => record.type === "summary");
+    expect(summary?.type === "summary" ? summary.probeMs : 0).toBeGreaterThanOrEqual(50);
+  });
+
+  test("a recording sink keeps order when a write is still in flight at quit", () => {
+    const file: string[] = [];
+    const pending: (() => void)[] = [];
+    const place = (position: number, text: string) => {
+      file[position] = text;
+    };
+    const sink = new RecordingSink({
+      writeAt: (position, text, done) => pending.push(() => (place(position, text), done(null))),
+      writeAtSync: place,
+    });
+    sink.write([{ type: "start" }]);
+    sink.writeSync([{ type: "end" }]);
+    pending.forEach((complete) => complete());
+    const lines = file
+      .filter((text) => text !== undefined)
+      .join("")
+      .trim()
+      .split("\n")
+      .map((line) => (JSON.parse(line) as { type: string }).type);
+    expect(lines).toEqual(["start", "end"]);
+  });
+
+  test("a renderer batch with malformed nested values is rejected, and block busy follows the block's time", () => {
+    const h = harness();
+    const bad = {
+      type: "summary",
+      at: 1,
+      process: "renderer",
+      intervalMs: 1,
+      sections: { "render:app": null },
+      loopDelay: {},
+      probeMs: 0,
+      sectionCalls: 0,
+    };
+    expect(decodeRendererBatch([bad])).toBeUndefined();
+    h.cpu.machineCpuPct = 70;
+    h.cpu.appCpuPct = 10;
+    h.clock.time += 5000;
+    h.fire("load");
+    const busyAt = h.clock.time + 100;
+    h.clock.time += 5000;
+    h.cpu.machineCpuPct = 20;
+    h.fire("load");
+    const block = {
+      type: "block",
+      at: busyAt,
+      process: "renderer",
+      delay: 120,
+      sections: [],
+      untagged: 120,
+      busy: false,
+      focused: true,
+    };
+    storeRendererBatch(h.probe, 3, [block]);
+    const stored = blocks(h.records()).find((record) => record.windowId === 3);
+    expect(stored?.busy).toBe(true);
   });
 
   test("old recordings are pruned and other files are kept", () => {
@@ -332,6 +468,7 @@ function rendererHarness() {
   renderer.probe.start();
   return {
     renderer,
+    clock,
     document,
     written,
     advanceAndTick(ms: number) {

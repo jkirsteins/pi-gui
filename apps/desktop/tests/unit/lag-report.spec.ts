@@ -66,6 +66,27 @@ test.describe("lag report", () => {
     }
   });
 
+  test("an even number of runs reports the mean of the two middle values", async () => {
+    const output = await report(join(fixtures, "runs", "run-1"), join(fixtures, "runs", "run-2"));
+    const row = output.split("\n").find((line) => line.startsWith("| Median of 2 runs |")) ?? "";
+    expect(row).toContain("| 650 |");
+  });
+
+  test("a multi-run report keeps the detail of a single recording", async () => {
+    const output = await report(join(fixtures, "runs"));
+    for (const heading of [
+      "Blocks by machine state",
+      "Machine load",
+      "Event-loop delay in main",
+      "Busiest sections",
+      "Slow frames",
+      "Slow interactions",
+    ]) {
+      expect(output, heading).toContain(heading);
+    }
+    expect(await report(join(fixtures, "runs", "run-1"))).toContain("Machine load");
+  });
+
   test("the report command writes a file, finds the latest recording and rejects bad input", () => {
     const directory = mkdtempSync(join(tmpdir(), "lag-report-"));
     try {

@@ -79,40 +79,41 @@ export function createRendererLagProbe(options: RendererLagProbeOptions): Render
   document.addEventListener("visibilitychange", () =>
     probe.setPaused(document.visibilityState === "hidden"),
   );
+  function frame(entry: LagFrameEntry): void {
+    if (entry.duration < LAG_PROBE_SLOW_FRAME_MS) return;
+    const end = entry.startTime + entry.duration;
+    const scriptsMs = (entry.scripts ?? []).reduce((total, script) => total + script.duration, 0);
+    const beforeRender = entry.renderStart ? entry.renderStart - entry.startTime : entry.duration;
+    const styleLayout = entry.styleAndLayoutStart
+      ? Math.max(0, end - entry.styleAndLayoutStart)
+      : 0;
+    probe.add({
+      type: "frame",
+      at: options.clock.now(),
+      duration: entry.duration,
+      script: Math.max(0, scriptsMs > 0 ? scriptsMs : beforeRender),
+      styleLayout,
+      blocking: entry.blockingDuration ?? 0,
+    });
+  }
+  function interaction(entry: LagEventEntry): void {
+    if (entry.duration < LAG_PROBE_SLOW_INTERACTION_MS || !INTERACTION_EVENTS.has(entry.name)) {
+      return;
+    }
+    const target = entry.target;
+    probe.add({
+      type: "interaction",
+      at: options.clock.now(),
+      name: entry.name,
+      target: target?.getAttribute?.("data-testid") || target?.tagName?.toLowerCase() || "unknown",
+      duration: entry.duration,
+      inputDelay: Math.max(0, entry.processingStart - entry.startTime),
+      processing: Math.max(0, entry.processingEnd - entry.processingStart),
+    });
+  }
   return {
     probe,
-    onLongAnimationFrame(entry) {
-      if (entry.duration < LAG_PROBE_SLOW_FRAME_MS) return;
-      const end = entry.startTime + entry.duration;
-      const scriptsMs = (entry.scripts ?? []).reduce((total, script) => total + script.duration, 0);
-      const beforeRender = entry.renderStart ? entry.renderStart - entry.startTime : entry.duration;
-      const styleLayout = entry.styleAndLayoutStart
-        ? Math.max(0, end - entry.styleAndLayoutStart)
-        : 0;
-      probe.add({
-        type: "frame",
-        at: options.clock.now(),
-        duration: entry.duration,
-        script: Math.max(0, scriptsMs > 0 ? scriptsMs : beforeRender),
-        styleLayout,
-        blocking: entry.blockingDuration ?? 0,
-      });
-    },
-    onEvent(entry) {
-      if (entry.duration < LAG_PROBE_SLOW_INTERACTION_MS || !INTERACTION_EVENTS.has(entry.name)) {
-        return;
-      }
-      const target = entry.target;
-      probe.add({
-        type: "interaction",
-        at: options.clock.now(),
-        name: entry.name,
-        target:
-          target?.getAttribute?.("data-testid") || target?.tagName?.toLowerCase() || "unknown",
-        duration: entry.duration,
-        inputDelay: Math.max(0, entry.processingStart - entry.startTime),
-        processing: Math.max(0, entry.processingEnd - entry.processingStart),
-      });
-    },
+    onLongAnimationFrame: (entry) => probe.measure(() => frame(entry)),
+    onEvent: (entry) => probe.measure(() => interaction(entry)),
   };
 }

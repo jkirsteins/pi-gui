@@ -76,7 +76,15 @@ function percentile(values: readonly number[], fraction: number): number {
   return sorted[Math.max(0, Math.ceil(fraction * sorted.length) - 1)] ?? 0;
 }
 
-const median = (values: readonly number[]) => percentile(values, 0.5);
+/** The middle value; the mean of the two middle values for an even count. */
+function median(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[middle] ?? 0)
+    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+}
 
 function formatNumber(value: number): string {
   const rounded = Math.abs(value) < 10 ? Math.round(value * 10) / 10 : Math.round(value);
@@ -155,12 +163,13 @@ function analyzeProcess(
 }
 
 /** The worst window's probe cost: own callback time plus section calls at the measured cost. */
-function overheadPct(summaries: readonly LagSummaryRecord[], sectionCostNs: number): number {
+function overheadPct(summaries: readonly LagSummaryRecord[], fallbackCostNs: number): number {
   const byWindow = new Map<number, { cost: number; interval: number }>();
   for (const summary of summaries) {
     const key = summary.windowId ?? -1;
     const slot = byWindow.get(key) ?? { cost: 0, interval: 0 };
-    slot.cost += summary.probeMs + (summary.sectionCalls * sectionCostNs) / 1e6;
+    slot.cost +=
+      summary.probeMs + (summary.sectionCalls * (summary.sectionCostNs ?? fallbackCostNs)) / 1e6;
     slot.interval += summary.intervalMs;
     byWindow.set(key, slot);
   }
@@ -437,15 +446,142 @@ function phaseSection(analyses: readonly RunAnalysis[]): string {
   ].join("\n\n");
 }
 
+const medianOf = (analyses: readonly RunAnalysis[], pick: (entry: RunAnalysis) => number) =>
+  formatNumber(median(analyses.map(pick)));
+
+function medianCalmBusy(analyses: readonly RunAnalysis[]): string {
+  const rows = (["main", "renderer"] as const).flatMap((process) =>
+    (["calm", "busy"] as const).map((kind) => [
+      `${process === "main" ? "Main" : "Renderer"}, machine ${kind}`,
+      medianOf(analyses, (entry) => entry[process][`${kind}Blocks`]),
+      medianOf(analyses, (entry) => entry[process][`${kind}Total`]),
+    ]),
+  );
+  return [
+    "## Blocks by machine state (median of runs)",
+    table(["Blocks", "Count", "Total ms"], rows),
+  ].join("\n\n");
+}
+
+function medianLoad(analyses: readonly RunAnalysis[]): string {
+  const loadStat = (pick: (load: LagLoadRecord) => number) =>
+    formatNumber(median(analyses.map((entry) => median(entry.loads.map(pick)))));
+  const busySamples = formatNumber(
+    median(analyses.map((entry) => entry.loads.filter((load) => load.busy).length)),
+  );
+  return [
+    "## Machine load (median of runs)",
+    [
+      `- Samples per run: ${formatNumber(median(analyses.map((entry) => entry.loads.length)))} (${busySamples} busy)`,
+      `- 1-minute load average: ${loadStat((load) => load.load1)}`,
+      `- Whole machine CPU: ${loadStat((load) => load.machineCpuPct)}%`,
+      `- pi-gui CPU: ${loadStat((load) => load.appCpuPct)}%`,
+      `- Other programs CPU: ${loadStat((load) => load.otherCpuPct)}%`,
+    ].join("\n"),
+  ].join("\n\n");
+}
+
+function medianLoopDelay(analyses: readonly RunAnalysis[]): string {
+  const stat = (pick: (loop: LagSummaryRecord["loopDelay"]) => number) =>
+    formatNumber(
+      median(
+        analyses.map((entry) =>
+          entry.mainSummaries.length
+            ? median(entry.mainSummaries.map((s) => pick(s.loopDelay)))
+            : 0,
+        ),
+      ),
+    );
+  return `Event-loop delay in main (median of runs): p50 ${stat((l) => l.p50)} ms, p99 ${stat((l) => l.p99)} ms, max ${stat((l) => l.max)} ms`;
+}
+
+function medianBusiest(
+  analyses: readonly RunAnalysis[],
+  pick: (entry: RunAnalysis) => ProcessAnalysis,
+): string {
+  const names = new Set(analyses.flatMap((entry) => pick(entry).busiest.map((item) => item.name)));
+  const rows = [...names]
+    .map((name) => {
+      const found = analyses.map(
+        (entry) =>
+          pick(entry).busiest.find((item) => item.name === name) ?? { calls: 0, total: 0, max: 0 },
+      );
+      return {
+        name,
+        calls: median(found.map((item) => item.calls)),
+        total: median(found.map((item) => item.total)),
+        max: median(found.map((item) => item.max)),
+      };
+    })
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
+    .slice(0, TOP_SECTIONS)
+    .map((item) => [
+      item.name,
+      formatNumber(item.calls),
+      formatNumber(item.total),
+      formatNumber(item.max),
+    ]);
+  return rows.length
+    ? table(["Section", "Calls", "Total ms", "Max ms"], rows)
+    : "No section time recorded.";
+}
+
+function medianFrames(analyses: readonly RunAnalysis[]): string {
+  const rows = [
+    ["Slow frames", medianOf(analyses, (e) => e.frames.length)],
+    ["Total ms", medianOf(analyses, (e) => sum(e.frames.map((f) => f.duration)))],
+    ["Script ms", medianOf(analyses, (e) => sum(e.frames.map((f) => f.script)))],
+    ["Style and layout ms", medianOf(analyses, (e) => sum(e.frames.map((f) => f.styleLayout)))],
+  ];
+  return ["## Slow frames (median of runs)", table(["Measure", "Value"], rows)].join("\n\n");
+}
+
+function medianInteractions(analyses: readonly RunAnalysis[]): string {
+  const keys = [
+    ...new Set(
+      analyses.flatMap((entry) => entry.interactions.map((i) => `${i.name} on ${i.target}`)),
+    ),
+  ].sort();
+  if (keys.length === 0) {
+    return "## Slow interactions (median of runs)\n\nNo key presses or clicks of 100 ms or more.";
+  }
+  const rows = keys.map((key) => {
+    const per = analyses.map((entry) =>
+      entry.interactions.filter((i) => `${i.name} on ${i.target}` === key),
+    );
+    return [
+      key,
+      formatNumber(median(per.map((items) => items.length))),
+      formatNumber(median(per.map((items) => Math.max(0, ...items.map((i) => i.duration))))),
+      formatNumber(median(per.map((items) => Math.max(0, ...items.map((i) => i.inputDelay))))),
+    ];
+  });
+  return [
+    "## Slow interactions (median of runs)",
+    table(["Event", "Count", "Max ms", "Max input delay ms"], rows),
+  ].join("\n\n");
+}
+
 function multiReport(analyses: readonly RunAnalysis[], header: readonly string[]): string {
   return [
     ...header,
     "## Runs",
     runRows(analyses),
+    medianCalmBusy(analyses),
+    medianLoad(analyses),
     "## Main process (median of runs)",
+    medianLoopDelay(analyses),
+    "### Largest sources of lag",
     sourcesTable(medianSources(analyses, (entry) => entry.main)),
+    "### Busiest sections",
+    medianBusiest(analyses, (entry) => entry.main),
     "## Renderer (median of runs)",
+    "### Largest sources of lag",
     sourcesTable(medianSources(analyses, (entry) => entry.renderer)),
+    "### Busiest sections",
+    medianBusiest(analyses, (entry) => entry.renderer),
+    medianFrames(analyses),
+    medianInteractions(analyses),
     ...(analyses.some((entry) => entry.phases.length > 0) ? [phaseSection(analyses)] : []),
   ].join("\n\n");
 }

@@ -7,6 +7,7 @@ import {
   LAG_PROBE_MAX_SECTIONS_PER_BLOCK,
   LAG_PROBE_SUMMARY_MS,
   LAG_PROBE_TICK_MS,
+  decodeRendererBatch,
   makeLoadSample,
   type LagBlockSection,
   type LagLoadSample,
@@ -92,8 +93,8 @@ interface Frame {
   child: number;
 }
 
-const BLOCK_RECORD_BASE_BYTES = 200;
-const SECTION_TUPLE_BYTES = 16;
+const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
+const LOAD_HISTORY = 800;
 const MAX_ENTRIES = 20_000;
 const MAX_PENDING_RECORDS = 5_000;
 const CALIBRATION_CALLS = 10_000;
@@ -128,6 +129,7 @@ export class LagProbe implements LagSectionRunner {
   private sectionCalls = 0;
   private ownMs = 0;
   private latestLoad: LagLoadSample = EMPTY_LOAD;
+  private readonly loadHistory: { at: number; busy: boolean }[] = [];
   private sectionCostNs = 0;
   private started = false;
 
@@ -160,17 +162,25 @@ export class LagProbe implements LagSectionRunner {
     }
   }
 
-  /** Records a span measured elsewhere; spans reported earlier inside it count as nested. */
+  /**
+   * Records a span measured elsewhere. Spans reported earlier that lie inside it are its children;
+   * spans that only overlap it are siblings. Either way their time is not counted again here.
+   */
   recordSpan(tag: string, start: number, end: number): void {
     if (!this.enabled) return;
+    const covered: [number, number][] = [];
+    for (const entry of this.entries) {
+      if (!entry.top || entry.end <= start || entry.start >= end) continue;
+      covered.push([Math.max(entry.start, start), Math.min(entry.end, end)]);
+      if (entry.start >= start && entry.end <= end) entry.top = false;
+    }
+    covered.sort((a, b) => a[0] - b[0]);
     let nested = 0;
-    for (let i = this.entries.length - 1; i >= 0; i--) {
-      const entry = this.entries[i];
-      if (!entry || entry.end < start) break;
-      if (entry.top && entry.start >= start) {
-        entry.top = false;
-        nested += entry.end - entry.start;
-      }
+    let reach = start;
+    for (const [from, to] of covered) {
+      const lower = Math.max(from, reach);
+      if (to > lower) nested += to - lower;
+      reach = Math.max(reach, to);
     }
     this.record(tag, start, end, Math.max(0, end - start - nested));
   }
@@ -193,8 +203,8 @@ export class LagProbe implements LagSectionRunner {
     this.started = true;
     const { clock, timers, cpu, startInfo } = this.options;
     this.sectionCostNs = this.calibrate();
-    if (cpu) this.latestLoad = makeLoadSample(cpu.read());
     const now = clock.now();
+    if (cpu) this.setLoad(now, makeLoadSample(cpu.read()));
     this.lastTick = now;
     this.lastSummary = now;
     if (startInfo) {
@@ -212,6 +222,7 @@ export class LagProbe implements LagSectionRunner {
         load: this.latestLoad,
       });
     }
+    if (startInfo) this.flush();
     this.handles.push(
       timers.setInterval(() => this.timed(() => this.tick()), this.intervals.tickMs),
       timers.setInterval(() => this.timed(() => this.flush()), this.intervals.flushMs),
@@ -236,7 +247,11 @@ export class LagProbe implements LagSectionRunner {
     return Math.max(1, Math.round((elapsed / CALIBRATION_CALLS) * 1e6));
   }
 
-  /** The probe's own cost: every timer callback runs through here. */
+  /** The probe's own cost: every timer callback and observer callback runs through here. */
+  measure(fn: () => void): void {
+    if (this.enabled) this.timed(fn);
+  }
+
   private timed(fn: () => void): void {
     const began = this.options.clock.now();
     try {
@@ -257,8 +272,19 @@ export class LagProbe implements LagSectionRunner {
     if (this.enabled && this.started) this.push(record);
   }
 
-  currentBusy(): boolean {
-    return this.latestLoad.busy;
+  private setLoad(at: number, sample: LagLoadSample): void {
+    this.latestLoad = sample;
+    this.loadHistory.push({ at, busy: sample.busy });
+    if (this.loadHistory.length > LOAD_HISTORY) this.loadHistory.shift();
+  }
+
+  /** The busy flag of the latest load sample taken at or before `at`. */
+  busyAt(at: number): boolean {
+    for (let i = this.loadHistory.length - 1; i >= 0; i--) {
+      const sample = this.loadHistory[i];
+      if (sample && sample.at <= at) return sample.busy;
+    }
+    return this.loadHistory[0]?.busy ?? false;
   }
 
   /** While paused, ticks make no blocks; the first tick after pausing ends is ignored too. */
@@ -305,34 +331,32 @@ export class LagProbe implements LagSectionRunner {
       if (slot) slot.self += self;
       else byTag.set(entry.tag, { self });
     }
-    const ranked = [...byTag].sort((a, b) => b[1].self - a[1].self);
-    const top: LagBlockSection[] = [];
-    let bytes = BLOCK_RECORD_BASE_BYTES;
-    let kept = 0;
-    for (const [tag, slot] of ranked) {
-      bytes += tag.length + SECTION_TUPLE_BYTES;
-      if (top.length >= LAG_PROBE_MAX_SECTIONS_PER_BLOCK || bytes > LAG_PROBE_MAX_BLOCK_BYTES)
-        break;
-      top.push([tag, round(slot.self)]);
-      kept += slot.self;
-    }
-    this.push({
+    const ranked = [...byTag]
+      .sort((a, b) => b[1].self - a[1].self)
+      .slice(0, LAG_PROBE_MAX_SECTIONS_PER_BLOCK);
+    let top: LagBlockSection[] = ranked.map(([tag, slot]) => [tag, round(slot.self)]);
+    const build = (): LagRecord => ({
       type: "block",
       at: now,
       process: this.options.process,
       delay: round(delay),
       sections: top,
-      untagged: round(Math.max(0, delay - kept)),
+      untagged: round(Math.max(0, delay - top.reduce((total, [, self]) => total + self, 0))),
       busy: this.latestLoad.busy,
       focused: isFocused ? isFocused() : false,
     });
+    while (top.length > 1 && utf8Bytes(JSON.stringify(build())) > LAG_PROBE_MAX_BLOCK_BYTES) {
+      top = top.slice(0, -1);
+    }
+    this.push(build());
   }
 
   private sampleLoad(): void {
     const cpu = this.options.cpu;
     if (!cpu) return;
-    this.latestLoad = makeLoadSample(cpu.read());
-    this.push({ type: "load", at: this.options.clock.now(), ...this.latestLoad });
+    const at = this.options.clock.now();
+    this.setLoad(at, makeLoadSample(cpu.read()));
+    this.push({ type: "load", at, ...this.latestLoad });
   }
 
   private summarize(): void {
@@ -355,6 +379,7 @@ export class LagProbe implements LagSectionRunner {
         max: round(sorted[sorted.length - 1] ?? 0),
       },
       probeMs: round(this.ownMs),
+      sectionCostNs: this.sectionCostNs,
       sectionCalls: this.sectionCalls,
     });
     this.totals.clear();
@@ -438,10 +463,27 @@ interface IpcRegistrar {
 export function wrapIpcRegistrar(registrar: IpcRegistrar, runner: LagSectionRunner): void {
   const handle = registrar.handle.bind(registrar);
   const on = registrar.on.bind(registrar);
-  const timed =
-    (channel: string, listener: IpcListener): IpcListener =>
-    (...args: unknown[]) =>
-      runner.section(`ipc:${channel}`, () => Reflect.apply(listener, undefined, args) as unknown);
-  registrar.handle = (channel, listener) => handle(channel, timed(channel, listener));
-  registrar.on = (channel, listener) => on(channel, timed(channel, listener));
+  const timed = (channel: string, listener: IpcListener, emitter: boolean): IpcListener => {
+    const wrapper = function (this: unknown, ...args: unknown[]) {
+      return runner.section(`ipc:${channel}`, () => Reflect.apply(listener, this, args) as unknown);
+    };
+    // Node's EventEmitter matches `removeListener(channel, original)` against `.listener`.
+    if (emitter) Object.assign(wrapper, { listener });
+    return wrapper;
+  };
+  registrar.handle = (channel, listener) => handle(channel, timed(channel, listener, false));
+  registrar.on = (channel, listener) => on(channel, timed(channel, listener, true));
+}
+
+/** Validates a renderer batch and stores it; a block's busy flag is the machine's at the block's time. */
+export function storeRendererBatch(probe: LagProbe, windowId: number, raw: unknown): void {
+  const records = decodeRendererBatch(raw);
+  if (!records) return;
+  for (const record of records) {
+    probe.add(
+      record.type === "block"
+        ? { ...record, windowId, busy: probe.busyAt(record.at) }
+        : { ...record, windowId },
+    );
+  }
 }

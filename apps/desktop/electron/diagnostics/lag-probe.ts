@@ -1,5 +1,3 @@
-import { appendFile } from "node:fs/promises";
-import { appendFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
@@ -7,48 +5,13 @@ import { app, BrowserWindow, powerMonitor } from "electron";
 import { setActiveLagProbe, getActiveLagProbe } from "./lag-probe-active";
 import {
   createLagProbe,
+  storeRendererBatch,
   type LagProbe,
   type LagProbeCpu,
-  type LagProbeSink,
 } from "./lag-probe-core";
-import { openRecording } from "./lag-probe-files";
-import { decodeRendererBatch, type LagRecord } from "./lag-probe-format";
+import { RecordingSink, fileRecordingIo, openRecording } from "./lag-probe-files";
+import type { LagRecord } from "./lag-probe-format";
 import { LAG_PROBE_ARGUMENT, LAG_PROBE_INTERVAL_ARGUMENT_PREFIX } from "../../contracts/lag-probe";
-
-const serialize = (records: readonly LagRecord[]) =>
-  records.map((record) => `${JSON.stringify(record)}\n`).join("");
-
-/** Appends asynchronously every flush, and synchronously once at shutdown. */
-class RecordingSink implements LagProbeSink {
-  private queued = "";
-  private writing = false;
-
-  constructor(private readonly path: string) {}
-
-  write(records: readonly LagRecord[]): void {
-    this.queued += serialize(records);
-    this.drain();
-  }
-
-  writeSync(records: readonly LagRecord[]): void {
-    const text = this.queued + serialize(records);
-    this.queued = "";
-    appendFileSync(this.path, text);
-  }
-
-  private drain(): void {
-    if (this.writing || this.queued === "") return;
-    const text = this.queued;
-    this.queued = "";
-    this.writing = true;
-    appendFile(this.path, text)
-      .catch((error: unknown) => console.error("[lag-probe] write failed", error))
-      .finally(() => {
-        this.writing = false;
-        this.drain();
-      });
-  }
-}
 
 interface CpuTotals {
   readonly idle: number;
@@ -111,7 +74,9 @@ export function startLagProbe(): LagProbe | undefined {
       },
       clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
     },
-    sink: new RecordingSink(path),
+    sink: new RecordingSink(fileRecordingIo(path), (error) =>
+      console.error("[lag-probe] write failed", error),
+    ),
     cpu: createCpuReader(),
     ...(interval
       ? { intervals: { flushMs: interval, loadMs: interval, summaryMs: interval } }
@@ -162,10 +127,5 @@ export function lagProbeWindowArguments(): string[] {
 /** Stores a renderer batch with its window id; a malformed batch is dropped. */
 export function ingestRendererBatch(windowId: number, raw: unknown): void {
   const probe = getActiveLagProbe();
-  const records = decodeRendererBatch(raw);
-  if (!probe || !records) return;
-  const busy = probe.currentBusy();
-  for (const record of records) {
-    probe.add(record.type === "block" ? { ...record, windowId, busy } : { ...record, windowId });
-  }
+  if (probe) storeRendererBatch(probe, windowId, raw);
 }
