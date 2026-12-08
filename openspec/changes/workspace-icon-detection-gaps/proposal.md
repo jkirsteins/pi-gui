@@ -37,7 +37,12 @@ None.
 
 ## Impact
 
-- `apps/desktop/electron/workspace/workspace-icons/`: `scan.ts`, `normalize.ts`, `owner.ts`, `store.ts`, `contained-file.ts`, `png.ts` change; `svg.ts` and `probe.ts` are deleted. `main.ts` loses the normalization probe hook.
-- Tests: `apps/desktop/tests/unit/workspace-icon-scan.spec.ts`, `workspace-icon-owner.spec.ts`, `workspace-icon-store.spec.ts` and `apps/desktop/tests/core/workspace-icon.spec.ts`.
+Net change against the base branch `jk`:
+
+- `apps/desktop/electron/workspace/workspace-icons/`: `contained-file.ts` is added (symlink-refusing project file reads). `scan.ts`, `normalize.ts`, `owner.ts`, `store.ts` and `png.ts` are modified; `png.ts` loses the hand-written PNG decoder and encoder. No file is deleted.
+- `apps/desktop/electron/application/app-store.ts`: passes the required `decodeRaster` to the icon owner.
+- `apps/desktop/src/features/threads/sidebar.tsx` and `workspace-project-icon.tsx`: the folder row reports its icon load state as `data-project-icon`.
+- Tests: `apps/desktop/tests/helpers/png-fixture.ts` and `apps/desktop/tests/unit/workspace-icon-owner.spec.ts` are added; `apps/desktop/tests/unit/workspace-icon-scan.spec.ts`, `workspace-icon-store.spec.ts` and `apps/desktop/tests/core/workspace-icon.spec.ts` are modified.
+- `docs/architecture.md`: the "Workspace icons" note is updated.
 - `workspace-icons.json` stays at version 1. Old "none" entries are treated as no entry and rescanned.
 - Raster icons above 1024x1024 pixels are no longer used.
