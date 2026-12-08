@@ -4,6 +4,7 @@ title: pi-gui can hang at launch with no window when a runtime process does not 
 status: To Do
 assignee: []
 created_date: '2026-12-08T18:58:41Z'
+updated_date: '2026-12-08T19:50:25Z'
 labels:
   - desktop
   - runtime
@@ -35,3 +36,9 @@ The window must never wait on a pi runtime process: it should open at once and s
 - [ ] #3 Quitting the app works while a runtime process has not started
 - [ ] #4 A test that holds the workspace runtime from starting checks the visible window, the starting state, and quit
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-08: folded into TASK-147's simplified design (the window never waits for pi). Close this task when PR #49 merges with that scenario.
+<!-- SECTION:NOTES:END -->
