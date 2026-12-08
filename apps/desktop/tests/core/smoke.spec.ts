@@ -78,7 +78,7 @@ test("boots an existing workspace and starts a new thread through the real UI", 
   }
 });
 
-test("aligns workspace names with session titles in the sidebar gutter", async () => {
+test("indents session titles past workspace names in the sidebar", async () => {
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("aligned-sidebar-workspace");
   const harness = await launchDesktop(userDataDir, {
@@ -108,7 +108,7 @@ test("aligns workspace names with session titles in the sidebar gutter", async (
     ]);
     expect(workspaceBox).not.toBeNull();
     expect(sessionBox).not.toBeNull();
-    expect(Math.abs((workspaceBox?.x ?? 0) - (sessionBox?.x ?? 0))).toBeLessThanOrEqual(1);
+    expect((sessionBox?.x ?? 0) - (workspaceBox?.x ?? 0)).toBeGreaterThanOrEqual(12);
   } finally {
     await harness.close();
   }

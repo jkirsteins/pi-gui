@@ -65,6 +65,7 @@ const folder = (
   lastOpenedAt: "2026-09-30T00:00:00.000Z",
   kind: rootWorkspaceId ? "worktree" : "primary",
   isGitRepository: true,
+  usesOpenSpec: false,
   ...(rootWorkspaceId ? { rootWorkspaceId } : {}),
   sessions,
 });

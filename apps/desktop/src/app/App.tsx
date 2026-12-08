@@ -11,6 +11,7 @@ import {
   scheduledOriginsByMessageId,
 } from "../../contracts/scheduled-tasks";
 import { updateSnapshot, useDesktopAppState } from "./desktop-app-state";
+import { useStateActionRunner } from "./actions/use-desktop-actions";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
 import { buildFileWorkbenchContexts } from "./file-workbench-contexts";
 import { canTogglePrimarySidebar } from "./app-shell-utils";
@@ -67,6 +68,8 @@ import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
+import { EmptyCanvas } from "./empty-canvas";
+import { useBacklogIntegration } from "../features/backlog/use-backlog-integration";
 import { ScheduledTasksView } from "../features/scheduled-tasks/scheduled-tasks-view";
 import {
   ScheduledTaskEditor,
@@ -79,7 +82,7 @@ import { useMcpOpenCard } from "../features/conversation/hooks/use-mcp-open-card
 import { useThreadSearch } from "../features/conversation/hooks/use-thread-search";
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
-import { ChatHeaderActions } from "../features/threads/chat-header-actions";
+import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
 import {
   buildExtensionDockModel,
@@ -105,6 +108,7 @@ export default function App() {
   const workbenchWidth = useWorkbenchWidth();
   const snapshot = desktop.snapshot;
   const setSnapshot = desktop.setSnapshot;
+  const runStateAction = useStateActionRunner(desktop);
   const selectedTranscript = desktop.selectedTranscript;
   const expandedThreads = useExpandedThreads();
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
@@ -541,6 +545,7 @@ export default function App() {
     api,
     setSnapshot,
     updateSnapshot,
+    runStateAction,
   });
   const openSelectedWorkspaceFolder = useCallback(() => {
     if (!api || !selectedWorkspace) {
@@ -557,8 +562,7 @@ export default function App() {
   });
   const threadMenu = useThreadActions({
     api,
-    setSnapshot,
-    updateSnapshot,
+    runStateAction,
     scheduledTasks: snapshot?.scheduledTasks ?? [],
     sidebarCollapsed: snapshot?.sidebarCollapsed ?? false,
     openScheduledEditor: setScheduledEditor,
@@ -758,6 +762,13 @@ export default function App() {
     if (snapshot?.activeView !== "threads" || !selectedSessionKey) return;
     if (!restoreTopmostDialogFocus()) composerRef.current?.focus();
   }, [selectedSessionKey, snapshot?.activeView]);
+
+  const backlog = useBacklogIntegration(api, snapshot, selectedWorkspace, selectedSession, {
+    newThread,
+    flushComposerDraft,
+    setActiveView,
+    openThread: (target) => selectThreadRef.current(target),
+  });
 
   if (!api || desktop.view.kind !== "ready" || !snapshot) {
     return (
@@ -1005,12 +1016,14 @@ export default function App() {
           api={api}
           setSnapshot={setSnapshot}
           updateSnapshot={updateSnapshot}
+          runStateAction={runStateAction}
           onNewThread={sidebarDrawer.thenDismiss((workspaceId?: string) =>
             newThread.openSurface(
               workspaceId ?? selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id,
             ),
           )}
           onSetActiveView={setActiveView}
+          backlog={{ ...backlog.sidebar, openTask: sidebarDrawer.thenDismiss(backlog.openTask) }}
           onOpenSkills={openSkills}
           onOpenSettings={openSettings}
           onArchiveSession={threadMenu.archive}
@@ -1043,8 +1056,10 @@ export default function App() {
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
+          {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions
+              workspaceId={selectedWorkspace.id}
               actions={selectedThreadActions}
               runningLabel={runningLabel}
               session={selectedSession}
@@ -1052,6 +1067,12 @@ export default function App() {
             />
           ) : null}
         </Topbar>
+        {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
+          <ChatHeaderActionError
+            workspaceId={selectedWorkspace.id}
+            sessionId={selectedSession.id}
+          />
+        ) : null}
 
         {snapshot.startupDiagnostics.length > 0 ? (
           <div className="startup-diagnostics" role="status" data-testid="startup-diagnostics">
@@ -1071,7 +1092,9 @@ export default function App() {
         ) : null}
 
         <>
-          {snapshot.activeView === "scheduled" ? (
+          {snapshot.activeView === "backlog" ? (
+            backlog.view
+          ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}
               lastError={snapshot.lastError}
@@ -1121,8 +1144,7 @@ export default function App() {
                   newThread.setModelId(modelId);
                 }}
                 onSetThinking={newThread.setThinkingLevel}
-                extensionFlags={newThread.extensionFlags}
-                onSetExtensionFlag={newThread.setExtensionFlag}
+                {...newThread.flagControls}
                 onOpenModelSettings={(section) => openSettings(newThread.workspace?.id, section)}
                 onComposerKeyDown={newThread.handleComposerKeyDown}
                 onComposerPaste={newThread.handleComposerPaste}
@@ -1308,16 +1330,7 @@ export default function App() {
               }
             />
           ) : (
-            <section className="canvas canvas--empty">
-              <div className="empty-panel">
-                <div className="session-header__eyebrow">Workspace</div>
-                <h1>Open a folder to start</h1>
-                <p>
-                  Add project folders, group sessions under them, and jump between threads from the
-                  sidebar.
-                </p>
-              </div>
-            </section>
+            <EmptyCanvas />
           )}
         </>
         {sidePanelVisible && selectedWorkspace && selectedSession ? (

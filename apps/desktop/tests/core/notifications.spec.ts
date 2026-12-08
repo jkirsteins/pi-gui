@@ -193,7 +193,7 @@ test("logs a failure notification and preserves failed status with an unread upd
   }
 });
 
-test("logs an attention-needed notification and blue dot for a focused different session", async () => {
+test("logs an attention-needed notification and a waiting mark for a focused different session", async () => {
   const userDataDir = await makeUserDataDir();
   const notificationLogPath = join(userDataDir, "notifications-attention.jsonl");
   const workspacePath = await makeWorkspace("notifications-attention-workspace");
@@ -221,7 +221,7 @@ test("logs an attention-needed notification and blue dot for a focused different
       .toContain("Needs your approval");
     await expect(
       window.locator(".session-row", { hasText: "Attention Session A" }),
-    ).toHaveAttribute("data-sidebar-indicator", "running");
+    ).toHaveAttribute("data-sidebar-indicator", "waiting");
   } finally {
     await harness.close();
   }

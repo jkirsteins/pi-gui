@@ -18,6 +18,7 @@ function workspace(id: string, sessions: readonly SessionRecord[]): WorkspaceRec
     lastOpenedAt: "2026-10-27T00:00:00.000Z",
     kind: "primary",
     isGitRepository: true,
+    usesOpenSpec: false,
     sessions,
   } as unknown as WorkspaceRecord;
 }
@@ -62,4 +63,45 @@ test("naming one project is not capped", () => {
   const result = owner().listThreadsToolResult(callerRef, "big");
   expect(result.details.threads).toHaveLength(others.length);
   expect(result.details.omittedThreadCount).toBeUndefined();
+});
+
+test("the cut keeps threads in the caller's other worktrees", () => {
+  const linked = (id: string, sessions: readonly SessionRecord[]) =>
+    ({
+      ...workspace(id, sessions),
+      kind: "worktree",
+      rootWorkspaceId: "home",
+    }) as unknown as WorkspaceRecord;
+  const linkedCaller = { workspaceId: "home-a", sessionId: "caller" };
+  const withSibling = [
+    workspace("home", [session("primary", 1)]),
+    linked("home-a", [session("caller", 0)]),
+    linked("home-b", [session("sibling", 2)]),
+    workspaces[1]!,
+  ];
+  const host = {
+    orchestrationChildren: () => [],
+    orchestrationState: () => ({ workspaces: withSibling, orchestrationChildren: [] }),
+    replaceOrchestrationChildren: () => undefined,
+    sessionFromState: () => undefined,
+    transcriptFor: () => [],
+    transcriptForKey: () => [],
+    isTranscriptLoaded: () => false,
+  };
+  const result = createOrchestrationOwner(
+    host as unknown as Parameters<typeof createOrchestrationOwner>[0],
+  ).listThreadsToolResult(linkedCaller, "*");
+  const threads = result.details.threads ?? [];
+  expect(threads).toHaveLength(MAX_ALL_PROJECT_THREADS);
+  expect(threads[0]).toMatchObject({ threadId: "caller", relationship: "current" });
+  expect(threads[1]).toMatchObject({
+    threadId: "home-b:sibling",
+    relationship: "other_worktree",
+  });
+  expect(threads[2]).toMatchObject({
+    threadId: "home:primary",
+    relationship: "other_worktree",
+  });
+  expect(threads.slice(3).every((thread) => thread.relationship === "other_project")).toBe(true);
+  expect(result.details.omittedThreadCount).toBe(53);
 });

@@ -1,4 +1,4 @@
-export type ModelMark = "claude" | "openai";
+export type ModelMark = "claude" | "openai" | "generic";
 
 const MARK_BY_PROVIDER: Record<string, ModelMark> = {
   anthropic: "claude",
@@ -7,11 +7,14 @@ const MARK_BY_PROVIDER: Record<string, ModelMark> = {
   "openai-codex": "openai",
 };
 
-export function modelMark(provider: string | undefined): ModelMark | undefined {
-  return provider === undefined ? undefined : MARK_BY_PROVIDER[provider];
+export function modelMark(provider: string | undefined): ModelMark {
+  return provider !== undefined && Object.hasOwn(MARK_BY_PROVIDER, provider)
+    ? MARK_BY_PROVIDER[provider]!
+    : "generic";
 }
 
 export const MODEL_MARK_LABEL: Record<ModelMark, string> = {
   claude: "Claude model",
   openai: "OpenAI model",
+  generic: "Model",
 };

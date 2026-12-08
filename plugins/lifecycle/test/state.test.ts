@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { nodeExec } from "../src/exec.ts";
-import { findCheckout, readBase, readState, writeState } from "../src/state.ts";
+import { findCheckout, planPath, readBase, readState, taskDir, writeState } from "../src/state.ts";
 
 function repo(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-state-")));
@@ -101,8 +101,10 @@ test("a task kept open after the archive offer is remembered in the state", () =
   assert.deepEqual(readState(dir), { stage: "done", taskName: "bump pi", archiveOffer: "kept" });
 });
 
-test("the closed outcome is saved and read back", () => {
+test("the completed and closed outcomes are saved and read back", () => {
   const dir = repo();
+  writeState(dir, { stage: "done", taskName: "look", outcome: "completed" });
+  assert.deepEqual(readState(dir), { stage: "done", taskName: "look", outcome: "completed" });
   writeState(dir, { stage: "done", taskName: "drop it", outcome: "closed" });
   assert.deepEqual(readState(dir), { stage: "done", taskName: "drop it", outcome: "closed" });
   mkdirSync(join(dir, ".pi", "task"), { recursive: true });
@@ -111,4 +113,21 @@ test("the closed outcome is saved and read back", () => {
     JSON.stringify({ stage: "done", outcome: "abandoned" }),
   );
   assert.deepEqual(readState(dir), { stage: "done" });
+});
+
+test("a task's kind is saved and read back, and anything but plan reads as Spec", () => {
+  const dir = repo();
+  writeState(dir, { stage: "design", kind: "plan" });
+  assert.equal(readState(dir)?.kind, "plan");
+  assert.equal(planPath(dir), join(taskDir(dir), "plan.md"));
+  const saved = {
+    stage: "design",
+    taskName: "Greeting",
+    backlogTask: "TASK-9",
+    change: "greeting",
+  };
+  for (const extra of [{}, { kind: "banana" }]) {
+    writeFileSync(join(taskDir(dir), "state.json"), JSON.stringify({ ...saved, ...extra }));
+    assert.deepEqual(readState(dir), saved, JSON.stringify(extra));
+  }
 });

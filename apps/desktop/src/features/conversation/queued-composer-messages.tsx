@@ -7,7 +7,13 @@ import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 
 function queuedPreview(text: string): string {
   const crossProject = parseCrossProjectMessage(text);
-  if (crossProject) return `From project ${crossProject.project} · ${crossProject.body.trim()}`;
+  if (crossProject) {
+    const origin =
+      crossProject.title === undefined
+        ? `From project ${crossProject.project}`
+        : `From thread ${crossProject.title}`;
+    return `${origin} · ${crossProject.body.trim()}`;
+  }
   const annotated = parseAnnotatedPrompt(text);
   if (!annotated) return text;
   const count = annotated.annotations.length;

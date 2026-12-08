@@ -18,7 +18,6 @@ import type {
   SessionEventListener,
   SessionModelSelection,
   SessionRef,
-  SessionRunOutcome,
   SessionSnapshot,
   SessionMessageInput,
   Unsubscribe,
@@ -83,11 +82,8 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.archiveSession(sessionRef);
   }
 
-  archiveSessionIfIdle(
-    sessionRef: SessionRef,
-    expect?: { readonly lastRunOutcome?: SessionRunOutcome },
-  ): Promise<void> {
-    return this.supervisor.archiveSessionIfIdle(sessionRef, expect);
+  archiveSessionIfIdle(sessionRef: SessionRef): Promise<void> {
+    return this.supervisor.archiveSessionIfIdle(sessionRef);
   }
 
   unarchiveSession(sessionRef: SessionRef): Promise<void> {
@@ -101,8 +97,9 @@ export class PiSdkDriver implements SessionDriver {
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
+    options?: { readonly restoresArchived?: boolean },
   ): Promise<void> {
-    return this.supervisor.replaceQueuedMessages(sessionRef, messages);
+    return this.supervisor.replaceQueuedMessages(sessionRef, messages, options);
   }
 
   cancelCurrentRun(sessionRef: SessionRef): Promise<void> {

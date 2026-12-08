@@ -1,0 +1,252 @@
+# action-feedback Specification
+
+## Purpose
+
+Makes every user action that has to call Electron's main process give feedback at once: it shows progress when it takes time, cannot run twice by accident, reports its failure where it happened, and, where safe, shows its result before main confirms it.
+
+In these requirements, an "action" is one user-started request to main (for example "archive this thread"). Two starts are "the same action" when they would ask main for the same change on the same thread, project or control. "Held" means a core e2e test has stopped main's handler from answering until the test releases it (see `slow-main-test-hook`).
+
+## Requirements
+
+### Requirement: A slow action shows a pending indicator after a short delay
+
+When an action starts, its control or row SHALL be marked busy at once (`aria-busy="true"`). If the action is still pending 150 ms after it started, its row or control SHALL show a pending indicator: a spinner with a status whose accessible name is the action's progress text (for example "Archiving..."). An action that settles within 150 ms SHALL never show the indicator. The indicator and the busy mark SHALL go away when the action settles.
+
+#### Scenario: A fast action never shows its indicator
+
+- **WHEN** an action starts and settles 100 ms later
+- **THEN** its status is pending until it settles and idle afterwards
+- **AND** its indicator is never shown
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "an action that settles before the delay never shows its indicator"`
+
+#### Scenario: A slow action shows its indicator until it settles
+
+- **WHEN** an action starts and is still pending after 150 ms, and settles 2 s after it started
+- **THEN** its indicator is hidden before 150 ms, shown from 150 ms on, and hidden again once the action settles
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "an action still pending after the delay shows its indicator until it settles"`
+
+#### Scenario: A slowed archive shows progress on the thread row
+
+- **WHEN** main's archive handler is held and the user clicks the Archive button of a thread row in the sidebar
+- **THEN** the row has `aria-busy="true"`
+- **AND** the row shows a status whose name starts with "Archiving"
+- **AND** after the handler is released the thread is listed under Archived and no row shows that status
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a slowed archive shows progress on the thread row"`
+
+### Requirement: A pending action runs once
+
+While an action is pending, starting the same action again SHALL run nothing: main SHALL receive no second request, whether the second start comes from a double click, a menu, a row button or a keyboard shortcut. Menu items and buttons for a pending action SHALL be disabled. Other actions, and the same action on another thread or project, SHALL still run. Once the action settles it SHALL be possible to start it again.
+
+#### Scenario: A second start of a pending action runs nothing
+
+- **WHEN** an action with a given identity is pending and the same action is started again, and an action with a different identity is started
+- **THEN** the second start reports that it was skipped and its work function is not called
+- **AND** the different action runs
+- **AND** after the first action settles, the same action can be started and runs
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a second start of a pending action runs nothing"`
+
+#### Scenario: Archiving twice while pending calls main once
+
+- **WHEN** main's archive handler is held, the open thread's row Archive button is double-clicked, and the archive shortcut (Shift+Cmd+A on macOS, Ctrl+Shift+A elsewhere) is pressed
+- **THEN** main's archive handler has been called exactly once
+- **AND** after release it is still called exactly once and the thread is archived
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "archiving twice while pending calls main once"`
+
+#### Scenario: A pending project action is disabled in its menu
+
+- **WHEN** main's detect-icon handler is held, the user chooses "Detect icon again" in a project's menu and opens that menu again
+- **THEN** "Detect icon again" is disabled in the reopened menu
+- **AND** after release main's detect-icon handler has been called exactly once and the item is enabled the next time the menu opens
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a pending project action is disabled in its menu"`
+
+### Requirement: A failed action shows its error inline
+
+When an action fails, the app SHALL show the error message as an alert directly under the row or control the action belongs to, with a Dismiss button and without Electron's "Error invoking remote method" prefix. The alert SHALL stay until the user dismisses it or starts the same action again.
+
+#### Scenario: A failed action keeps its error until dismissed or run again
+
+- **WHEN** an action fails with the message "disk full", then that error is dismissed, then the action fails again and is started once more
+- **THEN** its status is failed with "disk full" until dismissed, idle after dismissing, failed after the second failure, and pending with no error after the new start
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a failed action keeps its error until dismissed or run again"`
+
+#### Scenario: A rejected request shows only its message
+
+- **WHEN** the request rejects with "Error invoking remote method 'pi-gui:archive-session': Error: disk full"
+- **THEN** the action's error is "disk full"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a rejected request shows only its message"`
+
+#### Scenario: A forced archive failure shows the error under the thread row
+
+- **WHEN** main's archive handler is held and set to fail with "forced archive failure", the user archives a thread from its row, and the handler is released
+- **THEN** an alert containing "forced archive failure" is shown directly under that thread's row
+- **AND** the alert does not contain "Error invoking remote method"
+- **AND** the thread is still listed outside Archived
+- **AND** clicking the alert's Dismiss button removes the alert
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a forced archive failure shows the error under the thread row"`
+
+#### Scenario: A failure main reports shows under the folder row
+
+- **WHEN** the user chooses "Create permanent worktree" for a project folder that is not a git repository, with no test hook installed
+- **THEN** an alert with a non-empty message is shown directly under that project's folder row
+- **AND** no worktree row is added
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failure main reports shows under the folder row"`
+
+### Requirement: Main reports which request failed
+
+An action SHALL fail when main rejects its request or marks its answer with an error. Main SHALL mark the answer to a state request with an error only when that request's own work recorded one. An error from another request running at the same time, from work no request started, or left in the app state by an earlier request SHALL NOT make an action fail.
+
+#### Scenario: An error is reported only on the request that caused it
+
+- **WHEN** two failing requests and one succeeding request run at the same time through main's serial action queue
+- **THEN** each failing request's answer carries its own error message
+- **AND** the succeeding request's answer carries no error
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-error-scope.spec.ts -g "an error is reported only on the request that caused it"`
+
+#### Scenario: A request that changes nothing reports no failure
+
+- **WHEN** the app state already holds an error from an earlier request and a request that changes nothing answers with that state
+- **THEN** the answer carries no error, although the state still holds the old error
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-error-scope.spec.ts -g "a request that changes nothing reports no failure"`
+
+#### Scenario: An error outside any request is not reported on a request
+
+- **WHEN** a timer started outside any request records an error while a request is running
+- **THEN** that request's answer carries no error
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-error-scope.spec.ts -g "an error outside any request is not reported on a request"`
+
+### Requirement: Optimistic actions show their result at once
+
+Thread rename, project rename, and pin and unpin SHALL change what the app shows as soon as they start. While such an action is pending, a newer state from main SHALL NOT undo the change, and the rest of the newer state SHALL still be shown.
+
+#### Scenario: A newer state from main does not undo a pending optimistic change
+
+- **WHEN** an optimistic title change is pending and a state with a higher revision and the old title arrives from main
+- **THEN** the shown state has the new revision and still the optimistic title
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts -g "a newer state from main does not undo a pending optimistic change"`
+
+#### Scenario: A pinned thread moves to Pinned at once
+
+- **WHEN** main's pin handler is held and the user clicks the Pin button of an unpinned thread row
+- **THEN** that thread is shown in the Pinned section and its Pin button is pressed and disabled while the handler is held
+- **AND** after release the thread stays in Pinned and main's state has it pinned
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a pinned thread moves to Pinned at once"`
+
+#### Scenario: An unpinned thread leaves Pinned at once
+
+- **WHEN** a thread is pinned, main's pin handler is held, and the user clicks that thread's Unpin button in the Pinned section
+- **THEN** while the handler is held the thread is no longer shown in the Pinned section, its row's Pin button is not pressed and is disabled, and the row shows a status whose name starts with "Unpinning"
+- **AND** after release the thread is still not in Pinned and main's state has it unpinned
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "an unpinned thread leaves Pinned at once"`
+
+#### Scenario: A renamed thread keeps its new title when a newer state arrives
+
+- **WHEN** main's thread rename handler is held, the user renames a thread to "Renamed while slow", and then changes the thread grouping in the sidebar
+- **THEN** the thread row shows "Renamed while slow" right after the rename is submitted
+- **AND** after the grouping change is shown, the row still shows "Renamed while slow"
+- **AND** after release the row and main's state both have the title "Renamed while slow"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a renamed thread keeps its new title when a newer state arrives"`
+
+### Requirement: Optimistic actions settle to main's value
+
+When an optimistic action succeeds, the app SHALL show main's answer, unless a newer state from main is already shown, in the same update that drops the optimistic change. When it fails, the app SHALL show main's current value again together with the inline error.
+
+#### Scenario: Settling an optimistic action replaces or drops its change
+
+- **WHEN** one optimistic action succeeds with an answer that is newer than the shown state, and another fails
+- **THEN** after the success the shown state is main's answer with no optimistic change left, in one update
+- **AND** after the failure the shown state is the live state from main without the failed change
+- **AND** an answer older than the shown state is not applied
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts -g "settling an optimistic action replaces or drops its change"`
+
+#### Scenario: A failed pin goes back and shows the error
+
+- **WHEN** main's pin handler is held and set to fail with "forced pin failure", the user pins a thread from its row, and the handler is released
+- **THEN** the thread was shown in Pinned while held
+- **AND** after release it is no longer in Pinned and an alert containing "forced pin failure" is shown directly under its row
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failed pin goes back and shows the error"`
+
+#### Scenario: A failed thread rename restores the old title
+
+- **WHEN** main's thread rename handler is held and set to fail with "forced rename failure", the user renames a thread, and the handler is released
+- **THEN** the row showed the new title while held
+- **AND** after release the row shows the old title and an alert containing "forced rename failure" directly under it
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failed thread rename restores the old title"`
+
+#### Scenario: A renamed project shows its new name at once and a failure restores it
+
+- **WHEN** main's project rename handler is held, the user renames a project to "Project renamed while slow", and the handler is released; then the handler is held and set to fail with "forced project rename failure" and the user renames the project to "Never saved"
+- **THEN** the folder row shows "Project renamed while slow" while held and after release
+- **AND** the folder row shows "Never saved" while the failing rename is held
+- **AND** after release the folder row shows "Project renamed while slow" again with an alert containing "forced project rename failure" directly under it
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a renamed project shows its new name at once and a failure restores it"`
+
+### Requirement: Thread actions give feedback on the thread row
+
+Thread rename ("Renaming..."), pin ("Pinning..."), unpin ("Unpinning..."), archive ("Archiving..."), restore ("Restoring...") and mark as read ("Marking as read...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the thread's sidebar row.
+
+#### Scenario: Restore and mark as read show progress on the thread row
+
+- **WHEN** main's restore handler is held and the user restores an archived thread from its row, and after that main's mark-read handler is held and the user chooses "Mark as read" for an unread thread
+- **THEN** while each handler is held the thread's row shows a status whose name starts with "Restoring" or "Marking as read" respectively
+- **AND** after each release the status is gone and the change is shown
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "restore and mark as read show progress on the thread row"`
+
+### Requirement: Project actions give feedback on the folder row
+
+Project rename ("Renaming..."), remove ("Removing..."), hide icon ("Hiding icon..."), detect icon again ("Detecting icon...") and create worktree ("Creating worktree...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the project's folder row; remove worktree ("Removing worktree...") SHALL show them on the worktree's own folder row, which exists once the worktree's project has been removed from the app.
+
+#### Scenario: Project actions show progress on the folder row
+
+- **WHEN** for a git project with a detected icon, main's handler is held and the item chosen from the folder row's menu, in this order: "Hide icon", "Detect icon again" and "Create permanent worktree" on the project's row, then "Remove" on the project's row (confirming the dialog), then "Remove worktree" on the worktree's own folder row that appears once the project is gone (confirming the dialog)
+- **THEN** while each handler is held the affected folder row shows a status whose name starts with "Hiding icon", "Detecting icon", "Creating worktree", "Removing" or "Removing worktree" respectively
+- **AND** after each release the status is gone and the change is shown: the icon is hidden, the icon is shown again, a worktree exists, the project's row is gone and the worktree's own row is shown
+- **AND** after the "Remove worktree" release no alert is shown, the worktree's folder no longer exists on disk, and neither the worktree's row nor its workspace is in the app
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "project actions show progress on the folder row"`
+
+### Requirement: Sidebar controls give feedback on the control
+
+The thread grouping control ("Changing grouping..."), the "Open folder" button in the Threads section header and the "Open first folder" button of the empty folder list (both "Opening folder...", sharing one pending action) SHALL use the shared action lifecycle, be disabled and show their pending indicator while pending, and show their inline error under the Threads section header.
+
+#### Scenario: Grouping and open folder show progress on their controls and run once
+
+- **WHEN** main's grouping handler is held and the user picks the other grouping, and then main's pick-folder handler is held (with the next folder dialog stubbed to a new folder) and the user clicks the "Open folder" button twice
+- **THEN** while held the grouping control is disabled and shows a status whose name starts with "Changing grouping"
+- **AND** while held the "Open folder" button is disabled and shows a status whose name starts with "Opening folder", and main's pick-folder handler has been called exactly once
+- **AND** after the releases the new grouping is shown and the new folder is listed
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "grouping and open folder show progress on their controls and run once"`
+
+#### Scenario: Open first folder shows progress and runs once
+
+- **WHEN** the app has no folders, main's pick-folder handler is held, the next folder dialog is stubbed to a new folder, and the user clicks the empty list's "Open first folder" button twice
+- **THEN** while held the "Open first folder" button is disabled and shows a status whose name starts with "Opening folder"
+- **AND** main's pick-folder handler has been called exactly once
+- **AND** after release the new folder is listed and the empty folder list is gone
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "open first folder shows progress and runs once"`
+
+### Requirement: The header gives feedback for the open thread
+
+For actions on the open thread, the thread header's "Thread actions" button SHALL also show the pending indicator, and the error SHALL also show under the header. Opening the sidebar so a rename field can show SHALL use the shared action lifecycle, with no indicator of its own.
+
+#### Scenario: The header shows progress and errors for the open thread
+
+- **WHEN** the sidebar is hidden, main's pin handler is held and set to fail with "forced header pin failure", the user pins the open thread from the header's "Thread actions" menu, and the handler is released
+- **THEN** while held the "Thread actions" button has `aria-busy="true"` and shows a status whose name starts with "Pinning"
+- **AND** after release an alert containing "forced header pin failure" is shown under the header
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "the header shows progress and errors for the open thread"`
+
+#### Scenario: Renaming with the sidebar hidden opens the sidebar for the rename
+
+- **WHEN** the sidebar is hidden and the user presses the rename shortcut (Shift+Cmd+R on macOS, Ctrl+Shift+R elsewhere) on the open thread
+- **THEN** the sidebar is shown with the rename field for that thread
+- **AND** submitting a new title shows it on the thread's row
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "renaming with the sidebar hidden opens the sidebar for the rename"`
+
+### Requirement: Existing thread and project flows keep working
+
+Moving these actions to the shared lifecycle SHALL NOT change what they do once they succeed.
+
+#### Scenario: The existing thread, project and folder specs still pass
+
+- **WHEN** the existing core specs for the thread menu, the project menu, archiving, worktrees, project icons and opening folders run
+- **THEN** they all pass
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-menu.spec.ts apps/desktop/tests/core/workspace-menu.spec.ts apps/desktop/tests/core/archive.spec.ts apps/desktop/tests/core/worktrees.spec.ts apps/desktop/tests/core/workspace-icon.spec.ts apps/desktop/tests/core/open-folder.spec.ts`

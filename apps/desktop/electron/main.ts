@@ -26,6 +26,7 @@ import type {
   ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
 import { readFile, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
@@ -35,7 +36,12 @@ import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
+import { launchHubProcess } from "./mcp/hub/hub-process";
+import { projectOf } from "./mcp/project-dir";
+import { resolveBacklogExecutable } from "./mcp/resolve-backlog";
+import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
@@ -117,6 +123,10 @@ let store: DesktopAppStore;
 let extensionViewOwner: DesktopExtensionViewOwner | undefined;
 let windowOwner: WindowOwner;
 let mcpStatusOwner: McpStatusOwner | undefined;
+let sharedMcpServers: SharedMcpServers | undefined;
+/** Test only: while set, a hub that exited is not started again. */
+let hubRestartGate: Promise<void> | undefined;
+let releaseHubRestarts: () => void = () => undefined;
 let claudeCodeCheck: ClaudeCodeCheck | undefined;
 const themeManager = new ThemeManager();
 const editorService = new EditorService();
@@ -1040,6 +1050,27 @@ app
     if (pupSkillsStatus.state !== "ok") {
       console.warn("[main] Datadog skills from pup are unavailable:", pupSkillsStatus);
     }
+    const bundledServers = bundledMcpServers({
+      env: process.env,
+      execPath: process.execPath,
+      chromeDevtoolsBin: resolveChromeDevtoolsMcpBin({ isPackaged: app.isPackaged }),
+    });
+    // The hub starts before any thread does; a session waits for its address.
+    const sharedMcp = new SharedMcpServers({
+      appExecPath: process.execPath,
+      savedAnswersPath: path.join(configuredUserDataDir, "mcp-hub", "servers.json"),
+      homeDir: os.homedir(),
+      servers: () => bundledServers,
+      isEnabled: (name) => store.isBundledMcpServerEnabled(name),
+      projectForCwd: projectOf,
+      resolveBacklog: resolveBacklogExecutable,
+      beforeRestart: () => hubRestartGate,
+      launchHub: launchHubProcess,
+    });
+    sharedMcpServers = sharedMcp;
+    sharedMcp
+      .start()
+      .catch((error: unknown) => console.error("[main] MCP hub did not start:", error));
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
@@ -1133,11 +1164,13 @@ app
       ...(appTestMode
         ? { onWorkspaceIconScan: (projectPath: string) => workspaceIconScans.push(projectPath) }
         : {}),
-      bundledMcpServers: bundledMcpServers({
-        env: process.env,
-        execPath: process.execPath,
-        chromeDevtoolsBin: resolveChromeDevtoolsMcpBin({ isPackaged: app.isPackaged }),
-      }),
+      bundledMcpServers: bundledServers,
+      sharedMcp: {
+        sharedMcpServer: (request) => sharedMcp.sharedMcpServer(request),
+        onHubLost: (listener) => sharedMcp.onHubLost(listener),
+        statusConfig: (name) => sharedMcp.statusConfig(name),
+        stop: (name) => sharedMcp.stop(name),
+      },
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
     protocol.handle(WORKSPACE_ICON_SCHEME, (request) => store.workspaceIconResponse(request.url));
@@ -1214,6 +1247,18 @@ app
     if (process.env.PI_APP_TEST_MODE) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
+          mcpServers: () => sharedMcp.copies(),
+          expireIdleMcpServers: () => sharedMcp.expireIdle(),
+          mcpHub: () => sharedMcp.hubInfo(),
+          holdHubRestarts: () => {
+            hubRestartGate = new Promise<void>((resolve) => {
+              releaseHubRestarts = () => {
+                hubRestartGate = undefined;
+                resolve();
+              };
+            });
+          },
+          releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           handleWindowActivation: () => {
             if (mainWindow) {
@@ -1284,11 +1329,26 @@ app
       stopUpdateChecker = initUpdateChecker();
     }
 
+    const backlogOwner = new BacklogOwner({
+      repositories: () =>
+        store
+          .snapshot()
+          .workspaces.filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
+      onChanged: (webContentsId, repositoryId) => {
+        const target = windowOwner
+          .allWindows()
+          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
+        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
+      },
+    });
+
     registerDesktopIpc({
       windows: windowOwner,
       owners: {
         state: store,
         workbench: store,
+        backlog: backlogOwner,
         extensionViews,
         review: new ReviewOwner({
           checkpoints,
@@ -1432,6 +1492,7 @@ function mcpStaleAfterMs(): number {
 }
 
 app.on("before-quit", (event) => {
+  sharedMcpServers?.dispose();
   mcpStatusOwner?.dispose();
   stopNotifications?.();
   stopNotifications = undefined;

@@ -8,6 +8,7 @@ import type {
 import type { ScheduledTaskRecord } from "../../contracts/scheduled-tasks";
 import {
   createScheduledTaskOwner,
+  withoutTasksOfArchivedThreads,
   type ScheduledTaskOwnerHost,
 } from "../../electron/scheduled-tasks/app-store-scheduled-tasks";
 import {
@@ -29,6 +30,7 @@ interface ScheduledTaskTestHost extends ScheduledTaskOwnerHost {
   transcripts: Map<string, TranscriptMessage[]>;
   missingSessionIds: string[];
   archivedSessionIds: string[];
+  createSessionCalls: number;
 }
 
 function sessionRecord(status: SessionRecord["status"] = "idle"): SessionRecord {
@@ -79,8 +81,10 @@ function createHost(
     transcripts: new Map(),
     missingSessionIds: [...(options.missingSessionIds ?? [])],
     archivedSessionIds: [archivedSessionId],
+    createSessionCalls: 0,
     driver: {
       createSession: async () => {
+        host.createSessionCalls += 1;
         throw new Error("createSession should not run in these tests");
       },
     },
@@ -612,39 +616,172 @@ test("session_id current binds the calling thread in create and update", async (
   });
 });
 
-test("pausing for archived threads records no error and the task does not fire", async () => {
-  const other = dueIntervalTask({
-    id: "task-2",
+test("deleting the schedules of archived threads matches target or creator and records nothing", async () => {
+  const forB = dueIntervalTask({
+    id: "task-b",
     target: { kind: "existing-thread", workspaceId, sessionId: otherSessionId },
+    originSessionId: otherSessionId,
+    runs: [],
   });
-  const earlierRun = {
-    id: "run-1",
-    sessionId,
-    workspaceId,
-    firedAt: "2026-09-21T11:50:00.000Z",
-    instruction: "Say ping",
-    outcome: "started" as const,
-  };
   const host = createHost({
-    tasks: [dueIntervalTask({ nextRunAt: "2026-09-21T12:10:00.000Z", runs: [earlierRun] }), other],
+    tasks: [
+      dueIntervalTask({ id: "task-a-active" }),
+      dueIntervalTask({
+        id: "task-a-completed",
+        status: "completed",
+        nextRunAt: undefined,
+        completedAt: "2026-09-21T11:40:00.000Z",
+      }),
+      dueIntervalTask({
+        id: "task-a-created",
+        status: "paused",
+        target: { kind: "new-thread", workspaceId },
+        originSessionId: sessionId,
+        nextRunAt: undefined,
+      }),
+      forB,
+    ],
   });
   let persisted = 0;
   host.persistScheduledTasks = async () => {
     persisted += 1;
   };
   const owner = createScheduledTaskOwner(host);
-  await owner.pauseScheduledTasksForArchivedThreads([sessionRef]);
+  await owner.deleteScheduledTasksOfThreads([sessionRef]);
   expect(persisted).toBe(1);
-  expect(host.tasks[0]).toMatchObject({ status: "paused", runs: [earlierRun] });
-  expect(host.tasks[0]?.nextRunAt).toBeUndefined();
+  expect(host.tasks).toEqual([forB]);
+  expect(host.tasks[0]?.runs).toEqual([]);
   expect(host.tasks[0]?.lastError).toBeUndefined();
-  expect(host.tasks[1]).toEqual(other);
 
-  // The thread is archived now; the former next run time passes.
   host.archivedSessionIds.push(sessionId);
   await owner.fireDueScheduledTasks(new Date("2026-09-21T12:20:00.000Z"));
-  expect(host.tasks[0]?.status).toBe("paused");
-  expect(host.tasks[0]?.lastError).toBeUndefined();
-  expect(host.tasks[0]?.runs).toEqual([earlierRun]);
   expect(host.deliverCalls.map((call) => call.sessionRef.sessionId)).toEqual([otherSessionId]);
+});
+
+test("a due task whose target or creator is archived is deleted and never delivered", async () => {
+  const notDue = dueIntervalTask({
+    id: "task-other",
+    target: { kind: "existing-thread", workspaceId, sessionId: otherSessionId },
+    nextRunAt: "2026-09-21T13:00:00.000Z",
+  });
+  const host = createHost({
+    tasks: [
+      dueIntervalTask({
+        id: "task-target",
+        target: { kind: "existing-thread", workspaceId, sessionId: archivedSessionId },
+      }),
+      dueIntervalTask({
+        id: "task-creator",
+        target: { kind: "new-thread", workspaceId },
+        originSessionId: archivedSessionId,
+      }),
+      notDue,
+    ],
+  });
+  const before = structuredClone(notDue);
+  const owner = createScheduledTaskOwner(host);
+  await owner.fireDueScheduledTasks(new Date("2026-09-21T12:20:00.000Z"));
+  expect(host.tasks).toEqual([before]);
+  expect(host.deliverCalls).toEqual([]);
+  expect(host.createSessionCalls).toBe(0);
+});
+
+test("a claimed run is not delivered when its creator is archived before delivery", async () => {
+  const forB = dueIntervalTask({
+    id: "task-from-a",
+    target: { kind: "existing-thread", workspaceId, sessionId: otherSessionId },
+    originSessionId: sessionId,
+  });
+  const host = createHost({ tasks: [forB] });
+  const owner = createScheduledTaskOwner(host);
+  let releaseSave!: () => void;
+  const saveHeld = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  let saves = 0;
+  host.persistScheduledTasks = async () => {
+    saves += 1;
+    if (saves === 1) await saveHeld;
+  };
+  const firing = owner.fireDueScheduledTasks(new Date("2026-09-21T12:20:00.000Z"));
+  while (saves === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+  // The creator is archived while the claim is being saved; its deletion queues behind the claim.
+  host.archivedSessionIds.push(sessionId);
+  const deleting = owner.deleteScheduledTasksOfThreads([sessionRef]);
+  releaseSave();
+  await Promise.all([firing, deleting]);
+  expect(host.deliverCalls).toEqual([]);
+  expect(host.tasks).toEqual([]);
+});
+
+test("a run refused because its thread was archived deletes the task", async () => {
+  const snapshots: ScheduledTaskRecord[][] = [];
+  const host = createHost({
+    tasks: [dueIntervalTask()],
+    deliver: async () => {
+      host.archivedSessionIds.push(sessionId);
+      throw new Error("The target thread is archived.");
+    },
+  });
+  host.persistScheduledTasks = async () => {
+    snapshots.push(structuredClone(host.tasks));
+  };
+  const owner = createScheduledTaskOwner(host);
+  await owner.fireDueScheduledTasks(new Date("2026-09-21T12:20:00.000Z"));
+  expect(host.deliverCalls).toHaveLength(1);
+  expect(host.tasks).toEqual([]);
+  // What reached storage: the last save removed the task, and none ever held a failed run or an error.
+  expect(snapshots.at(-1)).toEqual([]);
+  for (const snapshot of snapshots) {
+    for (const task of snapshot) {
+      expect(task.lastError).toBeUndefined();
+      expect(task.runs.filter((run) => run.outcome === "failed")).toEqual([]);
+    }
+  }
+});
+
+test("creating a scheduled task for an archived thread is refused", async () => {
+  const host = createHost();
+  const result = await runScheduledTool(host, createScheduledTaskToolName, {
+    title: "Wake up",
+    instruction: "Check the PR",
+    repeat: "interval",
+    every_minutes: 10,
+    session_id: archivedSessionId,
+  });
+  expect(result.details).toMatchObject({
+    error: "Cannot bind a scheduled task to an archived thread.",
+  });
+  expect(host.tasks).toEqual([]);
+});
+
+test("startup sweep matches targets by workspace and session, creators by session", () => {
+  const workspaces = [
+    {
+      id: "ws-a",
+      sessions: [{ id: "x", archivedAt: "2026-09-21T11:30:00.000Z" }],
+    },
+    { id: "ws-b", sessions: [{ id: "x" }] },
+  ] as unknown as DesktopAppState["workspaces"];
+  const target = (workspace: string, session: string, id: string) =>
+    dueIntervalTask({
+      id,
+      target: { kind: "existing-thread", workspaceId: workspace, sessionId: session },
+    });
+  const tasks = [
+    target("ws-a", "x", "archived-target"),
+    target("ws-b", "x", "live-copy-in-other-workspace"),
+    target("ws-unknown", "x", "unknown-workspace"),
+    dueIntervalTask({
+      id: "created-by-archived",
+      target: { kind: "new-thread", workspaceId: "ws-b" },
+      originSessionId: "x",
+    }),
+    target("ws-b", "gone", "unknown-thread"),
+  ];
+  expect(withoutTasksOfArchivedThreads(tasks, workspaces).map((task) => task.id)).toEqual([
+    "live-copy-in-other-workspace",
+    "unknown-workspace",
+    "unknown-thread",
+  ]);
 });

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { join } from "node:path";
 import { editAllowed } from "../src/guard.ts";
+import { planPath, taskDir } from "../src/state.ts";
 
 const root = "/repo/wt";
 const ALL_ROLES = ["lead", "designer", "implementer", "reviewer", "babysitter", undefined] as const;
@@ -110,4 +112,14 @@ test("the worker record can never be edited directly, at any stage", () => {
   for (const stage of ["discuss", "design", "build", "review", "done"] as const) {
     assert.equal(editAllowed(stage, "/repo/wt/.pi/task/workers.json", root), false, stage);
   }
+});
+
+test("in a Plan task the designer may edit the plan file and nothing else in the task folder", () => {
+  const plan = planPath(root);
+  const review = join(taskDir(root), "review-log.md");
+  assert.equal(editAllowed("design", plan, root, "designer", "plan"), true);
+  assert.equal(editAllowed("design", review, root, "designer", "plan"), false);
+  assert.equal(editAllowed("design", plan, root, "designer"), false);
+  assert.equal(editAllowed("design", review, root, "designer"), false);
+  assert.equal(editAllowed("design", "/repo/wt/src/a.ts", root, "designer", "plan"), false);
 });

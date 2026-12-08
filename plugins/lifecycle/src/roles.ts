@@ -88,11 +88,14 @@ export function sessionName(
   stage?: Stage,
   backlogTask?: string,
   ready?: boolean,
-  outcome?: "closed",
+  outcome?: "closed" | "completed",
 ): string {
   const named = backlogTask ? `${backlogTask}: ${task}` : task;
   if (role === "lead") {
-    if (stage === "done" && outcome === "closed") return `[Closed] ${named}`;
+    if (stage === "done") {
+      const tag = outcome === "closed" ? "Closed" : outcome === "completed" ? "Done" : "Merged";
+      return `[${tag}] ${named}`;
+    }
     if (stage === "monitor" && ready) return `[Ready] ${named}`;
     return stage ? `[${stageLabel(stage)}] ${named}` : named;
   }

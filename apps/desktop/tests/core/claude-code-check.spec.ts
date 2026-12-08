@@ -6,6 +6,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  openExtensionsViaPalette,
   seedAgentDir,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -63,10 +64,9 @@ async function openProviders(window: Page) {
 
 async function openExtensionsList(window: Page) {
   const list = window.getByTestId("extensions-list");
-  const openButton = window.getByRole("button", { name: "Extensions", exact: true });
   // A restart restores the last open view, so the list may already show.
-  await expect(list.or(openButton)).toBeVisible();
-  if (!(await list.isVisible())) await openButton.click();
+  await expect(list.or(window.locator("aside.sidebar")).first()).toBeVisible();
+  if (!(await list.isVisible())) await openExtensionsViaPalette(window);
   await expect(list).toBeVisible();
   return list;
 }

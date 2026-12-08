@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { access, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   createNamedThread,
@@ -549,6 +551,31 @@ test("a thread reads a local page through the bundled chrome devtools server", a
     await send(window, prompt);
     const answer = window.getByTestId("transcript").getByText(/^Snapshot read:/);
     await expect(answer).toContainText(knownText, { timeout: 90_000 });
+
+    // The browser ran through the hub: the app's list of MCP copies holds it, and the hub process
+    // is its parent, so it was not started by the session itself.
+    const hooks = await harness.electronApp.evaluate(() => {
+      const test = (
+        globalThis as unknown as {
+          __PI_APP_TEST_HOOKS: {
+            mcpServers(): { name: string; scopeKey: string; pid: number }[];
+            mcpHub(): { pid?: number };
+          };
+        }
+      ).__PI_APP_TEST_HOOKS;
+      return { copies: test.mcpServers(), hub: test.mcpHub() };
+    });
+    const browser = hooks.copies.filter((copy) => copy.name === "chrome-devtools");
+    expect(browser).toHaveLength(1);
+    expect(browser[0]?.scopeKey).toMatch(/^thread:/);
+    expect(hooks.hub.pid).toBeDefined();
+    const { stdout } = await promisify(execFile)("ps", [
+      "-o",
+      "ppid=",
+      "-p",
+      String(browser[0]!.pid),
+    ]);
+    expect(Number(stdout.trim())).toBe(hooks.hub.pid);
   } finally {
     await harness.close();
     await model.close();

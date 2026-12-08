@@ -71,10 +71,10 @@ export interface ScheduledTaskOwner {
   beginScheduledTaskInterview(): Promise<DesktopAppState>;
   fireDueScheduledTasks(now?: Date): Promise<DesktopAppState>;
   /**
-   * Pauses the active tasks that target any of these threads, because they are being
-   * archived. Records no error and no run; the caller publishes the new state.
+   * Deletes, in any status, the tasks that target or were created by any of these threads,
+   * because they are archived. Records no error and no run; the caller publishes the new state.
    */
-  pauseScheduledTasksForArchivedThreads(threads: readonly SessionRef[]): Promise<void>;
+  deleteScheduledTasksOfThreads(threads: readonly SessionRef[]): Promise<void>;
   /**
    * Completes the active tasks created by or targeting any of these threads, because their
    * task is done. Records no error and no run; the caller publishes the new state.
@@ -216,19 +216,11 @@ export function createScheduledTaskOwner(store: ScheduledTaskOwnerHost): Schedul
     deleteScheduledTask: (id) => enqueueMutation(() => deleteScheduledTask(store, id)),
     beginScheduledTaskInterview: () => enqueueMutation(() => beginScheduledTaskInterview(store)),
     fireDueScheduledTasks: (now) => fireDueScheduledTasks(store, now ?? new Date()),
-    pauseScheduledTasksForArchivedThreads: (threads) =>
-      enqueueMutation(() =>
-        turnOffActiveTasks(store, (task) => targetsAnyThread(task, threads), "paused"),
-      ),
+    deleteScheduledTasksOfThreads: (threads) =>
+      enqueueMutation(() => deleteTasksOfThreads(store, threads)),
     completeScheduledTasksOfThreads: (threads) =>
       enqueueMutation(() =>
-        turnOffActiveTasks(
-          store,
-          (task) =>
-            targetsAnyThread(task, threads) ||
-            threads.some((thread) => thread.sessionId === task.originSessionId),
-          "completed",
-        ),
+        turnOffActiveTasks(store, (task) => belongsToAnyThread(task, threads), "completed"),
       ),
     createScheduledTaskToolResult: (parentRef, input) =>
       enqueueMutation(() => createScheduledTaskToolResult(store, parentRef, input)),
@@ -460,6 +452,95 @@ function targetsAnyThread(task: ScheduledTaskRecord, threads: readonly SessionRe
   );
 }
 
+function belongsToAnyThread(task: ScheduledTaskRecord, threads: readonly SessionRef[]): boolean {
+  return (
+    targetsAnyThread(task, threads) ||
+    threads.some((thread) => thread.sessionId === task.originSessionId)
+  );
+}
+
+/** Keeps the tasks whose target and creating thread are not archived; missing threads are kept. */
+export function withoutTasksOfArchivedThreads(
+  tasks: readonly ScheduledTaskRecord[],
+  workspaces: DesktopAppState["workspaces"],
+): ScheduledTaskRecord[] {
+  // A creator is known by session id alone; a target also needs its workspace, so an archived
+  // thread never takes the schedule of a live or unknown thread with the same id elsewhere.
+  const archivedThreads = new Set<string>();
+  const archivedIds = new Set<string>();
+  for (const workspace of workspaces) {
+    for (const session of workspace.sessions) {
+      if (session.archivedAt) {
+        archivedThreads.add(`${workspace.id}:${session.id}`);
+        archivedIds.add(session.id);
+      }
+    }
+  }
+  return tasks.filter(
+    (task) =>
+      !(
+        (task.target.kind === "existing-thread" &&
+          archivedThreads.has(`${task.target.workspaceId}:${task.target.sessionId}`)) ||
+        (task.originSessionId !== undefined && archivedIds.has(task.originSessionId))
+      ),
+  );
+}
+
+async function deleteTasksOfThreads(
+  store: ScheduledTaskOwnerHost,
+  threads: readonly SessionRef[],
+): Promise<void> {
+  await store.initialize();
+  const current = store.scheduledTasks();
+  if (
+    !store.canWriteScheduledTasks() ||
+    !current.some((task) => belongsToAnyThread(task, threads))
+  ) {
+    return;
+  }
+  store.replaceScheduledTasks(
+    current.filter((task) => !belongsToAnyThread(task, threads)).map(cloneTask),
+  );
+  await store.persistScheduledTasks();
+  store.rescheduleScheduledTasks();
+}
+
+function isThreadArchived(store: ScheduledTaskOwnerHost, ref: SessionRef): boolean {
+  return Boolean(store.sessionFromState(ref)?.archivedAt);
+}
+
+function hasArchivedTargetOrCreator(
+  store: ScheduledTaskOwnerHost,
+  task: ScheduledTaskRecord,
+): boolean {
+  if (
+    task.target.kind === "existing-thread" &&
+    isThreadArchived(store, {
+      workspaceId: task.target.workspaceId,
+      sessionId: task.target.sessionId,
+    })
+  ) {
+    return true;
+  }
+  if (!task.originSessionId) {
+    return false;
+  }
+  const workspaceIds = new Set([task.target.workspaceId, ...store.workspaces().map((w) => w.id)]);
+  return [...workspaceIds].some((workspaceId) =>
+    isThreadArchived(store, { workspaceId, sessionId: task.originSessionId as string }),
+  );
+}
+
+async function removeTask(store: ScheduledTaskOwnerHost, id: string): Promise<void> {
+  store.replaceScheduledTasks(
+    store
+      .scheduledTasks()
+      .filter((task) => task.id !== id)
+      .map(cloneTask),
+  );
+  await store.persistScheduledTasks();
+}
+
 /** Pauses or completes the matching active tasks in one save, leaving lastError and runs alone. */
 async function turnOffActiveTasks(
   store: ScheduledTaskOwnerHost,
@@ -645,6 +726,11 @@ async function claimDueScheduledTasks(
         continue;
       }
 
+      if (hasArchivedTargetOrCreator(store, claimed)) {
+        await removeTask(store, claimed.id);
+        continue;
+      }
+
       const firedAt = nowIso(new Date());
       let sessionRef: SessionRef | undefined;
       try {
@@ -691,6 +777,22 @@ async function deliverClaimedRun(
 ): Promise<void> {
   const { task, claimedAt, firedAt, sessionRef } = claim;
   try {
+    // An archive can land after the claim was saved. Its deletion is queued ahead of this check,
+    // so the claim is gone or its thread archived by now, and nothing is delivered for it.
+    const wanted = await enqueueMutation(async () => {
+      const current = store.scheduledTasks().find((entry) => entry.id === task.id);
+      if (!current) {
+        return false;
+      }
+      if (hasArchivedTargetOrCreator(store, current)) {
+        await removeTask(store, current.id);
+        return false;
+      }
+      return true;
+    });
+    if (!wanted) {
+      return;
+    }
     let outcome: { readonly userMessageId?: string } | { readonly error: unknown };
     try {
       outcome = {
@@ -708,6 +810,10 @@ async function deliverClaimedRun(
       const stillClaimed = current.lastRunAt === claimedAt;
       const now = new Date(claimedAt);
       if ("error" in outcome) {
+        if (hasArchivedTargetOrCreator(store, current)) {
+          await removeTask(store, current.id);
+          return;
+        }
         const failed = failedRunTask(store, current, sessionRef, firedAt, now, outcome.error);
         // A run that never started gives its claim back, as if it had not fired. If the
         // task was rescheduled, paused or completed meanwhile, keep that and only record the

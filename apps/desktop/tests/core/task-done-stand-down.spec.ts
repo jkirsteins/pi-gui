@@ -138,7 +138,7 @@ async function release(gate: string): Promise<void> {
   await writeFile(join(gate, "release"), "").catch(() => undefined);
 }
 
-test("entering done stops and archives the task's workers and completes their schedules", async () => {
+test("entering done stops and archives the task's workers and deletes their schedules", async () => {
   test.setTimeout(150_000);
   const gate = await mkdtemp(join(tmpdir(), "pi-babysitter-"));
   const { rig, lead } = await launchTask();
@@ -187,11 +187,10 @@ test("entering done stops and archives the task's workers and completes their sc
     await expect
       .poll(async () => (await sessionOf(rig.window, babysitterRef))?.status)
       .toBe("idle");
-    await expect
-      .poll(async () => (await scheduledTask(rig.window, wakeUp))?.status)
-      .toBe("completed");
-    expect((await scheduledTask(rig.window, wakeUp))?.nextRunAt).toBeUndefined();
-    expect((await scheduledTask(rig.window, reminder))?.status).toBe("completed");
+    await expect.poll(async () => scheduledTask(rig.window, wakeUp)).toBeUndefined();
+    const doneReminder = await scheduledTask(rig.window, reminder);
+    expect(doneReminder?.status).toBe("completed");
+    expect(doneReminder?.nextRunAt).toBeUndefined();
     await expect
       .poll(async () => (await sessionOf(rig.window, babysitterRef))?.archivedAt)
       .toBeTruthy();

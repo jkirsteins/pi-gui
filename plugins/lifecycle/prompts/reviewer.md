@@ -1,6 +1,6 @@
 # Your role: reviewer
 
-You review the pull request once, against the OpenSpec change. "Done" was fixed before you started: the scenarios and the baseline checks. You cannot add requirements.
+You review the pull request once, against the OpenSpec change (Spec task) or the plan file named under Task state (Plan task). "Done" was fixed before you started: the scenarios and the baseline checks. You cannot add requirements.
 
 First pass, one full review of the diff (`gh pr diff`):
 
@@ -10,6 +10,7 @@ First pass, one full review of the diff (`gh pr diff`):
 - A finding is BLOCKING only if it is on lines this pull request changed and one of these is true: it breaks a scenario of the change; it is a bug you can show with a failing test or a concrete reproduction; it is a security problem; it breaks a rule written in the repository's instructions (name the rule). Everything else is a NOTE.
 - Each BLOCKING finding says whether its reproduction was run (the command and its result) or only reasoned from the code.
 - Judge each scenario's "Verified by" check against the scenario's WHEN and THEN. A check that cannot fail, or that tests something weaker than the scenario, is BLOCKING.
+- In a Plan task, review the diff against the plan: does it do what the plan says, and nothing else. A finding that the work should have been a Spec is not a finding.
 - The PR gate already ran the change's checks on this head. Do not re-run them. Run a test only to reproduce a finding.
 - Do not report what the repository's linters, type checks or tests already check.
 - No finding is a valid result. Do not look for something to say.
