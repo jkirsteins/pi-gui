@@ -1,7 +1,7 @@
 import { workspaceIconUrl, workspaceIdFromIconUrl } from "../../../contracts/workspace-icon";
 import { chooseWorkspaceIcons, type WorkspaceIconPickRequest } from "./choose";
-import { normalizeIcon, type NormalizeIconOptions } from "./normalize";
-import { scanWorkspaceIcons } from "./scan";
+import { normalizeIcon, normalizeIconBytes, type NormalizeIconOptions } from "./normalize";
+import { scanWorkspaceIcons, type WorkspaceIconScanOptions } from "./scan";
 import { WorkspaceIconStore } from "./store";
 
 export interface IconWorkspace {
@@ -22,7 +22,10 @@ export interface WorkspaceIconOwnerOptions {
   readonly onChanged: () => void;
   /** Called when a scan of a project folder starts. */
   readonly onScan?: (projectPath: string) => void;
-  readonly rasterFallback?: NormalizeIconOptions["rasterFallback"];
+  readonly decodeRaster: NormalizeIconOptions["decodeRaster"];
+  readonly scanOptions?: WorkspaceIconScanOptions;
+  /** Reads candidate image files; tests replace it to simulate read errors. */
+  readonly readFile?: NormalizeIconOptions["readFile"];
 }
 
 const PICK_TIMEOUT_MS = 20_000;
@@ -32,6 +35,8 @@ export class WorkspaceIconOwner {
   private readonly store: WorkspaceIconStore;
   private readonly queued = new Set<string>();
   private queue: Promise<void> = Promise.resolve();
+  /** Projects scanned since this app start; a project without an icon is scanned once per start. */
+  private readonly scannedThisStart = new Set<string>();
   private usable = false;
 
   constructor(private readonly options: WorkspaceIconOwnerOptions) {
@@ -55,11 +60,16 @@ export class WorkspaceIconOwner {
       : undefined;
   }
 
-  /** Queues detection for projects that have no saved outcome. */
+  /**
+   * Queues detection for projects without a final outcome (an icon or hidden), once per app start.
+   * A "none" entry written by an older build counts as no outcome.
+   */
   ensureDetected(workspaces: readonly IconWorkspace[]): void {
     if (!this.usable) return;
     for (const workspace of workspaces) {
-      if (this.store.get(workspace.id) || this.queued.has(workspace.id)) continue;
+      const status = this.store.get(workspace.id)?.status;
+      if (status === "icon" || status === "hidden") continue;
+      if (this.queued.has(workspace.id) || this.scannedThisStart.has(workspace.id)) continue;
       this.enqueue(workspace).catch(() => undefined);
     }
   }
@@ -114,8 +124,9 @@ export class WorkspaceIconOwner {
   }
 
   private async detectNow(workspace: IconWorkspace): Promise<void> {
+    this.scannedThisStart.add(workspace.id);
     this.options.onScan?.(workspace.path);
-    const candidates = await scanWorkspaceIcons(workspace.path);
+    const candidates = await scanWorkspaceIcons(workspace.path, this.options.scanOptions);
     const ordered = await chooseWorkspaceIcons(candidates, {
       projectName: workspace.name,
       pick: async (request) => {
@@ -128,15 +139,21 @@ export class WorkspaceIconOwner {
         }
       },
     });
+    const normalizeOptions: NormalizeIconOptions = {
+      decodeRaster: this.options.decodeRaster,
+      ...(this.options.readFile ? { readFile: this.options.readFile } : {}),
+    };
+    // Candidates are judged only here: the first one that normalizes is used.
     for (const candidate of ordered) {
-      const icon = await normalizeIcon(candidate.absolutePath, {
-        ...(this.options.rasterFallback ? { rasterFallback: this.options.rasterFallback } : {}),
-      });
+      const icon = candidate.inline
+        ? normalizeIconBytes(candidate.inline.bytes, candidate.inline.extension, normalizeOptions)
+        : await normalizeIcon(workspace.path, candidate.path, normalizeOptions);
       if (icon) {
         await this.store.setIcon(workspace.id, icon, candidate.path);
         return;
       }
     }
-    await this.store.setNone(workspace.id);
+    // Nothing usable: "no icon" is not stored, so the next start scans again.
+    await this.store.remove(workspace.id);
   }
 }
