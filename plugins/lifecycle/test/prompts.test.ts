@@ -429,136 +429,68 @@ test("the babysitter and the backlog instructions cover Plan tasks", () => {
   assert.ok(backlog.includes("Plan task"));
 });
 
-function containsAll(text: string, phrases: string[]) {
-  for (const p of phrases) assert.ok(text.includes(p), `missing: ${p}`);
+function hasLines(text: string, lines: string[]) {
+  const all = text.split("\n");
+  for (const l of lines) assert.ok(all.includes(l), `missing line: ${l.slice(0, 80)}`);
 }
-const lineWith = (text: string, phrase: string) => {
-  const line = text.split("\n").find((l) => l.includes(phrase));
-  assert.ok(line, `no line with: ${phrase}`);
-  return line;
-};
 
 test("the lead sends blocking findings through the designer and points the implementer at its plan", () => {
   const lead = read("lead.md");
-  const review = section(lead, "Review");
-  containsAll(review, [
-    "Blocking findings go to the designer first, never straight to the implementer",
-    "word for word, with the fix round number",
-    "existing designer thread with `send_message_to_thread`",
-    "Send the implementer the findings the designer accepted",
-    "`Review fix round <N>`",
-    "Add no design choices of your own",
-    "If the designer accepted no finding, skip the implementer",
-    "At most 2 fix rounds, and each round goes through the designer",
-    "Never lower the bar",
+  hasLines(section(lead, "Review"), [
+    "- Blocking findings go to the designer first, never straight to the implementer. Send every BLOCKING line word for word, with the fix round number, to the existing designer thread with `send_message_to_thread`. The designer checks each finding and writes a fix plan in a `## Review fix round <N>` section. If the designer was archived, start a new one. Its brief names the change folder (or the plan file), the review log, the BLOCKING lines and the fix round number.",
+    "- Send the implementer the findings the designer accepted, and point it at the `Review fix round <N>` section. Add no design choices of your own. If the designer accepted no finding, skip the implementer.",
+    "- At most 2 fix rounds, and each round goes through the designer. After that, stop and give the user the remaining list. Never lower the bar to finish.",
   ]);
   assert.ok(!lead.includes("Blocking findings go to the implementer"));
 });
 
 test("the lead sends refuted findings to the reviewer and kept ones to the user", () => {
-  containsAll(section(read("lead.md"), "Review"), [
-    "designer's reasons for every refuted finding",
-    "withdraws each refuted finding or keeps it open",
-    "keeps after the designer refuted it goes to the user",
-    "the designer's reasons and the reviewer's answer",
-    "You do not decide it",
-    "If the user wants it fixed, it goes to the designer",
-    "send the user's words to the reviewer",
-    "Never drop a finding silently",
+  hasLines(section(read("lead.md"), "Review"), [
+    "- Then ask the same reviewer thread for a second pass. It confirms each fixed finding is closed and marks it `[x]`. It may raise new findings only on the lines the fix touched. Give it the designer's reasons for every refuted finding. The reviewer withdraws each refuted finding or keeps it open.",
+    "- A finding the reviewer keeps after the designer refuted it goes to the user. Give the user the finding, the designer's reasons and the reviewer's answer. You do not decide it. If the user wants it fixed, it goes to the designer like an accepted finding. If the user closes it, send the user's words to the reviewer, which marks it closed. Never drop a finding silently.",
   ]);
 });
 
 test("the designer checks each review finding and writes a decision-complete fix plan", () => {
-  const triage = section(read("designer.md"), "Review findings");
-  containsAll(triage, [
-    "claim to check, not an order",
-    "Reproduce it when you can",
-    "Do not agree without checking",
-    "Do not dismiss a finding you have not checked",
-    "Refute a finding only with evidence",
-    "the command you ran and its result",
-    "simpler design that removes the problem instead of patching it",
-    "Check that a fix is needed at all",
-    "decision-complete fix plan",
-    "never seen the code",
-    "the files and functions to change",
-    "the names and signatures",
-    "the test that proves the fix",
-    "Leave no choice open",
-  ]);
-  containsAll(lineWith(triage, "`## Review fix round <N>`"), [
-    "`tasks.md`",
-    "in a Plan task, at the end of the plan file",
-    "Do not change earlier sections",
-  ]);
-  containsAll(lineWith(triage, "`send_message_to_thread`"), [
-    "accepted or refuted",
-    "the section to point the implementer at",
+  hasLines(section(read("designer.md"), "Review findings"), [
+    "- Treat each finding as a claim to check, not an order. Read the code it names. Reproduce it when you can, with a failing test, a command, or a spike outside the worktree. Do not agree without checking. Do not dismiss a finding you have not checked.",
+    "- Refute a finding only with evidence: the file and line, the command you ran and its result, or the scenario or repository rule that settles it.",
+    "- For each finding you accept, first look for a simpler design that removes the problem instead of patching it. Check that a fix is needed at all. Remove code nobody uses instead of hardening it.",
+    '- Write a decision-complete fix plan for each accepted finding. Write it for an engineer who has never seen the code. Name the files and functions to change, the approach, the names and signatures, and the test that proves the fix: its file, its name, and why it fails before the fix. Leave no choice open: no "decide whether", no "either ... or", no "if needed".',
+    "- Write the plans in a section `## Review fix round <N>` at the end of the change's `tasks.md` (in a Plan task, at the end of the plan file). Add one checkbox task per accepted finding, then one line per refuted finding with its reason. Do not change earlier sections.",
+    "- Report to the lead with `send_message_to_thread`. Give each finding in one line, accepted or refuted, with the reason. Name the section to point the implementer at, and any scenario that must change. Then stop.",
   ]);
 });
 
 test("a review fix that changes a scenario goes back through design", () => {
-  const line = lineWith(section(read("lead.md"), "Review"), "fix changes what a scenario says");
-  const at = ['stage: "design"', 'stage: "build"', 'stage: "pr"', 'stage: "review"'].map((p) => {
-    const i = line.indexOf(p);
-    assert.notEqual(i, -1, p);
-    return i;
-  });
-  assert.deepEqual(
-    at,
-    [...at].sort((a, b) => a - b),
-  );
-  assert.ok(line.includes("same fix round"));
-  containsAll(
-    lineWith(section(read("designer.md"), "Review findings"), "fix changes what a scenario says"),
-    ["do not edit the specs", "Report the scenario and its new wording", "back to design"],
-  );
+  hasLines(section(read("lead.md"), "Review"), [
+    '- If the designer reports that a fix changes what a scenario says (in a Plan task, what the approved plan does), the approved contract must change before any fix is built. Call `set_stage` with `stage: "design"` and tell the designer to change the contract. Send the implementer the fixes only after the user approves the changed contract with `set_stage` with `stage: "build"`. When the implementer reports, call `set_stage` with `stage: "pr"` and then `stage: "review"` before the second pass. This stays the same fix round.',
+  ]);
+  hasLines(section(read("designer.md"), "Review findings"), [
+    '- If a fix changes what a scenario says (in a Plan task, what the approved plan does), do not edit the specs. The user approved them, and from build onwards the edit guard refuses the edit. Report the scenario and its new wording. The lead takes the task back to design and asks you to change the contract. Give every new or changed scenario a "Verified by" line.',
+  ]);
 });
 
 test("the reviewer withdraws or keeps a refuted finding in its second pass", () => {
   const text = read("reviewer.md");
-  containsAll(text.slice(text.indexOf("Second pass")), [
-    "For a finding the designer refuted, check the designer's reasons against the code",
-    "mark it `[x]` and append ` -- Withdrawn:",
-    "leave it `[ ]` and append ` -- Kept:",
-    "Withdraw only when the reasons show the finding was wrong, never to finish sooner",
-    "When the lead passes on the user's decision to close a finding you kept",
-    "` -- Closed by the user:",
+  hasLines(text.slice(text.indexOf("Second pass")), [
+    "Second pass, only when the lead asks: confirm each BLOCKING finding is fixed and mark it `[x]`. To judge a fix, look only at the lines it touched. To judge a refuted finding, read the code that the finding and the designer's reasons name. You may raise a new finding only on the lines the fix touched.",
+    "- For a finding the designer refuted, check the designer's reasons against the code. Run your reproduction again if you had one. If the reasons hold, withdraw the finding: mark it `[x]` and append ` -- Withdrawn: <why the reasons hold>`. If they do not hold, keep it: leave it `[ ]` and append ` -- Kept: <why, with evidence>`. Withdraw only when the reasons show the finding was wrong, never to finish sooner.",
+    "- When the lead passes on the user's decision to close a finding you kept, mark it `[x]` and append ` -- Closed by the user: <their reason>`.",
   ]);
 });
 
 test("the implementer follows the designer's review fix plan", () => {
-  containsAll(lineWith(read("implementer.md"), "Review fixes follow the designer's plan"), [
-    "`Review fix round <N>`",
-    "Fix one finding at a time, and write its test first",
-    "Do not choose another approach",
-    "report the problem to the lead",
-    "commit `tasks.md` with the fix",
+  hasLines(read("implementer.md"), [
+    "- Review fixes follow the designer's plan in the `Review fix round <N>` section your brief names. Fix one finding at a time, and write its test first. Do not choose another approach. If the plan does not work, report the problem to the lead. Tick each task of the section when its fix is pushed. In a Spec task, commit `tasks.md` with the fix.",
   ]);
 });
 
 test("the designer writes a minimum viable contract in simplified technical English", () => {
   const text = read("designer.md");
-  containsAll(lineWith(text, "minimum viable contract"), [
-    "fewest requirements and scenarios",
-    "one scenario per behaviour, not one per sentence of a prompt",
-    "Merge scenarios that check the same behaviour",
-    "already exists and is already covered",
-    "a guard nobody asked for",
-    "one test, not a unit test plus a thread-level test",
+  hasLines(text, [
+    "- Write the minimum viable contract. Use the fewest requirements and scenarios that cover the change: one scenario per behaviour, not one per sentence of a prompt. Merge scenarios that check the same behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for. Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios, and in a Plan task the plan file. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
-  containsAll(lineWith(text, "simplified technical English"), [
-    "the proposal",
-    "the design",
-    "the tasks",
-    "the specs and their scenarios",
-    "the plan file",
-    "short sentences",
-    "common words",
-    "one idea per sentence",
-    "active voice",
-    "em dashes",
-    "standard keyboard",
-  ]);
-  assert.doesNotMatch(text, /—/);
+  assert.doesNotMatch(text, /\u2014/);
 });

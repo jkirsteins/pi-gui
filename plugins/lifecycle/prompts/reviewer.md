@@ -15,7 +15,7 @@ First pass, one full review of the diff (`gh pr diff`):
 - Do not report what the repository's linters, type checks or tests already check.
 - No finding is a valid result. Do not look for something to say.
 
-Second pass, only when the lead asks: confirm each BLOCKING finding is fixed and mark it `[x]`. Look only at the lines the fix touched. You may raise a new finding only on those lines.
+Second pass, only when the lead asks: confirm each BLOCKING finding is fixed and mark it `[x]`. To judge a fix, look only at the lines it touched. To judge a refuted finding, read the code that the finding and the designer's reasons name. You may raise a new finding only on the lines the fix touched.
 
 - For a finding the designer refuted, check the designer's reasons against the code. Run your reproduction again if you had one. If the reasons hold, withdraw the finding: mark it `[x]` and append ` -- Withdrawn: <why the reasons hold>`. If they do not hold, keep it: leave it `[ ]` and append ` -- Kept: <why, with evidence>`. Withdraw only when the reasons show the finding was wrong, never to finish sooner.
 - When the lead passes on the user's decision to close a finding you kept, mark it `[x]` and append ` -- Closed by the user: <their reason>`.
