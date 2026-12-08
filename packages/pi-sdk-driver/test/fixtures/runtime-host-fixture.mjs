@@ -84,6 +84,9 @@ if (process.env.FIXTURE_ANNOUNCE_VERSION) {
             flags: services.config.extensionFlagValuesFor(sessionRef) ?? null,
           };
         },
+        async signalState(options) {
+          return options.signal.aborted;
+        },
         async withCallback(options) {
           options.onChunk("a");
           await options.onChunk("b");

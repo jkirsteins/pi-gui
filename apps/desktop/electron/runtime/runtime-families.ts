@@ -84,6 +84,8 @@ interface Instance {
   heartbeat: unknown;
   outstandingPing: { n: number; sentAt: number } | undefined;
   nextPing: number;
+  /** Why the process never became usable (another protocol version); set before it exits. */
+  startError: Error | undefined;
   /** Resolves when the process has exited. */
   readonly exited: Promise<void>;
   markExited(): void;
@@ -93,6 +95,10 @@ interface Held {
   opened: SessionRef[];
   watched: Set<string>;
   running: SessionRef[];
+  /** Main's queued messages per thread when the process was lost, before anything replaced them. */
+  queued: Map<string, readonly SessionQueuedMessage[]>;
+  /** The threads that were in use when the process was lost; closing their questions must not drop them. */
+  inUse: Set<string>;
 }
 
 interface Family {
@@ -105,7 +111,10 @@ interface Family {
   readonly refs: Map<string, SessionRef>;
   inFlight: number;
   idleTimer: unknown;
-  settled: Settled;
+  /** Resolved and replaced on every state change. */
+  changed: Settled;
+  /** A recovery is reopening the family's sessions in a new process. */
+  recovering: boolean;
   /** What the process held when the guard stopped restarts, for Restart. */
   crashed: Held | undefined;
   /** Carried across crashes that happen during recovery itself, until recovery completes. */
@@ -218,7 +227,8 @@ export class RuntimeRouter {
       refs: new Map(),
       inFlight: 0,
       idleTimer: undefined,
-      settled: deferred(),
+      changed: deferred(),
+      recovering: false,
       crashed: undefined,
       held: undefined,
     };
@@ -293,6 +303,8 @@ export class RuntimeRouter {
     );
     const source = this.families.get(this.familyKeyOf(sourceRef));
     source?.refs.delete(sessionKeyOf(forkRef));
+    source?.process?.opened.delete(sessionKeyOf(forkRef));
+    this.homes.delete(sessionKeyOf(forkRef));
     return result;
   }
 
@@ -328,13 +340,13 @@ export class RuntimeRouter {
     params: readonly unknown[],
     options?: { signal?: AbortSignal; ifRunning?: boolean },
   ): Promise<T> {
-    if (options?.ifRunning && family.state !== "ready" && family.state !== "busy") {
-      throw new RuntimeExitedError("The pi runtime is not running");
-    }
     family.inFlight += 1;
     this.cancelIdle(family);
     try {
-      const instance = await this.ensureProcess(family);
+      // A relay to a process that already runs (extension views): never start or wait for one.
+      const instance = options?.ifRunning
+        ? this.runningProcess(family)
+        : await this.ensureProcess(family);
       this.pushConfig(instance, ref);
       const result = await instance.client.request<T>(method, params, options);
       if (family.kind === "workspace") family.crashCount = 0;
@@ -345,25 +357,46 @@ export class RuntimeRouter {
     }
   }
 
+  private runningProcess(family: Family): Instance {
+    const instance = family.process;
+    if (!instance?.ready || instance.expected || instance.client.exited) {
+      throw new RuntimeExitedError("The pi runtime is not running");
+    }
+    return instance;
+  }
+
   private async ensureProcess(family: Family): Promise<Instance> {
     for (;;) {
       if (this.quitting) throw new RuntimeExitedError("pi-gui is quitting");
-      if (family.state === "crashLoop") {
-        if (family.kind !== "workspace") throw new RuntimeCrashLoopError();
-        family.crashCount = 0;
-        family.state = "stopped";
-      }
+      if (family.state === "crashLoop") throw new RuntimeCrashLoopError();
       if (family.state === "stopped") this.startProcess(family, "starting");
       const current = family.process;
+      if (!current) {
+        await family.changed.promise;
+        continue;
+      }
       // A process main asked to stop takes no new work: wait for it to exit, then start anew.
-      if (current?.expected) {
+      if (current.expected && !current.startError) {
         await current.exited;
         continue;
       }
-      if ((family.state === "ready" || family.state === "busy") && current) {
+      if (
+        current.ready &&
+        !family.recovering &&
+        (family.state === "ready" || family.state === "busy")
+      ) {
         return current;
       }
-      await family.settled.promise;
+      // Starting, or reopening sessions after a crash. If this process exits first, the request
+      // fails: it never silently moves on to whatever process comes next.
+      const exitedFirst = await Promise.race([
+        current.exited.then(() => true),
+        family.changed.promise.then(() => false),
+      ]);
+      if (!exitedFirst) continue;
+      if (current.startError) throw current.startError;
+      if (current.expected) continue;
+      throw new RuntimeExitedError();
     }
   }
 
@@ -458,6 +491,7 @@ export class RuntimeRouter {
       heartbeat: undefined,
       outstandingPing: undefined,
       nextPing: 1,
+      startError: undefined,
       ...exitSignal(),
     };
     (instance as { client: RuntimeClient }).client = new RuntimeClient({
@@ -471,13 +505,13 @@ export class RuntimeRouter {
       onHostCall: (method, params) => {
         if (method !== "views.changed") return;
         const target = (params[0] as { target?: SessionRef } | undefined)?.target;
-        if (target) this.homes.set(sessionKeyOf(target), family);
+        // Only a thread being created has no family yet; any other thread routes by its links.
+        if (target && family.key.startsWith("new:")) this.homes.set(sessionKeyOf(target), family);
       },
       onExit: () => this.handleExit(family, instance),
       onError: (error) => this.options.log?.("a runtime call failed", error),
     });
     family.process = instance;
-    if (family.settled.done) family.settled = deferred();
     this.setState(family, reason);
     instance.client.ready.then(
       () => {
@@ -491,16 +525,29 @@ export class RuntimeRouter {
         });
         this.scheduleHeartbeat(family, instance);
         if (reason === "starting") this.setState(family, "ready");
+        else this.signalChange(family);
       },
-      () => undefined,
+      (error: unknown) => {
+        // Another protocol version: the process can never work. It is not a crash; the requests
+        // waiting for it fail with this error, and the next request tries a new process.
+        if (error instanceof RuntimeExitedError) return;
+        instance.startError = error instanceof Error ? error : new Error(String(error));
+        instance.expected = true;
+      },
     );
     return instance;
+  }
+
+  private signalChange(family: Family): void {
+    const previous = family.changed;
+    family.changed = deferred();
+    previous.resolve();
   }
 
   private setState(family: Family, state: FamilyState): void {
     if (family.state === state) return;
     family.state = state;
-    if (state !== "starting" && state !== "restarting") family.settled.resolve();
+    this.signalChange(family);
     this.options.onStatusChanged();
     if (state === "ready") this.evaluateIdle(family);
   }
@@ -510,7 +557,10 @@ export class RuntimeRouter {
       if (family.process !== instance) return;
       const outstanding = instance.outstandingPing;
       if (outstanding) {
-        if (this.clock.now() - outstanding.sentAt > BUSY_AFTER_MS && family.state === "ready") {
+        if (
+          this.clock.now() - outstanding.sentAt > BUSY_AFTER_MS &&
+          (family.state === "ready" || family.state === "restarting")
+        ) {
           this.setState(family, "busy");
         }
       } else {
@@ -525,7 +575,9 @@ export class RuntimeRouter {
   private handlePong(family: Family, instance: Instance, n: number): void {
     if (instance.outstandingPing?.n !== n) return;
     instance.outstandingPing = undefined;
-    if (family.process === instance && family.state === "busy") this.setState(family, "ready");
+    if (family.process === instance && family.state === "busy") {
+      this.setState(family, family.recovering ? "restarting" : "ready");
+    }
   }
 
   private stopHeartbeat(instance: Instance): void {
@@ -547,12 +599,21 @@ export class RuntimeRouter {
     const opened = new Map<string, SessionRef>();
     for (const ref of previous?.opened ?? []) opened.set(sessionKeyOf(ref), ref);
     for (const [key, ref] of instance.opened) opened.set(key, ref);
+    // Read main's queues now: the new process's first snapshots report empty queues.
+    const queued = new Map(previous?.queued ?? []);
+    const inUse = new Set(previous?.inUse ?? []);
+    for (const [key, ref] of opened) {
+      if (!queued.has(key)) queued.set(key, [...this.options.threads.queuedMessages(ref)]);
+      if (this.options.threads.isInUse(ref)) inUse.add(key);
+    }
     this.recover(
       family,
       {
         opened: [...opened.values()],
         watched: new Set([...(previous?.watched ?? []), ...instance.watched]),
         running: previous?.running ?? [],
+        queued,
+        inUse,
       },
       instance.endedByUser ? "user" : "crash",
     ).catch((error: unknown) => this.options.log?.("recovery failed", error));
@@ -577,12 +638,13 @@ export class RuntimeRouter {
       for (const ref of newlyStopped) this.options.threads.markNotRunning(ref);
       running = [...running, ...newlyStopped];
     }
-    held = { opened: refs, watched: held.watched, running };
+    held = { ...held, running };
     if (kind === "crash") {
       family.crashCount += 1;
       if (family.crashCount >= this.crashLimit) {
         family.crashed = held;
         family.held = undefined;
+        family.recovering = false;
         this.setState(family, "crashLoop");
         return;
       }
@@ -591,12 +653,16 @@ export class RuntimeRouter {
       family.crashed = undefined;
     }
     family.held = held;
+    family.recovering = true;
     const instance = this.startProcess(family, "restarting");
     try {
       await instance.client.ready;
+      const queuedOf = (ref: SessionRef) => held.queued.get(sessionKeyOf(ref)) ?? [];
       const inUse = refs.filter(
         (ref) =>
+          held.inUse.has(sessionKeyOf(ref)) ||
           this.options.threads.isInUse(ref) ||
+          queuedOf(ref).length > 0 ||
           running.some((entry) => sessionKeyOf(entry) === sessionKeyOf(ref)),
       );
       for (const ref of inUse) {
@@ -606,6 +672,16 @@ export class RuntimeRouter {
           this.pushConfig(instance, ref);
           await instance.client.request("openSession", [ref]);
           instance.opened.set(key, ref);
+          // The queue goes back before the watch, so main never sees it empty.
+          const queued = queuedOf(ref);
+          if (queued.length > 0) {
+            await instance.client
+              .request("replaceQueuedMessages", [ref, queued])
+              .catch((error: unknown) => {
+                if (error instanceof RuntimeExitedError) throw error;
+                this.options.log?.("re-applying queued messages failed", error);
+              });
+          }
           if (this.listeners.has(key) || held.watched.has(key)) await this.watch(instance, ref);
         } catch (error) {
           if (error instanceof RuntimeExitedError) return;
@@ -620,24 +696,15 @@ export class RuntimeRouter {
             this.options.log?.("saving the interrupted note failed", error),
           );
       }
-      for (const ref of inUse) {
-        if (family.process !== instance) return;
-        const queued = this.options.threads.queuedMessages(ref);
-        if (queued.length > 0) {
-          await instance.client
-            .request("replaceQueuedMessages", [ref, queued])
-            .catch((error: unknown) =>
-              this.options.log?.("re-applying queued messages failed", error),
-            );
-        }
-      }
     } catch (error) {
       if (!(error instanceof RuntimeExitedError)) this.options.log?.("recovery failed", error);
       return;
     }
     if (family.process !== instance) return;
     family.held = undefined;
-    this.setState(family, "ready");
+    family.recovering = false;
+    if (family.state === "busy") this.signalChange(family);
+    else this.setState(family, "ready");
   }
 
   // ----------------------------------------------------------- user actions

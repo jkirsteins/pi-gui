@@ -24,6 +24,8 @@ interface Started {
   readonly client: RuntimeClient;
   readonly child: ChildProcess;
   readonly events: SessionDriverEvent[];
+  /** Event messages as they arrived on the channel, before the client queued them. */
+  readonly wireEvents: SessionDriverEvent[];
   stop(): Promise<void>;
 }
 
@@ -40,8 +42,16 @@ function start(
     stdio: ["ignore", "inherit", "inherit", "ipc"],
   });
   const port = nodeChildPort(child);
+  const wireEvents: SessionDriverEvent[] = [];
   const handle: RuntimeProcessHandle = {
     ...port,
+    onMessage: (handler) => {
+      port.onMessage((message) => {
+        const raw = message as { kind?: string; event?: SessionDriverEvent };
+        if (raw.kind === "event" && raw.event) wireEvents.push(raw.event);
+        handler(message);
+      });
+    },
     pid: child.pid,
     onExit: (handler) => {
       child.on("exit", (code, signal) => handler({ code, signal }));
@@ -66,6 +76,7 @@ function start(
     client,
     child,
     events,
+    wireEvents,
     async stop() {
       if (child.exitCode === null && child.signalCode === null) {
         const exited = new Promise((resolve) => child.once("exit", resolve));
@@ -132,9 +143,11 @@ await test("a session's next event waits until main has handled the previous one
     await started.client.request("watchSession", [ref("a")]);
     const burst = started.client.request("burst", [["a"], 3]);
     await entered.promise;
-    // Let every message the runtime could still send arrive before checking.
+    // Let every message the runtime could still send arrive before checking. The check counts
+    // event messages on the channel, so the client's own queue cannot hide an early send.
     await started.client.request("pid");
     assert.equal(seenWhileHeld, 1);
+    assert.equal(started.wireEvents.length, 1);
     gate.resolve();
     await burst;
     assert.equal(seenWhileHeld, 3);
@@ -420,4 +433,60 @@ await test("a view declaration crosses without its function and its connection c
   } finally {
     await started.stop();
   }
+});
+
+await test("an abort signal that is already aborted arrives aborted", async () => {
+  const started = start();
+  try {
+    await started.client.ready;
+    const seen = await started.client.request("signalState", [{ signal: AbortSignal.abort() }]);
+    assert.equal(seen, true);
+  } finally {
+    await started.stop();
+  }
+});
+
+await test("events still queued in main when their process exits are dropped", async () => {
+  // A channel this test drives itself, so two events of one session can be queued in main.
+  let deliver: (message: unknown) => void = () => undefined;
+  let exit: (info: { code: number | null; signal: string | null }) => void = () => undefined;
+  const handle: RuntimeProcessHandle = {
+    pid: 1,
+    postMessage: () => undefined,
+    onMessage: (handler) => {
+      deliver = handler;
+    },
+    onExit: (handler) => {
+      exit = handler;
+    },
+    kill: () => undefined,
+  };
+  const gate = deferred();
+  const entered = deferred();
+  const handled: string[] = [];
+  new RuntimeClient({
+    handle,
+    hostHandlers: {},
+    onEvent: async (event) => {
+      handled.push(event.type);
+      if (handled.length === 1) {
+        entered.resolve();
+        await gate.promise;
+      }
+    },
+  });
+  const event = (seq: number, type: string) =>
+    deliver({
+      kind: "event",
+      seq,
+      subscription: "w::a",
+      event: { type, sessionRef: ref("a"), timestamp: "t" },
+    });
+  event(1, "first");
+  event(2, "staleQuestion");
+  await entered.promise;
+  exit({ code: null, signal: "SIGABRT" });
+  gate.resolve();
+  for (let index = 0; index < 5; index += 1) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(handled, ["first"]);
 });

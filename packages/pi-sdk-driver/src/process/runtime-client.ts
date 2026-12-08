@@ -133,7 +133,9 @@ export class RuntimeClient {
     }
     if (typeof AbortSignal !== "undefined" && value instanceof AbortSignal) {
       onSignal(value);
-      return { __signal: 1 };
+      // A signal aborted before the request leaves must arrive aborted: a listener added now
+      // would never fire.
+      return value.aborted ? { __signal: 1, aborted: true } : { __signal: 1 };
     }
     if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
     if (Object.getPrototypeOf(value) !== Object.prototype) return value;
@@ -230,6 +232,8 @@ export class RuntimeClient {
     const key = subscription;
     const previous = this.eventQueues.get(key) ?? Promise.resolve();
     const next = previous.then(async () => {
+      // The process exited while this event waited: nobody can answer what it asks for.
+      if (this.exitedFlag) return;
       try {
         await this.options.onEvent?.(event, subscription);
       } catch (error) {

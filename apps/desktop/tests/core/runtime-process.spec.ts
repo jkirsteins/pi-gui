@@ -1147,3 +1147,60 @@ test("a family runtime crash leaves shared MCP servers and other families' calls
     await tearDown(rig);
   }
 });
+
+test("main acknowledges a thread's event only after it has handled it", async () => {
+  test.setTimeout(150_000);
+  let releaseModel!: () => void;
+  const modelGate = new Promise<void>((resolve) => {
+    releaseModel = resolve;
+  });
+  const rig = await setUp({
+    reply: async (request) => {
+      if (request.messages.some((message) => message.content === "say gated")) await modelGate;
+      return directives(request);
+    },
+  });
+  try {
+    await createNamedThread(rig.window, "Ack A");
+    const state = await getDesktopState(rig.window);
+    const target = { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId };
+    const received = () =>
+      rig.harness.electronApp.evaluate(
+        (_electron, ref) =>
+          (
+            globalThis as unknown as {
+              __PI_APP_TEST_HOOKS: { sessionEventsReceived(r: typeof ref): number };
+            }
+          ).__PI_APP_TEST_HOOKS.sessionEventsReceived(ref),
+        target,
+      );
+    const hook = (name: "holdSessionEvents" | "releaseSessionEvents" | "roundTripRuntime") =>
+      rig.harness.electronApp.evaluate(
+        (_electron, input) =>
+          (
+            globalThis as unknown as {
+              __PI_APP_TEST_HOOKS: Record<string, (r: unknown) => unknown>;
+            }
+          ).__PI_APP_TEST_HOOKS[input.name]!(input.ref),
+        { name, ref: target },
+      );
+    await send(rig.window, "say gated");
+    await expect
+      .poll(() => rig.model.requests.some((r) => r.messages.some((m) => m.content === "say gated")))
+      .toBe(true);
+    // Main holds its handling; then the reply streams in and the runtime has events to send.
+    await hook("holdSessionEvents");
+    const held = await received();
+    releaseModel();
+    await expect.poll(received).toBe(held + 1);
+    // Every event the runtime sent before this answer has reached main by now.
+    await hook("roundTripRuntime");
+    expect(await received()).toBe(held + 1);
+    await hook("releaseSessionEvents");
+    await expect(reply(rig.window, "said: gated")).toBeVisible();
+    expect(await received()).toBeGreaterThan(held + 1);
+  } finally {
+    releaseModel();
+    await tearDown(rig);
+  }
+});

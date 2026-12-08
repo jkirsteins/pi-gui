@@ -143,15 +143,18 @@ export function startRuntimeHost(options: RuntimeHostOptions): RuntimeHost {
     },
   };
 
-  const revive = (value: unknown, signalFor: () => AbortSignal): unknown => {
+  const revive = (value: unknown, controller: AbortController): unknown => {
     if (isWireFunction(value)) {
       return (...args: unknown[]) => services.callMain("callback", [value.__fn, args]);
     }
-    if (isWireSignal(value)) return signalFor();
+    if (isWireSignal(value)) {
+      if (value.aborted) controller.abort();
+      return controller.signal;
+    }
     if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
     if (Object.getPrototypeOf(value) !== Object.prototype) return value;
     const out: Record<string, unknown> = {};
-    for (const [key, inner] of Object.entries(value)) out[key] = revive(inner, signalFor);
+    for (const [key, inner] of Object.entries(value)) out[key] = revive(inner, controller);
     return out;
   };
 
@@ -162,7 +165,7 @@ export function startRuntimeHost(options: RuntimeHostOptions): RuntimeHost {
     running.set(message.id, controller);
     try {
       const target = await driverReady;
-      const params = message.params.map((param) => revive(param, () => controller.signal));
+      const params = message.params.map((param) => revive(param, controller));
       const value = await dispatch(target, message.method, params, controller.signal);
       post({ kind: "response", id: message.id, ok: true, value });
     } catch (error) {

@@ -137,6 +137,7 @@ let notificationManager: NotificationManager | undefined;
 const silentSessionIds = new Set<string>();
 const runtimeEntryPath = path.join(__dirname, "runtime.js");
 const signInUrlsOpened: string[] = [];
+let releaseSessionEvents: (() => void) | undefined;
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -1282,6 +1283,13 @@ app
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           runtimeProcesses: () => store.runtimeProcesses(),
+          sessionEventsReceived: (sessionRef: SessionRef) =>
+            store.sessionEventsReceivedForTest(sessionRef),
+          holdSessionEvents: () => {
+            releaseSessionEvents = store.holdSessionEventsForTest();
+          },
+          releaseSessionEvents: () => releaseSessionEvents?.(),
+          roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
           runtimeEntry: () => runtimeEntryPath,
           signInUrlsOpened: () => [...signInUrlsOpened],
           notificationsMuted: (sessionId: string) =>

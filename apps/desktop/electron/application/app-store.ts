@@ -3522,7 +3522,9 @@ export class DesktopAppStore {
     }
 
     const unsubscribe = this.driver.subscribe(sessionRef, (event) => {
-      this.enqueueSessionEvent(event, key);
+      this.sessionEventsReceived.set(key, (this.sessionEventsReceived.get(key) ?? 0) + 1);
+      // Returned, so the runtime sends this thread's next event only once main has handled it.
+      return this.enqueueSessionEvent(event, key);
     });
     this.sessionState.sessionSubscriptions.set(key, unsubscribe);
   }
@@ -3536,9 +3538,10 @@ export class DesktopAppStore {
    * `chainRecoveringEventQueue` shape — so a rejection is logged and swallowed
    * rather than leaving the tail rejected and freezing the queue for that session.
    */
-  private enqueueSessionEvent(event: SessionDriverEvent, subscriptionKey: string): void {
+  private enqueueSessionEvent(event: SessionDriverEvent, subscriptionKey: string): Promise<void> {
     const previous = this.sessionEventQueues.get(subscriptionKey) ?? Promise.resolve();
     const next = previous
+      .then(() => this.sessionEventHold)
       .then(() => this.handleSessionEvent(event, subscriptionKey))
       .catch((error) => {
         console.error(`[app-store] session event queue error for ${subscriptionKey}`, error);
@@ -3553,6 +3556,7 @@ export class DesktopAppStore {
       .catch((error: unknown) => {
         console.error("[app-store] session event queue cleanup failed", error);
       });
+    return next;
   }
 
   private migrateSessionSubscriptionKey(sourceKey: string, targetKey: string): void {
@@ -4945,7 +4949,34 @@ export class DesktopAppStore {
         },
       },
       key,
-    );
+    ).catch(() => undefined);
+  }
+
+  /** Test mode: events the store's listeners have received, by session key. */
+  private readonly sessionEventsReceived = new Map<string, number>();
+  /** Test mode: handling of every session event waits for this. */
+  private sessionEventHold: Promise<void> = Promise.resolve();
+
+  /** Test mode: how many events reached the store's listener for a thread. */
+  sessionEventsReceivedForTest(sessionRef: SessionRef): number {
+    return this.sessionEventsReceived.get(sessionKey(sessionRef)) ?? 0;
+  }
+
+  /** Test mode: holds handling of session events until the returned function is called. */
+  holdSessionEventsForTest(): () => void {
+    let release!: () => void;
+    this.sessionEventHold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.sessionEventHold = Promise.resolve();
+      release();
+    };
+  }
+
+  /** Test mode: one request to a thread's runtime process, to drain the channel before it. */
+  async roundTripForTest(sessionRef: SessionRef): Promise<void> {
+    await this.runtimeRouter.request(sessionRef, "getSessionSchemaInfo", [sessionRef]);
   }
 
   /** The runtime processes now running, for tests and diagnostics. */

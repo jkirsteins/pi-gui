@@ -191,6 +191,8 @@ export interface WireFunction {
 }
 export interface WireSignal {
   readonly __signal: number;
+  /** The signal was already aborted when the request was sent. */
+  readonly aborted?: boolean;
 }
 
 export function isWireFunction(value: unknown): value is WireFunction {
