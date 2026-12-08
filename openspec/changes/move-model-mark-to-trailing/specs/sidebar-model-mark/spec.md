@@ -12,13 +12,13 @@ The system SHALL draw the mark on the right side of its row, after the title and
 
 ### Requirement: Mark stays visible without overlapping
 
-The mark SHALL stay visible when the row is hovered, when the row has keyboard focus, and when the row is pinned. In each of these states the mark SHALL NOT overlap the worktree arrow, the time, or a visible pin or archive button. A title too long for the row SHALL end with an ellipsis before the mark.
+The mark SHALL stay visible when the row is hovered and when the row has keyboard focus. In both states the mark SHALL NOT overlap the worktree arrow, the time, or a visible pin or archive button. A title too long for the row SHALL end with an ellipsis before the mark.
 
-#### Scenario: Mark on hover, focus and pinned rows
+#### Scenario: Mark on hover and focus
 
-- **WHEN** the app shows a child thread in a git worktree whose title is too long for the sidebar, and its row is first hovered, then given keyboard focus on its select button with the pointer moved away, and then pinned with its Pin button and the pointer moved away
-- **THEN** in each state the mark has a non-zero box, computed `visibility: visible` and computed `opacity: 1`; its right edge is at or left of the left edges of the worktree arrow and of every pin or archive button with computed `visibility: visible`; and the title's text is cut (`scrollWidth > clientWidth`, `text-overflow: ellipsis`) with the title's right edge at or left of the mark's left edge
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-model-mark --grep "the mark stays visible on hover, focus and pinned rows"`
+- **WHEN** the app shows a child thread in a git worktree whose title is too long for the sidebar, and its row is first hovered, and then given keyboard focus on its select button with the pointer moved away
+- **THEN** in both states the mark has a non-zero box, computed `visibility: visible` and computed `opacity: 1`; its right edge is at or left of the left edges of the worktree arrow and of every pin or archive button with computed `visibility: visible`; and the title's text is cut (`scrollWidth > clientWidth`, `text-overflow: ellipsis`) with the title's right edge at or left of the mark's left edge
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-model-mark --grep "the mark stays visible on hover and focus"`
 
 ## REMOVED Requirements
 

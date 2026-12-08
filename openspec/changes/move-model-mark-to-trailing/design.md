@@ -43,6 +43,8 @@ A static page outside the worktree (`/tmp/spike-mark/index.html`) loaded the rea
 
 The mark stayed `visibility: visible` with a 12px box in every state. This confirms the scenario limits (1px centers, 0 to 8px gap, no overlap, ellipsis before the mark).
 
+The spike used static markup, so it missed one fact. In the real app a pinned child row shows no mark: `nestThreads()` in `apps/desktop/src/features/threads/thread-groups.ts` does not nest a pinned child, so the row has no `parentKey`, and `sidebar.tsx` draws the mark only when `parentKey` is set. The user chose to keep that. The pinned row in the table above is not part of the contract.
+
 ## Risks
 
 - Rows with a stage badge show the mark after the badge. Only child threads show a mark, and the stage badge is on lead threads, so this order is rare. It still matches "just left of the arrow or the time".

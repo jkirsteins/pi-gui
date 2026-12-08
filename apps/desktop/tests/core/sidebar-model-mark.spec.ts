@@ -322,14 +322,14 @@ test("the mark is centered with the trailing icons", async () => {
   }
 });
 
-test("the mark stays visible on hover, focus and pinned rows", async () => {
+test("the mark stays visible on hover and focus", async () => {
   test.setTimeout(90_000);
   const { harness, window, ids } = await launch({ git: true, longTitle: true });
   try {
     const row = window.locator(`.session-row[data-session-id="${ids.worktree}"]`);
     await expect(row).toBeVisible();
-    const check = async (label: string, scope = row) => {
-      const m = await scope.evaluate((node) => {
+    const check = async (label: string) => {
+      const m = await row.evaluate((node) => {
         const rect = (selector: string) => node.querySelector(selector)?.getBoundingClientRect();
         const mark = node.querySelector<HTMLElement>(".session-row__model-mark")!;
         const style = getComputedStyle(mark);
@@ -370,12 +370,6 @@ test("the mark stays visible on hover, focus and pinned rows", async () => {
     await window.mouse.move(0, 0);
     await row.locator(".session-row__select").focus();
     await check("focus");
-
-    await row.locator(".session-row__pin-action").click({ force: true });
-    await window.mouse.move(0, 0);
-    const pinned = window.locator(`.session-row--pinned[data-session-id="${ids.worktree}"]`);
-    await expect(pinned).toBeVisible();
-    await check("pinned", pinned);
   } finally {
     await harness.close();
   }
