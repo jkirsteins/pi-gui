@@ -470,7 +470,7 @@ test("a missed heartbeat marks every thread of the family busy until the process
   expect(router.statusOf(ref("child"))).toBeUndefined();
 });
 
-test("a crash reopens the family's sessions and ends running threads as interrupted without re-running them", async () => {
+test("a crash reopens the family's sessions and ends running turns as interrupted without re-running them", async () => {
   const world = new World();
   const router = world.makeRouter();
   world.links.set(keyOf("queued"), "running");
@@ -710,4 +710,27 @@ test("an exit main asked for is not a crash", async () => {
   expect(blocked.killed).toEqual(["SIGKILL"]);
   expect(world.processes()).toHaveLength(2);
   expect(router.crashCountOf(ref("b"))).toBe(0);
+});
+
+test("a request that arrives while a family stops waits for the stop and starts a new process", async () => {
+  const world = new World();
+  const router = world.makeRouter({ idleGraceMs: 0 });
+  await open(world, "a");
+  const [first] = world.processes();
+  first!.answerShutdown = false;
+  world.inUse.delete(keyOf("a"));
+  router.usageChanged();
+  world.clock.advance(1);
+  await flush();
+  expect(first!.messages.some((m) => m.kind === "shutdown")).toBe(true);
+
+  // The thread is opened again before the stopping process has exited.
+  world.inUse.add(keyOf("a"));
+  const reopened = router.request(ref("a"), "openSession", [ref("a")]);
+  await flush();
+  expect(first!.methods().filter((m) => m === "openSession")).toHaveLength(1);
+  first!.exit(0, null);
+  await reopened;
+  expect(world.processes()).toHaveLength(2);
+  expect(world.processes()[1]!.methods()).toEqual(["openSession"]);
 });

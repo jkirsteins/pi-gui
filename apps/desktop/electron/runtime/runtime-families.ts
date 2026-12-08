@@ -84,6 +84,9 @@ interface Instance {
   heartbeat: unknown;
   outstandingPing: { n: number; sentAt: number } | undefined;
   nextPing: number;
+  /** Resolves when the process has exited. */
+  readonly exited: Promise<void>;
+  markExited(): void;
 }
 
 interface Held {
@@ -129,6 +132,14 @@ function deferred(): Settled {
     },
   };
   return settled;
+}
+
+function exitSignal(): { exited: Promise<void>; markExited(): void } {
+  let markExited!: () => void;
+  const exited = new Promise<void>((resolve) => {
+    markExited = resolve;
+  });
+  return { exited, markExited };
 }
 
 export class RuntimeCrashLoopError extends Error {
@@ -343,8 +354,14 @@ export class RuntimeRouter {
         family.state = "stopped";
       }
       if (family.state === "stopped") this.startProcess(family, "starting");
-      if ((family.state === "ready" || family.state === "busy") && family.process) {
-        return family.process;
+      const current = family.process;
+      // A process main asked to stop takes no new work: wait for it to exit, then start anew.
+      if (current?.expected) {
+        await current.exited;
+        continue;
+      }
+      if ((family.state === "ready" || family.state === "busy") && current) {
+        return current;
       }
       await family.settled.promise;
     }
@@ -441,6 +458,7 @@ export class RuntimeRouter {
       heartbeat: undefined,
       outstandingPing: undefined,
       nextPing: 1,
+      ...exitSignal(),
     };
     (instance as { client: RuntimeClient }).client = new RuntimeClient({
       handle,
@@ -516,6 +534,7 @@ export class RuntimeRouter {
   }
 
   private handleExit(family: Family, instance: Instance): void {
+    instance.markExited();
     this.stopHeartbeat(instance);
     if (family.process !== instance) return;
     family.process = undefined;

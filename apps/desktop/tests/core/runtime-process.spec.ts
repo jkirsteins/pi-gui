@@ -368,11 +368,7 @@ test("a family process exits when its threads are no longer in use and starts ag
       .toBe(true);
     await expect
       .poll(
-        () =>
-          existsSync(join(rig.agentDir, "sessions")) &&
-          leaseFiles(rig.agentDir).then(
-            (files) => files.filter((file) => file.includes(aId)).length,
-          ),
+        async () => (await leaseFiles(rig.agentDir)).filter((file) => file.includes(aId)).length,
       )
       .toBe(0);
     await selectSession(rig.window, "Idle A");
