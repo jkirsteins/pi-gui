@@ -15,6 +15,15 @@ export function section<T>(tag: string, fn: () => T): T {
   return active ? active.section(tag, fn) : fn();
 }
 
+/** `fn` itself when the probe is off; otherwise `fn` timed as `tag`. Lets a call site change by one line. */
+export function timed<A extends unknown[], R>(
+  tag: string,
+  fn: (...args: A) => R,
+): (...args: A) => R {
+  const probe = active;
+  return probe ? (...args) => probe.section(tag, () => fn(...args)) : fn;
+}
+
 export function tagMethodsWhenProbed<T extends object>(target: T, prefix: string): T {
   return active ? tagMethods(target, prefix, active) : target;
 }

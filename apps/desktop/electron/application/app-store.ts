@@ -4,6 +4,7 @@ import {
   tagMethodGroupsWhenProbed,
   tagMethodsWhenProbed,
   tagOwnMethods,
+  timed,
 } from "../diagnostics/lag-probe-active";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
@@ -2917,19 +2918,17 @@ export class DesktopAppStore {
         await this.ensureComposerAttachmentsLoaded(sessionRef);
       }
 
-      const workspaces = section("state.refresh", () =>
-        buildWorkspaceRecords(
-          workspacesSnapshot.workspaces,
-          worktreeEntries,
-          sessionsSnapshot.sessions,
-          this.sessionState.transcriptCache,
-          this.sessionState.runningSinceBySession,
-          this.sessionState.sessionConfigBySession,
-          this.sessionState.lastViewedAtBySession,
-          this.sessionState.lastInteractedAtBySession,
-          this.sessionState.pinnedAtBySession,
-          (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
-        ),
+      const workspaces = timed("state.refresh", buildWorkspaceRecords)(
+        workspacesSnapshot.workspaces,
+        worktreeEntries,
+        sessionsSnapshot.sessions,
+        this.sessionState.transcriptCache,
+        this.sessionState.runningSinceBySession,
+        this.sessionState.sessionConfigBySession,
+        this.sessionState.lastViewedAtBySession,
+        this.sessionState.lastInteractedAtBySession,
+        this.sessionState.pinnedAtBySession,
+        (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
       );
       this.workspaceIcons.ensureDetected(
         workspaces
@@ -4063,23 +4062,22 @@ export class DesktopAppStore {
         this.sessionState.sessionErrorsBySession.delete(key);
       }
 
-      section(`session-event:${event.type}`, () => {
-        applyTimelineEvent(this.sessionState.transcriptCache, event, {
-          runMetricsBySession: this.sessionState.runMetricsBySession,
-          runningSinceBySession: this.sessionState.runningSinceBySession,
-          activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
-          pendingAssistantMessageBySession: this.sessionState.pendingAssistantMessageBySession,
-          extensionToolLabels: (ref) =>
-            extensionToolLabels(this.runtimeByWorkspace.get(ref.workspaceId)),
-        });
-        this.state = applySessionEventState(
-          this.state,
-          event,
-          this.sessionState.transcriptCache,
-          this.sessionState.runningSinceBySession,
-          this.sessionState.lastViewedAtBySession,
-        );
+      const eventTag = `session-event:${event.type}`;
+      timed(eventTag, applyTimelineEvent)(this.sessionState.transcriptCache, event, {
+        runMetricsBySession: this.sessionState.runMetricsBySession,
+        runningSinceBySession: this.sessionState.runningSinceBySession,
+        activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
+        pendingAssistantMessageBySession: this.sessionState.pendingAssistantMessageBySession,
+        extensionToolLabels: (ref) =>
+          extensionToolLabels(this.runtimeByWorkspace.get(ref.workspaceId)),
       });
+      this.state = timed(eventTag, applySessionEventState)(
+        this.state,
+        event,
+        this.sessionState.transcriptCache,
+        this.sessionState.runningSinceBySession,
+        this.sessionState.lastViewedAtBySession,
+      );
       if (event.type === "toolFinished") {
         await this.orchestrationOwner.handleOrchestrationThreadToolResult(event);
       }
