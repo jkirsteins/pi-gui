@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { tagOwnMethods } from "../diagnostics/lag-probe-active";
 import { randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import {
@@ -193,6 +194,7 @@ export class TurnCheckpointStore {
     ) {
       throw new Error("Checkpoint retention limits must be safe integers.");
     }
+    tagOwnMethods(this, { capture: "git.capture", recordBoundary: "git.capture" });
   }
 
   /**

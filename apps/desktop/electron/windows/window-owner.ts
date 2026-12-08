@@ -10,6 +10,7 @@ import type {
 import { selectedTranscriptPatch } from "../../contracts/desktop-state";
 import { desktopIpc } from "../../contracts/ipc";
 import { SerializedActionQueue } from "./action-queue";
+import { section } from "../diagnostics/lag-probe-active";
 
 interface WindowViewState {
   readonly selectedWorkspaceId: string;
@@ -310,9 +311,12 @@ export class WindowOwner {
     if (!window || !canPublishToWindow(window)) {
       return state;
     }
-    const projected = this.projectAndRemember(window.webContents.id, state);
-    this.lastPublishedCatalog.set(window.webContents.id, projected.runtimeByWorkspace);
-    window.webContents.send(desktopIpc.stateChanged, stateForPush(projected));
+    const projected = section("state.push", () => {
+      const next = this.projectAndRemember(window.webContents.id, state);
+      this.lastPublishedCatalog.set(window.webContents.id, next.runtimeByWorkspace);
+      window.webContents.send(desktopIpc.stateChanged, stateForPush(next));
+      return next;
+    });
     this.publishTranscriptSoon(window);
     return projected;
   }
@@ -364,6 +368,10 @@ export class WindowOwner {
     window: BrowserWindow,
     state: DesktopAppState = this.stateOwner.snapshot(),
   ): void {
+    section("state.push", () => this.pushState(window, state));
+  }
+
+  private pushState(window: BrowserWindow, state: DesktopAppState): void {
     if (!canPublishToWindow(window)) {
       return;
     }
@@ -422,11 +430,13 @@ export class WindowOwner {
       return;
     }
     this.lastPublishedTranscript.set(webContentsId, payload);
-    const patch = previous && payload ? selectedTranscriptPatch(previous, payload) : undefined;
-    if (patch && patch.deleteCount === 0 && patch.rows.length === 0) {
-      return;
-    }
-    window.webContents.send(desktopIpc.selectedTranscriptChanged, patch ?? payload);
+    section("transcript.push", () => {
+      const patch = previous && payload ? selectedTranscriptPatch(previous, payload) : undefined;
+      if (patch && patch.deleteCount === 0 && patch.rows.length === 0) {
+        return;
+      }
+      window.webContents.send(desktopIpc.selectedTranscriptChanged, patch ?? payload);
+    });
   }
 
   // The window could not apply a patch (it reloaded or missed one), so send it the whole transcript.

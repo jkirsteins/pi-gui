@@ -6,7 +6,7 @@ import {
   createLagProbe,
   tagMethodGroups,
   tagMethods,
-  wrapIpcMain,
+  wrapIpcRegistrar,
   type LagProbe,
   type LagProbeOptions,
 } from "../../electron/diagnostics/lag-probe-core";
@@ -116,17 +116,17 @@ test.describe("lag probe core", () => {
   test("section wrappers time handlers and methods under their names", () => {
     const h = harness();
     const handlers = new Map<string, (event: never, ...args: never[]) => unknown>();
-    const ipcMain = {
+    const registrar = {
       handle: (channel: string, listener: (event: never, ...args: never[]) => unknown) =>
         void handlers.set(channel, listener),
       on: () => undefined,
     };
-    wrapIpcMain(ipcMain, h.probe);
-    ipcMain.handle("x:slow", () => {
+    wrapIpcRegistrar(registrar, h.probe);
+    registrar.handle("x:slow", () => {
       h.clock.time += 120;
       return "handled";
     });
-    ipcMain.handle("x:throws", () => {
+    registrar.handle("x:throws", () => {
       throw new Error("boom");
     });
     const driver = tagMethods(
@@ -320,7 +320,10 @@ function rendererHarness() {
   const renderer = createRendererLagProbe({
     clock,
     timers: {
-      setInterval: (callback) => void timers.push(callback) ?? timers.length - 1,
+      setInterval: (callback) => {
+        timers.push(callback);
+        return timers.length - 1;
+      },
       clearInterval() {},
     },
     sink: { write: (records) => void written.push(...records) },

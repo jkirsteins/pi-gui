@@ -55,6 +55,8 @@ export async function startStopWorkRig(options: {
   readonly workspacePath: string;
   readonly reply: (request: ScriptedChatRequest) => ScriptedReply | Promise<ScriptedReply>;
   readonly envOverrides?: Readonly<Record<string, string | undefined>>;
+  /** Runs once the agent dir is written and before the app starts, e.g. to seed sessions. */
+  readonly seed?: (agentDir: string) => Promise<void>;
 }): Promise<StopWorkRig> {
   const server = await startScriptedOpenAiServer((request) =>
     isTitleRequest(request) ? { text: "Thread title" } : options.reply(request),
@@ -97,6 +99,7 @@ export async function startStopWorkRig(options: {
       },
     }),
   );
+  await options.seed?.(agentDir);
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [options.workspacePath],

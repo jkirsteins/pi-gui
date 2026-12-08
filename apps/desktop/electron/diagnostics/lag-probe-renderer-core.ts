@@ -2,6 +2,7 @@ import {
   createLagProbe,
   type LagProbe,
   type LagProbeClock,
+  type LagProbeIntervals,
   type LagProbeSink,
   type LagProbeTimers,
 } from "./lag-probe-core";
@@ -39,6 +40,7 @@ export interface RendererLagProbeOptions {
   readonly sink: LagProbeSink;
   readonly document: LagVisibilitySource;
   readonly isFocused?: () => boolean;
+  readonly intervals?: Partial<LagProbeIntervals>;
 }
 
 export interface RendererLagProbe {
@@ -70,6 +72,7 @@ export function createRendererLagProbe(options: RendererLagProbeOptions): Render
     sink: options.sink,
     ignoreDelayOverMs: SLEEP_DELAY_MS,
     ...(options.isFocused ? { isFocused: options.isFocused } : {}),
+    ...(options.intervals ? { intervals: options.intervals } : {}),
   });
   const { document } = options;
   if (document.visibilityState === "hidden") probe.setPaused(true);

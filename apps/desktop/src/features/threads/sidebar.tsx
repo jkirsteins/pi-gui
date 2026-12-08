@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type MutableRefObject,
 } from "react";
+import { useRenderSection } from "../../lib/lag-probe";
 import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "./model-mark-logos";
 import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
 import { createPortal } from "react-dom";
@@ -200,6 +201,7 @@ const ThreadListContext = createContext<
 >(undefined);
 
 export function Sidebar(props: SidebarProps) {
+  useRenderSection("render:sidebar");
   const {
     activeView,
     selectedWorkspace,

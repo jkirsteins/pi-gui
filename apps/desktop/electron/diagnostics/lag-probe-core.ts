@@ -427,19 +427,21 @@ export function tagMethodGroups<T extends object>(
   });
 }
 
-interface IpcMainLike {
-  handle(channel: string, listener: (event: never, ...args: never[]) => unknown): void;
-  on(channel: string, listener: (event: never, ...args: never[]) => void): unknown;
+type IpcListener = (event: any, ...args: any[]) => unknown;
+
+interface IpcRegistrar {
+  handle(channel: string, listener: IpcListener): unknown;
+  on(channel: string, listener: IpcListener): unknown;
 }
 
 /** Replaces `handle` and `on` so each handler runs in an `ipc:<channel>` section. */
-export function wrapIpcMain(ipcMain: IpcMainLike, runner: LagSectionRunner): void {
-  const handle = ipcMain.handle.bind(ipcMain);
-  const on = ipcMain.on.bind(ipcMain);
-  ipcMain.handle = (channel, listener) =>
-    handle(channel, ((event: never, ...args: never[]) =>
-      runner.section(`ipc:${channel}`, () => listener(event, ...args))) as typeof listener);
-  ipcMain.on = (channel, listener) =>
-    on(channel, ((event: never, ...args: never[]) =>
-      runner.section(`ipc:${channel}`, () => listener(event, ...args))) as typeof listener);
+export function wrapIpcRegistrar(registrar: IpcRegistrar, runner: LagSectionRunner): void {
+  const handle = registrar.handle.bind(registrar);
+  const on = registrar.on.bind(registrar);
+  const timed =
+    (channel: string, listener: IpcListener): IpcListener =>
+    (...args: unknown[]) =>
+      runner.section(`ipc:${channel}`, () => Reflect.apply(listener, undefined, args) as unknown);
+  registrar.handle = (channel, listener) => handle(channel, timed(channel, listener));
+  registrar.on = (channel, listener) => on(channel, timed(channel, listener));
 }

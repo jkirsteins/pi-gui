@@ -1,4 +1,5 @@
 import { sessionKey } from "@pi-gui/session-driver";
+import { section } from "../diagnostics/lag-probe-active";
 import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
 import type { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type {
@@ -165,13 +166,14 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),
-    syncCurrentWorkspace: () => syncCurrentWorkspace(store),
+    syncCurrentWorkspace: () => section("workspace.sync", () => syncCurrentWorkspace(store)),
     createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
-    syncAndListWorktrees: (workspaces) => worktree.syncAndListWorktrees(store, workspaces),
+    syncAndListWorktrees: (workspaces) =>
+      section("workspace.sync", () => worktree.syncAndListWorktrees(store, workspaces)),
   };
 }
 

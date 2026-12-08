@@ -55,6 +55,8 @@ import { createLifecycleBuiltin, lifecycleRoot } from "./extensions/lifecycle-bu
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
+import { lagProbeWindowArguments, startLagProbe } from "./diagnostics/lag-probe";
+import { installLagProbeIpc } from "./diagnostics/lag-probe-ipc";
 import {
   createOrchestrationRuntimeExtension,
   createOrchestrationRuntimeTools,
@@ -534,7 +536,10 @@ function createWindow(): BrowserWindow {
       sandbox: true,
       // Keep hidden test windows responsive so Playwright exercises the same UI flows.
       backgroundThrottling: !backgroundTestMode,
-      additionalArguments: windowChromeArguments(process.platform),
+      additionalArguments: [
+        ...windowChromeArguments(process.platform),
+        ...lagProbeWindowArguments(),
+      ],
     },
   });
 
@@ -1011,6 +1016,7 @@ app
     if (!hasSingleInstanceLock) {
       return;
     }
+    startLagProbe();
 
     // On macOS, packaged builds already render the dock icon from `icon.icns`
     // in the app bundle. In dev we override the generic Electron dock icon with
@@ -1343,6 +1349,7 @@ app
       },
     });
 
+    installLagProbeIpc();
     registerDesktopIpc({
       windows: windowOwner,
       owners: {
