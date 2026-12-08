@@ -7,6 +7,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { useRenderSection } from "../../lib/lag-probe";
 import type {
   DisplayTimelineItem,
   TimelineTranscriptItem,
@@ -79,6 +80,7 @@ export function ConversationTimeline({
   annotations,
   platform,
 }: ConversationTimelineProps) {
+  useRenderSection("render:timeline");
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const annotationSelection = useAnnotationSelection({
     paneRef: surfaceRef,

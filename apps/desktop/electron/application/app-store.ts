@@ -1,4 +1,11 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import {
+  section,
+  tagMethodGroupsWhenProbed,
+  tagMethodsWhenProbed,
+  tagOwnMethods,
+  timed,
+} from "../diagnostics/lag-probe-active";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
@@ -361,7 +368,10 @@ export class DesktopAppStore {
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
     this.sharedMcp = options.sharedMcp;
-    this.catalogStore = new JsonCatalogStore({ catalogFilePath });
+    this.catalogStore = tagMethodGroupsWhenProbed(
+      new JsonCatalogStore({ catalogFilePath }),
+      "catalog:",
+    );
     const driverOptions: PiSdkDriverConfig = {
       catalogStorage: this.catalogStore,
       ...(options.driverOptions ?? {}),
@@ -389,7 +399,12 @@ export class DesktopAppStore {
         : {}),
     };
 
-    this.driver = new PiSdkDriver(driverOptions);
+    this.driver = tagMethodsWhenProbed(new PiSdkDriver(driverOptions), "driver:");
+    tagOwnMethods(this, {
+      projectStateForView: "state.project",
+      buildSelectedTranscriptRecord: "transcript.build",
+      persistUiState: "ui-state.write",
+    });
     this.worktreeRoot = join(options.userDataDir, "worktrees");
     this.isAppWorktreePath = appWorktreeRootMatcher(this.worktreeRoot);
     this.worktreeManager = new GitWorktreeManager({
@@ -2903,7 +2918,7 @@ export class DesktopAppStore {
         await this.ensureComposerAttachmentsLoaded(sessionRef);
       }
 
-      const workspaces = buildWorkspaceRecords(
+      const workspaces = timed("state.refresh", buildWorkspaceRecords)(
         workspacesSnapshot.workspaces,
         worktreeEntries,
         sessionsSnapshot.sessions,
@@ -4047,7 +4062,8 @@ export class DesktopAppStore {
         this.sessionState.sessionErrorsBySession.delete(key);
       }
 
-      applyTimelineEvent(this.sessionState.transcriptCache, event, {
+      const eventTag = `session-event:${event.type}`;
+      timed(eventTag, applyTimelineEvent)(this.sessionState.transcriptCache, event, {
         runMetricsBySession: this.sessionState.runMetricsBySession,
         runningSinceBySession: this.sessionState.runningSinceBySession,
         activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
@@ -4055,7 +4071,7 @@ export class DesktopAppStore {
         extensionToolLabels: (ref) =>
           extensionToolLabels(this.runtimeByWorkspace.get(ref.workspaceId)),
       });
-      this.state = applySessionEventState(
+      this.state = timed(eventTag, applySessionEventState)(
         this.state,
         event,
         this.sessionState.transcriptCache,
@@ -4769,9 +4785,9 @@ export class DesktopAppStore {
     // Same reasoning as projectStateForView: listeners only read the snapshot or
     // send it over IPC, so it does not need a defensive deep copy.
     const snapshot = this.state;
-    for (const listener of this.listeners) {
-      listener(snapshot);
-    }
+    section("state.emit", () => {
+      for (const listener of this.listeners) listener(snapshot);
+    });
     return snapshot;
   }
 

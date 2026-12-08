@@ -7,6 +7,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import { useRenderSection } from "../lib/lag-probe";
 import {
   applySelectedTranscriptPatch,
   type DesktopAppState,
@@ -442,6 +443,8 @@ function createInitialHydrationModel(): DesktopHydrationModel {
 }
 
 export function useDesktopAppState(): DesktopAppSession {
+  // First hook of App, the only caller, so this spans App's own render.
+  useRenderSection("render:app");
   const [model, setModel] = useState<DesktopHydrationModel>(createInitialHydrationModel);
   const modelRef = useRef(model);
 
