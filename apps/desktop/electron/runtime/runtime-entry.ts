@@ -10,6 +10,7 @@ import {
   type RuntimePort,
 } from "@pi-gui/pi-sdk-driver";
 import { buildRuntimeBuiltins } from "./runtime-builtins";
+import { trackChildProcesses, type TrackedChild } from "./child-tracking";
 import { RUNTIME_CONFIG_ENV, type RuntimeStaticConfig } from "./runtime-config";
 import { waitForStartGate } from "./start-gate";
 
@@ -22,6 +23,18 @@ function parentPort(): RuntimePort {
 
 let runtimeViews: ReturnType<typeof createRuntimeViewHost> | undefined;
 
+// Children started before the host can talk to main are reported once it can.
+let notifyMain: ((method: string, params: unknown[]) => void) | undefined;
+const unreported: [string, unknown[]][] = [];
+const reportChild = (method: string, params: unknown[]): void => {
+  if (notifyMain) notifyMain(method, params);
+  else unreported.push([method, params]);
+};
+trackChildProcesses({
+  started: (child: TrackedChild) => reportChild("runtime.childStarted", [child]),
+  exited: (pid: number) => reportChild("runtime.childExited", [pid]),
+});
+
 const rawConfig = process.env[RUNTIME_CONFIG_ENV];
 if (!rawConfig) throw new Error(`${RUNTIME_CONFIG_ENV} is not set`);
 const config = JSON.parse(rawConfig) as RuntimeStaticConfig;
@@ -31,6 +44,8 @@ startRuntimeHost({
   beforeReady: () => waitForStartGate({ env: process.env, testMode: config.testMode }),
   onShutdown: () => process.exit(0),
   buildDriver: (services) => {
+    notifyMain = (method, params) => services.notifyMain(method, params);
+    for (const [method, params] of unreported.splice(0)) notifyMain(method, params);
     const views = createRuntimeViewHost(services);
     runtimeViews = views;
     return new PiSdkDriver({

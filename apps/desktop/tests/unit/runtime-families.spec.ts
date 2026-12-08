@@ -909,3 +909,23 @@ test("a new process that blocks while its sessions reopen shows busy and can be 
   await flush();
   expect(router.statusOf(ref("a"))).toBeUndefined();
 });
+
+test("a process that is lost has the children it still runs ended", async () => {
+  const world = new World();
+  const ended: { pid: number; group: boolean }[] = [];
+  world.makeRouter({ endChildProcess: (pid, group) => ended.push({ pid, group }) });
+  await open(world, "a");
+  const [first] = world.processes();
+  world.call(first!, "runtime.childStarted", [{ pid: 501, group: true }]);
+  world.call(first!, "runtime.childStarted", [{ pid: 502, group: false }]);
+  world.call(first!, "runtime.childStarted", [{ pid: 503, group: false }]);
+  world.call(first!, "runtime.childExited", [503]);
+  await flush();
+  expect(ended).toEqual([]);
+  first!.crash();
+  await flush();
+  expect(ended).toEqual([
+    { pid: 501, group: true },
+    { pid: 502, group: false },
+  ]);
+});

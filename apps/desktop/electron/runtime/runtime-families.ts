@@ -68,6 +68,8 @@ export interface RuntimeRouterOptions {
   onProcessLost?(refs: readonly SessionRef[], expected: boolean): void;
   readonly idleGraceMs: number;
   readonly crashLimit?: number;
+  /** Ends a child process a lost runtime left behind; `group` ends its whole process group. */
+  endChildProcess?(pid: number, group: boolean): void;
   log?(message: string, error?: unknown): void;
 }
 
@@ -86,6 +88,8 @@ interface Instance {
   nextPing: number;
   /** Why the process never became usable (another protocol version); set before it exits. */
   startError: Error | undefined;
+  /** Child processes the runtime started and that have not exited, by pid; true for a group. */
+  readonly children: Map<number, boolean>;
   /** Resolves when the process has exited. */
   readonly exited: Promise<void>;
   markExited(): void;
@@ -492,11 +496,21 @@ export class RuntimeRouter {
       outstandingPing: undefined,
       nextPing: 1,
       startError: undefined,
+      children: new Map(),
       ...exitSignal(),
     };
     (instance as { client: RuntimeClient }).client = new RuntimeClient({
       handle,
-      hostHandlers: this.options.hostHandlers,
+      hostHandlers: {
+        ...this.options.hostHandlers,
+        "runtime.childStarted": ([child]) => {
+          const { pid, group } = child as { pid: number; group: boolean };
+          instance.children.set(pid, group);
+        },
+        "runtime.childExited": ([pid]) => {
+          instance.children.delete(pid as number);
+        },
+      },
       onEvent: async (event, subscription) => {
         if (event.type === "runCompleted") family.crashCount = 0;
         await this.deliver(event, subscription);
@@ -588,6 +602,9 @@ export class RuntimeRouter {
   private handleExit(family: Family, instance: Instance): void {
     instance.markExited();
     this.stopHeartbeat(instance);
+    // Its shell commands and local servers would otherwise run on, acting for a dead process.
+    for (const [pid, group] of instance.children) this.endChildProcess(pid, group);
+    instance.children.clear();
     if (family.process !== instance) return;
     family.process = undefined;
     this.options.onProcessLost?.([...instance.opened.values()], instance.expected);
@@ -617,6 +634,18 @@ export class RuntimeRouter {
       },
       instance.endedByUser ? "user" : "crash",
     ).catch((error: unknown) => this.options.log?.("recovery failed", error));
+  }
+
+  private endChildProcess(pid: number, group: boolean): void {
+    if (this.options.endChildProcess) {
+      this.options.endChildProcess(pid, group);
+      return;
+    }
+    try {
+      process.kill(group ? -pid : pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
   }
 
   // -------------------------------------------------------------- recovery
