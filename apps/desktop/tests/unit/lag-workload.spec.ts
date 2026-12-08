@@ -39,7 +39,6 @@ test.describe("lag workload runner", () => {
     const calls: RunOnceInput[] = [];
     const result = await runWorkload({
       ...baseOptions(out),
-      runs: 3,
       sampleLoad: async () => calm,
       runOnce: copyFixture((index) => index, calls),
     });
@@ -103,20 +102,39 @@ test.describe("lag workload runner", () => {
   test("a busy machine is refused unless forced", async () => {
     const out = await newOut();
     let launched = false;
+    let built = false;
     const result = await runWorkload({
       ...baseOptions(out),
       runs: 3,
       sampleLoad: async () => busyMachine,
+      build: async () => {
+        built = true;
+      },
       runOnce: async () => {
         launched = true;
       },
     });
+    expect(built).toBe(false);
     expect(result.exitCode).toBe(2);
     expect(result.message).toContain("machine is busy");
     expect(result.message).toContain("90%");
     expect(result.message).toContain("--force");
     expect(launched).toBe(false);
     expect(existsSync(out)).toBe(false);
+  });
+
+  test("an output folder with earlier results is refused so medians are never stale", async () => {
+    const out = await newOut();
+    const options = {
+      ...baseOptions(out),
+      sampleLoad: async () => calm,
+      runOnce: copyFixture((index) => index),
+    };
+    expect((await runWorkload({ ...options, runs: 3 })).exitCode).toBe(0);
+    const again = await runWorkload({ ...options, runs: 1 });
+    expect(again.exitCode).toBe(1);
+    expect(again.message).toContain("not empty");
+    expect(await readFile(join(out, "report.md"), "utf8")).toContain("Median of 3 runs");
   });
 
   test("the workload uses no main-process test hooks", async () => {

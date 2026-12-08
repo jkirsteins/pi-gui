@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,7 +27,9 @@ async function command(file, args, env = {}) {
 
 test("a busy machine is refused", async () => {
   const out = path.join(await mkdtemp(path.join(tmpdir(), "lag-workload-cli-")), "out");
-  const result = await command(jiti, ["scripts/lag-probe/workload-cli.ts", "--out", out], {
+  const built = path.join(desktopDir, "out", "main", "main.js");
+  const before = existsSync(built) ? statSync(built).mtimeMs : undefined;
+  const result = await command("pnpm", ["run", "perf:lag-workload", "--", "--out", out], {
     PI_GUI_LAG_WORKLOAD_LOAD_SAMPLE: '{"load1":45,"cores":10,"machineCpuPct":90}',
   });
   assert.equal(result.code, 2, result.stderr);
@@ -35,6 +37,13 @@ test("a busy machine is refused", async () => {
     assert.ok(result.stderr.includes(text), `error output has ${text}: ${result.stderr}`);
   }
   assert.equal(existsSync(out), false, "the output folder was not created");
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.ok(!/vite|electron-vite|Running \d+ test/i.test(output), "nothing was built or launched");
+  assert.equal(
+    existsSync(built) ? statSync(built).mtimeMs : undefined,
+    before,
+    "the build output did not change",
+  );
 });
 
 test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, async () => {

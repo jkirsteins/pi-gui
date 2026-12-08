@@ -1,10 +1,16 @@
-import { runWorkload, runWorkloadSpec, sampleMachineLoad, type WorkloadSize } from "./workload";
+import {
+  buildApp,
+  runWorkload,
+  runWorkloadSpec,
+  sampleMachineLoad,
+  type WorkloadSize,
+} from "./workload";
 
 const USAGE =
   "Usage: perf:lag-workload [--runs <n>] [--size full|smoke] [--force] [--out <folder>] [--label <text>]";
 
 function parseArguments(argv: readonly string[]) {
-  let runs = 3;
+  let runs: number | undefined;
   let size: WorkloadSize = "full";
   let force = false;
   let out: string | undefined;
@@ -28,9 +34,9 @@ function parseArguments(argv: readonly string[]) {
     else if (argument === "--label") label = value();
     else throw new Error(`Unknown argument ${argument}. ${USAGE}`);
   }
-  if (!Number.isInteger(runs) || runs < 1)
+  if (runs !== undefined && (!Number.isInteger(runs) || runs < 1))
     throw new Error(`--runs must be a positive whole number. ${USAGE}`);
-  return { runs, size, force, label, ...(out ? { out } : {}) };
+  return { size, force, label, ...(runs === undefined ? {} : { runs }), ...(out ? { out } : {}) };
 }
 
 async function main(): Promise<void> {
@@ -38,6 +44,7 @@ async function main(): Promise<void> {
   const result = await runWorkload({
     ...options,
     sampleLoad: sampleMachineLoad,
+    build: buildApp,
     runOnce: runWorkloadSpec,
   });
   (result.exitCode === 0 ? process.stdout : process.stderr).write(`${result.message}\n`);

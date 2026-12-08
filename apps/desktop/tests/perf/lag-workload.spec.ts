@@ -80,6 +80,28 @@ function workloadTurn(request: ScriptedChatRequest): { prompt: string; toolResul
   };
 }
 
+/** Ids of the threads whose model reply is still streaming, read through the window's API. */
+async function runningSessions(
+  window: Page,
+): Promise<{ workspaceId: string; sessionId: string }[]> {
+  return window.evaluate(async () => {
+    const state = await globalThis.window.piApp!.getState();
+    return state.workspaces.flatMap((workspace) =>
+      workspace.sessions
+        .filter((session) => session.status === "running")
+        .map((session) => ({ workspaceId: workspace.id, sessionId: session.id })),
+    );
+  });
+}
+
+/** The sidebar shows five threads per group until "Show more" is pressed. */
+async function showAllThreads(window: Page, atLeast: number): Promise<void> {
+  const more = window.getByRole("button", { name: "Show more", exact: true });
+  while ((await sidebarRowCount(window)) < atLeast && (await more.count()) > 0) {
+    await more.first().click();
+  }
+}
+
 async function sidebarRowCount(window: Page): Promise<number> {
   return window.locator(".session-row__select").count();
 }
@@ -101,6 +123,9 @@ test("a lag workload run", async () => {
   const lifecycleWorktree = await makeLifecycleTaskWorktree("lag-workload-task");
   let streamGate: () => void = () => undefined;
   const streamsMayStart = new Promise<void>((resolve) => (streamGate = resolve));
+  // The streams stay open after their last chunk until typing is done, so they are active in every phase.
+  let finishStreams: () => void = () => undefined;
+  const streamsMayFinish = new Promise<void>((resolve) => (finishStreams = resolve));
 
   const reply = async (request: ScriptedChatRequest) => {
     const { prompt, toolResults } = workloadTurn(request);
@@ -120,6 +145,7 @@ test("a lag workload run", async () => {
       return {
         stream: Array.from({ length: size.streamChunks }, (_, index) => `word${index} `),
         intervalMs: CHUNK_INTERVAL_MS,
+        finish: streamsMayFinish,
       };
     }
     const lifecycle = /WORKLOAD LIFECYCLE (\d+)/.exec(prompt);
@@ -161,6 +187,7 @@ test("a lag workload run", async () => {
       },
     });
     await waitForWorkspaceByPath(started.window, project);
+    await showAllThreads(started.window, size.longThreads);
     await expect
       .poll(() => sidebarRowCount(started.window))
       .toBeGreaterThanOrEqual(size.longThreads);
@@ -186,11 +213,15 @@ test("a lag workload run", async () => {
         await startThreadFromSurface(window, { prompt: `WORKLOAD STREAM ${index}` });
       }
       streamGate();
+      await expect
+        .poll(async () => (await runningSessions(window)).length, { timeout: 60_000 })
+        .toBeGreaterThanOrEqual(size.streamingThreads);
       await expect.poll(() => server.streamedChunkCount()).toBeGreaterThan(0);
     });
 
     await phase("switch-while-streaming", async () => {
       for (let index = 0; index < size.switches; index++) {
+        expect((await runningSessions(window)).length, "a stream is active").toBeGreaterThan(0);
         const rows = window.locator(".session-row__select");
         const total = await rows.count();
         await rows.nth(index % Math.max(1, total)).click();
@@ -204,7 +235,12 @@ test("a lag workload run", async () => {
     await phase("lifecycle-task", async () => {
       const workspaceName = basename(lifecycleWorktree);
       for (let turn = 1; turn <= size.lifecycleTurns; turn++) {
-        const prompt = `WORKLOAD LIFECYCLE ${turn}`;
+        // The lead edits no files; a thread that starts with a role brief is that role (here an
+        // implementer, which may edit in build), as every worker thread does.
+        const prompt =
+          turn === 1
+            ? `Role: implementer | Effort: low | Task: Lag workload task\nWORKLOAD LIFECYCLE ${turn}`
+            : `WORKLOAD LIFECYCLE ${turn}`;
         if (turn === 1) {
           await startThreadFromSurface(window, { prompt, workspaceName });
         } else {
@@ -216,17 +252,48 @@ test("a lag workload run", async () => {
             .locator(".timeline-item--assistant .message__content")
             .filter({ hasText: `Lifecycle turn ${turn} done` }),
         ).toBeVisible({ timeout: 60_000 });
+        await expect
+          .poll(() =>
+            readFile(join(lifecycleWorktree, `notes-${turn}.txt`), "utf8").catch(() => ""),
+          )
+          .toContain("Lifecycle notes.");
       }
     });
 
+    let typedInto = "";
     await phase("typing", async () => {
-      const rows = window.locator(".session-row__select");
-      await rows.nth(0).click();
+      const [target] = (await runningSessions(window)).filter((ref) =>
+        ref.workspaceId.endsWith(basename(project)),
+      );
+      expect(target, "a streaming thread to type into").toBeTruthy();
+      const row = window.locator(`[data-session-id="${target!.sessionId}"] .session-row__select`);
+      while ((await row.count()) === 0) {
+        await window.getByRole("button", { name: "Show more", exact: true }).first().click();
+      }
+      await row.click();
+      await expect
+        .poll(() =>
+          window.evaluate(
+            async () => (await globalThis.window.piApp!.getState()).selectedSessionId,
+          ),
+        )
+        .toBe(target!.sessionId);
+      await waitForTimelineLayout(window);
       const composer = window.getByTestId("composer");
       await composer.click();
       await composer.pressSequentially("x".repeat(size.typedCharacters), { delay: 10 });
       await expect(composer).toHaveValue("x".repeat(size.typedCharacters));
+      expect(
+        (await runningSessions(window)).some((ref) => ref.sessionId === target!.sessionId),
+        "the thread was still streaming after typing",
+      ).toBe(true);
+      typedInto = target!.sessionId;
     });
+    expect(typedInto).not.toBe("");
+    finishStreams();
+    await expect
+      .poll(async () => (await runningSessions(window)).length, { timeout: 120_000 })
+      .toBe(0);
 
     expect(phases.map((entry) => entry.name)).toEqual([
       "startup",
@@ -239,7 +306,12 @@ test("a lag workload run", async () => {
     const requests = server.requests.length;
     const chunks = server.streamedChunkCount();
     const lifecycleToolSeen = server.requests.some((request) =>
-      request.toolNames.includes("set_stage"),
+      request.toolNames.includes("check_gate"),
+    );
+    const gateAnswered = server.requests.some((request) =>
+      request.messages.some(
+        (message) => message.role === "tool" && message.content.includes("Gate into"),
+      ),
     );
     const sessionsSeen = new Set(server.requests.flatMap((request) => request.sessionId ?? []));
     await rig.close();
@@ -271,6 +343,22 @@ test("a lag workload run", async () => {
 
     expect(sessionsSeen.size).toBeGreaterThanOrEqual(3);
     expect(lifecycleToolSeen).toBe(true);
+    expect(gateAnswered, "the lifecycle tool answered").toBe(true);
+    const written = JSON.parse(await readFile(join(outDir, "workload.json"), "utf8")) as {
+      size: string;
+      commit: string;
+      requests: number;
+      chunks: number;
+      phases: { name: string; start: number; end: number }[];
+    };
+    expect(written.size).toBe(sizeName);
+    expect(written.commit).toBe(stdout.trim());
+    expect(written.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(written.requests).toBe(requests);
+    expect(written.requests).toBeGreaterThan(0);
+    expect(written.chunks).toBe(chunks);
+    expect(written.phases.map((entry) => entry.name)).toEqual(phases.map((entry) => entry.name));
+    for (const entry of written.phases) expect(entry.end, entry.name).toBeGreaterThan(entry.start);
     expect(chunks).toBeGreaterThanOrEqual(size.streamingThreads * size.streamChunks);
     const records = (await readFile(join(outDir, recordingName ?? ""), "utf8"))
       .trim()

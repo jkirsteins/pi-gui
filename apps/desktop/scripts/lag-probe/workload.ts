@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { join, resolve } from "node:path";
@@ -9,6 +9,8 @@ import { loadRuns } from "./load-runs";
 
 const desktopDir = resolve(__dirname, "../..");
 const LOAD_SAMPLE_MS = 3_000;
+
+export const DEFAULT_RUNS = 3;
 
 export type WorkloadSize = "full" | "smoke";
 
@@ -30,12 +32,15 @@ export interface RunOnceInput {
 }
 
 export interface WorkloadOptions {
-  readonly runs: number;
+  /** Defaults to 3. */
+  readonly runs?: number;
   readonly size: WorkloadSize;
   readonly force: boolean;
   readonly out?: string;
   readonly label: string;
   readonly sampleLoad: () => Promise<MachineLoadSample>;
+  /** Builds the app; runs only after the machine passed the load gate. */
+  readonly build?: () => Promise<void>;
   /** Runs the workload once; writes the recording and `workload.json` into `outDir`. */
   readonly runOnce: (input: RunOnceInput) => Promise<void>;
 }
@@ -71,9 +76,16 @@ export async function runWorkload(options: WorkloadOptions): Promise<WorkloadRes
         `${stamp}${options.label ? `-${options.label}` : ""}`,
       ),
   );
+  if (existsSync(outDir) && readdirSync(outDir).length > 0) {
+    return {
+      exitCode: 1,
+      message: `${outDir} is not empty. Results of an earlier run would be mixed into this one's medians; use a new --out folder.`,
+    };
+  }
   try {
+    await options.build?.();
     await mkdir(outDir, { recursive: true });
-    for (let index = 1; index <= options.runs; index++) {
+    for (let index = 1; index <= (options.runs ?? DEFAULT_RUNS); index++) {
       const runDir = join(outDir, `run-${index}`);
       await mkdir(runDir, { recursive: true });
       const before = await options.sampleLoad();
@@ -159,6 +171,19 @@ export function runWorkloadSpec(input: RunOnceInput): Promise<void> {
       code === 0 && existsSync(join(input.outDir, "workload.json"))
         ? resolveRun()
         : rejectRun(new Error(`Workload run ${input.index} failed (exit code ${code ?? "none"})`)),
+    );
+  });
+}
+
+/** Builds the app (`pnpm run build`) once; a failed build rejects. */
+export function buildApp(): Promise<void> {
+  return new Promise((resolveBuild, rejectBuild) => {
+    const child = spawn("pnpm", ["run", "build"], { cwd: desktopDir, stdio: "inherit" });
+    child.on("error", rejectBuild);
+    child.on("exit", (code) =>
+      code === 0
+        ? resolveBuild()
+        : rejectBuild(new Error(`Build failed (exit code ${code ?? "none"})`)),
     );
   });
 }

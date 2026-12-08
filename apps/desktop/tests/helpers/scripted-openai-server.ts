@@ -22,7 +22,12 @@ export type ScriptedReply =
   | { readonly hang: true }
   | { readonly text: string; readonly finishReason?: "stop" | "length" }
   /** A text answer sent as separate chunks, `intervalMs` apart, like a streaming model. */
-  | { readonly stream: readonly string[]; readonly intervalMs: number }
+  | {
+      readonly stream: readonly string[];
+      readonly intervalMs: number;
+      /** When set, the reply stays open after its last chunk until this settles. */
+      readonly finish?: Promise<void>;
+    }
   | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
   | { readonly status: number; readonly error: string };
 
@@ -109,6 +114,7 @@ export async function startScriptedOpenAiServer(
           streamedChunks += 1;
           await new Promise((resolve) => setTimeout(resolve, next.intervalMs));
         }
+        await next.finish;
         chunk({}, "stop");
       } else if ("tool" in next) {
         calls += 1;
