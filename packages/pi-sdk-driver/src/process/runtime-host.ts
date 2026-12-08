@@ -226,7 +226,10 @@ export function startRuntimeHost(options: RuntimeHostOptions): RuntimeHost {
     watched.delete(key);
   };
 
-  const shutdown = async (): Promise<void> => {
+  // One shutdown: a second request must not exit while the first still closes sessions.
+  let shuttingDown: Promise<void> | undefined;
+  const shutdown = (): Promise<void> => (shuttingDown ??= closeAndExit());
+  const closeAndExit = async (): Promise<void> => {
     for (const unsubscribe of watched.values()) unsubscribe();
     watched.clear();
     for (const release of acks.values()) release();

@@ -962,3 +962,19 @@ test("a change to main's settings reaches running processes without waiting for 
   router.configChanged();
   expect(configs()).toHaveLength(before + 1);
 });
+
+test("a family asked to stop is asked once, while it closes its sessions", async () => {
+  const world = new World();
+  const router = world.makeRouter({ idleGraceMs: 0 });
+  await open(world, "a");
+  const [first] = world.processes();
+  first!.answerShutdown = false;
+  world.inUse.delete(keyOf("a"));
+  router.usageChanged();
+  world.clock.advance(1);
+  await flush();
+  router.usageChanged();
+  world.clock.advance(1);
+  await flush();
+  expect(first!.messages.filter((m) => m.kind === "shutdown")).toHaveLength(1);
+});

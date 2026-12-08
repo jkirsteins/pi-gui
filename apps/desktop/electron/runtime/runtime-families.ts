@@ -523,8 +523,10 @@ export class RuntimeRouter {
       onHostCall: (method, params) => {
         if (method !== "views.changed") return;
         const target = (params[0] as { target?: SessionRef } | undefined)?.target;
-        // Only a thread being created has no family yet; any other thread routes by its links.
-        if (target && family.key.startsWith("new:")) this.homes.set(sessionKeyOf(target), family);
+        // A session the runtime started itself (a thread being created, or an extension's
+        // newSession or fork in place) lives where it was published. A fork made through
+        // forkSession is handed to its own family afterwards.
+        if (target) this.homes.set(sessionKeyOf(target), family);
       },
       onExit: () => this.handleExit(family, instance),
       onError: (error) => this.options.log?.("a runtime call failed", error),
@@ -779,6 +781,8 @@ export class RuntimeRouter {
 
   private evaluateIdle(family: Family): void {
     if (family.kind === "workspace") return;
+    // Already asked to stop: it is closing its sessions and must not be asked again.
+    if (family.process?.expected) return;
     if (!family.process || (family.state !== "ready" && family.state !== "busy")) {
       this.cancelIdle(family);
       return;
@@ -797,7 +801,7 @@ export class RuntimeRouter {
 
   private stopFamily(family: Family): void {
     const instance = family.process;
-    if (!instance) return;
+    if (!instance || instance.expected) return;
     instance.expected = true;
     instance.client.shutdown();
   }
