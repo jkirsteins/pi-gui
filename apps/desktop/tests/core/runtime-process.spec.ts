@@ -1070,3 +1070,84 @@ test("an MCP sign-in link from a thread's runtime reaches main's handler", async
     await oauth.close();
   }
 });
+
+/** Two steps for "whoami": find the shared server's tool, call it; then report its answer. */
+function withSharedWhoami(request: ScriptedChatRequest): ScriptedReply {
+  let asked = -1;
+  for (let index = request.messages.length - 1; index >= 0; index -= 1) {
+    if (request.messages[index]?.role === "user") {
+      asked = index;
+      break;
+    }
+  }
+  if (request.messages[asked]?.content !== "whoami") return directives(request);
+  const results = request.messages.slice(asked).filter((message) => message.role === "tool");
+  if (results.length === 0) return { tool: "tool_search", args: { query: "whoami" } };
+  if (results.length === 1) {
+    return request.toolNames.includes("mcp__pid__whoami")
+      ? { tool: "mcp__pid__whoami", args: {} }
+      : { text: "no whoami tool" };
+  }
+  return { text: `result: ${results.at(-1)?.content}` };
+}
+
+async function sharedWhoami(window: Page): Promise<number> {
+  await send(window, "whoami");
+  const answer = reply(window, "result: ").filter({ hasText: "pid=" }).last();
+  await expect(answer).toBeVisible();
+  return Number(/pid=(\d+)/.exec((await answer.textContent()) ?? "")?.[1]);
+}
+
+test("a family runtime crash leaves shared MCP servers and other families' calls working", async () => {
+  test.setTimeout(240_000);
+  const rig = await setUp({
+    reply: withSharedWhoami,
+    env: {
+      // TASK-214's fixture server, run once for the whole app by main's MCP hub.
+      PI_APP_TEST_BUNDLED_MCP_SERVERS: JSON.stringify({
+        pid: {
+          command: process.execPath,
+          args: [require.resolve("../helpers/pid-mcp-server.mjs")],
+          scope: "app",
+        },
+      }),
+    },
+  });
+  const hubServers = () =>
+    rig.harness.electronApp.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __PI_APP_TEST_HOOKS: { mcpServers(): { name: string; scopeKey: string; pid: number }[] };
+        }
+      ).__PI_APP_TEST_HOOKS
+        .mcpServers()
+        .filter((copy) => copy.name === "pid" && copy.scopeKey !== "answers")
+        .map((copy) => copy.pid),
+    );
+  try {
+    await createNamedThread(rig.window, "Shared B");
+    const fromB = await sharedWhoami(rig.window);
+    await createNamedThread(rig.window, "Shared A");
+    const fromA = await sharedWhoami(rig.window);
+    expect(fromA).toBe(fromB);
+    expect(await hubServers()).toEqual([fromB]);
+    const aRuntime = await familyPid(rig, "Shared A");
+    const bRuntime = await familyPid(rig, "Shared B");
+
+    await send(rig.window, "tool crash_runtime");
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    expect(await hubServers()).toEqual([fromB]);
+    expect(alive(fromB)).toBe(true);
+
+    await selectSession(rig.window, "Shared B");
+    expect(await sharedWhoami(rig.window)).toBe(fromB);
+    expect(await familyPid(rig, "Shared B")).toBe(bRuntime);
+
+    await selectSession(rig.window, "Shared A");
+    expect(await familyPid(rig, "Shared A")).not.toBe(aRuntime);
+    expect(await sharedWhoami(rig.window)).toBe(fromB);
+    expect(await hubServers()).toEqual([fromB]);
+  } finally {
+    await tearDown(rig);
+  }
+});

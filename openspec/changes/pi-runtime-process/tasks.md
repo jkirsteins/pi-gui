@@ -77,7 +77,7 @@ Start only after TASK-214 (change `shared-mcp-servers`) is merged: task 4.2 and 
   - title and icon generation stay in main;
   - main pushes the config (disabled built-ins, bundled MCP servers, flags per session) when it changes.
     Verify `pnpm typecheck` and `pnpm lint` pass.
-- [ ] 4.2 (done except the hub part, which waits for TASK-214) In `main.ts`, build the static runtime config instead of built-in factories. Turn `onTurnCaptureBoundary`, `openUrl`, `muteNotifications` and TASK-214's `sharedMcpServer` option (as `mcpHub.server`) into host handlers, and put the MCP hub's address and token in the static runtime config. Expose the test hooks `runtimeProcesses()`, `signInUrlsOpened()` and `notificationsMuted(sessionId)` under `PI_APP_TEST_MODE` only. Verify `apps/desktop/tests/core/smoke.spec.ts` passes, and the existing scenarios "a child thread reads its parent session id, also after a restart" and "switching a bundled server off hides it from threads and the badge" pass with their commands from `specs/runtime-processes/spec.md`.
+- [x] 4.2 In `main.ts`, build the static runtime config instead of built-in factories. Turn `onTurnCaptureBoundary`, `openUrl`, `muteNotifications` and TASK-214's `sharedMcpServer` option (as `mcpHub.server`) into host handlers, and put the MCP hub's address and token in the static runtime config. Expose the test hooks `runtimeProcesses()`, `signInUrlsOpened()` and `notificationsMuted(sessionId)` under `PI_APP_TEST_MODE` only. Verify `apps/desktop/tests/core/smoke.spec.ts` passes, and the existing scenarios "a child thread reads its parent session id, also after a restart" and "switching a bundled server off hides it from threads and the badge" pass with their commands from `specs/runtime-processes/spec.md`.
 - [x] 4.3 Make `DesktopExtensionViewOwner` relay to runtime backends: it keeps asset checks, frames, connections, host actions and the activation timeout. Add the test "a view whose runtime never activates its backend fails with a timeout" to `apps/desktop/tests/unit/extension-view-owner.spec.ts`. Verify that file and `apps/desktop/tests/core/extension-dock.spec.ts` pass.
 - [x] 4.4 Update the four core specs that patch `PiSdkDriver.prototype` to patch the exported `RuntimeClient` instead: `stop-running-prompt`, `scheduled-tasks`, `extension-draft-actions` and `transcript-annotations`. Verify those four files pass.
 - [x] 4.5 Update `apps/desktop/tests/core/session-lease.spec.ts` to the test "a thread's lease is held by its runtime process and blocks a second pi-gui", which asserts the holder is the runtime pid and not main's. Verify its scenario command passes.
@@ -89,7 +89,7 @@ Start only after TASK-214 (change `shared-mcp-servers`) is merged: task 4.2 and 
 
 ## 6. Real-surface proof
 
-- [ ] 6.1 (done except the shared MCP scenario, which waits for TASK-214) Add the core test fixture extension:
+- [x] 6.1 Add the core test fixture extension:
   - tools `report_pid`, `spin_until_released`, `crash_runtime` and `pick_color`;
   - tools that set and read an environment variable, report `PATH`, write a marker with `console.log`, and emit the notifications-muted event;
   - a `session_start` abort while the crash file exists, and a `session_shutdown` record;
