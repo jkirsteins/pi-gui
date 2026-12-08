@@ -54,7 +54,7 @@ Before each run the command SHALL store a fresh 3 second load sample in that run
 
 ### Requirement: The workload drives normal use with a scripted model
 
-A run SHALL use a local scripted model and no credentials, and SHALL run in order the phases `startup`, `open-long-threads`, `parallel-streaming` (threads stream at once, one writes files with a tool), `switch-while-streaming`, `lifecycle-task` (a task lead edits a file and calls a lifecycle tool) and `typing`, writing each phase's start and end to `workload.json`. A phase that does not complete SHALL fail the run.
+A run SHALL use a local scripted model and no credentials, and SHALL run in order the phases `startup`, `open-long-threads`, `parallel-streaming` (threads stream at once, one writes files with a tool), `switch-while-streaming`, `lifecycle-task` (a thread in a lifecycle task edits a file and calls a lifecycle tool) and `typing`, writing each phase's start and end to `workload.json`. A phase that does not complete SHALL fail the run.
 
 #### Scenario: A smoke run completes every phase with data from both processes
 

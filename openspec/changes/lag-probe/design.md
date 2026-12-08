@@ -89,7 +89,7 @@ Sizes:
 | `open-long-threads`      | select 8 seeded threads of 300 messages each, waiting for each timeline to lay out                                                                     | 3 threads of 40 messages |
 | `parallel-streaming`     | start 4 threads from the composer; each answer streams 600 chunks 15 ms apart; one thread also runs a `bash` tool that writes files in the git project | 2 threads, 100 chunks    |
 | `switch-while-streaming` | while those streams run, switch threads 20 times and scroll the timeline with the mouse wheel                                                          | 4 switches               |
-| `lifecycle-task`         | in a lifecycle task worktree at stage `build`, the lead gets a prompt; the model edits a file with a tool and calls a lifecycle tool, over 3 turns     | 1 turn                   |
+| `lifecycle-task`         | in a lifecycle task worktree at stage `build`, a thread gets a prompt; the model edits a file with a tool and calls a lifecycle tool, over 3 turns     | 1 turn                   |
 | `typing`                 | type 200 characters into the composer of a streaming thread                                                                                            | 20 characters            |
 
 Size full takes a few minutes per run; three runs about 10 minutes. Size smoke is for checks.
