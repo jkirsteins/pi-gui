@@ -4867,6 +4867,7 @@ export class DesktopAppStore {
       listener(snapshot);
     }
     this.runtimeRouter.usageChanged();
+    this.runtimeRouter.configChanged();
     return snapshot;
   }
 

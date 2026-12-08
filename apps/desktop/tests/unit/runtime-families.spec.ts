@@ -929,3 +929,31 @@ test("a process that is lost has the children it still runs ended", async () => 
     { pid: 502, group: false },
   ]);
 });
+
+test("a change to main's settings reaches running processes without waiting for a request", async () => {
+  const world = new World();
+  let disabled: string[] = [];
+  let flags: Record<string, string> = {};
+  const router = world.makeRouter({
+    runtimeConfig: () => ({ disabledBuiltins: disabled }),
+    sessionFlags: () => flags,
+  });
+  await open(world, "a");
+  const [first] = world.processes();
+  const configs = () => first!.messages.filter((m) => m.kind === "config").map((m) => m.config);
+  const before = configs().length;
+  const requests = first!.requests.length;
+  disabled = ["pi-gui-scheduled-tasks"];
+  flags = { "parent-session": "p1" };
+  router.configChanged();
+  expect(first!.requests).toHaveLength(requests);
+  expect(configs().slice(before)).toEqual([
+    {
+      disabledBuiltins: ["pi-gui-scheduled-tasks"],
+      extensionFlagValues: { [keyOf("a")]: { "parent-session": "p1" } },
+    },
+  ]);
+  // Nothing changed since: nothing more is sent.
+  router.configChanged();
+  expect(configs()).toHaveLength(before + 1);
+});

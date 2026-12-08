@@ -404,7 +404,10 @@ export class RuntimeRouter {
     }
   }
 
-  private pushConfig(instance: Instance, ref: SessionRef | undefined): void {
+  private pushConfig(
+    instance: Instance,
+    refs: SessionRef | readonly SessionRef[] | undefined,
+  ): void {
     const config = this.options.runtimeConfig();
     const signature = JSON.stringify(config);
     const update: RuntimeConfigUpdate = {};
@@ -413,13 +416,14 @@ export class RuntimeRouter {
       if (config.disabledBuiltins) update.disabledBuiltins = config.disabledBuiltins;
       if (config.bundledMcpServers) update.bundledMcpServers = config.bundledMcpServers;
     }
-    if (ref) {
+    const flagRefs = refs === undefined ? [] : "sessionId" in refs ? [refs] : refs;
+    for (const ref of flagRefs) {
       const key = sessionKeyOf(ref);
       const flags = this.options.sessionFlags(ref) ?? {};
       const flagSignature = JSON.stringify(flags);
       if (instance.lastFlags.get(key) !== flagSignature) {
         instance.lastFlags.set(key, flagSignature);
-        update.extensionFlagValues = { [key]: flags };
+        update.extensionFlagValues = { ...update.extensionFlagValues, [key]: flags };
       }
     }
     if (Object.keys(update).length > 0) instance.client.sendConfig(update);
@@ -843,6 +847,19 @@ export class RuntimeRouter {
         return family.state;
       default:
         return undefined;
+    }
+  }
+
+  /**
+   * Main changed a value the runtimes cache (switched-off built-ins, bundled MCP servers, a
+   * thread's extension flags): pushes it to every running process now, so an extension that
+   * reloads or switches session on its own reads the current value.
+   */
+  configChanged(): void {
+    for (const family of [...this.families.values(), ...(this.workspace ? [this.workspace] : [])]) {
+      const instance = family.process;
+      if (!instance?.ready || instance.expected || instance.client.exited) continue;
+      this.pushConfig(instance, [...instance.opened.values()]);
     }
   }
 
