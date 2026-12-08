@@ -1204,3 +1204,132 @@ test("main acknowledges a thread's event only after it has handled it", async ()
     await tearDown(rig);
   }
 });
+
+/** Starts `crash_on_signal` in the selected thread and waits until its tool runs. */
+async function armCrash(rig: Rig, name: string): Promise<string> {
+  const started = rig.file(`${name}-started`);
+  const go = rig.file(`${name}-go`);
+  await send(rig.window, `tool crash_on_signal ${JSON.stringify({ started, go })}`);
+  await expect.poll(() => existsSync(started)).toBe(true);
+  return go;
+}
+
+test("a message queued before a crash is still queued or sent after recovery", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Queue recovery");
+    const go = await armCrash(rig, "queue");
+    await send(rig.window, "say previously queued");
+    await expect(rig.window.getByTestId("queued-composer-message")).toContainText(
+      "say previously queued",
+    );
+    await writeFile(go, "");
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toHaveCount(0);
+    // Kept as after a Stop: still listed, or already sent to the model.
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(rig.window);
+        const listed = (state.queuedComposerMessages ?? []).some(
+          (message) => message.text === "say previously queued",
+        );
+        const sent = rig.model.requests.some((request) =>
+          request.messages.some((message) => message.content === "say previously queued"),
+        );
+        return listed || sent;
+      })
+      .toBe(true);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a fork made in a thread with a desktop view runs in its own family", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Fork source");
+    await send(rig.window, "say seed");
+    await expect(reply(rig.window, "said: seed")).toBeVisible();
+    const sourcePid = await familyPid(rig, "Fork source");
+    const sourceId = await sessionIdOf(rig.window, "Fork source");
+    const workspaceId = (await getDesktopState(rig.window)).workspaces[0]!.id;
+    await rig.window.evaluate((input) => globalThis.window.piApp!.forkThread(input), {
+      sourceWorkspaceId: workspaceId,
+      sourceSessionId: sourceId,
+      rootWorkspaceId: workspaceId,
+      environment: "local" as const,
+      userMessageIndex: 0,
+      position: "after" as const,
+    });
+    const forkId = (await getDesktopState(rig.window)).selectedSessionId;
+    expect(forkId).not.toBe(sourceId);
+    await expect
+      .poll(
+        async () =>
+          (await processes(rig.harness)).find((entry) =>
+            entry.sessionKeys.some((key) => key.endsWith(`::${forkId}`)),
+          )?.pid,
+      )
+      .toBeDefined();
+    const forkProcess = (await processes(rig.harness)).find((entry) =>
+      entry.sessionKeys.some((key) => key.endsWith(`::${forkId}`)),
+    );
+    expect(forkProcess!.pid).not.toBe(sourcePid);
+    expect(forkProcess!.sessionKeys.some((key) => key.endsWith(`::${sourceId}`))).toBe(false);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("an extension view opens in a thread whose family recovered from a crash", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Recover view");
+    await send(rig.window, "tool crash_runtime");
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toHaveCount(0);
+    await openRuntimeView(rig.window);
+    const frame = rig.window.frameLocator('[data-testid="extension-view-frame"]');
+    await expect(frame.locator("#info")).toContainText(
+      `pid:${await familyPid(rig, "Recover view")}`,
+    );
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a crash ends the shell commands its family's process started", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const pidFile = rig.file("shell-pid");
+  const endGate = rig.file("shell-end");
+  try {
+    await createNamedThread(rig.window, "Shell lead");
+    await send(
+      rig.window,
+      `tool create_child_thread ${JSON.stringify({ prompt: "say child started" })}`,
+    );
+    await expect.poll(async () => (await sessionChildren(rig.window)).length).toBe(1);
+    await expect(reply(rig.window, "result:")).toBeVisible();
+    const child = (await sessionChildren(rig.window))[0]!;
+    // A user shell command that keeps running in the lead.
+    await send(
+      rig.window,
+      `!node -e 'require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => { if (require("fs").existsSync(${JSON.stringify(endGate)})) process.exit(0); }, 50);'`,
+    );
+    await expect.poll(() => existsSync(pidFile)).toBe(true);
+    const shellChild = Number(await readFile(pidFile, "utf8"));
+    expect(alive(shellChild)).toBe(true);
+    await selectById(rig.window, child.id);
+    await expect(reply(rig.window, "said: child started")).toBeVisible();
+    await send(rig.window, "tool crash_runtime");
+    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect.poll(() => alive(shellChild)).toBe(false);
+  } finally {
+    await writeFile(endGate, "");
+    await tearDown(rig);
+  }
+});

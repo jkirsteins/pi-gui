@@ -50,6 +50,12 @@ export default function fixture(pi) {
   tool("crash_runtime", {}, () => {
     process.abort();
   });
+  // Records that it runs, then aborts the process once the file named go exists, without blocking.
+  tool("crash_on_signal", { started: { type: "string" }, go: { type: "string" } }, async ({ started, go }) => {
+    appendFileSync(started, "started\\n");
+    while (!existsSync(go)) await new Promise((resolve) => setTimeout(resolve, 20));
+    process.abort();
+  });
   tool("pick_color", {}, async (_params, ctx) => {
     const answer = await ctx.ui.select("Pick a color", ["red", "blue"]);
     return text(String(answer));
