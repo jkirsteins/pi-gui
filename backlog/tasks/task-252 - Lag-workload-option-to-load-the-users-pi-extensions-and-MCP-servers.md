@@ -4,7 +4,7 @@ title: 'Lag workload: option to load the user''s pi extensions and MCP servers'
 status: To Do
 assignee: []
 created_date: '2026-12-08T17:35:42Z'
-updated_date: '2026-12-08T17:57:14Z'
+updated_date: '2026-12-08T17:58:30Z'
 labels:
   - desktop
   - performance
@@ -12,7 +12,7 @@ dependencies: []
 references:
   - apps/desktop/tests/perf/lag-workload.spec.ts
   - apps/desktop/scripts/lag-probe/workload.ts
-priority: high
+priority: low
 type: enhancement
 ordinal: 261000
 ---
@@ -40,4 +40,6 @@ Direction: an opt-in flag (for example `--with-extensions <list>` or `--agent-di
 2026-12-08 correction: pi-claude-bridge has been bundled with pi-gui since TASK-158 (PR #34). The user's settings.json also lists its own copy, which takes precedence over the bundled one. The workload has neither, because apps/desktop/electron/main.ts:985 leaves the bundled bridge out when PI_APP_TEST_MODE is set, unless PI_APP_TEST_CLAUDE_BRIDGE=1. Even with the bridge loaded, a scripted run would not stream through it without a real `claude` call (auth and cost), so this part may need a stand-in that streams through the bridge's code path.
 
 2026-12-08 approach (switches that already exist): (1) Bundled MCP servers: set `PI_APP_TEST_BUNDLED_MCP_SERVERS` to a JSON object of name -> `true` to use the real entry (see apps/desktop/electron/mcp/bundled-mcp-servers.ts). chrome-devtools and backlog run locally. vercel, cloudflare and openrouter are remote and need sign-in, so they may need local stand-ins. (2) Claude bridge: `PI_APP_TEST_CLAUDE_BRIDGE=1` loads the bundled bridge in test mode (apps/desktop/electron/main.ts:985). Point `PI_GUI_CLAUDE_EXECUTABLE` (from pi-gui's bridge patch, TASK-158) at a fake `claude` script that replays recorded stream-json output, and have the workload use claude-bridge models. The bridge's full streaming path then runs in main with no sign-in and no cost. Assumption to spike first: the Agent SDK accepts a scripted executable that speaks its stream-json protocol. (3) The workload report should list which of these were on. Timing: the 'before TASK-147' baseline must be taken with this in place, and TASK-147 (PR #49) is still a draft waiting on TASK-214, so there is time.
+
+2026-12-08: the user decided not to do this for the TASK-147 comparison. Before and after are measured with two real working sessions with the probe on instead.
 <!-- SECTION:NOTES:END -->
