@@ -1906,16 +1906,6 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 >
                   {stageTitle.title}
                 </span>
-                {mark ? (
-                  <span
-                    className="session-row__model-mark"
-                    data-model-mark={mark}
-                    role="img"
-                    aria-label={MODEL_MARK_LABEL[mark]}
-                  >
-                    <ModelMarkGlyph mark={mark} />
-                  </span>
-                ) : null}
               </span>
               {stageTitle.backlogTask && backlogLinked ? (
                 <span
@@ -1933,6 +1923,16 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               ) : null}
             </span>
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
+            {mark ? (
+              <span
+                className="session-row__model-mark"
+                data-model-mark={mark}
+                role="img"
+                aria-label={MODEL_MARK_LABEL[mark]}
+              >
+                <ModelMarkGlyph mark={mark} />
+              </span>
+            ) : null}
           </button>
           {stageTitle.backlogTask && backlogLinked ? (
             <button
