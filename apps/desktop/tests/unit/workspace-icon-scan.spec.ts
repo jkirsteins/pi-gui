@@ -139,6 +139,21 @@ test("a huge folder does not stall the scan", async () => {
   entries = 0;
   await scanWorkspaceIcons(appIcons, { openDirectory: countingOpen, maxEntries: 5 });
   expect(entries).toBeLessThanOrEqual(5);
+
+  // Two sibling sets: the budget must also hold after an inner walk spends the last slot.
+  const siblings = await project(
+    Object.fromEntries(
+      ["One", "Two"].flatMap((name) =>
+        Array.from({ length: 12 }, (_, i) => [
+          `App/Assets.xcassets/${name}.appiconset/icon-${i}.png`,
+          "png",
+        ]),
+      ),
+    ),
+  );
+  entries = 0;
+  await scanWorkspaceIcons(siblings, { openDirectory: countingOpen, maxEntries: 5 });
+  expect(entries).toBeLessThanOrEqual(5);
 });
 
 test("files over the size limit are ignored", async () => {

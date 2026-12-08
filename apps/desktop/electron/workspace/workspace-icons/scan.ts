@@ -98,6 +98,11 @@ export async function scanWorkspaceIcons(
   const found: WorkspaceIconCandidate[] = [];
   let visited = 0;
   const budgetLeft = () => visited < maxEntries;
+  /** Lists a folder's entries while the budget lasts, checking it before each entry is read. */
+  const withinBudget = <T>(entries: AsyncIterable<T>) =>
+    takeWhileBudget(entries, budgetLeft, () => {
+      visited += 1;
+    });
 
   /** A regular, non-symlinked project file within the size limit (1 MiB for SVG). */
   const usable = async (relativePath: string) =>
@@ -134,9 +139,7 @@ export async function scanWorkspaceIcons(
       const directoryName = directory.relative[directory.relative.length - 1]?.toLowerCase() ?? "";
       const parentName = directory.relative[directory.relative.length - 2]?.toLowerCase() ?? "";
       try {
-        for await (const entry of handle) {
-          visited += 1;
-          if (!budgetLeft()) break;
+        for await (const entry of withinBudget(handle)) {
           const name = entry.name;
           const lower = name.toLowerCase();
           const relative = [...directory.relative, name];
@@ -149,10 +152,7 @@ export async function scanWorkspaceIcons(
                 projectReal,
                 maxFileBytes,
                 openDirectory,
-                takeEntry: () => {
-                  visited += 1;
-                  return budgetLeft();
-                },
+                withinBudget,
               });
               if (icon) await add([...relative, icon], "appiconset");
               continue;
@@ -275,11 +275,11 @@ async function resolveAppIcon(
     readonly projectReal: string;
     readonly maxFileBytes: number;
     readonly openDirectory: (path: string) => Promise<Dir>;
-    /** Counts one listed entry against the scan's entry budget; false once it is spent. */
-    readonly takeEntry: () => boolean;
+    /** Lists entries while the scan's entry budget lasts. */
+    readonly withinBudget: <T>(entries: AsyncIterable<T>) => AsyncIterable<T>;
   },
 ): Promise<string | undefined> {
-  const { projectReal, maxFileBytes, openDirectory, takeEntry } = io;
+  const { projectReal, maxFileBytes, openDirectory, withinBudget } = io;
   const sizeOf = (filename: string) =>
     projectFileSize(projectReal, `${setRelative}/${filename}`, maxFileBytes);
   let best: { readonly filename: string; readonly pixels: number } | undefined;
@@ -303,13 +303,16 @@ async function resolveAppIcon(
   let largest: { readonly filename: string; readonly bytes: number } | undefined;
   try {
     const handle = await openDirectory(setPath);
-    for await (const entry of handle) {
-      if (!takeEntry()) break;
-      if (!entry.isFile() || !/\.(png|jpe?g)$/i.test(entry.name)) continue;
-      const size = await sizeOf(entry.name);
-      if (size !== undefined && (!largest || size > largest.bytes)) {
-        largest = { filename: entry.name, bytes: size };
+    try {
+      for await (const entry of withinBudget(handle)) {
+        if (!entry.isFile() || !/\.(png|jpe?g)$/i.test(entry.name)) continue;
+        const size = await sizeOf(entry.name);
+        if (size !== undefined && (!largest || size > largest.bytes)) {
+          largest = { filename: entry.name, bytes: size };
+        }
       }
+    } finally {
+      await handle.close().catch(() => undefined);
     }
   } catch {
     return undefined;
@@ -536,4 +539,23 @@ function insideProject(path: string): string | undefined {
     }
   }
   return parts.length > 0 ? parts.join("/") : undefined;
+}
+
+/**
+ * Yields entries while `budgetLeft` allows another one. The budget is checked before each entry
+ * is read, so a spent budget never pulls one more entry from the folder; `counted` runs for each
+ * entry actually read.
+ */
+async function* takeWhileBudget<T>(
+  entries: AsyncIterable<T>,
+  budgetLeft: () => boolean,
+  counted: () => void,
+) {
+  const iterator = entries[Symbol.asyncIterator]();
+  while (budgetLeft()) {
+    const next = await iterator.next();
+    if (next.done) return;
+    counted();
+    yield next.value;
+  }
 }
