@@ -85,31 +85,42 @@ const ofType = <T extends LagRecord["type"]>(records: readonly LagRecord[], type
 const summariesOf = (records: readonly LagRecord[], process: "main" | "renderer") =>
   ofType(records, "summary").filter((summary: LagSummaryRecord) => summary.process === process);
 
-/** Calls per section in the summaries written at or after `since`, which include the work done since then. */
-function callsSince(
-  records: readonly LagRecord[],
-  process: "main" | "renderer",
-  since: number,
-): Map<string, number> {
-  const calls = new Map<string, number>();
-  for (const summary of summariesOf(records, process)) {
-    if (summary.at < since) continue;
-    for (const [name, entry] of Object.entries(summary.sections)) {
-      calls.set(name, (calls.get(name) ?? 0) + entry.calls);
-    }
-  }
-  return calls;
+/**
+ * With the summary interval this long, no periodic summary is written during a test, so the
+ * summary the app writes when it quits is the one next summary and covers the whole scenario.
+ */
+const ONE_SUMMARY_ENV = {
+  PI_GUI_LAG_PROBE: "1",
+  PI_APP_TEST_LAG_PROBE_INTERVAL_MS: "3600000",
+} as const;
+
+/** Runs the scenario, quits the app, and returns the one summary each process wrote at quit. */
+async function summariesAfterQuit(
+  body: (scene: Scene) => Promise<void>,
+  options?: { pairs?: number },
+): Promise<{ main: LagSummaryRecord; renderer: LagSummaryRecord }> {
+  let userDataDir = "";
+  await withScene(
+    ONE_SUMMARY_ENV,
+    async (scene) => {
+      userDataDir = scene.userDataDir;
+      await body(scene);
+    },
+    options,
+  );
+  const records = await readRecordings(userDataDir);
+  const main = summariesOf(records, "main");
+  const renderer = summariesOf(records, "renderer");
+  expect(main, "one main summary").toHaveLength(1);
+  // A window's page that unloads before the app is used also writes one; the last is the quit one.
+  expect(renderer.length, "a renderer summary").toBeGreaterThan(0);
+  return { main: main[0] as LagSummaryRecord, renderer: renderer.at(-1) as LagSummaryRecord };
 }
 
-/** Names that have no call yet in summaries written since the action started. */
-async function missingSections(
-  records: () => Promise<LagRecord[]>,
-  process: "main" | "renderer",
-  since: number,
-  wanted: readonly string[],
-): Promise<string[]> {
-  const calls = callsSince(await records(), process, since);
-  return wanted.filter((name) => (calls.get(name) ?? 0) < 1);
+/** Fails unless this one summary holds every wanted section with at least one call. */
+function expectSections(summary: LagSummaryRecord, wanted: readonly string[]): void {
+  const missing = wanted.filter((name) => (summary.sections[name]?.calls ?? 0) < 1);
+  expect(missing, "sections missing from the summary").toEqual([]);
 }
 
 async function selectSeeded(window: Page): Promise<void> {
@@ -243,48 +254,42 @@ test.describe("lag probe in the app", () => {
   });
 
   test("IPC, driver, catalog and state work is timed", async () => {
-    await withProbe(async ({ window, records }) => {
-      const since = Date.now();
+    const { main } = await summariesAfterQuit(async ({ window }) => {
       await startThreadFromSurface(window, { prompt: "Probe thread" });
       await selectSeeded(window);
-      await expect
-        .poll(() =>
-          missingSections(records, "main", since, [
-            "ipc:pi-gui:select-session",
-            "driver:createSession",
-            "catalog:sessions.upsertSession",
-            "state.emit",
-            "state.project",
-            "state.refresh",
-            "state.push",
-          ]),
-        )
-        .toEqual([]);
     });
+    expectSections(main, [
+      "ipc:pi-gui:select-session",
+      "driver:createSession",
+      "catalog:sessions.upsertSession",
+      "state.emit",
+      "state.project",
+      "state.refresh",
+      "state.push",
+    ]);
   });
 
   test("persistence, git, orchestration and probe work is timed", async () => {
-    await withProbe(async ({ window, records }) => {
-      // Opening the project (workspace sync) is part of the scenario, so count from the start.
-      const since = 0;
+    const { main: summary } = await summariesAfterQuit(async ({ window, rig }) => {
       await startThreadFromSurface(window, { prompt: "Say hello" });
-      await expect
-        .poll(async () => {
-          const missing = await missingSections(records, "main", since, [
-            "ui-state.write",
-            "git.capture",
-            "orchestration.project",
-            "workspace.sync",
-            "probe.flush",
-          ]);
-          const calls = callsSince(await records(), "main", since);
-          const sessionEvent = [...calls].some(
-            ([name, count]) => name.startsWith("session-event:") && count > 0,
-          );
-          return sessionEvent ? missing : [...missing, "session-event:*"];
-        })
-        .toEqual([]);
+      await expect(
+        window
+          .locator(".timeline-item--assistant .message__content")
+          .filter({ hasText: "Scripted answer." }),
+      ).toBeVisible();
+      expect(rig.server.requests.length).toBeGreaterThan(0);
     });
+    expectSections(summary, [
+      "ui-state.write",
+      "git.capture",
+      "orchestration.project",
+      "workspace.sync",
+      "probe.flush",
+    ]);
+    const sessionEvents = Object.entries(summary.sections).filter(
+      ([name, entry]) => name.startsWith("session-event:") && entry.calls > 0,
+    );
+    expect(sessionEvents.length).toBeGreaterThan(0);
   });
 
   test("the main summary has event-loop delay and probe cost", async () => {
@@ -359,30 +364,21 @@ test.describe("lag probe in the app", () => {
   });
 
   test("render and transcript sections are recorded", async () => {
-    await withProbe(
-      async ({ window, records }) => {
+    const { main, renderer } = await summariesAfterQuit(
+      async ({ window }) => {
         const selected = await window.locator(".chat-header__title").innerText();
-        const other = selected === SEEDED_TITLE ? SECOND_SEEDED_TITLE : SEEDED_TITLE;
-        const since = Date.now();
-        await selectSession(window, other);
-        await expect
-          .poll(async () => [
-            ...(await missingSections(records, "renderer", since, [
-              "render:app",
-              "render:sidebar",
-              "render:timeline",
-              "render:composer",
-              "ipc:pi-gui:selected-transcript-changed",
-            ])),
-            ...(await missingSections(records, "main", since, [
-              "transcript.build",
-              "transcript.push",
-            ])),
-          ])
-          .toEqual([]);
+        await selectSession(window, selected === SEEDED_TITLE ? SECOND_SEEDED_TITLE : SEEDED_TITLE);
       },
       { pairs: 20 },
     );
+    expectSections(renderer, [
+      "render:app",
+      "render:sidebar",
+      "render:timeline",
+      "render:composer",
+      "ipc:pi-gui:selected-transcript-changed",
+    ]);
+    expectSections(main, ["transcript.build", "transcript.push"]);
   });
 
   test("a slow key press is recorded with its target", async () => {
