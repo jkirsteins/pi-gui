@@ -411,7 +411,7 @@ export class DesktopAppStore {
           console.warn("[app-store] refresh after a workspace icon change failed", error);
         });
       },
-      rasterFallback: decodeWithElectron,
+      decodeRaster: decodeWithElectron,
       ...(options.onWorkspaceIconScan ? { onScan: options.onWorkspaceIconScan } : {}),
     });
     this.initialWorkspacePaths = options.initialWorkspacePaths;
