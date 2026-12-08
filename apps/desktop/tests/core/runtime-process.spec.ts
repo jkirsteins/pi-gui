@@ -402,8 +402,11 @@ test("quitting the app ends every runtime process", async () => {
     await runTool(rig, "Quit A", "report_pid");
     await createNamedThread(rig.window, "Quit B");
     await runTool(rig, "Quit B", "report_pid");
+    const blockedPid = await familyPid(rig, "Quit B");
     await writeFile(gate, "");
     await send(rig.window, `tool spin_until_released ${JSON.stringify({ gate })}`);
+    // B's process is blocked in the busy loop: it no longer answers main.
+    await expect(status(rig.window)).toContainText("pi is busy");
     await expect
       .poll(async () => (await processes(rig.harness)).filter((p) => p.kind === "family").length)
       .toBe(2);
@@ -411,6 +414,8 @@ test("quitting the app ends every runtime process", async () => {
       .poll(async () => (await processes(rig.harness)).some((p) => p.kind === "workspace"))
       .toBe(true);
     const pids = (await processes(rig.harness)).map((entry) => entry.pid);
+    expect(pids).toContain(blockedPid);
+    expect(existsSync(gate)).toBe(true);
     await rig.harness.close();
     for (const pid of pids) await expect.poll(() => alive(pid)).toBe(false);
   } finally {
@@ -697,6 +702,8 @@ test("a family that keeps crashing stops restarting and offers Restart", async (
     await writeFile(crashFile, "");
     await send(rig.window, "tool crash_runtime");
     await expect(status(rig.window)).toContainText("The pi runtime keeps crashing");
+    // Three crashes in a row: the tool's, then two restarts that crashed while starting.
+    expect(await readLines(rig.file("crashes.log"))).toHaveLength(3);
     await expect(rig.window.getByRole("button", { name: "Restart", exact: true })).toBeVisible();
     expect(
       (await processes(rig.harness)).some((entry) =>

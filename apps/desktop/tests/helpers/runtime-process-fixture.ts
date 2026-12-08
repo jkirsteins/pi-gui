@@ -28,7 +28,10 @@ export default function fixture(pi) {
   record("loads.log", "load " + process.pid);
   const instanceId = randomUUID();
   pi.on("session_start", () => {
-    if (dir && existsSync(join(dir, "crash"))) process.abort();
+    if (dir && existsSync(join(dir, "crash"))) {
+      record("crashes.log", "crash " + process.pid);
+      process.abort();
+    }
   });
   pi.on("session_shutdown", () => record("shutdowns.log", "shutdown " + process.pid));
   const tool = (name, properties, run) =>
@@ -48,6 +51,7 @@ export default function fixture(pi) {
     return text("released");
   });
   tool("crash_runtime", {}, () => {
+    record("crashes.log", "crash " + process.pid);
     process.abort();
   });
   // Records that it runs, then aborts the process once the file named go exists, without blocking.

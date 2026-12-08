@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import type { RuntimeProcessHandle } from "@pi-gui/pi-sdk-driver/process";
 import {
   BUSY_AFTER_MS,
-  CRASH_LIMIT,
   HEARTBEAT_INTERVAL_MS,
   INTERRUPTED_NOTE,
   RuntimeRouter,
@@ -690,8 +689,14 @@ test("three crashes in a row with no completed turn stop automatic restarts", as
   const world = new World();
   const router = world.makeRouter();
   await open(world, "a");
-  for (let index = 0; index < CRASH_LIMIT; index += 1) await crashFamily(world, "a");
-  expect(world.processes()).toHaveLength(CRASH_LIMIT);
+  // The first and second crash are followed by a new process each.
+  await crashFamily(world, "a");
+  await crashFamily(world, "a");
+  expect(world.processes()).toHaveLength(3);
+  expect(router.statusOf(ref("a"))).toBeUndefined();
+  // The third crash in a row starts no fourth process.
+  await crashFamily(world, "a");
+  expect(world.processes()).toHaveLength(3);
   expect(router.statusOf(ref("a"))).toBe("crashLoop");
   expect(router.processes()).toEqual([]);
   await expect(router.request(ref("a"), "sendUserMessage", [])).rejects.toMatchObject({
@@ -700,7 +705,7 @@ test("three crashes in a row with no completed turn stop automatic restarts", as
 
   router.restart(ref("a"));
   await flush();
-  expect(world.processes()).toHaveLength(CRASH_LIMIT + 1);
+  expect(world.processes()).toHaveLength(4);
   expect(router.statusOf(ref("a"))).toBeUndefined();
   expect(router.crashCountOf(ref("a"))).toBe(0);
 });
