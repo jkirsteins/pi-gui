@@ -6,6 +6,13 @@ import type {
   ExtensionViewMessage,
   ExtensionViewCatalogChange,
 } from "../contracts/extension-views";
+import type {
+  BacklogChange,
+  BacklogRepository,
+  BacklogResult,
+  BacklogTaskDetail,
+  BacklogTaskList,
+} from "../contracts/backlog";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { PRELOAD_DEV_RELOAD_MARKER } from "./dev-reload-preload-probe";
 import {
@@ -161,6 +168,20 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<ExtensionActionEffect | null>,
   getTurnChanges: (input: TurnChangesInput) =>
     ipcRenderer.invoke(desktopIpc.getTurnChanges, input) as Promise<TurnChangesResult>,
+  listBacklogRepositories: (input: { readonly counts: boolean }) =>
+    ipcRenderer.invoke(desktopIpc.listBacklogRepositories, input) as Promise<BacklogRepository[]>,
+  getBacklogTasks: (input: { readonly repositoryId: string }) =>
+    ipcRenderer.invoke(desktopIpc.getBacklogTasks, input) as Promise<
+      BacklogResult<BacklogTaskList>
+    >,
+  getBacklogTask: (input: { readonly repositoryId: string; readonly taskId: string }) =>
+    ipcRenderer.invoke(desktopIpc.getBacklogTask, input) as Promise<
+      BacklogResult<BacklogTaskDetail>
+    >,
+  watchBacklog: (input: { readonly repositoryId: string | null }) =>
+    ipcRenderer.invoke(desktopIpc.watchBacklog, input) as Promise<void>,
+  onBacklogChanged: (listener: (event: BacklogChange) => void) =>
+    subscribeIpc(desktopIpc.backlogChanged, listener),
   getReview: (input: GetReviewInput) =>
     ipcRenderer.invoke(desktopIpc.getReview, input) as Promise<ReviewResult>,
   getReviewFile: (input: ReviewFileInput) =>

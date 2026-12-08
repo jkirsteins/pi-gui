@@ -10,7 +10,16 @@ export type {
 } from "./extension-ui-state.js";
 export type { BuiltinExtension } from "./builtin-extensions.js";
 export { findBuiltinExtension } from "./builtin-extensions.js";
-export type { BundledMcpServer, BundledMcpServers } from "./bundled-mcp-extension.js";
+export type {
+  BundledMcpServer,
+  BundledMcpServers,
+  SharedMcpScope,
+  SharedMcpServer,
+  SharedMcpServerAddress,
+  SharedMcpServerOffer,
+  SharedMcpServerRequest,
+  SharedMcpServersLost,
+} from "./bundled-mcp-extension.js";
 export {
   BUNDLED_CLAUDE_BRIDGE_NAME,
   bundledClaudeBridge,

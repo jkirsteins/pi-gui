@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type {
   SessionCatalogEntry,
   WorkspaceCatalogEntry,
@@ -147,6 +149,7 @@ export function buildWorkspaceRecords(
           (worktree) =>
             worktree.kind === "primary" && worktree.workspaceId === workspace.workspaceId,
         ),
+      usesOpenSpec: existsSync(join(workspace.path, "openspec", "config.yaml")),
       ...(rootWorkspaceId
         ? {
             rootWorkspaceId,

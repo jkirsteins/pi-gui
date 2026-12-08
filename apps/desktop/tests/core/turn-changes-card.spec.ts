@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import {
   commitAllInGitRepo,
@@ -12,6 +14,8 @@ import {
   writeProjectExtension,
   reviewScopeButton,
 } from "../helpers/electron-app";
+
+const execFileAsync = promisify(execFile);
 
 // A local scripted provider: "edit files" writes seven files through Pi's real write tool in
 // one assistant message, and "just talk" answers without touching the checkout.
@@ -84,6 +88,8 @@ test("a turn that edits files gets a changes card whose rows open that file's di
     }),
   );
   await initGitRepo(workspacePath);
+  // The bundled lifecycle plugin asks to set up OpenSpec on a thread's first input; decline it.
+  await execFileAsync("git", ["config", "--local", "lifecycle.setup", "declined"], { cwd: workspacePath });
   await writeFile(join(workspacePath, "a.txt"), "line one\nold line\n");
   await mkdir(join(workspacePath, "src", "nested"), { recursive: true });
   await writeProjectExtension(workspacePath, "turn-changes.ts", providerExtension);

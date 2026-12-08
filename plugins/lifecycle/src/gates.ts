@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
 import { parseChange } from "./spec.ts";
-import { taskDir } from "./state.ts";
+import { planPath, taskDir } from "./state.ts";
 
 export interface GateResult {
   ok: boolean;
@@ -72,6 +72,16 @@ export async function designToBuild(root: string, change: string, exec: Exec): P
     }
   }
   return result(failures);
+}
+
+/** A Plan task needs a plan file with something in it. Nothing else about it is checked. */
+export function planToBuild(root: string): GateResult {
+  const path = planPath(root);
+  const name = relative(root, path);
+  if (!existsSync(path)) return result([`There is no plan file at ${name}.`]);
+  if (readFileSync(path, "utf8").trim() === "")
+    return result([`The plan file ${name} is blank. Write the plan in it.`]);
+  return result([]);
 }
 
 /** Work never sits only on this machine: clean tree, branch on the remote, pull request open. */

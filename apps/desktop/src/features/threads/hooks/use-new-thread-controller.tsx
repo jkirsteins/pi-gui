@@ -36,6 +36,8 @@ import type { SettingsSection } from "../../settings/settings-view";
 import { useMentionMenu } from "../../conversation/hooks/use-mention-menu";
 import { useSlashMenu } from "../../conversation/hooks/use-slash-menu";
 import { resolveRepoWorkspaceId } from "../../../../contracts/workspace-roots";
+import { TASK_KIND_FLAG } from "../../../../contracts/extension-flags";
+import { showsTaskKindChoice, type TaskKind } from "../task-kind-choice";
 
 interface UseNewThreadControllerParams {
   readonly api: PiDesktopApi | undefined;
@@ -72,6 +74,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const [thinkingLevel, setThinkingLevel] = useState<string | undefined>();
   // Flag edits on this surface, laid over the workspace's remembered defaults.
   const [extensionFlagEdits, setExtensionFlagEdits] = useState<ExtensionFlagValues>({});
+  const [taskKind, setTaskKind] = useState<TaskKind>("spec");
   const [composerError, setComposerError] = useState<string | undefined>();
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const previousActiveViewRef = useRef<AppView | null>(null);
@@ -101,9 +104,24 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     () => ({ ...workspaceFlagDefaults, ...extensionFlagEdits }),
     [workspaceFlagDefaults, extensionFlagEdits],
   );
+  const taskKindChoiceShown = showsTaskKindChoice({
+    environment,
+    usesOpenSpec: workspace?.usesOpenSpec ?? false,
+    runtime,
+  });
   const setExtensionFlag = useCallback((name: string, value: boolean | string) => {
     setExtensionFlagEdits((current) => ({ ...current, [name]: value }));
   }, []);
+  const flagControls = useMemo(
+    () => ({
+      extensionFlags,
+      onSetExtensionFlag: setExtensionFlag,
+      showTaskKindChoice: taskKindChoiceShown,
+      taskKind,
+      onSelectTaskKind: setTaskKind,
+    }),
+    [extensionFlags, setExtensionFlag, taskKind, taskKindChoiceShown],
+  );
   const modelOnboarding = deriveModelOnboardingState(runtime, {
     provider: resolvedProvider,
     modelId: resolvedModelId,
@@ -184,6 +202,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setModelId(undefined);
       setThinkingLevel(undefined);
       setExtensionFlagEdits({});
+      setTaskKind("spec");
       setComposerError(undefined);
     },
     [rootWorkspace?.id, rootWorkspaceOptions, snapshot, visibleWorkspaces],
@@ -216,6 +235,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     setModelId(undefined);
     setThinkingLevel(undefined);
     setExtensionFlagEdits({});
+    setTaskKind("spec");
     setComposerError(undefined);
   }, []);
 
@@ -312,6 +332,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setComposerError("/tree is only available inside an existing session.");
       return;
     }
+    const flags =
+      taskKindChoiceShown && taskKind === "plan"
+        ? { ...extensionFlags, [TASK_KIND_FLAG]: "plan" }
+        : extensionFlags;
     const input: StartThreadInput = {
       rootWorkspaceId,
       environment,
@@ -320,7 +344,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       provider: resolvedProvider,
       modelId: resolvedModelId,
       thinkingLevel: resolvedThinkingLevel,
-      ...(Object.keys(extensionFlags).length > 0 ? { extensionFlags } : {}),
+      ...(Object.keys(flags).length > 0 ? { extensionFlags: flags } : {}),
     };
     startingGenerationRef.current = generation;
     void updateSnapshot(setSnapshot, () => api.startThread(input))
@@ -334,6 +358,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         setModelId(undefined);
         setThinkingLevel(undefined);
         setExtensionFlagEdits({});
+        setTaskKind("spec");
         setEnvironment("worktree");
       })
       .catch((error: unknown) => {
@@ -356,6 +381,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     resolvedThinkingLevel,
     rootWorkspaceId,
     setSnapshot,
+    taskKind,
+    taskKindChoiceShown,
   ]);
 
   const handleComposerPaste = useCallback(
@@ -460,11 +487,11 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     if (!snapshot) {
       return;
     }
-    if (
-      snapshot.activeView === "new-thread" &&
-      previousActiveViewRef.current !== "new-thread" &&
-      !openedInAppRef.current
-    ) {
+    const entering =
+      snapshot.activeView === "new-thread" && previousActiveViewRef.current !== "new-thread";
+    // Every way into New thread starts on Spec, including main opening it after an archive.
+    if (entering) setTaskKind("spec");
+    if (entering && !openedInAppRef.current) {
       const nextRootWorkspaceId = resolveRepoWorkspaceId(
         snapshot.workspaces,
         selectedWorkspace?.id,
@@ -491,8 +518,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
-      extensionFlags,
-      setExtensionFlag,
+      flagControls,
       modelOnboarding,
       slashMenu,
       mentionMenu,
@@ -526,8 +552,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
-      extensionFlags,
-      setExtensionFlag,
+      flagControls,
       modelOnboarding,
       slashMenu,
       mentionMenu,

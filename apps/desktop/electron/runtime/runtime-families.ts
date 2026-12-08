@@ -731,6 +731,17 @@ export class RuntimeRouter {
     }
   }
 
+  private sharedMcpLostGeneration = 0;
+
+  /** Main's MCP hub was lost: tells every running process, now and on its next start. */
+  sharedMcpServersLost(): void {
+    this.sharedMcpLostGeneration += 1;
+    const update = { sharedMcpLostGeneration: this.sharedMcpLostGeneration };
+    for (const family of [...this.families.values(), ...(this.workspace ? [this.workspace] : [])]) {
+      if (family.process?.ready) family.process.client.sendConfig(update);
+    }
+  }
+
   /** Whether any family shows a status now. */
   hasStatus(): boolean {
     return [...this.families.values()].some(

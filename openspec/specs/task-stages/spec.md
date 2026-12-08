@@ -85,13 +85,13 @@ The system SHALL re-check readiness with `gh pr view` each time a lead turn sett
 
 ### Requirement: Entering done stands the task down
 
-When a lead's task enters done, the system SHALL, without any agent tool call, stop every running thread the lead started (directly or further down), complete the active scheduled tasks created by or targeting the lead or those threads, and then archive those threads. The lead SHALL keep running, stay open and stay selected.
+When a lead's task enters done, the system SHALL, without any agent tool call, stop every running thread the lead started (directly or further down), complete the active scheduled tasks created by or targeting the lead or those threads, and then archive those threads, which deletes their scheduled tasks (thread-archive). The lead SHALL keep running, stay open and stay selected.
 
 #### Scenario: Babysitter mid-run at merge
 
-- **WHEN** a lead has started an idle implementer and a PR Babysitter that is mid-run with an active 10-minute wake-up, the babysitter runs `git push` after the pull request is merged, and the lead then moves the task to done
-- **THEN** the babysitter's push is refused, the babysitter is stopped and idle, its wake-up is completed (not paused), the implementer and the babysitter are both archived, the lead is not archived and is still the selected thread, and the lead's `set_stage` call reports the stage as done
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/task-done-stand-down.spec.ts -g "entering done stops and archives the task's workers and completes their schedules"`
+- **WHEN** a lead has started an idle implementer and a PR Babysitter that is mid-run with an active 10-minute wake-up, the lead has a scheduled task of its own with a new-thread target, the babysitter runs `git push` after the pull request is merged, and the lead then moves the task to done
+- **THEN** the babysitter's push is refused, the babysitter is stopped and idle, the implementer and the babysitter are both archived, the babysitter's wake-up no longer exists, the lead's own scheduled task is completed with no next run time, the lead is not archived and is still the selected thread, and the lead's `set_stage` call reports the stage as done
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/task-done-stand-down.spec.ts -g "entering done stops and archives the task's workers and deletes their schedules"`
 
 #### Scenario: Other threads are left alone
 

@@ -33,7 +33,13 @@ export type RuntimeToMain =
 /** Values main owns and the driver reads synchronously while a session loads. */
 export interface RuntimeConfigUpdate {
   disabledBuiltins?: readonly string[];
-  bundledMcpServers?: readonly { readonly name: string; readonly config: unknown }[];
+  bundledMcpServers?: readonly {
+    readonly name: string;
+    readonly config: unknown;
+    readonly scope?: string;
+  }[];
+  /** Raised each time main's MCP hub is lost; sessions then drop its addresses. */
+  sharedMcpLostGeneration?: number;
   extensionFlagValues?: Readonly<Record<string, Readonly<Record<string, boolean | string>>>>;
 }
 

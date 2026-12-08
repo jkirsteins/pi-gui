@@ -21,8 +21,7 @@ import { useTimelineViewport } from "../features/conversation/hooks/use-timeline
 import { buildDisplayTimelineItems } from "../features/conversation/timeline-turns";
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
-import { ComposerPanel } from "../features/conversation/composer-panel";
-import { RuntimeStatusLine } from "../features/conversation/runtime-status-line";
+import { ComposerPanel, RuntimeStatusLine } from "../features/conversation/composer-panel";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
@@ -69,6 +68,8 @@ import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
+import { EmptyCanvas } from "./empty-canvas";
+import { useBacklogIntegration } from "../features/backlog/use-backlog-integration";
 import { ScheduledTasksView } from "../features/scheduled-tasks/scheduled-tasks-view";
 import {
   ScheduledTaskEditor,
@@ -762,6 +763,13 @@ export default function App() {
     if (!restoreTopmostDialogFocus()) composerRef.current?.focus();
   }, [selectedSessionKey, snapshot?.activeView]);
 
+  const backlog = useBacklogIntegration(api, snapshot, selectedWorkspace, selectedSession, {
+    newThread,
+    flushComposerDraft,
+    setActiveView,
+    openThread: (target) => selectThreadRef.current(target),
+  });
+
   if (!api || desktop.view.kind !== "ready" || !snapshot) {
     return (
       <DesktopStartupSurface
@@ -1015,6 +1023,7 @@ export default function App() {
             ),
           )}
           onSetActiveView={setActiveView}
+          backlog={{ ...backlog.sidebar, openTask: sidebarDrawer.thenDismiss(backlog.openTask) }}
           onOpenSkills={openSkills}
           onOpenSettings={openSettings}
           onArchiveSession={threadMenu.archive}
@@ -1047,6 +1056,7 @@ export default function App() {
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
+          {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions
               workspaceId={selectedWorkspace.id}
@@ -1082,7 +1092,9 @@ export default function App() {
         ) : null}
 
         <>
-          {snapshot.activeView === "scheduled" ? (
+          {snapshot.activeView === "backlog" ? (
+            backlog.view
+          ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}
               lastError={snapshot.lastError}
@@ -1132,8 +1144,7 @@ export default function App() {
                   newThread.setModelId(modelId);
                 }}
                 onSetThinking={newThread.setThinkingLevel}
-                extensionFlags={newThread.extensionFlags}
-                onSetExtensionFlag={newThread.setExtensionFlag}
+                {...newThread.flagControls}
                 onOpenModelSettings={(section) => openSettings(newThread.workspace?.id, section)}
                 onComposerKeyDown={newThread.handleComposerKeyDown}
                 onComposerPaste={newThread.handleComposerPaste}
@@ -1320,16 +1331,7 @@ export default function App() {
               }
             />
           ) : (
-            <section className="canvas canvas--empty">
-              <div className="empty-panel">
-                <div className="session-header__eyebrow">Workspace</div>
-                <h1>Open a folder to start</h1>
-                <p>
-                  Add project folders, group sessions under them, and jump between threads from the
-                  sidebar.
-                </p>
-              </div>
-            </section>
+            <EmptyCanvas />
           )}
         </>
         {sidePanelVisible && selectedWorkspace && selectedSession ? (

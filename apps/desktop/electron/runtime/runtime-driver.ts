@@ -28,7 +28,6 @@ import type {
   SessionMessageInput,
   SessionQueuedMessage,
   SessionRef,
-  SessionRunOutcome,
   SessionSnapshot,
   SessionTreeSnapshot,
   Unsubscribe,
@@ -104,11 +103,8 @@ export class RuntimeDriver {
     return this.forSession(ref, "archiveSession", ref);
   }
 
-  archiveSessionIfIdle(
-    ref: SessionRef,
-    expect?: { readonly lastRunOutcome?: SessionRunOutcome },
-  ): Promise<void> {
-    return this.forSession(ref, "archiveSessionIfIdle", ref, expect);
+  archiveSessionIfIdle(ref: SessionRef): Promise<void> {
+    return this.forSession(ref, "archiveSessionIfIdle", ref);
   }
 
   unarchiveSession(ref: SessionRef): Promise<void> {
@@ -119,8 +115,12 @@ export class RuntimeDriver {
     return this.forSession(ref, "sendUserMessage", ref, input);
   }
 
-  replaceQueuedMessages(ref: SessionRef, messages: readonly SessionQueuedMessage[]): Promise<void> {
-    return this.forSession(ref, "replaceQueuedMessages", ref, messages);
+  replaceQueuedMessages(
+    ref: SessionRef,
+    messages: readonly SessionQueuedMessage[],
+    options?: { readonly restoresArchived?: boolean },
+  ): Promise<void> {
+    return this.forSession(ref, "replaceQueuedMessages", ref, messages, options);
   }
 
   cancelCurrentRun(ref: SessionRef): Promise<void> {

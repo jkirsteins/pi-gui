@@ -1,6 +1,7 @@
 import {
   PiSdkDriver,
   type BundledMcpServers,
+  type SharedMcpServerAddress,
   createRemoteCatalogStorage,
   createRuntimeViewHost,
   electronParentPort,
@@ -43,6 +44,10 @@ startRuntimeHost({
       isBuiltinExtensionEnabled: services.config.isBuiltinEnabled,
       bundledMcpServers: () => services.config.bundledMcpServers() as ReturnType<BundledMcpServers>,
       extensionFlagValuesForSession: (ref) => services.config.extensionFlagValuesFor(ref),
+      // Shared MCP servers run in main's hub; main gives their addresses and refuses the rest.
+      sharedMcpServer: (request) =>
+        services.callMain("mcpHub.server", [request]) as Promise<SharedMcpServerAddress>,
+      onSharedMcpServersLost: services.config.onSharedMcpServersLost,
       desktopExtensions: views.observer,
       openUrl: (url) => services.notifyMain("openUrl", [url]),
       onTurnCaptureBoundary: async (boundary, signal) => {

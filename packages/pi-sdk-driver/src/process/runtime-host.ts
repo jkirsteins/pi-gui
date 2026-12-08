@@ -31,7 +31,17 @@ export class RuntimeConfigState {
   private bundled: RuntimeConfigUpdate["bundledMcpServers"] = [];
   private flags: Readonly<Record<string, Readonly<Record<string, boolean | string>>>> = {};
 
+  private lostGeneration = 0;
+  private readonly lostListeners = new Set<() => void>();
+
   apply(update: RuntimeConfigUpdate): void {
+    if (
+      update.sharedMcpLostGeneration !== undefined &&
+      update.sharedMcpLostGeneration > this.lostGeneration
+    ) {
+      this.lostGeneration = update.sharedMcpLostGeneration;
+      for (const listener of [...this.lostListeners]) listener();
+    }
     if (update.disabledBuiltins) this.disabled = new Set(update.disabledBuiltins);
     if (update.bundledMcpServers) this.bundled = update.bundledMcpServers;
     if (update.extensionFlagValues) this.flags = { ...this.flags, ...update.extensionFlagValues };
@@ -42,6 +52,12 @@ export class RuntimeConfigState {
   bundledMcpServers(): NonNullable<RuntimeConfigUpdate["bundledMcpServers"]> {
     return this.bundled ?? [];
   }
+
+  /** Listens for main's MCP hub being lost; returns how to stop listening. */
+  onSharedMcpServersLost = (listener: () => void): (() => void) => {
+    this.lostListeners.add(listener);
+    return () => this.lostListeners.delete(listener);
+  };
 
   extensionFlagValuesFor(ref: SessionRef): Readonly<Record<string, boolean | string>> | undefined {
     return this.flags[sessionKeyOf(ref)];
