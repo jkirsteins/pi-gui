@@ -7,7 +7,7 @@ const ALWAYS_EDITABLE = ["openspec", "backlog", `.pi${sep}task`];
 const PROTECTED_FILES = [`.pi${sep}task${sep}state.json`, `.pi${sep}task${sep}workers.json`];
 
 export function isChangeSpec(rel: string): boolean {
-  const parts = rel.split(sep);
+  const parts = rel.toLowerCase().split(sep);
   return (
     parts.length >= 5 && parts[0] === "openspec" && parts[1] === "changes" && parts[3] === "specs"
   );

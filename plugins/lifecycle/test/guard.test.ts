@@ -149,6 +149,11 @@ test("after approval the designer may not edit the change's specs but may write 
       true,
     );
     assert.equal(editAllowed(stage, planPath(root), root, "designer", "plan"), true);
+    assert.equal(
+      editAllowed(stage, "/repo/wt/openspec/CHANGES/x/SPECS/a/spec.md", root, "designer"),
+      false,
+      stage,
+    );
   }
   for (const role of ["implementer", "reviewer", "babysitter", undefined] as const) {
     assert.equal(editAllowed("review", spec, root, role), true, String(role));
