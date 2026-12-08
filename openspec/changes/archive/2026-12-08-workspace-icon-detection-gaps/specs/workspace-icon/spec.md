@@ -339,4 +339,3 @@ PNG files, JPEG files, PNG entries of ICO files and the PNG that `sips` makes fr
 **Reason**: "No icon found" is no longer a final outcome. A project without an icon is scanned again at every app start, so the old scenario "A project without icons is not scanned again on restart" no longer holds.
 
 **Migration**: Replaced by "The project icon is stored and only an icon or hidden outcome is final", which keeps the storage, restart and source-deletion scenarios and states the per-start rescan.
-
