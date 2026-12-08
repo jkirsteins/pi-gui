@@ -1,3 +1,11 @@
+91c49428b27f618dadfdc877163842ff7f518514
+
+PR #55, first pass:
+
+- [ ] NOTE: The PR has one commit for all fixes; the plan called for a commit and push after each passing fix. This is a process deviation, not a defect on changed lines.
+
+Previous review history:
+
 ec3d24b86ff88eecd191971c20f7e37e519a7ee4 (PR #44, confirmation of e547d8ee and ec3d24b8)
 
 Confirmation at ec3d24b8: openai-codex/gpt-6.2-sol (high effort). Reviewed only the lines e547d8ee and ec3d24b8 changed. Both open items are resolved and I raise no new BLOCKING item. All 10 thread-archive `Verified by` commands passed as written (10/10 scenarios, including the 16 driver checks of the first scenario and the Electron checks). The driver suite passed (260/260) and so did three live Electron shell specs in composer-shell-commands.spec.ts (run, stop, queued mid-turn). Reproductions: `P="${TMPDIR%/}/pi-pr44-pass4.KhjPM2"; PROBE="$P" node "$P/probe.mts" <case>` for the old probes and `P="$(cat "${TMPDIR%/}/pi-pr44-confirm.path")"; PROBE="$P" node "$P/probe.mts" <case>` for the new ones.
