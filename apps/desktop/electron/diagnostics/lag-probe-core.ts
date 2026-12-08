@@ -495,12 +495,11 @@ export function fitBlockRecord(record: LagBlockRecord): LagBlockRecord {
   const size = (block: LagBlockRecord) => utf8Bytes(JSON.stringify(block));
   const keptTotal = (sections: readonly LagBlockSection[]) =>
     sections.reduce((total, [, self]) => total + self, 0);
-  const originalTotal = keptTotal(record.sections);
   let fitted = record;
   const withSections = (sections: LagBlockSection[]): LagBlockRecord => ({
     ...record,
     sections,
-    untagged: round(record.untagged + originalTotal - keptTotal(sections)),
+    untagged: round(Math.max(0, record.delay - keptTotal(sections))),
   });
   while (fitted.sections.length > 0 && size(fitted) > LAG_PROBE_MAX_BLOCK_BYTES) {
     const [only] = fitted.sections;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
   createLagProbe,
+  fitBlockRecord,
   tagMethodGroups,
   tagMethods,
   storeRendererBatch,
@@ -379,6 +380,55 @@ test.describe("lag probe core", () => {
     const saved = JSON.parse(line) as { windowId: number; untagged: number; sections: unknown[] };
     expect(saved.windowId).toBe(12);
     expect(saved.untagged + saved.sections.length).toBeGreaterThan(0);
+  });
+
+  test("untagged time is the delay minus the kept sections after fitting (200 and 160 gives 40)", () => {
+    const base = {
+      type: "block" as const,
+      at: 1,
+      process: "main" as const,
+      busy: false,
+      focused: true,
+    };
+    const long = `ipc:${"x".repeat(1_100)}`;
+    // Tagged time (240) exceeds the delay (200), so untagged was clamped to 0; dropping the
+    // long section leaves 160 tagged, and 40 ms are untagged.
+    const fitted = fitBlockRecord({
+      ...base,
+      delay: 200,
+      sections: [
+        ["state.push", 160],
+        [long, 80],
+      ],
+      untagged: 0,
+    });
+    expect(fitted.sections).toEqual([["state.push", 160]]);
+    expect(fitted.untagged).toBe(40);
+  });
+
+  test("a dropped section's time is never counted twice in untagged", () => {
+    const base = {
+      type: "block" as const,
+      at: 1,
+      process: "main" as const,
+      busy: false,
+      focused: true,
+    };
+    const long = `ipc:${"x".repeat(1_100)}`;
+    const dropped = fitBlockRecord({
+      ...base,
+      delay: 150,
+      sections: [
+        ["a", 100],
+        [long, 100],
+      ],
+      untagged: 0,
+    });
+    expect(dropped.sections).toEqual([["a", 100]]);
+    expect(dropped.untagged).toBe(50);
+    // A block that already fits is unchanged.
+    const fits = { ...base, delay: 100, sections: [["a", 60]] as [string, number][], untagged: 40 };
+    expect(fitBlockRecord(fits)).toEqual(fits);
   });
 
   test("the recording survives short writes without a gap", () => {
