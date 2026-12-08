@@ -354,6 +354,33 @@ test.describe("lag probe core", () => {
     expect((block?.untagged ?? 0) + tagged).toBeCloseTo(block?.delay ?? 0, 1);
   });
 
+  test("a renderer block stays within 1 KB as saved, after main adds its window id", () => {
+    const h = harness();
+    const block = {
+      type: "block",
+      at: 1_700_000_000_123.456,
+      process: "renderer",
+      delay: 120,
+      sections: [[`ipc:${"x".repeat(1_100)}`, 100]],
+      untagged: 20,
+      busy: false,
+      focused: true,
+    };
+    // The renderer's own limit leaves this record at the edge; main then adds windowId.
+    storeRendererBatch(h.probe, 12, [block]);
+    const lines: string[] = [];
+    const sink = new RecordingSink({
+      writeAt: () => undefined,
+      writeAtSync: (_position, text) => void lines.push(text),
+    });
+    sink.writeSync(blocks(h.records()).filter((record) => record.windowId === 12));
+    const line = lines.join("").trim();
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(1024);
+    const saved = JSON.parse(line) as { windowId: number; untagged: number; sections: unknown[] };
+    expect(saved.windowId).toBe(12);
+    expect(saved.untagged + saved.sections.length).toBeGreaterThan(0);
+  });
+
   test("the recording survives short writes without a gap", () => {
     const content = Buffer.alloc(200);
     const shortFs = {

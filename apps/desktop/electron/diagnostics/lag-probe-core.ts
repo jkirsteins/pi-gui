@@ -9,6 +9,7 @@ import {
   LAG_PROBE_TICK_MS,
   decodeRendererBatch,
   makeLoadSample,
+  type LagBlockRecord,
   type LagBlockSection,
   type LagLoadSample,
   type LagProbeProcess,
@@ -334,30 +335,19 @@ export class LagProbe implements LagSectionRunner {
     const ranked = [...byTag]
       .sort((a, b) => b[1].self - a[1].self)
       .slice(0, LAG_PROBE_MAX_SECTIONS_PER_BLOCK);
-    let top: LagBlockSection[] = ranked.map(([tag, slot]) => [tag, round(slot.self)]);
-    const build = (): LagRecord => ({
-      type: "block",
-      at: now,
-      process: this.options.process,
-      delay: round(delay),
-      sections: top,
-      untagged: round(Math.max(0, delay - top.reduce((total, [, self]) => total + self, 0))),
-      busy: this.latestLoad.busy,
-      focused: isFocused ? isFocused() : false,
-    });
-    const size = () => utf8Bytes(JSON.stringify(build()));
-    while (top.length > 0 && size() > LAG_PROBE_MAX_BLOCK_BYTES) {
-      const [only] = top;
-      if (top.length === 1 && only && only[0].length > 1) {
-        // One section left: cut its tag down; its time stays attributed to the shortened name.
-        const excess = size() - LAG_PROBE_MAX_BLOCK_BYTES;
-        top = [[only[0].slice(0, Math.max(1, only[0].length - excess)), only[1]]];
-        if (size() > LAG_PROBE_MAX_BLOCK_BYTES) top = [];
-      } else {
-        top = top.slice(0, -1);
-      }
-    }
-    this.push(build());
+    const top: LagBlockSection[] = ranked.map(([tag, slot]) => [tag, round(slot.self)]);
+    this.push(
+      fitBlockRecord({
+        type: "block",
+        at: now,
+        process: this.options.process,
+        delay: round(delay),
+        sections: top,
+        untagged: round(Math.max(0, delay - top.reduce((total, [, self]) => total + self, 0))),
+        busy: this.latestLoad.busy,
+        focused: isFocused ? isFocused() : false,
+      }),
+    );
   }
 
   private sampleLoad(): void {
@@ -496,6 +486,35 @@ export function timeEmitter(
       : emit(channel, ...args);
 }
 
+/**
+ * Returns the block record cut to LAG_PROBE_MAX_BLOCK_BYTES as it is written: smallest sections go
+ * first, a last long tag is shortened, and time of removed sections is counted as untagged.
+ * Call it on the final record, after every field is set.
+ */
+export function fitBlockRecord(record: LagBlockRecord): LagBlockRecord {
+  const size = (block: LagBlockRecord) => utf8Bytes(JSON.stringify(block));
+  const keptTotal = (sections: readonly LagBlockSection[]) =>
+    sections.reduce((total, [, self]) => total + self, 0);
+  const originalTotal = keptTotal(record.sections);
+  let fitted = record;
+  const withSections = (sections: LagBlockSection[]): LagBlockRecord => ({
+    ...record,
+    sections,
+    untagged: round(record.untagged + originalTotal - keptTotal(sections)),
+  });
+  while (fitted.sections.length > 0 && size(fitted) > LAG_PROBE_MAX_BLOCK_BYTES) {
+    const [only] = fitted.sections;
+    if (fitted.sections.length === 1 && only && only[0].length > 1) {
+      const excess = size(fitted) - LAG_PROBE_MAX_BLOCK_BYTES;
+      fitted = withSections([[only[0].slice(0, Math.max(1, only[0].length - excess)), only[1]]]);
+      if (size(fitted) > LAG_PROBE_MAX_BLOCK_BYTES) fitted = withSections([]);
+    } else {
+      fitted = withSections(fitted.sections.slice(0, -1));
+    }
+  }
+  return fitted;
+}
+
 /** Validates a renderer batch and stores it; a block's busy flag is the machine's at the block's time. */
 export function storeRendererBatch(probe: LagProbe, windowId: number, raw: unknown): void {
   const records = decodeRendererBatch(raw);
@@ -503,7 +522,7 @@ export function storeRendererBatch(probe: LagProbe, windowId: number, raw: unkno
   for (const record of records) {
     probe.add(
       record.type === "block"
-        ? { ...record, windowId, busy: probe.busyAt(record.at) }
+        ? fitBlockRecord({ ...record, windowId, busy: probe.busyAt(record.at) })
         : { ...record, windowId },
     );
   }
