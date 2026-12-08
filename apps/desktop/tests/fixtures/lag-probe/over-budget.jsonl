@@ -1,0 +1,4 @@
+{"type":"start","at":1700000000000,"formatVersion":1,"appVersion":"1.0.1","electronVersion":"37.10.3","platform":"darwin","cores":10,"pid":4242,"tickMs":50,"blockThresholdMs":50,"flushMs":5000,"summaryMs":30000,"loadMs":5000,"sectionCostNs":100,"load":{"load1":2.5,"cores":10,"machineCpuPct":20,"appCpuPct":8,"otherCpuPct":12,"busy":false}}
+{"type":"summary","at":1700000060000,"process":"main","intervalMs":60000,"sections":{"state.push":{"calls":1000,"total":300,"max":20}},"loopDelay":{"p50":3,"p99":20,"max":60},"probeMs":900,"sectionCalls":2000000}
+{"type":"summary","at":1700000060000,"process":"renderer","intervalMs":60000,"sections":{"render:app":{"calls":100,"total":50,"max":5}},"loopDelay":{"p50":1,"p99":5,"max":10},"probeMs":30,"sectionCalls":300000,"windowId":1}
+{"type":"end","at":1700000060100}

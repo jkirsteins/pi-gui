@@ -1,0 +1,9 @@
+{"type":"start","at":1700002000000,"formatVersion":1,"appVersion":"1.0.1","electronVersion":"37.10.3","platform":"darwin","cores":10,"pid":4242,"tickMs":50,"blockThresholdMs":50,"flushMs":5000,"summaryMs":30000,"loadMs":5000,"sectionCostNs":100,"load":{"load1":2.5,"cores":10,"machineCpuPct":20,"appCpuPct":8,"otherCpuPct":12,"busy":false}}
+{"type":"load","at":1700002005000,"load1":1.5,"cores":10,"machineCpuPct":25,"appCpuPct":10,"otherCpuPct":15,"busy":false}
+{"type":"load","at":1700002010000,"load1":2.0,"cores":10,"machineCpuPct":30,"appCpuPct":12,"otherCpuPct":18,"busy":false}
+{"type":"block","at":1700002021000,"process":"main","delay":450,"sections":[["state.push",430]],"untagged":20,"busy":false,"focused":true}
+{"type":"block","at":1700002031000,"process":"main","delay":450,"sections":[["session-event:assistantDelta",420]],"untagged":30,"busy":false,"focused":true}
+{"type":"block","at":1700002012000,"process":"renderer","delay":200,"sections":[["render:timeline",160]],"untagged":40,"busy":false,"focused":true,"windowId":1}
+{"type":"summary","at":1700002060000,"process":"main","intervalMs":60000,"sections":{"state.push":{"calls":100,"total":450,"max":450}},"loopDelay":{"p50":2,"p99":30,"max":450},"probeMs":20,"sectionCalls":200000}
+{"type":"summary","at":1700002060000,"process":"renderer","intervalMs":60000,"sections":{"render:timeline":{"calls":50,"total":160,"max":160}},"loopDelay":{"p50":1,"p99":20,"max":200},"probeMs":10,"sectionCalls":100000,"windowId":1}
+{"type":"end","at":1700002060100}

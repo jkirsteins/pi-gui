@@ -1,0 +1,132 @@
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { expect, test } from "@playwright/test";
+import { renderLagReport } from "../../electron/diagnostics/lag-report";
+import { loadRuns } from "../../scripts/lag-probe/load-runs";
+
+const fixtures = resolve(__dirname, "../fixtures/lag-probe");
+const desktopDir = resolve(__dirname, "../..");
+const jiti = resolve(desktopDir, "../../node_modules/.bin/jiti");
+
+const report = async (...inputs: string[]) => renderLagReport(await loadRuns(inputs));
+
+function reportCli(...args: string[]) {
+  return spawnSync(jiti, ["scripts/lag-probe/report-cli.ts", ...args], {
+    cwd: desktopDir,
+    encoding: "utf8",
+  });
+}
+
+test.describe("lag report", () => {
+  test("the report states the overhead and flags it over budget", async () => {
+    expect(await report(join(fixtures, "over-budget.jsonl"))).toContain(
+      "Probe overhead: main 1.8%, renderer 0.1% (budget 1%) - OVER BUDGET\n",
+    );
+    const calm = await report(join(fixtures, "session.jsonl"));
+    expect(calm).toContain("Probe overhead: main 0.2%, renderer 0.1% (budget 1%)\n");
+    expect(calm).not.toContain("OVER BUDGET");
+  });
+
+  test("one recording is summarized", async () => {
+    const output = await report(join(fixtures, "session.jsonl"));
+    expect(output).toBe(readFileSync(join(fixtures, "session.expected.md"), "utf8"));
+    const main = output.slice(output.indexOf("## Main process"), output.indexOf("## Renderer"));
+    const order = ["state.push", "(untagged)", "driver:createSession"].map((name) =>
+      main.indexOf(`| ${name} |`),
+    );
+    expect(order.every((index) => index > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    const renderer = output.slice(output.indexOf("## Renderer"));
+    expect(renderer.indexOf("| render:timeline |")).toBeLessThan(
+      renderer.indexOf("| (untagged) |"),
+    );
+    expect(output).toContain("Machine calm:");
+    expect(output).toContain("Machine busy:");
+  });
+
+  test("several runs get per-run rows and medians", async () => {
+    const output = await report(join(fixtures, "runs"));
+    const row = (label: string) =>
+      output.split("\n").find((line) => line.startsWith(`| ${label} |`)) ?? "";
+    expect(row("run-1")).toContain("| 400 |");
+    expect(row("run-2")).toContain("| 900 |");
+    expect(row("run-3")).toContain("| 600 |");
+    expect(row("Median of 3 runs")).toContain("| 600 |");
+    for (const phase of [
+      "startup",
+      "open-long-threads",
+      "parallel-streaming",
+      "switch-while-streaming",
+      "lifecycle-task",
+      "typing",
+    ]) {
+      expect(output).toContain(`| ${phase} |`);
+    }
+  });
+
+  test("an even number of runs reports the mean of the two middle values", async () => {
+    const output = await report(join(fixtures, "runs", "run-1"), join(fixtures, "runs", "run-2"));
+    const row = output.split("\n").find((line) => line.startsWith("| Median of 2 runs |")) ?? "";
+    expect(row).toContain("| 650 |");
+  });
+
+  test("a multi-run report keeps the detail of a single recording", async () => {
+    const output = await report(join(fixtures, "runs"));
+    for (const heading of [
+      "Blocks by machine state",
+      "Machine load",
+      "Event-loop delay in main",
+      "Busiest sections",
+      "Slow frames",
+      "Slow interactions",
+    ]) {
+      expect(output, heading).toContain(heading);
+    }
+    expect(await report(join(fixtures, "runs", "run-1"))).toContain("Machine load");
+  });
+
+  test("a multi-run report carries every column of the single-run tables", async () => {
+    const session = join(fixtures, "session.jsonl");
+    const headers = (text: string) =>
+      text
+        .split("\n")
+        .filter(
+          (line, index, lines) => line.startsWith("| ") && lines[index + 1]?.startsWith("| ---"),
+        );
+    const single = headers(await report(session));
+    const multi = headers(await report(session, session));
+    expect(single.length).toBeGreaterThan(0);
+    for (const header of single) expect(multi, header).toContain(header);
+  });
+
+  test("the report command writes a file, finds the latest recording and rejects bad input", () => {
+    const directory = mkdtempSync(join(tmpdir(), "lag-report-"));
+    try {
+      const out = join(directory, "report.md");
+      const written = reportCli(join(fixtures, "session.jsonl"), "--out", out);
+      expect(written.status).toBe(0);
+      expect(readFileSync(out, "utf8").startsWith("# pi-gui lag report")).toBe(true);
+
+      const recordings = join(directory, "recordings");
+      const older = "2026-01-01T00-00-00-100.jsonl";
+      const newer = "2026-01-02T00-00-00-200.jsonl";
+      rmSync(recordings, { recursive: true, force: true });
+      mkdirSync(recordings);
+      copyFileSync(join(fixtures, "session.jsonl"), join(recordings, older));
+      copyFileSync(join(fixtures, "session.jsonl"), join(recordings, newer));
+      const latest = reportCli("--latest", "--dir", recordings);
+      expect(latest.status).toBe(0);
+      expect(latest.stdout).toContain(newer);
+      expect(latest.stdout).not.toContain(older);
+
+      const missing = join(directory, "does-not-exist.jsonl");
+      const bad = reportCli(missing);
+      expect(bad.status).not.toBe(0);
+      expect(bad.stderr).toContain(missing);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});

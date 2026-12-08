@@ -107,6 +107,28 @@ Run core, live, and native together (production, dev, and demo are separate):
 pnpm --filter @pi-gui/desktop run test:e2e:all
 ```
 
+## Measuring lag
+
+The lag probe records where the UI loses time: event-loop blocks in Electron main and in each renderer, the named work that ran during each block, slow frames, slow key presses and clicks, and the machine load at the time. It is off unless `PI_GUI_LAG_PROBE=1` is set, and it costs at most 1% of main-thread time.
+
+Measure a normal working session (quit pi-gui first; `open` only activates an app that is already running):
+
+```sh
+open -a pi-gui --env PI_GUI_LAG_PROBE=1
+# work as usual, then quit pi-gui
+pnpm --dir apps/desktop run lag-report -- --latest --out lag-report.md
+```
+
+Recordings are written to `~/Library/Application Support/pi/lag-probe/` (one JSONL file per run, the newest 20 are kept). `lag-report` also takes recording files or workload output folders; several runs get one row each and medians. The report lists `Probe overhead` and marks it `OVER BUDGET` above 1%.
+
+For a repeatable measurement, run the scripted workload. It uses a local scripted model (no provider, no cost), refuses to start on a busy machine unless `--force` is given (the report is then marked noisy), runs 3 times by default and writes `run-<n>/` folders and one `report.md`:
+
+```sh
+pnpm --dir apps/desktop run perf:lag-workload -- --force --runs 3 --size full --label before-task-147
+```
+
+`--size smoke` is a short run for checks. The output folder defaults to `apps/desktop/test-results/lag-workload/<timestamp>-<label>/`; pass `--out <folder>` to choose it.
+
 ## Marketing media
 
 The root commands own published marketing outputs:

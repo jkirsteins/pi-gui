@@ -1,0 +1,244 @@
+## ADDED Requirements
+
+### Requirement: The probe is off unless the environment turns it on
+
+The lag probe SHALL be on for an app run only when `PI_GUI_LAG_PROBE` equals `1` when the app starts, also for the packaged app started with `open -a pi-gui --env PI_GUI_LAG_PROBE=1`. Otherwise it SHALL be off: no probe timer, observer or file, no `piApp.lagProbe` in the renderer, and every section call runs its work directly and returns its result.
+
+#### Scenario: The app records nothing when the probe is off
+
+- **WHEN** the app is started once without `PI_GUI_LAG_PROBE` and once with `PI_GUI_LAG_PROBE=0`, and each time the user creates a thread, selects it and quits
+- **THEN** the user data folder has no `lag-probe` folder after either run
+- **AND** `window.piApp.lagProbe` is undefined in the renderer
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "the app records nothing when the probe is off"`
+
+#### Scenario: A disabled probe starts no timers and runs sections directly
+
+- **WHEN** the probe core is created disabled with a fake clock, fake timers and a fake file sink, and a section is called with a function returning 42
+- **THEN** the section returns 42
+- **AND** no timer was scheduled, no observer was created and the sink received nothing
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "a disabled probe starts no timers and runs sections directly"`
+
+#### Scenario: The packaged app started with open --env records
+
+- **WHEN** the packaged macOS app is started with `open -n -a <pi-gui.app> --env PI_GUI_LAG_PROBE=1 --env PI_APP_USER_DATA_DIR=<temporary folder> --env PI_APP_TEST_MODE=background`
+- **THEN** a recording whose first line is a `start` record appears in `<temporary folder>/lag-probe/`
+- **AND** the test ends that app process using the process id from the `start` record
+- **Verified by:** `pnpm --dir apps/desktop run test:prod:packaged-lag-probe`
+
+### Requirement: A started probe writes a start record
+
+When on, the probe SHALL write a `start` record at once with the format version, app version, Electron version, platform, CPU core count, main process id, timer and threshold settings, the measured cost of one section call, and a first machine-load sample, and SHALL expose `piApp.lagProbe.enabled === true` to the renderer.
+
+#### Scenario: The probe turned on writes a start record
+
+- **WHEN** the app is started with `PI_GUI_LAG_PROBE=1`
+- **THEN** exactly one file named `<timestamp>-<pid>.jsonl` appears in `<user data>/lag-probe/`, where pid is the main process id
+- **AND** its first line is a `start` record with format version 1, the app version, the Electron version, the platform, a positive core count, the main process id, a positive section cost and a load sample
+- **AND** `window.piApp.lagProbe.enabled` is `true` in the renderer
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "the probe turned on writes a start record"`
+
+### Requirement: Main-process blocks are detected
+
+Main SHALL run a 50 ms repeating timer. A tick firing 50 ms or more late SHALL write a `block` record: time, delay, the sections run since the previous tick with self time clipped to that window (largest first, at most 30), untagged time (delay minus tagged self time, not below 0), the latest load sample's busy flag, and whether an app window was focused. A tick spanning a system suspend SHALL NOT make a block.
+
+#### Scenario: An untagged block is recorded as untagged
+
+- **WHEN** the probe is on and the test busy-waits 300 ms in main through the test runner, outside any section
+- **THEN** the recording gets a main `block` record with a delay of at least 250 ms
+- **AND** that record's tagged self time adds up to at most 50 ms and its untagged time is at least 200 ms
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "an untagged block is recorded as untagged"`
+
+#### Scenario: Block attribution clips sections to the tick window
+
+- **WHEN** the probe core runs with a fake clock, the last tick was at 1000 ms, a section `a` ran from 980 ms to 1020 ms, a section `b` ran from 1030 ms to 1230 ms, and the next tick fires at 1250 ms (due at 1050 ms)
+- **THEN** a `block` record is written with a delay of 200 ms, sections `b` 200 ms then `a` 20 ms, and untagged 0 ms
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "block attribution clips sections to the tick window"`
+
+#### Scenario: A system suspend does not count as a block
+
+- **WHEN** the probe core runs with a fake clock, a suspend event arrives, the clock advances 10 seconds, a resume event arrives and the next tick fires
+- **THEN** no `block` record is written for that tick
+- **AND** `suspend` and `resume` records are written
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "a system suspend does not count as a block"`
+
+### Requirement: IPC handlers, driver calls and catalog calls are timed
+
+Main SHALL time the synchronous part of every `ipcMain.handle` and `ipcMain.on` handler as section `ipc:<channel>`, and every method of the pi SDK driver and of the JSON catalog store's method groups called in main as `driver:<method>` and `catalog:<group>.<method>` (for example `catalog:sessions.upsertSession`). Sections nest, and a section's self time SHALL exclude its nested sections. Return values and thrown errors SHALL pass through unchanged.
+
+#### Scenario: Section wrappers time handlers and methods under their names
+
+- **WHEN** the probe core runs with a fake clock, a fake `ipcMain` gets a handler for channel `x:slow` whose call advances the clock 120 ms, a wrapped object's method `open` advances it 80 ms and calls a nested section `inner` that advances it 30 ms, a wrapped catalog-shaped object's method `sessions.upsertSession` advances it 10 ms, and each is called once
+- **THEN** the next summary lists `ipc:x:slow` with 1 call and 120 ms, `driver:open` with 1 call and 50 ms self time, `inner` with 1 call and 30 ms, and `catalog:sessions.upsertSession` with 1 call and 10 ms
+- **AND** the handler's and method's return values reach the callers unchanged, and a thrown error still propagates after its section is recorded
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "section wrappers time handlers and methods under their names"`
+
+#### Scenario: IPC, driver, catalog and state work is timed
+
+- **WHEN** the probe is on, the user creates a thread from the new-thread screen, then selects another seeded thread in the sidebar, and the next main summary is written
+- **THEN** the summary's sections include `ipc:pi-gui:select-session`, `driver:createSession`, `catalog:sessions.upsertSession`, `state.emit`, `state.project`, `state.refresh` and `state.push` with at least one call each
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "IPC, driver, catalog and state work is timed"`
+
+### Requirement: State, transcript and event relay work is timed
+
+Main SHALL time as sections: `state.emit` (`DesktopAppStore.emit`), `state.project` (`projectStateForView`), `state.refresh` (synchronous steps of `refreshState`), `state.push` (every build and send of `pi-gui:state-changed` to a window), `transcript.build` (selected transcript record), `transcript.push` (patch and send of `pi-gui:selected-transcript-changed`) and `session-event:<type>` (synchronous steps of handling one driver event).
+
+#### Scenario: A block inside a state push is attributed to it
+
+- **WHEN** the probe is on, the test replaces each window's `webContents.send` so that the next `pi-gui:state-changed` send busy-waits 300 ms before sending, and the user collapses the sidebar
+- **THEN** the recording gets a main `block` record whose sections include `state.push` with a self time of at least 300 ms
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "a block inside a state push is attributed to it"`
+
+### Requirement: Persistence, git, orchestration and probe work is timed
+
+Main SHALL time as sections: `ui-state.write` (serializing and writing UI state), `git.capture` (synchronous steps of turn checkpoint capture), `orchestration.project` (hydrating and projecting orchestration children), `workspace.sync` (synchronous steps of workspace sync) and `probe.flush` (the probe's own serialization and writes).
+
+#### Scenario: Persistence, git, orchestration and probe work is timed
+
+- **WHEN** the probe is on, the app opens a git project, the user sends a message there and the scripted model answers, and the next main summary is written
+- **THEN** the summary's sections include `ui-state.write`, `git.capture`, `orchestration.project`, `workspace.sync` and `probe.flush` with at least one call each
+- **AND** include at least one section whose name starts with `session-event:`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "persistence, git, orchestration and probe work is timed"`
+
+### Requirement: Main writes periodic summaries
+
+Every 30 seconds and when the app quits, main SHALL write a `summary` record with, per section, its calls, total self time and largest self time; Node's event-loop delay p50, p99 and max for the interval; the probe's own time; and the number of section calls.
+
+#### Scenario: The main summary has event-loop delay and probe cost
+
+- **WHEN** the probe is on, the user creates a thread and the next main summary is written
+- **THEN** that summary has event-loop delay p50, p99 and max as numbers of at least 0 with p50 at most p99 at most max
+- **AND** its probe time is a number of at least 0 and its section call count is above 0
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "the main summary has event-loop delay and probe cost"`
+
+### Requirement: Renderer blocks are detected and timed
+
+Each window's renderer probe SHALL run in the preload with the same 50 ms timer and `block` shape as main, process `renderer`, ignoring ticks while the document is hidden, the first tick after it becomes visible, and ticks over 10 seconds late. Every listener the preload registers with `ipcRenderer.on` SHALL run in section `ipc:<channel>`. It SHALL write renderer summaries like main's, with loop delay taken from its ticks.
+
+#### Scenario: A block inside a pushed IPC listener is attributed to its channel
+
+- **WHEN** the probe is on, the test registers through `window.piApp.onStateChanged` a listener that busy-waits 300 ms on its first call, and the user collapses the sidebar
+- **THEN** the recording gets a renderer `block` record whose sections include `ipc:pi-gui:state-changed` with a self time of at least 300 ms
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "a block inside a pushed IPC listener is attributed to its channel"`
+
+#### Scenario: A hidden window makes no blocks
+
+- **WHEN** the renderer probe core runs with a fake clock and a fake document, the document becomes hidden, the clock advances 1 second between two ticks, the document becomes visible, the clock advances 1 second before the next tick, and then one more tick fires 300 ms late
+- **THEN** only the last tick produces a `block` record, with a delay of 300 ms
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "a hidden window makes no blocks"`
+
+### Requirement: React surfaces are timed
+
+The renderer SHALL time sections `render:app`, `render:sidebar`, `render:timeline` and `render:composer`, each from the start of that component's render to its layout effect, with nested render sections subtracted from self time. When the probe is off these components SHALL do no timing work beyond checking that `piApp.lagProbe` is absent.
+
+#### Scenario: Render and transcript sections are recorded
+
+- **WHEN** the probe is on and the user selects a seeded thread with 40 messages, and the next renderer and main summaries are written
+- **THEN** the renderer summary's sections include `render:app`, `render:sidebar`, `render:timeline`, `render:composer` and `ipc:pi-gui:selected-transcript-changed` with at least one call each
+- **AND** the main summary's sections include `transcript.build` and `transcript.push` with at least one call each
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "render and transcript sections are recorded"`
+
+### Requirement: Slow frames and slow interactions are recorded
+
+The renderer SHALL write a `frame` record for every long animation frame of 50 ms or more (duration, script time, style and layout time, blocking time) and an `interaction` record for every key, click or pointer event of 100 ms or more (event name, the target's `data-testid` or else its tag name, duration, input delay, processing time).
+
+#### Scenario: A slow key press is recorded with its target
+
+- **WHEN** the probe is on, the test adds a keydown listener to the composer that busy-waits 300 ms, and the user types one letter into the composer
+- **THEN** the recording gets an `interaction` record named `keydown` with target `composer`, a processing time of at least 300 ms and a duration of at least 250 ms
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "a slow key press is recorded with its target"`
+
+#### Scenario: A slow frame is recorded with its script time
+
+- **WHEN** the probe is on and the test schedules a timer in the renderer that busy-waits 200 ms
+- **THEN** the recording gets a `frame` record with a duration of at least 200 ms and a script time of at least 190 ms
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "a slow frame is recorded with its script time"`
+
+### Requirement: Machine load is recorded
+
+Every 5 seconds main SHALL write a `load` record with the 1-minute load average, core count, whole-machine CPU use over the interval, CPU use of all pi-gui processes, CPU use of other programs (the difference, not below 0) and a busy flag. The machine SHALL count as busy when other programs used more than 50% of its CPU. Every `block` record SHALL carry the busy flag of the latest load sample.
+
+#### Scenario: Load samples are recorded
+
+- **WHEN** the probe is on and the app runs past its first load interval
+- **THEN** the recording has a `load` record whose load average, core count, machine CPU, pi-gui CPU and other-programs CPU are numbers, with the CPU values between 0 and 100
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "load samples are recorded"`
+
+#### Scenario: Blocks carry the busy flag of the latest load sample
+
+- **WHEN** the probe core runs with fake CPU readings where other programs use 60% of the machine, a block happens, then the readings drop to 40% and another block happens
+- **THEN** the first `load` record is busy and the second is not
+- **AND** the first `block` record is marked busy and the second is not
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "blocks carry the busy flag of the latest load sample"`
+
+### Requirement: One recording per app run in the user data folder
+
+The probe SHALL write one JSONL file per app run to `<user data>/lag-probe/<timestamp>-<pid>.jsonl`, appending at most every 5 seconds and at quit, ending with an `end` record when the app quits normally. Renderer records SHALL reach it in batches sent at most every 5 seconds, validated by main and stored with the window id. At start the probe SHALL delete its oldest recordings so at most 20 remain, touching no other file.
+
+#### Scenario: A closed app leaves a complete recording
+
+- **WHEN** the app runs with the probe on, the user selects a thread, and the app quits
+- **THEN** every line of the recording parses as JSON with a `type` field
+- **AND** the first line is a `start` record and the last line is an `end` record
+- **AND** it holds at least one record from the renderer with a window id
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "a closed app leaves a complete recording"`
+
+#### Scenario: Old recordings are pruned and other files are kept
+
+- **WHEN** the recording folder holds 25 recordings with distinct timestamps and a file `notes.txt`, and the probe starts in that folder
+- **THEN** the folder holds the 19 newest old recordings, the new recording and `notes.txt`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "old recordings are pruned and other files are kept"`
+
+### Requirement: The probe's work is bounded
+
+The probe's budget SHALL be at most 1% of main-thread time in each process and at most 2 MB of recording per hour without blocks, plus at most 1 KB per block record. Per process it SHALL use one 50 ms tick timer, one 5 second flush timer and one 30 second summary timer, plus one 5 second load timer in main, and memory bounded by its section names and unflushed records.
+
+#### Scenario: The probe's work is bounded in a simulated hour
+
+- **WHEN** the probe core runs for a simulated hour with a fake clock and a fake sink, with 50 section names each called 100 times per second and no blocks
+- **THEN** the timers fired at most 20 times per second for ticks, at most once per 5 seconds for flushes and load, and at most once per 30 seconds for summaries
+- **AND** the sink received at most one write per 5 seconds and at most 2 MB in total
+- **AND** a block record with 30 sections serializes to at most 1 KB
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "the probe's work is bounded in a simulated hour"`
+
+### Requirement: The probe measures and reports its own cost
+
+At start the probe SHALL time 10,000 empty sections for the cost of one section call, and every summary SHALL record the time spent in the probe's own callbacks and the number of section calls. The report SHALL state the estimated overhead per process against the 1% budget and flag it when over.
+
+#### Scenario: The report states the overhead and flags it over budget
+
+- **WHEN** the report is made from the fixture recording `apps/desktop/tests/fixtures/lag-probe/over-budget.jsonl`, whose summaries give the main probe 900 ms of own time and 2,000,000 section calls at 100 ns in 60 seconds
+- **THEN** the report's overhead line reads `Probe overhead: main 1.8%, renderer 0.1% (budget 1%) - OVER BUDGET`
+- **AND** for `apps/desktop/tests/fixtures/lag-probe/session.jsonl` it reads `Probe overhead: main 0.2%, renderer 0.1% (budget 1%)`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts -g "the report states the overhead and flags it over budget"`
+
+### Requirement: A report command reads recordings
+
+`pnpm --dir apps/desktop run lag-report -- <inputs> [--out <file>]` SHALL accept recording files or workload output folders, or `--latest` with an optional `--dir` (default: the app's user data `lag-probe` folder), and SHALL write markdown to `--out` or standard output. It SHALL exit non-zero with a message naming the problem when an input is missing or has no `start` record.
+
+#### Scenario: The report command writes a file, finds the latest recording and rejects bad input
+
+- **WHEN** the command is run with the session fixture and `--out` to a temporary file, then with `--latest --dir` pointing at a folder with two recordings, then with a path that does not exist
+- **THEN** the first run exits 0 and the file starts with `# pi-gui lag report`
+- **AND** the second run's output names the newer recording
+- **AND** the third run exits non-zero and its error output names the missing path
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts -g "the report command writes a file, finds the latest recording and rejects bad input"`
+
+### Requirement: The report ranks the sources of lag
+
+For main and the renderer the report SHALL give blocks and total delay split into machine calm and busy, and the top 15 sources by total with blocks, total, p50, p95 and max of attributed delay (each block's delay split across its sections by self time, the rest `(untagged)`). It SHALL also give machine load, main's event-loop delay, busiest sections, slow frames and slow interactions by event and target.
+
+#### Scenario: One recording is summarized
+
+- **WHEN** the report is made from the fixture recording `apps/desktop/tests/fixtures/lag-probe/session.jsonl`
+- **THEN** the output equals the checked-in expected file `apps/desktop/tests/fixtures/lag-probe/session.expected.md`, which lists main sources in the order `state.push`, `(untagged)`, `driver:createSession` with their counts, totals, p50, p95 and max, renderer sources led by `render:timeline`, and blocks split into calm and busy
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts -g "one recording is summarized"`
+
+### Requirement: The report compares runs and phases
+
+Given several recordings, the report SHALL add one row per run and the median across runs of every number in the main and renderer tables. When a workload `workload.json` sits next to a recording, it SHALL add the blocked time in main and the renderer per workload phase.
+
+#### Scenario: Several runs get per-run rows and medians
+
+- **WHEN** the report is made from the three fixture workload folders under `apps/desktop/tests/fixtures/lag-probe/runs/`, each with a recording and a `workload.json`, whose main blocked totals are 400, 900 and 600 ms
+- **THEN** the report has one row per run with 400, 900 and 600 ms, a median row with 600 ms, and a per-phase table for each phase named in `workload.json`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts -g "several runs get per-run rows and medians"`
