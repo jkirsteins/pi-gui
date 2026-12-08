@@ -149,6 +149,10 @@ export async function scanWorkspaceIcons(
                 projectReal,
                 maxFileBytes,
                 openDirectory,
+                takeEntry: () => {
+                  visited += 1;
+                  return budgetLeft();
+                },
               });
               if (icon) await add([...relative, icon], "appiconset");
               continue;
@@ -271,9 +275,11 @@ async function resolveAppIcon(
     readonly projectReal: string;
     readonly maxFileBytes: number;
     readonly openDirectory: (path: string) => Promise<Dir>;
+    /** Counts one listed entry against the scan's entry budget; false once it is spent. */
+    readonly takeEntry: () => boolean;
   },
 ): Promise<string | undefined> {
-  const { projectReal, maxFileBytes, openDirectory } = io;
+  const { projectReal, maxFileBytes, openDirectory, takeEntry } = io;
   const sizeOf = (filename: string) =>
     projectFileSize(projectReal, `${setRelative}/${filename}`, maxFileBytes);
   let best: { readonly filename: string; readonly pixels: number } | undefined;
@@ -298,6 +304,7 @@ async function resolveAppIcon(
   try {
     const handle = await openDirectory(setPath);
     for await (const entry of handle) {
+      if (!takeEntry()) break;
       if (!entry.isFile() || !/\.(png|jpe?g)$/i.test(entry.name)) continue;
       const size = await sizeOf(entry.name);
       if (size !== undefined && (!largest || size > largest.bytes)) {

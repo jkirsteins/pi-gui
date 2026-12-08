@@ -201,9 +201,19 @@ test("large images are rejected before decoding", async () => {
   await writeFile(join(directory, "bomb.png"), await bombPng(16_384, 0));
   await writeFile(join(directory, "wide.png"), makePng(1025, 1024));
   await writeFile(join(directory, "ok.png"), allowed);
+  await writeFile(join(directory, "truncated.png"), makePng(8, 8).subarray(0, 24));
+  await writeFile(join(directory, "truncated.jpg"), jpegWithSize(64, 64).subarray(0, 13));
   const stub = recordingDecoder(flatPng(16, 16));
   const results: Record<string, string | undefined> = {};
-  for (const name of ["huge.png", "huge.jpg", "bomb.png", "wide.png", "ok.png"]) {
+  for (const name of [
+    "huge.png",
+    "huge.jpg",
+    "bomb.png",
+    "wide.png",
+    "truncated.png",
+    "truncated.jpg",
+    "ok.png",
+  ]) {
     results[name] = (await normalizeIcon(directory, name, stub))?.extension;
   }
   expect(results).toEqual({
@@ -211,8 +221,31 @@ test("large images are rejected before decoding", async () => {
     "huge.jpg": undefined,
     "bomb.png": undefined,
     "wide.png": undefined,
+    "truncated.png": undefined,
+    "truncated.jpg": undefined,
     "ok.png": "png",
   });
   expect(stub.calls).toHaveLength(1);
   expect(stub.calls[0]!.equals(allowed)).toBe(true);
+});
+
+test("concurrent store changes keep metadata and icon files in agreement", async () => {
+  const userData = await tempDir("pi-icon-userdata-");
+  const store = new WorkspaceIconStore(userData);
+  await store.load();
+  await store.setIcon("a", { extension: "png", bytes: flatPng(8, 8) }, "a.png");
+  await Promise.all([store.remove("a"), store.setHidden("b")]);
+  expect(store.get("a")).toBeUndefined();
+  expect(store.get("b")?.status).toBe("hidden");
+  expect(await store.readIcon("a")).toBeUndefined();
+  const saved = JSON.parse(await readFile(join(userData, "workspace-icons.json"), "utf8")) as {
+    entries: Record<string, { status: string }>;
+  };
+  expect(saved.entries.a).toBeUndefined();
+  expect(saved.entries.b?.status).toBe("hidden");
+  expect(await readdir(join(userData, "workspace-icons"))).toEqual([]);
+  const reopened = new WorkspaceIconStore(userData);
+  await reopened.load();
+  expect(reopened.get("a")).toBeUndefined();
+  expect(reopened.get("b")?.status).toBe("hidden");
 });

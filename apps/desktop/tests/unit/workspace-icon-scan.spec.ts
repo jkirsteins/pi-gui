@@ -131,6 +131,14 @@ test("a huge folder does not stall the scan", async () => {
   );
   expect(entries).toBeGreaterThan(0);
   expect(entries).toBeLessThanOrEqual(5_000);
+
+  const set = "App/Assets.xcassets/AppIcon.appiconset";
+  const appIcons = await project(
+    Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`${set}/icon-${i}.png`, "png"])),
+  );
+  entries = 0;
+  await scanWorkspaceIcons(appIcons, { openDirectory: countingOpen, maxEntries: 5 });
+  expect(entries).toBeLessThanOrEqual(5);
 });
 
 test("files over the size limit are ignored", async () => {
@@ -311,6 +319,20 @@ test("symlinked AppIcon images and Contents.json pointing outside the project ar
   });
   await symlink(join(outside, "private.png"), join(plain, set, "icon.png"));
   expect(await scanWorkspaceIcons(plain)).toEqual([]);
+
+  // Regular in-project images: the outside manifest would choose small.png, while without a
+  // readable manifest the largest file, big.png, is chosen. big.png proves the manifest was ignored.
+  const manifest = join(outside, "Manifest.json");
+  await writeFile(
+    manifest,
+    JSON.stringify({ images: [{ size: "1024x1024", scale: "1x", filename: "small.png" }] }),
+  );
+  const chosen = await project({
+    [`${set}/small.png`]: "png",
+    [`${set}/big.png`]: "png".repeat(100),
+  });
+  await symlink(manifest, join(chosen, set, "Contents.json"));
+  expect(paths(await scanWorkspaceIcons(chosen))).toEqual([`${set}/big.png`]);
 });
 
 test("named favicon variants are found", async () => {

@@ -31,6 +31,7 @@ export class WorkspaceIconStore {
   private readonly filePath: string;
   private entries = new Map<string, WorkspaceIconEntry>();
   private loaded = false;
+  private mutations: Promise<void> = Promise.resolve();
 
   constructor(userDataDir: string) {
     this.filePath = join(userDataDir, "workspace-icons.json");
@@ -59,29 +60,44 @@ export class WorkspaceIconStore {
     return this.entries.get(workspaceId);
   }
 
-  async setIcon(workspaceId: string, icon: NormalizedIcon, sourcePath: string): Promise<void> {
-    const file = `${digest(workspaceId)}-${digest(icon.bytes)}.${icon.extension}`;
-    await mkdir(this.iconsDirectory, { recursive: true });
-    const target = join(this.iconsDirectory, file);
-    const temporary = `${target}.${process.pid}.tmp`;
-    await writeFile(temporary, icon.bytes);
-    await rename(temporary, target);
-    await this.commit(workspaceId, {
-      status: "icon",
-      file,
-      sourcePath,
-      detectedAt: new Date().toISOString(),
+  setIcon(workspaceId: string, icon: NormalizedIcon, sourcePath: string): Promise<void> {
+    return this.mutate(async () => {
+      const file = `${digest(workspaceId)}-${digest(icon.bytes)}.${icon.extension}`;
+      await mkdir(this.iconsDirectory, { recursive: true });
+      const target = join(this.iconsDirectory, file);
+      const temporary = `${target}.${process.pid}.tmp`;
+      await writeFile(temporary, icon.bytes);
+      await rename(temporary, target);
+      await this.commit(workspaceId, {
+        status: "icon",
+        file,
+        sourcePath,
+        detectedAt: new Date().toISOString(),
+      });
     });
   }
 
   /** Forgets a project's outcome and its stored icon file. */
-  async remove(workspaceId: string): Promise<void> {
-    if (!this.entries.has(workspaceId)) return;
-    await this.commit(workspaceId, undefined);
+  remove(workspaceId: string): Promise<void> {
+    return this.mutate(async () => {
+      if (this.entries.has(workspaceId)) await this.commit(workspaceId, undefined);
+    });
   }
 
   setHidden(workspaceId: string): Promise<void> {
-    return this.commit(workspaceId, { status: "hidden", detectedAt: new Date().toISOString() });
+    return this.mutate(() =>
+      this.commit(workspaceId, { status: "hidden", detectedAt: new Date().toISOString() }),
+    );
+  }
+
+  /**
+   * Runs one change at a time: each reads the entries, writes the file and deletes an old icon
+   * file before the next one starts, so concurrent changes cannot undo each other.
+   */
+  private mutate(change: () => Promise<void>): Promise<void> {
+    const run = this.mutations.then(change);
+    this.mutations = run.catch(() => undefined);
+    return run;
   }
 
   async readIcon(

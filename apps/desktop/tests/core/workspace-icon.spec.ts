@@ -162,6 +162,23 @@ test("a project without icons is unchanged", async () => {
       .locator(".workspace-row__select")
       .evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
     expect(columns).toBe(1);
+
+    // The chevron still folds and unfolds the folder's threads.
+    const select = row.locator(".workspace-row__select");
+    const icon = row.locator(".workspace-row__icon");
+    const thread = window.locator(".session-row__select", { hasText: "Plain thread" });
+    await expect(select).toHaveAttribute("aria-expanded", "true");
+    await expect(icon).toHaveAttribute("data-state", "expanded");
+    await expect(thread).toBeVisible();
+    await select.click();
+    await expect(select).toHaveAttribute("aria-expanded", "false");
+    await expect(icon).toHaveAttribute("data-state", "collapsed");
+    await expect(thread).toHaveCount(0);
+    await expect(projectIcon(row)).toHaveCount(0);
+    await select.click();
+    await expect(select).toHaveAttribute("aria-expanded", "true");
+    await expect(icon).toHaveAttribute("data-state", "expanded");
+    await expect(thread).toBeVisible();
   } finally {
     await closeApp(harness);
   }

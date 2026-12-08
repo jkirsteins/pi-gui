@@ -114,7 +114,8 @@ function jpegSize(bytes: Buffer): { width: number; height: number } | undefined 
     const isFrame =
       marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
     if (isFrame) {
-      if (offset + 9 > bytes.length) return undefined;
+      // The whole frame header must be there, not only the size fields.
+      if (length < 8 || offset + 2 + length > bytes.length) return undefined;
       return { height: bytes.readUInt16BE(offset + 5), width: bytes.readUInt16BE(offset + 7) };
     }
     if (marker === 0xd9 || marker === 0xda || length < 2) return undefined;
