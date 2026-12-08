@@ -131,10 +131,21 @@ test("after approval the designer may not edit the change's specs but may write 
     const frozen = stage !== "discuss" && stage !== "design";
     assert.equal(editAllowed(stage, spec, root, "designer"), !frozen, stage);
     if (!frozen) continue;
-    assert.equal(editAllowed(stage, "/repo/wt/openspec/changes/x/tasks.md", root, "designer"), true);
-    assert.equal(editAllowed(stage, "/repo/wt/openspec/changes/x/design.md", root, "designer"), true);
     assert.equal(
-      editAllowed(stage, "/repo/wt/openspec/changes/archive/2026-01-01-x/specs/a/spec.md", root, "designer"),
+      editAllowed(stage, "/repo/wt/openspec/changes/x/tasks.md", root, "designer"),
+      true,
+    );
+    assert.equal(
+      editAllowed(stage, "/repo/wt/openspec/changes/x/design.md", root, "designer"),
+      true,
+    );
+    assert.equal(
+      editAllowed(
+        stage,
+        "/repo/wt/openspec/changes/archive/2026-01-01-x/specs/a/spec.md",
+        root,
+        "designer",
+      ),
       true,
     );
     assert.equal(editAllowed(stage, planPath(root), root, "designer", "plan"), true);

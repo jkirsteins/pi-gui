@@ -8,7 +8,9 @@ const PROTECTED_FILES = [`.pi${sep}task${sep}state.json`, `.pi${sep}task${sep}wo
 
 export function isChangeSpec(rel: string): boolean {
   const parts = rel.split(sep);
-  return parts.length >= 5 && parts[0] === "openspec" && parts[1] === "changes" && parts[3] === "specs";
+  return (
+    parts.length >= 5 && parts[0] === "openspec" && parts[1] === "changes" && parts[3] === "specs"
+  );
 }
 
 /**

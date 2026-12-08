@@ -504,7 +504,10 @@ test("a review fix that changes a scenario goes back through design", () => {
     assert.notEqual(i, -1, p);
     return i;
   });
-  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  assert.deepEqual(
+    at,
+    [...at].sort((a, b) => a - b),
+  );
   assert.ok(line.includes("same fix round"));
   containsAll(
     lineWith(section(read("designer.md"), "Review findings"), "fix changes what a scenario says"),
