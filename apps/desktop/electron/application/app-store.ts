@@ -4,9 +4,9 @@ import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-dri
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { recordActionError } from "./action-error-scope";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   applyHostUiRequestToExtensionUiState,
   type BundledMcpServer,
@@ -437,6 +437,8 @@ export class DesktopAppStore {
           // handed back to the user: nothing is ever sent again on its own.
           this.dropQuestionsOfExitedRuntime(refs);
           for (const sessionRef of refs) {
+            // Read again on next use, with the interrupted note the new process saves first.
+            this.transcriptsToReload.add(sessionKey(sessionRef));
             this.moveQueuedMessagesToDraft(sessionRef);
             if (this.sessionFromState(sessionRef)?.status === "running") {
               this.markSessionInterrupted(sessionRef);
@@ -820,7 +822,11 @@ export class DesktopAppStore {
           this.syncStartupWorkspace(workspacePath, displayName),
         ),
       );
-      await this.refreshState({ refreshWorktrees: true, markSelectedSessionViewed: false });
+      await this.refreshState({
+        refreshWorktrees: true,
+        hydrateSelectedSession: false,
+        markSelectedSessionViewed: false,
+      });
       this.publishStartupDiagnostics([
         ...this.state.startupDiagnostics,
         ...diagnostics.filter((diagnostic): diagnostic is StartupDiagnostic => Boolean(diagnostic)),
@@ -2745,6 +2751,21 @@ export class DesktopAppStore {
       }
 
       // Scanning session files runs in the workspace runtime; the window must not wait for it.
+      // A folder new to the catalog is listed at once, as the scan would list it.
+      const known = new Set(knownWorkspaces.workspaces.map((entry) => entry.path));
+      for (const workspacePath of initialWorkspacePaths) {
+        const canonical = await realpath(resolve(workspacePath)).catch(() => undefined);
+        if (!canonical || known.has(canonical)) continue;
+        known.add(canonical);
+        await this.catalogStore.workspaces.upsertWorkspace({
+          workspaceId: canonical,
+          path: canonical,
+          displayName: basename(canonical) || canonical,
+          lastOpenedAt: new Date().toISOString(),
+          sortOrder: known.size - 1,
+          pinned: false,
+        });
+      }
       this.startupSyncTargets = [...workspacesToSync.entries()];
 
       await this.refreshState({
@@ -2755,6 +2776,7 @@ export class DesktopAppStore {
         refreshWorktrees: true,
         hydrateSelectedSession: false,
         markSelectedSessionViewed: false,
+        loadRuntimes: false,
       });
       const startup = startupSelection(this.state, this.state.workspaces);
       if (startup.activeView) {
@@ -2763,6 +2785,7 @@ export class DesktopAppStore {
           selectNoSession: true,
           hydrateSelectedSession: false,
           markSelectedSessionViewed: false,
+          loadRuntimes: false,
         });
       }
       // Startup GC of leaked pi/* worktrees and branches; self-contained and
@@ -3043,10 +3066,16 @@ export class DesktopAppStore {
         if (!liveWorkspaceIds.has(workspaceId)) this.extensionFlagsByWorkspace.delete(workspaceId);
       }
 
-      if (selectedWorkspaceId && !this.runtimeByWorkspace.has(selectedWorkspaceId)) {
+      const loadRuntimes = options.loadRuntimes !== false;
+      if (
+        loadRuntimes &&
+        selectedWorkspaceId &&
+        !this.runtimeByWorkspace.has(selectedWorkspaceId)
+      ) {
         await this.ensureRuntimeLoaded(selectedWorkspaceId, workspacesSnapshot.workspaces);
       }
       const secondaryWorkspacesToLoad = workspacesSnapshot.workspaces
+        .filter(() => loadRuntimes)
         .filter((workspace) => workspace.workspaceId !== selectedWorkspaceId)
         .filter((workspace) => !this.runtimeByWorkspace.has(workspace.workspaceId));
       const secondaryRuntimeLoads = await Promise.allSettled(
@@ -3071,10 +3100,12 @@ export class DesktopAppStore {
           runtime,
         );
       }
-      const liveGlobalModelSettings = await this.loadLiveGlobalModelSettings(
-        workspacesSnapshot.workspaces,
-        selectedWorkspaceId || workspacesSnapshot.workspaces[0]?.workspaceId,
-      );
+      const liveGlobalModelSettings = loadRuntimes
+        ? await this.loadLiveGlobalModelSettings(
+            workspacesSnapshot.workspaces,
+            selectedWorkspaceId || workspacesSnapshot.workspaces[0]?.workspaceId,
+          )
+        : this.state.globalModelSettings;
       const globalModelSettings =
         this.state.modelSettingsScopeMode === "per-repo" &&
         hasStoredModelSettings(this.state.globalModelSettings)
@@ -3256,7 +3287,13 @@ export class DesktopAppStore {
     }
   }
 
+  /** Threads of a lost process: their next use reloads the transcript the new process wrote. */
+  private readonly transcriptsToReload = new Set<string>();
+
   async ensureSessionReady(sessionRef: SessionRef): Promise<SessionSnapshot | undefined> {
+    if (this.transcriptsToReload.delete(sessionKey(sessionRef))) {
+      this.sessionState.loadedTranscriptKeys.delete(sessionKey(sessionRef));
+    }
     await this.ensureTranscriptLoaded(sessionRef);
     let snapshot: SessionSnapshot | undefined;
     if (!this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef))) {

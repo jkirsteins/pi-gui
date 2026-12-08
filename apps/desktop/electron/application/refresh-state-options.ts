@@ -16,4 +16,6 @@ export interface RefreshStateOptions {
   readonly emitState?: boolean;
   readonly persistState?: boolean;
   readonly publishSelectedTranscript?: boolean;
+  /** False at launch: runtime snapshots need the workspace runtime, which the window never waits for. */
+  readonly loadRuntimes?: boolean;
 }

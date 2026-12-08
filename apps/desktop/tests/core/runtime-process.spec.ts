@@ -107,7 +107,6 @@ async function setUp(
     testMode: "background",
     envOverrides: {
       RT_FIXTURE_DIR: dir,
-      PI_APP_RUNTIME_IDLE_GRACE_MS: "3600000",
       ...options.env,
     },
   });
@@ -365,40 +364,44 @@ async function sessionChildren(window: Page) {
   }));
 }
 
-test("a family process exits when its threads are no longer in use and starts again when one is opened", async () => {
+test("archiving a task ends its family's process and the processes its commands started", async () => {
   test.setTimeout(150_000);
-  const rig = await setUp({ env: { PI_APP_RUNTIME_IDLE_GRACE_MS: "0" } });
+  const rig = await setUp();
+  let sleepPid: number | undefined;
   try {
-    await createNamedThread(rig.window, "Idle A");
-    await runTool(rig, "Idle A", "report_pid");
-    const firstPid = await familyPid(rig, "Idle A");
-    const aId = await sessionIdOf(rig.window, "Idle A");
-    await createNamedThread(rig.window, "Idle B");
-    await expect.poll(() => alive(firstPid)).toBe(false);
-    await expect
-      .poll(async () =>
-        (await readLines(rig.file("shutdowns.log"))).some((line) =>
-          line.includes(String(firstPid)),
-        ),
-      )
-      .toBe(true);
-    await expect
-      .poll(
-        async () => (await leaseFiles(rig.agentDir)).filter((file) => file.includes(aId)).length,
-      )
-      .toBe(0);
-    await selectSession(rig.window, "Idle A");
-    await expect
-      .poll(async () =>
-        (await processes(rig.harness)).some((entry) =>
-          entry.sessionKeys.some((key) => key.endsWith(`::${aId}`)),
-        ),
-      )
-      .toBe(true);
-    expect(await familyPid(rig, "Idle A")).not.toBe(firstPid);
-    await send(rig.window, "say again");
-    await expect(reply(rig.window, "said: again")).toBeVisible();
+    await createNamedThread(rig.window, "Archive other");
+    const otherPid = await familyPid(rig, "Archive other");
+    await createNamedThread(rig.window, "Archive lead");
+    await send(rig.window, `tool create_child_thread ${JSON.stringify({ prompt: "say child" })}`);
+    await expect(reply(rig.window, "result:").last()).toBeVisible();
+    const child = (await sessionChildren(rig.window))[0]!;
+    const leadId = await sessionIdOf(rig.window, "Archive lead");
+    const runtimePid = await familyPid(rig, "Archive lead");
+    await selectById(rig.window, child.id);
+    await expect(reply(rig.window, "said: child")).toBeVisible();
+    sleepPid = await leaveBackgroundSleep(rig, child.title);
+    expect(await familyPid(rig, child.title)).toBe(runtimePid);
+    const leaseCount = async () =>
+      (await leaseFiles(rig.agentDir)).filter(
+        (file) => file.includes(leadId) || file.includes(child.id),
+      ).length;
+    expect(await leaseCount()).toBe(2);
+
+    // Archive the lead with the threads it started, as the sidebar's Archive does.
+    await selectById(rig.window, leadId);
+    const state = await getDesktopState(rig.window);
+    await rig.window.evaluate((target) => globalThis.window.piApp!.archiveSession(target), {
+      workspaceId: state.selectedWorkspaceId,
+      sessionId: leadId,
+    });
+    await expect.poll(() => alive(runtimePid)).toBe(false);
+    const shutdowns = await readLines(rig.file("shutdowns.log"));
+    expect(shutdowns.filter((line) => line === `shutdown ${runtimePid}`)).toHaveLength(2);
+    await expect.poll(leaseCount).toBe(0);
+    expect(alive(sleepPid)).toBe(false);
+    expect(await familyPid(rig, "Archive other")).toBe(otherPid);
   } finally {
+    if (sleepPid && alive(sleepPid)) process.kill(sleepPid, "SIGKILL");
     await tearDown(rig);
   }
 });
@@ -413,11 +416,12 @@ test("quitting the app ends every runtime process", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();
   const gate = rig.file("quit-gate");
+  const sleeps: number[] = [];
   try {
     await createNamedThread(rig.window, "Quit A");
-    await runTool(rig, "Quit A", "report_pid");
+    sleeps.push(await leaveBackgroundSleep(rig, "Quit A"));
     await createNamedThread(rig.window, "Quit B");
-    await runTool(rig, "Quit B", "report_pid");
+    sleeps.push(await leaveBackgroundSleep(rig, "Quit B"));
     const blockedPid = await familyPid(rig, "Quit B");
     await writeFile(gate, "");
     await send(rig.window, `tool spin_until_released ${JSON.stringify({ gate })}`);
@@ -433,8 +437,9 @@ test("quitting the app ends every runtime process", async () => {
     expect(pids).toContain(blockedPid);
     expect(existsSync(gate)).toBe(true);
     await rig.harness.close();
-    for (const pid of pids) await expect.poll(() => alive(pid)).toBe(false);
+    for (const pid of [...pids, ...sleeps]) await expect.poll(() => alive(pid)).toBe(false);
   } finally {
+    for (const pid of sleeps) if (alive(pid)) process.kill(pid, "SIGKILL");
     await rm(gate, { force: true });
     await tearDown(rig);
   }
@@ -568,18 +573,24 @@ test("another family's thread streams a reply while one family is blocked", asyn
 
 test("opening a thread shows Starting pi until its runtime is ready", async () => {
   test.setTimeout(150_000);
+  const first = await setUp();
+  const { userDataDir, dir, workspacePath } = first;
+  try {
+    await createNamedThread(first.window, "Start A");
+  } finally {
+    await tearDown(first);
+  }
+  // The app opens again with every runtime held before it reports ready.
   const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  await writeFile(startGate, "");
   const rig = await setUp({
-    env: { PI_APP_RUNTIME_IDLE_GRACE_MS: "0", PI_APP_TEST_RUNTIME_START_GATE: startGate },
+    userDataDir,
+    dir,
+    workspacePath,
+    env: { PI_APP_TEST_RUNTIME_START_GATE: startGate },
   });
   try {
-    await createNamedThread(rig.window, "Start A");
-    await createNamedThread(rig.window, "Start B");
-    await expect
-      .poll(async () => (await processes(rig.harness)).filter((p) => p.kind === "family").length)
-      .toBe(1);
-    await writeFile(startGate, "");
-    await selectSession(rig.window, "Start A");
+    await expect(rig.window.locator(".chat-header__title")).toHaveText("Start A");
     await expect(status(rig.window)).toContainText("Starting pi...");
     await rm(startGate);
     await expect(status(rig.window)).toHaveCount(0);
@@ -598,7 +609,7 @@ async function withDraft(rig: Rig, title: string): Promise<void> {
   await expect(reply(rig.window, "said: earlier exchange")).toBeVisible();
 }
 
-test("a runtime crash restarts the family and marks the running turn interrupted", async () => {
+test("a runtime crash stops the family until its next use and the running turn ends", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();
   try {
@@ -608,24 +619,26 @@ test("a runtime crash restarts the family and marks the running turn interrupted
     const go = await armCrash(rig, "draft");
     await rig.window.getByTestId("composer").fill("kept draft");
     const crashId = await sessionIdOf(rig.window, "Crash A");
-    await expect
-      .poll(
-        async () =>
-          (await getDesktopState(rig.window)).workspaces
-            .flatMap((workspace) => workspace.sessions)
-            .find((session) => session.id === crashId)?.status,
-      )
-      .toBe("running");
-    expect(await familyPid(rig, "Crash A")).toBe(before);
+    const statusOfA = async () =>
+      (await getDesktopState(rig.window)).workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .find((session) => session.id === crashId)?.status;
+    await expect.poll(statusOfA).toBe("running");
     await writeFile(go, "");
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
-    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    await expect.poll(statusOfA).not.toBe("running");
     await expect(reply(rig.window, "said: earlier exchange")).toBeVisible();
     await expect(rig.window.getByTestId("composer")).toHaveValue("kept draft");
-    await expect.poll(() => familyPid(rig, "Crash A")).not.toBe(before);
+    expect(
+      (await processes(rig.harness)).some((entry) =>
+        entry.sessionKeys.some((key) => key.endsWith(`::${crashId}`)),
+      ),
+    ).toBe(false);
     await rig.window.getByTestId("composer").fill("say after crash");
     await rig.window.getByTestId("send").click();
     await expect(reply(rig.window, "said: after crash")).toBeVisible();
+    await expect(status(rig.window)).toHaveCount(0);
+    expect(await familyPid(rig, "Crash A")).not.toBe(before);
   } finally {
     await tearDown(rig);
   }
@@ -636,22 +649,19 @@ test("after a crash the family shows Restarting pi until its new process is read
   const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
   const rig = await setUp({ env: { PI_APP_TEST_RUNTIME_START_GATE: startGate } });
   try {
-    await createNamedThread(rig.window, "Restarting A");
     await createNamedThread(rig.window, "Restarting B");
-    await selectSession(rig.window, "Restarting A");
-    await send(rig.window, "say first");
-    await expect(reply(rig.window, "said: first")).toBeVisible();
-    await writeFile(startGate, "");
+    await createNamedThread(rig.window, "Restarting A");
     await send(rig.window, "tool crash_runtime");
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    await writeFile(startGate, "");
+    await send(rig.window, "say recovered");
     await expect(status(rig.window)).toContainText("Restarting pi...");
     await selectSession(rig.window, "Restarting B");
     await expect(status(rig.window)).toHaveCount(0);
     await rm(startGate);
     await selectSession(rig.window, "Restarting A");
-    await expect(status(rig.window)).toHaveCount(0);
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
-    await send(rig.window, "say recovered");
     await expect(reply(rig.window, "said: recovered")).toBeVisible();
+    await expect(status(rig.window)).toHaveCount(0);
   } finally {
     await rm(startGate, { force: true });
     await tearDown(rig);
@@ -666,19 +676,21 @@ test("the interrupted notice is saved in the thread and reaches the model", asyn
     await send(rig.window, "say first");
     await expect(reply(rig.window, "said: first")).toBeVisible();
     await send(rig.window, "tool crash_runtime");
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
     await send(rig.window, "say next");
     await expect(reply(rig.window, "said: next")).toBeVisible();
+    await expect(rig.window.getByText(INTERRUPTED)).toHaveCount(1);
     const request = lastRequest(rig.model.requests, (entry) =>
       entry.messages.some((message) => message.content === "say next"),
     );
-    expect(JSON.stringify(request?.messages)).toContain(INTERRUPTED);
+    expect(JSON.stringify(request?.messages).split(INTERRUPTED)).toHaveLength(2);
     const { userDataDir, dir, workspacePath } = rig;
     await rig.harness.close();
     const second = await setUp({ userDataDir, dir, workspacePath, reply: directives });
     try {
       await selectSession(second.window, "Notice A");
-      await expect(second.window.getByText(INTERRUPTED)).toBeVisible();
+      await expect(reply(second.window, "said: next")).toBeVisible();
+      await expect(second.window.getByText(INTERRUPTED)).toHaveCount(1);
     } finally {
       await tearDown(second);
     }
@@ -698,18 +710,26 @@ test("Restart pi ends a blocked family's process and recovers it", async () => {
     await send(rig.window, "say first");
     await expect(reply(rig.window, "said: first")).toBeVisible();
     const before = await familyPid(rig, "Restart A");
+    const aId = await sessionIdOf(rig.window, "Restart A");
     await startBlocked(rig, gate);
     await rig.window.getByTestId("composer").fill("draft stays");
     await expect(status(rig.window)).toContainText("pi is busy");
     await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
     await expect(status(rig.window)).toHaveCount(0);
     await expect(rig.window.getByTestId("composer")).toHaveValue("draft stays");
-    expect(await familyPid(rig, "Restart A")).not.toBe(before);
+    await expect.poll(() => alive(before)).toBe(false);
+    expect(
+      (await processes(rig.harness)).some((entry) =>
+        entry.sessionKeys.some((key) => key.endsWith(`::${aId}`)),
+      ),
+    ).toBe(false);
     expect(await familyPid(rig, "Restart B")).toBe(otherPid);
     await rig.window.getByTestId("composer").fill("say restarted");
     await rig.window.getByTestId("send").click();
     await expect(reply(rig.window, "said: restarted")).toBeVisible();
+    expect(await familyPid(rig, "Restart A")).not.toBe(before);
+    await expect(rig.window.getByText(INTERRUPTED)).toHaveCount(1);
   } finally {
     await rm(gate, { force: true });
     await tearDown(rig);
@@ -722,22 +742,21 @@ test("after Restart pi the family shows Restarting pi until its new process is r
   const rig = await setUp({ env: { PI_APP_TEST_RUNTIME_START_GATE: startGate } });
   const gate = rig.file("restart-gate-2");
   try {
-    await createNamedThread(rig.window, "Restart2 A");
     await createNamedThread(rig.window, "Restart2 B");
-    await selectSession(rig.window, "Restart2 A");
+    await createNamedThread(rig.window, "Restart2 A");
     await startBlocked(rig, gate);
     await expect(status(rig.window)).toContainText("pi is busy");
-    await writeFile(startGate, "");
     await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await expect(status(rig.window)).toHaveCount(0);
+    await writeFile(startGate, "");
+    await send(rig.window, "say back");
     await expect(status(rig.window)).toContainText("Restarting pi...");
-    await expect(status(rig.window)).not.toContainText("pi is busy");
     await selectSession(rig.window, "Restart2 B");
     await expect(status(rig.window)).toHaveCount(0);
     await rm(startGate);
     await selectSession(rig.window, "Restart2 A");
-    await expect(status(rig.window)).toHaveCount(0);
-    await send(rig.window, "say back");
     await expect(reply(rig.window, "said: back")).toBeVisible();
+    await expect(status(rig.window)).toHaveCount(0);
   } finally {
     await rm(gate, { force: true });
     await rm(startGate, { force: true });
@@ -753,7 +772,7 @@ test("a crash in one family leaves another family working", async () => {
     const bPid = await familyPid(rig, "Isolated B");
     await createNamedThread(rig.window, "Isolated A");
     await send(rig.window, "tool crash_runtime");
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
     await selectSession(rig.window, "Isolated B");
     await expect(status(rig.window)).toHaveCount(0);
     expect(await familyPid(rig, "Isolated B")).toBe(bPid);
@@ -775,15 +794,26 @@ test("a family that keeps crashing stops restarting and offers Restart", async (
     const key = await sessionIdOf(rig.window, "Loop A");
     await writeFile(crashFile, "");
     await send(rig.window, "tool crash_runtime");
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    // Each next use starts a process that crashes at session start.
+    for (const attempt of ["say one", "say two"]) {
+      await send(rig.window, attempt);
+      await expect
+        .poll(async () => (await readLines(rig.file("crashes.log"))).length)
+        .toBe(attempt === "say one" ? 2 : 3);
+    }
     await expect(status(rig.window)).toContainText("The pi runtime keeps crashing");
-    // Three crashes in a row: the tool's, then two restarts that crashed while starting.
-    expect(await readLines(rig.file("crashes.log"))).toHaveLength(3);
     await expect(rig.window.getByRole("button", { name: "Restart", exact: true })).toBeVisible();
-    expect(
-      (await processes(rig.harness)).some((entry) =>
+    const noProcess = async () =>
+      !(await processes(rig.harness)).some((entry) =>
         entry.sessionKeys.some((sessionKey) => sessionKey.endsWith(`::${key}`)),
-      ),
-    ).toBe(false);
+      );
+    expect(await noProcess()).toBe(true);
+    const loadsBefore = (await readLines(rig.file("loads.log"))).length;
+    await rig.window.getByTestId("composer").fill("say three");
+    await rig.window.getByTestId("send").click();
+    expect((await readLines(rig.file("loads.log"))).length).toBe(loadsBefore);
+    expect(await readLines(rig.file("crashes.log"))).toHaveLength(3);
     await rm(crashFile);
     await rig.window.getByRole("button", { name: "Restart", exact: true }).click();
     await expect(status(rig.window)).toHaveCount(0);
@@ -1229,7 +1259,7 @@ test("a family runtime crash leaves shared MCP servers and other families' calls
     const bRuntime = await familyPid(rig, "Shared B");
 
     await send(rig.window, "tool crash_runtime");
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
     expect(await hubServers()).toEqual([fromB]);
     expect(alive(fromB)).toBe(true);
 
@@ -1238,8 +1268,8 @@ test("a family runtime crash leaves shared MCP servers and other families' calls
     expect(await familyPid(rig, "Shared B")).toBe(bRuntime);
 
     await selectSession(rig.window, "Shared A");
-    expect(await familyPid(rig, "Shared A")).not.toBe(aRuntime);
     expect(await sharedWhoami(rig.window)).toBe(fromB);
+    expect(await familyPid(rig, "Shared A")).not.toBe(aRuntime);
     expect(await hubServers()).toEqual([fromB]);
   } finally {
     await tearDown(rig);
@@ -1312,32 +1342,46 @@ async function armCrash(rig: Rig, name: string): Promise<string> {
   return go;
 }
 
-test("a message queued before a crash is still queued or sent after recovery", async () => {
+test("queued messages go back to the composer after a crash and are not sent", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();
   try {
-    await createNamedThread(rig.window, "Queue recovery");
+    await createNamedThread(rig.window, "Queue A");
+    const aId = await sessionIdOf(rig.window, "Queue A");
     const go = await armCrash(rig, "queue");
-    await send(rig.window, "say previously queued");
-    await expect(rig.window.getByTestId("queued-composer-message")).toContainText(
-      "say previously queued",
-    );
+    await send(rig.window, "first");
+    await send(rig.window, "second");
+    await expect(rig.window.getByTestId("queued-composer-message")).toHaveCount(2);
+    await rig.window.getByTestId("composer").fill("draft");
+    // The draft is saved in main before the crash.
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("draft");
+    const requestsBefore = rig.model.requests.length;
     await writeFile(go, "");
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
-    await expect(status(rig.window)).toHaveCount(0);
-    // Kept as after a Stop: still listed, or already sent to the model.
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(rig.window);
-        const listed = (state.queuedComposerMessages ?? []).some(
-          (message) => message.text === "say previously queued",
-        );
-        const sent = rig.model.requests.some((request) =>
-          request.messages.some((message) => message.content === "say previously queued"),
-        );
-        return listed || sent;
-      })
-      .toBe(true);
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    await expect(rig.window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await expect(rig.window.getByTestId("composer")).toHaveValue("draft\n\nfirst\n\nsecond");
+    expect(
+      (await processes(rig.harness)).some((entry) =>
+        entry.sessionKeys.some((key) => key.endsWith(`::${aId}`)),
+      ),
+    ).toBe(false);
+    await rig.window.getByTestId("composer").fill("");
+    await send(rig.window, "say barrier");
+    await expect(reply(rig.window, "said: barrier")).toBeVisible();
+    const since = rig.model.requests.slice(requestsBefore);
+    const forA = since.filter((request) =>
+      request.messages.some((message) => message.content === "say barrier"),
+    );
+    expect(forA).toHaveLength(1);
+    expect(
+      since.some((request) =>
+        request.messages.some(
+          (message) =>
+            message.role === "user" &&
+            (message.content === "first" || message.content === "second"),
+        ),
+      ),
+    ).toBe(false);
   } finally {
     await tearDown(rig);
   }
@@ -1387,7 +1431,10 @@ test("an extension view opens in a thread whose family recovered from a crash", 
   try {
     await createNamedThread(rig.window, "Recover view");
     await send(rig.window, "tool crash_runtime");
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    // The next use starts the family's process again.
+    await send(rig.window, "say back");
+    await expect(reply(rig.window, "said: back")).toBeVisible();
     await expect(status(rig.window)).toHaveCount(0);
     await openRuntimeView(rig.window);
     const frame = rig.window.frameLocator('[data-testid="extension-view-frame"]');
@@ -1424,7 +1471,7 @@ test("a crash ends the shell commands its family's process started", async () =>
     await selectById(rig.window, child.id);
     await expect(reply(rig.window, "said: child started")).toBeVisible();
     await send(rig.window, "tool crash_runtime");
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
     await expect.poll(() => alive(shellChild)).toBe(false);
   } finally {
     await writeFile(endGate, "");
@@ -1456,23 +1503,6 @@ async function leaveBackgroundSleep(rig: Rig, title: string): Promise<number> {
   return pid;
 }
 
-test("a background process a shell command left behind ends when its family stops", async () => {
-  test.setTimeout(150_000);
-  const rig = await setUp({ env: { PI_APP_RUNTIME_IDLE_GRACE_MS: "0" } });
-  let sleepPid: number | undefined;
-  try {
-    await createNamedThread(rig.window, "Background stop");
-    const runtimePid = await familyPid(rig, "Background stop");
-    sleepPid = await leaveBackgroundSleep(rig, "Background stop");
-    await createNamedThread(rig.window, "Other family");
-    await expect.poll(() => alive(runtimePid)).toBe(false);
-    await expect.poll(() => alive(sleepPid!)).toBe(false);
-  } finally {
-    if (sleepPid && alive(sleepPid)) process.kill(sleepPid, "SIGKILL");
-    await tearDown(rig);
-  }
-});
-
 test("a background process a shell command left behind ends when its family crashes", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();
@@ -1481,10 +1511,50 @@ test("a background process a shell command left behind ends when its family cras
     await createNamedThread(rig.window, "Background crash");
     sleepPid = await leaveBackgroundSleep(rig, "Background crash");
     await send(rig.window, "tool crash_runtime");
-    await expect(rig.window.getByText(INTERRUPTED)).toBeVisible();
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
     expect(alive(sleepPid)).toBe(false);
   } finally {
     if (sleepPid && alive(sleepPid)) process.kill(sleepPid, "SIGKILL");
+    await tearDown(rig);
+  }
+});
+
+test("the window opens and quit works while pi has not started", async () => {
+  test.setTimeout(150_000);
+  const first = await setUp();
+  const { userDataDir, dir, workspacePath } = first;
+  try {
+    await createNamedThread(first.window, "Saved A");
+    await send(first.window, "say saved");
+    await expect(reply(first.window, "said: saved")).toBeVisible();
+  } finally {
+    await tearDown(first);
+  }
+
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  await writeFile(startGate, "");
+  const rig = await setUp({
+    userDataDir,
+    dir,
+    workspacePath,
+    env: { PI_APP_TEST_RUNTIME_START_GATE: startGate },
+  });
+  try {
+    await expect(rig.window.locator(".session-row__select", { hasText: "Saved A" })).toBeVisible();
+    await expect(rig.window.locator(".chat-header__title")).toHaveText("Saved A");
+    await expect(status(rig.window)).toContainText("Starting pi...");
+    await rig.window.keyboard.press(desktopShortcut(","));
+    const settings = rig.window.getByTestId("settings-surface");
+    await expect(settings).toBeVisible();
+    await expect(settings.getByTestId("runtime-status")).toContainText("Starting pi...");
+    const pids = (await processes(rig.harness)).map((entry) => entry.pid);
+    expect(pids.length).toBeGreaterThan(0);
+    // Quit while every runtime is still held before ready.
+    await rig.harness.close();
+    expect(existsSync(startGate)).toBe(true);
+    for (const pid of pids) await expect.poll(() => alive(pid)).toBe(false);
+  } finally {
+    await rm(startGate, { force: true });
     await tearDown(rig);
   }
 });
