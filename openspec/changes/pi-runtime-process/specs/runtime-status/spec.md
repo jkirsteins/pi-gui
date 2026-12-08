@@ -22,6 +22,17 @@ The system SHALL keep the window reacting to input, and threads of other familie
 - **THEN** B's reply streams in and B's turn completes while A's tool still runs
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "another family's thread streams a reply while one family is blocked"`
 
+### Requirement: The window never waits for pi
+
+The system SHALL open the window at launch without waiting for any runtime process. Threads and workspaces SHALL come from main's own catalog. Content that needs a runtime process SHALL show "Starting pi..." until that process is ready: a thread's view for its family's process, and Settings for the workspace runtime. Quitting SHALL work while a runtime process has not started.
+
+#### Scenario: The window opens and quits while pi has not started
+
+- **WHEN** the app has a saved thread A selected, and it launches with the test start gate holding every runtime process before it is ready
+- **THEN** the window is visible, the sidebar lists A, A's thread view shows "Starting pi...", and Settings shows "Starting pi..."
+- **AND** quitting the app while the gate is still held makes the app exit, and none of the runtime pids the app reported is alive afterwards
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "the window opens and quit works while pi has not started"`
+
 ### Requirement: A busy family shows "pi is busy"
 
 The system SHALL show "pi is busy", with a "Restart pi" button, in the thread view of every thread of a family whose runtime process has stopped answering main's heartbeat. It SHALL remove the text once the process answers again. Threads of other families SHALL NOT show it. Checks of this behaviour SHALL NOT depend on how long the heartbeat waits.

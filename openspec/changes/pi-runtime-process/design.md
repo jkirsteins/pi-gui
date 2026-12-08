@@ -153,7 +153,7 @@ interface WireError {
   - Further methods: `watchSession` / `unwatchSession` (replacing `subscribe`), `closeSessions`, the extension view methods (section 7) and, on the workspace runtime, the `RuntimeSupervisor` methods main uses.
   - `listMcpServers` becomes async. `builtinExtensionName` is computed in main from the built-in names it already knows.
   - Stop is its own request (`cancelCurrentRun`). Some workspace runtime methods take callbacks and an `AbortSignal` (`login` callbacks, `runMcpCli`'s `onStdout` and `signal`). Main encodes a function in the params as `{ __fn: id }` and a signal as `{ __signal }`. The runtime turns a `__fn` into a function that calls main back (host method `callback`), and a `__signal` into a signal that aborts when main sends `cancelRequest` for that request.
-  - A request for a family whose process main has asked to stop (idle stop) is not sent to that process. It waits until the process has exited, then a new process starts and takes it. So no request reaches a process that is closing its sessions.
+  - A request for a family whose process main has asked to stop (its task was archived) is not sent to that process. It waits until the process has exited, then a new process starts and takes it. So no request reaches a process that is closing its sessions (section 8).
 - **Calls (runtime -> main).** `HostMethod` covers:
   - `catalog.*`: every `SessionFileCatalogStorage` method;
   - `turnCapture.boundary`: cancellable;
@@ -223,30 +223,55 @@ interface WireError {
 
 ### 8. Process lifetime
 
-- **Start.** A family process starts when main first routes a request to that family. Opening a thread is such a request (`openSession`, `getTranscript`).
-- **In use.** A thread is in use while any of these holds:
-  - it is shown in any window;
-  - its status is running;
-  - it has queued messages;
-  - it has a pending host UI request;
-  - main has a request in flight for it.
-- **Stop.** Once no thread of the family has been in use for the grace period (60 s; `PI_APP_RUNTIME_IDLE_GRACE_MS` overrides it, and tests set 0):
-  - main sends `shutdown`;
-  - the runtime closes every session (`closeAllSessions`, added to the driver), so `session_shutdown` handlers run and leases are released;
-  - the runtime exits 0;
-  - main marks that exit as expected.
-- **Unused families stop.** This changes today's behaviour, where background sessions stay open forever. An extension timer in a thread that nobody is using stops with its family.
-- **Quit.** Main sends `shutdown` to every runtime within its existing 5-second quit budget, and kills any process still alive when the budget ends.
+- **Launch (TASK-254).** The window never waits for a runtime process. `store.initialize()` builds the first state from what main owns: `ui-state.json`, the catalog (`listWorkspaces`, `listSessions`) and the scheduled tasks. It awaits no runtime request.
+  - The startup workspace sync (`syncStartupWorkspace`, which scans session files in the workspace runtime) runs in the background after `initialize()`. It refreshes the state when it finishes.
+  - The restored thread's transcript loads like any first open, in its family's process, showing "Starting pi...".
+  - So the window opens, and quit works, even when no runtime process ever becomes ready. In the first build, `main.ts` awaited `store.initialize()`, which awaited the workspace runtime, before it opened the window. About 3 in 600 test launches then hung with no window.
+- **Start.** A family process starts when main first routes a request to that family. Opening a thread is such a request (`openSession`, `getTranscript`). Every start checks, right before it spawns, that the app is not quitting and that the family is not in the crash-loop state.
+- **No idle stop.** A family's process runs, used or not, until one of two things happens:
+  - no thread of the family is unarchived;
+  - the app quits.
+
+  The idle-stop machinery of the first build is gone: the grace period, the idle timer, `usageChanged` and the "in use" bookkeeping (`isInUse`, `inFlight`). Before TASK-147, sessions also stayed open until quit, so an extension's timers keep running as they did then.
+
+- **When the family ends.** Archiving runs through main's store (`archiveSession`, `archiveTask`, archiving a lead with the threads it started, the done stand-down's `archiveDescendants`). After an archive completes, the store checks whether any thread of that family is still unarchived. If none is, it calls `router.stopFamily(ref)`.
+  - At done, the stand-down archives the lead's workers, but the lead stays unarchived. So the family's process keeps running until the user archives the lead, normally through the archive offer. See Open Questions.
+  - A thread that is unarchived and used again starts a new process on demand, like any first use.
+- **Clean stop**, for an archived family and for quit:
+  1. Main marks the instance as expected and sends `shutdown`.
+  2. The runtime closes every session (`closeAllSessions`), so `session_shutdown` handlers run and leases are released.
+  3. The runtime ends the process groups its commands started. It tracks them itself (`child-tracking.ts`) and sends each a `SIGKILL`. It is their parent and still holds the group ids, so no other process can have taken them.
+  4. The runtime exits 0.
+
+  Main waits for the exit within a bounded wait: `STOP_BUDGET_MS`, 5 s, on the router's clock. If the process has not exited by then, main kills it with `SIGKILL` and ends the groups the runtime reported, exactly as after a crash (section 10).
+
+- **A request during a stop.** A request for a family whose process is stopping waits until that process has exited, then starts a new one. It never reaches the closing process. While it waits, the family shows "Starting pi...".
+- **Quit.**
+  - Main sets `quitting` first, so no later request starts a process.
+  - A process that has not reported ready holds no session, so main kills it at once.
+  - Every ready process gets the clean stop above within the app's existing 5-second quit budget. Main kills any process still alive when the budget ends and ends its reported groups.
+  - Quit never waits for `initialize()` or for a runtime to become ready.
 - **Logs.** Utility processes start with `stdio: "pipe"`. Main forwards their output prefixed with `[pi-runtime <family>]`, so test output tails and logs keep runtime messages.
 
 ### 9. Heartbeat and status
 
 - **Heartbeat.** Main pings each ready process every 500 ms. A process with a ping unanswered for more than 1 s is busy until the next pong.
-- **States.** The family state machine is `stopped -> starting -> ready <-> busy`, then `restarting` after a crash and `crashLoop` after the guard trips.
-- **Projection.** Main projects the state onto every `SessionRecord` of the family as `runtimeStatus?: "starting" | "restarting" | "busy" | "crashLoop"`. It is absent when ready or stopped.
-- **Renderer.** The renderer shows one status line in the thread view above the composer (`role="status"`):
+- **States.** A family is in one of these states:
+  - `stopped` and `ready`, which show nothing;
+  - `starting`;
+  - `busy` (a ready process that missed a heartbeat);
+  - `crashed`: the process exited unexpectedly or by Restart pi, and no request has started a new one yet;
+  - `crashLoop`.
+
+  The state machine is `stopped -> starting -> ready <-> busy`. An unexpected exit leads to `crashed`, or to `crashLoop` on the third one in a row. A request in `crashed` goes to `starting`, shown as "Restarting pi...". Restart in `crashLoop` goes to `stopped`. A clean stop goes to `stopped`. There is no `restarting` state: "Restarting pi..." is `starting` with the flag `afterCrash` set.
+
+- **Projection.** Main projects the state onto every `SessionRecord` of the family as `runtimeStatus?: "starting" | "restarting" | "stoppedUnexpectedly" | "busy" | "crashLoop"`. It is absent when stopped or ready.
+  - After a user's Restart pi the family is `crashed` too, but shows no status: the user caused it. `stoppedUnexpectedly` is projected only after an unexpected exit.
+- **Workspace runtime.** Its state is projected once, as `DesktopAppState.workspaceRuntimeStatus?: "starting" | "restarting"`. Settings shows "Starting pi..." at the top while it is set.
+- **Renderer.** The thread view shows one status line above the composer (`role="status"`):
   - "Starting pi...";
   - "Restarting pi...";
+  - "pi stopped unexpectedly";
   - "pi is busy", with a Restart pi button (section 10);
   - "The pi runtime keeps crashing", with a Restart button.
 
@@ -254,42 +279,61 @@ interface WireError {
 
 - **No timing in checks.**
   - The thresholds live only in product code.
-  - The unit tests drive the heartbeat with an injected clock.
+  - The unit tests drive the heartbeat and the stop budget with an injected clock.
   - The core tests block the process until they release it, and wait for the text with Playwright's normal polling.
-  - A slower machine only makes the busy text appear later. It cannot make a check fail.
-- **Test gates.** Under `PI_APP_TEST_MODE`, `PI_APP_TEST_RUNTIME_START_GATE=<file>` holds each runtime before `ready` while the file exists. The gate is checked at every start, including the restart after a crash or Restart pi. So a test can let a family start normally, create the file, crash or restart the family, and observe "Restarting pi..." as surely as "Starting pi..." on a first start. Outside test mode the variable is ignored.
+  - A slower machine only makes a status appear later. It cannot make a check fail.
+- **Test gates.** Under `PI_APP_TEST_MODE`, `PI_APP_TEST_RUNTIME_START_GATE=<file>` holds each runtime before `ready` while the file exists. The gate is read at every start, so a test can let a family start normally, create the file, crash the family, and observe "Restarting pi..." on the next use. Outside test mode the variable is ignored.
 - **Visible texts and their checks.** Each visible text has a core scenario that observes it in the window. Section 13 maps them.
 
-### 10. Crash recovery
+### 10. Crash handling
 
-- **Unexpected exit.** An exit that main did not ask for, from a family process, triggers these steps in order:
-  1. Reject the process's waiting requests (`RUNTIME_EXITED`).
-  2. Close the family's open questions and dialogs in main.
-  3. For each thread that was running, set it to not running and remember to add the notice.
-  4. Count the crash and check the guard.
-  5. Set state `restarting`, start a new process, push the config, and re-watch and reopen every session of the family that is in use.
-  6. For each remembered thread, call `appendThreadNote` with `customType: "pi-gui:runtime-interrupted"` and the text "Interrupted: the pi runtime stopped unexpectedly". The note is saved in the session file, survives restarts, and tells the model on its next turn that the previous turn was cut off.
+- **Unexpected exit.** An exit that main did not ask for, from a family process, triggers these steps synchronously, in one turn of main's event loop:
+  1. Reject the process's waiting requests (`RUNTIME_EXITED`). This already happens in `RuntimeClient`.
+  2. Record, in `family.interrupted`, the threads of the family that were running.
+  3. Call the store's `onFamilyLost(refs, { cause })` for the threads the process held open. The store then:
+     - closes their questions and dialogs;
+     - marks the running threads idle;
+     - moves each thread's queued messages into its composer draft.
+  4. Count the crash. At 3 set `crashLoop`, otherwise `crashed`.
+  5. Start ending the reported process groups (below), and keep the promise as `family.childrenEnding`.
 
-  Nothing is re-sent. Queued messages that main holds are re-applied with `replaceQueuedMessages` and then behave as they do after a Stop. Drafts live in main's state and are never touched.
+  Nothing is reopened and nothing is started. The next request for a thread of the family awaits `childrenEnding`, checks `quitting` and the guard again, and starts a new process. It then opens only the sessions it needs, from their files, as any first use does.
 
-- **Restart pi (user-requested restart).** The "Restart pi" button next to "pi is busy" calls a restart IPC for the family. Main then:
-  1. records the family's current process instance as ended by the user, so its exit is expected and not counted as a crash;
-  2. kills it with `process.kill(pid, "SIGKILL")` (`TerminateProcess` on Windows), never with `utilityProcess.kill()`;
-  3. on its exit, runs steps 1-3 and 5-6 of the crash path above, skipping step 4.
+- **Queued messages go to the composer.** Main, not the runtime, owns the queue (`getQueuedComposerMessages`). For each thread with queued messages, the store builds a new draft:
+  - the current draft text;
+  - then each queued message's text, in queue order;
+  - each part separated by a blank line, with empty parts skipped.
 
-  The result for the user is the same as after a crash: a new process, sessions in use reopened, running turns ended with the saved interrupted note, nothing re-sent, drafts and queued messages kept. The crash count is neither raised nor reset. Main ignores a restart request for a family that is not busy or has no process.
+  It sets the draft with the existing `setComposerDraftForSession(ref, draft, "queued-message-edit")`, so the window's composer shows it as it shows an edited queued message today. It adds the queued messages' attachments to the composer's attachments, then empties the queue. The dead process's pi queue went with it. So no message can be sent twice, by design: nothing is ever replayed.
 
-  Spike (Electron 37.10.3, `/tmp/pi-runtime-spike/kill-main.mjs`): a utility process that busy-loops and has a `SIGTERM` handler, as `signal-exit` installs when pi loads, still ended with `utilityProcess.kill()`. The exit code was 0, the same as a clean shutdown. `SIGKILL` gave exit code 9. Main kills with `SIGKILL` so the kill never depends on the process's signal handling, and records the user restart before killing so the exit is never ambiguous.
-
-- **Child processes end with their family's process.** Everything a family's commands started ends when that family's process stops, for any reason: idle stop, crash, Restart pi or quit. This includes background processes whose command already finished, such as `sleep 300 &`. Processes that must outlive it are for a managed-process tool (backlog TASK-250). Main tracks only process groups, which are children spawned with `detached: true`, as pi's shell tool and MCP clients spawn theirs. A group stays tracked after its leader exits. On each exit, main lists the system's processes once and kills each group that still has a member, unless its id now names a process that started after the group was reported. After a crash or Restart pi, the replacement starts only after this. Windows has no process groups and is not handled.
+- **The interrupted note.** A request for a thread in `family.interrupted` first removes the thread from that set. Then, in the new process, it sends `appendThreadNote(ref, { customType: "pi-gui:runtime-interrupted", text: "Interrupted: the pi runtime stopped unexpectedly" })`, and only then the request itself.
+  - The note is removed from the set before it is sent, so it is saved at most once, also if the new process crashes right after.
+  - It is saved in the session file, survives restarts, and the model reads it on the next turn.
+  - The new process writes it, because it holds the session's lease when it opens the session for the request. Main never writes pi session files: that would add a second writer to a leased file, and a second copy of pi's session format in main. The other option, main appending to the file at crash time, was rejected for that reason.
+  - Cost: `family.interrupted` lives in memory. If the app quits before the thread is used again, the note is not saved. The transcript then shows the turn ended without a reply, which pi-ai handles (below).
 - **Orphaned tool calls.** A crash can leave a tool call with no result in the session file. pi-ai's `transformMessages` inserts a synthetic "No result provided" error result for such calls when it builds the next request (checked in `pi-ai/dist/api/transform-messages.js`), so the next turn works.
 - **Leases.** The crashed process's leases name a dead pid on this host, so the new process takes them over (`isLeaseDead`).
+- **Ending the children of a lost process.** This applies only after a crash, after Restart pi, and after main had to kill a process that did not stop in time. On a clean stop the runtime ends its own groups (section 8).
+  - Main lists the system's processes once (`ps -A -o pid=,pgid=,lstart=`).
+  - It ends each reported group that still has a member, unless the group id now names a process that started more than a second after the group was reported.
+  - This keeps the first build's `endChildGroups`. Its known limits are in proposal.md, Non-goals.
+- **Restart pi (user-requested restart).** The "Restart pi" button next to "pi is busy" calls a restart IPC for the family. Main then:
+  1. records the instance as ended by the user;
+  2. kills it with `process.kill(pid, "SIGKILL")`, never with `utilityProcess.kill()`;
+  3. on its exit, runs the unexpected-exit steps above, except step 4.
+
+  The family goes to `crashed` with no status shown. Running threads get the note on their next use, queued messages move to the composer, and the next use starts a new process, showing "Restarting pi...". The crash count is neither raised nor reset. Main ignores a restart request for a family that is not busy.
+
+  Spike (Electron 37.10.3, `/tmp/pi-runtime-spike/kill-main.mjs`): a utility process that busy-loops and has a `SIGTERM` handler, as `signal-exit` installs when pi loads, still ended with `utilityProcess.kill()`. The exit code was 0, the same as a clean shutdown, while `SIGKILL` gave exit code 9. Main kills with `SIGKILL` so the kill never depends on the process's signal handling, and records the user restart before killing so the exit is never ambiguous.
+
 - **Crash-loop guard.**
-  - Main counts unexpected exits per family and resets the count when a turn in the family completes (`runCompleted`) or the user clicks Restart in the crash-loop state. At 3 it stops restarting and sets `crashLoop`.
-  - Exits main asked for do not count: idle shutdown, quit, and Restart pi.
-  - A count with no time window keeps the guard deterministic in tests and on loaded machines. TASK-147's "short window" example is replaced on purpose.
-  - A family that crashes rarely between completed turns never trips the guard. A family that crashes on every start trips it after three tries.
-- **Workspace runtime crashes.** The workspace runtime restarts the same way. With no thread to mark, its waiting requests reject, and the callers show their usual error.
+  - Main counts unexpected exits per family. It resets the count when a turn in the family completes (`runCompleted`) or the user clicks Restart in the crash-loop state. At 3 it sets `crashLoop`.
+  - In `crashLoop`, requests fail with `RuntimeCrashLoopError` and start no process.
+  - Restart resets the count and sets `stopped`. The next request starts a process.
+  - Exits main asked for do not count: an archived family's stop, quit, and Restart pi.
+  - The count has no time window, which keeps the guard deterministic in tests and on loaded machines.
+  - With lazy starts, each crash needs a use. The guard matters for uses nobody clicks: scheduled tasks, child-thread notices and messages from other threads.
+- **Workspace runtime crashes.** Its waiting requests reject, and the callers show their usual error. The next request starts a new one, under the same guard. It holds no queue, no thread and no note.
 - **Isolation.** Other families are never touched. Their processes, channels and queues are separate objects.
 
 ### 11. Where future limits plug in
@@ -300,7 +344,7 @@ TASK-187's cap on turns running at once can sit in the router: every `sendUserMe
 
 - `packages/pi-sdk-driver/test/runtime-process.test.mts`: protocol behaviour with the host in a real child process (plain Node `fork`) and a scripted pi session or a fake driver behind it.
 - `packages/catalogs/test/json-catalog-store.test.mts`: the write refusal.
-- `apps/desktop/tests/unit/runtime-families.spec.ts`: routing, lifetime, heartbeat and crash recovery, with a fake process spawner and an injected clock.
+- `apps/desktop/tests/unit/runtime-families.spec.ts`: routing, lifetime, heartbeat and crash handling, with a fake process spawner, a fake process-group signal sink and an injected clock.
 - `apps/desktop/tests/core/runtime-process.spec.ts`: the real Electron surface.
   - It uses the scripted OpenAI server and one project extension with these tools:
     - `report_pid`;
@@ -308,10 +352,11 @@ TASK-187's cap on turns running at once can sit in the router: every `sendUserMe
     - `crash_runtime`, which calls `process.abort()`;
     - `pick_color`, which calls `ctx.ui.select`.
   - The extension also has:
-    - a `session_start` handler that aborts while a crash file exists;
+    - a `session_start` handler that aborts while a crash file exists, and a `session_shutdown` record;
     - a load-time pid record;
     - a desktop view whose backend reports `process.pid`.
   - The extension also has tools that set and read an environment variable, report `PATH`, write a marker line with `console.log`, and emit the notifications-muted event. It registers a model provider. Its view backend reports a random instance id and can ask for a task draft.
+  - A local shell command leaves a background process whose pid the test reads, for the child-cleanup scenarios.
   - Test hooks in main, under `PI_APP_TEST_MODE` only:
     - `runtimeProcesses()` returns `{ kind, family, pid, state, sessionKeys }` for each process;
     - `signInUrlsOpened()` returns the links main's MCP sign-in handler received;
@@ -323,7 +368,9 @@ TASK-187's cap on turns running at once can sit in the router: every `sendUserMe
 
 ### 13. Promise-to-scenario map
 
-Every promise in proposal.md and in this design is proven by the scenarios below. Capabilities: P = runtime-processes, S = runtime-status, R = runtime-recovery. Items that are implementation notes rather than behaviour carry no scenario of their own: the protocol's message shapes, file locations, the test-only patching of `RuntimeClient`, `docs/architecture.md`, and the measured memory and start times. Section 11 describes later work and promises nothing for this change.
+Every promise in proposal.md and in this design is proven by the scenarios below. Capabilities: P = runtime-processes, S = runtime-status, R = runtime-recovery.
+
+Some items are implementation notes rather than behaviour, and have no scenario of their own: the protocol's message shapes, file locations, the test-only patching of `RuntimeClient`, `docs/architecture.md`, and the measured memory and start times. Section 11 describes later work, and section 15 history; neither promises anything. The known limits D and E and the missing start timeout are non-goals.
 
 **Where pi runs (proposal: runtime processes; design 1, 2, 6)**
 
@@ -331,25 +378,26 @@ Every promise in proposal.md and in this design is proven by the scenarios below
 | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | pi and all extensions run outside main, in utility processes                                                | P "Extensions load and run outside main" (includes Settings loads and the Electron process type), P "The packaged app runs pi in a runtime process" |
 | Built-ins are built in the runtime: orchestration, scheduled tasks, lifecycle, Claude bridge                | P "Built-in tools are offered and work in a thread", P "The runtime builds the built-ins from its configuration"                                    |
-| Workspace runtime hosts snapshots, model, MCP, skill and extension lists, scanning, and is not idle-stopped | P "Settings read from the workspace runtime with no thread open", P "Workspace-level requests go to the workspace runtime"                          |
+| Workspace runtime hosts snapshots, model, MCP, skill and extension lists, and scanning, and runs until quit | P "Settings read from the workspace runtime with no thread open", P "Workspace-level requests go to the workspace runtime"                          |
 | Main keeps workspace and session lists and title and icon generation                                        | P "Workspace-level requests go to the workspace runtime"                                                                                            |
 | Test start gate is inert outside test mode                                                                  | P "The start gate is ignored outside test mode"                                                                                                     |
 
-**Families and lifetime (proposal: one process per family, start and exit; design 3, 8)**
+**Families and lifetime (proposal: one process per family, start and stop; design 3, 8)**
 
-| Promise                                                            | Scenarios                                                                                            |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| Lead and children share a process, other families do not           | P "A lead and its child share a process"                                                             |
-| Routing by saved links, during child creation and after restart    | P "A child is routed to its parent's family, also after a restart"                                   |
-| New thread, scheduled-task thread and unlinked child are roots     | P "Standalone threads are roots"                                                                     |
-| Fork is its own family, created through the source's process       | P "A fork is its own family"                                                                         |
-| Process-wide state stays in its family; runtime gets main's `PATH` | P "An environment change stays in its family"                                                        |
-| Starts when a thread is opened or given work                       | P "Unused families stop and start again on demand", P "Work for a stopped family starts its process" |
-| In-use rules and grace period                                      | P "A family in use is kept"                                                                          |
-| Idle stop closes sessions (`session_shutdown`, lease released)     | P "Unused families stop and start again on demand"                                                   |
-| Quit ends every runtime, a blocked one included                    | P "Quitting ends every runtime process"                                                              |
-| Runtime output reaches the app's log with a runtime mark           | P "An extension's log line shows with its runtime's mark"                                            |
-| Leases held by runtime pids, still exclusive across instances      | P "A session lease is held by the runtime process"                                                   |
+| Promise                                                                                                                                                       | Scenarios                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Lead and children share a process, other families do not                                                                                                      | P "A lead and its child share a process"                                                                                              |
+| Routing by saved links, during child creation and after restart                                                                                               | P "A child is routed to its parent's family, also after a restart"                                                                    |
+| New thread, scheduled-task thread and unlinked child are roots                                                                                                | P "Standalone threads are roots"                                                                                                      |
+| Fork is its own family, created through the source's process                                                                                                  | P "A fork is its own family"                                                                                                          |
+| Process-wide state stays in its family; runtime gets main's `PATH`                                                                                            | P "An environment change stays in its family"                                                                                         |
+| Starts when a thread is opened or given work, also after its family stopped                                                                                   | P "Work for a stopped family starts its process", P "Archiving a task ends its family's process and its children"                     |
+| No idle stop; stop only when no thread is unarchived                                                                                                          | P "A process stops only when its last unarchived thread is archived"                                                                  |
+| Clean stop by the runtime: sessions closed (`session_shutdown`, lease released), its own groups ended; main kills and ends groups only after the bounded wait | P "Archiving a task ends its family's process and its children", P "A process stops only when its last unarchived thread is archived" |
+| Quit ends every runtime and their children, a blocked one included                                                                                            | P "Quitting ends every runtime process"                                                                                               |
+| Quit works while a runtime has not started                                                                                                                    | S "The window opens and quits while pi has not started"                                                                               |
+| Runtime output reaches the app's log with a runtime mark                                                                                                      | P "An extension's log line shows with its runtime's mark"                                                                             |
+| Leases held by runtime pids, still exclusive across instances                                                                                                 | P "A session lease is held by the runtime process"                                                                                    |
 
 **Protocol, main -> runtime (design 4, 5)**
 
@@ -358,11 +406,11 @@ Every promise in proposal.md and in this design is proven by the scenarios below
 | Requests and responses for every driver method main uses           | P "Send, stream, a tool and stop", P "Drafts, thread switching and an app restart", P "The desktop core suite passes"                                                                                         |
 | Per-session order, backpressure, sessions independent              | P "One session's events keep their order", P "The next event waits for main", P "Sessions do not hold each other back"                                                                                        |
 | Errors keep name, message, code and details                        | P "Errors keep their code"                                                                                                                                                                                    |
-| Waiting requests reject on exit                                    | P "Requests to an exited process are rejected"                                                                                                                                                                |
+| Waiting requests reject on exit                                    | P "Requests to an exited process are rejected", R "A crash ends the family's work and starts nothing"                                                                                                         |
 | Version handshake                                                  | P "Protocol versions must match"                                                                                                                                                                              |
 | Config push: built-ins off, bundled MCP servers, flags per session | P "A pushed value applies to the next request", P "Switching a built-in off reaches an open thread", P "A child's extension flag reaches its runtime", P "Switching a bundled MCP server off reaches threads" |
 | Heartbeat                                                          | S "Busy covers the whole family and nothing else", S "The busy text shows until the extension lets go"                                                                                                        |
-| Shutdown                                                           | P "Unused families stop and start again on demand", R "Exits main asked for are not crashes"                                                                                                                  |
+| Shutdown                                                           | P "Archiving a task ends its family's process and its children", R "Exits main asked for are not crashes"                                                                                                     |
 | Extension view requests (activate, connect, receive, close)        | P "A view's backend runs in the runtime process", P "A view's host action runs in main"                                                                                                                       |
 
 **Protocol, runtime -> main (proposal: calls back to main; design 4, 5, 6, 7)**
@@ -378,34 +426,40 @@ Every promise in proposal.md and in this design is proven by the scenarios below
 | `muteNotifications`                                           | P "A thread mutes its notifications in main"                                                                                                                                    |
 | `orchestration.*` (all tools, archive, stand down)            | P "A thread starts a child thread and a scheduled task", P "Every orchestration and scheduled-task call reaches main"                                                           |
 | `scheduledTasks.*`, schedule merge in main                    | P "A thread starts a child thread and a scheduled task", P "Every orchestration and scheduled-task call reaches main", P "A schedule update keeps the fields the tool left out" |
+| `mcpHub.server` (TASK-214)                                    | R "A crash leaves shared MCP servers working"                                                                                                                                   |
 | Host UI: questions and dialogs                                | P "An extension's question is answered in the window", P "Built-in tools are offered and work in a thread"                                                                      |
 
-**Status and responsiveness (proposal: visible runtime status; design 9)**
+**Window and status (proposal: the window never waits, visible runtime status; design 9)**
 
-| Promise                                              | Scenarios                                                                                                                      |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Window keeps reacting, other families keep streaming | S "Input works while an extension blocks its family", S "Other families keep streaming"                                        |
-| "Starting pi..."                                     | S "Opening a thread whose runtime is starting", S "Starting covers the whole family and nothing else"                          |
-| "pi is busy" with Restart pi                         | S "The busy text shows until the extension lets go", S "Busy covers the whole family and nothing else"                         |
-| "Restarting pi..."                                   | R "Restarting pi shows until the new process is ready", R "Restart pi shows Restarting pi until the new process is ready"      |
-| "The pi runtime keeps crashing" with Restart         | R "The guard trips and Restart recovers"                                                                                       |
-| "Interrupted: the pi runtime stopped unexpectedly"   | R "A crash during a turn", R "Restart pi recovers a blocked family", R "The interrupted notice is saved and reaches the model" |
+| Promise                                                                             | Scenarios                                                                                                                               |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Window opens at once from main's catalog; thread and Settings show "Starting pi..." | S "The window opens and quits while pi has not started"                                                                                 |
+| Window keeps reacting, other families keep streaming                                | S "Input works while an extension blocks its family", S "Other families keep streaming"                                                 |
+| "Starting pi..."                                                                    | S "Opening a thread whose runtime is starting", S "Starting covers the whole family and nothing else"                                   |
+| "pi is busy" with Restart pi                                                        | S "The busy text shows until the extension lets go", S "Busy covers the whole family and nothing else"                                  |
+| "pi stopped unexpectedly"                                                           | R "A crash during a turn"                                                                                                               |
+| "Restarting pi..."                                                                  | R "Restarting pi shows while the next use starts the process", R "Restart pi shows Restarting pi while the next use starts the process" |
+| "The pi runtime keeps crashing" with Restart                                        | R "The guard trips and Restart recovers"                                                                                                |
+| "Interrupted: the pi runtime stopped unexpectedly"                                  | R "The note reaches the model and stays", R "Restart pi recovers a blocked family"                                                      |
 
-**Recovery (proposal: crash recovery, Restart pi; design 10)**
+**Crash handling (proposal: crash handling without replay, Restart pi, guard; design 10)**
 
-| Promise                                                                                                          | Scenarios                                                                                                                                                           |
-| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Restart and reopen; running turns interrupted, not re-run; history, drafts, queue kept                           | R "A crash during a turn", R "Recovery steps in order"                                                                                                              |
-| Interrupted note saved in the session and seen by the model                                                      | R "The interrupted notice is saved and reaches the model"                                                                                                           |
-| Orphaned tool call after a crash mid-tool does not break the next turn                                           | R "A crash during a turn" (the crash happens inside a tool call)                                                                                                    |
-| Leases of a crashed process are taken over                                                                       | R "A crash during a turn"                                                                                                                                           |
-| Crash stays inside its family                                                                                    | R "Another family keeps working after a crash"                                                                                                                      |
-| Shared MCP servers (TASK-214) survive a family crash and serve every family; `mcpHub.server` call and hub config | R "A crash leaves shared MCP servers working"                                                                                                                       |
-| Restart pi: kill, recover, other families untouched                                                              | R "Restart pi recovers a blocked family", R "A user restart recovers like a crash, only for its family"                                                             |
-| Restart pi ignored for a family that is not busy                                                                 | R "Restart pi does nothing for a family that is not busy"                                                                                                           |
-| Restart pi does not count toward the guard                                                                       | R "A user restart does not count toward the crash-loop guard"                                                                                                       |
-| Guard: 3 in a row, reset by a completed turn or Restart; expected exits do not count                             | R "Three crashes in a row stop restarts", R "A completed turn resets the count", R "Exits main asked for are not crashes", R "The guard trips and Restart recovers" |
-| Workspace runtime restarts; waiting requests reject                                                              | R "The workspace runtime restarts after a crash"                                                                                                                    |
+| Promise                                                                                            | Scenarios                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No process until next use; questions closed; running threads idle; history and drafts kept         | R "A crash during a turn", R "A crash ends the family's work and starts nothing"                                                                                            |
+| Sessions reopen from their files on next use, no bulk reopen                                       | R "A crash ends the family's work and starts nothing" (only the used thread is opened)                                                                                      |
+| Queued messages move to the composer, never sent on their own                                      | R "Queued messages go back to the composer and are not sent", R "A user restart ends only its family's work, like a crash"                                                  |
+| Interrupted note saved once, before the first request, seen by the model, kept                     | R "The note is saved once, before the thread's first request", R "The note reaches the model and stays"                                                                     |
+| Orphaned tool call after a crash mid-tool does not break the next turn                             | R "A crash during a turn" (the crash happens inside a tool call)                                                                                                            |
+| Leases of a crashed process are taken over                                                         | R "A crash during a turn"                                                                                                                                                   |
+| Main ends the reported process groups after a crash or Restart pi                                  | R "A crash ends the processes its family's commands started", R "A user restart ends only its family's work, like a crash"                                                  |
+| Crash stays inside its family                                                                      | R "Another family keeps working after a crash"                                                                                                                              |
+| Shared MCP servers (TASK-214) survive a family crash and serve every family                        | R "A crash leaves shared MCP servers working"                                                                                                                               |
+| Restart pi: kill only that family, end its work, start on next use                                 | R "Restart pi recovers a blocked family", R "A user restart ends only its family's work, like a crash"                                                                      |
+| Restart pi ignored for a family that is not busy                                                   | R "Restart pi does nothing for a family that is not busy"                                                                                                                   |
+| Restart pi does not count toward the guard                                                         | R "A user restart does not count toward the crash-loop guard"                                                                                                               |
+| Guard: 3 in a row refuse starts; reset by a completed turn or Restart; expected exits do not count | R "Three crashes in a row refuse further starts", R "A completed turn resets the count", R "Exits main asked for are not crashes", R "The guard trips and Restart recovers" |
+| Workspace runtime starts again on the next request; waiting requests reject                        | R "The workspace runtime restarts after a crash"                                                                                                                            |
 
 ### 14. Shared MCP servers (from TASK-214)
 
@@ -421,7 +475,7 @@ This change keeps that working across the process boundary and does nothing more
 - In-process, a refusal was a synchronous `undefined`. Across the boundary the answer is asynchronous, so main rejects the call instead. Both callers already treat a rejection as a refusal and fall back to running the server as a local command of the session: `bundledMcpExtension` and the lifecycle's backlog offer. The only visible difference is a warning line in the runtime's log.
 - TASK-214's `onSharedMcpServersLost` (main saw the hub exit) reaches the runtimes as the config field `sharedMcpLostGeneration`. Main raises it and pushes it to every running process; the runtime calls its listeners when it grows, and sessions drop the old addresses and ask again.
 - The pushed list of bundled servers keeps each server's `scope`, which tells the session to ask for a hub address.
-- The hub belongs to main, not to any family. A family crash, restart or idle stop does not touch it. Its servers keep running for other families, and a restarted family reconnects.
+- The hub belongs to main, not to any family. A family crash, restart or stop does not touch it. Its servers keep running for other families, and a restarted family reconnects.
 
 The scenario "A crash leaves shared MCP servers working" (runtime-recovery) checks this. Its test uses three things from TASK-214:
 
@@ -431,16 +485,46 @@ The scenario "A crash leaves shared MCP servers working" (runtime-recovery) chec
 
 So the check needs the hub, and can pass only once TASK-214 is merged.
 
+### 15. Why the lifecycle was simplified (review of PR #49)
+
+The first build (PR #49, about +8,700 lines, 2,800 of them process management) passed 50 of 55 blocking review findings in two fix rounds (`.pi/task/review-log.md`). The five left were all races around a process ending:
+
+- **A:** a queued message reached the model twice after a double crash.
+- **B:** quitting during recovery left a runtime running.
+- **C:** an idle reopen skipped killing the old process groups.
+- **D:** non-detached children survive.
+- **E:** pid reuse can still be signalled in rare cases.
+
+The causes were in the design, not in the code:
+
+1. main copied each thread's queue and running state and replayed it into a new process;
+2. many ways for a process to end raced each other (idle stop, crash, Restart pi, version mismatch, quit);
+3. main killed grandchildren by pid after their parent was dead;
+4. idle stop existed only to save memory, but caused most of the races;
+5. the window waited for a runtime at launch (TASK-254).
+
+The user decided to remove the mechanisms instead of patching them:
+
+| Mechanism                                                                                                              | Replaced by                                                                                                   | Removes                    |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Idle stop, grace period, "in use" tracking                                                                             | Stop only when no thread of the family is unarchived, or at quit                                              | C, most stop/crash races   |
+| Eager restart with bulk reopen, queue replay, note during recovery (`recover`, `Held`, `recoveringInstance`, `resume`) | Lazy restart on next use; queue moved to the composer; note saved before the thread's first request           | A, B                       |
+| Main killing groups after every exit                                                                                   | The runtime ends its own groups on a clean stop; main does it only after a crash, Restart pi or a forced kill | most uses of the pid check |
+| `await store.initialize()` waiting for the workspace runtime before the window opens                                   | Window from main's catalog, startup workspace sync in the background                                          | TASK-254                   |
+
+D and E remain as known limits (proposal.md, Non-goals). They now apply only after a crash, Restart pi or a forced kill.
+
 ## Risks / Trade-offs
 
 - [Some pi code still loads in main] -> Main still imports the `@pi-gui/pi-sdk-driver` package, so the pi library is loaded there, but no extension code runs in main. Main also keeps three MCP operations that use pi's MCP classes and run no extension: Settings' status read of bundled servers (`readBundledMcpStatus`), and bundled server sign-in and sign-out. Thread title and workspace icon generation stay in main as designed (section 2).
-- [Visible change: a thread's first open after launch shows "Starting pi..." before its transcript] -> The transcript comes from the thread's runtime process, which starts on demand, so after launch the first thread shows "Starting pi..." and then its transcript, instead of the transcript at once.
-
-- [Memory: about 160 MB per running family plus the workspace runtime] -> Families stop when unused. Memory scales with active tasks, not threads. The number is in the proposal so the user can weigh it.
+- [Visible change: a thread's first open after launch shows "Starting pi..." before its transcript] -> The transcript comes from the thread's runtime process, which starts on demand, so after launch the first thread shows "Starting pi..." and then its transcript, instead of the transcript at once. The window itself no longer waits (section 8).
+- [Memory: about 160 MB per running family plus the workspace runtime, with no idle stop] -> Memory follows the families used since launch whose task is not archived. Archiving a task frees its family, and nothing starts at launch until a thread is used. A pause for families is TASK-187. The number is in the proposal so the user can weigh it.
 - [First open of a family costs about 0.55 s warm, 0.9 s cold, before session load] -> "Starting pi..." shows during it. pi is no longer loaded in main at startup, which partly offsets it.
 - [Large transcripts cross the channel: 50 MB costs main about 57 ms of deserialisation] -> Acceptable for the rare huge transcript, against a freeze of seconds today. Paging transcripts is a later option and is not needed for the specs.
-- [A family blocked forever stays "pi is busy"] -> Restart pi kills and recovers it. Its running turn ends as interrupted, so any partial side effects of that turn stay as they were. The user chooses to restart, so this is not automatic.
-- [Behaviour change: unused families stop, so in-process timers of their extensions stop] -> The 60 s grace period and the in-use rules cover visible and working threads. This is called out for the user.
+- [A family blocked forever stays "pi is busy"] -> Restart pi kills it, and the next use starts a new one. Its running turn ends as interrupted, so any partial side effects of that turn stay as they were. The user chooses to restart, so this is not automatic.
+- [A crash leaves its queued messages in the composer, so the user must send them again] -> Chosen on purpose: a message is never sent twice, and the user sees what did not run.
+- [The interrupted note lives in memory until the thread's next use, so it is lost if the app quits first] -> The transcript still shows the turn ended without a reply. Main never writes pi session files (section 10).
+- ["Starting pi..." can show forever if a runtime never becomes ready] -> It is visible, never a freeze, and quit still works. A timeout with Retry is left out (proposal.md, Non-goals).
 - [Fork hand-off makes the fork pay a process start on first use] -> Shown as "Starting pi...". Forks are rare.
 - [Per-event acks tie streaming speed to main's handling, as today] -> Same semantics as in-process. The measured round trip is 79 us.
 - [Patching `PiSdkDriver.prototype` in tests no longer reaches the driver] -> The four specs patch the main-side `RuntimeClient` (exported from `@pi-gui/pi-sdk-driver`, which main loads unbundled) instead.
@@ -455,14 +539,15 @@ So the check needs the hub, and can pass only once TASK-214 is merged.
 
 ## Open Questions
 
-- The grace period is 60 s and the crash-loop count is 3. Both are constants that can be tuned later without changing the specs.
+- **Does a lead reaching done end its family's process before the lead is archived?** The user's rule is that a family's process ends when no thread of the family is unarchived. At done, the stand-down archives the lead's workers, but the lead itself stays unarchived and is still running the turn that moved the task to done. Stopping at done would need the idle bookkeeping this change removes: wait for the lead's turn to end, and watch for new uses. So this design stops the process when the lead is archived, normally through the archive offer that done shows. Until then the process keeps running (about 160 MB). If the user wants the stop at done itself, it is one scenario and a hook on the lead's run end.
+- The stop budget is 5 s and the crash-loop count is 3. Both are constants that can be tuned later without changing the specs.
 
 ## Size
 
 This is large but one coherent change. Splitting it would leave main running some extension code after the first part: the process boundary, built-in bridges and extension views must move together for "no extension code in main" to hold. If the lead wants smaller pull requests, the split that keeps every part shippable is:
 
 1. protocol, host and client with node tests (no behaviour change);
-2. the switch-over with family routing, lifetime, status and crash recovery.
+2. the switch-over with family routing, lifetime, status and crash handling.
 
 Both can be ordered checkpoints of one pull request instead.
 

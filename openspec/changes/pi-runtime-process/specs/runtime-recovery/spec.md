@@ -2,67 +2,94 @@
 
 ## Purpose
 
-Defines how pi-gui recovers when a runtime process crashes. Only the crashed family is affected, no history or draft is lost, interrupted work is never re-run on its own, and a family that keeps crashing stops restarting until the user asks.
+Defines what pi-gui does when a runtime process crashes or the user restarts it. Only that family is affected, no history or draft is lost, nothing is ever sent again on its own, the process starts again only when the family is next used, and a family that keeps crashing is not started again until the user asks.
 
 ## ADDED Requirements
 
-### Requirement: A crashed family restarts and its running turns end as interrupted
+### Requirement: A crashed family stops until its next use
 
-The system SHALL restart a family's runtime process after it exits unexpectedly, reopen the family's sessions that were in use, and show "Restarting pi..." until the new process is ready. Each turn that was running SHALL end with the inline notice "Interrupted: the pi runtime stopped unexpectedly" and SHALL NOT be sent again. History, drafts and queued messages SHALL be kept.
+After a family's process exits unexpectedly, the system SHALL start no new process for it until one of its threads is used again. Until then its threads SHALL show "pi stopped unexpectedly", and "Restarting pi..." while a request starts the new process. The dead process's questions SHALL close and its running threads SHALL become idle. Sessions SHALL reopen from their files on next use. History and drafts SHALL be kept.
 
 #### Scenario: A crash during a turn
 
 - **WHEN** thread A has a completed exchange and a draft in its composer, and a tool of A's project extension aborts its runtime process during a turn
-- **THEN** A shows the notice "Interrupted: the pi runtime stopped unexpectedly" and is no longer running
-- **AND** A's earlier exchange and its draft are still shown, A's family has a runtime process with a new pid, and a message sent in A gets a reply
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a runtime crash restarts the family and marks the running turn interrupted"`
+- **THEN** A is no longer running, A shows "pi stopped unexpectedly", A's earlier exchange and its draft are still shown, and the app reports no runtime process for A's family
+- **AND** a message sent in A gets a reply, the status disappears, and A's family has a runtime process with a new pid
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a runtime crash stops the family until its next use and the running turn ends"`
 
-#### Scenario: Restarting pi shows until the new process is ready
+#### Scenario: Restarting pi shows while the next use starts the process
 
-- **WHEN** thread A's family process is ready, a test start gate file is then created, and a tool of A's project extension aborts the process during a turn
-- **THEN** A's thread view shows "Restarting pi..." while the gate file exists, and thread B of another family does not show it
-- **AND** after the gate file is removed the text disappears, A shows the interrupted notice, and a message sent in A gets a reply
+- **WHEN** thread A's family process has crashed, a test start gate file is created, and a message is sent in A
+- **THEN** A's thread view shows "Restarting pi..." while the gate file exists, and thread B of another family shows no status
+- **AND** after the gate file is removed the text disappears and the message gets a reply
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "after a crash the family shows Restarting pi until its new process is ready"`
 
-#### Scenario: The interrupted notice is saved and reaches the model
+#### Scenario: A crash ends the family's work and starts nothing
+
+- **WHEN** a family's process exits unexpectedly while main waits on a request to it, one of its threads is running, and another waits on a question
+- **THEN** the waiting request rejects with a runtime-exited error, the question is closed, the running thread is marked not running, and no process is started for the family
+- **AND** the next request for one of its threads starts exactly one new process and opens only that thread's session in it
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a crash ends the family's work and starts no process until the family is used again"`
+
+#### Scenario: A crash ends the processes its family's commands started
+
+- **WHEN** a shell command in thread A has left a background process running, and A's runtime process crashes
+- **THEN** the background process is no longer alive
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a background process a shell command left behind ends when its family crashes"`
+
+### Requirement: Interrupted turns get one saved note
+
+Each thread that was running when its family's process crashed or was restarted by the user SHALL get the note "Interrupted: the pi runtime stopped unexpectedly". The note SHALL be saved in the thread's session file by the new process, right before that thread's first request in it. It SHALL be saved at most once per interruption, also when the new process crashes again.
+
+#### Scenario: The note reaches the model and stays
 
 - **WHEN** thread A's turn is interrupted by a runtime crash, a message is then sent in A, and the app restarts
-- **THEN** the model's request for that message contains the text "Interrupted: the pi runtime stopped unexpectedly"
-- **AND** after the restart A still shows the notice
+- **THEN** the model's request for that message contains the text "Interrupted: the pi runtime stopped unexpectedly" exactly once
+- **AND** before and after the app restart A shows the notice exactly once
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "the interrupted notice is saved in the thread and reaches the model"`
 
-#### Scenario: Recovery steps in order
+#### Scenario: The note is saved once, before the thread's first request
 
-- **WHEN** a family's process exits unexpectedly while one of its threads is running, another has queued messages, and a third waits on a question
-- **THEN** pending requests to that process are rejected and the questions are closed
-- **AND** every thread of the family is marked restarting until a new process is ready, every session in use is then opened in it, and the running thread gets the interrupted notice, while queued messages are kept
-- **AND** no message of the interrupted turn is sent again
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a crash reopens the family's sessions and ends running turns as interrupted without re-running them"`
+- **WHEN** thread A was running when its family's process crashed, the next request for A starts a new process that crashes right after the note is saved, and a later request for A starts a third process
+- **THEN** the second process receives the note for A before A's request, and the third process receives no note
+- **AND** a thread of the family that was not running gets no note
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "the interrupted note is saved once, before the thread's first request in a new process"`
+
+### Requirement: Queued messages are never sent again on their own
+
+When a family's process crashes or is restarted by the user, the system SHALL move each of its threads' queued messages into that thread's composer draft: their texts appended to the draft text in queue order, each separated by a blank line, and their attachments added to the composer's attachments. The queue SHALL then be empty. Nothing SHALL be sent until the user sends it.
+
+#### Scenario: Queued messages go back to the composer and are not sent
+
+- **WHEN** thread A is running a turn, has the draft "draft", and has the queued messages "first" and "second", and A's runtime process crashes
+- **THEN** A's queue is empty, A's composer holds "draft", "first" and "second" in that order, each separated by a blank line, and the app reports no runtime process for A's family
+- **AND** after the composer is cleared and the message "barrier" is sent, the scripted model has received exactly one request for A since the crash, and no user message in it is "first" or "second"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "queued messages go back to the composer after a crash and are not sent"`
 
 ### Requirement: The user can restart a busy family
 
-The system SHALL offer a "Restart pi" button with "pi is busy". Restart pi SHALL end only that family's runtime process, even while its event loop is blocked, and recover it as after a crash: reopen the sessions in use, and end running turns as interrupted with the saved notice, without sending them again. Drafts and queued messages SHALL be kept. A restart the user asked for SHALL NOT count toward the crash-loop guard.
+The system SHALL offer a "Restart pi" button with "pi is busy". Restart pi SHALL kill only that family's runtime process, even while its event loop is blocked, and end its work as after a crash: questions close, running threads become idle and get the note on their next use, and queued messages move into their composers. The family's process SHALL start again on its next use, showing "Restarting pi...". A restart the user asked for SHALL NOT count toward the crash-loop guard.
 
 #### Scenario: Restart pi recovers a blocked family
 
-- **WHEN** thread A has a draft in its composer, and a tool of A's project extension busy-loops A's runtime process while a gate file exists, and the user clicks "Restart pi" next to "pi is busy" while the gate file still exists
-- **THEN** A's family has a runtime process with a new pid, A shows the notice "Interrupted: the pi runtime stopped unexpectedly" and is no longer running, and A's draft is still shown
-- **AND** thread B of another family keeps its runtime process pid, and a message sent in A gets a reply
+- **WHEN** thread A has a draft in its composer, a tool of A's project extension busy-loops A's runtime process while a gate file exists, and the user clicks "Restart pi" next to "pi is busy" while the gate file still exists
+- **THEN** A is no longer running, A's draft is still shown, the app reports no runtime process for A's family, and thread B of another family keeps its runtime process pid
+- **AND** a message sent in A gets a reply, A's family has a runtime process with a new pid, and A shows the notice "Interrupted: the pi runtime stopped unexpectedly"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "Restart pi ends a blocked family's process and recovers it"`
 
-#### Scenario: Restart pi shows Restarting pi until the new process is ready
+#### Scenario: Restart pi shows Restarting pi while the next use starts the process
 
-- **WHEN** thread A's runtime process is blocked by its project extension while a gate file exists, a test start gate file is created, and the user clicks "Restart pi"
-- **THEN** A's thread view shows "Restarting pi..." instead of "pi is busy" while the start gate file exists, and thread B of another family does not show it
-- **AND** after the start gate file is removed the text disappears and a message sent in A gets a reply
+- **WHEN** thread A's runtime process is blocked by its project extension while a gate file exists, the user clicks "Restart pi", a test start gate file is created, and a message is sent in A
+- **THEN** A's thread view shows "Restarting pi..." while the start gate file exists, and thread B of another family shows no status
+- **AND** after the start gate file is removed the text disappears and the message gets a reply
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "after Restart pi the family shows Restarting pi until its new process is ready"`
 
-#### Scenario: A user restart recovers like a crash, only for its family
+#### Scenario: A user restart ends only its family's work, like a crash
 
 - **WHEN** a busy family's process has a running thread and a thread with queued messages, another family is ready, and the user asks to restart the busy family
-- **THEN** only the busy family's process is killed, the family is marked restarting until a new process is ready, its sessions in use are reopened, the running thread gets the interrupted notice, and the queued messages are kept
-- **AND** no message of the interrupted turn is sent again, and the other family's process gets no request and is not killed
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a user restart kills only its family and recovers it like a crash"`
+- **THEN** only the busy family's process is killed and its process groups are ended, the running thread is marked not running, the queued thread's messages are handed back to main's composer, and no process is started for it
+- **AND** the other family's process gets no request and is not killed
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a user restart kills only its family and ends its work like a crash"`
 
 #### Scenario: Restart pi does nothing for a family that is not busy
 
@@ -72,8 +99,8 @@ The system SHALL offer a "Restart pi" button with "pi is busy". Restart pi SHALL
 
 #### Scenario: A user restart does not count toward the crash-loop guard
 
-- **WHEN** a family's process crashes twice and the user then restarts it with Restart pi three times
-- **THEN** a new process is started after each restart, the family is not marked as crashing, and its crash count is still two
+- **WHEN** a family's process crashes twice and the user then restarts it with Restart pi three times, with a request after each
+- **THEN** each of those requests starts a new process, the family is not marked as crashing, and its crash count is still two
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a user restart does not count toward the crash-loop guard"`
 
 ### Requirement: A crash stays inside its family
@@ -94,7 +121,7 @@ The system SHALL leave the runtime processes, requests and threads of other fami
 
 ### Requirement: A crashed workspace runtime restarts
 
-The system SHALL restart the workspace runtime after it exits unexpectedly, under the same crash-loop guard as a family. Requests that were waiting on it SHALL be rejected, so their callers show their usual error, and later requests SHALL go to the new process.
+The system SHALL start a new workspace runtime on the next request after it exits unexpectedly, under the same crash-loop guard as a family. Requests that were waiting on it SHALL be rejected, so their callers show their usual error.
 
 #### Scenario: The workspace runtime restarts after a crash
 
@@ -102,31 +129,31 @@ The system SHALL restart the workspace runtime after it exits unexpectedly, unde
 - **THEN** the waiting request rejects with a runtime-exited error, a new workspace runtime is started, and the second snapshot is answered by it
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a crashed workspace runtime restarts and its waiting requests are rejected"`
 
-### Requirement: A family that keeps crashing stops restarting
+### Requirement: A family that keeps crashing is not started again
 
-The system SHALL stop restarting a family automatically after three unexpected exits in a row with no completed turn in that family between them. It SHALL then show "The pi runtime keeps crashing" with a Restart button in the family's threads. Restart SHALL start the process again and reset the count. A completed turn SHALL reset the count. Exits main asked for, including Restart pi, SHALL NOT count.
+The system SHALL refuse to start a family's process after three unexpected exits in a row with no completed turn in that family between them. Its threads SHALL then show "The pi runtime keeps crashing" with a Restart button, and requests for them SHALL fail without starting a process. Restart SHALL reset the count, and the next request SHALL start a process. A completed turn SHALL reset the count. Exits main asked for, including Restart pi, SHALL NOT count.
 
 #### Scenario: The guard trips and Restart recovers
 
-- **WHEN** a project extension aborts its runtime process at every session start while a crash file exists, and the file is created after thread A has a completed exchange
-- **THEN** after the third crash A shows "The pi runtime keeps crashing" with a Restart button, and no runtime process runs for A's family
+- **WHEN** thread A has a completed exchange, a crash file is created that makes A's project extension abort its runtime process at every session start, A's process then crashes, and a message is sent in A twice
+- **THEN** after the third crash A shows "The pi runtime keeps crashing" with a Restart button, the app reports no runtime process for A's family, and a further message sent in A starts none
 - **AND** after the crash file is removed and Restart is clicked, the text disappears and a message sent in A gets a reply
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a family that keeps crashing stops restarting and offers Restart"`
 
-#### Scenario: Three crashes in a row stop restarts
+#### Scenario: Three crashes in a row refuse further starts
 
-- **WHEN** a family's process exits unexpectedly three times with no completed turn between the exits
-- **THEN** no fourth process is started and the family is marked as crashing, until Restart starts one and resets the count
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "three crashes in a row with no completed turn stop automatic restarts"`
+- **WHEN** a family's process exits unexpectedly three times, each started by a request, with no completed turn between the exits
+- **THEN** the next request fails with a crash-loop error and no fourth process is started, until Restart resets the count and the next request starts one
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "three crashes in a row with no completed turn refuse further starts until Restart"`
 
 #### Scenario: A completed turn resets the count
 
 - **WHEN** a family's process crashes twice, a turn then completes, and it crashes twice more
-- **THEN** the process is restarted after every one of the four crashes
+- **THEN** a request after each of the four crashes starts a new process
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a completed turn resets the crash count"`
 
 #### Scenario: Exits main asked for are not crashes
 
-- **WHEN** a family's process exits after main asked it to stop, for an unused family or for quit
-- **THEN** no restart happens, no thread gets an interrupted notice, and the crash count is unchanged
+- **WHEN** a family's process exits after main asked it to stop, for an archived family or for quit
+- **THEN** the family shows no status, no thread is marked for an interrupted note, no queued message is moved, and the crash count is unchanged
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "an exit main asked for is not a crash"`

@@ -91,22 +91,23 @@ The system SHALL keep changes an extension makes to process-wide state, such as 
 - **AND** the `PATH` every runtime process reports equals the `PATH` of Electron's main process
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "an extension's environment change stays inside its family"`
 
-### Requirement: Family processes start on demand and exit when unused
+### Requirement: Family processes start on demand and stop when their task is archived
 
-The system SHALL start a family's runtime process when one of its threads is opened or given work. It SHALL stop the process after a grace period during which no thread of the family is in use. A thread is in use while it is shown in a window, running, has queued messages, waits on a question or dialog, or has a request from main in flight. Stopping SHALL close the family's sessions first. Quitting the app SHALL end every runtime process.
+The system SHALL start a family's runtime process when one of its threads is opened or given work. The process SHALL keep running, however long it is unused, until no thread of the family is unarchived, or the app quits. Then main SHALL ask it to stop: it closes its sessions, ends the process groups its commands started, and exits. A process that has not exited when a bounded wait ends SHALL be killed, and main SHALL then end its process groups.
 
-#### Scenario: Unused families stop and start again on demand
+#### Scenario: Archiving a task ends its family's process and its children
 
-- **WHEN** the grace period is set to zero, thread A of one family is shown, and then only thread B of another family is shown
-- **THEN** A's runtime process exits, A's project extension recorded its `session_shutdown`, and A's session lease file is gone
-- **AND** when A is shown again a new runtime process starts for it and a message sent in A gets a reply
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a family process exits when its threads are no longer in use and starts again when one is opened"`
+- **WHEN** a lead thread and its child thread share a runtime process, a shell command in the child has left a background process running, and the user archives the lead with the threads it started
+- **THEN** the family's runtime process exits, the project extension recorded `session_shutdown` for both threads, both session lease files are gone, and the background process is no longer alive
+- **AND** thread B of another family keeps its runtime process pid
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "archiving a task ends its family's process and the processes its commands started"`
 
-#### Scenario: A family in use is kept
+#### Scenario: A process stops only when its last unarchived thread is archived
 
-- **WHEN** a family's only thread is hidden but is running, then has queued messages, then waits on a question, then has a request from main in flight, and finally none of these holds and the grace period passes on a test clock
-- **THEN** the process is kept while any of the four holds, and is asked to stop only after the grace period with none of them
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a family process is kept while a thread is in use and stopped after the grace period"`
+- **WHEN** on a test clock a family of a lead and a child is hidden and idle for an hour, then the child is archived, then the lead is archived and its process exits on its own; and a second family is archived whose process does not exit before the bounded wait ends
+- **THEN** no stop is asked during the hour or after the child's archive, and exactly one stop is asked after the lead's archive
+- **AND** main signals none of the first family's process groups, and kills the second family's process and ends its process groups only after its bounded wait
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a family's process stops only when its last unarchived thread is archived"`
 
 #### Scenario: Work for a stopped family starts its process
 
@@ -116,13 +117,13 @@ The system SHALL start a family's runtime process when one of its threads is ope
 
 #### Scenario: Quitting ends every runtime process
 
-- **WHEN** the app quits while two families and the workspace runtime are running, one of the families blocked by its project extension's busy loop
-- **THEN** none of their pids is alive afterwards
+- **WHEN** the app quits while two families and the workspace runtime are running, a shell command in each family has left a background process running, and one of the families is blocked by its project extension's busy loop
+- **THEN** none of the runtime pids is alive afterwards, and neither background process is alive
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "quitting the app ends every runtime process"`
 
 ### Requirement: Workspace-level work runs in the workspace runtime
 
-The system SHALL run workspace-level work that loads extensions but belongs to no thread in one workspace runtime process: runtime snapshots, settings and model lists, MCP server lists and the MCP command line, skill and extension lists, and session-file scanning. It SHALL answer workspace and session lists from main's catalog. The workspace runtime SHALL not be stopped for being idle.
+The system SHALL run workspace-level work that loads extensions but belongs to no thread in one workspace runtime process: runtime snapshots, settings and model lists, MCP server lists and the MCP command line, skill and extension lists, and session-file scanning. It SHALL answer workspace and session lists from main's catalog. The workspace runtime SHALL run until the app quits.
 
 #### Scenario: Settings read from the workspace runtime with no thread open
 
@@ -133,8 +134,8 @@ The system SHALL run workspace-level work that loads extensions but belongs to n
 
 #### Scenario: Workspace-level requests go to the workspace runtime
 
-- **WHEN** main asks for a runtime snapshot, the MCP server list, workspace sync, a workspace rename and a session file path, lists workspaces and sessions, generates a thread title, and then lets the grace period pass on a test clock
-- **THEN** the first five go to the workspace runtime and to no family process, the lists and the title are answered in main with no request to any runtime, and the workspace runtime is not asked to stop
+- **WHEN** main asks for a runtime snapshot, the MCP server list, workspace sync, a workspace rename and a session file path, lists workspaces and sessions, and generates a thread title
+- **THEN** the first five go to the workspace runtime and to no family process, and the lists and the title are answered in main with no request to any runtime
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "workspace-level requests go to the workspace runtime and catalog lists stay in main"`
 
 ### Requirement: Session events cross the boundary in order and per session

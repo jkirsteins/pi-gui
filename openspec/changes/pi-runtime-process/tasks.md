@@ -106,11 +106,155 @@ Start only after TASK-214 (change `shared-mcp-servers`) is merged: task 4.2 and 
   - current placement: `electron/runtime/`.
     Check that `docs/ci-baseline.md` needs no change. Verify `pnpm format:check` passes.
 
-## 7. Integration
+## 7. Simplify the process lifecycle (review of PR #49)
 
-- [ ] 7.1 (core suite after merging jk: 653 passed, 2 failed; one fixed, one not reproducible; see the pull request) Run `pnpm check` and the full core suite `pnpm --dir apps/desktop run test:e2e:core`. Fix every failure. Then run every scenario command of this change once more and confirm each exits 0.
-- [ ] 7.2 Run the desktop flows from `.agents/skills/verify-pi-gui/SKILL.md` on the real Electron surface with a real provider:
+This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostly deletion. Design: sections 8, 9, 10 and 15. Each task ends with its checks; commit and push after each.
+
+- [ ] 7.1 **Tests first.** Change the tests to the new specs before the code, and confirm the new and changed ones fail.
+  - `apps/desktop/tests/unit/runtime-families.spec.ts`:
+    - **Delete:**
+      - "a family process is kept while a thread is in use and stopped after the grace period";
+      - "a crash reopens the family's sessions and ends running turns as interrupted without re-running them";
+      - "a restarting process shows restarting to the whole family until it is ready";
+      - "recovery re-applies the queue main held before the crash, after the new process reports an empty one";
+      - "an extension view published while a family recovers is activated in the new process";
+      - "a new process that blocks while its sessions reopen shows busy and can be restarted";
+      - "a new process with another protocol version during recovery fails the waiting request, and the next request resumes the recovery";
+      - "across two crashes the interrupted note is saved once per running thread".
+    - **Add:**
+      - "a family's process stops only when its last unarchived thread is archived";
+      - "a crash ends the family's work and starts no process until the family is used again";
+      - "the interrupted note is saved once, before the thread's first request in a new process".
+    - **Rename and rewrite:**
+      - "a user restart kills only its family and recovers it like a crash" becomes "a user restart kills only its family and ends its work like a crash";
+      - "three crashes in a row with no completed turn stop automatic restarts" becomes "three crashes in a row with no completed turn refuse further starts until Restart".
+    - **Rewrite to the new wording:**
+      - "workspace-level requests go to the workspace runtime and catalog lists stay in main" (no grace period);
+      - "a user restart does not count toward the crash-loop guard";
+      - "a completed turn resets the crash count";
+      - "an exit main asked for is not a crash";
+      - "a process group whose leader exited is ended when its family stops or crashes", which becomes "... when its family crashes". On a clean stop, main must signal nothing.
+    - **Keep:** every other test in the file.
+  - `apps/desktop/tests/core/runtime-process.spec.ts`:
+    - **Delete:**
+      - "a family process exits when its threads are no longer in use and starts again when one is opened";
+      - "a message queued before a crash is still queued or sent after recovery";
+      - "a background process a shell command left behind ends when its family stops", which the archive test replaces;
+      - the `PI_APP_RUNTIME_IDLE_GRACE_MS` entries in `setUp`.
+    - **Add:**
+      - "archiving a task ends its family's process and the processes its commands started";
+      - "queued messages go back to the composer after a crash and are not sent";
+      - "the window opens and quit works while pi has not started".
+    - **Rename and rewrite:** "a runtime crash restarts the family and marks the running turn interrupted" becomes "a runtime crash stops the family until its next use and the running turn ends".
+    - **Rewrite to the new wording:**
+      - "after a crash the family shows Restarting pi until its new process is ready";
+      - "the interrupted notice is saved in the thread and reaches the model" (exactly once);
+      - "Restart pi ends a blocked family's process and recovers it";
+      - "after Restart pi the family shows Restarting pi until its new process is ready";
+      - "a family that keeps crashing stops restarting and offers Restart";
+      - "quitting the app ends every runtime process" (with a background child in each family).
+    - **Keep:**
+      - "an extension view opens in a thread whose family recovered from a crash", now using the next use instead of recovery;
+      - "a crash ends the shell commands its family's process started";
+      - "a background process a shell command left behind ends when its family crashes".
+- [ ] 7.2 **Delete the idle stop.**
+  - In `apps/desktop/electron/runtime/runtime-families.ts`, delete:
+    - `RuntimeRouterOptions.idleGraceMs`;
+    - `RouterThreads.isInUse`;
+    - `Family.inFlight` and `Family.idleTimer`;
+    - `usageChanged`, `familyInUse`, `cancelIdle`, `evaluateIdle`;
+    - the `evaluateIdle` call in `setState`;
+    - the `inFlight` and `usageChanged` lines in `run`.
+  - In `apps/desktop/electron/runtime/runtime-config.ts`, delete `IDLE_GRACE_ENV`.
+  - In `apps/desktop/electron/main.ts`, delete `idleGraceOverride`, `idleGraceMs` and `isSessionShown`.
+  - In `apps/desktop/electron/application/app-store.ts`, delete:
+    - `idleGraceMs`;
+    - the `isSessionShown` option;
+    - `threads.isInUse`;
+    - `this.runtimeRouter.usageChanged()` in `emit`.
+
+  Verify `pnpm typecheck`.
+
+- [ ] 7.3 **Stop a family when its task is archived.**
+  - Add `RuntimeRouter.stopFamily(ref)`. It marks the instance expected and sends `shutdown` once. If the process has not exited within `STOP_BUDGET_MS` (5 s, on the router clock), it kills it and ends its reported groups (`endChildGroups`).
+  - Add the router option `hasUnarchivedThread(familyKey): Promise<boolean>`, which reads main's catalog.
+  - In `RuntimeDriver.archiveSession` and `archiveSessionIfIdle`, after the request resolves, call `router.stopFamily(ref)` when `hasUnarchivedThread` is false.
+  - In `handleExit`, an expected clean exit ends no groups from main.
+  - In `apps/desktop/electron/runtime/child-tracking.ts`, keep the reported group ids in a set and export `endTrackedChildGroups()`. It sends `SIGKILL` to each group and ignores `ESRCH`.
+  - In `runtime-entry.ts`, `onShutdown` calls `endTrackedChildGroups()` before `process.exit(0)`.
+
+  Verify the unit test "a family's process stops only when its last unarchived thread is archived" and the core test "archiving a task ends its family's process and the processes its commands started".
+
+- [ ] 7.4 **Replace recovery with lazy restart.**
+  - In `runtime-families.ts`, delete:
+    - `interface Held`;
+    - `Family.held`, `Family.crashed` (the guard keeps only `crashCount` and the state) and `Family.recoveringInstance`;
+    - `recover`, `processOf`, and `isCurrent` where unused;
+    - the `resume` branch and the `recoveringInstance` checks in `ensureProcess`;
+    - the `recoveringInstance` branches in the heartbeat and in `handlePong`;
+    - the `Held` building in `handleExit`;
+    - `RouterThreads.queuedMessages`, `closeQuestions` and `markNotRunning` (main does these in `onProcessLost`).
+  - Replace the state `restarting` with `crashed`, plus the flags `afterCrash` (the next start shows "Restarting pi...") and `unexpected` (`statusOf` returns `stoppedUnexpectedly` only after an unexpected exit, not after Restart pi).
+  - `handleExit` for an unexpected or user-ended exit:
+    - puts the instance's running threads (`threads.isRunning`) into `family.interrupted`;
+    - calls `onProcessLost(refs, { cause: "crash" | "user" })`;
+    - counts a crash (not for `user`);
+    - sets `crashed` or `crashLoop`;
+    - keeps `childrenEnding`.
+  - `ensureProcess` in `crashed`: await `childrenEnding`, re-check `quitting` and `crashLoop`, then start with `afterCrash`.
+  - `run`: for a `ref` in `family.interrupted`, delete it from the set, then send `appendThreadNote(ref, INTERRUPTED_NOTE)`, then the request. A failing note is logged and not retried.
+  - `restart`:
+    - in `busy`, mark `endedByUser` and send `SIGKILL`;
+    - in `crashLoop`, reset `crashCount` and set `stopped`;
+    - otherwise do nothing.
+
+  Verify the recovery and guard unit tests in `specs/runtime-recovery/spec.md`.
+
+- [ ] 7.5 **Main's side of a lost family**, in `app-store.ts` `onProcessLost(refs, { cause })`:
+  - for `stop`, unsubscribe as today;
+  - for `crash` and `user`:
+    - `dropQuestionsOfExitedRuntime(refs)`;
+    - `markSessionInterrupted` for each running thread;
+    - a new `moveQueuedMessagesToDraft(ref)` for each thread with queued messages. It builds the draft text from the current draft and the queued texts in order, joined by a blank line with empty parts skipped. It calls `setComposerDraftForSession(ref, text, "queued-message-edit")`, appends the queued messages' attachments to `composerAttachmentsBySession`, and empties the queue through the conversation owner.
+
+  Delete `markSessionInterrupted`'s `queuedMessages` field, because the queue is now empty. Verify the core tests "queued messages go back to the composer after a crash and are not sent" and "a runtime crash stops the family until its next use and the running turn ends".
+
+- [ ] 7.6 **Quit.**
+  - `shutdownAll` sets `quitting`, kills every instance that is not ready at once, and gives the ready ones the clean stop within the budget.
+  - After the budget, it kills the rest and ends their reported groups.
+  - It awaits every family's `childrenEnding`.
+  - The `will-quit` path in `main.ts` must not await `store.initialize()` or a runtime.
+
+  Verify the unit test "an exit main asked for is not a crash" and the core test "quitting the app ends every runtime process".
+
+- [ ] 7.7 **The window never waits for pi.**
+  - In `app-store.ts` `initializeInternal`, take `syncStartupWorkspace` out of the awaited path. Run it in the background after `initialize()` resolves, and refresh the state when it finishes. The first state comes from main's catalog.
+  - Make sure no other awaited step of `initialize()` calls the router.
+  - Add `DesktopAppState.workspaceRuntimeStatus` (`"starting" | "restarting"`), projected from the workspace runtime.
+  - Settings shows "Starting pi..." at the top while it is set.
+
+  Verify the core test "the window opens and quit works while pi has not started" and `apps/desktop/tests/core/app-lifecycle.spec.ts`.
+
+- [ ] 7.8 **Status texts.**
+  - Add `stoppedUnexpectedly` to `RuntimeStatus` in `apps/desktop/contracts/desktop-state.ts`.
+  - Add the text "pi stopped unexpectedly" to the thread-view status line and to every message catalog.
+  - "Restarting pi..." is now `starting` with `afterCrash`.
+
+  Verify `apps/desktop/tests/unit/i18n.spec.ts`, `apps/desktop/tests/unit/desktop-app-state.spec.ts` and `pnpm check:architecture`.
+
+- [ ] 7.9 **Docs and size.**
+  - Update `docs/architecture.md`: lifetime, crash handling, launch.
+  - Run `git diff --stat origin/jk -- apps/desktop/electron/runtime packages/pi-sdk-driver/src/process`, and state the lines removed against `bf84bb6c` in the pull request.
+
+  Verify `pnpm format:check`.
+
+## 8. Integration
+
+- [ ] 8.1 Run `pnpm check` and the full core suite `pnpm --dir apps/desktop run test:e2e:core`. Fix every failure. Then run every scenario command of this change once more and confirm each exits 0.
+- [ ] 8.2 Run the desktop flows from `.agents/skills/verify-pi-gui/SKILL.md` on the real Electron surface with a real provider:
   - send, stream, threads, tools, stop, drafts and restart;
   - a thread with a slow-loading extension installed, to see "Starting pi..." and "pi is busy" in practice;
+  - a crash with queued messages: they appear in the composer and nothing is sent;
+  - archiving a task: its family's runtime process and its children are gone;
   - several threads in two families of one project with the lifecycle on: count the runtime processes and the `backlog mcp start` and `chrome-devtools-mcp` processes under the app (one backlog server for the project, as TASK-214 promises), and check that the Dock shows only pi-gui.
     Record what was run and the result in the pull request.
