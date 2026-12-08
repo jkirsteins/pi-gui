@@ -138,6 +138,15 @@ async function launchSidebar(
   const window = await harness.firstWindow();
   const row = (title: string) => window.locator(`.session-row[data-session-id="${idOf(title)}"]`);
   await expect(window.locator(".session-row").first()).toBeVisible();
+  if (options.iconFolders) {
+    // The project icon arrives after launch and moves the rows; hovering a row before that can
+    // lose its hover controls under the pointer.
+    const icon = window.locator(".workspace-row__project-icon").first();
+    await expect(icon).toBeVisible();
+    await expect
+      .poll(() => icon.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+  }
   for (const parent of options.expand ?? []) {
     // Tests that only need the children listed share this step; the default state itself
     // is asserted by the "parents are collapsed at launch" test.
