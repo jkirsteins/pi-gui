@@ -4,23 +4,26 @@
 
 Automatic project icons (the `workspace-icon` capability) miss icons that real projects ship:
 
-- pi-gui has `apps/desktop/resources/icon.png`, and the scan finds it when run alone, but the app saved pi-gui as "no icon found". The scan has a 2 second wall-clock deadline. At startup the main process is busy, the deadline passes before the scan reaches the icon, the scan returns nothing, and "none" is saved for good. Reproduced: blocking the event loop for 2.5 seconds right after the scan starts makes the pi-gui scan return no candidates.
+- pi-gui has `apps/desktop/resources/icon.png`, and the scan finds it when run alone, but the app saved pi-gui as "no icon found". The scan had a 2 second wall-clock deadline. At startup the main process is busy, the deadline passed before the scan reached the icon, and "none" was saved for good.
 - ragetetris declares its only icon inline in `index.html` (`<link rel="icon" href="data:image/svg+xml,...">`). No icon file exists, so the file scan cannot find it.
-- Icon normalization runs on Electron's main process with a hand-written PNG codec. An 8000x8000 PNG of 249 KB blocked the app for about 1.9 s (backlog TASK-198, folded into this change), and its inflate had no output bound. In review, a scan-time PNG check added here inflated untrusted inline data the same way: a 2 MB crafted PNG in `index.html` blocked the app for 2.3 s and used 4.3 GB of memory.
-- moo2-redo ships `docs/itch/favicon-blackhole-512.png` and `docs/itch/favicon-monogram-512.png`. Only a file named exactly `favicon` counts as a favicon today.
+- moo2-redo ships `docs/itch/favicon-blackhole-512.png` and `docs/itch/favicon-monogram-512.png`. Only a file named exactly `favicon` counted as a favicon.
+- Icon normalization ran on Electron's main process with a hand-written PNG codec. An 8000x8000 PNG of 249 KB blocked the app for about 1.9 s, and its inflate had no output bound (backlog TASK-198, folded into this change).
+
+A first version of this change added its own PNG and SVG validators, transient-error sorting and a retry timer. Review kept finding edge cases in each of them. This version removes them: the scan only finds candidates, the one image decoder judges them, symlinks are refused outright, and "no icon found" is simply tried again at the next start.
 
 ## What Changes
 
-- The scan no longer stops on elapsed time. It stays bounded by the entry count (5,000), depth (6) and file size (5 MiB) limits, which do not depend on how busy the app is.
-- A scan that cannot finish for a reason that may go away (the project folder cannot be read, or a read error other than a missing or forbidden entry) marks the scan incomplete. An incomplete scan still returns what it found. If it found an icon, that icon is stored as usual and the project is not scanned again. If it found nothing usable, no outcome is saved and detection is tried again automatically after a retry delay. Only a complete scan saves "none".
-- "No icon found" outcomes saved by the earlier version came from the deadline bug. They are dropped once (store format version 2), so those projects are detected again. Found and hidden outcomes are kept.
-- The scan reads `<link rel="icon">`, `rel="shortcut icon"` and `rel="apple-touch-icon"` tags in the project's root `index.html` and `public/index.html`. A `data:image/svg+xml` (URL-encoded or base64) or `data:image/png;base64` href, or an href pointing to an image file inside the project, becomes a candidate. Remote URLs are never fetched, nothing outside the project folder is read, and an SVG from a data URI is stored and shown exactly like an SVG file (inert, app-owned URL).
-- Inline data is only checked, never decoded, during the scan: a PNG must have a correct chunk structure (signature, IHDR first, CRCs, non-empty IDAT, IEND), and an SVG must be well formed. Every passing inline declaration is its own candidate (`index.html#icon`, `index.html#icon-2`, ...), so one that later fails to decode does not hide a valid later one.
-- SVG icons and `index.html` files over 1 MiB are skipped, so the text checks stay short.
-- Normalizing an icon never blocks the main process for more than 100 ms. Raster images (PNG, JPEG, PNG inside ICO, ICNS converted by `sips`) are decoded only by Electron's `nativeImage`, and only when the header gives at most 1024x1024 pixels; larger images are rejected before decoding. The hand-written PNG decoder and encoder are removed.
-- File names `favicon-*` and `favicon_*` (for example `favicon-blackhole-512.png`) count as favicons.
+- The scan has no time limit. It stays bounded by the entry count (5,000), depth (6) and file size (5 MiB) limits.
+- Only a found icon or a hidden icon is final. A project without one is scanned again once per app start, in the background, one project at a time. "No icon found" is no longer stored. A read error just means no icon this time. "Detect icon again" stays.
+- The scan reads `<link rel="icon">`, `rel="shortcut icon"` and `rel="apple-touch-icon"` tags in the root `index.html` and `public/index.html`. A `data:image/svg+xml` href (URL-encoded or base64) containing `<svg`, a non-empty `data:image/png;base64` href, or a path to an image file inside the project becomes a candidate. Every inline declaration is its own candidate (`index.html#icon`, `index.html#icon-2`, ...). Remote URLs are never fetched.
+- The scan does not judge image data. A candidate is usable only if normalization succeeds; otherwise the owner tries the next one. The hand-written PNG structure checker and SVG well-formedness checker are removed. A broken SVG shows no image, and SVG icons stay inert (shown only as an image from an app-owned URL).
+- Symlinks are refused: an icon file, a linked file or an `index.html` counts only if no part of its path inside the project is a symlink.
+- SVG icons and `index.html` files over 1 MiB are skipped.
+- Raster images (PNG, JPEG, PNG inside ICO, ICNS converted by `sips`) are decoded only by Electron's `nativeImage`, and only when the header gives at most 1024x1024 pixels; larger images are rejected before decoding. The hand-written PNG decoder and encoder are removed.
+- File names `favicon-*` and `favicon_*` count as favicons.
+- Scenarios state outcomes only. This change has no tests that assert a duration or event-loop delay. Speed is bounded by design: the decoder is never called above the pixel cap, the scan never decompresses, and the scan's limits are counted.
 
-Out of scope: rejecting non-square logos, reading web manifests, a manual icon picker, moving the scan to another process. Also out of scope, kept in the backlog: SVG attributes repeated through different prefixes bound to the same namespace, the containment check-to-open race (TASK-220), and the FIFO test needing `mkfifo` on Windows.
+Out of scope: rejecting non-square logos, reading web manifests, a manual icon picker, moving the scan to another process, and removing timing tests outside this change (TASK-240). Kept in the backlog: the check-to-open race (TASK-220) and the FIFO test needing `mkfifo` on Windows (TASK-225). TASK-224 (SVG attributes repeated through namespace prefixes) no longer applies, because the SVG checker is gone.
 
 ## Capabilities
 
@@ -30,11 +33,11 @@ None.
 
 ### Modified Capabilities
 
-- `workspace-icon`: the scan is bounded without a time limit and can be incomplete; incomplete scans keep an icon they found, and save nothing and retry when they found none; old "none" outcomes are re-detected once; icons declared in `index.html` (every inline declaration) and `favicon-*` files are candidates; inline data is checked without decoding; large SVG and HTML files are skipped; normalization uses one raster decoder with a pixel cap and never blocks the app for more than 100 ms.
+- `workspace-icon`: the scan is bounded by counts, with no clock; only icon and hidden outcomes are final and other projects are rescanned once per start; `index.html` icons (every inline declaration) and `favicon-*` files are candidates; the scan does not judge image data and refuses symlinks; large SVG and HTML files are skipped; one raster decoder with a header pixel cap; UI scenarios no longer state time limits.
 
 ## Impact
 
-- `apps/desktop/electron/workspace/workspace-icons/`: `scan.ts` (no deadline, `incomplete` flag on the result, injectable directory reader, html link candidates, favicon name pattern, new rank order), `normalize.ts` (normalize from bytes for data URIs, header pixel cap, nativeImage as the only raster decoder), `png.ts` (structure check without inflate; decoder and encoder removed), `electron-raster.ts` (unchanged: its `decodeWithElectron` is now the only raster decoder and already returns a PNG fitted within 128x128), `main.ts` (test-mode normalization probe hook), `owner.ts` (store an icon from an incomplete scan, no "none" on incomplete scans, retry delay), `store.ts` (format version 2, v1 "none" entries dropped on load).
-- Tests: `apps/desktop/tests/unit/workspace-icon-scan.spec.ts`, new `apps/desktop/tests/unit/workspace-icon-owner.spec.ts`, `apps/desktop/tests/unit/workspace-icon-store.spec.ts` (decoder tests removed, raster storage moves to core), `apps/desktop/tests/core/workspace-icon.spec.ts`.
+- `apps/desktop/electron/workspace/workspace-icons/`: `scan.ts`, `normalize.ts`, `owner.ts`, `store.ts`, `contained-file.ts`, `png.ts` change; `svg.ts` and `probe.ts` are deleted. `main.ts` loses the normalization probe hook.
+- Tests: `apps/desktop/tests/unit/workspace-icon-scan.spec.ts`, `workspace-icon-owner.spec.ts`, `workspace-icon-store.spec.ts` and `apps/desktop/tests/core/workspace-icon.spec.ts`.
+- `workspace-icons.json` stays at version 1. Old "none" entries are treated as no entry and rescanned.
 - Raster icons above 1024x1024 pixels are no longer used.
-- `workspace-icons.json` moves to version 2. Note on downgrades, not a behaviour of this change: app builds from before this change read a version 2 file as unsupported and show no icons, and keep the file unchanged.
