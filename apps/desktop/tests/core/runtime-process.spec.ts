@@ -5,11 +5,13 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   commitAllInGitRepo,
   createNamedThread,
+  desktopShortcut,
   getDesktopState,
   initGitRepo,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  openExtensionsViaPalette,
   selectSession,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -217,16 +219,19 @@ test("pi extensions load and run only outside the main process", async () => {
     const main = await mainPid(rig.harness);
     // Opening Settings loads the workspace's extensions in the workspace runtime.
     await rig.window.getByRole("button", { name: "Settings", exact: true }).click();
-    await expect
-      .poll(async () => (await readLines(rig.file("loads.log"))).length)
-      .toBeGreaterThan(1);
-    const loadPids = (await readLines(rig.file("loads.log"))).map((line) =>
-      Number(line.split(" ")[1]),
-    );
-    expect(loadPids.every((pid) => pid !== main)).toBe(true);
+    await expect(rig.window.getByTestId("settings-surface")).toBeVisible();
     const running = await processes(rig.harness);
-    expect(running.some((entry) => entry.kind === "workspace")).toBe(true);
-    for (const pid of loadPids) {
+    const workspacePid = running.find((entry) => entry.kind === "workspace")?.pid;
+    const threadPid = await familyPid(rig, "Pid thread");
+    expect(workspacePid).toBeDefined();
+    expect(workspacePid).not.toBe(threadPid);
+    // A load was recorded by each: the workspace runtime for Settings, and the thread's runtime.
+    const loadPids = async () =>
+      (await readLines(rig.file("loads.log"))).map((line) => Number(line.split(" ")[1]));
+    await expect.poll(async () => (await loadPids()).includes(workspacePid!)).toBe(true);
+    expect(await loadPids()).toContain(threadPid);
+    expect((await loadPids()).every((pid) => pid !== main)).toBe(true);
+    for (const pid of await loadPids()) {
       expect(running.some((entry) => entry.pid === pid)).toBe(true);
     }
     const toolPid = [...(await toolPids(rig)).values()][0]!;
@@ -737,37 +742,40 @@ test("settings read models, MCP servers and skills from the workspace runtime", 
     join(workspacePath, ".pi", "mcp.json"),
     JSON.stringify({ mcpServers: { "rt-server": { command: "node", args: ["-e", "0"] } } }),
   );
+  // The extension registers a model provider; its URL is never contacted for the lists.
+  await installRuntimeFixtureExtension(
+    workspacePath,
+    require.resolve("@pi-gui/extension-ui"),
+    "http://127.0.0.1:9/v1",
+  );
   const rig = await setUp({ workspacePath });
   try {
-    await installRuntimeFixtureExtension(
-      workspacePath,
-      require.resolve("@pi-gui/extension-ui"),
-      rig.model.baseUrl,
-    );
-    const id = await workspaceIdOf(rig.window);
-    await rig.window.getByRole("button", { name: "Settings", exact: true }).click();
-    await rig.window.evaluate(
-      (workspaceId) => globalThis.window.piApp!.refreshRuntime(workspaceId),
-      id,
-    );
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(rig.window);
-        const runtime = state.runtimeByWorkspace[id];
-        return {
-          model: runtime?.models.some((model) => model.modelId === "rt-fixture-model") ?? false,
-          skill: runtime?.skills.some((skill) => skill.name === "rt-skill") ?? false,
-        };
-      })
-      .toEqual({ model: true, skill: true });
-    const servers = await rig.window.evaluate(
-      (workspaceId) => globalThis.window.piApp!.listMcpServers(workspaceId),
-      id,
-    );
-    expect(servers.servers.map((server) => server.name)).toContain("rt-server");
+    const window = rig.window;
+    await window.keyboard.press(desktopShortcut(","));
+    const settings = window.getByTestId("settings-surface");
+    await expect(settings).toBeVisible();
+
+    await window.getByRole("button", { name: "Models", exact: true }).click();
+    await window.getByLabel("Search models").fill("rt-fixture-provider");
+    await expect(
+      window
+        .getByTestId("settings-model-list")
+        .locator(".model-row", { hasText: "rt-fixture-provider/rt-fixture-model" }),
+    ).toHaveCount(1);
+
+    await window.getByRole("button", { name: "MCP servers", exact: true }).click();
+    await expect(
+      settings.locator('[data-testid="mcp-server-row"][data-server-name="rt-server"]'),
+    ).toBeVisible();
+
+    await window.getByRole("button", { name: "Skills and extensions", exact: true }).click();
+    await expect(window.getByTestId("skills-list")).toContainText("A runtime fixture skill.");
+
     const running = await processes(rig.harness);
     expect(running.map((entry) => entry.kind)).toEqual(["workspace"]);
     expect(running[0]!.pid).not.toBe(await mainPid(rig.harness));
+    // The lists came from the extension as the workspace runtime loaded it.
+    expect(await readLines(rig.file("loads.log"))).toContain(`load ${running[0]!.pid}`);
   } finally {
     await tearDown(rig);
   }
@@ -777,18 +785,18 @@ test("switching a built-in off in Settings reaches an open thread's runtime", as
   test.setTimeout(180_000);
   const rig = await setUp();
   try {
-    const id = await workspaceIdOf(rig.window);
     await createNamedThread(rig.window, "Builtin A");
-    const toggle = (enabled: boolean) =>
-      rig.window.evaluate(
-        ({ workspaceId, on }) =>
-          globalThis.window.piApp!.setExtensionEnabled(
-            workspaceId,
-            "<inline:pi-gui-scheduled-tasks>",
-            on,
-          ),
-        { workspaceId: id, on: enabled },
-      );
+    const toggle = async (enabled: boolean) => {
+      await openExtensionsViaPalette(rig.window);
+      const list = rig.window.getByTestId("extensions-list");
+      await expect(list.getByRole("heading", { name: /pi-gui tools/ })).toBeVisible();
+      const scheduled = list.getByRole("switch", { name: "Enable Scheduled tasks" });
+      await expect(scheduled).toBeChecked({ checked: !enabled });
+      await scheduled.click();
+      await expect(scheduled).toBeChecked({ checked: enabled });
+      await rig.window.getByRole("button", { name: "Back to app" }).click();
+      await expect(rig.window.getByTestId("composer")).toBeVisible();
+    };
     const offers = (marker: string) =>
       lastRequest(rig.model.requests, (request) =>
         request.messages.some((message) => message.content === marker),
