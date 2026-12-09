@@ -4,13 +4,14 @@ title: Floating task summary popover from the topbar
 status: To Do
 assignee: []
 created_date: '2026-12-08T13:32:11Z'
-updated_date: '2026-12-09T20:20:32Z'
+updated_date: '2026-12-09T20:29:21Z'
 labels:
   - desktop
   - ux
   - lifecycle
   - actions
-dependencies: []
+dependencies:
+  - TASK-283
 parent_task_id: TASK-244
 priority: medium
 type: feature
