@@ -4,15 +4,15 @@ title: 'Epic: pi-gui stays responsive (lag and performance improvements)'
 status: To Do
 assignee: []
 created_date: '2026-12-09T17:23:27Z'
-updated_date: '2026-12-09T17:25:05Z'
+updated_date: '2026-12-09T18:42:22Z'
 labels:
   - desktop
   - performance
   - epic
 dependencies:
-  - TASK-276
-  - TASK-275
-  - TASK-204
+  - TASK-62
+  - TASK-187
+  - TASK-198
   - TASK-204.1
   - TASK-204.3
   - TASK-204.4
@@ -24,21 +24,20 @@ dependencies:
   - TASK-204.10
   - TASK-204.11
   - TASK-204.12
-  - TASK-257
-  - TASK-279
-  - TASK-277
-  - TASK-230
-  - TASK-198
-  - TASK-62
-  - TASK-187
   - TASK-215
+  - TASK-230
   - TASK-242
-  - TASK-251
-  - TASK-278
-  - TASK-255
   - TASK-248
-  - TASK-252
   - TASK-249
+  - TASK-251
+  - TASK-252
+  - TASK-255
+  - TASK-257
+  - TASK-275
+  - TASK-276
+  - TASK-277
+  - TASK-278
+  - TASK-279
 references:
   - >-
     backlog/tasks/task-246 -
@@ -53,7 +52,7 @@ ordinal: 290000
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Why: the user's base requirement is that the UI is always responsive: typing, clicking and switching threads never wait, and startup is instant. TASK-246 measured where lag comes from in real use, before and after TASK-147. TASK-147 removed the long freezes in main (max 12.2 s -> 1.4 s). Typing still waits a median of about 560 ms, mostly because the renderer re-handles and re-renders the full app state on every push. See TASK-246's notes for the numbers. The recordings are in ~/Downloads/lag-results/.
 
-This epic groups every open performance task. It is done when all of them are done or closed. Re-measure with the lag probe after each track lands (PI_GUI_LAG_PROBE=1, then `pnpm --dir apps/desktop run lag-report`), and add a task here for each new large source of lag.
+This epic is the one place for every performance task: each is a subtask of TASK-281. There are no other performance umbrella tasks. TASK-204 (the old "responsive UI" umbrella) is archived and its subtasks moved here. It is done when all subtasks are done or closed. Re-measure with the lag probe after each track lands (PI_GUI_LAG_PROBE=1, then `pnpm --dir apps/desktop run lag-report`), and add a subtask here for each new large source of lag.
 
 Tracks and suggested order:
 
@@ -62,7 +61,7 @@ Tracks and suggested order:
 
 2. Renderer: the lag the user feels while typing
 - TASK-275 (high): stop re-handling and re-rendering the full app state on every push.
-- TASK-204 (high): the umbrella for renderer-owned UI state, pending states and async actions. Its open subtasks are linked directly too: 204.1, 204.3 to 204.12. 204.2 is done.
+- TASK-204.1, 204.3 to 204.12: renderer-owned UI state, pending states and async actions. 204.2 (the shared action helper foundation) is done. The background for these is in the archived TASK-204.
 
 3. Main process: remaining freezes
 - TASK-257: a slash command sent while pi starts freezes other window actions.
@@ -89,7 +88,7 @@ Related but not linked:
 - TASK-214 (shared MCP servers): its PR #50 is merged, but the task still shows To Do and should be closed by its owner.
 - TASK-216 (Rust rewrite feasibility): a strategic alternative, not an incremental fix.
 
-The tasks are linked as dependencies, not subtasks: they existed before this epic, and the backlog tools cannot change an existing task's parent. To run this epic with the epic workflow (TASK-219), the tasks would need this epic as their parent.
+Running as an epic workflow (TASK-219): the workflow runs this task's subtasks. It counts a subtask that ends without a merge (for example a spike) as failed, so no subtask should wait on a spike. The workflow's own checks have not passed on jk yet (TASK-270).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
