@@ -1,0 +1,37 @@
+---
+id: TASK-278
+title: 'Lag probe: tag the remaining untagged main-process time after TASK-147'
+status: To Do
+assignee: []
+created_date: '2026-12-09T17:21:04Z'
+labels:
+  - desktop
+  - performance
+dependencies: []
+references:
+  - apps/desktop/electron/diagnostics/lag-probe.ts
+  - packages/pi-sdk-driver/src/runtime-supervisor.ts
+  - TASK-246
+priority: medium
+type: enhancement
+ordinal: 287000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: after TASK-147 moved pi and its extensions out of Electron main, most stall time in main is still untagged: about 38 s/h of 55 s/h in the after session (~/Downloads/lag-results/after-task-147-v2). Before, it was 24 s/h of 32 s/h. Without tags we cannot say what remains in main or what to fix next. Likely candidates that the probe does not tag:
+- receiving and decoding messages from the runtime utility processes (per-family message ports)
+- the work after `await` in pi-gui's own handlers
+- structured clone of state pushes
+- garbage collection
+
+Direction: add sections around the runtime-process message receive and dispatch path, and wrap the continuations of the busiest async handlers in sections. Consider sampling `process.memoryUsage` or `PerformanceObserver('gc')` to attribute GC pauses. Re-run the scripted workload and report the untagged share.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Messages received from runtime processes are timed under a named section such as runtime.receive:<type>
+- [ ] #2 Garbage collection pauses in main are recorded and shown in the report
+- [ ] #3 In the scripted lag workload on jk, untagged time is less than half of main stall time
+<!-- AC:END -->
