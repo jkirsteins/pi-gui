@@ -1,10 +1,10 @@
 ---
 id: TASK-232
 title: Make the desktop core suite pass on jk
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T16:23:47Z'
-updated_date: '2026-12-07T18:19:18Z'
+updated_date: '2026-12-08T09:26:28Z'
 labels:
   - desktop
   - tests
@@ -40,10 +40,10 @@ Also found: GitHub Actions has never run in this repository (0 workflow runs alt
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each of the 8 listed tests passes on jk, run on its own
-- [ ] #2 The full desktop core suite passes on jk in one local run (run once, by the gate); any failure it finds is investigated and re-run individually, not by re-running the full suite
-- [ ] #3 Each fix addresses the cause of the failure; no test is skipped or given a longer timeout to make it pass
-- [ ] #4 A test that is truly flaky and cannot be fixed may be deleted, with the reason given in the pull request description
+- [x] #1 Each of the 8 listed tests passes on jk, run on its own
+- [x] #2 The full desktop core suite passes on jk in one local run (run once, by the gate); any failure it finds is investigated and re-run individually, not by re-running the full suite
+- [x] #3 Each fix addresses the cause of the failure; no test is skipped or given a longer timeout to make it pass
+- [x] #4 A test that is truly flaky and cannot be fixed may be deleted, with the reason given in the pull request description
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -53,3 +53,9 @@ OpenSpec change: fix-desktop-core-suite. User decisions (2026-12-07): investigat
 
 2026-12-07: user asked to simplify. No guard checks and no dropped-tests bookkeeping. The goal is only relevant tests that all pass.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged PR #55 (merge commit 939eed35) into jk. Fixed 8 broken desktop core tests (claude-code-check x2, enabled-model-globs, model-scope-toggle, notifications waiting mark, smoke sidebar indent, mentions-diff, turn-changes-card) and one product bug: RuntimeSupervisor now leaves hidden inline extensions out of the extension list (new driver test runtime-hidden-extensions). Full core suite passed once: 575/575. No tests deleted, skipped, or given longer timeouts or sleeps. persistence.spec.ts:53 passed in the full run.
+<!-- SECTION:FINAL_SUMMARY:END -->

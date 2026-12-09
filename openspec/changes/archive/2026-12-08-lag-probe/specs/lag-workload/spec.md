@@ -1,0 +1,76 @@
+## ADDED Requirements
+
+### Requirement: One command runs the workload and writes a report
+
+`pnpm --dir apps/desktop run perf:lag-workload -- [--runs <n>] [--size full|smoke] [--force] [--out <folder>] [--label <text>]` SHALL build the app, run the workload, and write into `--out` (default `apps/desktop/test-results/lag-workload/<timestamp>-<label>/`) a `run-<n>/` folder per run with its recording and `workload.json`, and one `report.md` made by the report command from all runs. It SHALL exit 0 on success, 2 when it refused to start, and 1 otherwise.
+
+#### Scenario: Two smoke runs write one report with medians
+
+- **WHEN** the command is run with `--force --runs 2 --size smoke --out <temporary folder>`
+- **THEN** it exits 0
+- **AND** the folder holds `run-1/` and `run-2/`, each with one recording that starts with a `start` record and ends with an `end` record, and a `workload.json`
+- **AND** `report.md` starts with `# pi-gui lag report`, has a row for each run and a row named `Median of 2 runs`
+- **Verified by:** `node --test --test-name-pattern "two smoke runs write one report with medians" apps/desktop/scripts/lag-probe/workload-cli.test.mjs`
+
+### Requirement: Runs are repeated in fresh app data
+
+The workload SHALL run `--runs` times (default 3), each in a fresh user data folder with `PI_GUI_LAG_PROBE=1`, and the report SHALL give the median across runs.
+
+#### Scenario: The default is three runs with medians
+
+- **WHEN** the workload runner is called without a run count, with a fake load sampler reporting a calm machine and a fake single-run function that returns fixture runs with main blocked totals of 400, 900 and 600 ms
+- **THEN** the single-run function was called 3 times, each with a different user data folder and `PI_GUI_LAG_PROBE=1`
+- **AND** the report has a median main blocked total of 600 ms
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-workload.spec.ts -g "the default is three runs with medians"`
+
+### Requirement: A busy machine is refused unless forced
+
+Before the first run the command SHALL sample machine load for 3 seconds (1-minute load average, core count, whole-machine CPU use) and SHALL treat the machine as busy when other programs used more than 50% of its CPU, the probe's rule. On a busy machine without `--force` it SHALL print the load, the CPU use and a hint to use `--force`, launch and write nothing, and exit 2.
+
+#### Scenario: A busy machine is refused
+
+- **WHEN** the command is run without `--force` and with the load-sample override `PI_GUI_LAG_WORKLOAD_LOAD_SAMPLE='{"load1":45,"cores":10,"machineCpuPct":90}'`
+- **THEN** it exits 2
+- **AND** its error output contains `machine is busy`, `90%` and `--force`
+- **AND** the output folder was not created and no app process was launched
+- **Verified by:** `node --test --test-name-pattern "a busy machine is refused" apps/desktop/scripts/lag-probe/workload-cli.test.mjs`
+
+### Requirement: Noisy runs are marked
+
+Before each run the command SHALL store a fresh 3 second load sample in that run's `workload.json`. A run SHALL be noisy when that sample or any `load` record in its recording is busy. The report SHALL mark noisy runs in their rows and say `Noisy: the machine was busy` in its header when any run is noisy.
+
+#### Scenario: A forced run on a busy machine is marked noisy
+
+- **WHEN** the workload runner is called with `force` and a fake load sampler reporting other programs at 90% CPU, and a fake single-run function returning a calm fixture run
+- **THEN** the report header contains `Noisy: the machine was busy`
+- **AND** every run row is marked noisy
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-workload.spec.ts -g "a forced run on a busy machine is marked noisy"`
+
+#### Scenario: A run that gets busy midway is marked noisy
+
+- **WHEN** the workload runner is called with a fake load sampler reporting a calm machine and a fake single-run function whose second run's recording has one busy `load` record
+- **THEN** only the second run's row is marked noisy and the report header contains `Noisy: the machine was busy`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-workload.spec.ts -g "a run that gets busy midway is marked noisy"`
+
+### Requirement: The workload drives normal use with a scripted model
+
+A run SHALL use a local scripted model and no credentials, and SHALL run in order the phases `startup`, `open-long-threads`, `parallel-streaming` (threads stream at once, one writes files with a tool), `switch-while-streaming`, `lifecycle-task` (a thread in a lifecycle task edits a file and calls a lifecycle tool) and `typing`, writing each phase's start and end to `workload.json`. A phase that does not complete SHALL fail the run.
+
+#### Scenario: A smoke run completes every phase with data from both processes
+
+- **WHEN** one workload run of size smoke is executed (3 seeded threads of 40 messages, 2 streaming threads of 100 chunks, 4 switches, 1 lifecycle turn, 20 typed characters)
+- **THEN** its `workload.json` lists the six phases in order, each with an end after its start, and records the size, the build's git commit, the model request count and the streamed chunk count
+- **AND** the scripted model received requests from at least 3 distinct sessions, at least one of them listing a lifecycle tool, and streamed at least 200 chunks
+- **AND** the recording has main and renderer `summary` records, and main summaries list `session-event:assistantDelta`, `state.push`, `transcript.push` and `git.capture` sections
+- **Verified by:** `PI_GUI_LAG_WORKLOAD_SIZE=smoke PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/perf/lag-workload.spec.ts`
+
+### Requirement: The workload depends only on the window, files and the scripted model
+
+The workload SHALL drive the app only through its window (Playwright input and the renderer's `window.piApp` API), files on disk and the scripted model, and SHALL NOT use main-process test hooks, so it runs unchanged after the pi runtime moves out of main. Its one main-process call SHALL start Electron's `prevent-app-suspension` power save blocker.
+
+#### Scenario: The workload uses no main-process test hooks
+
+- **WHEN** the workload spec `apps/desktop/tests/perf/lag-workload.spec.ts` is read
+- **THEN** it contains none of `__PI_APP_TEST_HOOKS`, `emitTestSessionEvent`, `emitTestSessionEvents`, `seedTranscriptMessages`, `streamAssistantDeltas`, `runOrchestrationRuntimeTool` and `installIpcInvokeControl`
+- **AND** its only `electronApp.evaluate` call starts the `prevent-app-suspension` power save blocker
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-workload.spec.ts -g "the workload uses no main-process test hooks"`

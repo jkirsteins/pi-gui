@@ -916,6 +916,55 @@ export async function seedNamedTextSessionFixture(
   });
 }
 
+/** A saved session of `pairs` user and assistant message pairs, for long-thread work. */
+export async function seedLongSessionFixture(
+  agentDir: string,
+  workspacePath: string,
+  session: { readonly title: string; readonly pairs: number },
+): Promise<{ readonly sessionId: string; readonly title: string }> {
+  const { SessionManager } = (await import("@earendil-works/pi-coding-agent")) as {
+    SessionManager: {
+      create(cwd: string): {
+        appendMessage(message: {
+          role: "user" | "assistant";
+          content: string;
+          timestamp: number;
+          usage?: object;
+        }): string;
+        appendSessionInfo(name: string): string;
+        getSessionId(): string;
+      };
+    };
+  };
+  const usage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  return withAgentDirEnv(agentDir, async () => {
+    const sessionManager = SessionManager.create(workspacePath);
+    let timestamp = Date.now();
+    for (let index = 0; index < session.pairs; index++) {
+      sessionManager.appendMessage({
+        role: "user",
+        content: `Question ${index + 1} in ${session.title}: how does part ${index + 1} work?`,
+        timestamp: (timestamp += 1_000),
+      });
+      sessionManager.appendMessage({
+        role: "assistant",
+        content: `Answer ${index + 1}: part ${index + 1} reads its input, checks it, and writes the result.\n\n- first point of answer ${index + 1}\n- second point of answer ${index + 1}`,
+        timestamp: (timestamp += 1_000),
+        usage,
+      });
+    }
+    sessionManager.appendSessionInfo(session.title);
+    return { sessionId: sessionManager.getSessionId(), title: session.title };
+  });
+}
+
 export async function seedToolResultTreeSessionFixture(
   agentDir: string,
   workspacePath: string,

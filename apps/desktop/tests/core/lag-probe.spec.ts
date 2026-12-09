@@ -1,0 +1,434 @@
+import { existsSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import type {
+  LagBlockRecord,
+  LagInteractionRecord,
+  LagFrameRecord,
+  LagRecord,
+  LagSummaryRecord,
+} from "../../electron/diagnostics/lag-probe-format";
+import {
+  makeGitWorkspace,
+  seedLongSessionFixture,
+  selectSession,
+  startThreadFromSurface,
+  type DesktopHarness,
+} from "../helpers/electron-app";
+import { startStopWorkRig, type StopWorkRig } from "../helpers/stop-work-rig";
+
+const PROBE_ENV = { PI_GUI_LAG_PROBE: "1", PI_APP_TEST_LAG_PROBE_INTERVAL_MS: "500" } as const;
+const SEEDED_TITLE = "Alpha thread";
+const SECOND_SEEDED_TITLE = "Beta thread";
+
+interface Scene {
+  readonly rig: StopWorkRig;
+  readonly window: Page;
+  readonly harness: DesktopHarness;
+  readonly userDataDir: string;
+  records(): Promise<LagRecord[]>;
+}
+
+async function readRecordings(userDataDir: string): Promise<LagRecord[]> {
+  const directory = join(userDataDir, "lag-probe");
+  if (!existsSync(directory)) return [];
+  const names = (await readdir(directory)).filter((name) => name.endsWith(".jsonl")).sort();
+  const records: LagRecord[] = [];
+  for (const name of names) {
+    const text = await readFile(join(directory, name), "utf8");
+    for (const line of text.split("\n")) {
+      if (line.trim()) records.push(JSON.parse(line) as LagRecord);
+    }
+  }
+  return records;
+}
+
+async function withScene(
+  env: Readonly<Record<string, string | undefined>>,
+  body: (scene: Scene) => Promise<void>,
+  options: { readonly pairs?: number } = {},
+): Promise<void> {
+  const workspacePath = await makeGitWorkspace("lag-probe");
+  const rig = await startStopWorkRig({
+    workspacePath,
+    reply: () => ({ text: "Scripted answer." }),
+    envOverrides: env,
+    seed: async (agentDir) => {
+      for (const title of [SEEDED_TITLE, SECOND_SEEDED_TITLE]) {
+        await seedLongSessionFixture(agentDir, workspacePath, { title, pairs: options.pairs ?? 3 });
+      }
+    },
+  });
+  let closed = false;
+  try {
+    await body({
+      rig,
+      window: rig.window,
+      harness: rig.harness,
+      userDataDir: rig.userDataDir,
+      records: () => readRecordings(rig.userDataDir),
+    });
+    closed = true;
+    await rig.close();
+  } finally {
+    if (!closed) await rig.close().catch(() => undefined);
+  }
+}
+
+const withProbe = (body: (scene: Scene) => Promise<void>, options?: { pairs?: number }) =>
+  withScene(PROBE_ENV, body, options);
+
+const ofType = <T extends LagRecord["type"]>(records: readonly LagRecord[], type: T) =>
+  records.filter((record): record is Extract<LagRecord, { type: T }> => record.type === type);
+
+const summariesOf = (records: readonly LagRecord[], process: "main" | "renderer") =>
+  ofType(records, "summary").filter((summary: LagSummaryRecord) => summary.process === process);
+
+/**
+ * With the summary interval this long, no periodic summary is written during a test, so the
+ * summary the app writes when it quits is the one next summary and covers the whole scenario.
+ */
+const ONE_SUMMARY_ENV = {
+  PI_GUI_LAG_PROBE: "1",
+  PI_APP_TEST_LAG_PROBE_INTERVAL_MS: "3600000",
+} as const;
+
+/** Runs the scenario, quits the app, and returns the one summary each process wrote at quit. */
+async function summariesAfterQuit(
+  body: (scene: Scene) => Promise<void>,
+  options?: { pairs?: number },
+): Promise<{ main: LagSummaryRecord; renderer: LagSummaryRecord }> {
+  let userDataDir = "";
+  await withScene(
+    ONE_SUMMARY_ENV,
+    async (scene) => {
+      userDataDir = scene.userDataDir;
+      await body(scene);
+    },
+    options,
+  );
+  const records = await readRecordings(userDataDir);
+  const main = summariesOf(records, "main");
+  const renderer = summariesOf(records, "renderer");
+  expect(main, "one main summary").toHaveLength(1);
+  // A window's page that unloads before the app is used also writes one; the last is the quit one.
+  expect(renderer.length, "a renderer summary").toBeGreaterThan(0);
+  return { main: main[0] as LagSummaryRecord, renderer: renderer.at(-1) as LagSummaryRecord };
+}
+
+/** Fails unless this one summary holds every wanted section with at least one call. */
+function expectSections(summary: LagSummaryRecord, wanted: readonly string[]): void {
+  const missing = wanted.filter((name) => (summary.sections[name]?.calls ?? 0) < 1);
+  expect(missing, "sections missing from the summary").toEqual([]);
+}
+
+async function selectSeeded(window: Page): Promise<void> {
+  await selectSession(window, SEEDED_TITLE);
+  await expect(window.getByTestId("composer")).toBeVisible();
+}
+
+test.describe("lag probe in the app", () => {
+  test("the app records nothing when the probe is off", async () => {
+    for (const value of [undefined, "0"]) {
+      let userDataDir = "";
+      await withScene({ PI_GUI_LAG_PROBE: value }, async (scene) => {
+        userDataDir = scene.userDataDir;
+        await startThreadFromSurface(scene.window, { prompt: "Probe off" });
+        await selectSeeded(scene.window);
+        expect(
+          await scene.window.evaluate(() => globalThis.window.piApp?.lagProbe),
+        ).toBeUndefined();
+      });
+      expect(userDataDir).not.toBe("");
+      expect(existsSync(join(userDataDir, "lag-probe"))).toBe(false);
+    }
+  });
+
+  test("the probe turned on writes a start record", async () => {
+    await withProbe(async ({ window, userDataDir, harness }) => {
+      const pid = await harness.electronApp.evaluate(() => process.pid);
+      await expect
+        .poll(async () => (await readdir(join(userDataDir, "lag-probe")).catch(() => [])).length)
+        .toBe(1);
+      const [name] = await readdir(join(userDataDir, "lag-probe"));
+      expect(name).toMatch(
+        new RegExp(`^\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-${pid}\\.jsonl$`),
+      );
+      await expect.poll(async () => (await readRecordings(userDataDir)).length).toBeGreaterThan(0);
+      const first = (await readRecordings(userDataDir))[0];
+      expect(first).toMatchObject({
+        type: "start",
+        formatVersion: 1,
+        platform: process.platform,
+        pid,
+      });
+      if (first?.type !== "start") throw new Error("not a start record");
+      expect(first.appVersion).toMatch(/\d/);
+      expect(first.electronVersion).toMatch(/\d/);
+      expect(first.cores).toBeGreaterThan(0);
+      expect(first.sectionCostNs).toBeGreaterThan(0);
+      expect(typeof first.load.load1).toBe("number");
+      expect(await window.evaluate(() => globalThis.window.piApp?.lagProbe?.enabled)).toBe(true);
+    });
+  });
+
+  test("a closed app leaves a complete recording", async () => {
+    let userDataDir = "";
+    await withProbe(async (scene) => {
+      userDataDir = scene.userDataDir;
+      await selectSeeded(scene.window);
+      await expect
+        .poll(async () => (await scene.records()).some((record) => record.windowId !== undefined))
+        .toBe(true);
+    });
+    const text = await readFile(
+      join(userDataDir, "lag-probe", (await readdir(join(userDataDir, "lag-probe")))[0] ?? ""),
+      "utf8",
+    );
+    const lines = text.trim().split("\n");
+    const records = lines.map((line) => JSON.parse(line) as LagRecord);
+    expect(records.every((record) => typeof record.type === "string")).toBe(true);
+    expect(records[0]?.type).toBe("start");
+    expect(records.at(-1)?.type).toBe("end");
+    expect(records.some((record) => record.windowId !== undefined)).toBe(true);
+  });
+
+  test("an untagged block is recorded as untagged", async () => {
+    await withProbe(async ({ harness, records }) => {
+      await harness.electronApp.evaluate(() => {
+        const end = performance.now() + 300;
+        while (performance.now() < end) {
+          // Hold main outside any section.
+        }
+      });
+      await expect
+        .poll(async () =>
+          ofType(await records(), "block").find(
+            (block) => block.process === "main" && block.delay >= 250 && block.untagged >= 200,
+          ),
+        )
+        .toBeTruthy();
+      const block = ofType(await records(), "block").find(
+        (candidate) => candidate.process === "main" && candidate.delay >= 250,
+      ) as LagBlockRecord;
+      expect(block.sections.reduce((total, [, self]) => total + self, 0)).toBeLessThanOrEqual(50);
+      expect(block.untagged).toBeGreaterThanOrEqual(200);
+    });
+  });
+
+  test("a block inside a state push is attributed to it", async () => {
+    await withProbe(async ({ harness, window, records }) => {
+      await window.getByTestId("sidebar-toggle").waitFor();
+      await harness.electronApp.evaluate(({ BrowserWindow }) => {
+        for (const browserWindow of BrowserWindow.getAllWindows()) {
+          const contents = browserWindow.webContents;
+          const send = contents.send.bind(contents) as (
+            channel: string,
+            ...args: unknown[]
+          ) => void;
+          let armed = true;
+          contents.send = (channel: string, ...args: unknown[]) => {
+            if (armed && channel === "pi-gui:state-changed") {
+              armed = false;
+              const end = performance.now() + 300;
+              while (performance.now() < end) {
+                // Hold main inside the push.
+              }
+            }
+            send(channel, ...args);
+          };
+        }
+      });
+      await window.getByTestId("sidebar-toggle").click();
+      await expect
+        .poll(async () =>
+          ofType(await records(), "block").some(
+            (block) =>
+              block.process === "main" &&
+              block.sections.some(([tag, self]) => tag === "state.push" && self >= 300),
+          ),
+        )
+        .toBe(true);
+    });
+  });
+
+  test("IPC, driver, catalog and state work is timed", async () => {
+    const { main } = await summariesAfterQuit(async ({ window }) => {
+      await startThreadFromSurface(window, { prompt: "Probe thread" });
+      await selectSeeded(window);
+    });
+    expectSections(main, [
+      "ipc:pi-gui:select-session",
+      "driver:createSession",
+      "catalog:sessions.upsertSession",
+      "state.emit",
+      "state.project",
+      "state.refresh",
+      "state.push",
+    ]);
+  });
+
+  test("persistence, git, orchestration and probe work is timed", async () => {
+    const { main: summary } = await summariesAfterQuit(async ({ window, rig }) => {
+      await startThreadFromSurface(window, { prompt: "Say hello" });
+      await expect(
+        window
+          .locator(".timeline-item--assistant .message__content")
+          .filter({ hasText: "Scripted answer." }),
+      ).toBeVisible();
+      expect(rig.server.requests.length).toBeGreaterThan(0);
+    });
+    expectSections(summary, [
+      "ui-state.write",
+      "git.capture",
+      "orchestration.project",
+      "workspace.sync",
+      "probe.flush",
+    ]);
+    const sessionEvents = Object.entries(summary.sections).filter(
+      ([name, entry]) => name.startsWith("session-event:") && entry.calls > 0,
+    );
+    expect(sessionEvents.length).toBeGreaterThan(0);
+  });
+
+  test("the main summary has event-loop delay and probe cost", async () => {
+    await withProbe(async ({ window, records }) => {
+      const since = Date.now();
+      await startThreadFromSurface(window, { prompt: "Probe cost" });
+      await expect
+        .poll(async () =>
+          summariesOf(await records(), "main").some(
+            (summary) => summary.at >= since && summary.sectionCalls > 0,
+          ),
+        )
+        .toBe(true);
+      for (const summary of summariesOf(await records(), "main").filter(
+        (candidate) => candidate.at >= since,
+      )) {
+        expect(summary.loopDelay.p50).toBeGreaterThanOrEqual(0);
+        expect(summary.loopDelay.p50).toBeLessThanOrEqual(summary.loopDelay.p99);
+        expect(summary.loopDelay.p99).toBeLessThanOrEqual(summary.loopDelay.max);
+        expect(summary.probeMs).toBeGreaterThanOrEqual(0);
+      }
+    });
+  });
+
+  test("load samples are recorded", async () => {
+    await withProbe(async ({ records }) => {
+      await expect.poll(async () => ofType(await records(), "load").length).toBeGreaterThan(0);
+      const load = ofType(await records(), "load")[0];
+      if (!load) throw new Error("no load record");
+      for (const value of [
+        load.load1,
+        load.cores,
+        load.machineCpuPct,
+        load.appCpuPct,
+        load.otherCpuPct,
+      ]) {
+        expect(typeof value).toBe("number");
+      }
+      for (const percent of [load.machineCpuPct, load.appCpuPct, load.otherCpuPct]) {
+        expect(percent).toBeGreaterThanOrEqual(0);
+        expect(percent).toBeLessThanOrEqual(100);
+      }
+    });
+  });
+
+  test("a block inside a pushed IPC listener is attributed to its channel", async () => {
+    await withProbe(async ({ window, records }) => {
+      await window.evaluate((ms) => {
+        let first = true;
+        globalThis.window.piApp?.onStateChanged(() => {
+          if (!first) return;
+          first = false;
+          const end = performance.now() + ms;
+          while (performance.now() < end) {
+            // Hold the renderer inside the listener.
+          }
+        });
+      }, 300);
+      await window.getByTestId("sidebar-toggle").click();
+      await expect
+        .poll(async () =>
+          ofType(await records(), "block").some(
+            (block) =>
+              block.process === "renderer" &&
+              block.sections.some(
+                ([tag, self]) => tag === "ipc:pi-gui:state-changed" && self >= 300,
+              ),
+          ),
+        )
+        .toBe(true);
+    });
+  });
+
+  test("render and transcript sections are recorded", async () => {
+    const { main, renderer } = await summariesAfterQuit(
+      async ({ window }) => {
+        const selected = await window.locator(".chat-header__title").innerText();
+        await selectSession(window, selected === SEEDED_TITLE ? SECOND_SEEDED_TITLE : SEEDED_TITLE);
+      },
+      { pairs: 20 },
+    );
+    expectSections(renderer, [
+      "render:app",
+      "render:sidebar",
+      "render:timeline",
+      "render:composer",
+      "ipc:pi-gui:selected-transcript-changed",
+    ]);
+    expectSections(main, ["transcript.build", "transcript.push"]);
+  });
+
+  test("a slow key press is recorded with its target", async () => {
+    await withProbe(async ({ window, records }) => {
+      await selectSeeded(window);
+      const composer = window.getByTestId("composer");
+      await composer.click();
+      await composer.evaluate((element, ms) => {
+        element.addEventListener("keydown", () => {
+          const end = performance.now() + ms;
+          while (performance.now() < end) {
+            // Hold the renderer inside the key handler.
+          }
+        });
+      }, 300);
+      await window.keyboard.type("a");
+      await expect
+        .poll(async () =>
+          ofType(await records(), "interaction").some(
+            (interaction: LagInteractionRecord) =>
+              interaction.name === "keydown" &&
+              interaction.target === "composer" &&
+              interaction.processing >= 300 &&
+              interaction.duration >= 250,
+          ),
+        )
+        .toBe(true);
+    });
+  });
+
+  test("a slow frame is recorded with its script time", async () => {
+    await withProbe(async ({ window, records }) => {
+      await window.evaluate((ms) => {
+        setTimeout(() => {
+          const end = performance.now() + ms;
+          while (performance.now() < end) {
+            // Hold the renderer inside a timer.
+          }
+          document.body.dataset.lagProbeTouched = "1";
+          // A long animation frame is reported only once a frame is rendered after the work.
+          requestAnimationFrame(() => undefined);
+        }, 100);
+      }, 200);
+      await expect
+        .poll(async () =>
+          ofType(await records(), "frame").some(
+            (frame: LagFrameRecord) => frame.duration >= 200 && frame.script >= 190,
+          ),
+        )
+        .toBe(true);
+    });
+  });
+});

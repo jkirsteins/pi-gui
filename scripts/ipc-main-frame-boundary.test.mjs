@@ -12,6 +12,10 @@ const helper = `${electronDir}/ipc/main-frame-ipc.ts`;
 const rawIpcAllowlist = new Map([
   [helper, "the main-frame helper itself"],
   [
+    `${electronDir}/diagnostics/lag-probe-ipc.ts`,
+    "times handlers when the lag probe is on; registers no channel",
+  ],
+  [
     `${electronDir}/ipc/register-desktop-ipc.ts`,
     "the pre-existing app-wide handlers (state, conversation, workspace, settings, terminal) " +
       "resolve the sender window but do not gate on the frame; subframes receive no preload. " +

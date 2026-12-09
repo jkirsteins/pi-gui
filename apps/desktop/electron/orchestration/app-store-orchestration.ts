@@ -1,4 +1,5 @@
 import { parentFlag } from "./child-parent-flag";
+import { section } from "../diagnostics/lag-probe-active";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -214,11 +215,15 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     dropChildNotice: (childRef) => dropChildNotice(store, childRef),
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
     setChildSupervisionLoopGate: (input) => setChildSupervisionLoopGate(store, input),
-    hydrateOrchestrationChildren: () => hydrateOrchestrationChildren(store),
+    hydrateOrchestrationChildren: () =>
+      section("orchestration.project", () => hydrateOrchestrationChildren(store)),
     hydrateVisibleOrchestrationChildren: () => hydrateVisibleOrchestrationChildren(store),
-    projectOrchestrationChildren: (children) => projectOrchestrationChildren(store, children),
+    projectOrchestrationChildren: (children) =>
+      section("orchestration.project", () => projectOrchestrationChildren(store, children)),
     projectOrchestrationChildrenForSessions: (sessionRefs) =>
-      projectOrchestrationChildrenForSessions(store, sessionRefs),
+      section("orchestration.project", () =>
+        projectOrchestrationChildrenForSessions(store, sessionRefs),
+      ),
     handleOrchestrationThreadToolResult: (event) =>
       handleOrchestrationThreadToolResult(store, event),
     hasOrchestrationChildSession: (sessionRef) =>

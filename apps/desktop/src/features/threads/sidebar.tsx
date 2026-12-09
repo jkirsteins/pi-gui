@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type MutableRefObject,
 } from "react";
+import { useRenderSection } from "../../lib/lag-probe";
 import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "./model-mark-logos";
 import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
 import { createPortal } from "react-dom";
@@ -59,7 +60,7 @@ import {
   useClaudeCodeStatus,
 } from "../claude-code/use-claude-code-status";
 import { useMcpStatus } from "../mcp/use-mcp-status";
-import { WorkspaceProjectIcon } from "./workspace-project-icon";
+import { WorkspaceProjectIcon, type ProjectIconState } from "./workspace-project-icon";
 import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
 import { splitStageTitle, type ThreadStage } from "./stage-title";
@@ -200,6 +201,7 @@ const ThreadListContext = createContext<
 >(undefined);
 
 export function Sidebar(props: SidebarProps) {
+  useRenderSection("render:sidebar");
   const {
     activeView,
     selectedWorkspace,
@@ -959,6 +961,9 @@ function WorkspaceFolderContent(
   const workspaceActive =
     workspace.id === selectedWorkspace?.id || workspace.id === selectedWorkspace?.rootWorkspaceId;
   const linkedWorktree = linkedWorktreeByWorkspaceId.get(workspace.id);
+  const [iconState, setIconState] = useState<{ url: string; state: ProjectIconState } | null>(null);
+  const projectIconState =
+    workspace.iconUrl && iconState?.url === workspace.iconUrl ? iconState.state : undefined;
   const folderActionKeys = workspaceActionKeys(workspace.id, linkedWorktree?.id);
   const folderStatuses = useActionStatuses(folderActionKeys);
   const pendingFolderActions = usePendingKeys(folderActionKeys);
@@ -967,6 +972,7 @@ function WorkspaceFolderContent(
     <>
       <div
         className={`workspace-row ${workspaceActive ? "workspace-row--active" : ""}`}
+        data-project-icon={projectIconState}
         aria-busy={isActionBusy(folderStatuses) ? true : undefined}
       >
         <button
@@ -996,7 +1002,11 @@ function WorkspaceFolderContent(
             ) : null}
           </span>
           {workspace.iconUrl ? (
-            <WorkspaceProjectIcon className="workspace-row__project-icon" url={workspace.iconUrl} />
+            <WorkspaceProjectIcon
+              className="workspace-row__project-icon"
+              url={workspace.iconUrl}
+              onStateChange={(url, state) => setIconState({ url, state })}
+            />
           ) : null}
           <span className="workspace-row__name">{workspace.name}</span>
         </button>
@@ -1896,16 +1906,6 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 >
                   {stageTitle.title}
                 </span>
-                {mark ? (
-                  <span
-                    className="session-row__model-mark"
-                    data-model-mark={mark}
-                    role="img"
-                    aria-label={MODEL_MARK_LABEL[mark]}
-                  >
-                    <ModelMarkGlyph mark={mark} />
-                  </span>
-                ) : null}
               </span>
               {stageTitle.backlogTask && backlogLinked ? (
                 <span
@@ -1923,6 +1923,16 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               ) : null}
             </span>
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
+            {mark ? (
+              <span
+                className="session-row__model-mark"
+                data-model-mark={mark}
+                role="img"
+                aria-label={MODEL_MARK_LABEL[mark]}
+              >
+                <ModelMarkGlyph mark={mark} />
+              </span>
+            ) : null}
           </button>
           {stageTitle.backlogTask && backlogLinked ? (
             <button

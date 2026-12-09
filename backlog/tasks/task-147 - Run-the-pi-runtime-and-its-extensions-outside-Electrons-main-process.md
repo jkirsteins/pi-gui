@@ -4,7 +4,7 @@ title: Run the pi runtime and its extensions outside Electron's main process
 status: In Progress
 assignee: []
 created_date: '2026-12-06T20:35:01Z'
-updated_date: '2026-12-07T16:23:56Z'
+updated_date: '2026-12-08T19:50:24Z'
 labels:
   - desktop
   - driver
@@ -61,4 +61,6 @@ Open questions: which driver calls are synchronous today and need an async bound
 2026-12-07: the user decided to split shared MCP servers out into TASK-214 (change `shared-mcp-servers`), which lands first. Browser isolation: one chrome-devtools-mcp copy per thread that uses the browser; shared-Chrome option is spike TASK-215. TASK-147 keeps one cross-over scenario (a family runtime crash leaves shared MCP servers working), so it depends on TASK-214.
 
 2026-12-07: build done except two checks, PR #49 (draft). (1) The shared-MCP crash scenario waits for TASK-214 (PR #50). (2) The full core suite scenario waits for TASK-232: 8 core tests fail on jk without this change. When both are merged into jk, the implementer merges jk in, finishes the hub seam and the scenario, and runs the full suite once.
+
+2026-12-08: after 2 review fix rounds, 5 blocking findings remained, nearly all races around a family process ending. The user chose to simplify the lifecycle instead of patching: no idle stop (a family process lives until its task is archived or done, or quit); no automatic replay after a crash (lazy restart, queued messages go back to the composer, interrupted note once); children killed by their parent on clean stop, main kills process groups only after crash or Restart pi (non-detached children and rare pid reuse are known limits); the window never waits for pi (folds in TASK-254). Back to design for re-approval.
 <!-- SECTION:NOTES:END -->
