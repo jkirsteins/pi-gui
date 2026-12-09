@@ -102,7 +102,9 @@ test("a lead start cut off by a restart fails the subtask and starts no second l
     return new Promise<never>(() => undefined);
   };
   const first = fakeHost([record([node("TASK-1.2", 1)])], project, { startLead });
-  void createWorkflowOwner(first.host).tick();
+  createWorkflowOwner(first.host)
+    .tick()
+    .catch(() => undefined);
   await expect.poll(() => starts).toBe(1);
 
   const second = fakeHost(structuredClone(first.state.workflows), project, { startLead });
