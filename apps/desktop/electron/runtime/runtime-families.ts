@@ -533,7 +533,7 @@ export class RuntimeRouter {
         // forkSession is handed to its own family afterwards.
         if (target) this.homes.set(sessionKeyOf(target), family);
       },
-      onExit: () => this.handleExit(family, instance),
+      onExit: (info) => this.handleExit(family, instance, info),
       onError: (error) => this.options.log?.("a runtime call failed", error),
     });
     family.process = instance;
@@ -608,15 +608,19 @@ export class RuntimeRouter {
     instance.heartbeat = undefined;
   }
 
-  private handleExit(family: Family, instance: Instance): void {
+  private handleExit(
+    family: Family,
+    instance: Instance,
+    info: { code: number | null; signal: string | null },
+  ): void {
     instance.markExited();
     this.stopHeartbeat(instance);
     if (family.process !== instance) return;
     family.process = undefined;
     const refs = [...instance.opened.values()];
-    // On a clean stop the runtime ended its own groups. Otherwise nobody did: end them here, and
-    // start a new process only after that.
-    const lost = !instance.expected || instance.forced;
+    // Only a runtime that exits with code 0 after a stop has ended its own groups. Otherwise
+    // nobody did: end them here, and start a new process only after that.
+    const lost = !instance.expected || instance.forced || info.code !== 0 || info.signal !== null;
     if (lost && instance.childGroups.size > 0) {
       family.childrenEnding = this.endChildGroups(new Map(instance.childGroups));
     }
