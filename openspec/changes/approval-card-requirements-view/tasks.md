@@ -45,3 +45,68 @@ The gate runs every Verified-by command with the lead's environment, which has t
 - [x] 6.1 Run `pnpm check` from the repository root and fix what it reports.
 - [x] 6.2 Run the whole of `apps/desktop/tests/core/approval-spec-layout.spec.ts`, `question-cards.spec.ts` and `long-dialogs.spec.ts` once more.
 - [x] 6.3 Look at the real Electron surface: with a temporary local Playwright script (not committed), take screenshots of an outlined Specs tab built from `designTabs()` on `openspec/changes/archive/2026-12-09-pi-runtime-process`, in both layouts, in light and dark themes, at 1480x980. Check them by eye against `/tmp/approval-card-poc/screenshots/A-1-collapsed-dense.png` and `B-2-other-selected-dense.png`, and report what you saw.
+
+## Review fix round 1
+
+Run every e2e and driver command below with the `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE` prefix from the top of this file. "E2E" below means `env -u ... PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-spec-layout.spec.ts -g "<name>"`. No spec scenario changes in this round. design.md decisions 3 and 7 are already updated to match.
+
+- [x] R1.1 Indented code fences. In `plugins/lifecycle/test/ask.test.ts`, add the test "a heading inside an indented code fence stays in the group text". Write the fixture `specs/example/spec.md` with `change()`, as these lines joined by `"\n"` (the two fence lines start with three spaces):
+
+  ````text
+  # Spec Delta
+
+  ## Purpose
+
+  Shows a Markdown example:
+
+     ```markdown
+  ## Purpose
+     ```
+
+  ## ADDED Requirements
+
+  ### Requirement: Real requirement
+
+  The system SHALL work.
+
+  #### Scenario: Real scenario
+
+  - **WHEN** asked
+  - **THEN** it works
+  - **Verified by:** `true`
+  ````
+
+  Assert that `specOutline(dir).groups[0].markdown` equals exactly these five lines ("Shows a Markdown example:", a blank line, the opening fence line with its three spaces, "## Purpose", and the closing fence line with its three spaces), and that `groups[0].items` has one item titled "Real requirement". It fails today because the indented fence is not seen and the inner "## Purpose" line is dropped. Fix: in `specOutline()` in `plugins/lifecycle/src/ask.ts`, add `{0,3}` spaces in front of the fence pattern, so the test regex becomes:
+
+  ````ts
+  /^ {0,3}(```|~~~)/;
+  ````
+
+  Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a heading inside an indented code fence stays in the group text"`, then `node --test plugins/lifecycle/test/ask.test.ts`.
+
+- [x] R1.2 Two panes: a group without items can be selected, every option shows its count, and a new selection starts at the top. All edits are in `OutlinePanes` in `apps/desktop/src/features/extensions/tab-outline.tsx`, as in design.md decision 7.
+  - Entries: build `entries` like this, and type `item` as `HostUiOutlineItem | undefined`:
+
+    ```ts
+    const entries = outline.groups.flatMap((group, g) =>
+      group.items.length
+        ? group.items.map((item, i) => ({ group, item, key: g + "." + i }))
+        : [{ group, item: undefined, key: String(g) }],
+    );
+    ```
+
+  - Initial selection: `useState(() => Math.max(0, entries.findIndex((entry) => entry.item)))`.
+  - List: for a group with items, keep today's `role="group"` wrapper with its label and its options. For a group without items, render no wrapper and no label. Render one `role="option"` directly inside the list box, with the same `aria-selected`, `id`, `onClick`, `onKeyDown`, `tabIndex` and class as other options, and as content only `<span className="tab-outline__option-title">{group.title}</span>`. Keep one running option index across both kinds, so keyboard order is list order.
+  - Count: in an item option, always render the `tab-outline__option-count` span with `countLabel(outline, item.details.length)`. Remove the `item.details.length ?` condition there. Leave the folded layout as it is.
+  - Region: add `key={selected}` to the `role="region"` element, so it remounts with `scrollTop` 0 on each selection. When `current.item` is undefined, render inside the region only an `h4` with `id={`${baseId}-title-${selected}`}` holding `current.group.title`, and the group text with `MessageMarkdown` in the `tab-outline__group-text` wrapper when it is non-empty. Otherwise render today's content.
+  - Test: in `apps/desktop/tests/core/approval-spec-layout.spec.ts`, add the test "two panes show a capability without requirements and start each selection at the top". Launch with `launchWithThread("outline")` and set the window to 1480x980 as the two-pane test does. Ask a confirmation (requestId "approve-panes-extra") with tabs "Proposal" and "Specs" whose outline has two groups: "long" with markdown "" and two items "First" and "Second", each with no details and a markdown of 60 paragraphs `"<title> body line <n>"` joined by `"\n\n"`; and "renamed" with markdown `"## RENAMED Requirements\n\n- FROM: Old name\n- TO: New name"` and no items. Open the Specs tab. Assert: the list box has exactly 3 options; the option "First" is selected and contains "0 scenarios"; `list.getByRole("group", { name: "renamed" })` has count 0. Set the region's `scrollTop` to 500 with `evaluate` and read it back as 500. Click the option "Second": the region contains "Second body line 1" and its `scrollTop` is 0. Click the option "renamed": the region shows a level 4 heading "renamed" and contains "FROM: Old name" and "TO: New name". It fails today on the count, on `scrollTop` and on the missing option. Verify with E2E for this name, and that "two panes list the requirements and show the selected one beside the list" still passes after R1.5.
+- [x] R1.3 Driver test matches scenario 2. In `packages/pi-sdk-driver/test/confirm-tabs.test.mts`, test "an outline on a tab reaches the question and a malformed outline is dropped alone": make the outline-bearing tab the first tab, so `tabs` is `[{ label: "Specs", markdown: "# greeting", outline }, { label: "Proposal", markdown: "Text" }]`, and ask each malformed case with `[{ label: "Specs", markdown: "# greeting", outline: bad }, { label: "Proposal", markdown: "Text" }]`. Replace the four assertions in the loop with one: `assert.deepEqual(request.tabs, [{ label: "Specs", markdown: "# greeting" }, { label: "Proposal", markdown: "Text" }], name)`. This checks both tabs' labels and markdown and that neither has an `outline` key. Verify: `env -u ... sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/confirm-tabs.test.mts "an outline on a tab reaches the question and a malformed outline is dropped alone"'`.
+- [x] R1.4 Design-gate test checks the whole markdown and both scenarios. In `plugins/lifecycle/test/ask.test.ts`, test "the Specs tab outlines each capability's requirements and scenarios without the spec headings": store the two fixture texts in `const farewellSpec` and `const greetingSpec` before calling `change()`. Replace `assert.match(specs.markdown, /^# farewell\n\n# Spec Delta/)` with `assert.equal(specs.markdown, `# farewell\n\n${farewellSpec.trimEnd()}\n\n# greeting\n\n${greetingSpec.trimEnd()}`)`. Replace the two details assertions (titles, then the first detail's markdown) with one `assert.deepEqual(farewell!.items[0]!.details, [{ title: "Leaving", markdown: "- **WHEN** the user leaves\n- **THEN** it waves\n- **Verified by:** `true`" }, { title: "Staying", markdown: "- **WHEN** the user stays\n- **THEN** it does not wave\n- **Verified by:** `true`" }])`. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "the Specs tab outlines each capability's requirements and scenarios without the spec headings"`.
+- [x] R1.5 E2E tests check every clause of their scenarios. All edits in `apps/desktop/tests/core/approval-spec-layout.spec.ts`. Add near the fixture: `const itemTexts = ["The system SHALL say hello.", "The system SHALL say goodbye.", "Reason: no longer needed."]` and `const detailTexts = ["WHEN the user is known", "WHEN the user is unknown", "WHEN the user leaves"]`, and a helper `expectTexts(scope: Locator, texts: readonly string[], visible: boolean)` that runs `expect(scope.getByText(text)).toBeVisible()` or `.toBeHidden()` for each text.
+  - Folded test "an outlined tab folds its scenarios and opens them in place": after the badge checks, call `expectTexts(panel, itemTexts, true)` and `expectTexts(panel, detailTexts, false)`. After clicking "2 scenarios": `expectTexts(panel, detailTexts.slice(0, 2), true)` and `expectTexts(panel, detailTexts.slice(2), false)`. After Enter: `expectTexts(panel, detailTexts, false)`. After "Expand all": `expectTexts(panel, detailTexts, true)`. Remove the single-text checks these replace. Verify with E2E for this name.
+  - Two-pane test "two panes list the requirements and show the selected one beside the list": replace the option checks from `toHaveCount(3)` to the two `group` visibility checks with `await expect(options).toHaveCount(3)`, `await expect(list.getByRole("group", { name: "greeting" }).getByRole("option")).toHaveText([/^Hello.*2 scenarios$/, /^Goodbye.*Modified.*1 scenario$/])` and `await expect(list.getByRole("group", { name: "farewell" }).getByRole("option")).toHaveText([/^Wave.*Removed.*0 scenarios$/])`. For the first selection add `await expect(detail).toContainText("greeting")` and `await expect(detail).toContainText("Unknown user")`. Add a beside check: read `list.boundingBox()` and `detail.boundingBox()`, and expect `detailBox.x >= listBox.x + listBox.width - 1`, `detailBox.y < listBox.y + listBox.height` and `listBox.y < detailBox.y + detailBox.height`. After `options.nth(2).click()`, add `await expect(options.nth(2)).toBeFocused()`, then replace `options.nth(2).press("ArrowUp")` with `window.keyboard.press("ArrowUp")`. Verify with E2E for this name, after R1.2.
+  - Narrow test "a narrow card shows folded scenarios even with two panes chosen": replace the "2 scenarios" check and the single hidden check with: the buttons "2 scenarios" and "1 scenario" (`exact: true`) are visible, and `expectTexts(panel, detailTexts, false)`. Keep the list box count 0 check. Verify with E2E for this name.
+- [x] R1.6 design.md Prettier. Done by the designer: `pnpm exec prettier --write openspec/changes/approval-card-requirements-view/design.md` added the three blank lines, and `pnpm exec prettier --check openspec/changes/approval-card-requirements-view/` passes. The implementer commits it with this round.
+- [x] R1.7 Run `pnpm check` from the repository root, and the whole of `approval-spec-layout.spec.ts` with the E2E prefix. Commit and push.
+
+Refuted findings: none.

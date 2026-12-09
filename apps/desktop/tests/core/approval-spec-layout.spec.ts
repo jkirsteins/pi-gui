@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import {
   createNamedThread,
@@ -63,6 +63,21 @@ const outline = {
   ],
 };
 
+const itemTexts = [
+  "The system SHALL say hello.",
+  "The system SHALL say goodbye.",
+  "Reason: no longer needed.",
+];
+const detailTexts = ["WHEN the user is known", "WHEN the user is unknown", "WHEN the user leaves"];
+
+async function expectTexts(scope: Locator, texts: readonly string[], visible: boolean) {
+  for (const text of texts) {
+    const match = scope.getByText(text);
+    if (visible) await expect(match).toBeVisible();
+    else await expect(match).toBeHidden();
+  }
+}
+
 async function askOutlined(harness: Harness, window: Page): Promise<void> {
   const sessionRef = await selectedSessionRef(window);
   await ask(harness, sessionRef, {
@@ -111,28 +126,26 @@ test("an outlined tab folds its scenarios and opens them in place", async () => 
     }
     await expect(panel).toContainText("Modified");
     await expect(panel).toContainText("Removed");
-    await expect(panel).toContainText("The system SHALL say hello.");
+    await expectTexts(panel, itemTexts, true);
     const text = await panel.innerText();
     expect(text.indexOf("greeting")).toBeLessThan(text.indexOf("Greets people."));
     expect(text.indexOf("Greets people.")).toBeLessThan(text.indexOf("Hello"));
-    await expect(panel.getByText("WHEN the user is known")).toBeHidden();
+    await expectTexts(panel, detailTexts, false);
 
     const hello = panel.getByRole("button", { name: "2 scenarios" });
     await expect(hello).toHaveAttribute("aria-expanded", "false");
     await hello.click();
     await expect(hello).toHaveAttribute("aria-expanded", "true");
-    await expect(panel.getByText("WHEN the user is known")).toBeVisible();
-    await expect(panel.getByText("WHEN the user is unknown")).toBeVisible();
-    await expect(panel.getByText("WHEN the user leaves")).toBeHidden();
+    await expectTexts(panel, detailTexts.slice(0, 2), true);
+    await expectTexts(panel, detailTexts.slice(2), false);
 
     await hello.focus();
     await window.keyboard.press("Enter");
     await expect(hello).toHaveAttribute("aria-expanded", "false");
-    await expect(panel.getByText("WHEN the user is known")).toBeHidden();
+    await expectTexts(panel, detailTexts, false);
 
     await panel.getByRole("button", { name: "Expand all" }).click();
-    await expect(panel.getByText("WHEN the user is known")).toBeVisible();
-    await expect(panel.getByText("WHEN the user leaves")).toBeVisible();
+    await expectTexts(panel, detailTexts, true);
     await expect(panel.getByRole("button", { name: "Collapse all" })).toBeVisible();
   } finally {
     await harness.close();
@@ -152,28 +165,109 @@ test("two panes list the requirements and show the selected one beside the list"
     await expect(list).toBeVisible();
     const options = list.getByRole("option");
     await expect(options).toHaveCount(3);
-    await expect(options.nth(0)).toContainText("Hello");
-    await expect(options.nth(0)).toContainText("2 scenarios");
-    await expect(options.nth(1)).toContainText("1 scenario");
-    await expect(list.getByRole("group", { name: "greeting" })).toBeVisible();
-    await expect(list.getByRole("group", { name: "farewell" })).toBeVisible();
+    await expect(list.getByRole("group", { name: "greeting" }).getByRole("option")).toHaveText([
+      /^Hello.*2 scenarios$/,
+      /^Goodbye.*Modified.*1 scenario$/,
+    ]);
+    await expect(list.getByRole("group", { name: "farewell" }).getByRole("option")).toHaveText([
+      /^Wave.*Removed.*0 scenarios$/,
+    ]);
 
     const detail = panel.getByRole("region");
     await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
+    await expect(detail).toContainText("greeting");
     await expect(detail).toContainText("Greets people.");
     await expect(detail).toContainText("The system SHALL say hello.");
     await expect(detail).toContainText("Known user");
+    await expect(detail).toContainText("Unknown user");
     await expect(detail).toContainText("WHEN the user is known");
     await expect(detail).toContainText("WHEN the user is unknown");
 
+    const listBox = await list.boundingBox();
+    const detailBox = await detail.boundingBox();
+    if (!listBox || !detailBox) throw new Error("Expected the list and the detail to be laid out");
+    expect(detailBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width - 1);
+    expect(detailBox.y).toBeLessThan(listBox.y + listBox.height);
+    expect(listBox.y).toBeLessThan(detailBox.y + detailBox.height);
+
     await options.nth(2).click();
+    await expect(options.nth(2)).toBeFocused();
     await expect(detail).toContainText("Reason: no longer needed.");
     await expect(detail).not.toContainText("The system SHALL say hello.");
 
-    await options.nth(2).press("ArrowUp");
+    await window.keyboard.press("ArrowUp");
     await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
     await expect(options.nth(1)).toBeFocused();
     await expect(detail).toContainText("The system SHALL say goodbye.");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("two panes show a capability without requirements and start each selection at the top", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await launchWithThread("outline");
+  try {
+    await harness.electronApp.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.setSize(1480, 980),
+    );
+    const body = (title: string) =>
+      Array.from({ length: 60 }, (_, n) => `${title} body line ${n + 1}`).join("\n\n");
+    const sessionRef = await selectedSessionRef(window);
+    await ask(harness, sessionRef, {
+      kind: "confirm",
+      requestId: "approve-panes-extra",
+      title: "Approve design: Panes",
+      message: "The fallback summary",
+      tabs: [
+        { label: "Proposal", markdown: "Proposal text" },
+        {
+          label: "Specs",
+          markdown: "Specs markdown",
+          outline: {
+            detailNoun: { one: "scenario", other: "scenarios" },
+            groups: [
+              {
+                title: "long",
+                markdown: "",
+                items: [
+                  { title: "First", markdown: body("First"), details: [] },
+                  { title: "Second", markdown: body("Second"), details: [] },
+                ],
+              },
+              {
+                title: "renamed",
+                markdown: "## RENAMED Requirements\n\n- FROM: Old name\n- TO: New name",
+                items: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const card = window.locator("[data-question-card]");
+    await card.getByRole("tab", { name: "Specs" }).click();
+    const panel = card.getByRole("tabpanel");
+    const list = panel.getByRole("listbox", { name: "Requirements" });
+    const options = list.getByRole("option");
+    const detail = panel.getByRole("region");
+    await expect(options).toHaveCount(3);
+    await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
+    await expect(options.nth(0)).toContainText("0 scenarios");
+    await expect(list.getByRole("group", { name: "renamed" })).toHaveCount(0);
+
+    await detail.evaluate((element) => {
+      element.scrollTop = 500;
+    });
+    expect(await detail.evaluate((element) => element.scrollTop)).toBe(500);
+    await options.nth(1).click();
+    await expect(detail).toContainText("Second body line 1");
+    expect(await detail.evaluate((element) => element.scrollTop)).toBe(0);
+
+    await options.nth(2).click();
+    await expect(detail.getByRole("heading", { level: 4, name: "renamed" })).toBeVisible();
+    await expect(detail).toContainText("FROM: Old name");
+    await expect(detail).toContainText("TO: New name");
   } finally {
     await harness.close();
   }
@@ -192,9 +286,10 @@ test("a narrow card shows folded scenarios even with two panes chosen", async ()
     await expect(window.locator(".sidebar")).toHaveCount(0);
     await askOutlined(harness, window);
     const panel = window.locator("[data-question-card]").getByRole("tabpanel");
-    await expect(panel.getByRole("button", { name: "2 scenarios" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "2 scenarios", exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "1 scenario", exact: true })).toBeVisible();
     await expect(panel.getByRole("listbox", { name: "Requirements" })).toHaveCount(0);
-    await expect(panel.getByText("WHEN the user is known")).toBeHidden();
+    await expectTexts(panel, detailTexts, false);
   } finally {
     await harness.close();
   }

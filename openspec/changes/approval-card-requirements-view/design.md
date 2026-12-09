@@ -11,11 +11,13 @@ A throwaway proof of concept built both layouts in the real Electron app. The us
 ## Goals / Non-Goals
 
 **Goals:**
+
 - The card knows nothing about OpenSpec. It renders a generic outline.
 - Tabs without an outline render exactly as today.
 - No main-process, IPC or persisted-state change.
 
 **Non-Goals:**
+
 - Keeping fold or selection state when the user switches tabs and comes back. The panel remounts on a tab switch, as today, so the state resets.
 - A taller or wider card, a names-only fold, clamped text, a table.
 - Translating the card's own copy. The card is not a translated surface today ("Confirm", "Cancel" are literal English). The Settings page is translated, so its copy goes through `t()`.
@@ -56,6 +58,7 @@ export interface HostUiOutlineDetail {
 ```
 
 Alternatives considered:
+
 - **A small hint such as `fold: { level: 4 }`, and the card splits the markdown by heading level.** This is a smaller contract change, and the PoC did it. But the card then parses markdown headings (code fences included). It would also need OpenSpec knowledge to drop "Spec Delta" and the "ADDED Requirements" headings, and to turn MODIFIED and REMOVED into badges. The plugin already parses specs (`spec.ts`). So the plugin is the right owner of that knowledge, and structured data removes all parsing from the renderer.
 - **Card detects `### Requirement:` itself.** Rejected for the same reason, and it hard-codes OpenSpec in a generic card.
 
@@ -70,7 +73,7 @@ Shape rules: `detailNoun.one`, `detailNoun.other`, every `title` and a present `
 A new exported function `specOutline(changeDir): HostUiOutline` in `plugins/lifecycle/src/ask.ts`. `designTabs()` sets it on the Specs tab. Rules, per spec file, in the same sorted order as the markdown:
 
 - The group title is the capability folder name, as in the markdown's `# <capability>` heading.
-- Lines are read one by one. Code fences (lines starting with ` ``` ` or `~~~`) toggle a flag. Inside a fence, no line counts as a heading.
+- Lines are read one by one. Code fences (lines starting with up to three spaces and then ` ``` ` or `~~~`, as in CommonMark) toggle a flag. Inside a fence, no line counts as a heading.
 - Dropped lines: the first `# ` line of the file (its title), the line `## Purpose`, and lines matching `## (ADDED|MODIFIED|REMOVED) Requirements`. A `## ` line sets the current section, so later requirements know their badge.
 - `### Requirement: <name>` starts an item titled `<name>`. Its badge is "Modified" under a MODIFIED section, "Removed" under a REMOVED section, and none otherwise.
 - `#### Scenario: <name>` inside an item starts a detail titled `<name>`.
@@ -115,8 +118,8 @@ Why not main-process state like the theme: this is a renderer-only view choice. 
 ### 7. Two-pane layout (B): a list box, not a nested tablist
 
 - New component `OutlinePanes` in the same file.
-- Left: `role="listbox"` with `aria-label="Requirements"`. Each group is a `role="group"` with `aria-labelledby` pointing at its visible title. Each item is a `role="option"` with `aria-selected`, its title, its badge and its detail count. Focus is a roving `tabIndex` (0 on the selected option, -1 on the others). ArrowUp, ArrowDown, Home and End move the selection and the focus, and do not wrap. Selection follows focus. Click selects.
-- Right: a `role="region"` that is focusable (`tabIndex={0}`) and scrolls on its own. It is labelled by the selected item's `h4`. It shows the group title as a small label, the group text (muted), the `h4` title with badge, the item text, a small label `"<n> <noun>"`, and each detail as an `h5` and its text in a tinted box.
+- Left: `role="listbox"` with `aria-label="Requirements"`. Each group is a `role="group"` with `aria-labelledby` pointing at its visible title. Each item is a `role="option"` with `aria-selected`, its title, its badge and its detail count. The count shows for every item, also "0 scenarios". A group without items (for example a capability with only a RENAMED section) has no `role="group"` wrapper. It is one `role="option"` directly in the list box, showing the group title, so its text can be selected and read. The first option that is an item is selected when the tab opens, or the first option when no group has items. Focus is a roving `tabIndex` (0 on the selected option, -1 on the others). ArrowUp, ArrowDown, Home and End move the selection and the focus, and do not wrap. Selection follows focus. Click selects.
+- Right: a `role="region"` that is focusable (`tabIndex={0}`) and scrolls on its own. It is labelled by the selected item's `h4`. It shows the group title as a small label, the group text (muted), the `h4` title with badge, the item text, a small label `"<n> <noun>"`, and each detail as an `h5` and its text in a tinted box. For a selected group without items, it shows the group title as the `h4` and the group text, without the small label. The region is keyed by the selected index, so it remounts and starts at the top on every new selection.
 - The card body gets a fixed height of `min(45vh, 480px)` in this layout (today's max height), so both panes scroll inside it. The PoC showed that a taller card pushes the message box off screen.
 
 Why a list box: the PoC used a vertical tablist. A tablist may only own `tab` elements, so its capability labels were invalid ARIA. It would also nest a tablist inside the card's Proposal/Specs/Design tabpanel, which screen readers announce confusingly. A list box supports labelled `group` children, which matches requirements grouped by capability.

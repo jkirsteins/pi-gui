@@ -129,8 +129,8 @@ await test("an outline on a tab reaches the question and a malformed outline is 
     ],
   };
   const tabs = [
-    { label: "Proposal", markdown: "Text" },
     { label: "Specs", markdown: "# greeting", outline },
+    { label: "Proposal", markdown: "Text" },
   ];
   assert.deepEqual((await ask(tabs)).tabs, tabs);
 
@@ -144,12 +144,16 @@ await test("an outline on a tab reaches the question and a malformed outline is 
   ];
   for (const [name, bad] of broken) {
     const request = await ask([
-      { label: "Proposal", markdown: "Text" },
       { label: "Specs", markdown: "# greeting", outline: bad },
+      { label: "Proposal", markdown: "Text" },
     ]);
-    assert.equal(request.tabs?.length, 2, name);
-    for (const tab of request.tabs ?? []) assert.equal("outline" in tab, false, name);
-    assert.equal(request.tabs?.[1]?.label, "Specs", name);
-    assert.equal(request.tabs?.[1]?.markdown, "# greeting", name);
+    assert.deepEqual(
+      request.tabs,
+      [
+        { label: "Specs", markdown: "# greeting" },
+        { label: "Proposal", markdown: "Text" },
+      ],
+      name,
+    );
   }
 });

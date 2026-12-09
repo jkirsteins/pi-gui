@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useState, type KeyboardEvent } from "react";
-import type { HostUiOutline, HostUiOutlineItem } from "@pi-gui/session-driver";
+import { useId, useLayoutEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { HostUiOutline, HostUiOutlineGroup, HostUiOutlineItem } from "@pi-gui/session-driver";
 import { ChevronRightIcon } from "../../ui/icons";
 import { MessageMarkdown } from "../conversation/message-markdown";
 import { useSpecLayout } from "./spec-layout-preference";
@@ -115,10 +115,20 @@ export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) 
 
 export function OutlinePanes({ outline }: { readonly outline: HostUiOutline }) {
   const baseId = useId();
-  const entries = outline.groups.flatMap((group, g) =>
-    group.items.map((item, i) => ({ group, item, key: `${g}.${i}` })),
+  const entries = outline.groups.flatMap((group) =>
+    group.items.length
+      ? group.items.map((item): { group: HostUiOutlineGroup; item?: HostUiOutlineItem } => ({
+          group,
+          item,
+        }))
+      : [{ group }],
   );
-  const [selected, setSelected] = useState(0);
+  const [selected, setSelected] = useState(() =>
+    Math.max(
+      0,
+      entries.findIndex((entry) => entry.item),
+    ),
+  );
   const current = entries[selected];
 
   const select = (index: number) => {
@@ -142,68 +152,89 @@ export function OutlinePanes({ outline }: { readonly outline: HostUiOutline }) {
   };
 
   let index = 0;
+  const option = (optionIndex: number, content: ReactNode) => (
+    <div
+      aria-selected={optionIndex === selected}
+      className="tab-outline__option"
+      id={`${baseId}-option-${optionIndex}`}
+      key={optionIndex}
+      onClick={() => select(optionIndex)}
+      onKeyDown={(event) => onKeyDown(event, optionIndex)}
+      role="option"
+      tabIndex={optionIndex === selected ? 0 : -1}
+    >
+      {content}
+    </div>
+  );
   return (
     <div className="tab-outline tab-outline--panes">
       <div aria-label="Requirements" className="tab-outline__list" role="listbox">
-        {outline.groups.map((group, g) => (
-          <div aria-labelledby={`${baseId}-group-${g}`} key={g} role="group">
-            <div className="tab-outline__list-group" id={`${baseId}-group-${g}`}>
-              {group.title}
-            </div>
-            {group.items.map((item) => {
-              const optionIndex = index++;
-              return (
-                <div
-                  aria-selected={optionIndex === selected}
-                  className="tab-outline__option"
-                  id={`${baseId}-option-${optionIndex}`}
-                  key={optionIndex}
-                  onClick={() => select(optionIndex)}
-                  onKeyDown={(event) => onKeyDown(event, optionIndex)}
-                  role="option"
-                  tabIndex={optionIndex === selected ? 0 : -1}
-                >
-                  <span className="tab-outline__option-title">{item.title}</span>
-                  <Badge item={item} />
-                  {item.details.length ? (
+        {outline.groups.map((group, g) =>
+          group.items.length ? (
+            <div aria-labelledby={`${baseId}-group-${g}`} key={g} role="group">
+              <div className="tab-outline__list-group" id={`${baseId}-group-${g}`}>
+                {group.title}
+              </div>
+              {group.items.map((item) =>
+                option(
+                  index++,
+                  <>
+                    <span className="tab-outline__option-title">{item.title}</span>
+                    <Badge item={item} />
                     <span className="tab-outline__option-count">
                       {countLabel(outline, item.details.length)}
                     </span>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        ))}
+                  </>,
+                ),
+              )}
+            </div>
+          ) : (
+            option(index++, <span className="tab-outline__option-title">{group.title}</span>)
+          ),
+        )}
       </div>
       {current ? (
         <div
           aria-labelledby={`${baseId}-title-${selected}`}
           className="tab-outline__pane"
+          key={selected}
           role="region"
           tabIndex={0}
         >
-          <div className="tab-outline__pane-group">{current.group.title}</div>
-          {current.group.markdown ? (
-            <div className="tab-outline__group-text">
-              <MessageMarkdown text={current.group.markdown} />
-            </div>
-          ) : null}
-          <h4 id={`${baseId}-title-${selected}`}>
-            {current.item.title} <Badge item={current.item} />
-          </h4>
-          {current.item.markdown ? <MessageMarkdown text={current.item.markdown} /> : null}
-          {current.item.details.length ? (
-            <div className="tab-outline__pane-group">
-              {countLabel(outline, current.item.details.length)}
-            </div>
-          ) : null}
-          {current.item.details.map((detail, d) => (
-            <div className="tab-outline__detail tab-outline__detail--boxed" key={d}>
-              <h5>{detail.title}</h5>
-              <MessageMarkdown text={detail.markdown} />
-            </div>
-          ))}
+          {current.item ? (
+            <>
+              <div className="tab-outline__pane-group">{current.group.title}</div>
+              {current.group.markdown ? (
+                <div className="tab-outline__group-text">
+                  <MessageMarkdown text={current.group.markdown} />
+                </div>
+              ) : null}
+              <h4 id={`${baseId}-title-${selected}`}>
+                {current.item.title} <Badge item={current.item} />
+              </h4>
+              {current.item.markdown ? <MessageMarkdown text={current.item.markdown} /> : null}
+              {current.item.details.length ? (
+                <div className="tab-outline__pane-group">
+                  {countLabel(outline, current.item.details.length)}
+                </div>
+              ) : null}
+              {current.item.details.map((detail, d) => (
+                <div className="tab-outline__detail tab-outline__detail--boxed" key={d}>
+                  <h5>{detail.title}</h5>
+                  <MessageMarkdown text={detail.markdown} />
+                </div>
+              ))}
+            </>
+          ) : (
+            <>
+              <h4 id={`${baseId}-title-${selected}`}>{current.group.title}</h4>
+              {current.group.markdown ? (
+                <div className="tab-outline__group-text">
+                  <MessageMarkdown text={current.group.markdown} />
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
       ) : null}
     </div>

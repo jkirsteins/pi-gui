@@ -103,7 +103,7 @@ export function specOutline(changeDir: string): DesignOutline {
       let fence = false;
       let titleSeen = false;
       for (const line of readFileSync(path, "utf8").split("\n")) {
-        if (/^(```|~~~)/.test(line)) fence = !fence;
+        if (/^ {0,3}(```|~~~)/.test(line)) fence = !fence;
         if (!fence) {
           if (!titleSeen && line.startsWith("# ")) {
             titleSeen = true;

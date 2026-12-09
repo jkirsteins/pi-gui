@@ -11,6 +11,7 @@ import {
   designTabs,
   mayAskUser,
   questionTitle,
+  specOutline,
 } from "../src/ask.ts";
 
 function change(files: Record<string, string>): string {
@@ -250,63 +251,68 @@ test("only leads and ordinary threads may ask the user", () => {
 });
 
 test("the Specs tab outlines each capability's requirements and scenarios without the spec headings", () => {
+  const farewellSpec = [
+    "# Spec Delta",
+    "",
+    "## Purpose",
+    "",
+    "Says goodbye.",
+    "",
+    "## ADDED Requirements",
+    "",
+    "### Requirement: Wave goodbye",
+    "",
+    "The system SHALL wave.",
+    "",
+    "#### Scenario: Leaving",
+    "",
+    "- **WHEN** the user leaves",
+    "- **THEN** it waves",
+    "- **Verified by:** `true`",
+    "",
+    "#### Scenario: Staying",
+    "",
+    "- **WHEN** the user stays",
+    "- **THEN** it does not wave",
+    "- **Verified by:** `true`",
+    "",
+    "## MODIFIED Requirements",
+    "",
+    "### Requirement: Say goodbye",
+    "",
+    "The system SHALL say goodbye.",
+    "",
+    "#### Scenario: Politely",
+    "",
+    "- **WHEN** asked",
+    "- **THEN** it says bye",
+    "- **Verified by:** `true`",
+    "",
+  ].join("\n");
+  const greetingSpec = [
+    "## REMOVED Requirements",
+    "",
+    "### Requirement: Old greeting",
+    "",
+    "**Reason**: unused",
+    "**Migration**: none",
+    "",
+    "## RENAMED Requirements",
+    "",
+    "- FROM: `### Requirement: Old greeting`",
+    "- TO: `### Requirement: New greeting`",
+    "",
+  ].join("\n");
   const dir = change({
-    "specs/farewell/spec.md": [
-      "# Spec Delta",
-      "",
-      "## Purpose",
-      "",
-      "Says goodbye.",
-      "",
-      "## ADDED Requirements",
-      "",
-      "### Requirement: Wave goodbye",
-      "",
-      "The system SHALL wave.",
-      "",
-      "#### Scenario: Leaving",
-      "",
-      "- **WHEN** the user leaves",
-      "- **THEN** it waves",
-      "- **Verified by:** `true`",
-      "",
-      "#### Scenario: Staying",
-      "",
-      "- **WHEN** the user stays",
-      "- **THEN** it does not wave",
-      "- **Verified by:** `true`",
-      "",
-      "## MODIFIED Requirements",
-      "",
-      "### Requirement: Say goodbye",
-      "",
-      "The system SHALL say goodbye.",
-      "",
-      "#### Scenario: Politely",
-      "",
-      "- **WHEN** asked",
-      "- **THEN** it says bye",
-      "- **Verified by:** `true`",
-      "",
-    ].join("\n"),
-    "specs/greeting/spec.md": [
-      "## REMOVED Requirements",
-      "",
-      "### Requirement: Old greeting",
-      "",
-      "**Reason**: unused",
-      "**Migration**: none",
-      "",
-      "## RENAMED Requirements",
-      "",
-      "- FROM: `### Requirement: Old greeting`",
-      "- TO: `### Requirement: New greeting`",
-      "",
-    ].join("\n"),
+    "specs/farewell/spec.md": farewellSpec,
+    "specs/greeting/spec.md": greetingSpec,
   });
   const specs = designTabs(dir).find((tab) => tab.label.startsWith("Specs"));
   assert.ok(specs?.outline);
-  assert.match(specs.markdown, /^# farewell\n\n# Spec Delta/);
+  assert.equal(
+    specs.markdown,
+    `# farewell\n\n${farewellSpec.trimEnd()}\n\n# greeting\n\n${greetingSpec.trimEnd()}`,
+  );
   const { groups, detailNoun } = specs.outline;
   assert.deepEqual(detailNoun, { one: "scenario", other: "scenarios" });
   assert.deepEqual(
@@ -323,14 +329,16 @@ test("the Specs tab outlines each capability's requirements and scenarios withou
     ],
   );
   assert.equal(farewell!.items[0]!.markdown, "The system SHALL wave.");
-  assert.deepEqual(
-    farewell!.items[0]!.details.map((d) => d.title),
-    ["Leaving", "Staying"],
-  );
-  assert.equal(
-    farewell!.items[0]!.details[0]!.markdown,
-    "- **WHEN** the user leaves\n- **THEN** it waves\n- **Verified by:** `true`",
-  );
+  assert.deepEqual(farewell!.items[0]!.details, [
+    {
+      title: "Leaving",
+      markdown: "- **WHEN** the user leaves\n- **THEN** it waves\n- **Verified by:** `true`",
+    },
+    {
+      title: "Staying",
+      markdown: "- **WHEN** the user stays\n- **THEN** it does not wave\n- **Verified by:** `true`",
+    },
+  ]);
   assert.equal(greeting!.items[0]!.badge, "Removed");
   assert.equal(
     greeting!.markdown,
@@ -342,4 +350,42 @@ test("the Specs tab outlines each capability's requirements and scenarios withou
     /Spec Delta|## Purpose|## (ADDED|MODIFIED|REMOVED) Requirements|"(Requirement|Scenario):/,
   );
   assert.doesNotMatch(all, /"title":"(Requirement|Scenario):/);
+});
+
+test("a heading inside an indented code fence stays in the group text", () => {
+  const dir = change({
+    "specs/example/spec.md": [
+      "# Spec Delta",
+      "",
+      "## Purpose",
+      "",
+      "Shows a Markdown example:",
+      "",
+      "   ```markdown",
+      "## Purpose",
+      "   ```",
+      "",
+      "## ADDED Requirements",
+      "",
+      "### Requirement: Real requirement",
+      "",
+      "The system SHALL work.",
+      "",
+      "#### Scenario: Real scenario",
+      "",
+      "- **WHEN** asked",
+      "- **THEN** it works",
+      "- **Verified by:** `true`",
+      "",
+    ].join("\n"),
+  });
+  const { groups } = specOutline(dir);
+  assert.equal(
+    groups[0]!.markdown,
+    ["Shows a Markdown example:", "", "   ```markdown", "## Purpose", "   ```"].join("\n"),
+  );
+  assert.deepEqual(
+    groups[0]!.items.map((i) => i.title),
+    ["Real requirement"],
+  );
 });
