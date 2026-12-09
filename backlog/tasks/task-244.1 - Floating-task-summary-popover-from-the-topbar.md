@@ -4,7 +4,7 @@ title: Floating task summary popover from the topbar
 status: To Do
 assignee: []
 created_date: '2026-12-08T13:32:11Z'
-updated_date: '2026-12-09T20:29:21Z'
+updated_date: '2026-12-09T20:32:43Z'
 labels:
   - desktop
   - ux
@@ -43,3 +43,9 @@ Decided by the user on 2026-12-09, during the UI/UX exploration for deterministi
 - [ ] #1 The fields shown are chosen and each has a measurable acceptance criterion written here
 - [ ] #2 The card lists the current worktree's discovered scripts and runs one in that worktree's folder when the user clicks Run; a run started here shows its state, elapsed time, Stop and Show output in the card and in the global run list
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-09: TASK-283 was split. TASK-283 now covers primary-checkout runs only. The worktree run behaviour this card's ACTIONS section needs (runs in the thread's worktree, nesting under the thread, ending with the thread or worktree) is TASK-284. Build the ACTIONS section together with TASK-284.
+<!-- SECTION:NOTES:END -->

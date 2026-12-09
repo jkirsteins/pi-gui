@@ -1159,7 +1159,9 @@ app
       scheduledTasks: scheduledTaskRuntimeBridge,
       workflows: {
         loadBacklog: async (caller) => {
-          const result = await backlogOwner.getTasks(caller.workspaceId);
+          const result = await backlogOwner.getTasks(
+            store.projectWorkspaceIdOf(caller.workspaceId),
+          );
           if (!result.ok) throw new Error(result.message);
           return result.value;
         },
