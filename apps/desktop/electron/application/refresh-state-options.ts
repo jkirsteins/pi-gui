@@ -18,4 +18,6 @@ export interface RefreshStateOptions {
   readonly publishSelectedTranscript?: boolean;
   /** False at launch: runtime snapshots need the workspace runtime, which the window never waits for. */
   readonly loadRuntimes?: boolean;
+  /** After the startup scan: select this thread when, as this refresh runs, none is selected. */
+  readonly startupSelection?: { readonly workspaceId?: string; readonly sessionId?: string };
 }

@@ -812,7 +812,7 @@ export class DesktopAppStore {
 
   private startupSyncTargets: [string, string | undefined][] = [];
   /** The saved selection, for threads the catalog lists only after the startup scan. */
-  private startupSelection: { selectedWorkspaceId?: string; selectedSessionId?: string } = {};
+  private startupSelection: { workspaceId?: string; sessionId?: string } = {};
 
   /** Syncs the startup workspaces in the background, then refreshes the state. */
   private startStartupSync(): void {
@@ -824,14 +824,8 @@ export class DesktopAppStore {
           this.syncStartupWorkspace(workspacePath, displayName),
         ),
       );
-      const saved = this.startupSelection;
-      const keepSaved =
-        !this.state.selectedSessionId &&
-        Boolean(saved.selectedSessionId) &&
-        (!this.state.selectedWorkspaceId ||
-          this.state.selectedWorkspaceId === saved.selectedWorkspaceId);
       await this.refreshState({
-        ...(keepSaved ? saved : {}),
+        startupSelection: this.startupSelection,
         refreshWorktrees: true,
         hydrateSelectedSession: false,
         markSelectedSessionViewed: false,
@@ -2783,8 +2777,8 @@ export class DesktopAppStore {
         else this.startupSyncTargets.push([workspacePath, displayName]);
       }
       this.startupSelection = {
-        selectedWorkspaceId: persisted.selectedWorkspaceId,
-        selectedSessionId: persisted.selectedSessionId,
+        workspaceId: persisted.selectedWorkspaceId,
+        sessionId: persisted.selectedSessionId,
       };
 
       await this.refreshState({
@@ -3025,6 +3019,20 @@ export class DesktopAppStore {
   private async refreshStateNow(options: RefreshStateOptions): Promise<DesktopAppState> {
     this.refreshStateDepth += 1;
     try {
+      // Decided as the refresh runs, so a thread the user chose meanwhile is kept.
+      const saved = options.startupSelection;
+      if (
+        saved?.sessionId &&
+        !this.state.selectedSessionId &&
+        this.state.activeView === "threads" &&
+        (!this.state.selectedWorkspaceId || this.state.selectedWorkspaceId === saved.workspaceId)
+      ) {
+        options = {
+          ...options,
+          selectedWorkspaceId: saved.workspaceId,
+          selectedSessionId: saved.sessionId,
+        };
+      }
       const previousSelectedKey = this.currentSelectedSessionKey();
       const selectionAtStart = {
         workspaceId: this.state.selectedWorkspaceId,
