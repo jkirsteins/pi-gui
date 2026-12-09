@@ -389,3 +389,36 @@ test("a heading inside an indented code fence stays in the group text", () => {
     ["Real requirement"],
   );
 });
+
+test("a fence closes only on a marker of the same kind and length", () => {
+  const examples = [
+    ["````markdown", "   ```markdown", "## Purpose", "   ```", "````"],
+    ["```", "``` x", "## Purpose", "```"],
+  ];
+  for (const example of examples) {
+    const dir = change({
+      "specs/example/spec.md": [
+        "# Spec Delta",
+        "",
+        "## Purpose",
+        "",
+        "Shows:",
+        "",
+        ...example,
+        "",
+        "## ADDED Requirements",
+        "",
+        "### Requirement: Real",
+        "",
+        "The system SHALL work.",
+        "",
+      ].join("\n"),
+    });
+    const { groups } = specOutline(dir);
+    assert.equal(groups[0]!.markdown, `Shows:\n\n${example.join("\n")}`);
+    assert.deepEqual(
+      groups[0]!.items.map((item) => item.title),
+      ["Real"],
+    );
+  }
+});

@@ -110,3 +110,55 @@ Run every e2e and driver command below with the `env -u PI_GUI_PROCESS_ROLE -u P
 - [x] R1.7 Run `pnpm check` from the repository root, and the whole of `approval-spec-layout.spec.ts` with the E2E prefix. Commit and push.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+No spec scenario changes in this round. design.md decision 3 is already updated to match.
+
+- [x] R2.1 A fence closes only on a matching marker. Today `specOutline()` in `plugins/lifecycle/src/ask.ts` toggles a boolean on any line that starts with up to three spaces and three backticks or tildes. So a shorter or different fence inside an open fence ends it early, and a heading inside the example is dropped. Use the CommonMark rule instead: a fence opens on up to three spaces and then three or more backticks or three or more tildes; it closes only on a line with up to three spaces, the same character repeated at least as many times as the opener, and nothing but spaces or tabs after it.
+
+  Test first. In `plugins/lifecycle/test/ask.test.ts`, add the test "a fence closes only on a marker of the same kind and length". For each of the two examples below, write `specs/example/spec.md` with `change()` as these lines joined by `"\n"`, where "(blank)" is an empty line: `# Spec Delta`, (blank), `## Purpose`, (blank), `Shows:`, (blank), the example lines, (blank), `## ADDED Requirements`, (blank), `### Requirement: Real`, (blank), `The system SHALL work.`, (blank). Assert that `specOutline(dir).groups[0].markdown` equals `"Shows:\n\n"` followed by the example lines joined by `"\n"`, and that `groups[0].items` has one item titled "Real".
+
+  Example 1, a four-backtick block holding an indented three-backtick example (lines 2 and 4 start with three spaces):
+
+  `````text
+  ````markdown
+     ```markdown
+  ## Purpose
+     ```
+  ````
+  `````
+
+  Example 2, a three-backtick block whose second fence line has an info string, so it does not close the block:
+
+  ````text
+  ```
+  ``` x
+  ## Purpose
+  ```
+  ````
+
+  It fails today: in example 1 the inner three-backtick line closes the four-backtick block, and in example 2 the line with " x" closes the block. In both, the next `## Purpose` line is read as a heading and dropped. I ran the same two examples against the current head and got the assertion failure; the reviewer's `node /tmp/pi-pr60-review.XYn6hZ/nested-fence.mjs` also exits 1.
+
+  Fix, in `specOutline()`: replace `let fence = false;` with `let fence: string | undefined;` (the opening marker while a fence is open). Replace the line `if (/^ {0,3}(...)/.test(line)) fence = !fence;` and the following `if (!fence) {` with:
+
+  ```ts
+  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  if (fence === undefined) {
+    if (marker) fence = marker[1];
+  } else if (
+    marker &&
+    marker[1]![0] === fence[0] &&
+    marker[1]!.length >= fence.length &&
+    !marker[2]!.trim()
+  ) {
+    fence = undefined;
+  }
+  if (fence === undefined) {
+  ```
+
+  The rest of the loop stays as it is. Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a fence closes only on a marker of the same kind and length"`, then `node --test plugins/lifecycle/test/ask.test.ts` (all tests, including "a heading inside an indented code fence stays in the group text" from R1.1), then `node /tmp/pi-pr60-review.XYn6hZ/nested-fence.mjs` and `node /tmp/pi-pr60-review.XYn6hZ/fence.mjs` (both exit 0 if the folder still exists). I spiked this exact code on a copy of the plugin: both examples, a tilde block holding a backtick line, the reviewer's first fence script and all 16 ask.test.ts tests passed.
+
+- [x] R2.2 Run `pnpm check` from the repository root. Commit and push.
+
+Not in this round: the reviewer's NOTE on tab-outline.tsx (a standalone option and a group wrapper can share a React key). R2 does not touch that file, so it stays out of this last round and goes to the backlog.

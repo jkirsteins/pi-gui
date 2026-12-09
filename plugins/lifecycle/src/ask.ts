@@ -100,11 +100,21 @@ export function specOutline(changeDir: string): DesignOutline {
       const group = { text: [] as string[], items: [] as OutlineDraft[] };
       let open: OutlineDraft | undefined;
       let section = "";
-      let fence = false;
+      let fence: string | undefined;
       let titleSeen = false;
       for (const line of readFileSync(path, "utf8").split("\n")) {
-        if (/^ {0,3}(```|~~~)/.test(line)) fence = !fence;
-        if (!fence) {
+        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (fence === undefined) {
+          if (marker) fence = marker[1];
+        } else if (
+          marker &&
+          marker[1]![0] === fence[0] &&
+          marker[1]!.length >= fence.length &&
+          !marker[2]!.trim()
+        ) {
+          fence = undefined;
+        }
+        if (fence === undefined) {
           if (!titleSeen && line.startsWith("# ")) {
             titleSeen = true;
             continue;

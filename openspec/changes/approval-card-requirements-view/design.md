@@ -73,7 +73,7 @@ Shape rules: `detailNoun.one`, `detailNoun.other`, every `title` and a present `
 A new exported function `specOutline(changeDir): HostUiOutline` in `plugins/lifecycle/src/ask.ts`. `designTabs()` sets it on the Specs tab. Rules, per spec file, in the same sorted order as the markdown:
 
 - The group title is the capability folder name, as in the markdown's `# <capability>` heading.
-- Lines are read one by one. Code fences (lines starting with up to three spaces and then ` ``` ` or `~~~`, as in CommonMark) toggle a flag. Inside a fence, no line counts as a heading.
+- Lines are read one by one, with CommonMark code fences. A fence opens on a line with up to three spaces and then three or more backticks or tildes. It closes only on a line with up to three spaces, the same character at least as many times, and nothing else but spaces. Inside a fence, no line counts as a heading.
 - Dropped lines: the first `# ` line of the file (its title), the line `## Purpose`, and lines matching `## (ADDED|MODIFIED|REMOVED) Requirements`. A `## ` line sets the current section, so later requirements know their badge.
 - `### Requirement: <name>` starts an item titled `<name>`. Its badge is "Modified" under a MODIFIED section, "Removed" under a REMOVED section, and none otherwise.
 - `#### Scenario: <name>` inside an item starts a detail titled `<name>`.
