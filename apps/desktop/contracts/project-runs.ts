@@ -1,3 +1,5 @@
+export const SCRIPT_RUN_ID_PATTERN = /^run-[0-9a-z]+-[0-9a-f]{6}$/;
+
 export type ProjectScriptSource = "root" | "package" | "make";
 
 export interface ProjectScript {

@@ -444,23 +444,25 @@ export function visibleThreadShortcutOrder(
 ): readonly ThreadListEntry[] {
   const expandedHistory = options.expandedHistory ?? EMPTY_EXPANDED_HISTORY;
   const collapsedWorkspaceIds = new Set(options.collapsedWorkspaceIds ?? []);
+  const previewThreads = (rows: readonly SidebarListRow[], expanded: boolean) =>
+    threadHistoryPreview(rows, expanded).visible.flatMap((row) =>
+      row.kind === "thread" ? [row.entry] : [],
+    );
   const unpinned =
     options.grouping === "workspace"
       ? options.model.workspaceGroups
           .filter((group) => !collapsedWorkspaceIds.has(group.workspace.id))
-          .flatMap(
-            (group) =>
-              threadHistoryPreview(
-                group.threads,
-                expandedHistory.has(workspaceHistoryExpansionKey(group.workspace.id)),
-              ).visible,
+          .flatMap((group) =>
+            previewThreads(
+              group.rows,
+              expandedHistory.has(workspaceHistoryExpansionKey(group.workspace.id)),
+            ),
           )
-      : options.model.recencySections.flatMap(
-          (section) =>
-            threadHistoryPreview(
-              section.threads,
-              expandedHistory.has(recencyHistoryExpansionKey(section.bucket)),
-            ).visible,
+      : options.model.recencySections.flatMap((section) =>
+          previewThreads(
+            section.rows,
+            expandedHistory.has(recencyHistoryExpansionKey(section.bucket)),
+          ),
         );
   return flattenThreadTrees(
     [

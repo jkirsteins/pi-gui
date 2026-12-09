@@ -18,7 +18,7 @@ export async function readShellEnvironment(
 ): Promise<Record<string, string>> {
   if (process.platform === "win32") return baseEnv;
   const marker = `__pi_env_${randomBytes(8).toString("hex")}__`;
-  const command = `printf '%s' '${marker}'; command env -0; printf '%s' '${marker}'`;
+  const command = `printf '%s' '${marker}'; command env -0 && printf '%s' '${marker}'`;
   return new Promise((resolve) => {
     let settled = false;
     let stdout = "";

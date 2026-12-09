@@ -314,3 +314,130 @@ pi-gui's `package.json` also has a `workspaces` field with the same list as `pnp
 4. **Script runs notify on success and failure** whatever the thread notification switches in Settings say.
 5. **Archive is offered only for ended runs**, so a running dev server stays visible.
 6. **No discovery cache.** TASK-283 said "cached until the files change". Reading about ten small files per menu open is cheap and always current, so the MVP has no cache.
+
+## Review fix round 1
+
+Findings of the review of PR #67 at `e36c8991` (`.pi/task/review-log.md`), numbered as there. The reviewer's repro scripts are in `/tmp/pi-pr67-review.5sc314` (`owner-repro.cjs`, `check-gaps.cjs`, `review-electron.spec.ts`). 21 findings are accepted and 1 is refuted. No fix changes a scenario's WHEN, THEN or Verified by line. New regression tests that no scenario names are listed with each fix.
+
+Spike for this round: under Playwright's TypeScript transform, a unit test can replace a method of `require("node:fs/promises")` (for example `appendFile`), and code that did `import { appendFile } from "node:fs/promises"` calls the replacement, because the import compiles to a property read at call time (`/tmp/pwpatch/patch.spec.ts`, passed). The unit tests below that "hold" a file call use this, and restore the method in `finally`. A dash-name spike (`/tmp/dash-spike.*`) showed `npm run -v` prints npm's version, while `npm run -- -v`, `pnpm run -- -v` and `pnpm --filter w run -- -v` run the script `-v`; `pnpm run -- build` and `npm run -- build` run `build`.
+
+### R1.1 Run ids are checked before any log path is built (accepted)
+
+`getScriptRunOutput` passes a renderer string to `output()`, which joins it into a path. `decodeRun` accepts any non-empty id, and pruning unlinks by id.
+
+- In `contracts/project-runs.ts` add `export const SCRIPT_RUN_ID_PATTERN = /^run-[0-9a-z]+-[0-9a-f]{6}$/`. The owner already makes ids of that form.
+- `script-run-store.ts` `decodeRun`: fail `${path}.id` when the id does not match the pattern. One bad id makes the whole file invalid, like every other bad field.
+- `script-run-owner.ts` `logPath(runId)`: throw `Error("Invalid run id")` when the id does not match.
+- `output(runId)`: throw `Error("Unknown run: <id>")` when the id is neither in `this.records` nor in `this.memory`, before reading anything.
+- The test "saved runs and logs are bounded" saves ids such as `old-0` and `live`, which the new check rejects. Give its saved runs valid ids: `run-old<i>-000000` for the finished runs and `run-live-000000` for the running one. The ids it passes only to `retainNewestRuns` need no change. The scenario text names no ids, so it does not change.
+- Test (new unit test in `script-run-owner.spec.ts`, "a run id that is not a known run reads no file"): `owner.output("../../outside")` and `owner.output("run-zz-000000")` reject with `Unknown run`; a `runs.json` with one run whose id is `../x` loads as invalid (`list()` is empty). It fails before the fix because `output` resolves with the content or an empty text and the decoder accepts `../x`.
+
+### R1.2 A second quit waits for the runs to stop (accepted)
+
+`main.ts` sets `quitRuns = "stopped"` before `stopScriptRunsForQuit()` resolves, so a second `before-quit` skips the wait.
+
+- `quitRuns` becomes `"idle" | "asking" | "stopping" | "stopped"`.
+- In `askToStopScriptRuns`, on Quit: `quitRuns = "stopping"`, `await quittingStore.stopScriptRunsForQuit()`, then `quitRuns = "stopped"` and `app.quit()`. If the stop throws, log it and still set `"stopped"` and quit.
+- In `before-quit`, before the active-run check: `if (quitRuns === "asking" || quitRuns === "stopping") { event.preventDefault(); return; }`. The existing check stays for `"idle"`.
+- Test (new core test in `project-runs.spec.ts`, "a second quit request waits for the runs to stop"), from the reviewer's `review-electron.spec.ts`: the fixture gets a root script `stubborn` (`node stubborn.js`, which writes `stubborn.pid` and a file `term` on SIGTERM, ignores SIGTERM and idles). Stub the prompt to answer Quit, run `stubborn`, call `app.quit()`, wait for `term`, call `app.quit()` again, wait for the app to exit, then assert the `stubborn` pid is gone. It fails before the fix: the app exits about 80 ms after the second request with the process alive.
+
+### R1.3 Start publishes a run only once its process exists, and quit waits for starts (accepted)
+
+`start` adds the running record before the log file is created and before the spawn, so quit can mark it stopped without a pid, and a failed log creation leaves a running record with no process. Also a quit during the shell environment read sees no active run.
+
+- Restructure `start`: do every awaited step first (branch label, environment, `mkdir` of `runs/`, `writeFile` of the empty log). Then, with no `await` in between: check `this.closing` (throw `Error("pi-gui is quitting")`), create the record and the live entry, add the record, call `launch`, `save()`, `onChanged()`. A failure in any awaited step leaves no record. If the log file was created and a later step throws, unlink it.
+- Track each in-flight start: `private readonly startsInFlight = new Set<Promise<unknown>>()`; `start` adds its own promise and removes it in `finally` (keep the existing `starting` key set for the duplicate check).
+- `activeCount()` returns the running records plus `this.starting.size`, so the quit prompt also covers a start in progress.
+- `stopAllForQuit()`: set `this.closing = true`, `await Promise.allSettled([...this.startsInFlight])`, then stop the running runs and wait (see R1.4).
+- Tests (new unit tests in `script-run-owner.spec.ts`, from `owner-repro.cjs`): "quit during a start leaves no process": hold `fs/promises.writeFile` for the empty log file, start, call `stopAllForQuit()`, release; `stopAllForQuit()` resolves within 2 s, the start rejects with `pi-gui is quitting`, and the spawn recorder saw no call for the script. "a start whose log cannot be created leaves no running run": a regular file named `runs` in user data; `start` rejects and `activeCount()` is 0 and `list()` is empty. Both fail before the fix (a hang with a live child; `activeCount()` is 1).
+
+### R1.4 Quit waits for every process group that is still being stopped (accepted)
+
+`stopAllForQuit` waits only on runs whose state is `running`. A user Stop whose leader exits while a SIGTERM-ignoring child lives marks the run stopped, so quit skips that group and its SIGKILL.
+
+- Add `private readonly stoppingGroups = new Set<Promise<void>>()`. `watchGroup` and `stopOnWindows` add their `groupEmpty` promise and remove it when it resolves.
+- `stopAllForQuit()` (after R1.3's start wait): stop every running run with `app-quit`, then `await Promise.all([...this.stoppingGroups, ...ended promises of the runs it stopped])`, then `flush()`.
+- Test (new unit test, "quit waits for a group already being stopped"), from `owner-repro.cjs`: stop grace 1200 ms; a leader that starts a SIGTERM-ignoring child; user Stop; wait until the run shows `stopped`; `await stopAllForQuit()`; then the child pid is gone. It fails before the fix: the child is alive when quit resolves.
+
+### R1.5 Pending log output is bounded (accepted)
+
+Every output event chains a promise that holds its chunk, so a slow disk lets memory grow without limit.
+
+- Replace `logQueue` in `LiveRun` with `logPending: string`, `logReplace: boolean`, `logWriting: Promise<void> | undefined` and `logDisposed: boolean`.
+- `appendLog(runId, live, data)`: return when `logDisposed`. Append `data` to `logPending`. When `logPending.length > logCapBytes`, set `logPending = logPending.slice(-logCapBytes)` and `logReplace = true` (the file then holds only older output, so it is replaced). When `logWriting` is undefined, set it to `this.drainLog(runId, live)`.
+- `drainLog`: loop while `logPending` is not empty and not `logDisposed`: take `logPending` and `logReplace`, clear both, then `writeFile` (replace) or `appendFile`, update `logSize`, and trim when over the cap (R1.7). Catch and warn on errors. After the loop, set `live.logWriting = undefined` with no `await` between the loop check and the assignment.
+- `flush()` awaits `logWriting` of every live run.
+- Test (new unit test, "a stalled log disk keeps output bounded"), from `owner-repro.cjs`: hold `fs/promises.appendFile` for the run's log; a script writes 16 MiB; after it ends, release; record every byte handed to `appendFile` and `writeFile` for that log after the release. The total is at most `SCRIPT_RUN_LOG_CAP_BYTES + 65536`, and the log ends with the last bytes written. It fails before the fix: 16 MiB is handed to `appendFile`.
+
+### R1.6 A pruned run's log stays deleted (accepted)
+
+Retention unlinks a dropped run's log while appends are still queued; a queued append recreates it.
+
+- `deleteLogsOf(runs)`: for each run with a live entry, set `logDisposed = true`, clear `logPending`, and `await live.logWriting`; then delete it from `live` and `memory`, then unlink the log. `appendLog` ignores data once `logDisposed` is set (R1.5).
+- Test (new unit test, "a pruned run's log is not recreated"), from `owner-repro.cjs`: 49 saved runs of project `ws`, newer than now; hold `fs/promises.appendFile`; run `a` (prints a line) and let it succeed; run `b` so `a` is pruned; release; `flush()`; `a`'s log does not exist. It fails before the fix: the log is recreated with `result`.
+
+### R1.7 Trimming keeps the newest output (accepted)
+
+The trim cuts after the first newline of the tail even when that newline is the tail's last byte, which leaves an empty log.
+
+- New function `trimLogTail(bytes: Buffer, keep: number): Buffer` in `script-run-owner.ts`: take the last `keep` bytes; when the tail has a newline before its last byte, cut after the first one; otherwise skip leading UTF-8 continuation bytes (`0x80` to `0xBF`) so the tail starts at a character. `drainLog` uses it with `keep = Math.floor(logCapBytes * 0.8)`.
+- Test (new unit test, "a long last line keeps its newest bytes in the capped log"), from `owner-repro.cjs`: cap 1000; a script prints 1200 `x` then `LAST` and a newline; the log is not empty, at most 1000 bytes, and ends with `LAST\n`. It fails before the fix: the log is 0 bytes.
+
+### R1.8 Every environment fallback keeps the required variables (accepted)
+
+The probe's closing `printf` hides a failed `env`, so two adjacent markers give an empty environment; and when `getShell()` throws, `FORCE_COLOR` and `TERM` are not set.
+
+- `shell-environment.ts`: the probe command becomes `printf '%s' '<marker>'; command env -0 && printf '%s' '<marker>'`. A failed `env` then leaves no second marker and a non-zero exit, which already fall back to `baseEnv`.
+- `script-run-owner.ts` `environment()`: compute the base environment (the shell's, or `buildTerminalEnv()` when `getShell()` throws), then apply `FORCE_COLOR=1`, `TERM=xterm-256color` and the removal of `TERMINFO` and `TERMINFO_DIRS` in one place for both.
+- Tests (new unit tests, from `owner-repro.cjs`): "a failing env command falls back to the main environment" (a fake `env` that exits 1 on `PATH`; `readShellEnvironment` returns `baseEnv`) and "a shell that cannot be used still sets force color" (`getShell` throws; a script printing `FORCE_COLOR` prints `1`). Both fail before the fix (`{}`; `undefined`).
+
+### R1.9 A script name that starts with a dash runs as a script (accepted)
+
+`npm run -v` prints npm's version instead of running the script `-v`.
+
+- `script-discovery.ts`: when a package script name starts with `-`, put `--` before the name: `[pm, "run", "--", name]` and `["pnpm", "--filter", pkg, "run", "--", name]`. Other names keep their argv, so the scenarios' commands do not change. Makefile targets cannot start with `-` (the rule's first character class).
+- Test (new unit test in `project-scripts.spec.ts`, "a script name that starts with a dash runs as that script"): an npm folder with the root script `-v`, and a pnpm folder with a workspace package `w` with the script `-v`; the argv are exactly `["npm", "run", "--", "-v"]` and `["pnpm", "--filter", "w", "run", "--", "-v"]`. It fails before the fix.
+
+### R1.10 Backup recovery for a parseable but schema-invalid file (refuted)
+
+The current behaviour is the repo's rule, not a breach of it:
+
+- `docs/architecture.md` says "If the primary JSON is corrupt and the backup is valid, reads recover from the backup" and "Invalid saved data without a usable backup is not overwritten or pruned". `readJsonWithBackup` defines "corrupt" as a JSON parse failure, and `writeFileAtomicQueued` uses the same definition.
+- Every other store decodes only the value `readJsonWithBackup` picked and stops on a decode failure: `scheduled-task-store.ts:195`, `workflow-store.ts:13`, `workspace-icons/store.ts:43`, `app-store-persistence.ts:72`. Design Decision 7 follows them.
+- `writeScriptRunsFile` decodes the payload before writing, so the app never writes a parseable, schema-invalid primary. Only a hand edit makes one, and then the owner keeps the bytes and does not write, which is the safe outcome the rule asks for.
+- Recovering per record from the backup would be a new persistence behaviour that differs from the shared rule. It is out of this MVP's scope.
+
+### R1.11 A reopened menu does not wait on a skipped list request (accepted)
+
+`run-menu.tsx` lists through `runAction` with a fixed key; a second start of a pending key runs nothing, and the first result goes to the unmounted menu.
+
+- Listing is a read, not a state change. Call `api.listProjectScripts(workspace.id)` directly in the effect, keep the `cancelled` flag, and set `error` from a rejection (strip nothing else). Remove the `projectScriptKey(workspace.id, "list")` key.
+- Test (new core test in `project-runs.spec.ts`, "a reopened run menu lists its scripts after a dismissed load"), from `review-electron.spec.ts`: hold `pi-gui:list-project-scripts` with `slowMainIpc`, open the menu, wait for the call, press Escape, open it again, release; `Run hello` becomes visible within 5 s. It fails before the fix.
+
+### R1.12 The Run menu fits in the window (accepted)
+
+The menu always opens 6 px below its button and can end below the window.
+
+- In `run-menu.tsx`, position in a `useLayoutEffect` after the menu renders: read the button's rect and the menu's natural height (`scrollHeight`). Space below is `innerHeight - rect.bottom - 6 - 8`, space above is `rect.top - 6 - 8`. Open below when the menu fits below or there is more space below than above; else open above (`top = rect.top - 6 - height`). Set `maxHeight` to the chosen space and keep `top` at least 8. The menu element gets `overflow-y: auto` in `project-runs.css` so its contents scroll inside `maxHeight`. `left` stays as it is.
+- Test (new core test, "the run menu fits in the window at the bottom of the sidebar"), from `review-electron.spec.ts`: 24 projects with one script each in folder grouping; open the last project's menu; `Run hello` is fully in the viewport. It fails before the fix.
+
+### R1.13 Shortcut numbers follow the rows the sidebar shows (accepted)
+
+The sidebar previews `rows` (runs and threads), but `visibleThreadShortcutOrder` previews `threads`, so a thread pushed out of the preview by a newer run still gets a number.
+
+- `thread-groups.ts` `visibleThreadShortcutOrder`: preview `group.rows` and `section.rows` with `threadHistoryPreview`, then keep only `kind === "thread"` rows and take their `entry`. Pinned and archived threads are unchanged.
+- Test (new unit test in `thread-groups.spec.ts`, "the shortcut order skips threads a newer run pushes out of the preview"): folder grouping, one folder with five threads and one run newer than all of them, history not expanded; the order holds exactly the four newest threads. It fails before the fix (five threads).
+
+### R1.14 to R1.22 Test assertions match their scenarios (accepted)
+
+Each of these strengthens the test behind an existing scenario. No WHEN, THEN or Verified by line changes.
+
+- **R1.14** `project-scripts.spec.ts`, both scenario tests: compare each script's `argv` array with `toEqual` (for example `["pnpm", "--filter", "@acme/web", "run", "dev"]`), not `argv.join(" ")`.
+- **R1.15** `project-runs.spec.ts`, "the menu lists, searches and pins the scripts": the shared fixture gets a root script `preview` with the command `node preview.js --dev` (never run), so `dev` matches a command and not a name. Assert that the search `dev` leaves exactly `root:preview` (a command match) and `package:@acme/web:dev` (a name match), and that `.run-menu__command` of every fixture script equals its `package.json` text or `make <target>`. The empty search then shows 9 rows: 6 root scripts plus `stubborn` (R1.2), `@acme/web` `dev` and `make build`. The `stubborn` script of R1.2 has no `dev` in its name or command.
+- **R1.16** "a script runs in the project folder and its row appears under the project": find the `where` row inside the project's group, `.workspace-group[data-workspace-id="<id>"]` (id from `getDesktopState`), not in the whole window.
+- **R1.17** "the run owner runs no git command and labels a subfolder project": the recorder also keeps `options.cwd`. Assert the two calls exactly: `[shell, "-ilc", <a string that contains "env -0">]`, and `["npm", "run", "x"]` with `cwd` equal to `sub`.
+- **R1.18** Both fake shells (`makeFakeShell` in `project-runs.spec.ts`, `fakeShell` in `script-run-owner.spec.ts`) start with `[ "$1" = "-ilc" ] || exit 1`, so a missing flag loses the marker and the environment test fails.
+- **R1.19** "rows show running, succeeded, failed and stopped runs": for `hello` the mark contains a visible `svg` whose computed `color` equals that of a probe element styled `color: var(--status-success)`; for `boom` the `.run-row__dot` is visible and its computed `background-color` equals a probe styled `background: var(--status-error)`, plus the tooltip; for the stopped `serve` the dot's background equals a probe styled `background: var(--muted-soft)`. After the stop, assert `now` in `run-row-time` on `hello`, `boom` and `serve`, then again 2 seconds later. Create the probe elements in the page with `page.evaluate`, read `getComputedStyle`, and remove them.
+- **R1.20** "a run keeps running after its window closes and every runtime crashes": kill each listed runtime pid without catching errors, then poll `__PI_APP_TEST_HOOKS.runtimeProcesses()` until it lists none of the killed pids (main saw each exit) before the 2-second wait and the checks.
+- **R1.21** "success and failure notify, a stop does not": add `scriptRunNotificationsSettled(): Promise<void>` to `NotificationManager`, which awaits every `notifyScriptRunEnded` call still in progress (keep them in a `Set<Promise<void>>`), and expose it as `__PI_APP_TEST_HOOKS.scriptRunNotificationsSettled()` in `main.ts`. The run owner calls `onEndedByItself` in the same tick as the state change, so once the row shows `stopped` any notification for it has started. The test reads the run ids of `hello`, `boom` and `serve` from `getDesktopState`, waits for the hook after `serve` shows stopped, removes the one-second sleep, and matches log entries by `runId`: exactly one each for `hello` and `boom` with their bodies and the project title, and none with `serve`'s id. Keep the manager source free of the words its existing check forbids.
+- **R1.22** "saved runs and logs are bounded": assert the exact sets of retained ids with `toEqual` on sorted arrays: for the rule, A's active run plus A's 49 newest ids, and B's 3 ids; for the loaded file, the 50 kept ids and exactly the 50 log files left in `runs/` (by id).

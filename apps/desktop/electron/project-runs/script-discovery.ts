@@ -106,6 +106,10 @@ async function workspacePackageFolders(folderPath: string): Promise<string[]> {
   return [...found].sort();
 }
 
+function scriptArgv(prefix: readonly string[], name: string): string[] {
+  return name.startsWith("-") ? [...prefix, "--", name] : [...prefix, name];
+}
+
 function group(label: string, scripts: ProjectScript[]): ProjectScriptGroup[] {
   return scripts.length > 0 ? [{ label, scripts }] : [];
 }
@@ -126,7 +130,7 @@ export async function discoverProjectScripts(folderPath: string): Promise<Projec
         source: "root" as const,
         name,
         displayCommand: command,
-        argv: [manager, "run", name],
+        argv: scriptArgv([manager, "run"], name),
       })),
     ),
   );
@@ -143,7 +147,7 @@ export async function discoverProjectScripts(folderPath: string): Promise<Projec
           source: "package" as const,
           name,
           displayCommand: command,
-          argv: ["pnpm", "--filter", packageName, "run", name],
+          argv: scriptArgv(["pnpm", "--filter", packageName, "run"], name),
         })),
       ),
     );

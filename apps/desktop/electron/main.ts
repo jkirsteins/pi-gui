@@ -214,7 +214,7 @@ const surfaceCloseShortcutIds = new Set<number>();
 // "flushing" while quit saves drafts and the store; "done" once quit may proceed.
 let quitFlush: "idle" | "flushing" | "done" = "idle";
 // "asking" while the stop-the-runs prompt is open; "stopped" once the user chose Quit.
-let quitRuns: "idle" | "asking" | "stopped" = "idle";
+let quitRuns: "idle" | "asking" | "stopping" | "stopped" = "idle";
 
 const SUPPORTED_IMAGE_TYPES = SUPPORTED_COMPOSER_IMAGE_TYPES;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
@@ -1574,8 +1574,13 @@ async function askToStopScriptRuns(quittingStore: DesktopAppStore): Promise<void
       ? dialog.showMessageBox(window, options)
       : dialog.showMessageBox(options));
     if (response === 0) {
+      quitRuns = "stopping";
+      try {
+        await quittingStore.stopScriptRunsForQuit();
+      } catch (error) {
+        console.error("[main] Stopping script runs for quit failed", error);
+      }
       quitRuns = "stopped";
-      await quittingStore.stopScriptRunsForQuit();
       app.quit();
       return;
     }
@@ -1589,9 +1594,12 @@ async function askToStopScriptRuns(quittingStore: DesktopAppStore): Promise<void
 }
 
 app.on("before-quit", (event) => {
+  if (quitRuns === "asking" || quitRuns === "stopping") {
+    event.preventDefault();
+    return;
+  }
   if (store && quitRuns !== "stopped" && store.activeScriptRunCount() > 0) {
     event.preventDefault();
-    if (quitRuns === "asking") return;
     quitRuns = "asking";
     askToStopScriptRuns(store).catch((error: unknown) => {
       console.error("[main] The quit prompt for script runs failed", error);

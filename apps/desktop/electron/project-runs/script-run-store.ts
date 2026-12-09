@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import type {
-  ScriptRunRecord,
-  ScriptRunState,
-  ScriptRunStopReason,
+import {
+  SCRIPT_RUN_ID_PATTERN,
+  type ScriptRunRecord,
+  type ScriptRunState,
+  type ScriptRunStopReason,
 } from "../../contracts/project-runs";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
 
@@ -36,6 +37,12 @@ function knownKeys(record: Record<string, unknown>, keys: readonly string[], pat
 function requireString(value: unknown, field: string): string {
   if (typeof value !== "string" || !value) fail(field);
   return value;
+}
+
+function requireRunId(value: unknown, field: string): string {
+  const id = requireString(value, field);
+  if (!SCRIPT_RUN_ID_PATTERN.test(id)) fail(field);
+  return id;
 }
 
 function optionalString(value: unknown, field: string): string | undefined {
@@ -90,7 +97,7 @@ function decodeRun(value: unknown, path: string): ScriptRunRecord {
   const signal = optionalString(value.signal, `${path}.signal`);
   const archivedAt = optionalString(value.archivedAt, `${path}.archivedAt`);
   return {
-    id: requireString(value.id, `${path}.id`),
+    id: requireRunId(value.id, `${path}.id`),
     workspaceId: requireString(value.workspaceId, `${path}.workspaceId`),
     folderPath: requireString(value.folderPath, `${path}.folderPath`),
     ...(branchLabel ? { branchLabel } : {}),

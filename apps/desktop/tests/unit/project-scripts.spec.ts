@@ -16,7 +16,7 @@ async function folder(files: Record<string, string>): Promise<string> {
 function summary(groups: Awaited<ReturnType<typeof discoverProjectScripts>>) {
   return groups.map((group) => ({
     label: group.label,
-    scripts: group.scripts.map((s) => [s.name, s.displayCommand, s.argv.join(" ")]),
+    scripts: group.scripts.map((s) => [s.name, s.displayCommand, s.argv]),
   }));
 }
 
@@ -49,21 +49,24 @@ test("scripts come from the root, the pnpm workspace packages and the makefile",
     {
       label: "package.json",
       scripts: [
-        ["build", "tsc -b", "pnpm run build"],
-        ["dev", "vite", "pnpm run dev"],
+        ["build", "tsc -b", ["pnpm", "run", "build"]],
+        ["dev", "vite", ["pnpm", "run", "dev"]],
       ],
     },
     {
       label: "@acme/web",
-      scripts: [["dev", "vite --port 4173", "pnpm --filter @acme/web run dev"]],
+      scripts: [["dev", "vite --port 4173", ["pnpm", "--filter", "@acme/web", "run", "dev"]]],
     },
-    { label: "tools", scripts: [["gen", "node gen.js", "pnpm --filter tools run gen"]] },
+    {
+      label: "tools",
+      scripts: [["gen", "node gen.js", ["pnpm", "--filter", "tools", "run", "gen"]]],
+    },
     {
       label: "Makefile",
       scripts: [
-        ["build", "make build", "make build"],
-        ["test", "make test", "make test"],
-        ["lint", "make lint", "make lint"],
+        ["build", "make build", ["make", "build"]],
+        ["test", "make test", ["make", "test"]],
+        ["lint", "make lint", ["make", "lint"]],
       ],
     },
   ]);
@@ -89,10 +92,25 @@ test("pnpm is used when the folder says so, npm otherwise", async () => {
   const makeOnly = await folder({ Makefile: "lint:\n\techo lint\n" });
 
   const argvOf = async (root: string) =>
-    (await discoverProjectScripts(root)).flatMap((g) => g.scripts.map((s) => s.argv.join(" ")));
-  expect(await argvOf(byField)).toEqual(["pnpm run x"]);
-  expect(await argvOf(byLock)).toEqual(["pnpm run x"]);
-  expect(await argvOf(byNpm)).toEqual(["npm run x"]);
-  expect(await argvOf(makeOnly)).toEqual(["make lint"]);
+    (await discoverProjectScripts(root)).flatMap((g) => g.scripts.map((s) => s.argv));
+  expect(await argvOf(byField)).toEqual([["pnpm", "run", "x"]]);
+  expect(await argvOf(byLock)).toEqual([["pnpm", "run", "x"]]);
+  expect(await argvOf(byNpm)).toEqual([["npm", "run", "x"]]);
+  expect(await argvOf(makeOnly)).toEqual([["make", "lint"]]);
   expect((await discoverProjectScripts(makeOnly)).map((g) => g.label)).toEqual(["Makefile"]);
+});
+
+test("a script name that starts with a dash runs as that script", async () => {
+  const npmFolder = await folder({
+    "package.json": JSON.stringify({ scripts: { "-v": "echo v" } }),
+  });
+  const pnpmFolder = await folder({
+    "package.json": JSON.stringify({ packageManager: "pnpm@10.0.0" }),
+    "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+    "packages/w/package.json": JSON.stringify({ name: "w", scripts: { "-v": "echo v" } }),
+  });
+  const argvOf = async (root: string) =>
+    (await discoverProjectScripts(root)).flatMap((g) => g.scripts.map((s) => s.argv));
+  expect(await argvOf(npmFolder)).toEqual([["npm", "run", "--", "-v"]]);
+  expect(await argvOf(pnpmFolder)).toEqual([["pnpm", "--filter", "w", "run", "--", "-v"]]);
 });

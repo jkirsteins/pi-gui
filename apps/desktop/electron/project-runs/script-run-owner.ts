@@ -3,12 +3,13 @@ import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { appendFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import type {
-  ProjectScript,
-  ScriptRunOutputChunk,
-  ScriptRunOutputSnapshot,
-  ScriptRunRecord,
-  ScriptRunStopReason,
+import {
+  SCRIPT_RUN_ID_PATTERN,
+  type ProjectScript,
+  type ScriptRunOutputChunk,
+  type ScriptRunOutputSnapshot,
+  type ScriptRunRecord,
+  type ScriptRunStopReason,
 } from "../../contracts/project-runs";
 import { appendTerminalReplay } from "../../contracts/terminal-model";
 import { readBranchLabel } from "./branch-label";
@@ -52,7 +53,10 @@ interface LiveRun {
   pending: string;
   pendingStart: number;
   batchTimer: NodeJS.Timeout | undefined;
-  logQueue: Promise<void>;
+  logPending: string;
+  logReplace: boolean;
+  logWriting: Promise<void> | undefined;
+  logDisposed: boolean;
   logSize: number;
   finished: boolean;
 }
@@ -76,6 +80,17 @@ function groupIsEmpty(pid: number): boolean {
   }
 }
 
+/** The newest `keep` bytes, cut at a line start or, for one long line, at a character start. */
+export function trimLogTail(bytes: Buffer, keep: number): Buffer {
+  let tail = bytes.subarray(Math.max(0, bytes.length - keep));
+  const newline = tail.indexOf(10);
+  if (newline >= 0 && newline < tail.length - 1) return tail.subarray(newline + 1);
+  let skip = 0;
+  while (skip < tail.length && (tail[skip]! & 0xc0) === 0x80) skip++;
+  tail = tail.subarray(skip);
+  return tail;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -86,6 +101,9 @@ export class ScriptRunOwner {
   private readonly live = new Map<string, LiveRun>();
   private readonly memory = new Map<string, { replay: string; end: number }>();
   private readonly starting = new Set<string>();
+  private readonly startsInFlight = new Set<Promise<unknown>>();
+  private readonly stoppingGroups = new Set<Promise<void>>();
+  private closing = false;
   private readonly environments = new Map<string, Promise<Record<string, string>>>();
   private saveChain: Promise<void> = Promise.resolve();
   private writable = true;
@@ -104,6 +122,7 @@ export class ScriptRunOwner {
   }
 
   private logPath(runId: string): string {
+    if (!SCRIPT_RUN_ID_PATTERN.test(runId)) throw new Error("Invalid run id");
     return join(this.options.userDataDir, "runs", `${runId}.log`);
   }
 
@@ -137,7 +156,7 @@ export class ScriptRunOwner {
   }
 
   activeCount(): number {
-    return this.records.filter((run) => run.state === "running").length;
+    return this.records.filter((run) => run.state === "running").length + this.starting.size;
   }
 
   pinnedScriptIds(workspaceId: string): readonly string[] {
@@ -173,33 +192,49 @@ export class ScriptRunOwner {
       throw new Error(`${script.name} is already running in ${folderName}`);
     }
     this.starting.add(key);
+    const started = this.startRun(workspaceId, folderPath, script);
+    this.startsInFlight.add(started);
     try {
-      const branchLabel = await readBranchLabel(folderPath);
-      const env = await this.environment();
-      const record: ScriptRunRecord = {
-        id: `run-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,
-        workspaceId,
-        folderPath,
-        ...(branchLabel ? { branchLabel } : {}),
-        scriptId: script.id,
-        scriptName: script.name,
-        argv: script.argv,
-        startedAt: new Date().toISOString(),
-        state: "running",
-      };
-      const live = this.createLive();
-      this.live.set(record.id, live);
-      this.memory.set(record.id, { replay: "", end: 0 });
-      this.records = [...this.records, record];
-      await mkdir(join(this.options.userDataDir, "runs"), { recursive: true });
-      await writeFile(this.logPath(record.id), "");
-      this.launch(record, live, env);
-      this.save();
-      this.options.onChanged();
-      return record;
+      return await started;
     } finally {
+      this.startsInFlight.delete(started);
       this.starting.delete(key);
     }
+  }
+
+  private async startRun(
+    workspaceId: string,
+    folderPath: string,
+    script: ProjectScript,
+  ): Promise<ScriptRunRecord> {
+    const id = `run-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+    const branchLabel = await readBranchLabel(folderPath);
+    const env = await this.environment();
+    await mkdir(join(this.options.userDataDir, "runs"), { recursive: true });
+    await writeFile(this.logPath(id), "");
+    if (this.closing) {
+      await unlink(this.logPath(id)).catch(() => undefined);
+      throw new Error("pi-gui is quitting");
+    }
+    const record: ScriptRunRecord = {
+      id,
+      workspaceId,
+      folderPath,
+      ...(branchLabel ? { branchLabel } : {}),
+      scriptId: script.id,
+      scriptName: script.name,
+      argv: script.argv,
+      startedAt: new Date().toISOString(),
+      state: "running",
+    };
+    const live = this.createLive();
+    this.live.set(id, live);
+    this.memory.set(id, { replay: "", end: 0 });
+    this.records = [...this.records, record];
+    this.launch(record, live, env);
+    this.save();
+    this.options.onChanged();
+    return record;
   }
 
   stop(runId: string, reason: ScriptRunStopReason = "user"): void {
@@ -235,6 +270,9 @@ export class ScriptRunOwner {
   }
 
   async output(runId: string): Promise<ScriptRunOutputSnapshot> {
+    if (!this.records.some((run) => run.id === runId) && !this.memory.has(runId)) {
+      throw new Error(`Unknown run: ${runId}`);
+    }
     const held = this.memory.get(runId);
     if (held) return { runId, text: held.replay, end: held.end };
     try {
@@ -246,20 +284,23 @@ export class ScriptRunOwner {
   }
 
   async stopAllForQuit(): Promise<void> {
+    this.closing = true;
+    await Promise.allSettled([...this.startsInFlight]);
     const active = this.records.filter((run) => run.state === "running");
     for (const run of active) this.stop(run.id, "app-quit");
-    await Promise.all(
-      active.flatMap((run) => {
+    await Promise.all([
+      ...this.stoppingGroups,
+      ...active.flatMap((run) => {
         const live = this.live.get(run.id);
-        return live ? [live.groupEmpty, live.ended] : [];
+        return live ? [live.ended] : [];
       }),
-    );
+    ]);
     await this.flush();
   }
 
   async flush(): Promise<void> {
     await this.saveChain;
-    await Promise.all([...this.live.values()].map((live) => live.logQueue));
+    await Promise.all([...this.live.values()].map((live) => live.logWriting));
   }
 
   private createLive(): LiveRun {
@@ -278,31 +319,33 @@ export class ScriptRunOwner {
       pending: "",
       pendingStart: 0,
       batchTimer: undefined,
-      logQueue: Promise.resolve(),
+      logPending: "",
+      logReplace: false,
+      logWriting: undefined,
+      logDisposed: false,
       logSize: 0,
       finished: false,
     };
   }
 
-  private environment(): Promise<Record<string, string>> {
-    let shell: string;
+  private async environment(): Promise<Record<string, string>> {
+    let base: Record<string, string>;
     try {
-      shell = this.options.getShell();
+      const shell = this.options.getShell();
+      let cached = this.environments.get(shell);
+      if (!cached) {
+        cached = readShellEnvironment(shell, buildTerminalEnv(), this.spawnProcess);
+        this.environments.set(shell, cached);
+      }
+      base = await cached;
     } catch (error) {
       console.warn("[project-runs] no usable shell; using the app environment", error);
-      return Promise.resolve(buildTerminalEnv());
+      base = buildTerminalEnv();
     }
-    let cached = this.environments.get(shell);
-    if (!cached) {
-      cached = readShellEnvironment(shell, buildTerminalEnv(), this.spawnProcess);
-      this.environments.set(shell, cached);
-    }
-    return cached.then((env) => {
-      const next: Record<string, string> = { ...env, FORCE_COLOR: "1", TERM: "xterm-256color" };
-      delete next.TERMINFO;
-      delete next.TERMINFO_DIRS;
-      return next;
-    });
+    const next: Record<string, string> = { ...base, FORCE_COLOR: "1", TERM: "xterm-256color" };
+    delete next.TERMINFO;
+    delete next.TERMINFO_DIRS;
+    return next;
   }
 
   private launch(record: ScriptRunRecord, live: LiveRun, env: Record<string, string>): void {
@@ -376,6 +419,7 @@ export class ScriptRunOwner {
     live.groupEmpty = new Promise<void>((resolve) => {
       resolveEmpty = resolve;
     });
+    this.trackStoppingGroup(live.groupEmpty);
     const startedAt = Date.now();
     let killed = false;
     while (!groupIsEmpty(pid)) {
@@ -392,6 +436,11 @@ export class ScriptRunOwner {
     resolveEmpty();
   }
 
+  private trackStoppingGroup(group: Promise<void>): void {
+    this.stoppingGroups.add(group);
+    void group.then(() => this.stoppingGroups.delete(group));
+  }
+
   private stopOnWindows(live: LiveRun, child: ChildProcess, pid: number): void {
     const taskkill = (force: boolean) => {
       const args = ["/pid", String(pid), "/T", ...(force ? ["/F"] : [])];
@@ -402,6 +451,7 @@ export class ScriptRunOwner {
       }
     };
     live.groupEmpty = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    this.trackStoppingGroup(live.groupEmpty);
     taskkill(false);
     setTimeout(() => {
       if (!live.finished) taskkill(true);
@@ -431,23 +481,43 @@ export class ScriptRunOwner {
   }
 
   private appendLog(runId: string, live: LiveRun, data: string): void {
+    if (live.logDisposed) return;
+    live.logPending += data;
+    if (live.logPending.length > this.logCapBytes) {
+      live.logPending = live.logPending.slice(-this.logCapBytes);
+      live.logReplace = true;
+    }
+    if (!live.logWriting) live.logWriting = this.drainLog(runId, live);
+  }
+
+  private async drainLog(runId: string, live: LiveRun): Promise<void> {
     const path = this.logPath(runId);
-    live.logQueue = live.logQueue.then(async () => {
-      try {
-        await appendFile(path, data);
-        live.logSize += Buffer.byteLength(data);
-        if (live.logSize > this.logCapBytes) {
-          const bytes = await readFile(path);
-          let tail = bytes.subarray(bytes.length - Math.floor(this.logCapBytes * 0.8));
-          const newline = tail.indexOf(10);
-          tail = newline >= 0 ? tail.subarray(newline + 1) : tail;
-          await writeFile(path, tail);
-          live.logSize = tail.length;
+    try {
+      while (live.logPending.length > 0 && !live.logDisposed) {
+        const data = live.logPending;
+        const replace = live.logReplace;
+        live.logPending = "";
+        live.logReplace = false;
+        try {
+          if (replace) {
+            await writeFile(path, data);
+            live.logSize = Buffer.byteLength(data);
+          } else {
+            await appendFile(path, data);
+            live.logSize += Buffer.byteLength(data);
+          }
+          if (live.logSize > this.logCapBytes) {
+            const tail = trimLogTail(await readFile(path), Math.floor(this.logCapBytes * 0.8));
+            await writeFile(path, tail);
+            live.logSize = tail.length;
+          }
+        } catch (error) {
+          console.warn("[project-runs] writing a run log failed", error);
         }
-      } catch (error) {
-        console.warn("[project-runs] writing a run log failed", error);
       }
-    });
+    } finally {
+      live.logWriting = undefined;
+    }
   }
 
   private replaceRecord(runId: string, next: ScriptRunRecord): void {
@@ -477,6 +547,12 @@ export class ScriptRunOwner {
   private async deleteLogsOf(runs: readonly ScriptRunRecord[]): Promise<void> {
     await Promise.all(
       runs.map(async (run) => {
+        const live = this.live.get(run.id);
+        if (live) {
+          live.logDisposed = true;
+          live.logPending = "";
+          await live.logWriting;
+        }
         this.memory.delete(run.id);
         this.live.delete(run.id);
         await unlink(this.logPath(run.id)).catch(() => undefined);
