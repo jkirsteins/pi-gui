@@ -3162,6 +3162,15 @@
   background: var(--overlay-subtle);
 }
 
+.tab-outline :is(h3, h4, h5) {
+  margin: 0;
+}
+
+.tab-outline__detail > :last-child > :first-child,
+.tab-outline__item > :is(div, p):not(:first-child) > :first-child {
+  margin-top: 0;
+}
+
 .tab-outline--panes {
   grid-template-columns: minmax(180px, 30%) 1fr;
   gap: 0;

@@ -44,4 +44,4 @@ The gate runs every Verified-by command with the lead's environment, which has t
 
 - [x] 6.1 Run `pnpm check` from the repository root and fix what it reports.
 - [x] 6.2 Run the whole of `apps/desktop/tests/core/approval-spec-layout.spec.ts`, `question-cards.spec.ts` and `long-dialogs.spec.ts` once more.
-- [ ] 6.3 Look at the real Electron surface: with a temporary local Playwright script (not committed), take screenshots of an outlined Specs tab built from `designTabs()` on `openspec/changes/archive/2026-12-09-pi-runtime-process`, in both layouts, in light and dark themes, at 1480x980. Check them by eye against `/tmp/approval-card-poc/screenshots/A-1-collapsed-dense.png` and `B-2-other-selected-dense.png`, and report what you saw.
+- [x] 6.3 Look at the real Electron surface: with a temporary local Playwright script (not committed), take screenshots of an outlined Specs tab built from `designTabs()` on `openspec/changes/archive/2026-12-09-pi-runtime-process`, in both layouts, in light and dark themes, at 1480x980. Check them by eye against `/tmp/approval-card-poc/screenshots/A-1-collapsed-dense.png` and `B-2-other-selected-dense.png`, and report what you saw.
