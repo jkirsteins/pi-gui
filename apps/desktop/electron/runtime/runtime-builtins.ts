@@ -2,10 +2,13 @@ import { bundledClaudeBridge, type BuiltinExtension } from "@pi-gui/pi-sdk-drive
 import { createLifecycleBuiltin } from "../extensions/lifecycle-builtin";
 import { createOrchestrationRuntimeExtension } from "../orchestration/orchestration-runtime";
 import { createScheduledTaskRuntimeExtension } from "../scheduled-tasks/scheduled-task-runtime";
+import { createWorkflowRuntimeExtension } from "../workflows/workflow-runtime";
 import {
   createRuntimeOrchestrationBridge,
   createRuntimeScheduledTaskBridge,
+  createRuntimeWorkflowBridge,
   scheduledTaskCallerOf,
+  workflowCallerOf,
   type CallMain,
   type NotifyMain,
 } from "./runtime-bridges";
@@ -13,6 +16,7 @@ import {
   LIFECYCLE_BUILTIN_NAME,
   ORCHESTRATION_BUILTIN_NAME,
   SCHEDULED_TASKS_BUILTIN_NAME,
+  WORKFLOWS_BUILTIN_NAME,
   type RuntimeStaticConfig,
 } from "./runtime-config";
 
@@ -38,6 +42,15 @@ export function buildRuntimeBuiltins(
         createRuntimeScheduledTaskBridge(services.callMain),
         scheduledTaskCallerOf,
       ),
+    },
+    {
+      name: WORKFLOWS_BUILTIN_NAME,
+      displayName: "Epic workflows",
+      description: "Lets pi propose running a backlog parent task as a workflow",
+      factory: createWorkflowRuntimeExtension({
+        callerOf: workflowCallerOf,
+        ...createRuntimeWorkflowBridge(services.callMain),
+      }),
     },
     {
       ...createLifecycleBuiltin(config.lifecycleRoot),

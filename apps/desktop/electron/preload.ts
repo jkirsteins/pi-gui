@@ -14,6 +14,10 @@ import type {
   BacklogTaskList,
 } from "../contracts/backlog";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+
+const composerSendPage = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+let composerSendOrder = 0;
+const composerSendStamp = () => ({ page: composerSendPage, order: ++composerSendOrder });
 import { PRELOAD_DEV_RELOAD_MARKER } from "./dev-reload-preload-probe";
 import { installPreloadLagProbe } from "./diagnostics/lag-probe-preload";
 import {
@@ -658,6 +662,7 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.updateComposerDraft,
       composerDraft,
       target,
+      composerSendStamp(),
     ) as Promise<DesktopAppState>,
   onPendingComposerDraftFlush: (handler: () => Promise<void>) => {
     pendingDraftFlushHandlers.add(handler);
@@ -666,7 +671,12 @@ contextBridge.exposeInMainWorld("piApp", {
     };
   },
   submitComposer: (text: string, options?: { readonly deliverAs?: "steer" | "followUp" }) =>
-    ipcRenderer.invoke(desktopIpc.submitComposer, text, options) as Promise<DesktopAppState>,
+    ipcRenderer.invoke(
+      desktopIpc.submitComposer,
+      text,
+      options,
+      composerSendStamp(),
+    ) as Promise<DesktopAppState>,
   getSessionTree: (target: WorkspaceSessionTarget) =>
     ipcRenderer.invoke(desktopIpc.getSessionTree, target) as Promise<SessionTreeSnapshot>,
   navigateSessionTree: (

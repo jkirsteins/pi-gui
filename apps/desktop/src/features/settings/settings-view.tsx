@@ -18,6 +18,7 @@ import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
 import { SettingsModelsSection } from "./settings-models-section";
+import { SettingsExperimentalSection } from "./settings-experimental-section";
 import { SettingsNotificationsSection } from "./settings-notifications-section";
 import { SettingsProvidersSection } from "./settings-providers-section";
 import { type SettingsSection, settingsSectionDefinition } from "./settings-sections";
@@ -190,6 +191,8 @@ export function SettingsView({
           {section === "mcp" && workspace ? (
             <SettingsMcpSection actions={mcpActions} workspaceId={workspace.id} />
           ) : null}
+
+          {section === "experimental" ? <SettingsExperimentalSection /> : null}
 
           {section === "notifications" ? (
             <SettingsNotificationsSection

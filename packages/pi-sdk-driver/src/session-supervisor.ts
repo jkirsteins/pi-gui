@@ -58,6 +58,7 @@ import {
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
   questionOf,
+  SESSION_BUSY_ERROR_CODE,
   sessionKey,
 } from "@pi-gui/session-driver";
 import type { QuestionRecordOutcome, QuestionRecordQuestion } from "@pi-gui/session-driver";
@@ -1227,8 +1228,11 @@ export class SessionSupervisor {
     const shell = parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
-      throw new Error(
-        "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
+      throw Object.assign(
+        new Error(
+          "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
+        ),
+        { code: SESSION_BUSY_ERROR_CODE },
       );
     }
 

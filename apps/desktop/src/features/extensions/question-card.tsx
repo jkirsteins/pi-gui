@@ -7,6 +7,7 @@ import {
   splitQuestionTitle,
 } from "../../../contracts/question-dialogs";
 import { MessageMarkdown } from "../conversation/message-markdown";
+import { FoldedOutline, OutlinePanes, useShowsPanes } from "./tab-outline";
 import { ExtensionDialog } from "./extension-session-ui";
 
 interface PendingDialogsProps {
@@ -119,6 +120,8 @@ export function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) 
   const baseId = useId();
   const [selected, setSelected] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const outline = tabs[selected]?.outline;
+  const { bodyRef, panes } = useShowsPanes(outline !== undefined);
 
   const select = (index: number) => {
     setSelected(index);
@@ -165,13 +168,22 @@ export function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) 
       </div>
       <div
         aria-labelledby={`${baseId}-tab-${selected}`}
-        className="question-card__body"
+        className={`question-card__body${panes ? " question-card__body--panes" : ""}`}
         data-testid="question-card-body"
         id={`${baseId}-panel`}
         key={selected}
+        ref={bodyRef}
         role="tabpanel"
       >
-        <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />
+        {outline ? (
+          panes ? (
+            <OutlinePanes outline={outline} />
+          ) : (
+            <FoldedOutline outline={outline} />
+          )
+        ) : (
+          <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />
+        )}
       </div>
     </>
   );

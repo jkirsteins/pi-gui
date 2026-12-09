@@ -209,6 +209,8 @@ export function applyTimelineEvent(
           (currentMetrics?.runId !== undefined &&
             currentMetrics.runId !== event.snapshot.runningRunId))
       ) {
+        // A new run's reply starts its own row, even if the last reply never reported its end.
+        clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
         state.runningSinceBySession.set(key, event.timestamp);
         state.runMetricsBySession.set(key, {
           startedAt: event.timestamp,

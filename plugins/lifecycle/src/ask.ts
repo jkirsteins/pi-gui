@@ -71,9 +71,98 @@ function section(markdown: string, heading: string): string {
   return (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
 }
 
+export interface DesignOutline {
+  detailNoun: { one: string; other: string };
+  groups: {
+    title: string;
+    markdown: string;
+    items: {
+      title: string;
+      badge?: string;
+      markdown: string;
+      details: { title: string; markdown: string }[];
+    }[];
+  }[];
+}
+
 export interface DesignTab {
   label: string;
   markdown: string;
+  outline?: DesignOutline;
+}
+
+/** Each capability's requirements and scenarios as groups, items and details, without the spec boilerplate. */
+export function specOutline(changeDir: string): DesignOutline {
+  const specsDir = join(changeDir, "specs");
+  const groups = specFiles(specsDir)
+    .sort()
+    .map((path) => {
+      const group = { text: [] as string[], items: [] as OutlineDraft[] };
+      let open: OutlineDraft | undefined;
+      let section = "";
+      let fence: string | undefined;
+      let titleSeen = false;
+      for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (fence === undefined) {
+          if (marker) fence = marker[1];
+        } else if (
+          marker &&
+          marker[1]![0] === fence[0] &&
+          marker[1]!.length >= fence.length &&
+          !marker[2]!.trim()
+        ) {
+          fence = undefined;
+        }
+        if (fence === undefined) {
+          if (!titleSeen && line.startsWith("# ")) {
+            titleSeen = true;
+            continue;
+          }
+          if (line.startsWith("## ")) {
+            open = undefined;
+            const op = /^## (ADDED|MODIFIED|REMOVED) Requirements\s*$/.exec(line);
+            section = op?.[1] ?? "";
+            if (op || /^## Purpose\s*$/.test(line)) continue;
+            group.text.push(line);
+            continue;
+          }
+          const requirement = /^### Requirement:\s*(.*?)\s*$/.exec(line);
+          if (requirement) {
+            const badge = { MODIFIED: "Modified", REMOVED: "Removed" }[section];
+            open = { title: requirement[1]!, badge, text: [], details: [] };
+            group.items.push(open);
+            continue;
+          }
+          const scenario = /^#### Scenario:\s*(.*?)\s*$/.exec(line);
+          if (scenario && open) {
+            open.details.push({ title: scenario[1]!, text: [] });
+            continue;
+          }
+        }
+        const detail = open?.details[open.details.length - 1];
+        (detail?.text ?? open?.text ?? group.text).push(line);
+      }
+      const join = (text: string[]) => text.join("\n").trim();
+      return {
+        title: relative(specsDir, dirname(path)),
+        markdown: join(group.text),
+        items: group.items.map(({ title, badge, text, details }) => ({
+          title,
+          ...(badge ? { badge } : {}),
+          markdown: join(text),
+          details: details.map((d) => ({ title: d.title, markdown: join(d.text) })),
+        })),
+      };
+    });
+  return { detailNoun: { one: "scenario", other: "scenarios" }, groups };
+}
+
+interface OutlineDraft {
+  title: string;
+  badge: string | undefined;
+  text: string[];
+  details: { title: string; text: string[] }[];
 }
 
 function readNonBlank(path: string): string | undefined {
@@ -102,6 +191,7 @@ export function designTabs(changeDir: string): DesignTab[] {
     tabs.push({
       label: `Specs (${count} ${count === 1 ? "scenario" : "scenarios"})`,
       markdown: specs.join("\n\n"),
+      outline: specOutline(changeDir),
     });
   }
 

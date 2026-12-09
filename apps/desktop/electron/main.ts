@@ -1155,6 +1155,15 @@ app
       views: () => extensionViews,
       orchestration: orchestrationRuntimeBridge,
       scheduledTasks: scheduledTaskRuntimeBridge,
+      workflows: {
+        loadBacklog: async (caller) => {
+          const result = await backlogOwner.getTasks(caller.workspaceId);
+          if (!result.ok) throw new Error(result.message);
+          return result.value;
+        },
+        hasWorkflow: (caller) => store.hasWorkflow(caller),
+        approve: (caller, workflow) => store.addWorkflow(caller, workflow),
+      },
       workspaceOfCaller: (caller) =>
         store.findSessionRefByCwdAndSessionId(path.resolve(caller.cwd), caller.sessionId)
           ?.workspaceId,
@@ -1306,6 +1315,7 @@ app
             runOrchestrationRuntimeToolForTest(orchestrationRuntimeBridge, input),
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
+          tickWorkflows: () => store.tickWorkflows(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {

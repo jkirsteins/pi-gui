@@ -1,7 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionDriverEvent, type SessionStatus } from "@pi-gui/session-driver";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
-import { applyTimelineEvent } from "../../electron/conversation/app-store-timeline";
+import {
+  appendAssistantDelta,
+  applyTimelineEvent,
+} from "../../electron/conversation/app-store-timeline";
 
 const sessionRef = { workspaceId: "workspace", sessionId: "session" };
 const key = sessionKey(sessionRef);
@@ -54,4 +57,29 @@ test("a run sent after Stop times and counts from its own start", () => {
   apply(sessionUpdated("2026-10-02T10:05:00.000Z", "running", "run-2"));
   expect(state.runningSinceBySession.get(key)).toBe("2026-10-02T10:05:00.000Z");
   expect(state.runMetricsBySession.get(key)).toMatchObject({ runId: "run-2", toolCount: 0 });
+});
+
+test("a new run's reply starts its own row, and another update of the same run does not split it", () => {
+  const transcript = new Map<string, readonly TranscriptMessage[]>();
+  const state: Parameters<typeof applyTimelineEvent>[2] = {
+    activeAssistantMessageBySession: new Map(),
+    pendingAssistantMessageBySession: new Map(),
+    extensionToolLabels: () => new Map(),
+    runningSinceBySession: new Map(),
+    runMetricsBySession: new Map(),
+  };
+  const apply = (event: SessionDriverEvent) => applyTimelineEvent(transcript, event, state);
+  const append = (text: string) =>
+    appendAssistantDelta(transcript, state.activeAssistantMessageBySession, sessionRef, text);
+
+  apply(sessionUpdated("2026-10-02T10:00:00.000Z", "running", "run-1"));
+  append("a");
+  apply(sessionUpdated("2026-10-02T10:00:01.000Z", "running", "run-1"));
+  append("b");
+  apply(sessionUpdated("2026-10-02T10:00:02.000Z", "running", "run-2"));
+  append("c");
+  const texts = (transcript.get(key) ?? []).flatMap((item) =>
+    item.kind === "message" && item.role === "assistant" ? [item.text] : [],
+  );
+  expect(texts).toEqual(["ab", "c"]);
 });

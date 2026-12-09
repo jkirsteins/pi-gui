@@ -310,6 +310,32 @@ export type HostUiResponse =
 export interface HostUiTab {
   readonly label: string;
   readonly markdown: string;
+  /** The same content as groups, items and details, for hosts that can fold it. */
+  readonly outline?: HostUiOutline;
+}
+
+export interface HostUiOutline {
+  /** What one detail is called, as in "3 scenarios". */
+  readonly detailNoun: { readonly one: string; readonly other: string };
+  readonly groups: readonly HostUiOutlineGroup[];
+}
+
+export interface HostUiOutlineGroup {
+  readonly title: string;
+  readonly markdown: string;
+  readonly items: readonly HostUiOutlineItem[];
+}
+
+export interface HostUiOutlineItem {
+  readonly title: string;
+  readonly badge?: string;
+  readonly markdown: string;
+  readonly details: readonly HostUiOutlineDetail[];
+}
+
+export interface HostUiOutlineDetail {
+  readonly title: string;
+  readonly markdown: string;
 }
 
 export type HostUiRequest =

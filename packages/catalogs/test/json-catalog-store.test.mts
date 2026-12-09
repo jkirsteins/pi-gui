@@ -426,3 +426,26 @@ await test("a catalog store refuses to write inside a runtime process", async ()
     assert.equal(await readFile(catalogFilePath, "utf8"), before);
   });
 });
+
+await test("a workspace sync keeps the stored status of known threads and starts new ones as given", async () => {
+  await withTempDir(async (dir) => {
+    const entry = (sessionId: string, status: "idle" | "running") => ({
+      sessionRef: { workspaceId: "ws", sessionId },
+      workspaceId: "ws",
+      title: sessionId,
+      updatedAt: timestamp,
+      status,
+    });
+    const store = new JsonCatalogStore({ catalogFilePath: join(dir, "catalogs.json") });
+    await store.sessions.upsertSession(entry("a", "running"));
+    await store.replaceWorkspaceSessions("ws", [entry("a", "idle"), entry("b", "running")], {});
+    const listed = (await store.sessions.listSessions("ws")).sessions;
+    assert.deepEqual(
+      listed.map((session) => [session.sessionRef.sessionId, session.status]).sort(),
+      [
+        ["a", "running"],
+        ["b", "running"],
+      ],
+    );
+  });
+});

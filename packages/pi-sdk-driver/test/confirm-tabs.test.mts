@@ -107,3 +107,53 @@ await test("malformed tabs are dropped and the message is kept", async (t) => {
     assert.equal("tabs" in request, false, name);
   }
 });
+
+await test("an outline on a tab reaches the question and a malformed outline is dropped alone", async (t) => {
+  const { ask } = await setup(t);
+  const outline = {
+    detailNoun: { one: "scenario", other: "scenarios" },
+    groups: [
+      {
+        title: "greeting",
+        markdown: "Greets people.",
+        items: [
+          {
+            title: "Hello",
+            badge: "Modified",
+            markdown: "The system SHALL say hello.",
+            details: [{ title: "Known user", markdown: "WHEN known" }],
+          },
+        ],
+      },
+      { title: "farewell", markdown: "", items: [] },
+    ],
+  };
+  const tabs = [
+    { label: "Specs", markdown: "# greeting", outline },
+    { label: "Proposal", markdown: "Text" },
+  ];
+  assert.deepEqual((await ask(tabs)).tabs, tabs);
+
+  const broken: [string, unknown][] = [
+    ["an empty group title", { ...outline, groups: [{ ...outline.groups[0], title: " " }] }],
+    [
+      "an item without details",
+      { ...outline, groups: [{ title: "g", markdown: "", items: [{ title: "i", markdown: "" }] }] },
+    ],
+    ["an outline that is not an object", "x"],
+  ];
+  for (const [name, bad] of broken) {
+    const request = await ask([
+      { label: "Specs", markdown: "# greeting", outline: bad },
+      { label: "Proposal", markdown: "Text" },
+    ]);
+    assert.deepEqual(
+      request.tabs,
+      [
+        { label: "Specs", markdown: "# greeting" },
+        { label: "Proposal", markdown: "Text" },
+      ],
+      name,
+    );
+  }
+});
