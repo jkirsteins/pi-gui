@@ -12,6 +12,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   openExtensionsViaPalette,
+  openNewThread,
   pasteTinyPng,
   selectSession,
   startThreadFromSurface,
@@ -1551,6 +1552,71 @@ test("a background process a shell command left behind ends when its family cras
     expect(alive(sleepPid)).toBe(false);
   } finally {
     if (sleepPid && alive(sleepPid)) process.kill(sleepPid, "SIGKILL");
+    await tearDown(rig);
+  }
+});
+
+test("new thread shows Starting pi and starts the thread once pi is ready", async () => {
+  test.setTimeout(150_000);
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  await writeFile(startGate, "");
+  const rig = await setUp({ env: { PI_APP_TEST_RUNTIME_START_GATE: startGate } });
+  try {
+    const threadCount = async () =>
+      (await getDesktopState(rig.window)).workspaces.flatMap((workspace) => workspace.sessions)
+        .length;
+    const before = await threadCount();
+    await openNewThread(rig.window);
+    await rig.window.getByLabel("New thread prompt").fill("say from new thread");
+    await expect(status(rig.window)).toContainText("Starting pi...");
+    await expect(rig.window.getByText(/connect a provider/i)).toHaveCount(0);
+    const start = rig.window.getByRole("button", { name: "Start thread" });
+    await expect(start).toBeEnabled();
+    await start.click();
+    await rm(startGate);
+    await expect(reply(rig.window, "said: from new thread")).toBeVisible();
+    expect(await threadCount()).toBe(before + 1);
+  } finally {
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("a slash command sent while pi starts runs once it is ready", async () => {
+  test.setTimeout(150_000);
+  const first = await setUp();
+  const { userDataDir, dir, workspacePath } = first;
+  try {
+    await createNamedThread(first.window, "Command A");
+  } finally {
+    await tearDown(first);
+  }
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  await writeFile(startGate, "");
+  const rig = await setUp({
+    userDataDir,
+    dir,
+    workspacePath,
+    env: { PI_APP_TEST_RUNTIME_START_GATE: startGate },
+  });
+  const runs = async () =>
+    (await readFile(rig.file("command-runs.log"), "utf8").catch(() => ""))
+      .split("\n")
+      .filter(Boolean).length;
+  try {
+    await expect(rig.window.locator(".chat-header__title")).toHaveText("Command A");
+    const composer = rig.window.getByTestId("composer");
+    await composer.fill("/record-run");
+    await composer.press("Enter");
+    await expect(status(rig.window)).toContainText("Starting pi...");
+    expect(await runs()).toBe(0);
+    await rm(startGate);
+    await expect.poll(runs).toBe(1);
+    await expect(composer).toHaveValue("");
+    await expect(status(rig.window)).toHaveCount(0);
+    expect(await runs()).toBe(1);
+  } finally {
+    await rm(startGate, { force: true });
     await tearDown(rig);
   }
 });

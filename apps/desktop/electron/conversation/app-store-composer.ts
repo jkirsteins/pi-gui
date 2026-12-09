@@ -510,6 +510,11 @@ async function submitComposerToSession(
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const key = sessionKey(sessionRef);
+  // The user's submit waits for the thread's process, so its session commands are known and a
+  // slash command runs once it is ready.
+  if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
+    await store.ensureSessionReady(sessionRef);
+  }
   const runtime = store.runtimeForWorkspace(sessionRef.workspaceId);
   const sessionCommands =
     store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)) ?? [];

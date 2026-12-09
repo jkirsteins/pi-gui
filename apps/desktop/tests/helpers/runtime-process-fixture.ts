@@ -78,6 +78,10 @@ export default function fixture(pi) {
     pi.events.emit("pi-gui:notifications-muted", { sessionId: ctx.sessionManager.getSessionId() });
     return text("muted");
   });
+  pi.registerCommand("record-run", {
+    description: "Records each run",
+    handler: async () => record("command-runs.log", "run " + process.pid),
+  });
   pi.registerProvider("rt-fixture-provider", {
     baseUrl: ${JSON.stringify(scriptedBaseUrl)},
     apiKey: "unused",
