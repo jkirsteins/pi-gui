@@ -18,7 +18,7 @@ references:
 parent_task_id: TASK-281
 priority: high
 type: enhancement
-ordinal: 284000
+ordinal: 120
 ---
 
 ## Description
