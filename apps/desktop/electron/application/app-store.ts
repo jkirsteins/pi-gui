@@ -126,6 +126,8 @@ import {
 } from "../persistence/app-store-persistence";
 import { AttachmentStore } from "../persistence/attachment-store";
 import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
+import { PullRequestOwner } from "../pull-requests/pull-request-owner";
+import { pullRequestUnits } from "../pull-requests/units";
 import { WorkspaceIconOwner } from "../workspace/workspace-icons/owner";
 import { bundledMcpServerTarget, mcpNamespace } from "../mcp/bundled-mcp-servers";
 import {
@@ -334,6 +336,7 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
   private readonly workspaceIcons: WorkspaceIconOwner;
+  private readonly pullRequests: PullRequestOwner;
   private workspaceIconRefresh: Promise<unknown> = Promise.resolve();
   private readonly sessionState = new SessionStateMap();
   private readonly mcpCards: McpThreadCards;
@@ -525,6 +528,18 @@ export class DesktopAppStore {
       },
       decodeRaster: decodeWithElectron,
       ...(options.onWorkspaceIconScan ? { onScan: options.onWorkspaceIconScan } : {}),
+    });
+    this.pullRequests = new PullRequestOwner({
+      userDataDir: options.userDataDir,
+      onChanged: () => {
+        this.refreshState().catch((error: unknown) => {
+          console.warn("[app-store] refresh after a pull request change failed", error);
+        });
+      },
+    });
+    this.subscribeToSessionEvents((event, state) => {
+      const path = state.workspaces.find((w) => w.id === event.sessionRef.workspaceId)?.path;
+      if (path) this.pullRequests.observe(path, event);
     });
     this.initialWorkspacePaths = options.initialWorkspacePaths;
     this.getWindow = options.getWindow ?? (() => null);
@@ -2745,6 +2760,7 @@ export class DesktopAppStore {
     }
     this.persistenceReadiness = "ready";
     await this.workspaceIcons.initialize();
+    await this.pullRequests.initialize();
 
     try {
       const loadedTasks = await readScheduledTasksFile(this.scheduledTasksFilePath);
@@ -3105,6 +3121,16 @@ export class DesktopAppStore {
         await this.ensureComposerAttachmentsLoaded(sessionRef);
       }
 
+      this.pullRequests.setUnits(
+        await pullRequestUnits(
+          workspacesSnapshot.workspaces.map((workspace) => ({
+            path: workspace.path,
+            hasUnarchivedThread: sessionsSnapshot.sessions.some(
+              (session) => session.workspaceId === workspace.workspaceId && !session.archivedAt,
+            ),
+          })),
+        ),
+      );
       const workspaces = timed("state.refresh", buildWorkspaceRecords)(
         workspacesSnapshot.workspaces,
         worktreeEntries,
@@ -3116,6 +3142,7 @@ export class DesktopAppStore {
         this.sessionState.lastInteractedAtBySession,
         this.sessionState.pinnedAtBySession,
         (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
+        (path) => this.pullRequests.pullRequestsFor(path),
       );
       this.workspaceIcons.ensureDetected(
         workspaces

@@ -75,12 +75,12 @@ The store adds one listener in its constructor with `this.subscribeToSessionEven
 
 The view is `gh pr view <url> --json number,url,state,isDraft`, run in the folder. A full URL works from any folder (spike 2). Mapping from `gh` JSON, used for both `pr list` items and `pr view`:
 
-| `state` | `isDraft` | app state |
-| --- | --- | --- |
-| `MERGED` | any | `merged` |
-| `CLOSED` | any | `closed` |
-| `OPEN` | `true` | `draft` |
-| `OPEN` | `false` | `open` |
+| `state`  | `isDraft` | app state |
+| -------- | --------- | --------- |
+| `MERGED` | any       | `merged`  |
+| `CLOSED` | any       | `closed`  |
+| `OPEN`   | `true`    | `draft`   |
+| `OPEN`   | `false`   | `open`    |
 
 `state` wins over `isDraft`: GitHub reports closed drafts with `isDraft: true` (spike 3). A `pr list` result that is not an array, or any item without an integer `number`, a `url` matching the URL pattern, a known `state` and a boolean `isDraft`, makes the whole lookup fail. A `pr view` result with the same faults fails that view.
 
@@ -114,13 +114,17 @@ A failed refresh changes nothing that was saved. So the last known list stays, a
 Owner options:
 
 ```ts
-export type CommandRun = (command: "gh" | "git", args: readonly string[], cwd: string) => Promise<string>;
+export type CommandRun = (
+  command: "gh" | "git",
+  args: readonly string[],
+  cwd: string,
+) => Promise<string>;
 export interface PullRequestOwnerOptions {
   readonly userDataDir: string;
   readonly onChanged: () => void;
-  readonly run?: CommandRun;   // default below
-  readonly periodMs?: number;  // default 600_000
-  readonly minGapMs?: number;  // default 60_000
+  readonly run?: CommandRun; // default below
+  readonly periodMs?: number; // default 600_000
+  readonly minGapMs?: number; // default 60_000
 }
 ```
 

@@ -334,7 +334,7 @@ function parsePullRequestItem(value: unknown, expectedUrl?: string) {
     throw new Error("gh returned an unexpected pull request");
   }
   const parsedUrl = parsePullRequestUrl(value.url);
-  const state =
+  const state: PullRequestState | undefined =
     value.state === "MERGED"
       ? "merged"
       : value.state === "CLOSED"
