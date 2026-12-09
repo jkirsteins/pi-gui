@@ -32,5 +32,5 @@ Write each test first, run it and see it fail, then implement. Commit and push a
 
 ## 4. Final checks
 
-- [ ] 4.1 Run every "Verified by" command of this change, `openspec validate collapsed-folder-activity --strict`, and `pnpm check` (format, lint, architecture, typecheck, baseline tests; see `docs/ci-baseline.md`). Verify they all pass.
-- [ ] 4.2 Run the existing sidebar specs that touch folder rows and status marks, with the same `env -u ...` prefix and `test:e2e:runner`: `apps/desktop/tests/core/sidebar-child-activity.spec.ts`, `apps/desktop/tests/core/sidebar-layout.spec.ts` and `apps/desktop/tests/core/workspace-icon.spec.ts`. Verify they still pass.
+- [x] 4.1 Run every "Verified by" command of this change, `openspec validate collapsed-folder-activity --strict`, and `pnpm check` (format, lint, architecture, typecheck, baseline tests; see `docs/ci-baseline.md`). Verify they all pass.
+- [x] 4.2 Run the existing sidebar specs that touch folder rows and status marks, with the same `env -u ...` prefix and `test:e2e:runner`: `apps/desktop/tests/core/sidebar-child-activity.spec.ts`, `apps/desktop/tests/core/sidebar-layout.spec.ts` and `apps/desktop/tests/core/workspace-icon.spec.ts`. Verify they still pass.

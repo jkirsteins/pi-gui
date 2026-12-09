@@ -71,8 +71,8 @@ async function openScene(name: string, collapsed = true): Promise<Scene> {
   return launch(await prepare(name, collapsed));
 }
 
-async function enableFolderActivity(window: Page): Promise<void> {
-  await window.evaluate(() => {
+async function enableFolderActivity(page: Page): Promise<void> {
+  await page.evaluate(() => {
     window.localStorage.setItem("pi-gui:collapsed-folder-activity", "on");
     window.dispatchEvent(new Event("pi-gui:folder-activity-change"));
   });
@@ -141,17 +141,27 @@ async function endRun(scene: Scene, runId: string): Promise<void> {
 }
 
 async function ask(scene: Scene): Promise<void> {
-  await emitTestSessionEvent(scene.harness, {
-    type: "hostUiRequest",
-    sessionRef: scene.asker,
-    timestamp: new Date().toISOString(),
-    request: {
-      kind: "select",
-      requestId: "which-way",
-      title: "Which way should this go?",
-      options: ["One", "Two"],
-    },
-  });
+  await expect
+    .poll(
+      async () => {
+        await emitTestSessionEvent(scene.harness, {
+          type: "hostUiRequest",
+          sessionRef: scene.asker,
+          timestamp: new Date().toISOString(),
+          request: {
+            kind: "select",
+            requestId: "which-way",
+            title: "Which way should this go?",
+            options: ["One", "Two"],
+          },
+        });
+        const state = await getDesktopState(scene.window);
+        const key = `${scene.asker.workspaceId}:${scene.asker.sessionId}`;
+        return state.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0);
 }
 
 function folderRow(scene: Scene) {
