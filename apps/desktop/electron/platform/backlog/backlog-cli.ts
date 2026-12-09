@@ -69,6 +69,7 @@ function toSummary(raw: unknown): BacklogTaskSummary {
   const priority = text(raw.priority)?.toLowerCase();
   const type = text(raw.type);
   const milestone = text(raw.milestone);
+  const parentTaskId = text(raw.parentTaskId);
   const createdAt = text(raw.createdAt);
   const updatedAt = text(raw.updatedAt);
   return {
@@ -80,6 +81,7 @@ function toSummary(raw: unknown): BacklogTaskSummary {
     labels: strings(raw.labels),
     ...(milestone ? { milestone } : {}),
     dependencies: strings(raw.dependencies),
+    ...(parentTaskId ? { parentTaskId } : {}),
     acceptanceCriteriaCompleted: count(raw.acceptanceCriteriaCompleted),
     acceptanceCriteriaCount: count(raw.acceptanceCriteriaCount),
     isReady: typeof raw.isReady === "boolean" ? raw.isReady : true,
