@@ -11,6 +11,7 @@ import type {
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import type { SessionSchemaInfo } from "@pi-gui/session-driver";
+import type { PullRequestRecord } from "./pull-requests";
 export type { SessionSchemaInfo } from "@pi-gui/session-driver";
 export type SessionStatus = "idle" | "running" | "failed";
 export type { SessionRole, TimelineToolCall, TranscriptMessage } from "./timeline-types";
@@ -109,6 +110,8 @@ export interface SessionRecord {
   readonly lastViewedAt?: string;
   readonly lastInteractedAt?: string;
   readonly archivedAt?: string;
+  /** Absent means unknown; empty means none. */
+  readonly pullRequests?: readonly PullRequestRecord[];
   readonly preview: string;
   readonly status: SessionStatus;
   readonly runningSince?: string;

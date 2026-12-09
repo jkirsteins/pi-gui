@@ -15,6 +15,7 @@ const ownerFiles = [
 
 const reviewedStore = "apps/desktop/electron/workbench/reviewed-store.ts";
 const checkpointStore = "apps/desktop/electron/workbench/checkpoint-store.ts";
+const pullRequestOwner = "apps/desktop/electron/pull-requests/pull-request-owner.ts";
 const workspaceIconStore = "apps/desktop/electron/workspace/workspace-icons/store.ts";
 // Durable files and the atomic writer may appear only in the modules that own them.
 const durableStateOwners = [
@@ -23,6 +24,11 @@ const durableStateOwners = [
     token: /workspace-icons\.json/,
     name: "workspace-icons.json",
     owners: [workspaceIconStore],
+  },
+  {
+    token: /pull-requests\.json/,
+    name: "pull-requests.json",
+    owners: [pullRequestOwner],
   },
   {
     token: /\bturn-checkpoints\b|\bcheckpoints\.json|\bobjects\.git\b/,
@@ -41,6 +47,7 @@ const durableStateOwners = [
       reviewedStore,
       checkpointStore,
       workspaceIconStore,
+      pullRequestOwner,
     ],
   },
 ];
