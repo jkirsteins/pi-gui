@@ -3065,6 +3065,9 @@ export class DesktopAppStore {
           selectedWorkspaceId: saved.workspaceId,
           selectedSessionId: saved.sessionId,
         };
+      } else if (saved && !this.state.selectedSessionId && this.state.activeView !== "threads") {
+        // Launch chose New thread (the saved thread is archived): the scan selects nothing.
+        options = { ...options, selectNoSession: true };
       }
       const previousSelectedKey = this.currentSelectedSessionKey();
       const selectionAtStart = {
