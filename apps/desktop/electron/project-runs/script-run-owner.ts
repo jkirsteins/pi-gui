@@ -219,7 +219,9 @@ export class ScriptRunOwner {
     } catch {
       // The group is already gone.
     }
-    void this.watchGroup(live, pid);
+    this.watchGroup(live, pid).catch((error: unknown) => {
+      console.warn("[project-runs] watching the process group failed", error);
+    });
   }
 
   setArchived(runId: string, archived: boolean): void {
@@ -456,7 +458,9 @@ export class ScriptRunOwner {
     const retained = retainNewestRuns(this.records);
     const dropped = this.records.filter((run) => !retained.includes(run));
     this.records = retained;
-    void this.deleteLogsOf(dropped);
+    this.deleteLogsOf(dropped).catch((error: unknown) => {
+      console.warn("[project-runs] deleting run logs failed", error);
+    });
     if (!this.writable) return;
     const file = {
       version: 1 as const,

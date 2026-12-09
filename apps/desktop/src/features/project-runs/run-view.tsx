@@ -2,12 +2,18 @@ import { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import type { DesktopAppState } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
   formatRunDuration,
   scriptRunEndLabel,
   type ScriptRunRecord,
 } from "../../../contracts/project-runs";
+import { scriptRunKey } from "../../app/actions/action-keys";
+import {
+  logUnexpectedActionError,
+  type RunStateAction,
+} from "../../app/actions/use-desktop-actions";
 import { getActiveTheme, useActiveTheme } from "../../ui/active-theme";
 import { StopSquareIcon } from "../../ui/icons";
 import { terminalThemeFor } from "../workbench/terminal-theme";
@@ -20,7 +26,31 @@ function formatStartTime(iso: string): string {
     : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 }
 
-export function ScriptRunView({
+export function ScriptRunSurface({
+  snapshot,
+  api,
+  runStateAction,
+}: {
+  readonly snapshot: DesktopAppState;
+  readonly api: PiDesktopApi;
+  readonly runStateAction: RunStateAction;
+}) {
+  return (
+    <ScriptRunView
+      run={snapshot.scriptRuns.find((run) => run.id === snapshot.selectedRunId)}
+      api={api}
+      onStop={(runId) => {
+        runStateAction({
+          key: scriptRunKey(runId),
+          label: "Stopping...",
+          run: () => api.stopScriptRun(runId),
+        }).catch(logUnexpectedActionError);
+      }}
+    />
+  );
+}
+
+function ScriptRunView({
   run,
   api,
   onStop,

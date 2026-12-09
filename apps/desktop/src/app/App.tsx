@@ -54,8 +54,7 @@ import {
   type ThreadListEntry,
 } from "../features/threads/thread-groups";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
-import { ScriptRunView } from "../features/project-runs/run-view";
-import { scriptRunKey } from "./actions/action-keys";
+import { ScriptRunSurface } from "../features/project-runs/run-view";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
 import {
   loadThreadSwitcherOrder,
@@ -1100,17 +1099,7 @@ export default function App() {
           {snapshot.activeView === "backlog" ? (
             backlog.view
           ) : snapshot.activeView === "run" ? (
-            <ScriptRunView
-              run={snapshot.scriptRuns.find((run) => run.id === snapshot.selectedRunId)}
-              api={api}
-              onStop={(runId) => {
-                void runStateAction({
-                  key: scriptRunKey(runId),
-                  label: "Stopping...",
-                  run: () => api.stopScriptRun(runId),
-                });
-              }}
-            />
+            <ScriptRunSurface snapshot={snapshot} api={api} runStateAction={runStateAction} />
           ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}

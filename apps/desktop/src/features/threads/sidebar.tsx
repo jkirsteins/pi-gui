@@ -251,25 +251,25 @@ export function Sidebar(props: SidebarProps) {
     activeView,
     selectedRunId,
     select: (runId) => {
-      void runStateAction({
+      runStateAction({
         key: scriptRunKey(runId),
         label: "Opening run...",
         run: () => api.selectScriptRun(runId),
-      });
+      }).catch(logUnexpectedActionError);
     },
     stop: (runId) => {
-      void runStateAction({
+      runStateAction({
         key: scriptRunKey(runId),
         label: "Stopping...",
         run: () => api.stopScriptRun(runId),
-      });
+      }).catch(logUnexpectedActionError);
     },
     setArchived: (runId, archived) => {
-      void runStateAction({
+      runStateAction({
         key: scriptRunKey(runId),
         label: archived ? "Archiving..." : "Restoring...",
         run: () => api.setScriptRunArchived(runId, archived),
-      });
+      }).catch(logUnexpectedActionError);
     },
   };
 

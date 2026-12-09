@@ -16,7 +16,7 @@ import {
   type ScriptRunRecord,
 } from "../../../contracts/project-runs";
 import { projectScriptKey, scriptRunKey } from "../../app/actions/action-keys";
-import { runAction } from "../../app/actions/use-desktop-actions";
+import { logUnexpectedActionError, runAction } from "../../app/actions/use-desktop-actions";
 import { PinIcon, PlayIcon, StopSquareIcon } from "../../ui/icons";
 import { ScriptRunActionsContext } from "./run-row";
 import { useTick } from "./use-tick";
@@ -111,15 +111,17 @@ function RunMenuContent({
 
   useEffect(() => {
     let cancelled = false;
-    void runAction({
+    runAction({
       key: projectScriptKey(workspace.id, "list"),
       label: "Listing scripts...",
       run: () => api.listProjectScripts(workspace.id),
-    }).then((outcome) => {
-      if (cancelled) return;
-      if (outcome.kind === "succeeded") setCatalog(outcome.value);
-      else if (outcome.kind === "failed") setError(outcome.error);
-    });
+    })
+      .then((outcome) => {
+        if (cancelled) return;
+        if (outcome.kind === "succeeded") setCatalog(outcome.value);
+        else if (outcome.kind === "failed") setError(outcome.error);
+      })
+      .catch(logUnexpectedActionError);
     return () => {
       cancelled = true;
     };
@@ -152,35 +154,39 @@ function RunMenuContent({
   );
 
   const start = (script: ProjectScript) => {
-    void runStateAction({
+    runStateAction({
       key: projectScriptKey(workspace.id, script.id),
       label: `Starting ${script.name}...`,
       run: () => api.startScriptRun(workspace.id, script.id),
-    }).then((outcome) => {
-      if (outcome.kind === "failed") setError(outcome.error);
-      else onClose();
-    });
+    })
+      .then((outcome) => {
+        if (outcome.kind === "failed") setError(outcome.error);
+        else onClose();
+      })
+      .catch(logUnexpectedActionError);
   };
   const stop = (run: ScriptRunRecord) => {
-    void runStateAction({
+    runStateAction({
       key: scriptRunKey(run.id),
       label: `Stopping ${run.scriptName}...`,
       run: () => api.stopScriptRun(run.id),
-    });
+    }).catch(logUnexpectedActionError);
   };
   const show = (run: ScriptRunRecord) => {
     onSelectRun(run.id);
     onClose();
   };
   const togglePin = (script: ProjectScript, pinned: boolean) => {
-    void runAction({
+    runAction({
       key: projectScriptKey(workspace.id, `pin:${script.id}`),
       label: "Saving pin...",
       run: () => api.setProjectScriptPinned(workspace.id, script.id, pinned),
-    }).then((outcome) => {
-      if (outcome.kind === "succeeded") setCatalog(outcome.value);
-      else if (outcome.kind === "failed") setError(outcome.error);
-    });
+    })
+      .then((outcome) => {
+        if (outcome.kind === "succeeded") setCatalog(outcome.value);
+        else if (outcome.kind === "failed") setError(outcome.error);
+      })
+      .catch(logUnexpectedActionError);
   };
 
   const allScripts = catalog?.groups.flatMap((group) => group.scripts) ?? [];

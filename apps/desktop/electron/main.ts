@@ -1591,7 +1591,9 @@ app.on("before-quit", (event) => {
     event.preventDefault();
     if (quitRuns === "asking") return;
     quitRuns = "asking";
-    void askToStopScriptRuns(store);
+    askToStopScriptRuns(store).catch((error: unknown) => {
+      console.error("[main] The quit prompt for script runs failed", error);
+    });
     return;
   }
   sharedMcpServers?.dispose();

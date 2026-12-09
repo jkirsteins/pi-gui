@@ -595,7 +595,9 @@ test("a run keeps running after its window closes and every runtime crashes", as
     });
 
     const firstWindow = await harness.electronApp.browserWindow(window);
-    await firstWindow.evaluate((browserWindow) => browserWindow.close());
+    await firstWindow.evaluate((browserWindow: import("electron").BrowserWindow) => {
+      browserWindow.close();
+    });
     await expect.poll(() => harness.electronApp.windows().length).toBe(1);
 
     const runtimes = await harness.electronApp.evaluate(
