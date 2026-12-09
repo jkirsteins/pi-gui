@@ -1583,17 +1583,19 @@ export class DesktopAppStore {
     return this.workflowOwner.hasWorkflow(ref);
   }
 
-  /** The thread becomes the workflow thread; the first pass starts the leads. */
+  /** The thread becomes the workflow thread and the first pass starts the leads. False when it already has one. */
   async addWorkflow(
     ref: SessionRef,
     workflow: Omit<WorkflowRecord, "workspaceId" | "sessionId" | "projectWorkspaceId">,
-  ): Promise<void> {
+  ): Promise<boolean> {
     await this.initialize();
-    await this.saveWorkflows([
-      ...this.workflowRecords,
-      { ...workflow, ...ref, projectWorkspaceId: ref.workspaceId },
-    ]);
-    this.tickWorkflowsInBackground();
+    const added = await this.workflowOwner.addWorkflow({
+      ...workflow,
+      ...ref,
+      projectWorkspaceId: ref.workspaceId,
+    });
+    if (added) this.tickWorkflowsInBackground();
+    return added;
   }
 
   tickWorkflows(): Promise<void> {

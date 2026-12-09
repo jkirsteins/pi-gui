@@ -38,6 +38,7 @@ test("plans that are refused or declined store nothing", async () => {
     hasWorkflow: (caller) => saved.some((entry) => entry.caller.sessionId === caller.sessionId),
     approve: async (caller, workflow) => {
       saved.push({ caller, workflow: workflow as Omit<WorkflowRecord, "nodes"> });
+      return true;
     },
   });
   const run = async (sessionId: string, params: unknown) => {
@@ -83,4 +84,37 @@ test("plans that are refused or declined store nothing", async () => {
   expect(await run("b", valid)).toContain("did not approve");
   expect(cards).toHaveLength(2);
   expect(saved).toHaveLength(1);
+});
+
+test("a title with a pipe stays in its own cell", async () => {
+  const cards: string[] = [];
+  const tool = createProposeEpicPlanTool({
+    callerOf: () => ({ workspaceId: "ws", sessionId: "s" }),
+    loadBacklog: async () => ({
+      statuses: backlog.statuses,
+      tasks: [
+        task("TASK-1", "To Do"),
+        { ...task("TASK-1.2", "To Do", "TASK-1"), title: "API | Platform" },
+        task("TASK-1.3", "To Do", "TASK-1"),
+      ],
+    }),
+    hasWorkflow: () => false,
+    approve: async () => true,
+  });
+  const ctx = {
+    ui: {
+      confirm: async (_title: string, message: string) => {
+        cards.push(message);
+        return true;
+      },
+    },
+  };
+  await tool.execute(
+    "id",
+    { parent_task: "TASK-1", edges: [{ task: "TASK-1.2", waits_on: "TASK-1.3" }] },
+    undefined,
+    undefined,
+    ctx as never,
+  );
+  expect(cards[0]?.split("\n")).toContain("| TASK-1.2 | API \\| Platform | TASK-1.3 |");
 });

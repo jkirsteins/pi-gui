@@ -20,7 +20,7 @@ export interface WorkflowToolDeps {
   readonly approve: (
     caller: SessionRef,
     workflow: Omit<WorkflowRecord, "workspaceId" | "sessionId" | "projectWorkspaceId">,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }
 
 interface PlanEdge {
@@ -61,7 +61,8 @@ function cardMessage(concurrency: number, nodes: readonly WorkflowNode[]): strin
   const open = nodes.filter((node) => node.status !== "merged");
   const done = nodes.filter((node) => node.status === "merged");
   const rows = open.map(
-    (node) => `| ${node.taskId} | ${node.title} | ${node.waitsOn.join(", ") || "-"} |`,
+    (node) =>
+      `| ${node.taskId} | ${node.title.replace(/\|/g, "\\|")} | ${node.waitsOn.join(", ") || "-"} |`,
   );
   return [
     `Concurrency: ${concurrency}`,
@@ -156,13 +157,14 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
         return reply(
           "The user did not approve the plan. Nothing was stored. If a reply from them follows as a message, act on it. Otherwise ask what to change.",
         );
-      await deps.approve(caller, {
+      const stored = await deps.approve(caller, {
         id: randomUUID(),
         parentTask: parent.id,
         parentTitle: parent.title,
         concurrency,
         nodes,
       });
+      if (!stored) return reply("This thread already runs a workflow. Nothing was stored.");
       return reply(
         `The user approved the plan. This thread is now the workflow thread of ${parent.id}; pi-gui starts the leads and shows the board. Tell the user and end your turn.`,
       );
