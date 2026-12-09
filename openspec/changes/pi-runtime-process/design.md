@@ -395,6 +395,7 @@ Some items are implementation notes rather than behaviour, and have no scenario 
 | No idle stop; stop only when no thread is unarchived                                                                                                          | P "A process stops only when its last unarchived thread is archived"                                                                  |
 | Clean stop by the runtime: sessions closed (`session_shutdown`, lease released), its own groups ended; main kills and ends groups only after the bounded wait | P "Archiving a task ends its family's process and its children", P "A process stops only when its last unarchived thread is archived" |
 | Quit ends every runtime and their children, a blocked one included                                                                                            | P "Quitting ends every runtime process"                                                                                               |
+| A failed create's process is stopped, and still ended at quit                                                                                                 | P "A process whose first thread failed to start is still stopped"                                                                     |
 | Quit works while a runtime has not started                                                                                                                    | S "The window opens and quits while pi has not started"                                                                               |
 | Runtime output reaches the app's log with a runtime mark                                                                                                      | P "An extension's log line shows with its runtime's mark"                                                                             |
 | Leases held by runtime pids, still exclusive across instances                                                                                                 | P "A session lease is held by the runtime process"                                                                                    |
@@ -434,6 +435,8 @@ Some items are implementation notes rather than behaviour, and have no scenario 
 | Promise                                                                             | Scenarios                                                                                                                               |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Window opens at once from main's catalog; thread and Settings show "Starting pi..." | S "The window opens and quits while pi has not started"                                                                                 |
+| No runtime start at launch or on refresh; stale running shown idle                  | S "The window opens and quits while pi has not started", R "A crash during a turn"                                                      |
+| Actions taken while pi starts wait visibly and run once                             | S "New thread shows Starting pi and starts the thread once pi is ready", S "A slash command sent while pi starts runs once it is ready" |
 | Window keeps reacting, other families keep streaming                                | S "Input works while an extension blocks its family", S "Other families keep streaming"                                                 |
 | "Starting pi..."                                                                    | S "Opening a thread whose runtime is starting", S "Starting covers the whole family and nothing else"                                   |
 | "pi is busy" with Restart pi                                                        | S "The busy text shows until the extension lets go", S "Busy covers the whole family and nothing else"                                  |
@@ -552,3 +555,173 @@ This is large but one coherent change. Splitting it would leave main running som
 Both can be ordered checkpoints of one pull request instead.
 
 Shared MCP servers were split out on the user's decision: they are TASK-214, change `shared-mcp-servers`, which lands first (section 14).
+
+## Review fix round 3
+
+Review of `396681b2` (`.pi/task/review-log.md`, worktree only): 7 BLOCKING findings and 2 NOTEs that the user wants fixed, because they leave a wait with no visible reason. All 9 are accepted; none is refuted. Each was checked against the code at `396681b2`, as listed below. Findings 1 and 2 have one cause and get one fix, and so do the two NOTEs. The plan mostly removes code.
+
+### Findings and evidence
+
+1. **Launch waits on a saved "running" thread.**
+   - Accepted. `refreshState` always awaits `ensureSubscriptionsForSessions` (`app-store.ts` ~3068), even with `loadRuntimes: false`.
+   - That function opens every catalog row whose status is `running` (~3337), which starts its family's runtime.
+   - A row stays `running` when the app quit during a turn.
+2. **A crashed family restarts on an unrelated refresh.**
+   - Accepted, same cause. After a crash, `markSessionInterrupted` marks the thread idle only in main's UI state; the catalog row still says `running`.
+   - The next refresh reopens it through `ensureSubscriptionsForSessions`.
+3. **The interrupted note is neither serialized nor kept on failure.**
+   - Accepted. `run` (`runtime-families.ts` ~355) deletes the marker, then awaits `appendThreadNote`. A second request for the same thread passes the check at once and does not wait for the note.
+   - A failed append, including one to a process that died, drops the note for good.
+4. **Queued attachments moved to the composer are not saved.**
+   - Accepted. `moveQueuedMessagesToDraft` (`app-store.ts` ~5112) sets `composerAttachmentsBySession` directly.
+   - Every other path calls `persistComposerAttachments`, which writes the attachment store and `ui-state.json`.
+5. **An abnormal exit during a stop skips child cleanup.**
+   - Accepted. `handleExit` (~619) ends groups only when `!instance.expected || instance.forced`. A runtime that crashes inside `session_shutdown` after `shutdown` is `expected` and not `forced`, so nobody ends its groups.
+   - The exit code is available: `RuntimeClient` passes `{ code, signal }` to `onExit`, and the router ignores it.
+6. **An archive whose family's process exits during the catalog read throws.**
+   - Accepted. `archived` (~687) reads `family.process` before `await hasUnarchivedThread` and uses it after, without checking it again.
+7. **A failed standalone create orphans its process.**
+   - Accepted. The `catch` in `createSession` (~294) deletes the temporary family. `shutdownAll` lists processes from `families`, so quit no longer sees that process.
+8. **NOTE: New thread during startup.**
+   - Accepted. `deriveModelOnboardingState(undefined, ...)` (`model-onboarding.ts`) treats a missing runtime snapshot as "no models", so Start thread is disabled and the copy says to connect a provider.
+   - During startup the snapshot is missing only because the workspace runtime is not ready.
+9. **NOTE: A slash command during startup.**
+   - Accepted, same cause in the renderer: Send and Enter are refused through `requiresModelSelection`.
+   - In main, `submitComposerToSession` (`app-store-composer.ts` ~514) resolves slash commands from `sessionCommandsBySession`, which is empty until the session has been opened. So accepting the send alone would not run an extension command.
+
+### Fix plan
+
+**Fix A (findings 1, 2): no refresh or launch ever starts a runtime, and the catalog never keeps a stale "running".**
+
+- Delete `ensureSubscriptionsForSessions` and its call in `refreshState`. A refresh only reads main's catalog. Sessions open only through an action on a thread: selecting it, sending to it, or an agent's or schedule's delivery.
+- Add `private async markCatalogIdle(refs: readonly SessionRef[]): Promise<void>` in `app-store.ts`. For each ref whose catalog entry has status `running`, it writes the same entry with `status: "idle"` through `this.catalogStore.sessions.upsertSession`.
+- Call it in two places:
+  - in `initializeInternal`, before the first `refreshState`, with every catalog row whose status is `running`. No runtime runs at launch, so each such row is stale;
+  - in the router's `onProcessLost` for `cause` `crash` or `user`, with the refs that were running. Emit after the write resolves.
+- Rule: catalog status `running` is written only by a live runtime. Main resets it when no runtime can be running it.
+- Proof: S "The window opens and quits while pi has not started", with a saved running row (changed, below), and R "A crash during a turn", with unrelated actions after the crash (changed, below).
+
+**Fix B (finding 3): the note is the first step of the thread's first request, shared by concurrent requests, and is cleared only after it is saved.**
+
+- Add `readonly noteSaves: Map<string, Promise<void>>` to `Instance`.
+- In `run`, for a `ref` whose key is in `family.interrupted`, await `saveNote(family, instance, ref)` before the request. `saveNote` returns `instance.noteSaves.get(key)` if present. Otherwise it creates the promise `instance.client.request("appendThreadNote", [ref, INTERRUPTED_NOTE])`, stores it, and then handles the outcome:
+  - on success, deletes the key from `family.interrupted`;
+  - on a `RuntimeExitedError`, keeps the marker and rejects. The request fails, as any request to an exited process does, and the next process saves the note;
+  - on any other error, logs it, deletes the marker so the thread is not stuck, and resolves;
+  - in every case, deletes the key from `noteSaves`.
+- Every concurrent request for that thread awaits the same promise, so none reaches the process before the note.
+- Proof: R "The note is saved once, before the thread's first request" (changed, below).
+
+**Fix C (finding 4): moved attachments are saved like any composer attachment.**
+
+- In `moveQueuedMessagesToDraft`, after setting `composerAttachmentsBySession`, call `this.persistComposerAttachments(key, next)`, where `next` is the combined list. Do not await it inside the synchronous crash path: attach `.catch(log)`.
+- Proof: R "Queued messages go back to the composer and are not sent" (changed, below).
+
+**Fix D (finding 5): an abnormal exit during a stop gets main's child cleanup.**
+
+- Pass the exit info to the router: `onExit: (info) => this.handleExit(family, instance, info)`.
+- In `handleExit`: `const lost = !instance.expected || instance.forced || info.code !== 0 || info.signal !== null;`.
+- Only a runtime that exits with code 0 has ended its own groups.
+- The thread-facing handling is unchanged: an expected exit is still reported as `stop`, and is not counted as a crash.
+- Proof: P "A process stops only when its last unarchived thread is archived" (changed, below).
+
+**Fix E (finding 6): `archived` re-reads the process after the await.**
+
+- `const instance = family.process; if (!instance) return; this.stopInstance(instance, STOP_BUDGET_MS);`, after `hasUnarchivedThread`. Remove the `family?.process` part of the first guard.
+- Proof: the same changed P scenario.
+
+**Fix F (finding 7): a failed create stops its process instead of forgetting it.**
+
+- In `createSession`'s `catch`: if `temporary.process` exists, call `this.stopInstance(temporary.process, STOP_BUDGET_MS)` and leave the family in `families`. Otherwise delete it as today.
+- The empty family stays in the map, with no refs and no process after its exit. That is a few bytes per failed create, and `processes()` lists only families that have a process.
+- Proof: new P "A process whose first thread failed to start is still stopped".
+
+**Fix G (NOTEs 8, 9): a missing runtime snapshot means "pi is starting". Actions are accepted and run once it is ready.**
+
+- `deriveModelOnboardingState(undefined, ...)` returns:
+  - `waitingForPi: true`, a new field that is `false` otherwise;
+  - `requiresModelSelection: false`;
+  - `hasSelectableModels: false`;
+  - `unselectedModelLabel` and `emptyModelTitle` set to "Starting pi...", with an empty description;
+  - no `notice`.
+
+  So Start thread, Send and Enter are no longer refused, and no provider copy shows.
+
+- `NewThreadView` shows the same status line as a thread (`role="status"`, `data-testid="runtime-status"`, text `t("runtime.starting")`) while `modelOnboarding.waitingForPi`, instead of `ModelOnboardingNoticeBanner`.
+- In `submitComposerToSession`, when `options.userSubmit` is true and the thread exists, `await store.ensureSessionReady(sessionRef)` before slash commands are resolved. Session commands are then known, and the command runs exactly once. During the await the thread view already shows "Starting pi...".
+- The New thread path already waits for its new process inside `createSession`, and shows "Starting pi..." on the New thread surface.
+- Known effect: if the snapshot never loads, for example because the workspace runtime is crash-looping, the surfaces show "Starting pi..." and an action fails with its visible error. They no longer show "connect a provider".
+- Proof: two new S scenarios (below).
+
+### Spec changes (need the user's approval: the specs are frozen after approval)
+
+The edit guard refused these edits in the review stage, so they are written here word for word for the design stage.
+
+**runtime-status, requirement "The window never waits for pi"**: replace its text with:
+
+> The system SHALL open the window at launch without waiting for any runtime process, and SHALL start no runtime process at launch or on a state refresh. Threads and workspaces SHALL come from main's catalog; a thread it lists as running at launch was interrupted and SHALL be shown idle. Runtime-backed content SHALL show "Starting pi..." until its process is ready. Quitting SHALL work while a runtime has not started.
+
+**Changed S "The window opens and quits while pi has not started"** (same command):
+
+- WHEN: "the app has a saved thread A selected whose catalog entry still says running, as after a quit during A's turn, and it launches with the test start gate holding every runtime process before it is ready"
+- THEN: "the window is visible, the sidebar lists A as not running, A's thread view shows "Starting pi...", and Settings shows "Starting pi...""
+- AND: unchanged.
+
+**New runtime-status requirement "An action taken while pi starts waits visibly and runs once"**:
+
+> While the runtime that an action needs is starting, the surface it was taken on SHALL show "Starting pi..." instead of any other reason, and SHALL accept the action. The action SHALL run exactly once when the runtime is ready. This covers starting a thread from New thread and sending a message or slash command in a thread.
+
+- **New S "New thread shows Starting pi and starts the thread once pi is ready"**:
+  - WHEN a provider and model are configured, the app launches with the test start gate holding every runtime process, and a prompt is typed in New thread
+  - THEN New thread shows "Starting pi...", does not show the text "connect a provider", and Start thread is enabled
+  - AND after Start thread is clicked and the gate file is removed, exactly one new thread exists and its prompt gets a reply
+  - Verified by: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "new thread shows Starting pi and starts the thread once pi is ready"`
+- **New S "A slash command sent while pi starts runs once it is ready"**:
+  - WHEN a saved thread A's project extension registers a slash command that records each run, the app launches with the test start gate holding every runtime process, and the command is typed in A's composer and sent with Enter
+  - THEN while the gate file exists A's thread view shows "Starting pi..." and the command has not run
+  - AND after the gate file is removed the command has run exactly once and A's composer is empty
+  - Verified by: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a slash command sent while pi starts runs once it is ready"`
+
+**Changed R "A crash during a turn"** (same command): add a second AND before the existing one.
+
+- WHEN and THEN: unchanged.
+- New AND: "after thread B of another family is selected and sent a message, and a new thread is started from New thread, the app still reports no runtime process for A's family and the sidebar lists A as not running"
+- Last AND: unchanged ("a message sent in A gets a reply, the status disappears, and A's family has a runtime process with a new pid").
+
+**runtime-recovery, requirement "Interrupted turns get one saved note"**: replace its last sentence with:
+
+> A request for that thread SHALL wait until the note is saved, also when several requests arrive together. A note that no process confirmed as saved SHALL be saved by the next process.
+
+**Changed R "The note is saved once, before the thread's first request"** (same command):
+
+- WHEN: "thread A was running when its family's process crashed; two requests for A arrive together and start a new process, which exits before it answers the note; a later request for A starts a third process, which saves the note and then crashes; and a further request for A starts a fourth process"
+- THEN: "neither of the two requests reaches the second process before its note, the third process receives the note for A before A's request, and the fourth process receives no note"
+- AND: unchanged ("a thread of the family that was not running gets no note").
+
+**runtime-recovery, requirement "Queued messages are never sent again on their own"**: change "and their attachments added to the composer's attachments" to "and their attachments added to the composer's attachments and saved like any composer attachment".
+
+**Changed R "Queued messages go back to the composer and are not sent"** (same command):
+
+- WHEN: "thread A is running a turn, has the draft "draft", and has the queued messages "first" and "second", where "second" carries an image attachment, and A's runtime process crashes"
+- THEN: add ", and the composer shows the image attachment".
+- New AND, before the existing one: "after the app quits and launches again, A's composer still shows the image attachment". It comes first because the existing AND clears the composer.
+- Existing AND (the composer is cleared and "barrier" is sent): unchanged, now last.
+
+**Changed P "A process stops only when its last unarchived thread is archived"** (same command):
+
+- WHEN: "on a test clock a family of a lead and a child is hidden and idle for an hour, then the child is archived, then the lead is archived and its process exits on its own with code 0; a second family is archived whose process does not exit before the bounded wait ends; a third family is archived whose process exits with a non-zero code while it stops; and a fourth family's process exits while main reads the catalog after its last thread's archive"
+- THEN: unchanged.
+- AND: "main signals none of the first family's process groups, kills the second family's process and ends its process groups only after its bounded wait, and ends the third family's process groups at its exit"
+- New AND: "the fourth archive completes without an error and asks no process to stop"
+
+**New P "A process whose first thread failed to start is still stopped"**, under "Family processes start on demand and stop when their task is archived":
+
+- WHEN creating a new standalone thread fails with an error from a process that has started, and the app then quits
+- THEN the create rejects with that error, main asks that process to stop, and the process is among those main waits for and kills at quit if it is still alive
+- Verified by: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a process whose first thread failed to start is asked to stop and still ended at quit"`
+
+Totals after these changes: 74 scenarios (runtime-processes 46, runtime-status 9, runtime-recovery 19). Section 13 gains these rows:
+
+- "No runtime start at launch or on refresh; stale running shown idle": S "The window opens and quits while pi has not started", R "A crash during a turn";
+- "Actions taken while pi starts wait visibly and run once": the two new S scenarios;
+- "A failed create's process is stopped": the new P scenario.

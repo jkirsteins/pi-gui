@@ -14,6 +14,7 @@ After a family's process exits unexpectedly, the system SHALL start no new proce
 
 - **WHEN** thread A has a completed exchange and a draft in its composer, and a tool of A's project extension aborts its runtime process during a turn
 - **THEN** A is no longer running, A shows "pi stopped unexpectedly", A's earlier exchange and its draft are still shown, and the app reports no runtime process for A's family
+- **AND** after thread B of another family is selected and sent a message, and a new thread is started from New thread, the app still reports no runtime process for A's family and the sidebar lists A as not running
 - **AND** a message sent in A gets a reply, the status disappears, and A's family has a runtime process with a new pid
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a runtime crash stops the family until its next use and the running turn ends"`
 
@@ -39,7 +40,7 @@ After a family's process exits unexpectedly, the system SHALL start no new proce
 
 ### Requirement: Interrupted turns get one saved note
 
-Each thread that was running when its family's process crashed or was restarted by the user SHALL get the note "Interrupted: the pi runtime stopped unexpectedly". The note SHALL be saved in the thread's session file by the new process, right before that thread's first request in it. It SHALL be saved at most once per interruption, also when the new process crashes again.
+Each thread that was running when its family's process crashed or was restarted by the user SHALL get the note "Interrupted: the pi runtime stopped unexpectedly". The note SHALL be saved in the thread's session file by the new process, right before that thread's first request in it. A request for that thread SHALL wait until the note is saved, also when several requests arrive together. A note that no process confirmed as saved SHALL be saved by the next process.
 
 #### Scenario: The note reaches the model and stays
 
@@ -50,19 +51,20 @@ Each thread that was running when its family's process crashed or was restarted 
 
 #### Scenario: The note is saved once, before the thread's first request
 
-- **WHEN** thread A was running when its family's process crashed, the next request for A starts a new process that crashes right after the note is saved, and a later request for A starts a third process
-- **THEN** the second process receives the note for A before A's request, and the third process receives no note
+- **WHEN** thread A was running when its family's process crashed; two requests for A arrive together and start a new process, which exits before it answers the note; a later request for A starts a third process, which saves the note and then crashes; and a further request for A starts a fourth process
+- **THEN** neither of the two requests reaches the second process before its note, the third process receives the note for A before A's request, and the fourth process receives no note
 - **AND** a thread of the family that was not running gets no note
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "the interrupted note is saved once, before the thread's first request in a new process"`
 
 ### Requirement: Queued messages are never sent again on their own
 
-When a family's process crashes or is restarted by the user, the system SHALL move each of its threads' queued messages into that thread's composer draft: their texts appended to the draft text in queue order, each separated by a blank line, and their attachments added to the composer's attachments. The queue SHALL then be empty. Nothing SHALL be sent until the user sends it.
+When a family's process crashes or is restarted by the user, the system SHALL move each of its threads' queued messages into that thread's composer draft: their texts appended to the draft text in queue order, each separated by a blank line, and their attachments added to the composer's attachments and saved like any composer attachment. The queue SHALL then be empty. Nothing SHALL be sent until the user sends it.
 
 #### Scenario: Queued messages go back to the composer and are not sent
 
-- **WHEN** thread A is running a turn, has the draft "draft", and has the queued messages "first" and "second", and A's runtime process crashes
-- **THEN** A's queue is empty, A's composer holds "draft", "first" and "second" in that order, each separated by a blank line, and the app reports no runtime process for A's family
+- **WHEN** thread A is running a turn, has the draft "draft", and has the queued messages "first" and "second", where "second" carries an image attachment, and A's runtime process crashes
+- **THEN** A's queue is empty, A's composer holds "draft", "first" and "second" in that order, each separated by a blank line, and the app reports no runtime process for A's family, and the composer shows the image attachment
+- **AND** after the app quits and launches again, A's composer still shows the image attachment
 - **AND** after the composer is cleared and the message "barrier" is sent, the scripted model has received exactly one request for A since the crash, and no user message in it is "first" or "second"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "queued messages go back to the composer after a crash and are not sent"`
 

@@ -104,10 +104,17 @@ The system SHALL start a family's runtime process when one of its threads is ope
 
 #### Scenario: A process stops only when its last unarchived thread is archived
 
-- **WHEN** on a test clock a family of a lead and a child is hidden and idle for an hour, then the child is archived, then the lead is archived and its process exits on its own; and a second family is archived whose process does not exit before the bounded wait ends
+- **WHEN** on a test clock a family of a lead and a child is hidden and idle for an hour, then the child is archived, then the lead is archived and its process exits on its own with code 0; a second family is archived whose process does not exit before the bounded wait ends; a third family is archived whose process exits with a non-zero code while it stops; and a fourth family's process exits while main reads the catalog after its last thread's archive
 - **THEN** no stop is asked during the hour or after the child's archive, and exactly one stop is asked after the lead's archive
-- **AND** main signals none of the first family's process groups, and kills the second family's process and ends its process groups only after its bounded wait
+- **AND** main signals none of the first family's process groups, kills the second family's process and ends its process groups only after its bounded wait, and ends the third family's process groups at its exit
+- **AND** the fourth archive completes without an error and asks no process to stop
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a family's process stops only when its last unarchived thread is archived"`
+
+#### Scenario: A process whose first thread failed to start is still stopped
+
+- **WHEN** creating a new standalone thread fails with an error from a process that has started, and the app then quits
+- **THEN** the create rejects with that error, main asks that process to stop, and the process is among those main waits for and kills at quit if it is still alive
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "a process whose first thread failed to start is asked to stop and still ended at quit"`
 
 #### Scenario: Work for a stopped family starts its process
 

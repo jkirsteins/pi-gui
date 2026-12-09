@@ -24,14 +24,32 @@ The system SHALL keep the window reacting to input, and threads of other familie
 
 ### Requirement: The window never waits for pi
 
-The system SHALL open the window at launch without waiting for any runtime process. Threads and workspaces SHALL come from main's own catalog. Content that needs a runtime process SHALL show "Starting pi..." until that process is ready: a thread's view for its family's process, and Settings for the workspace runtime. Quitting SHALL work while a runtime process has not started.
+The system SHALL open the window at launch without waiting for any runtime process, and SHALL start no runtime process at launch or on a state refresh. Threads and workspaces SHALL come from main's catalog; a thread it lists as running at launch was interrupted and SHALL be shown idle. Runtime-backed content SHALL show "Starting pi..." until its process is ready. Quitting SHALL work while a runtime has not started.
 
 #### Scenario: The window opens and quits while pi has not started
 
-- **WHEN** the app has a saved thread A selected, and it launches with the test start gate holding every runtime process before it is ready
-- **THEN** the window is visible, the sidebar lists A, A's thread view shows "Starting pi...", and Settings shows "Starting pi..."
+- **WHEN** the app has a saved thread A selected whose catalog entry still says running, as after a quit during A's turn, and it launches with the test start gate holding every runtime process before it is ready
+- **THEN** the window is visible, the sidebar lists A as not running, A's thread view shows "Starting pi...", and Settings shows "Starting pi..."
 - **AND** quitting the app while the gate is still held makes the app exit, and none of the runtime pids the app reported is alive afterwards
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "the window opens and quit works while pi has not started"`
+
+### Requirement: An action taken while pi starts waits visibly and runs once
+
+While the runtime that an action needs is starting, the surface it was taken on SHALL show "Starting pi..." instead of any other reason, and SHALL accept the action. The action SHALL run exactly once when the runtime is ready. This covers starting a thread from New thread and sending a message or slash command in a thread.
+
+#### Scenario: New thread shows Starting pi and starts the thread once pi is ready
+
+- **WHEN** a provider and model are configured, the app launches with the test start gate holding every runtime process, and a prompt is typed in New thread
+- **THEN** New thread shows "Starting pi...", does not show the text "connect a provider", and Start thread is enabled
+- **AND** after Start thread is clicked and the gate file is removed, exactly one new thread exists and its prompt gets a reply
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "new thread shows Starting pi and starts the thread once pi is ready"`
+
+#### Scenario: A slash command sent while pi starts runs once it is ready
+
+- **WHEN** a saved thread A's project extension registers a slash command that records each run, the app launches with the test start gate holding every runtime process, and the command is typed in A's composer and sent with Enter
+- **THEN** while the gate file exists A's thread view shows "Starting pi..." and the command has not run
+- **AND** after the gate file is removed the command has run exactly once and A's composer is empty
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a slash command sent while pi starts runs once it is ready"`
 
 ### Requirement: A busy family shows "pi is busy"
 
