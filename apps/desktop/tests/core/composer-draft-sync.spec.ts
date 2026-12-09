@@ -7,8 +7,13 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  releaseMainIpc,
   selectSession,
+  slowMainIpc,
+  waitForMainIpcCalls,
 } from "../helpers/electron-app";
+import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
+import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 import { desktopIpc } from "../../contracts/ipc";
 
 interface TestDraftWriteControl {
@@ -388,6 +393,13 @@ test("a slow send that fails keeps its text and its error", async () => {
     initialWorkspaces: [workspacePath],
     testMode: "background",
   });
+  type SendControl = { events: string[]; release: () => void };
+  const readEvents = () =>
+    harness.electronApp.evaluate(
+      () =>
+        (globalThis as typeof globalThis & { __PI_TEST_SEND_CONTROL?: SendControl })
+          .__PI_TEST_SEND_CONTROL?.events ?? [],
+    );
 
   try {
     const window = await harness.firstWindow();
@@ -398,23 +410,28 @@ test("a slow send that fails keeps its text and its error", async () => {
         const handlers = (
           ipcMain as typeof ipcMain & { readonly _invokeHandlers?: Map<string, InvokeHandler> }
         )._invokeHandlers;
-        const events: string[] = [];
+        let release = () => {};
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const control: SendControl = { events: [], release };
         (
-          globalThis as typeof globalThis & { __PI_TEST_SEND_EVENTS?: string[] }
-        ).__PI_TEST_SEND_EVENTS = events;
+          globalThis as typeof globalThis & { __PI_TEST_SEND_CONTROL?: SendControl }
+        ).__PI_TEST_SEND_CONTROL = control;
         const submit = handlers?.get(channels.submit);
         const draft = handlers?.get(channels.draft);
         if (!submit || !draft) throw new Error("Expected composer IPC handlers");
         ipcMain.removeHandler(channels.submit);
         ipcMain.handle(channels.submit, async (...args) => {
-          events.push("submit");
           const result = await submit(...args);
-          await new Promise((resolve) => setTimeout(resolve, 1000));
+          control.events.push("submit:handled");
+          await released;
+          control.events.push("submit:replied");
           return result;
         });
         ipcMain.removeHandler(channels.draft);
-        ipcMain.handle(channels.draft, async (...args) => {
-          events.push(`draft:${String(args[1])}`);
+        ipcMain.handle(channels.draft, (...args) => {
+          control.events.push(`draft:${String(args[1])}`);
           return draft(...args);
         });
       },
@@ -425,22 +442,68 @@ test("a slow send that fails keeps its text and its error", async () => {
     await composer.fill("/name");
     await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe("/name");
     await window.getByTestId("send").click();
-    await expect(window.getByText("Add a thread title after /name.")).toBeVisible({
-      timeout: 15_000,
-    });
-    await window.waitForTimeout(1000);
+    await expect.poll(readEvents).toContain("submit:handled");
+    // A 400 ms renderer timer fires after the composer's 350 ms draft-save timer that the click
+    // could have started, and the ping reaches main after any save that timer sent.
+    await window.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    await window.evaluate(() => globalThis.window.piApp?.ping());
+    const afterSubmit = (await readEvents()).slice((await readEvents()).indexOf("submit:handled"));
+    expect(afterSubmit).not.toContain("draft:");
 
+    await harness.electronApp.evaluate(() =>
+      (
+        globalThis as typeof globalThis & { __PI_TEST_SEND_CONTROL?: SendControl }
+      ).__PI_TEST_SEND_CONTROL?.release(),
+    );
+    await expect.poll(readEvents).toContain("submit:replied");
     await expect(composer).toHaveValue("/name");
     await expect(window.getByText("Add a thread title after /name.")).toBeVisible();
     expect((await getDesktopState(window)).composerDraft).toBe("/name");
-    const events = await harness.electronApp.evaluate(
-      () =>
-        (globalThis as typeof globalThis & { __PI_TEST_SEND_EVENTS?: string[] })
-          .__PI_TEST_SEND_EVENTS ?? [],
-    );
-    const afterSend = events.slice(events.indexOf("submit") + 1);
-    expect(afterSend).not.toContain("draft:");
+    await window.evaluate(() => globalThis.window.piApp?.ping());
+    expect(await readEvents()).not.toContain("draft:");
   } finally {
     await harness.close();
+  }
+});
+
+test("a draft save sent before a send does not bring the sent text back", async () => {
+  test.setTimeout(60_000);
+  const userDataDir = await makeUserDataDir();
+  const model = await startScriptedOpenAiServer(() => ({ text: "Reply done" }));
+  const agentDir = await seedScriptedModelAgentDir(userDataDir, model.baseUrl);
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [await makeWorkspace("composer-late-draft")],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Late draft");
+    const channel = desktopIpc.updateComposerDraft;
+    await slowMainIpc(harness, { channels: [channel], hold: true });
+    const composer = window.getByTestId("composer");
+    await composer.fill("sent text");
+    await waitForMainIpcCalls(harness, channel, 1);
+    await window.getByTestId("send").click();
+    await expect(window.getByTestId("transcript")).toContainText("Reply done");
+
+    await releaseMainIpc(harness, channel);
+    // A window action queued after the released save runs only once that save has run.
+    await window.evaluate(async () => {
+      const app = globalThis.window.piApp!;
+      await app.setThreadGrouping((await app.getState()).threadGrouping);
+    });
+    expect((await getDesktopState(window)).composerDraft).toBe("");
+    await expect(composer).toHaveValue("");
+
+    await composer.fill("typed after the send");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("typed after the send");
+  } finally {
+    await harness.close();
+    await model.close();
   }
 });

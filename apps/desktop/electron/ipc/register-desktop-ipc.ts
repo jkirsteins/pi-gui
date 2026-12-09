@@ -30,6 +30,8 @@ import type { ThemeManager } from "../platform/theme-manager";
 import type { WindowOwner } from "../windows/window-owner";
 import type { PendingComposerDraftFlusher } from "../windows/pending-draft-flush";
 import { WorkbenchRequests, type WorkbenchOwner } from "./workbench-requests";
+import { ComposerSendOrder, expectOptionalComposerSendStamp } from "./composer-send-order";
+import { sessionKey } from "@pi-gui/session-driver";
 import type { DesktopExtensionViewOwner } from "../extensions/extension-view-owner";
 import { registerExtensionViewRequests } from "./extension-view-requests";
 import { registerBacklogRequests, type BacklogRequestsOwner } from "./backlog-requests";
@@ -998,28 +1000,47 @@ export function registerDesktopIpc({
     },
     (requestId, { contents }) => owners.composerDraftFlush.acknowledge(contents, requestId),
   );
-  ipcMain.handle(desktopIpc.updateComposerDraft, (event, rawDraft: unknown, rawTarget: unknown) => {
-    // A debounced write can arrive after the window selected another task, so it names its own.
-    const target = expectSessionTarget(rawTarget);
-    return run(event, () =>
-      windows.withComposerDraftPersistOrigin(event.sender, () =>
-        owners.conversation.updateComposerDraft(target, expectString(rawDraft, "composerDraft")),
-      ),
-    );
-  });
-  ipcMain.handle(desktopIpc.submitComposer, (event, rawText: unknown, rawOptions: unknown) => {
-    const target = windows.targetForSender(event.sender);
-    const text = expectString(rawText, "text");
-    const options = expectOptionalDeliverOptions(rawOptions);
-    // Ordinary prompts, skills and prompt templates target a captured session and may await
-    // the entire turn. Keep that wait outside the window queue so selection and other windows
-    // stay usable. Local and extension commands can change selection (for example an
-    // extension creating a child session), so retain their serialized sender-view context.
-    const dispatch = owners.conversation.composerSubmitNeedsSenderView(target, text)
-      ? run
-      : immediate;
-    return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
-  });
+  const composerSendOrder = new ComposerSendOrder();
+  ipcMain.handle(
+    desktopIpc.updateComposerDraft,
+    (event, rawDraft: unknown, rawTarget: unknown, rawStamp: unknown) => {
+      // A debounced write can arrive after the window selected another task, so it names its own.
+      const target = expectSessionTarget(rawTarget);
+      const stamp = expectOptionalComposerSendStamp(rawStamp);
+      return run(event, () =>
+        composerSendOrder.sentBeforeSend(event.sender, stamp, sessionKey(target))
+          ? owners.state.getStateForView(windows.viewForSender(event.sender))
+          : windows.withComposerDraftPersistOrigin(event.sender, () =>
+              owners.conversation.updateComposerDraft(
+                target,
+                expectString(rawDraft, "composerDraft"),
+              ),
+            ),
+      );
+    },
+  );
+  ipcMain.handle(
+    desktopIpc.submitComposer,
+    (event, rawText: unknown, rawOptions: unknown, rawStamp: unknown) => {
+      const target = windows.targetForSender(event.sender);
+      const text = expectString(rawText, "text");
+      const options = expectOptionalDeliverOptions(rawOptions);
+      if (target)
+        composerSendOrder.noteSend(
+          event.sender,
+          expectOptionalComposerSendStamp(rawStamp),
+          sessionKey(target),
+        );
+      // Ordinary prompts, skills and prompt templates target a captured session and may await
+      // the entire turn. Keep that wait outside the window queue so selection and other windows
+      // stay usable. Local and extension commands can change selection (for example an
+      // extension creating a child session), so retain their serialized sender-view context.
+      const dispatch = owners.conversation.composerSubmitNeedsSenderView(target, text)
+        ? run
+        : immediate;
+      return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
+    },
+  );
   // Card buttons carry extension-authored data, so only the app's own frame may send them.
   handleMainFrame(
     desktopIpc.runExtensionAction,

@@ -26,11 +26,7 @@ import {
   parseComposerCommand,
   resolveRuntimeSlashCommand,
 } from "../../contracts/composer-commands";
-import {
-  appendQueuedUserMessage,
-  appendUserMessage,
-  clearActiveAssistantMessage,
-} from "./app-store-timeline";
+import { appendQueuedUserMessage, appendUserMessage } from "./app-store-timeline";
 import {
   cloneComposerAttachments,
   makeActivityItem,
@@ -515,9 +511,10 @@ async function submitComposerToSession(
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const key = sessionKey(sessionRef);
-  // The user's submit waits for the thread's process, so its session commands are known and a
-  // slash command runs once it is ready.
-  if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
+  // A slash command waits for the thread's process, so its session commands are known and it
+  // runs once the process is ready. Other text shows in the thread first; its send waits in the
+  // driver.
+  if (options.userSubmit === true && text.startsWith("/") && store.sessionFromState(sessionRef)) {
     await store.ensureSessionReady(sessionRef);
   }
   const runtime = store.runtimeForWorkspace(sessionRef.workspaceId);
@@ -640,7 +637,7 @@ async function submitComposerToSession(
     };
 
     if (isRunning && !resolvedRuntimeSlashCommand) {
-      return queueForRunningTurn();
+      return await queueForRunningTurn();
     }
 
     if (resolvedRuntimeSlashCommand?.source === "extension") {
@@ -860,7 +857,6 @@ async function deliverBackgroundInstruction(
     instruction,
   );
   store.publishSelectedTranscriptFor(sessionRef);
-  clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
   try {
     await store.driver.sendUserMessage(sessionRef, {
@@ -915,7 +911,6 @@ async function sendMessageToSession(
         toTranscriptAttachments(attachments),
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
-  clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
   store.conversationState.composerDraftsBySession.delete(key);
   if (!shell) {

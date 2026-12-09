@@ -1,3 +1,4 @@
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -9,6 +10,7 @@ import {
   makeWorkspace,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { createSessionFileBeside, sessionFilePathFromCatalog } from "../helpers/session-file";
 import { installRuntimeFixtureExtension } from "../helpers/runtime-process-fixture";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import {
@@ -22,6 +24,8 @@ interface Rig {
   readonly harness: DesktopHarness;
   readonly window: Page;
   readonly model: ScriptedOpenAiServer;
+  readonly dir: string;
+  readonly userDataDir: string;
 }
 
 /** Replies by directive: `tool <name> <json args>` runs a tool and then reports its result. */
@@ -67,7 +71,7 @@ async function setUp(): Promise<Rig> {
     testMode: "background",
     envOverrides: { RT_FIXTURE_DIR: join(dir) },
   });
-  return { harness, window: await harness.firstWindow(), model };
+  return { harness, window: await harness.firstWindow(), model, dir, userDataDir };
 }
 
 async function tearDown(rig: Rig): Promise<void> {
@@ -94,7 +98,17 @@ async function replyGreen(rig: Rig): Promise<void> {
   const { window, model } = rig;
   await window.getByTestId("composer").click();
   await window.keyboard.type("green please");
+  await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe("green please");
+  const hold = join(rig.dir, "hold-runtime");
+  await writeFile(hold, "");
+  await expect
+    .poll(async () => (await readFile(join(rig.dir, "holds.log"), "utf8").catch(() => "")).length)
+    .toBeGreaterThan(0);
   await window.keyboard.press("Enter");
+  await expect(window.getByTestId("transcript")).toContainText("green please");
+  await expect(window.locator("[data-question-card]")).toBeVisible();
+  expect(model.requests.length).toBe(1);
+  await rm(hold);
 
   await expect(window.locator("[data-question-card]")).toHaveCount(0);
   await expect(window.getByTestId("transcript")).toContainText("green please");
@@ -112,16 +126,25 @@ test("a thread waiting on a question stays running when the window regains focus
   try {
     const { harness, window } = rig;
     await openCard(rig);
+    const state = await getDesktopState(window);
+    const askingFile = await sessionFilePathFromCatalog(rig.userDataDir, {
+      workspaceId: state.selectedWorkspaceId,
+      sessionId: state.selectedSessionId,
+    });
+    await createSessionFileBeside(askingFile, "cli-created-session.jsonl", [
+      { role: "user", text: "hello from the pi CLI" },
+    ]);
     await harness.electronApp.evaluate(({ BrowserWindow }) => {
       for (const win of BrowserWindow.getAllWindows()) win.emit("focus");
     });
-    const syncedStatus = await window.evaluate(async () => {
-      const synced = await globalThis.window.piApp?.syncCurrentWorkspace();
-      return synced?.workspaces
-        .find((workspace) => workspace.id === synced.selectedWorkspaceId)
-        ?.sessions.find((session) => session.id === synced.selectedSessionId)?.status;
-    });
-    expect(syncedStatus).toBe("running");
+    // The focus sync is the only thing that lists the file written outside the app.
+    await expect
+      .poll(async () => {
+        const next = await getDesktopState(window);
+        return next.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)?.sessions
+          .length;
+      })
+      .toBe(2);
     expect(await selectedThreadStatus(window)).toBe("running");
     await expect(window.locator("[data-question-card]")).toContainText("or type a reply below");
     await replyGreen(rig);
