@@ -811,6 +811,8 @@ export class DesktopAppStore {
   }
 
   private startupSyncTargets: [string, string | undefined][] = [];
+  /** The saved selection, for threads the catalog lists only after the startup scan. */
+  private startupSelection: { selectedWorkspaceId?: string; selectedSessionId?: string } = {};
 
   /** Syncs the startup workspaces in the background, then refreshes the state. */
   private startStartupSync(): void {
@@ -822,7 +824,14 @@ export class DesktopAppStore {
           this.syncStartupWorkspace(workspacePath, displayName),
         ),
       );
+      const saved = this.startupSelection;
+      const keepSaved =
+        !this.state.selectedSessionId &&
+        Boolean(saved.selectedSessionId) &&
+        (!this.state.selectedWorkspaceId ||
+          this.state.selectedWorkspaceId === saved.selectedWorkspaceId);
       await this.refreshState({
+        ...(keepSaved ? saved : {}),
         refreshWorktrees: true,
         hydrateSelectedSession: false,
         markSelectedSessionViewed: false,
@@ -2766,7 +2775,17 @@ export class DesktopAppStore {
           pinned: false,
         });
       }
-      this.startupSyncTargets = [...workspacesToSync.entries()];
+      // An unavailable folder is reported at once; only the scan waits for the runtime.
+      this.startupSyncTargets = [];
+      for (const [workspacePath, displayName] of workspacesToSync) {
+        const unavailable = await this.unavailableStartupWorkspace(workspacePath);
+        if (unavailable) startupDiagnostics.push(unavailable);
+        else this.startupSyncTargets.push([workspacePath, displayName]);
+      }
+      this.startupSelection = {
+        selectedWorkspaceId: persisted.selectedWorkspaceId,
+        selectedSessionId: persisted.selectedSessionId,
+      };
 
       await this.refreshState({
         selectedWorkspaceId: persisted.selectedWorkspaceId,
@@ -2912,15 +2931,28 @@ export class DesktopAppStore {
     }
   }
 
+  private async unavailableStartupWorkspace(
+    workspacePath: string,
+  ): Promise<StartupDiagnostic | undefined> {
+    try {
+      if (!(await stat(workspacePath)).isDirectory()) {
+        throw new Error("Path is not a directory.");
+      }
+      return undefined;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(
+        `[app-store] workspace unavailable during startup: ${workspacePath}: ${message}`,
+      );
+      return { scope: "workspace", workspacePath, message };
+    }
+  }
+
   private async syncStartupWorkspace(
     workspacePath: string,
     displayName: string | undefined,
   ): Promise<StartupDiagnostic | undefined> {
     try {
-      const workspaceStat = await stat(workspacePath);
-      if (!workspaceStat.isDirectory()) {
-        throw new Error("Path is not a directory.");
-      }
       await this.driver.syncWorkspace(workspacePath, displayName);
       return undefined;
     } catch (error) {
