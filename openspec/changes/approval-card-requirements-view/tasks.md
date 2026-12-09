@@ -162,3 +162,49 @@ No spec scenario changes in this round. design.md decision 3 is already updated 
 - [x] R2.2 Run `pnpm check` from the repository root. Commit and push.
 
 Not in this round: the reviewer's NOTE on tab-outline.tsx (a standalone option and a group wrapper can share a React key). R2 does not touch that file, so it stays out of this last round and goes to the backlog.
+
+## Review fix round 3
+
+No spec scenario changes in this round. This round fixes one finding only.
+
+- [x] R3.1 CRLF spec files. `specOutline()` in `plugins/lifecycle/src/ask.ts` splits each spec file on `"\n"`, so in a CRLF file every line keeps a trailing carriage return. The fence pattern from R2.1 ends in `(.*)$`, and `.` does not match a carriage return, so no fence is seen and a literal heading inside a fence is dropped. The carriage returns also end up in the outline texts.
+
+  Test first. In `plugins/lifecycle/test/ask.test.ts`, add the test "a CRLF spec keeps headings inside fences and has no carriage returns in the outline". Write `specs/example/spec.md` with `change()` as the lines below joined by `"\r\n"`, where "(blank)" is an empty line and the two fence lines start with three spaces. Keep the joined text in a `const crlfSpec`.
+
+  ````text
+  # Spec Delta
+  (blank)
+  ## Purpose
+  (blank)
+  Shows a Markdown example:
+  (blank)
+     ```markdown
+  ## Purpose
+     ```
+  (blank)
+  ## MODIFIED Requirements
+  (blank)
+  ### Requirement: Real requirement
+  (blank)
+  The system SHALL work.
+  (blank)
+  #### Scenario: Real scenario
+  (blank)
+  - **WHEN** asked
+  - **THEN** it works
+  (blank)
+  ````
+
+  Assert, with `const outline = specOutline(dir)`:
+  - `outline.groups[0].markdown` equals these five lines joined by `"\n"`: "Shows a Markdown example:", an empty line, the opening fence line with its three spaces, "## Purpose", and the closing fence line with its three spaces.
+  - `outline.groups[0].items` deep-equals `[{ title: "Real requirement", badge: "Modified", markdown: "The system SHALL work.", details: [{ title: "Real scenario", markdown: "- **WHEN** asked\n- **THEN** it works" }] }]`.
+  - `JSON.stringify(outline)` does not contain `"\\r"` (no carriage return anywhere in the outline).
+  - The Specs tab of `designTabs(dir)` keeps the file as it is: its `markdown` equals `"# example\n\n" + crlfSpec.trimEnd()`.
+
+  It fails today on the first assertion: the group text keeps carriage returns and loses the inner "## Purpose" line.
+
+  Fix: in `specOutline()`, change `readFileSync(path, "utf8").split("\n")` to `readFileSync(path, "utf8").split(/\r?\n/)`. Change nothing else. After the split no line has a trailing carriage return, and the texts are joined with `"\n"`, so none leaks into texts or titles. The op, Purpose, requirement and scenario patterns already end in `\s*$`, so they read the same lines as before. `designTabs()` builds the Specs tab markdown from its own `readFileSync`, which this change does not touch.
+
+  Verify: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a CRLF spec keeps headings inside fences and has no carriage returns in the outline"`, then `node --test plugins/lifecycle/test/ask.test.ts`, then from the repository root `node /tmp/pi-pr60-review.XYn6hZ/crlf-fence.mjs`, `nested-fence.mjs` and `fence.mjs` in the same folder (each exits 0 if the folder still exists; they need a git checkout because they run `git show`). I spiked this exact change in a local clone at 285022d4: this test, the three reviewer scripts and all 17 ask.test.ts tests passed.
+
+- [x] R3.2 Run `pnpm check` from the repository root. Commit and push.

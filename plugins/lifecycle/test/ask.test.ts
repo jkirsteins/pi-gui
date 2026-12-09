@@ -422,3 +422,46 @@ test("a fence closes only on a marker of the same kind and length", () => {
     );
   }
 });
+
+test("a CRLF spec keeps headings inside fences and has no carriage returns in the outline", () => {
+  const crlfSpec = [
+    "# Spec Delta",
+    "",
+    "## Purpose",
+    "",
+    "Shows a Markdown example:",
+    "",
+    "   ```markdown",
+    "## Purpose",
+    "   ```",
+    "",
+    "## MODIFIED Requirements",
+    "",
+    "### Requirement: Real requirement",
+    "",
+    "The system SHALL work.",
+    "",
+    "#### Scenario: Real scenario",
+    "",
+    "- **WHEN** asked",
+    "- **THEN** it works",
+    "",
+  ].join("\r\n");
+  const dir = change({ "specs/example/spec.md": crlfSpec });
+  const outline = specOutline(dir);
+  assert.equal(
+    outline.groups[0]!.markdown,
+    ["Shows a Markdown example:", "", "   ```markdown", "## Purpose", "   ```"].join("\n"),
+  );
+  assert.deepEqual(outline.groups[0]!.items, [
+    {
+      title: "Real requirement",
+      badge: "Modified",
+      markdown: "The system SHALL work.",
+      details: [{ title: "Real scenario", markdown: "- **WHEN** asked\n- **THEN** it works" }],
+    },
+  ]);
+  assert.ok(!JSON.stringify(outline).includes("\\r"));
+  const specs = designTabs(dir).find((tab) => tab.label.startsWith("Specs"));
+  assert.equal(specs?.markdown, `# example\n\n${crlfSpec.trimEnd()}`);
+});

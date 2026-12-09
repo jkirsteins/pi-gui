@@ -102,7 +102,7 @@ export function specOutline(changeDir: string): DesignOutline {
       let section = "";
       let fence: string | undefined;
       let titleSeen = false;
-      for (const line of readFileSync(path, "utf8").split("\n")) {
+      for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
         const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
         if (fence === undefined) {
           if (marker) fence = marker[1];
