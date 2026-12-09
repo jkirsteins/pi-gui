@@ -103,6 +103,8 @@ interface Instance {
    * after its leader exits: processes it left in the background are still in it.
    */
   readonly childGroups: Map<number, number>;
+  /** The interrupted note being saved in this process, by thread: every request waits for it. */
+  readonly noteSaves: Map<string, Promise<void>>;
   /** Resolves when the process has exited. */
   readonly exited: Promise<void>;
   markExited(): void;
@@ -352,16 +354,34 @@ export class RuntimeRouter {
       : await this.ensureProcess(family);
     this.pushConfig(instance, ref);
     const key = ref ? sessionKeyOf(ref) : undefined;
-    if (ref && key && family.interrupted.has(key)) {
-      // Removed first, so the note is saved at most once, also if this process crashes next.
-      family.interrupted.delete(key);
-      await instance.client
-        .request("appendThreadNote", [ref, INTERRUPTED_NOTE])
-        .catch((error: unknown) => this.options.log?.("saving the interrupted note failed", error));
-    }
+    if (ref && key && family.interrupted.has(key)) await this.saveNote(family, instance, ref);
     const result = await instance.client.request<T>(method, params, options);
     if (family.kind === "workspace") family.crashCount = 0;
     return result;
+  }
+
+  /**
+   * Saves the interrupted note before the thread's first request in this process; concurrent
+   * requests share one save. The marker is cleared only once the note is saved, so a process that
+   * exits first leaves it for the next one. Any other failure is logged and not retried.
+   */
+  private saveNote(family: Family, instance: Instance, ref: SessionRef): Promise<void> {
+    const key = sessionKeyOf(ref);
+    const pending = instance.noteSaves.get(key);
+    if (pending) return pending;
+    const save = instance.client.request("appendThreadNote", [ref, INTERRUPTED_NOTE]).then(
+      () => {
+        family.interrupted.delete(key);
+      },
+      (error: unknown) => {
+        if (error instanceof RuntimeExitedError) throw error;
+        this.options.log?.("saving the interrupted note failed", error);
+        family.interrupted.delete(key);
+      },
+    );
+    const settled = save.finally(() => instance.noteSaves.delete(key));
+    instance.noteSaves.set(key, settled);
+    return settled;
   }
 
   private runningProcess(family: Family): Instance {
@@ -510,6 +530,7 @@ export class RuntimeRouter {
       nextPing: 1,
       startError: undefined,
       childGroups: new Map(),
+      noteSaves: new Map(),
       ...exitSignal(),
     };
     (instance as { client: RuntimeClient }).client = new RuntimeClient({
