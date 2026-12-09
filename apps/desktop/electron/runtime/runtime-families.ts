@@ -688,9 +688,12 @@ export class RuntimeRouter {
   async archived(ref: SessionRef): Promise<void> {
     const key = this.familyKeyOf(ref);
     const family = this.families.get(key);
-    if (!family?.process || !this.options.hasUnarchivedThread) return;
+    if (!family || !this.options.hasUnarchivedThread) return;
     if (await this.options.hasUnarchivedThread(key)) return;
-    this.stopInstance(family.process, STOP_BUDGET_MS);
+    // The process may have exited while the catalog was read.
+    const instance = family.process;
+    if (!instance) return;
+    this.stopInstance(instance, STOP_BUDGET_MS);
   }
 
   /**

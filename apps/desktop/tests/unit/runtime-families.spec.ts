@@ -54,6 +54,8 @@ class FakeProcess implements RuntimeProcessHandle {
   readonly killed: string[] = [];
   answerPings = true;
   answerShutdown = true;
+  /** The exit code of a process that exits after `shutdown`. */
+  shutdownExitCode = 0;
   readonly held = new Map<number, () => void>();
   private deliver: (message: unknown) => void = () => undefined;
   private exitHandlers: ((info: { code: number | null; signal: string | null }) => void)[] = [];
@@ -119,19 +121,28 @@ class FakeProcess implements RuntimeProcessHandle {
       const n = message.n as number;
       queueMicrotask(() => this.deliver({ kind: "pong", n }));
     } else if (message.kind === "shutdown" && this.answerShutdown) {
-      this.exit(0, null);
+      this.exit(this.shutdownExitCode, null);
     } else if (message.kind === "request") {
       const request = { id: message.id!, method: message.method!, params: message.params! };
       this.requests.push(request);
       this.world.onRequest?.(this, request);
       const respond = (): void => {
         queueMicrotask(() =>
-          this.deliver({
-            kind: "response",
-            id: request.id,
-            ok: true,
-            value: this.world.answer(request.method, request.params),
-          }),
+          this.deliver(
+            this.world.failMethods.has(request.method)
+              ? {
+                  kind: "response",
+                  id: request.id,
+                  ok: false,
+                  error: { name: "Error", message: `${request.method} failed` },
+                }
+              : {
+                  kind: "response",
+                  id: request.id,
+                  ok: true,
+                  value: this.world.answer(request.method, request.params),
+                },
+          ),
         );
       };
       if (this.world.holdMethods.has(request.method) || this.world.holdWhen?.(this, request)) {
@@ -168,6 +179,10 @@ class World {
   }
   readonly spawned: { kind: string; label: string; process: FakeProcess }[] = [];
   readonly holdMethods = new Set<string>();
+  /** Methods the processes answer with an error. */
+  readonly failMethods = new Set<string>();
+  /** While set, main's catalog read in `hasUnarchivedThread` waits for it. */
+  catalogRead: Promise<void> | undefined;
   gated = false;
   nextPid = 100;
   readonly links = new Map<string, string>();
@@ -231,10 +246,12 @@ class World {
           this.queued.delete(keyOf(id));
         }
       },
-      hasUnarchivedThread: async (familyKey) =>
-        [...this.threads].some(
+      hasUnarchivedThread: async (familyKey) => {
+        await this.catalogRead;
+        return [...this.threads].some(
           (id) => !this.archived.has(id) && this.router.familyKeyOf(ref(id)) === familyKey,
-        ),
+        );
+      },
       onEvent: async (event) => {
         this.events.push(event);
       },
@@ -403,6 +420,32 @@ test("a family's process stops only when its last unarchived thread is archived"
   await elapse(world, 200);
   expect(otherFamily!.killed).toEqual(["SIGKILL"]);
   expect(world.signals).toEqual([800]);
+
+  // A family whose process exits with a non-zero code while it stops: its groups are ended.
+  await open(world, "third");
+  const third = current(world);
+  third.shutdownExitCode = 9;
+  world.call(third, "runtime.childStarted", [900]);
+  world.table.push({ pid: 900, pgid: 900, startTime: startedAt(0) });
+  await flush();
+  await archive(world, "third");
+  expect(shutdowns(third)).toBe(1);
+  expect(third.exited).toBe(true);
+  expect(world.signals).toEqual([800, 900]);
+
+  // A family whose process exits while main reads the catalog after its last thread's archive.
+  await open(world, "fourth");
+  const fourth = current(world);
+  let readCatalog!: () => void;
+  world.catalogRead = new Promise((resolve) => (readCatalog = resolve));
+  world.archived.add("fourth");
+  const archiving = router.archived(ref("fourth"));
+  await flush();
+  fourth.crash();
+  await flush();
+  readCatalog();
+  await expect(archiving).resolves.toBeUndefined();
+  expect(shutdowns(fourth)).toBe(0);
 });
 
 test("work for a thread of a stopped family starts the family's process", async () => {
@@ -554,32 +597,51 @@ test("a crash ends the family's work and starts no process until the family is u
 
 test("the interrupted note is saved once, before the thread's first request in a new process", async () => {
   const world = new World();
-  const router = world.makeRouter();
+  const router = world.makeRouter({ crashLimit: 10 });
   world.links.set(keyOf("idle"), "a");
   await open(world, "a", "idle");
   world.running.add(keyOf("a"));
   world.processes()[0]!.crash();
   await flush();
 
-  // The second process crashes right after the note is saved, while the request is open.
+  // Two requests arrive together; the second process exits before it answers the note.
   world.holdWhen = (process, request) =>
-    process === world.processes()[1] && request.method === "openSession";
+    process === world.processes()[1] && request.method === "appendThreadNote";
+  const together = [
+    router.request(ref("a"), "openSession", [ref("a")]),
+    router.request(ref("a"), "sendUserMessage", [ref("a"), { text: "hi" }]),
+  ];
+  const rejected = together.map((request) =>
+    expect(request).rejects.toMatchObject({ code: "RUNTIME_EXITED" }),
+  );
+  await flush();
+  const second = world.processes()[1]!;
+  expect(second.methods()).toEqual(["appendThreadNote"]);
+  second.crash();
+  await Promise.all(rejected);
+  expect(second.methods()).toEqual(["appendThreadNote"]);
+  await flush();
+
+  // The third process saves the note, then crashes while A's request is open.
+  world.holdWhen = (process, request) =>
+    process === world.processes()[2] && request.method === "openSession";
   world.onRequest = (process, request) => {
-    if (process === world.processes()[1] && request.method === "openSession") process.crash();
+    if (process === world.processes()[2] && request.method === "openSession") process.crash();
   };
   await expect(router.request(ref("a"), "openSession", [ref("a")])).rejects.toMatchObject({
     code: "RUNTIME_EXITED",
   });
-  const second = world.processes()[1]!;
-  expect(second.methods()).toEqual(["appendThreadNote", "openSession"]);
-  expect(second.requests[0]!.params).toEqual([ref("a"), INTERRUPTED_NOTE]);
+  const third = world.processes()[2]!;
+  expect(third.methods()).toEqual(["appendThreadNote", "openSession"]);
+  expect(third.requests[0]!.params).toEqual([ref("a"), INTERRUPTED_NOTE]);
   await flush();
 
+  // The fourth process gets no note, for A or for the thread that was not running.
   world.onRequest = undefined;
   world.holdWhen = undefined;
   await router.request(ref("a"), "openSession", [ref("a")]);
   await router.request(ref("idle"), "openSession", [ref("idle")]);
-  expect(world.processes()[2]!.methods()).toEqual(["openSession", "openSession"]);
+  expect(world.processes()[3]!.methods()).toEqual(["openSession", "openSession"]);
 });
 
 test("a restarting process shows restarting to the whole family until it is ready", async () => {
@@ -894,6 +956,37 @@ test("a family asked to stop is asked once, while it closes its sessions", async
 // ---------------------------------------------------------------- child processes
 
 /** A start time as `ps` would print it, `ms` after the fake clock's start. */
+test("a process whose first thread failed to start is asked to stop and still ended at quit", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  world.failMethods.add("createSession");
+  await expect(router.createSession(ws, { title: "new" }, undefined)).rejects.toThrow(
+    "createSession failed",
+  );
+  await flush();
+  const [failed] = world.processes();
+  expect(failed!.messages.filter((m) => m.kind === "shutdown")).toHaveLength(1);
+  expect(router.processes()).toHaveLength(1);
+
+  // It stays alive: quit waits for it and kills it when the budget ends.
+  const stubborn = new World();
+  const stubbornRouter = stubborn.makeRouter();
+  stubborn.failMethods.add("createSession");
+  stubborn.onRequest = (process) => {
+    process.answerShutdown = false;
+  };
+  await expect(stubbornRouter.createSession(ws, { title: "new" }, undefined)).rejects.toThrow(
+    "createSession failed",
+  );
+  const [alive] = stubborn.processes();
+  const quitting = stubbornRouter.shutdownAll(4_000);
+  await flush();
+  expect(alive!.killed).toEqual([]);
+  stubborn.clock.advance(4_000);
+  await quitting;
+  expect(alive!.killed).toEqual(["SIGKILL"]);
+});
+
 const startedAt = (ms: number) => new Date(ms).toString();
 
 test("a process group whose leader exited is ended when its family crashes", async () => {
