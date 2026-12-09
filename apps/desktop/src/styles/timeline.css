@@ -925,6 +925,9 @@
 
 .message__mermaid-diagram svg {
   display: block;
+  width: auto;
+  height: auto;
+  max-width: none;
 }
 
 .message__mermaid-error {

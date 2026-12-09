@@ -1,7 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { MERMAID_DIAGRAM_GUIDELINE } from "../../electron/orchestration/orchestration-runtime";
+import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
+import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import {
   createNamedThread,
+  desktopShortcut,
   emitTestSessionEvent,
   getDesktopState,
   launchDesktop,
@@ -51,7 +55,8 @@ async function launchSeeded(workspaceName: string, threads: readonly SeedThread[
   return { harness, window, userDataDir, workspacePath, refs };
 }
 
-const flowchart = (from: string, to: string) => ["```mermaid", "flowchart TD", `  A[${from}] --> B[${to}]`, "```"].join("\n");
+const flowchart = (from: string, to: string) =>
+  ["```mermaid", "flowchart TD", `  A[${from}] --> B[${to}]`, "```"].join("\n");
 
 function diagramBlocks(row: Locator): Locator {
   return row.getByTestId("mermaid-block");
@@ -91,5 +96,349 @@ test("a closed mermaid block renders as a diagram and other code blocks stay cod
     await expect(block.locator("pre")).toHaveCount(0);
   } finally {
     await harness.close();
+  }
+});
+
+async function emitAsk(
+  harness: Awaited<ReturnType<typeof launchDesktop>>,
+  sessionRef: SessionRef,
+  request: Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"],
+): Promise<void> {
+  await emitTestSessionEvent(harness, {
+    type: "hostUiRequest",
+    sessionRef,
+    timestamp: new Date().toISOString(),
+    request,
+  });
+}
+
+test("user messages and question card tabs render mermaid too", async () => {
+  test.setTimeout(90_000);
+  const { harness, window, refs } = await launchSeeded("mermaid-surfaces", [
+    {
+      title: "Surface thread",
+      messages: [
+        { role: "user", text: `Please check this:\n\n${flowchart("Ask", "Answer")}` },
+        { role: "assistant", text: "Looks fine." },
+      ],
+    },
+  ]);
+  try {
+    const userRow = window.locator(".timeline-item--user", { hasText: "Please check this:" });
+    const userBlock = diagramBlocks(userRow);
+    await expect(userBlock).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    await expect(userBlock.locator("svg")).toContainText("Ask");
+    await expect(userBlock.locator("svg")).toContainText("Answer");
+
+    await emitAsk(harness, refs[0]!, {
+      kind: "confirm",
+      requestId: "approve-diagram",
+      title: "Approve the plan",
+      message: "fallback",
+      tabs: [{ label: "Plan", markdown: flowchart("Plan", "Ship") }],
+    });
+    const card = window.locator("[data-question-card]");
+    const cardBlock = diagramBlocks(card);
+    await expect(cardBlock).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    await expect(cardBlock.locator("svg")).toContainText("Plan");
+    await expect(cardBlock.locator("svg")).toContainText("Ship");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("mermaid source cannot inject markup into the transcript", async () => {
+  test.setTimeout(90_000);
+  const text = [
+    "Injection attempt",
+    "",
+    "```mermaid",
+    "flowchart TD",
+    '  A["<img src=x onerror=window.__mermaidXss=1>"] --> B',
+    "  click A call alert(1)",
+    "```",
+  ].join("\n");
+  const { harness, window } = await launchSeeded("mermaid-xss", [
+    { title: "Xss thread", messages: [{ role: "assistant", text }] },
+  ]);
+  try {
+    const row = window.locator(".timeline-item--assistant", { hasText: "Injection attempt" });
+    const block = diagramBlocks(row);
+    await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    await expect(row.locator("img")).toHaveCount(0);
+    await expect(row.locator("[onerror]")).toHaveCount(0);
+    expect(
+      await window.evaluate(() => (globalThis as { __mermaidXss?: unknown }).__mermaidXss),
+    ).toBeUndefined();
+  } finally {
+    await harness.close();
+  }
+});
+
+test("mermaid loads only when a thread shows a diagram", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await (async () => {
+    const seeded = await launchSeeded("mermaid-lazy", [
+      {
+        title: "Diagram thread",
+        messages: [{ role: "assistant", text: `Diagram answer\n\n${flowchart("Lazy", "Loaded")}` }],
+      },
+      {
+        title: "Plain thread",
+        messages: [{ role: "assistant", text: "Plain answer with **bold**." }],
+      },
+    ]);
+    return seeded;
+  })();
+  try {
+    const urls: string[] = [];
+    window.on("request", (request) => urls.push(request.url()));
+    // Plain thread was created last, so it is the one open at launch.
+    await expect(
+      window.locator(".timeline-item--assistant", { hasText: "Plain answer" }),
+    ).toBeVisible();
+    const isMermaidChunk = (url: string) => /\/mermaid\.core-[^/]*$/.test(url.split("?")[0]!);
+    expect(urls.some(isMermaidChunk)).toBe(false);
+
+    await selectSession(window, "Diagram thread");
+    const block = diagramBlocks(
+      window.locator(".timeline-item--assistant", { hasText: "Diagram answer" }),
+    );
+    await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    expect(urls.some(isMermaidChunk)).toBe(true);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("invalid mermaid shows its source and a short error", async () => {
+  test.setTimeout(90_000);
+  const text = [
+    "Broken diagram",
+    "",
+    "```mermaid",
+    "flowchart TD",
+    "A-->",
+    "```",
+    "",
+    "After the diagram",
+  ].join("\n");
+  const { harness, window } = await launchSeeded("mermaid-invalid", [
+    { title: "Invalid thread", messages: [{ role: "assistant", text }] },
+  ]);
+  try {
+    const row = window.locator(".timeline-item--assistant", { hasText: "Broken diagram" });
+    const block = diagramBlocks(row);
+    await expect(block).toHaveAttribute("data-state", "error", { timeout: 30_000 });
+    await expect(block.locator("pre > code")).toContainText("flowchart TD");
+    const error = block.locator(".message__mermaid-error");
+    await expect(error).toHaveCount(1);
+    await expect(error).toHaveText(/^Diagram could not be rendered:/);
+    await expect(row.getByText("After the diagram")).toBeVisible();
+    await expect(window.locator('[id^="dmermaid-"]')).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an open mermaid fence shows source while streaming and renders once closed", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("mermaid-streaming");
+  let resume!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const prompt = "Draw the streaming diagram";
+  const model = await startScriptedOpenAiServer((request) => {
+    const ask = [...request.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    if (!ask.includes(prompt)) return { text: "Thread title" };
+    return {
+      chunks: [
+        "Streaming now.\n\n```mermaid\nflowchart TD\n  A[Start] -->",
+        " B[Done]\n```\n\nFinished",
+      ],
+      pause,
+    };
+  });
+  const agentDir = await seedScriptedModelAgentDir(userDataDir, model.baseUrl);
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Streaming thread");
+    await window.getByTestId("composer").fill(prompt);
+    await window.getByTestId("composer").press("Enter");
+    const row = window.locator(".timeline-item--assistant", { hasText: "Streaming now." });
+    await expect(row.locator("pre > code")).toContainText("A[Start] -->", { timeout: 30_000 });
+    await expect(diagramBlocks(row)).toHaveCount(0);
+    await expect(row).not.toContainText("Diagram could not be rendered");
+
+    resume();
+    const block = diagramBlocks(row);
+    await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    await expect(block.locator("svg")).toContainText("Done");
+    await expect(row.getByText("Finished")).toBeVisible();
+  } finally {
+    resume();
+    await harness.close();
+    await model.close();
+  }
+});
+
+test("the source toggle switches between diagram and source", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchSeeded("mermaid-toggle", [
+    {
+      title: "Toggle thread",
+      messages: [{ role: "assistant", text: `Toggle answer\n\n${flowchart("Start", "Done")}` }],
+    },
+  ]);
+  try {
+    const block = diagramBlocks(
+      window.locator(".timeline-item--assistant", { hasText: "Toggle answer" }),
+    );
+    await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    const button = block.getByRole("button");
+    await expect(button).toHaveText("Show source");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await button.click();
+    await expect(block.locator("pre > code")).toContainText("flowchart TD");
+    await expect(block.locator("svg")).toHaveCount(0);
+    await expect(button).toHaveText("Show diagram");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await button.click();
+    await expect(block.locator("svg")).toHaveCount(1);
+    await expect(block.locator("pre")).toHaveCount(0);
+    await expect(button).toHaveText("Show source");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("diagrams follow the light and dark theme", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchSeeded("mermaid-theme", [
+    {
+      title: "Theme thread",
+      messages: [{ role: "assistant", text: `Theme answer\n\n${flowchart("Start", "Done")}` }],
+    },
+  ]);
+  try {
+    await window.keyboard.press(desktopShortcut(","));
+    const surface = window.getByTestId("settings-surface");
+    await expect(surface).toBeVisible();
+    await surface.getByRole("button", { name: "Appearance", exact: true }).click();
+    await window.getByRole("radio", { name: "Light", exact: true }).click();
+    await window.getByRole("button", { name: "Back to app" }).click();
+
+    const block = diagramBlocks(
+      window.locator(".timeline-item--assistant", { hasText: "Theme answer" }),
+    );
+    await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    await expect(block).toHaveAttribute("data-theme", "default");
+    const nodeFill = () =>
+      block.evaluate((element) => {
+        const shape = element.querySelector(".node rect, .node polygon, .node path, .node circle");
+        return shape ? getComputedStyle(shape).fill : "";
+      });
+    const lightFill = await nodeFill();
+    expect(lightFill).not.toBe("");
+
+    await window.keyboard.press(desktopShortcut(","));
+    await expect(surface).toBeVisible();
+    await surface.getByRole("button", { name: "Appearance", exact: true }).click();
+    await window.getByRole("radio", { name: "Dark", exact: true }).click();
+    await window.getByRole("button", { name: "Back to app" }).click();
+
+    await expect(block).toHaveAttribute("data-theme", "dark", { timeout: 30_000 });
+    await expect(block).toHaveAttribute("data-state", "diagram");
+    await expect.poll(nodeFill).not.toBe(lightFill);
+    expect(await nodeFill()).not.toBe("");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a wide diagram scrolls inside the message column", async () => {
+  test.setTimeout(90_000);
+  const nodes = Array.from({ length: 31 }, (_, index) => `N${index}[Node number ${index}]`).join(
+    " --> ",
+  );
+  const text = ["Wide answer", "", "```mermaid", "flowchart LR", `  ${nodes}`, "```"].join("\n");
+  const { harness, window } = await launchSeeded("mermaid-wide", [
+    { title: "Wide thread", messages: [{ role: "assistant", text }] },
+  ]);
+  try {
+    const row = window.locator(".timeline-item--assistant", { hasText: "Wide answer" });
+    await expect(diagramBlocks(row)).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    await expect
+      .poll(() =>
+        row.evaluate((element) => {
+          const content = element.querySelector<HTMLElement>(".message__content");
+          const transcript = document.querySelector<HTMLElement>('[data-testid="transcript"]');
+          const scroller = element.querySelector<HTMLElement>(".message__mermaid-diagram");
+          const svg = scroller?.querySelector("svg");
+          if (!content || !transcript || !scroller || !svg) throw new Error("Missing elements");
+          const tolerance = 1;
+          return {
+            svgWiderThanContent: svg.getBoundingClientRect().width > content.clientWidth,
+            scrollerInsideContent:
+              scroller.getBoundingClientRect().right <=
+              content.getBoundingClientRect().right + tolerance,
+            scrollsLocally: scroller.scrollWidth > scroller.clientWidth + tolerance,
+            transcriptNoSideways: transcript.scrollWidth <= transcript.clientWidth + tolerance,
+          };
+        }),
+      )
+      .toEqual({
+        svgWiderThanContent: true,
+        scrollerInsideContent: true,
+        scrollsLocally: true,
+        transcriptNoSideways: true,
+      });
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the system prompt tells the model to draw diagrams in mermaid", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("mermaid-prompt");
+  const prompt = "hello";
+  const model = await startScriptedOpenAiServer((request) => {
+    const ask = [...request.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    return ask === prompt ? { text: "hi" } : { text: "Thread title" };
+  });
+  const agentDir = await seedScriptedModelAgentDir(userDataDir, model.baseUrl);
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Prompt thread");
+    await window.getByTestId("composer").fill(prompt);
+    await window.getByTestId("composer").press("Enter");
+    await expect(window.locator(".timeline-item--assistant", { hasText: "hi" })).toBeVisible({
+      timeout: 60_000,
+    });
+    const request = [...model.requests]
+      .reverse()
+      .find((candidate) => candidate.messages.some((message) => message.content === prompt));
+    const system = request?.messages.find((message) => message.role === "system")?.content ?? "";
+    const rules = /<rules>([\s\S]*?)<\/rules>/.exec(system)?.[1] ?? "";
+    expect(rules).toContain(`- ${MERMAID_DIAGRAM_GUIDELINE}`);
+  } finally {
+    await harness.close();
+    await model.close();
   }
 });

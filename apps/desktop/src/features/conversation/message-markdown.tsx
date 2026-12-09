@@ -59,7 +59,9 @@ function markdownComponents(
     pre: ({ node, children }) => {
       const code = node?.children[0];
       if (code?.type === "element" && code.properties?.dataMermaid === "closed") {
-        const text = code.children.map((child) => (child.type === "text" ? child.value : "")).join("");
+        const text = code.children
+          .map((child) => (child.type === "text" ? child.value : ""))
+          .join("");
         return <MermaidBlock source={text.replace(/\n$/, "")} />;
       }
       return <pre>{children}</pre>;

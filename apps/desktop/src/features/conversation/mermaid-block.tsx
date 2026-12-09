@@ -55,12 +55,13 @@ export const MermaidBlock = memo(function MermaidBlock({ source }: { readonly so
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    const run = async () => {
       try {
         const mermaid = await loadMermaid();
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
+          dompurifyConfig: { FORBID_TAGS: ["style", "img"] },
           theme,
           ...NO_MAX_WIDTH,
         });
@@ -70,7 +71,8 @@ export const MermaidBlock = memo(function MermaidBlock({ source }: { readonly so
       } catch (error) {
         if (!cancelled) setState({ status: "error", message: firstLine(error) });
       }
-    })();
+    };
+    run().catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -106,10 +108,7 @@ export const MermaidBlock = memo(function MermaidBlock({ source }: { readonly so
         </p>
       ) : null}
       {state.status === "diagram" && !showSource ? (
-        <div
-          className="message__mermaid-diagram"
-          dangerouslySetInnerHTML={{ __html: state.svg }}
-        />
+        <div className="message__mermaid-diagram" dangerouslySetInnerHTML={{ __html: state.svg }} />
       ) : null}
     </div>
   );
