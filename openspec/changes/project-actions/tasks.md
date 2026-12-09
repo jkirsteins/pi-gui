@@ -21,7 +21,7 @@ Title each test exactly as the `--grep` or `-g` text of its scenario's "Verified
 
 ## 4. Main wiring
 
-- [ ] 4.1 Wire the owner into `DesktopAppStore`, `register-desktop-ipc.ts`, `preload.ts` and `main.ts` (Decisions 2 and 8). Carry `selectedRunId` through `WindowOwner` and `projectStateForView`, and save `"run"` as `"threads"` in `persistUiState` (Decisions 8 and 11). Verify with `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts apps/desktop/tests/unit/startup-selection.spec.ts apps/desktop/tests/unit/persisted-data.spec.ts`.
+- [x] 4.1 Wire the owner into `DesktopAppStore`, `register-desktop-ipc.ts`, `preload.ts` and `main.ts` (Decisions 2 and 8). Carry `selectedRunId` through `WindowOwner` and `projectStateForView`, and save `"run"` as `"threads"` in `persistUiState` (Decisions 8 and 11). Verify with `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts apps/desktop/tests/unit/startup-selection.spec.ts apps/desktop/tests/unit/persisted-data.spec.ts`.
 
 ## 5. Sidebar, menu and run view
 

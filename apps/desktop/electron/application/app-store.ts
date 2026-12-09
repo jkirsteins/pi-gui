@@ -127,6 +127,16 @@ import {
 import { AttachmentStore } from "../persistence/attachment-store";
 import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
 import { PullRequestOwner } from "../pull-requests/pull-request-owner";
+import { readBranchLabel } from "../project-runs/branch-label";
+import { discoverProjectScripts } from "../project-runs/script-discovery";
+import { ScriptRunOwner } from "../project-runs/script-run-owner";
+import { resolveTerminalShell } from "../platform/terminal-service";
+import type {
+  ProjectScriptCatalog,
+  ScriptRunOutputChunk,
+  ScriptRunOutputSnapshot,
+  ScriptRunRecord,
+} from "../../contracts/project-runs";
 import { pullRequestUnits } from "../pull-requests/units";
 import { WorkspaceIconOwner } from "../workspace/workspace-icons/owner";
 import { bundledMcpServerTarget, mcpNamespace } from "../mcp/bundled-mcp-servers";
@@ -343,6 +353,9 @@ export class DesktopAppStore {
   private readonly attachmentStore: AttachmentStore;
   private readonly workspaceIcons: WorkspaceIconOwner;
   private readonly pullRequests: PullRequestOwner;
+  private readonly scriptRuns: ScriptRunOwner;
+  private readonly scriptRunOutputListeners = new Set<(chunk: ScriptRunOutputChunk) => void>();
+  private readonly scriptRunEndListeners = new Set<(run: ScriptRunRecord) => void>();
   private workspaceIconRefresh: Promise<unknown> = Promise.resolve();
   private readonly sessionState = new SessionStateMap();
   private readonly mcpCards: McpThreadCards;
@@ -543,6 +556,24 @@ export class DesktopAppStore {
         this.refreshState().catch((error: unknown) => {
           console.warn("[app-store] refresh after a pull request change failed", error);
         });
+      },
+    });
+    this.scriptRuns = new ScriptRunOwner({
+      userDataDir: options.userDataDir,
+      getShell: () => resolveTerminalShell(this.state.integratedTerminalShell),
+      onChanged: () => {
+        this.state = {
+          ...this.state,
+          scriptRuns: [...this.scriptRuns.list()],
+          revision: this.state.revision + 1,
+        };
+        this.emit();
+      },
+      onOutput: (chunk) => {
+        for (const listener of this.scriptRunOutputListeners) listener(chunk);
+      },
+      onEndedByItself: (run) => {
+        for (const listener of this.scriptRunEndListeners) listener(run);
       },
     });
     this.subscribeToSessionEvents((event, state) => {
@@ -1035,6 +1066,7 @@ export class DesktopAppStore {
       this.composerDraftSyncTarget?.workspaceId === selectedWorkspaceId &&
       this.composerDraftSyncTarget?.sessionId === selectedSessionId;
     const activeView = view.activeView ?? state.activeView;
+    const selectedRunId = view.selectedRunId ?? state.selectedRunId;
     const sidebarCollapsed = view.sidebarCollapsed ?? state.sidebarCollapsed;
 
     // No structuredClone: state is written immutably everywhere (every mutation
@@ -1047,6 +1079,7 @@ export class DesktopAppStore {
       selectedWorkspaceId,
       selectedSessionId,
       activeView,
+      selectedRunId,
       sidebarCollapsed,
       composerDraft: this.resolveComposerDraft(selectedWorkspaceId, selectedSessionId),
       composerDraftSyncSource: selectionChanged
@@ -1093,6 +1126,7 @@ export class DesktopAppStore {
 
     await this.persistUiState();
     await this.persistScheduledTasks();
+    await this.scriptRuns.flush();
   }
 
   private scheduleOrchestrationSupervision(): void {
@@ -1796,6 +1830,109 @@ export class DesktopAppStore {
     const result = await this.scheduledTaskOwner.updateScheduledTaskToolResult(input);
     this.scheduleScheduledTasks();
     return result;
+  }
+
+  /* ── Script runs ───────────────────────────────────────── */
+
+  subscribeToScriptRunOutput(listener: (chunk: ScriptRunOutputChunk) => void): () => void {
+    this.scriptRunOutputListeners.add(listener);
+    return () => {
+      this.scriptRunOutputListeners.delete(listener);
+    };
+  }
+
+  subscribeToScriptRunEnds(listener: (run: ScriptRunRecord) => void): () => void {
+    this.scriptRunEndListeners.add(listener);
+    return () => {
+      this.scriptRunEndListeners.delete(listener);
+    };
+  }
+
+  activeScriptRunCount(): number {
+    return this.scriptRuns.activeCount();
+  }
+
+  async stopScriptRunsForQuit(): Promise<void> {
+    await this.scriptRuns.stopAllForQuit();
+  }
+
+  private primaryWorkspace(workspaceId: string): WorkspaceRecord {
+    const workspace = this.state.workspaces.find((entry) => entry.id === workspaceId);
+    if (!workspace || workspace.kind !== "primary") {
+      throw new Error(`Scripts can only run in a project folder: ${workspaceId}`);
+    }
+    return workspace;
+  }
+
+  async listProjectScripts(workspaceId: string): Promise<ProjectScriptCatalog> {
+    await this.initialize();
+    const workspace = this.primaryWorkspace(workspaceId);
+    const [groups, branchLabel] = await Promise.all([
+      discoverProjectScripts(workspace.path),
+      readBranchLabel(workspace.path),
+    ]);
+    return {
+      workspaceId,
+      folderName: basename(workspace.path),
+      ...(branchLabel ? { branchLabel } : {}),
+      groups,
+      pinnedScriptIds: this.scriptRuns.pinnedScriptIds(workspaceId),
+    };
+  }
+
+  async startScriptRun(workspaceId: string, scriptId: string): Promise<DesktopAppState> {
+    await this.initialize();
+    const workspace = this.primaryWorkspace(workspaceId);
+    const groups = await discoverProjectScripts(workspace.path);
+    const script = groups.flatMap((group) => group.scripts).find((entry) => entry.id === scriptId);
+    if (!script) {
+      throw new Error(`Unknown script: ${scriptId}`);
+    }
+    await this.scriptRuns.start(workspaceId, workspace.path, script);
+    return structuredClone(this.state);
+  }
+
+  async stopScriptRun(runId: string): Promise<DesktopAppState> {
+    await this.initialize();
+    this.scriptRuns.stop(runId);
+    return structuredClone(this.state);
+  }
+
+  async setScriptRunArchived(runId: string, archived: boolean): Promise<DesktopAppState> {
+    await this.initialize();
+    this.scriptRuns.setArchived(runId, archived);
+    return structuredClone(this.state);
+  }
+
+  async setProjectScriptPinned(
+    workspaceId: string,
+    scriptId: string,
+    pinned: boolean,
+  ): Promise<ProjectScriptCatalog> {
+    await this.initialize();
+    this.primaryWorkspace(workspaceId);
+    this.scriptRuns.setPinned(workspaceId, scriptId, pinned);
+    return this.listProjectScripts(workspaceId);
+  }
+
+  async getScriptRunOutput(runId: string): Promise<ScriptRunOutputSnapshot> {
+    await this.initialize();
+    return this.scriptRuns.output(runId);
+  }
+
+  async selectScriptRun(runId: string): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.state.scriptRuns.some((run) => run.id === runId)) {
+      throw new Error(`Unknown run: ${runId}`);
+    }
+    this.state = {
+      ...this.state,
+      activeView: "run",
+      selectedRunId: runId,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    return this.emit();
   }
 
   /* ── View / UI state ───────────────────────────────────── */
@@ -2824,6 +2961,8 @@ export class DesktopAppStore {
     this.persistenceReadiness = "ready";
     await this.workspaceIcons.initialize();
     await this.pullRequests.initialize();
+    await this.scriptRuns.initialize();
+    this.state = { ...this.state, scriptRuns: [...this.scriptRuns.list()] };
 
     try {
       const loadedTasks = await readScheduledTasksFile(this.scheduledTasksFilePath);
@@ -4940,7 +5079,10 @@ export class DesktopAppStore {
       selectedWorkspaceId: this.state.selectedWorkspaceId || undefined,
       selectedSessionId: this.state.selectedSessionId || undefined,
       // Older builds reject a saved view they do not know, so the Backlog view is not saved.
-      activeView: this.state.activeView === "backlog" ? "threads" : this.state.activeView,
+      activeView:
+        this.state.activeView === "backlog" || this.state.activeView === "run"
+          ? "threads"
+          : this.state.activeView,
       composerDraft: this.state.composerDraft || undefined,
       composerDraftsBySession: mapToRecord(this.sessionState.composerDraftsBySession),
       extensionCommandCompatibilityByWorkspace: serializeCompatibilityByWorkspace(
