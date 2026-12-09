@@ -433,6 +433,17 @@ async function focusElectronAppProcess(electronApp: ElectronApplication): Promis
   }
 }
 
+const INHERITED_APP_ENV_VARS = [
+  "PI_GUI_PROCESS_ROLE",
+  "PI_GUI_RUNTIME_CONFIG",
+  "PI_GUI_LAG_PROBE",
+  "PI_SESSION_FILE",
+  "PI_SESSION_ID",
+  "PI_MODEL",
+  "PI_PROVIDER",
+  "PI_REASONING_LEVEL",
+] as const;
+
 function buildDesktopLaunchEnv(
   userDataDir: string,
   agentDir: string,
@@ -444,6 +455,9 @@ function buildDesktopLaunchEnv(
   for (const key of Object.keys(baseEnv)) {
     if (isProviderAuthEnvVar(key)) delete baseEnv[key];
   }
+  // A test launched from inside the app inherits that app's runtime variables; the launched
+  // app is a fresh main process and must not think it is a runtime process.
+  for (const key of INHERITED_APP_ENV_VARS) delete baseEnv[key];
   const env = {
     ...baseEnv,
     PI_APP_USER_DATA_DIR: userDataDir,
