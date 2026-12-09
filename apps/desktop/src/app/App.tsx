@@ -67,7 +67,7 @@ import { OpenInEditorButton } from "../features/threads/open-in-editor-button";
 import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
-import { WorkflowBoard, type DesignApproval } from "../features/workflows/workflow-board";
+import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
 import { EmptyCanvas } from "./empty-canvas";
 import { useBacklogIntegration } from "../features/backlog/use-backlog-integration";
@@ -866,22 +866,6 @@ export default function App() {
         console.error("[renderer] updateSnapshot failed", error);
       });
   };
-  const selectedWorkflow = snapshot.workflows.find(
-    (workflow) =>
-      workflow.workspaceId === selectedWorkspace?.id && workflow.sessionId === selectedSession?.id,
-  );
-  const handleApproveDesigns = (approvals: readonly DesignApproval[]) => {
-    for (const { lead, requestId } of approvals) {
-      void updateSnapshot(setSnapshot, () =>
-        api.respondToHostUiRequest(lead.workspaceId, lead.sessionId, {
-          requestId,
-          confirmed: true,
-        }),
-      ).catch((error: unknown) => {
-        console.error("[renderer] approving a design failed", error);
-      });
-    }
-  };
   const extensionDialogs = {
     dialogs: selectedExtensionUi?.pendingDialogs,
     onRespond: handleRespondToExtensionDialog,
@@ -1206,16 +1190,7 @@ export default function App() {
                       </button>
                     </div>
                   ) : null}
-
-                  {selectedWorkflow ? (
-                    <WorkflowBoard
-                      workflow={selectedWorkflow}
-                      sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
-                      onOpenLead={handleSelectSession}
-                      onApproveDesigns={handleApproveDesigns}
-                    />
-                  ) : null}
-
+                  <WorkflowPane snapshot={snapshot} onOpen={handleSelectSession} />
                   <ConversationTimeline
                     key={selectedSessionKey}
                     transcript={pins.timeline}

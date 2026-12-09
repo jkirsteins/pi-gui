@@ -1,4 +1,5 @@
 import type {
+  DesktopAppState,
   SessionExtensionDialogRecord,
   SessionExtensionUiStateRecord,
 } from "../../../contracts/desktop-state";
@@ -59,7 +60,7 @@ export function designApprovals(workflow: WorkflowView, ui: UiBySession): Design
   );
 }
 
-export function WorkflowBoard({
+function WorkflowBoard({
   workflow,
   sessionExtensionUiBySession,
   onOpenLead,
@@ -114,5 +115,40 @@ export function WorkflowBoard({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** The board of the selected thread, when that thread is a workflow thread. */
+export function WorkflowPane({
+  snapshot,
+  onOpen,
+}: {
+  readonly snapshot: DesktopAppState;
+  readonly onOpen: (lead: LeadRef) => void;
+}) {
+  const workflow = snapshot.workflows.find(
+    (entry) =>
+      entry.workspaceId === snapshot.selectedWorkspaceId &&
+      entry.sessionId === snapshot.selectedSessionId,
+  );
+  if (!workflow) return null;
+  return (
+    <WorkflowBoard
+      workflow={workflow}
+      sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
+      onOpenLead={onOpen}
+      onApproveDesigns={(approvals) => {
+        for (const { lead, requestId } of approvals) {
+          window
+            .piApp!.respondToHostUiRequest(lead.workspaceId, lead.sessionId, {
+              requestId,
+              confirmed: true,
+            })
+            .catch((error: unknown) =>
+              console.error("[renderer] approving a design failed", error),
+            );
+        }
+      }}
+    />
   );
 }

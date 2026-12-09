@@ -1593,15 +1593,17 @@ export class DesktopAppStore {
       ...this.workflowRecords,
       { ...workflow, ...ref, projectWorkspaceId: ref.workspaceId },
     ]);
-    void this.tickWorkflows();
+    this.tickWorkflowsInBackground();
   }
 
-  async tickWorkflows(): Promise<void> {
-    try {
-      await this.workflowOwner.tick();
-    } catch (error) {
+  tickWorkflows(): Promise<void> {
+    return this.workflowOwner.tick();
+  }
+
+  private tickWorkflowsInBackground(): void {
+    this.tickWorkflows().catch((error: unknown) => {
       console.error("[app-store] tickWorkflows failed", error);
-    }
+    });
   }
 
   private async saveWorkflows(workflows: readonly WorkflowRecord[]): Promise<void> {
@@ -2744,9 +2746,9 @@ export class DesktopAppStore {
       this.scheduleOrchestrationSupervision();
       await this.sweepScheduledTasksOfArchivedThreads();
       this.scheduleScheduledTasks();
-      this.workflowTimer ??= setInterval(() => void this.tickWorkflows(), 60_000);
+      this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
-      void this.tickWorkflows();
+      this.tickWorkflowsInBackground();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });
