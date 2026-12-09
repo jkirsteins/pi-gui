@@ -629,7 +629,8 @@ export class DesktopAppStore {
       },
       setComposerDraftForSession: (sessionRef, draft, source) =>
         this.setComposerDraftForSession(sessionRef, draft, source),
-      ensureSessionReady: (sessionRef) => this.ensureSessionReady(sessionRef),
+      ensureSessionReady: (sessionRef, readyOptions) =>
+        this.ensureSessionReady(sessionRef, readyOptions),
       refreshSessionCommandsFor: (sessionRef) => this.refreshSessionCommandsFor(sessionRef),
       getLearnedRuntimeCommandCompatibility: (workspaceId, command) =>
         this.getLearnedRuntimeCommandCompatibility(workspaceId, command),
@@ -3368,19 +3369,24 @@ export class DesktopAppStore {
   /** Threads of a lost process: their next use reloads the transcript the new process wrote. */
   private readonly transcriptsToReload = new Set<string>();
 
-  async ensureSessionReady(sessionRef: SessionRef): Promise<SessionSnapshot | undefined> {
+  /** `refreshCommands: false` asks the runtime for the commands only when it opens the session. */
+  async ensureSessionReady(
+    sessionRef: SessionRef,
+    options: { readonly refreshCommands?: boolean } = {},
+  ): Promise<SessionSnapshot | undefined> {
     if (this.transcriptsToReload.delete(sessionKey(sessionRef))) {
       this.sessionState.loadedTranscriptKeys.delete(sessionKey(sessionRef));
     }
     await this.ensureTranscriptLoaded(sessionRef);
     let snapshot: SessionSnapshot | undefined;
-    if (!this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef))) {
+    const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
+    if (opening) {
       snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);
       this.updateLastRunOutcome(snapshot);
     }
     await this.ensureSessionSubscribed(sessionRef);
-    await this.refreshSessionCommands(sessionRef);
+    if (options.refreshCommands !== false || opening) await this.refreshSessionCommands(sessionRef);
     return snapshot;
   }
 

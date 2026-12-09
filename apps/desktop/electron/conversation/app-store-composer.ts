@@ -106,7 +106,10 @@ interface ConversationOwnerHost {
     draft: string,
     source: "persist" | "command" | "extension-editor-text" | "queued-message-edit",
   ): void;
-  ensureSessionReady(sessionRef: SessionRef): Promise<unknown>;
+  ensureSessionReady(
+    sessionRef: SessionRef,
+    options?: { readonly refreshCommands?: boolean },
+  ): Promise<unknown>;
   refreshSessionCommandsFor(sessionRef: SessionRef): Promise<void>;
   getLearnedRuntimeCommandCompatibility(
     workspaceId: string,
@@ -511,11 +514,10 @@ async function submitComposerToSession(
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const key = sessionKey(sessionRef);
-  // A slash command waits for the thread's process, so its session commands are known and it
-  // runs once the process is ready. Other text shows in the thread first; its send waits in the
-  // driver.
-  if (options.userSubmit === true && text.startsWith("/") && store.sessionFromState(sessionRef)) {
-    await store.ensureSessionReady(sessionRef);
+  // The user's submit reopens a thread whose process was lost. Only a slash command also waits
+  // for the session's commands from the runtime; other text shows in the thread at once.
+  if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
+    await store.ensureSessionReady(sessionRef, { refreshCommands: text.startsWith("/") });
   }
   const runtime = store.runtimeForWorkspace(sessionRef.workspaceId);
   const sessionCommands =
@@ -536,7 +538,7 @@ async function submitComposerToSession(
     : undefined;
 
   if (allowCommands && text.startsWith("/") && !runtimeSlashCommand) {
-    const handled = await runComposerCommand(store, sessionRef, text);
+    const handled = await runComposerCommand(store, sessionRef, text, textInput);
     if (handled) {
       return handled;
     }
@@ -995,11 +997,14 @@ async function runComposerCommand(
   store: ComposerStore,
   sessionRef: SessionRef,
   commandText: string,
+  draftText: string,
 ): Promise<DesktopAppState | undefined> {
   const parsed = parseComposerCommand(commandText);
   if (!parsed) {
     const message = incompleteComposerCommandMessage(commandText);
     if (message) {
+      // A refused command hands its text back, like any failed send.
+      store.setComposerDraftForSession(sessionRef, draftText, "command");
       return store.withSessionError(sessionRef, message);
     }
     return undefined;
@@ -1068,6 +1073,7 @@ async function runComposerCommand(
     return finishComposerCommand(store, sessionRef, key, "Reloaded session resources");
   }
 
+  store.setComposerDraftForSession(sessionRef, draftText, "command");
   return store.withSessionError(sessionRef, `Unsupported slash command: ${commandText}`);
 }
 

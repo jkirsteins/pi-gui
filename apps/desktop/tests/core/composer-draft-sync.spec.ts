@@ -425,7 +425,8 @@ test("a slow send that fails keeps its text and its error", async () => {
         ipcMain.handle(channels.submit, async (...args) => {
           const result = await submit(...args);
           control.events.push("submit:handled");
-          await released;
+          // Main answers no sooner than one second after it handled the send.
+          await Promise.all([released, new Promise((resolve) => setTimeout(resolve, 1000))]);
           control.events.push("submit:replied");
           return result;
         });
@@ -505,5 +506,35 @@ test("a draft save sent before a send does not bring the sent text back", async 
   } finally {
     await harness.close();
     await model.close();
+  }
+});
+
+test("a failed send keeps its text when its earlier draft save is still on the way", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("composer-failed-held-draft")],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Failed send with held draft");
+    const channel = desktopIpc.updateComposerDraft;
+    await slowMainIpc(harness, { channels: [channel], hold: true });
+    const composer = window.getByTestId("composer");
+    await composer.fill("/name");
+    await waitForMainIpcCalls(harness, channel, 1);
+    await window.getByTestId("send").click();
+    await expect(window.getByText("Add a thread title after /name.")).toBeVisible();
+    await releaseMainIpc(harness, channel);
+    // A window action queued after the released save runs only once that save has run.
+    await window.evaluate(async () => {
+      const app = globalThis.window.piApp!;
+      await app.setThreadGrouping((await app.getState()).threadGrouping);
+    });
+    expect((await getDesktopState(window)).composerDraft).toBe("/name");
+    await expect(composer).toHaveValue("/name");
+    await expect(window.getByText("Add a thread title after /name.")).toBeVisible();
+  } finally {
+    await harness.close();
   }
 });
