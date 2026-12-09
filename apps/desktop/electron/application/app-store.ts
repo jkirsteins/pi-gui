@@ -1740,6 +1740,14 @@ export class DesktopAppStore {
     return this.workflowOwner.hasWorkflow(ref);
   }
 
+  /** The project a thread's workspace belongs to: a worktree maps to its primary checkout. */
+  projectWorkspaceIdOf(workspaceId: string): string {
+    return (
+      this.state.workspaces.find((workspace) => workspace.id === workspaceId)?.rootWorkspaceId ??
+      workspaceId
+    );
+  }
+
   /** The thread becomes the workflow thread and the first pass starts the leads. False when it already has one. */
   async addWorkflow(
     ref: SessionRef,
@@ -1749,7 +1757,7 @@ export class DesktopAppStore {
     const added = await this.workflowOwner.addWorkflow({
       ...workflow,
       ...ref,
-      projectWorkspaceId: ref.workspaceId,
+      projectWorkspaceId: this.projectWorkspaceIdOf(ref.workspaceId),
     });
     if (added) this.tickWorkflowsInBackground();
     return added;
