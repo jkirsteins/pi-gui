@@ -4,6 +4,7 @@ title: 'Epic: pi-gui stays responsive (lag and performance improvements)'
 status: To Do
 assignee: []
 created_date: '2026-12-09T17:23:27Z'
+updated_date: '2026-12-09T17:25:05Z'
 labels:
   - desktop
   - performance
@@ -12,11 +13,26 @@ dependencies:
   - TASK-276
   - TASK-275
   - TASK-204
+  - TASK-204.1
+  - TASK-204.3
+  - TASK-204.4
+  - TASK-204.5
+  - TASK-204.6
+  - TASK-204.7
+  - TASK-204.8
+  - TASK-204.9
+  - TASK-204.10
+  - TASK-204.11
+  - TASK-204.12
+  - TASK-257
   - TASK-279
   - TASK-277
   - TASK-230
+  - TASK-198
+  - TASK-62
   - TASK-187
   - TASK-215
+  - TASK-242
   - TASK-251
   - TASK-278
   - TASK-255
@@ -46,16 +62,20 @@ Tracks and suggested order:
 
 2. Renderer: the lag the user feels while typing
 - TASK-275 (high): stop re-handling and re-rendering the full app state on every push.
-- TASK-204 (high, umbrella with subtasks 204.1 to 204.12): renderer-owned UI state, pending states, async actions.
+- TASK-204 (high): the umbrella for renderer-owned UI state, pending states and async actions. Its open subtasks are linked directly too: 204.1, 204.3 to 204.12. 204.2 is done.
 
 3. Main process: remaining freezes
+- TASK-257: a slash command sent while pi starts freezes other window actions.
 - TASK-279 (high): UI state persistence, about 45 ms of synchronous work per write, 52 s/h.
 - TASK-277 (medium): turn changes, about 140 ms per call.
 - TASK-230 (low): backlog repository listing, about 135 ms per call.
+- TASK-198: workspace icon PNG decode runs synchronously on main. A large PNG blocked it about 1.9 s.
+- TASK-62: quitting takes up to about 23 s while provider HTTP connections are open.
 
 4. Machine load and memory
 - TASK-187 (high): pause running threads when machine load is high.
 - TASK-215 (low, spike): share one headless Chrome between threads.
+- TASK-242: runtime processes keep old extension view declarations in memory until the family process exits.
 
 5. Measurement tooling (keeps the next measurements trustworthy)
 - TASK-251 (high, bug): the workload's default results folder is wiped by Playwright.
@@ -65,7 +85,9 @@ Tracks and suggested order:
 - TASK-252 (low): load extensions and MCP servers in the scripted workload.
 - TASK-249 (low): keep file paths out of recorded targets.
 
-Not included: TASK-214 (shared MCP servers). Its PR #50 is merged, but the task still shows To Do and should be closed by its owner.
+Related but not linked:
+- TASK-214 (shared MCP servers): its PR #50 is merged, but the task still shows To Do and should be closed by its owner.
+- TASK-216 (Rust rewrite feasibility): a strategic alternative, not an incremental fix.
 
 The tasks are linked as dependencies, not subtasks: they existed before this epic, and the backlog tools cannot change an existing task's parent. To run this epic with the epic workflow (TASK-219), the tasks would need this epic as their parent.
 <!-- SECTION:DESCRIPTION:END -->
