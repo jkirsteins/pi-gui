@@ -441,3 +441,68 @@ Each of these strengthens the test behind an existing scenario. No WHEN, THEN or
 - **R1.20** "a run keeps running after its window closes and every runtime crashes": kill each listed runtime pid without catching errors, then poll `__PI_APP_TEST_HOOKS.runtimeProcesses()` until it lists none of the killed pids (main saw each exit) before the 2-second wait and the checks.
 - **R1.21** "success and failure notify, a stop does not": add `scriptRunNotificationsSettled(): Promise<void>` to `NotificationManager`, which awaits every `notifyScriptRunEnded` call still in progress (keep them in a `Set<Promise<void>>`), and expose it as `__PI_APP_TEST_HOOKS.scriptRunNotificationsSettled()` in `main.ts`. The run owner calls `onEndedByItself` in the same tick as the state change, so once the row shows `stopped` any notification for it has started. The test reads the run ids of `hello`, `boom` and `serve` from `getDesktopState`, waits for the hook after `serve` shows stopped, removes the one-second sleep, and matches log entries by `runId`: exactly one each for `hello` and `boom` with their bodies and the project title, and none with `serve`'s id. Keep the manager source free of the words its existing check forbids.
 - **R1.22** "saved runs and logs are bounded": assert the exact sets of retained ids with `toEqual` on sorted arrays: for the rule, A's active run plus A's 49 newest ids, and B's 3 ids; for the loaded file, the 50 kept ids and exactly the 50 log files left in `runs/` (by id).
+
+## Review fix round 2
+
+Open findings after the second review at `9b0c0b25` (`.pi/task/review-log.md`). Evidence is in `/tmp/pi-pr67-round1-review.T3jPNx`. Both are accepted. Neither fix changes a scenario's WHEN, THEN or Verified by line.
+
+### R2.1 Quit drains a process group that is still stopping, without a prompt (accepted)
+
+Checked: `activeCount()` (`script-run-owner.ts:159`) counts running records and starts, not `stoppingGroups`. A user Stop whose leader exits while a child ignores SIGTERM leaves the row `stopped`, so `before-quit` (`main.ts`) takes the normal path. The app then exits before the 5-second SIGKILL, and the child lives on. The reviewer's Electron repro "quit after manual stop waits for a still-live process group" shows the app exiting 78 ms after quit with the child alive.
+
+Chosen behaviour: quit waits silently for the drain, with no prompt. It is the smallest behaviour the spec allows:
+
+- "Quitting with active runs asks first" asks only "with active runs". The row already reads stopped, so it is not an active run, and a prompt saying "1 run is still running" would be false.
+- "Stop ends the run's whole process group" requires SIGKILL to the group "if any of its processes is alive 5 seconds later". Quitting before that breaks this requirement, so quit must wait. The wait is at most the grace time plus one 100 ms poll.
+
+Fix:
+
+- `script-run-owner.ts`: add `hasStoppingGroups(): boolean`, returning `this.stoppingGroups.size > 0`. `activeCount()` does not change.
+- `app-store.ts`: add `scriptRunGroupsStopping(): boolean`, returning `this.scriptRuns.hasStoppingGroups()`.
+- `main.ts` `before-quit`, right after the existing active-run prompt check and before anything is disposed:
+
+  ```ts
+  if (store && quitRuns === "idle" && store.scriptRunGroupsStopping()) {
+    event.preventDefault();
+    quitRuns = "stopping";
+    store
+      .stopScriptRunsForQuit()
+      .catch((error: unknown) =>
+        console.error("[main] Stopping script runs for quit failed", error),
+      )
+      .finally(() => {
+        quitRuns = "stopped";
+        app.quit();
+      });
+    return;
+  }
+  ```
+
+  `stopScriptRunsForQuit()` already awaits every promise in `stoppingGroups` (R1.4). It has no running run to stop here. A second quit request during the drain is held by the existing `"stopping"` check (R1.2).
+
+- Test (new core test in `project-runs.spec.ts`, "quit after a stop waits for the stopped process group"), from the reviewer's repro:
+  - Before opening the menu, the test writes `orphan.js` into the project and adds the root script `orphan` (`node orphan.js`) to its `package.json`. The test does this itself, not the shared fixture, so other tests' menu counts do not change. Discovery reads the files each time the menu opens.
+  - `orphan.js` starts a child with `stdio: "ignore"`. The child writes `orphan-child.pid`, writes `orphan-term` when it gets SIGTERM, ignores SIGTERM, and idles. The leader keeps the default SIGTERM handling.
+  - Stub `dialog.showMessageBox` in main to record each call and answer Quit.
+  - Run `orphan` from the menu and wait for `orphan-child.pid`. Stop it from its row and wait for the row to show `stopped`, then for `orphan-term`. Assert that the child is alive.
+  - Call `app.quit()` and wait for the app process to exit.
+  - Assert that the child pid is gone and that `showMessageBox` was never called.
+  - It fails before the fix: the app exits at once and the child is alive.
+
+### R2.2 Output of a pruned run is dropped and never served (accepted)
+
+Checked: `deleteLogsOf` sets `logDisposed` and deletes `memory` and `live`. But the stream listeners in `launch` keep the `live` object, and `appendOutput` (`script-run-owner.ts:461`) checks no flag before it writes `this.memory`. A descendant that inherited the output pipe and writes after the prune recreates the memory entry. `output()` (`script-run-owner.ts:273`) accepts an id that is in `memory`, so it serves that output. The reviewer's `verify-round1.cjs` "late data cannot resurrect the output of a pruned run" got `LATE` back for the pruned id.
+
+Fix:
+
+- Rename `LiveRun.logDisposed` to `disposed`, because it now stops all output handling, not only the disk log. `deleteLogsOf` sets it as it does now.
+- `appendOutput`: return at once when `live.disposed`, before touching `replay`, `pending`, `memory`, the batch timer or the log.
+- `flushPending`: when `live.disposed`, clear `pending` and the timer and call no `onOutput`.
+- `output(runId)`: retained records are the only authority. Throw `Unknown run: <id>` when `this.records` has no run with that id, whatever `memory` holds. Since R1.3 a run's record exists from the moment its live entry and memory exist, so no current run loses its output.
+- Test (new unit test in `script-run-owner.spec.ts`, "late output of a pruned run is dropped"), from `verify-round1.cjs`:
+  - Save 49 finished runs of project `ws`, newer than now, with valid ids.
+  - Run `a`: its leader starts an unref'd child with `stdio: ["ignore", "inherit", "inherit"]`, which prints `LATE` once a file `release` exists, then exits. The leader exits 0 at once.
+  - Keep `a`'s `ChildProcess` from the spawn recorder. Wait until `a` succeeds. Run `b`, then wait until `a` is no longer in `list()` and its log file is gone.
+  - Create `release`, then `await once(childOfA, "close")`. `close` fires only after the inherited pipe closes, so every `data` event for `LATE` has been handled. No sleep is needed.
+  - Assert that `owner.output(a.id)` rejects with `Unknown run`, and that the spy passed as `onOutput` got no chunk with `a.id` after the prune.
+  - It fails before the fix: `output` returns `LATE`.

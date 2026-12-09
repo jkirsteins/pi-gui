@@ -1856,6 +1856,10 @@ export class DesktopAppStore {
     };
   }
 
+  scriptRunGroupsStopping(): boolean {
+    return this.scriptRuns.hasStoppingGroups();
+  }
+
   activeScriptRunCount(): number {
     return this.scriptRuns.activeCount();
   }

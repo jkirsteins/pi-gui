@@ -64,3 +64,10 @@ Each task is planned in full in `design.md`, section "Review fix round 1". Write
 - [x] R1.14 to R1.22 Strengthen the scenario tests as listed. Then run every "Verified by" command of the change, `apps/desktop/tests/unit/thread-groups.spec.ts`, `node --test scripts/state-owner-boundary.test.mjs`, the notification word check, and `pnpm check`.
 
 Refuted: R1.10 (backup recovery for a parseable but schema-invalid `runs.json`). The behaviour matches `docs/architecture.md`, `readJsonWithBackup` and every other store; the app never writes such a file. See design.md R1.10.
+
+## Review fix round 2
+
+Each task is planned in full in `design.md`, section "Review fix round 2". Write each test first and see it fail where the plan says. Then fix, run the test and every "Verified by" command of the change, `pnpm check`, and commit and push. No scenario text changes.
+
+- [x] R2.1 Quit drains a process group that is still stopping, without a prompt (new core test "quit after a stop waits for the stopped process group").
+- [x] R2.2 Output of a pruned run is dropped and never served (new unit test "late output of a pruned run is dropped").

@@ -56,7 +56,7 @@ interface LiveRun {
   logPending: string;
   logReplace: boolean;
   logWriting: Promise<void> | undefined;
-  logDisposed: boolean;
+  disposed: boolean;
   logSize: number;
   finished: boolean;
 }
@@ -153,6 +153,10 @@ export class ScriptRunOwner {
 
   list(): readonly ScriptRunRecord[] {
     return [...this.records];
+  }
+
+  hasStoppingGroups(): boolean {
+    return this.stoppingGroups.size > 0;
   }
 
   activeCount(): number {
@@ -270,7 +274,7 @@ export class ScriptRunOwner {
   }
 
   async output(runId: string): Promise<ScriptRunOutputSnapshot> {
-    if (!this.records.some((run) => run.id === runId) && !this.memory.has(runId)) {
+    if (!this.records.some((run) => run.id === runId)) {
       throw new Error(`Unknown run: ${runId}`);
     }
     const held = this.memory.get(runId);
@@ -322,7 +326,7 @@ export class ScriptRunOwner {
       logPending: "",
       logReplace: false,
       logWriting: undefined,
-      logDisposed: false,
+      disposed: false,
       logSize: 0,
       finished: false,
     };
@@ -459,7 +463,7 @@ export class ScriptRunOwner {
   }
 
   private appendOutput(runId: string, live: LiveRun, data: string): void {
-    if (data.length === 0) return;
+    if (live.disposed || data.length === 0) return;
     live.replay = appendTerminalReplay(live.replay, data).replay;
     if (live.pending.length === 0) live.pendingStart = live.end;
     live.end += data.length;
@@ -474,6 +478,7 @@ export class ScriptRunOwner {
   private flushPending(runId: string, live: LiveRun): void {
     if (live.batchTimer) clearTimeout(live.batchTimer);
     live.batchTimer = undefined;
+    if (live.disposed) live.pending = "";
     if (live.pending.length === 0) return;
     const chunk = { runId, start: live.pendingStart, data: live.pending };
     live.pending = "";
@@ -481,7 +486,7 @@ export class ScriptRunOwner {
   }
 
   private appendLog(runId: string, live: LiveRun, data: string): void {
-    if (live.logDisposed) return;
+    if (live.disposed) return;
     live.logPending += data;
     if (live.logPending.length > this.logCapBytes) {
       live.logPending = live.logPending.slice(-this.logCapBytes);
@@ -493,7 +498,7 @@ export class ScriptRunOwner {
   private async drainLog(runId: string, live: LiveRun): Promise<void> {
     const path = this.logPath(runId);
     try {
-      while (live.logPending.length > 0 && !live.logDisposed) {
+      while (live.logPending.length > 0 && !live.disposed) {
         const data = live.logPending;
         const replace = live.logReplace;
         live.logPending = "";
@@ -549,7 +554,7 @@ export class ScriptRunOwner {
       runs.map(async (run) => {
         const live = this.live.get(run.id);
         if (live) {
-          live.logDisposed = true;
+          live.disposed = true;
           live.logPending = "";
           await live.logWriting;
         }

@@ -1,4 +1,5 @@
-import { execFileSync, spawn, type SpawnOptions } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -501,4 +502,70 @@ test("a shell that cannot be used still sets force color", async () => {
   await until(() => owner.list().every((entry) => entry.state !== "running"));
   expect((await owner.output(run.id)).text).toContain("FC=1");
   if (inherited !== undefined) process.env.FORCE_COLOR = inherited;
+});
+
+test("late output of a pruned run is dropped", async () => {
+  const dataDir = await tempDir("run-owner-late-");
+  const future = (i: number) => new Date(Date.now() + 3_600_000 + i * 1000).toISOString();
+  const saved = Array.from({ length: 49 }, (_, i) => ({
+    ...finished(`run-keep${i}-000000`, "ws", 1),
+    startedAt: future(i),
+    endedAt: future(i),
+  }));
+  await writeFile(
+    join(dataDir, "runs.json"),
+    JSON.stringify({ version: 1, runs: saved, pinnedScriptIds: {} }),
+  );
+  const release = join(dataDir, "release");
+  const late = join(dataDir, "late.js");
+  await writeFile(
+    late,
+    `const fs = require("node:fs");
+const timer = setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(release)})) return;
+  clearInterval(timer);
+  console.log("LATE");
+}, 20);
+`,
+  );
+  const leader = join(dataDir, "leader.js");
+  await writeFile(
+    leader,
+    `const child = require("node:child_process").spawn(process.execPath, [${JSON.stringify(late)}], {
+  stdio: ["ignore", "inherit", "inherit"],
+});
+child.unref();
+`,
+  );
+  const shell = await fakeShell(dataDir);
+  const children: ChildProcess[] = [];
+  const chunks: string[] = [];
+  const { owner } = makeOwner(dataDir, shell, {
+    spawnProcess: (command, args, options: SpawnOptions) => {
+      const child = spawn(command, [...args], options);
+      children.push(child);
+      return child;
+    },
+    onOutput: (chunk) => chunks.push(chunk.runId),
+  });
+  await owner.initialize();
+  const a = await owner.start("ws", dataDir, {
+    id: "root:leader",
+    source: "root",
+    name: "leader",
+    displayCommand: "node leader.js",
+    argv: ["node", leader],
+  });
+  const childOfA = children[children.length - 1]!;
+  await until(() => owner.list().find((run) => run.id === a.id)?.state === "succeeded");
+  await owner.start("ws", dataDir, nodeScript("b", "0"));
+  const logPath = join(dataDir, "runs", `${a.id}.log`);
+  await until(async () => !owner.list().some((run) => run.id === a.id) && !(await exists(logPath)));
+  const before = chunks.filter((id) => id === a.id).length;
+
+  await writeFile(release, "1");
+  await once(childOfA, "close");
+  await expect(owner.output(a.id)).rejects.toThrow(/Unknown run/);
+  expect(chunks.filter((id) => id === a.id).length).toBe(before);
+  expect(await exists(logPath)).toBe(false);
 });

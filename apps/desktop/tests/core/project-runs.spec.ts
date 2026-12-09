@@ -953,3 +953,69 @@ test("the run menu fits in the window at the bottom of the sidebar", async () =>
     await closeAnsweringQuit(rig.harness);
   }
 });
+
+test("quit after a stop waits for the stopped process group", async () => {
+  test.setTimeout(120_000);
+  const rig = await setUp();
+  const { harness, window } = rig;
+  try {
+    const packagePath = join(rig.workspacePath, "package.json");
+    const manifest = JSON.parse(await readFile(packagePath, "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    manifest.scripts.orphan = "node orphan.js";
+    await writeFile(packagePath, JSON.stringify(manifest));
+    await writeFile(
+      join(rig.workspacePath, "orphan.js"),
+      `const { spawn } = require("node:child_process");
+const child = spawn(
+  process.execPath,
+  [
+    "-e",
+    "const fs = require('node:fs'); process.on('SIGTERM', () => fs.writeFileSync('orphan-term', '1')); fs.writeFileSync('orphan-child.pid', String(process.pid)); setInterval(() => {}, 1000);",
+  ],
+  { stdio: "ignore" },
+);
+child.unref();
+setInterval(() => {}, 1000);
+`,
+    );
+    const promptLog = join(rig.userDataDir, "prompts.log");
+    await mockPromptAnswers(harness, [0], promptLog);
+
+    await runFromMenu(window, rig.projectName, "orphan");
+    const row = runRow(window, "orphan");
+    await expectRunState(row, "running");
+    let pid = 0;
+    await expect
+      .poll(
+        async () => {
+          pid = Number(
+            await readFile(join(rig.workspacePath, "orphan-child.pid"), "utf8").catch(() => "0"),
+          );
+          return pid;
+        },
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThan(0);
+    await row.hover();
+    await row.getByRole("button", { name: "Stop orphan" }).click();
+    await expectRunState(row, "stopped");
+    await expect
+      .poll(() => readFile(join(rig.workspacePath, "orphan-term"), "utf8").catch(() => ""), {
+        timeout: 20_000,
+      })
+      .toBe("1");
+    expect(pidAlive(pid)).toBe(true);
+
+    const exited = new Promise<void>((resolve) =>
+      harness.electronApp.process().once("exit", () => resolve()),
+    );
+    await harness.electronApp.evaluate(({ app }) => app.quit());
+    await exited;
+    expect(pidAlive(pid)).toBe(false);
+    expect(await promptLines(promptLog)).toEqual([]);
+  } finally {
+    await harness.close().catch(() => undefined);
+  }
+});

@@ -1608,6 +1608,20 @@ app.on("before-quit", (event) => {
     });
     return;
   }
+  if (store && quitRuns === "idle" && store.scriptRunGroupsStopping()) {
+    event.preventDefault();
+    quitRuns = "stopping";
+    store
+      .stopScriptRunsForQuit()
+      .catch((error: unknown) =>
+        console.error("[main] Stopping script runs for quit failed", error),
+      )
+      .finally(() => {
+        quitRuns = "stopped";
+        app.quit();
+      });
+    return;
+  }
   sharedMcpServers?.dispose();
   mcpStatusOwner?.dispose();
   stopNotifications?.();
