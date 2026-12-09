@@ -34,6 +34,8 @@ export interface ThreadListEntry {
   readonly children?: readonly ThreadListEntry[];
   /** Set when the thread has a question or prompt open and is waiting for the user. */
   readonly awaitingAnswer?: boolean;
+  /** Set when the thread is the workflow thread of an epic. */
+  readonly isWorkflow?: boolean;
 }
 
 export type ThreadIndicator = "waiting" | "running" | "ready" | "failed" | "unseen" | "none";
@@ -101,14 +103,35 @@ export function buildThreadSidebarModel(
   state: DesktopAppState,
   nowMs: number = Date.now(),
 ): ThreadSidebarModel {
-  const entries = nestThreads(
-    collectThreadEntries(state).map((entry) =>
-      (state.sessionExtensionUiBySession[`${entry.workspaceId}:${entry.session.id}`]?.pendingDialogs
-        .length ?? 0) > 0
-        ? { ...entry, awaitingAnswer: true }
-        : entry,
+  const workflowKeys = new Set(
+    state.workflows.map((workflow) => `${workflow.workspaceId}:${workflow.sessionId}`),
+  );
+  // Leads are top-level threads; a workflow only nests them in this view.
+  const workflowLinks = state.workflows.flatMap((workflow) =>
+    workflow.nodes.flatMap((node) =>
+      node.lead
+        ? [
+            {
+              parentWorkspaceId: workflow.workspaceId,
+              parentSessionId: workflow.sessionId,
+              childWorkspaceId: node.lead.workspaceId,
+              childSessionId: node.lead.sessionId,
+            },
+          ]
+        : [],
     ),
-    state.childThreadLinks,
+  );
+  const entries = nestThreads(
+    collectThreadEntries(state).map((entry) => {
+      const key = `${entry.workspaceId}:${entry.session.id}`;
+      const awaiting = (state.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0) > 0;
+      return {
+        ...entry,
+        ...(awaiting ? { awaitingAnswer: true } : {}),
+        ...(workflowKeys.has(key) ? { isWorkflow: true } : {}),
+      };
+    }),
+    [...state.childThreadLinks, ...workflowLinks],
   );
   const pinnedThreads = entries
     .filter((entry) => !entry.session.archivedAt && Boolean(entry.session.pinnedAt))
@@ -160,7 +183,10 @@ export function buildThreadSidebarModel(
  */
 function nestThreads(
   entries: readonly ThreadListEntry[],
-  links: readonly ChildThreadLink[],
+  links: readonly Pick<
+    ChildThreadLink,
+    "parentWorkspaceId" | "parentSessionId" | "childWorkspaceId" | "childSessionId"
+  >[],
 ): ThreadListEntry[] {
   const byKey = new Map(entries.map((entry) => [sessionThreadKey(entry), entry]));
   const parentOf = new Map<string, string>();

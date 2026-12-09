@@ -89,7 +89,9 @@ test("a turn that edits files gets a changes card whose rows open that file's di
   );
   await initGitRepo(workspacePath);
   // The bundled lifecycle plugin asks to set up OpenSpec on a thread's first input; decline it.
-  await execFileAsync("git", ["config", "--local", "lifecycle.setup", "declined"], { cwd: workspacePath });
+  await execFileAsync("git", ["config", "--local", "lifecycle.setup", "declined"], {
+    cwd: workspacePath,
+  });
   await writeFile(join(workspacePath, "a.txt"), "line one\nold line\n");
   await mkdir(join(workspacePath, "src", "nested"), { recursive: true });
   await writeProjectExtension(workspacePath, "turn-changes.ts", providerExtension);
