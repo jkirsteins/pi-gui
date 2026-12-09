@@ -12,6 +12,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   openExtensionsViaPalette,
+  pasteTinyPng,
   selectSession,
   startThreadFromSurface,
   type DesktopHarness,
@@ -1357,13 +1358,18 @@ async function armCrash(rig: Rig, name: string): Promise<string> {
 test("queued messages go back to the composer after a crash and are not sent", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();
+  let relaunched: Rig | undefined;
   try {
     await createNamedThread(rig.window, "Queue A");
     const aId = await sessionIdOf(rig.window, "Queue A");
     const go = await armCrash(rig, "queue");
     await send(rig.window, "first");
+    // "second" carries an image.
+    await pasteTinyPng(rig.window, "queued.png");
+    await expect(rig.window.locator(".composer-attachment--image")).toHaveCount(1);
     await send(rig.window, "second");
     await expect(rig.window.getByTestId("queued-composer-message")).toHaveCount(2);
+    await expect(rig.window.locator(".composer-attachment--image")).toHaveCount(0);
     await rig.window.getByTestId("composer").fill("draft");
     // The draft is saved in main before the crash.
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("draft");
@@ -1372,15 +1378,32 @@ test("queued messages go back to the composer after a crash and are not sent", a
     await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
     await expect(rig.window.getByTestId("queued-composer-message")).toHaveCount(0);
     await expect(rig.window.getByTestId("composer")).toHaveValue("draft\n\nfirst\n\nsecond");
+    await expect(rig.window.locator(".composer-attachment--image")).toHaveCount(1);
     expect(
       (await processes(rig.harness)).some((entry) =>
         entry.sessionKeys.some((key) => key.endsWith(`::${aId}`)),
       ),
     ).toBe(false);
-    await rig.window.getByTestId("composer").fill("");
-    await send(rig.window, "say barrier");
-    await expect(reply(rig.window, "said: barrier")).toBeVisible();
-    const since = rig.model.requests.slice(requestsBefore);
+    const sinceCrash = rig.model.requests.slice(requestsBefore);
+
+    // The image is saved like any composer attachment: it is still there after a relaunch.
+    await tearDown(rig);
+    relaunched = await setUp({
+      userDataDir: rig.userDataDir,
+      dir: rig.dir,
+      workspacePath: rig.workspacePath,
+    });
+    const window = relaunched.window;
+    await expect(window.locator(".chat-header__title")).toHaveText("Queue A");
+    const image = window.locator(".composer-attachment--image");
+    await expect(image).toHaveCount(1);
+
+    await window.getByTestId("composer").fill("");
+    await image.getByRole("button", { name: "Remove queued.png" }).click();
+    await expect(image).toHaveCount(0);
+    await send(window, "say barrier");
+    await expect(reply(window, "said: barrier")).toBeVisible();
+    const since = [...sinceCrash, ...relaunched.model.requests];
     const forA = since.filter((request) =>
       request.messages.some((message) => message.content === "say barrier"),
     );
@@ -1396,6 +1419,7 @@ test("queued messages go back to the composer after a crash and are not sent", a
     ).toBe(false);
   } finally {
     await tearDown(rig);
+    if (relaunched) await tearDown(relaunched);
   }
 });
 

@@ -5130,10 +5130,15 @@ export class DesktopAppStore {
     this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
     const attachments = queued.flatMap((message) => message.attachments);
     if (attachments.length > 0) {
-      this.sessionState.composerAttachmentsBySession.set(key, [
+      const next = [
         ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
         ...attachments,
-      ]);
+      ];
+      this.sessionState.composerAttachmentsBySession.set(key, next);
+      // Saved like any composer attachment, so they survive a relaunch.
+      this.persistComposerAttachments(key, next).catch((error: unknown) =>
+        console.warn("[app-store] saving the moved queued attachments failed", error),
+      );
     }
     this.sessionState.queuedComposerMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);
