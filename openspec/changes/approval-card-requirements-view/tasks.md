@@ -37,11 +37,11 @@ The gate runs every Verified-by command with the lead's environment, which has t
 
 ## 5. Experimental setting
 
-- [ ] 5.1 Write the test "the spec layout setting defaults to folded, switches to two panes and survives a restart" in `approval-spec-layout.spec.ts`. Launch with one `makeUserDataDir()` profile, close, and launch again with the same profile, as `tests/core/settings-language.spec.ts` does. Open Settings the same way that file does, click the nav button "Experimental features", and check `aria-pressed` on the "Folded scenarios" and "Two panes" buttons. Go back to the thread, then ask the confirmation and open its Specs tab to check the layout. Run it and see it fail.
-- [ ] 5.2 Add the section, the page component, the English copy in `apps/desktop/src/i18n/messages/en.ts`, the `SettingsView` branch for `section === "experimental"`, and the palette entry, all as in design.md decision 5. Verify that the 5.1 test passes, and that `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/renderer-copy.spec.ts apps/desktop/tests/unit/i18n.spec.ts` passes.
+- [x] 5.1 Write the test "the spec layout setting defaults to folded, switches to two panes and survives a restart" in `approval-spec-layout.spec.ts`. Launch with one `makeUserDataDir()` profile, close, and launch again with the same profile, as `tests/core/settings-language.spec.ts` does. Open Settings the same way that file does, click the nav button "Experimental features", and check `aria-pressed` on the "Folded scenarios" and "Two panes" buttons. Go back to the thread, then ask the confirmation and open its Specs tab to check the layout. Run it and see it fail.
+- [x] 5.2 Add the section, the page component, the English copy in `apps/desktop/src/i18n/messages/en.ts`, the `SettingsView` branch for `section === "experimental"`, and the palette entry, all as in design.md decision 5. Verify that the 5.1 test passes, and that `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/renderer-copy.spec.ts apps/desktop/tests/unit/i18n.spec.ts` passes.
 
 ## 6. Integration
 
-- [ ] 6.1 Run `pnpm check` from the repository root and fix what it reports.
-- [ ] 6.2 Run the whole of `apps/desktop/tests/core/approval-spec-layout.spec.ts`, `question-cards.spec.ts` and `long-dialogs.spec.ts` once more.
+- [x] 6.1 Run `pnpm check` from the repository root and fix what it reports.
+- [x] 6.2 Run the whole of `apps/desktop/tests/core/approval-spec-layout.spec.ts`, `question-cards.spec.ts` and `long-dialogs.spec.ts` once more.
 - [ ] 6.3 Look at the real Electron surface: with a temporary local Playwright script (not committed), take screenshots of an outlined Specs tab built from `designTabs()` on `openspec/changes/archive/2026-12-09-pi-runtime-process`, in both layouts, in light and dark themes, at 1480x980. Check them by eye against `/tmp/approval-card-poc/screenshots/A-1-collapsed-dense.png` and `B-2-other-selected-dense.png`, and report what you saw.

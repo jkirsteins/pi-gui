@@ -87,7 +87,9 @@ export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) 
                       type="button"
                       onClick={() => toggle(key)}
                     >
-                      <span className={`tab-outline__chevron${isOpen ? " tab-outline__chevron--open" : ""}`}>
+                      <span
+                        className={`tab-outline__chevron${isOpen ? " tab-outline__chevron--open" : ""}`}
+                      >
                         <ChevronRightIcon />
                       </span>
                       {countLabel(outline, item.details.length)}

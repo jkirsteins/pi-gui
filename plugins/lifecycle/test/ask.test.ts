@@ -309,15 +309,24 @@ test("the Specs tab outlines each capability's requirements and scenarios withou
   assert.match(specs.markdown, /^# farewell\n\n# Spec Delta/);
   const { groups, detailNoun } = specs.outline;
   assert.deepEqual(detailNoun, { one: "scenario", other: "scenarios" });
-  assert.deepEqual(groups.map((g) => g.title), ["farewell", "greeting"]);
+  assert.deepEqual(
+    groups.map((g) => g.title),
+    ["farewell", "greeting"],
+  );
   const [farewell, greeting] = groups;
   assert.equal(farewell!.markdown, "Says goodbye.");
-  assert.deepEqual(farewell!.items.map((i) => [i.title, i.badge]), [
-    ["Wave goodbye", undefined],
-    ["Say goodbye", "Modified"],
-  ]);
+  assert.deepEqual(
+    farewell!.items.map((i) => [i.title, i.badge]),
+    [
+      ["Wave goodbye", undefined],
+      ["Say goodbye", "Modified"],
+    ],
+  );
   assert.equal(farewell!.items[0]!.markdown, "The system SHALL wave.");
-  assert.deepEqual(farewell!.items[0]!.details.map((d) => d.title), ["Leaving", "Staying"]);
+  assert.deepEqual(
+    farewell!.items[0]!.details.map((d) => d.title),
+    ["Leaving", "Staying"],
+  );
   assert.equal(
     farewell!.items[0]!.details[0]!.markdown,
     "- **WHEN** the user leaves\n- **THEN** it waves\n- **Verified by:** `true`",
@@ -328,6 +337,9 @@ test("the Specs tab outlines each capability's requirements and scenarios withou
     "## RENAMED Requirements\n\n- FROM: `### Requirement: Old greeting`\n- TO: `### Requirement: New greeting`",
   );
   const all = JSON.stringify(specs.outline);
-  assert.doesNotMatch(all, /Spec Delta|## Purpose|## (ADDED|MODIFIED|REMOVED) Requirements|"(Requirement|Scenario):/);
+  assert.doesNotMatch(
+    all,
+    /Spec Delta|## Purpose|## (ADDED|MODIFIED|REMOVED) Requirements|"(Requirement|Scenario):/,
+  );
   assert.doesNotMatch(all, /"title":"(Requirement|Scenario):/);
 });

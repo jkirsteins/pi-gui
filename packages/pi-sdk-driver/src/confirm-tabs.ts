@@ -1,4 +1,10 @@
-import type { HostUiOutline, HostUiOutlineDetail, HostUiOutlineGroup, HostUiOutlineItem, HostUiTab } from "@pi-gui/session-driver";
+import type {
+  HostUiOutline,
+  HostUiOutlineDetail,
+  HostUiOutlineGroup,
+  HostUiOutlineItem,
+  HostUiTab,
+} from "@pi-gui/session-driver";
 
 const MAX_TABS = 8;
 
@@ -29,7 +35,8 @@ type Rec = Record<string, unknown>;
 
 const isRec = (value: unknown): value is Rec =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+const isText = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() !== "";
 
 /** A malformed outline is dropped alone: the tab's markdown is a full fallback. */
 function outlineOf(value: unknown): HostUiOutline | undefined {
@@ -64,7 +71,8 @@ function itemOf(value: unknown): HostUiOutlineItem | undefined {
   if (!Array.isArray(value.details)) return undefined;
   const details: HostUiOutlineDetail[] = [];
   for (const detail of value.details as unknown[]) {
-    if (!isRec(detail) || !isText(detail.title) || typeof detail.markdown !== "string") return undefined;
+    if (!isRec(detail) || !isText(detail.title) || typeof detail.markdown !== "string")
+      return undefined;
     details.push({ title: detail.title, markdown: detail.markdown });
   }
   const base = { title: value.title, markdown: value.markdown, details };

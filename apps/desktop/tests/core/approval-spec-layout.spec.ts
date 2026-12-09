@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import {
   createNamedThread,
+  desktopShortcut,
   emitTestSessionEvent,
   getDesktopState,
   launchDesktop,
@@ -80,7 +81,7 @@ async function askOutlined(harness: Harness, window: Page): Promise<void> {
 
 async function setSpecLayout(window: Page, layout: "folded" | "outline"): Promise<void> {
   await window.evaluate((value) => {
-    window.localStorage.setItem("pi-gui:approval-spec-layout", value);
+    globalThis.localStorage.setItem("pi-gui:approval-spec-layout", value);
   }, layout);
 }
 
@@ -186,7 +187,8 @@ test("a narrow card shows folded scenarios even with two panes chosen", async ()
       BrowserWindow.getAllWindows()[0]?.setSize(640, 800),
     );
     // In a window this narrow the sidebar is a drawer over the card; close it.
-    if (await window.locator(".sidebar").count()) await window.getByTestId("sidebar-toggle").click();
+    if (await window.locator(".sidebar").count())
+      await window.getByTestId("sidebar-toggle").click();
     await expect(window.locator(".sidebar")).toHaveCount(0);
     await askOutlined(harness, window);
     const panel = window.locator("[data-question-card]").getByRole("tabpanel");
@@ -195,5 +197,69 @@ test("a narrow card shows folded scenarios even with two panes chosen", async ()
     await expect(panel.getByText("WHEN the user is known")).toBeHidden();
   } finally {
     await harness.close();
+  }
+});
+
+test("the spec layout setting defaults to folded, switches to two panes and survives a restart", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("approval-spec-layout-setting");
+  const launch = () =>
+    launchDesktop(userDataDir, { initialWorkspaces: [workspacePath], testMode: "background" });
+
+  const openLayoutSetting = async (window: Page) => {
+    await window.keyboard.press(desktopShortcut(","));
+    const surface = window.getByTestId("settings-surface");
+    await expect(surface).toBeVisible();
+    await surface.getByRole("button", { name: "Experimental features" }).click();
+    return surface;
+  };
+  const pressed = (surface: ReturnType<Page["locator"]>, name: string) =>
+    surface.getByRole("button", { name, exact: true });
+  const backToThread = async (window: Page) => {
+    await window.keyboard.press("Escape");
+    await expect(window.getByTestId("settings-surface")).toBeHidden();
+  };
+
+  const firstRun = await launch();
+  try {
+    const window = await firstRun.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const surface = await openLayoutSetting(window);
+    await expect(surface).toContainText("Spec layout in approval cards");
+    await expect(pressed(surface, "Folded scenarios")).toHaveAttribute("aria-pressed", "true");
+    await expect(pressed(surface, "Two panes")).toHaveAttribute("aria-pressed", "false");
+    await backToThread(window);
+    await askOutlined(firstRun, window);
+    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    await expect(panel.getByRole("button", { name: "2 scenarios" })).toBeVisible();
+    await expect(panel.getByRole("listbox", { name: "Requirements" })).toHaveCount(0);
+
+    const again = await openLayoutSetting(window);
+    await pressed(again, "Two panes").click();
+    await expect(pressed(again, "Two panes")).toHaveAttribute("aria-pressed", "true");
+    await backToThread(window);
+    await window.locator("[data-question-card]").getByRole("tab", { name: "Proposal" }).click();
+    await window
+      .locator("[data-question-card]")
+      .getByRole("tab", { name: /^Specs/ })
+      .click();
+    await expect(panel.getByRole("listbox", { name: "Requirements" })).toBeVisible();
+  } finally {
+    await firstRun.close();
+  }
+
+  const secondRun = await launch();
+  try {
+    const window = await secondRun.firstWindow();
+    const surface = await openLayoutSetting(window);
+    await expect(pressed(surface, "Two panes")).toHaveAttribute("aria-pressed", "true");
+    await backToThread(window);
+    await createNamedThread(window, "Asking again");
+    await askOutlined(secondRun, window);
+    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    await expect(panel.getByRole("listbox", { name: "Requirements" })).toBeVisible();
+  } finally {
+    await secondRun.close();
   }
 });
