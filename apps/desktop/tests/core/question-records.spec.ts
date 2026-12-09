@@ -73,6 +73,14 @@ export default function questionRecords(pi) {
       return stream;
     },
   });
+  pi.registerCommand("ask-abort", {
+    description: "Ask a choice the extension closes itself",
+    handler: async () => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 1500);
+      await ui.select("Extension abort", ["A", "B"], { signal: controller.signal });
+    },
+  });
   pi.registerCommand("ask-plain", {
     description: "Ask a confirmation without tabs",
     handler: async () => {
@@ -162,8 +170,9 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
       "aria-expanded",
       "false",
     );
-    await expect(first).toContainText("Pick a color");
-    await expect(first).toContainText("Blue");
+    await expect(first.getByTestId("question-record-heading")).toHaveText("Pick a color");
+    await expect(first.getByTestId("question-record-outcome")).toHaveText("Blue");
+    await expect(first.getByTestId("question-record-body")).toHaveCount(0);
     await expect(first).not.toContainText("theme needs one");
     await first.getByTestId("question-record-toggle").click();
     await expect(first.getByRole("heading", { name: "Why" })).toBeVisible();
@@ -182,8 +191,17 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
     await window.getByTestId("extension-dialog-confirm").click();
     await expect(records).toHaveCount(2);
     const second = records.nth(1);
-    await expect(second).toContainText("Approve design: Records");
-    await expect(second).toContainText("Confirm");
+    await expect(second.getByTestId("question-record-heading")).toHaveText(
+      "Approve design: Records",
+    );
+    await expect(second.getByTestId("question-record-outcome")).toHaveText("Confirm");
+    await expect(second.getByTestId("question-record-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(second.getByTestId("question-record-body")).toHaveCount(0);
+    await expect(second.getByRole("tab")).toHaveCount(0);
+    await expect(second).not.toContainText("Proposal text");
     await second.getByTestId("question-record-toggle").click();
     await expect(second.getByRole("tab", { name: "Proposal" })).toBeVisible();
     await second.getByRole("tab", { name: "Design" }).click();
@@ -195,8 +213,9 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
     await window.getByTestId("extension-dialog-cancel").click();
     await expect(records).toHaveCount(3);
     const third = records.nth(2);
-    await expect(third).toContainText("Delete the branch?");
-    await expect(third).toContainText("Cancel");
+    await expect(third.getByTestId("question-record-heading")).toHaveText("Delete the branch?");
+    await expect(third.getByTestId("question-record-outcome")).toHaveText("Cancel");
+    await expect(third.getByTestId("question-record-body")).toHaveCount(0);
     await expect(third.getByTestId("question-record-toggle")).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -238,9 +257,8 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
         "false",
       );
     }
-    await expect(records.nth(0)).toContainText("Blue");
-    await expect(records.nth(1)).toContainText("Confirm");
-    await expect(records.nth(2)).toContainText("Cancel");
+    const outcomes = records.getByTestId("question-record-outcome");
+    await expect(outcomes).toHaveText(["Blue", "Confirm", "Cancel"]);
   } finally {
     await secondRun.close();
   }
@@ -263,8 +281,10 @@ test("a record says the question was answered by a typed reply, stopped or dismi
     await sendComposer(window, "use c.ts instead");
     await expect(window.getByRole("region", { name: "Which file?" })).toHaveCount(0);
     await expect(records).toHaveCount(1);
-    await expect(records.first()).toContainText("Which file?");
-    await expect(records.first()).toContainText("Answered by typed reply");
+    await expect(records.first().getByTestId("question-record-heading")).toHaveText("Which file?");
+    await expect(records.first().getByTestId("question-record-outcome")).toHaveText(
+      "Answered by typed reply",
+    );
     await expect(send).not.toHaveAttribute("aria-label", "Stop run", { timeout: 60_000 });
 
     await sendComposer(window, "ask while running");
@@ -272,13 +292,58 @@ test("a record says the question was answered by a typed reply, stopped or dismi
     await expect(send).toHaveAttribute("aria-label", "Stop run");
     await send.click();
     await expect(records).toHaveCount(2);
-    await expect(records.nth(1)).toContainText("Closed because the run stopped");
+    await expect(records.nth(1).getByTestId("question-record-outcome")).toHaveText(
+      "Closed because the run stopped",
+    );
     await expect(send).not.toHaveAttribute("aria-label", "Stop run", { timeout: 60_000 });
 
     await sendComposer(window, "/ask-color ");
     await window.getByTestId("extension-dialog-cancel").click();
     await expect(records).toHaveCount(3);
-    await expect(records.nth(2)).toContainText("Dismissed");
+    await expect(records.nth(2).getByTestId("question-record-outcome")).toHaveText("Dismissed");
+  } finally {
+    await app.close();
+  }
+});
+
+test("a question its extension closes is never shown as a card and a record at once", async () => {
+  test.setTimeout(180_000);
+  const { launch, workspacePath } = await setup();
+
+  const app = await launch();
+  try {
+    const window = await app.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, THREAD_TITLE);
+    await sendComposer(window, "hello");
+    await expect(window.locator(".timeline-item--assistant .message__content")).toHaveText([
+      "Done.",
+    ]);
+    await window.evaluate(() => {
+      const w = window as unknown as { questionOverlap?: boolean };
+      new MutationObserver(() => {
+        if (
+          document.querySelector('[data-testid="extension-dialog"]') &&
+          document.querySelector('[data-testid="question-record"]')
+        ) {
+          w.questionOverlap = true;
+        }
+      }).observe(document.body, { childList: true, subtree: true, attributes: true });
+    });
+
+    await sendComposer(window, "/ask-abort ");
+    const card = window.getByRole("region", { name: "Extension abort" });
+    await expect(card).toBeVisible();
+    await expect(card).toHaveCount(0, { timeout: 15_000 });
+    const records = window.getByTestId("question-record");
+    await expect(records).toHaveCount(1);
+    await expect(records.first().getByTestId("question-record-outcome")).toHaveText(
+      "Closed without an answer",
+    );
+    const overlap = await window.evaluate(
+      () => (window as unknown as { questionOverlap?: boolean }).questionOverlap === true,
+    );
+    expect(overlap).toBe(false);
   } finally {
     await app.close();
   }

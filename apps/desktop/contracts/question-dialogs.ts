@@ -20,6 +20,11 @@ export function splitQuestionTitle(title: string): {
   return { heading: heading.trim(), context: rest.join("\n").trim() };
 }
 
+/** One line of text: every run of whitespace, newlines included, becomes one space. */
+export function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 /** How a recorded question ended, as the timeline and `read_thread` word it. */
 export function questionOutcomeLabel(outcome: QuestionRecordOutcome): string {
   switch (outcome.type) {
@@ -34,6 +39,11 @@ export function questionOutcomeLabel(outcome: QuestionRecordOutcome): string {
     case "closed":
       return "Closed without an answer";
   }
+}
+
+/** The request ids of the open question cards, which the timeline leaves out of its records. */
+export function questionRequestIds(dialogs: Dialogs): ReadonlySet<string> {
+  return new Set((dialogs ?? []).filter(isQuestionDialog).map((dialog) => dialog.requestId));
 }
 
 export function pendingQuestion(dialogs: Dialogs): SessionExtensionDialogRecord | undefined {

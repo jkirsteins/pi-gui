@@ -35,8 +35,12 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
         type="button"
         onClick={() => setExpanded((current) => !current)}
       >
-        <span className="question-record__heading">{heading}</span>
-        <span className="question-record__outcome">{questionOutcomeLabel(outcome)}</span>
+        <span className="question-record__heading" data-testid="question-record-heading">
+          {heading}
+        </span>
+        <span className="question-record__outcome" data-testid="question-record-outcome">
+          {questionOutcomeLabel(outcome)}
+        </span>
       </button>
       {expanded ? (
         <div className="question-record__body" data-testid="question-record-body">

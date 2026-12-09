@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readdir, readFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import ts from "typescript";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import type {
@@ -22,6 +22,7 @@ import type {
   SessionTranscriptQuestion,
 } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
+import { transcriptFromSession } from "../dist/session-supervisor-utils.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
 
 type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
@@ -234,11 +235,26 @@ await test("a question is recorded where it was asked and kept on reopen", async
   const secondCall = h.contexts[1]!;
   assert.ok(secondCall.length > 0);
   assert.ok(!secondCall.some((m) => (m as { role?: string }).role === "custom"));
-  assert.ok(!JSON.stringify(secondCall).includes("Pick a color"));
+  const sent = JSON.stringify(secondCall);
+  for (const text of [
+    "Pick a color",
+    "theme needs one",
+    "Approve design: Records",
+    "The summary",
+    "Proposal text",
+    "Design text",
+  ]) {
+    assert.ok(!sent.includes(text), `the model context leaks "${text}"`);
+  }
 
   await h.driver.closeSession(h.ref);
   await h.driver.openSession(h.ref);
-  assert.deepEqual(questions(await h.transcript()), questions(items));
+  const reopened = await h.transcript();
+  assert.deepEqual(
+    reopened.map((item) => [item.kind, item.id]),
+    items.map((item) => [item.kind, item.id]),
+  );
+  assert.deepEqual(questions(reopened), questions(items));
 });
 
 await test("each way a question ends has its outcome", async (t) => {
@@ -326,18 +342,62 @@ await test("no question card can skip its record", async (t) => {
 
   const srcDir = fileURLToPath(new URL("../src", import.meta.url));
   const files = (await readdir(srcDir, { recursive: true })).filter((f) => f.endsWith(".ts"));
-  const hits: string[] = [];
+  let constructed = 0;
   for (const file of files) {
     const text = await readFile(join(srcDir, file), "utf8");
-    for (
-      let i = text.indexOf("pendingHostUiRequests.set(");
-      i !== -1;
-      i = text.indexOf("pendingHostUiRequests.set(", i + 1)
-    ) {
-      hits.push(file);
-    }
+    assert.ok(!text.includes("pendingHostUiRequests"), `${file} still names pendingHostUiRequests`);
+    constructed += text.split("new PendingDialogs(").length - 1;
   }
-  assert.deepEqual(hits, ["session-supervisor.ts"]);
+  assert.equal(constructed, 1, "exactly one PendingDialogs is constructed");
+
+  const dialogsPath = join(srcDir, "host-dialogs.ts");
+  const source = ts.createSourceFile(
+    dialogsPath,
+    await readFile(dialogsPath, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+  const allowed = new Set(["get", "delete", "keys", "size", "set"]);
+  let sets = 0;
+  let askText = "";
+  const visit = (node: ts.Node): void => {
+    if (ts.isMethodDeclaration(node) && node.name.getText(source) === "ask") {
+      askText = node.getText(source);
+    }
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ThisKeyword &&
+      ts.isPrivateIdentifier(node.name) &&
+      node.name.text === "#pending"
+    ) {
+      const parent = node.parent;
+      assert.ok(
+        ts.isPropertyAccessExpression(parent) &&
+          parent.expression === node &&
+          allowed.has(parent.name.text),
+        `#pending escapes at line ${lineOf(node)}`,
+      );
+      if (parent.name.text === "set") {
+        const call = parent.parent;
+        assert.ok(
+          ts.isCallExpression(call) && call.expression === parent,
+          `#pending.set is not called at line ${lineOf(node)}`,
+        );
+        let method: ts.Node | undefined = node;
+        while (method && !ts.isMethodDeclaration(method)) method = method.parent;
+        assert.ok(
+          method && ts.isMethodDeclaration(method) && method.name.getText(source) === "ask",
+          `#pending.set outside ask at line ${lineOf(node)}`,
+        );
+        sets += 1;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  assert.equal(sets, 1, "exactly one #pending.set");
+  assert.ok(askText.includes("questionOf(") && askText.includes("recorder.asked("));
 });
 
 await test("a question left open when the session closes reads closed without an answer", async (t) => {
@@ -368,6 +428,79 @@ await test("a question left open when the session closes reads closed without an
   );
   assert.equal(entries.length, 1);
   assert.ok(entries[0]?.data?.question);
+});
+
+await test("a saved question keeps only its known fields and drops malformed tabs", () => {
+  const manager = SessionManager.inMemory();
+  manager.appendCustomEntry("pi-gui.question", {
+    requestId: "c1",
+    question: { kind: "confirm", title: "T1", message: "M1", tabs: [null] },
+    outcome: { type: "closed" },
+  });
+  manager.appendCustomEntry("pi-gui.question", {
+    requestId: "c2",
+    question: {
+      kind: "confirm",
+      title: "T2",
+      message: "M2",
+      tabs: [{ label: "", markdown: "x" }],
+    },
+    outcome: { type: "closed" },
+  });
+  manager.appendCustomEntry("pi-gui.question", {
+    requestId: "s1",
+    question: { kind: "select", title: "T3", options: ["A", "B"], extra: 1 },
+  });
+  manager.appendCustomEntry("pi-gui.question", {
+    requestId: "s1",
+    outcome: { type: "picked", option: "A", extra: 2 },
+  });
+  const [c1, c2, s1] = questions(transcriptFromSession(manager));
+  assert.deepEqual(c1?.question, { kind: "confirm", title: "T1", message: "M1" });
+  assert.deepEqual(c2?.question, { kind: "confirm", title: "T2", message: "M2" });
+  assert.ok(c1 && !("tabs" in c1.question));
+  assert.ok(c2 && !("tabs" in c2.question));
+  assert.deepEqual(s1?.question, { kind: "select", title: "T3", options: ["A", "B"] });
+  assert.deepEqual(s1?.outcome, { type: "picked", option: "A" });
+});
+
+await test("a failed record write does not block the answer", async (t) => {
+  const h = await fixture(t);
+  await h.run("first");
+  const file = (await h.driver.getSessionFilePath(h.ref))!;
+  const park = async () => {
+    await rename(file, `${file}.parked`);
+    await mkdir(file);
+  };
+  const restore = async () => {
+    await rm(file, { recursive: true, force: true });
+    await rename(`${file}.parked`, file);
+  };
+  const settled = <T,>(promise: Promise<T>) =>
+    Promise.race([promise, h.sleep(100).then(() => "unsettled" as const)]);
+
+  const first = h.ui().select("Pick one", ["A", "B"]);
+  const firstRequest = await h.nextQuestion(0);
+  await park();
+  try {
+    await h.driver.respondToHostUiRequest(h.ref, { requestId: firstRequest.requestId, value: "B" });
+    assert.equal(await settled(first), "B");
+  } finally {
+    await restore();
+  }
+
+  await park();
+  try {
+    const second = h.ui().select("Pick two", ["A", "B"]);
+    const secondRequest = await h.nextQuestion(1);
+    await h.driver.respondToHostUiRequest(h.ref, {
+      requestId: secondRequest.requestId,
+      value: "A",
+    });
+    assert.equal(await settled(second), "A");
+  } finally {
+    await restore();
+  }
 });
 
 await test("an unclassified request kind fails the typecheck", async () => {

@@ -37,11 +37,15 @@ export function buildDisplayTimelineItems(
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
+    /** Questions whose card is still open in this render; their record waits for the card. */
+    readonly openQuestionIds?: ReadonlySet<string>;
   } = {},
 ): readonly DisplayTimelineItem[] {
-  // An open question is drawn as the live card, so its record waits for the outcome.
-  const transcript = fullTranscript.some((item) => item.kind === "question" && !item.outcome)
-    ? fullTranscript.filter((item) => item.kind !== "question" || item.outcome)
+  // A question with no outcome, or whose card is still open, is drawn as the live card only.
+  const hidden = (item: TimelineTranscriptItem) =>
+    item.kind === "question" && (!item.outcome || options.openQuestionIds?.has(item.requestId));
+  const transcript = fullTranscript.some(hidden)
+    ? fullTranscript.filter((item) => !hidden(item))
     : fullTranscript;
   // Marker to emit immediately before the transcript item at that index.
   // Index `transcript.length` means "after the last item".

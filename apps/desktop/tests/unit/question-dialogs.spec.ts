@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import ts from "typescript";
 import { questionOf } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import {
@@ -96,6 +97,42 @@ test("the card-or-modal choice follows the shared question rule", () => {
 
   const source = readFileSync(join(__dirname, "../../contracts/question-dialogs.ts"), "utf8");
   expect(source).toContain("questionOf(");
-  expect(source).not.toContain('"confirm"');
-  expect(source).not.toContain('"select"');
+
+  const requestKinds = new Set([
+    "confirm",
+    "select",
+    "input",
+    "editor",
+    "notify",
+    "status",
+    "widget",
+    "title",
+    "editorText",
+    "reset",
+    "dismiss",
+  ]);
+  const file = ts.createSourceFile("question-dialogs.ts", source, ts.ScriptTarget.Latest, true);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "kind") {
+      found.push(`line ${line}: .kind`);
+    }
+    if (ts.isBindingElement(node) && (node.propertyName ?? node.name).getText(file) === "kind") {
+      found.push(`line ${line}: kind in a binding pattern`);
+    }
+    if (
+      ts.isElementAccessExpression(node) &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      node.argumentExpression.text === "kind"
+    ) {
+      found.push(`line ${line}: ["kind"]`);
+    }
+    if (ts.isStringLiteralLike(node) && requestKinds.has(node.text)) {
+      found.push(`line ${line}: "${node.text}"`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  expect(found, "question-dialogs.ts names a request kind of its own").toEqual([]);
 });

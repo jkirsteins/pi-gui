@@ -36,6 +36,7 @@ import {
   QUESTION_RECORD_CUSTOM_TYPE,
   parseExtensionAction,
 } from "@pi-gui/session-driver";
+import { confirmTabs } from "./confirm-tabs.js";
 import type { SessionQueuedMessage } from "@pi-gui/session-driver/types";
 
 const FILE_ATTACHMENT_BLOCK_START = "<pi-gui-file-attachments>";
@@ -383,23 +384,38 @@ export function isQuestionRecordEntry(entry: { readonly type: string }): entry i
   );
 }
 
-function isQuestionRecordQuestion(value: unknown): value is QuestionRecordQuestion {
-  if (!isRecord(value) || typeof value.title !== "string") return false;
+/** Rebuilds a saved question from its known fields; malformed tabs are dropped like a live card's. */
+function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | undefined {
+  if (!isRecord(value) || typeof value.title !== "string") return undefined;
   if (value.kind === "select") {
-    return Array.isArray(value.options) && value.options.every((o) => typeof o === "string");
+    const { options } = value;
+    return Array.isArray(options) && options.every((option) => typeof option === "string")
+      ? { kind: "select", title: value.title, options: [...(options as string[])] }
+      : undefined;
   }
-  return value.kind === "confirm" && typeof value.message === "string";
+  if (value.kind === "confirm" && typeof value.message === "string") {
+    const tabs = confirmTabs({ tabs: value.tabs });
+    return {
+      kind: "confirm",
+      title: value.title,
+      message: value.message,
+      ...(tabs ? { tabs } : {}),
+    };
+  }
+  return undefined;
 }
 
-function isQuestionRecordOutcome(value: unknown): value is QuestionRecordOutcome {
-  if (!isRecord(value)) return false;
-  if (value.type === "picked") return typeof value.option === "string";
-  return (
-    value.type === "dismissed" ||
+function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.type === "picked") {
+    return typeof value.option === "string" ? { type: "picked", option: value.option } : undefined;
+  }
+  return value.type === "dismissed" ||
     value.type === "reply" ||
     value.type === "stopped" ||
     value.type === "closed"
-  );
+    ? { type: value.type }
+    : undefined;
 }
 
 export function transcriptFromMessages(
@@ -450,20 +466,25 @@ function transcriptFromSources(
       if (!isRecord(data) || typeof data.requestId !== "string" || !data.requestId) continue;
       const existing = questionIndexByRequestId.get(data.requestId);
       if (existing === undefined) {
-        if (!isQuestionRecordQuestion(data.question)) continue;
+        const question = parseQuestionRecordQuestion(data.question);
+        if (!question) continue;
+        const outcome = parseQuestionRecordOutcome(data.outcome);
         questionIndexByRequestId.set(data.requestId, transcript.length);
         const item: SessionTranscriptQuestion = {
           kind: "question",
           id: `question:${data.requestId}`,
           requestId: data.requestId,
           createdAt: entry.timestamp || fallbackTimestamp,
-          question: data.question,
-          ...(isQuestionRecordOutcome(data.outcome) ? { outcome: data.outcome } : {}),
+          question,
+          ...(outcome ? { outcome } : {}),
         };
         transcript.push(item);
-      } else if (isQuestionRecordOutcome(data.outcome)) {
-        const item = transcript[existing] as SessionTranscriptQuestion;
-        transcript[existing] = { ...item, outcome: data.outcome };
+      } else {
+        const outcome = parseQuestionRecordOutcome(data.outcome);
+        if (outcome) {
+          const item = transcript[existing] as SessionTranscriptQuestion;
+          transcript[existing] = { ...item, outcome };
+        }
       }
       continue;
     }
