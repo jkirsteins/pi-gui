@@ -379,3 +379,68 @@ test("Cmd/Ctrl+number keeps a draft typed just before switching on its own threa
     await harness.close();
   }
 });
+
+test("a slow send that fails keeps its text and its error", async () => {
+  test.setTimeout(60_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("composer-slow-failed-send");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Slow failed send");
+    await harness.electronApp.evaluate(
+      ({ ipcMain }, channels) => {
+        type InvokeHandler = (...args: unknown[]) => unknown;
+        const handlers = (
+          ipcMain as typeof ipcMain & { readonly _invokeHandlers?: Map<string, InvokeHandler> }
+        )._invokeHandlers;
+        const events: string[] = [];
+        (
+          globalThis as typeof globalThis & { __PI_TEST_SEND_EVENTS?: string[] }
+        ).__PI_TEST_SEND_EVENTS = events;
+        const submit = handlers?.get(channels.submit);
+        const draft = handlers?.get(channels.draft);
+        if (!submit || !draft) throw new Error("Expected composer IPC handlers");
+        ipcMain.removeHandler(channels.submit);
+        ipcMain.handle(channels.submit, async (...args) => {
+          events.push("submit");
+          const result = await submit(...args);
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          return result;
+        });
+        ipcMain.removeHandler(channels.draft);
+        ipcMain.handle(channels.draft, async (...args) => {
+          events.push(`draft:${String(args[1])}`);
+          return draft(...args);
+        });
+      },
+      { submit: desktopIpc.submitComposer, draft: desktopIpc.updateComposerDraft },
+    );
+
+    const composer = window.getByTestId("composer");
+    await composer.fill("/name");
+    await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe("/name");
+    await window.getByTestId("send").click();
+    await expect(window.getByText("Add a thread title after /name.")).toBeVisible({
+      timeout: 15_000,
+    });
+    await window.waitForTimeout(1000);
+
+    await expect(composer).toHaveValue("/name");
+    await expect(window.getByText("Add a thread title after /name.")).toBeVisible();
+    expect((await getDesktopState(window)).composerDraft).toBe("/name");
+    const events = await harness.electronApp.evaluate(
+      () =>
+        (globalThis as typeof globalThis & { __PI_TEST_SEND_EVENTS?: string[] })
+          .__PI_TEST_SEND_EVENTS ?? [],
+    );
+    const afterSend = events.slice(events.indexOf("submit") + 1);
+    expect(afterSend).not.toContain("draft:");
+  } finally {
+    await harness.close();
+  }
+});

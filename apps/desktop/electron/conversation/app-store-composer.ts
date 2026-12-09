@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { parseShellCommand, sessionKey, shellDraftMode } from "@pi-gui/session-driver";
+import {
+  isSessionBusyError,
+  parseShellCommand,
+  sessionKey,
+  shellDraftMode,
+} from "@pi-gui/session-driver";
 import type { SessionConfig, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
@@ -571,7 +576,7 @@ async function submitComposerToSession(
       store.beginRuntimeCommandExecution(sessionRef, resolvedRuntimeSlashCommand);
     }
 
-    if (isRunning && !resolvedRuntimeSlashCommand) {
+    const queueForRunningTurn = async (): Promise<DesktopAppState> => {
       // A shell command waits its turn as a follow-up. It is no answer to a question, and the
       // attachments stay in the composer for the next message.
       const delivery = composerDelivery({
@@ -632,6 +637,10 @@ async function submitComposerToSession(
         clearLastError: true,
         markSelectedSessionViewed: false,
       });
+    };
+
+    if (isRunning && !resolvedRuntimeSlashCommand) {
+      return queueForRunningTurn();
     }
 
     if (resolvedRuntimeSlashCommand?.source === "extension") {
@@ -640,9 +649,21 @@ async function submitComposerToSession(
       store.setComposerDraftForSession(sessionRef, "", "command");
       await sendExtensionCommand(store, sessionRef, text);
     } else {
-      await sendMessageToSession(store, sessionRef, text, attachments, {
-        restoresArchived: options.userSubmit === true,
-      });
+      try {
+        await sendMessageToSession(store, sessionRef, text, attachments, {
+          restoresArchived: options.userSubmit === true,
+        });
+      } catch (error) {
+        // The app showed the thread idle while pi still runs its turn: queue like a running thread.
+        if (
+          options.userSubmit === true &&
+          !resolvedRuntimeSlashCommand &&
+          isSessionBusyError(error)
+        ) {
+          return await queueForRunningTurn();
+        }
+        throw error;
+      }
     }
     const runtimeCommandOutcome = resolvedRuntimeSlashCommand
       ? store.finishRuntimeCommandExecution(sessionRef)

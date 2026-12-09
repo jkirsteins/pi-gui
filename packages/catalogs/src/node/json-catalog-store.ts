@@ -235,7 +235,14 @@ export class JsonCatalogStore implements SessionFileCatalogStorage {
   ): Promise<void> {
     await this.mutateState((state) => {
       // Marks stay in state.stoppedReplies: a sync never sets, clears, or drops them.
-      const nextEntries = entries.map(entryWithoutStoppedReply);
+      // A sync never changes the stored status of a known thread either.
+      const storedStatus = new Map(
+        state.sessions.map((session) => [sessionKey(session.sessionRef), session.status]),
+      );
+      const nextEntries = entries.map(entryWithoutStoppedReply).map((entry) => {
+        const status = storedStatus.get(sessionKey(entry.sessionRef));
+        return status === undefined ? entry : { ...entry, status };
+      });
       const nextKeys = new Set(nextEntries.map((entry) => sessionKey(entry.sessionRef)));
 
       state.sessions = [

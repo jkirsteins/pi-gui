@@ -232,6 +232,7 @@ export default function App() {
     composerDraftRef,
     flushComposerDraft,
     flushComposerDraftAsync,
+    clearComposerDraftForSubmit,
   } = useComposerDraftSync({ api, snapshot, selectedSession: workbenchTarget });
   const extensionViews = useExtensionViews({ api, target: workbenchTarget });
   const workbench = useWorkbench({ api, target: workbenchTarget });
@@ -451,7 +452,6 @@ export default function App() {
     setComposerDraft,
     focusComposer,
   });
-
   const runMcpCardAction = useMcpCardActions(api, workbenchTarget);
   const mcp = useMcpOpenCard(activeTranscript, viewport.scrollToItem);
 
@@ -568,7 +568,6 @@ export default function App() {
     openScheduledEditor: setScheduledEditor,
     flushComposerDraft,
   });
-
   const newThread = useNewThreadController({
     api,
     snapshot,
@@ -605,6 +604,7 @@ export default function App() {
     setComposerDraft,
     composerDraftRef,
     flushComposerDraft,
+    clearComposerDraftForSubmit,
     composerRef,
     requiresModelSelection: selectedSessionModelOnboarding.requiresModelSelection,
     mcpSendBlocked: mcp.sendBlocked,

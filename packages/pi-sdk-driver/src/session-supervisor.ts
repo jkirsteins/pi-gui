@@ -54,7 +54,7 @@ import type {
 import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types";
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
-import { parseShellCommand, sessionKey } from "@pi-gui/session-driver";
+import { parseShellCommand, SESSION_BUSY_ERROR_CODE, sessionKey } from "@pi-gui/session-driver";
 import type { ParsedShellCommand } from "@pi-gui/session-driver";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
@@ -1207,8 +1207,11 @@ export class SessionSupervisor {
     const shell = parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
-      throw new Error(
-        "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
+      throw Object.assign(
+        new Error(
+          "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
+        ),
+        { code: SESSION_BUSY_ERROR_CODE },
       );
     }
 
