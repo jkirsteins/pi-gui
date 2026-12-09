@@ -79,6 +79,7 @@ import { archiveThreadShortcut, ThreadActionsMenu } from "./thread-actions";
 import {
   recencyHistoryExpansionKey,
   flattenThreadTrees,
+  folderActivity,
   sessionThreadKey,
   threadIndicator,
   threadHistoryPreview,
@@ -89,6 +90,7 @@ import {
   type ThreadListEntry,
   type WorkspaceThreadGroup,
 } from "./thread-groups";
+import { useFolderActivity } from "./folder-activity-preference";
 import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
@@ -967,12 +969,17 @@ function WorkspaceFolderContent(
   const folderActionKeys = workspaceActionKeys(workspace.id, linkedWorktree?.id);
   const folderStatuses = useActionStatuses(folderActionKeys);
   const pendingFolderActions = usePendingKeys(folderActionKeys);
+  const folderActivityOn = useFolderActivity();
+  const activity =
+    folderActivityOn && collapsed && threads !== undefined ? folderActivity(threads) : undefined;
 
   return (
     <>
       <div
         className={`workspace-row ${workspaceActive ? "workspace-row--active" : ""}`}
         data-project-icon={projectIconState}
+        data-folder-waiting={activity?.waiting ? "true" : undefined}
+        data-folder-running={activity?.running ? "true" : undefined}
         aria-busy={isActionBusy(folderStatuses) ? true : undefined}
       >
         <button
@@ -1009,6 +1016,9 @@ function WorkspaceFolderContent(
             />
           ) : null}
           <span className="workspace-row__name">{workspace.name}</span>
+          {activity && activity.count > 0 ? (
+            <span className="workspace-row__activity-count">{activity.count}</span>
+          ) : null}
         </button>
         <span className="workspace-row__actions">
           <ActionPendingIndicator statuses={folderStatuses} />
