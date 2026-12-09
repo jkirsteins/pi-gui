@@ -76,6 +76,26 @@ export interface ScriptRunListEntry {
 export type SidebarListRow =
   { readonly kind: "thread"; readonly entry: ThreadListEntry } | ScriptRunListEntry;
 
+export interface FolderActivity {
+  readonly waiting: boolean;
+  readonly running: boolean;
+  readonly count: number;
+}
+
+export function folderActivity(threads: readonly ThreadListEntry[]): FolderActivity {
+  let waiting = false;
+  let running = false;
+  let count = 0;
+  for (const thread of threads) {
+    const indicator = threadIndicator(thread);
+    if (indicator === "waiting") waiting = true;
+    else if (indicator === "running") running = true;
+    else continue;
+    count += 1;
+  }
+  return { waiting, running, count };
+}
+
 export interface WorkspaceThreadGroup {
   readonly workspace: WorkspaceRecord;
   readonly threads: readonly ThreadListEntry[];
