@@ -5,7 +5,7 @@
 
 ## Fix round 1 at 2b2dda66c36c29e6c9010df2a8766bd7305a2a33
 
-- [ ] BLOCKING: apps/desktop/tests/core/epic-workflow.spec.ts:468 The revised scenario's THEN requires the caller worktree's backlog to still name TASK-1.2 "Second", but this check only rules out the primary-only title. Ran `node` with Playwright's `expect(JSON.stringify({tasks})).not.toContain(primaryTitle)` against both a missing TASK-1.2 and TASK-1.2 titled "Unexpected title"; both passed (exit 0). The card still reads primary data and cannot catch either case. Assert the exact title of TASK-1.2 in the parsed worktree fixture. No Electron run for this finding.
+- [x] BLOCKING: apps/desktop/tests/core/epic-workflow.spec.ts:468 The revised scenario's THEN requires the caller worktree's backlog to still name TASK-1.2 "Second", but this check only rules out the primary-only title. Ran `node` with Playwright's `expect(JSON.stringify({tasks})).not.toContain(primaryTitle)` against both a missing TASK-1.2 and TASK-1.2 titled "Unexpected title"; both passed (exit 0). The card still reads primary data and cannot catch either case. Assert the exact title of TASK-1.2 in the parsed worktree fixture. No Electron run for this finding. -- Fixed at f093761a: the test parses the caller's fixture and requires the exact title for TASK-1.2. I ran the committed Playwright assertion in Node; it accepted "Second" for TASK-1.2 and rejected a missing task, incorrect titles, and "Second" on the wrong task. No new findings on the round 2 diff.
 
 # Review of PR #61 at c0a82f676ccc8fe626f2c2095bd0b89141c79f64
 
