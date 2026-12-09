@@ -5,7 +5,7 @@ import type { PullRequestRecord, PullRequestState } from "../../contracts/pull-r
 import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
 import { isolatedGitEnvironment } from "../platform/files/git-environment";
 import { createdPullRequestUrls, parsePullRequestUrl, runsGhPrCreate } from "./created-urls";
-import type { PullRequestUnit } from "./units";
+import { isTaskFolder, type PullRequestUnit } from "./units";
 
 export type CommandRun = (
   command: "gh" | "git",
@@ -82,6 +82,7 @@ export class PullRequestOwner {
   private interval: ReturnType<typeof setInterval> | undefined;
   private idleWaiters: Array<() => void> = [];
   private usable = false;
+  private readonly checks = new Set<Promise<void>>();
 
   constructor(private readonly options: PullRequestOwnerOptions) {
     this.filePath = join(options.userDataDir, "pull-requests.json");
@@ -162,23 +163,36 @@ export class PullRequestOwner {
     }
   }
 
-  /** Resolves when nothing is queued or running. */
-  idle(): Promise<void> {
-    if (this.queue.length === 0 && this.running.size === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
+  /** Resolves when nothing is queued, running or being checked. */
+  async idle(): Promise<void> {
+    while (this.checks.size > 0) await Promise.all([...this.checks]);
+    if (this.queue.length === 0 && this.running.size === 0) return;
+    await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
   }
 
   private recordCreated(path: string, urls: readonly string[]): void {
+    if (urls.length === 0) return;
+    if (this.units.has(path)) {
+      this.addCreated(path, urls);
+      return;
+    }
+    const check: Promise<void> = isTaskFolder(path)
+      .then((task) => {
+        if (!task) return;
+        this.addCreated(path, urls);
+        this.options.onChanged();
+      })
+      .finally(() => this.checks.delete(check));
+    this.checks.add(check);
+  }
+
+  private addCreated(path: string, urls: readonly string[]): void {
     const entry = this.folderEntry(path);
     const fresh = urls.filter((url) => !entry.createdUrls.includes(url));
     if (fresh.length === 0) return;
     const before = JSON.stringify(this.pullRequestsFor(path));
     entry.createdUrls.push(...fresh);
     this.save().catch(warnSave);
-    if (!this.units.has(path)) {
-      this.options.onChanged();
-      return;
-    }
     if (JSON.stringify(this.pullRequestsFor(path)) !== before) this.options.onChanged();
     if (this.units.get(path)?.refresh) this.enqueue(path);
   }
@@ -275,8 +289,7 @@ export class PullRequestOwner {
         const item = parsePullRequestItem(
           JSON.parse(await this.run("gh", ["pr", "view", url, "--json", VIEW_FIELDS], path)),
         );
-        if (item.known.number !== parsePullRequestUrl(url)?.number)
-          throw new Error("wrong pull request");
+        if (item.url.toLowerCase() !== url.toLowerCase()) throw new Error("wrong pull request");
         if (item.url !== url) {
           const at = entry.createdUrls.indexOf(url);
           if (entry.createdUrls.includes(item.url)) entry.createdUrls.splice(at, 1);

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -195,13 +196,15 @@ test("a failed refresh keeps the last known list", async () => {
 });
 
 test("branch and created pull requests are listed with their own states", async () => {
+  const { worktree } = await taskRepo();
   const fake = fakeCommands();
   fake.answers.list = [prJson(W8, "OPEN", true), prJson(W7, "MERGED")];
   fake.answers.views.set(D3, prJson(D3, "CLOSED", true));
   const { owner } = await makeOwner({ run: fake.run });
-  created(owner, FOLDER, W8, "a");
-  created(owner, FOLDER, D3, "b");
-  owner.setUnits([{ path: FOLDER, refresh: true }]);
+  created(owner, worktree, W8, "a");
+  created(owner, worktree, D3, "b");
+  await owner.idle();
+  owner.setUnits([{ path: worktree, refresh: true }]);
   await owner.idle();
   expect(fake.listCalls().map((call) => call.args)).toEqual([
     [
@@ -217,7 +220,7 @@ test("branch and created pull requests are listed with their own states", async 
       "number,url,state,isDraft",
     ],
   ]);
-  expect(owner.pullRequestsFor(FOLDER)).toEqual([
+  expect(owner.pullRequestsFor(worktree)).toEqual([
     record(D3, "closed"),
     record(W7, "merged"),
     record(W8, "draft"),
@@ -339,20 +342,89 @@ test("a new created url is published as unknown at once", async () => {
   owner.dispose();
 });
 
+async function taskRepo(): Promise<{ primary: string; worktree: string }> {
+  const root = await mkdtemp(join(tmpdir(), "pi-pr-repo-"));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=t", ...args], { cwd });
+  const primary = join(root, "primary");
+  await mkdir(primary);
+  git(primary, "init", "-q", "-b", "main");
+  git(primary, "commit", "-q", "--allow-empty", "-m", "init");
+  const worktree = join(root, "task");
+  git(primary, "worktree", "add", "-q", "-b", "pi/ship", worktree);
+  await mkdir(join(worktree, ".pi", "task"), { recursive: true });
+  await writeFile(join(worktree, ".pi", "task", "state.json"), "{}");
+  return { primary, worktree };
+}
+
 test("a pull request created before its folder is tracked is kept", async () => {
+  const { worktree } = await taskRepo();
   const fake = fakeCommands();
   fake.answers.list = [];
   fake.answers.views.set(W42, prJson(W42, "OPEN"));
   let changes = 0;
-  const { owner } = await makeOwner({ run: fake.run, onChanged: () => (changes += 1) });
-  created(owner, FOLDER, W42);
+  const { owner, userDataDir } = await makeOwner({
+    run: fake.run,
+    onChanged: () => (changes += 1),
+  });
+  created(owner, worktree, W42);
+  await owner.idle();
   expect(changes).toBe(1);
   expect(fake.calls).toEqual([]);
-  expect(owner.pullRequestsFor(FOLDER)).toBeUndefined();
-  owner.setUnits([{ path: FOLDER, refresh: true }]);
+  expect(owner.pullRequestsFor(worktree)).toBeUndefined();
+  owner.setUnits([{ path: worktree, refresh: true }]);
   await owner.idle();
-  expect(owner.pullRequestsFor(FOLDER)).toEqual([record(W42, "open")]);
+  expect(owner.pullRequestsFor(worktree)).toEqual([record(W42, "open")]);
   expect(fake.viewCalls()).toHaveLength(1);
+  const saved = JSON.parse(await readFile(join(userDataDir, "pull-requests.json"), "utf8")) as {
+    folders: Record<string, { createdUrls: string[] }>;
+  };
+  expect(saved.folders[worktree]?.createdUrls).toEqual([W42]);
+  owner.dispose();
+});
+
+test("a pull request created in an ordinary folder is not saved", async () => {
+  const { primary } = await taskRepo();
+  const plain = await mkdtemp(join(tmpdir(), "pi-pr-plain-"));
+  const fake = fakeCommands();
+  fake.answers.list = [];
+  let changes = 0;
+  const { owner, userDataDir } = await makeOwner({
+    run: fake.run,
+    onChanged: () => (changes += 1),
+  });
+  created(owner, primary, W42, "a");
+  created(owner, plain, W42, "b");
+  await owner.idle();
+  expect(changes).toBe(0);
+  expect(fake.calls).toEqual([]);
+  expect([primary, plain].map((path) => owner.pullRequestsFor(path))).toEqual([
+    undefined,
+    undefined,
+  ]);
+  expect(existsSync(join(userDataDir, "pull-requests.json"))).toBe(false);
+  owner.dispose();
+});
+
+test("a view of another repository leaves the created pull request unknown", async () => {
+  const D42 = "https://github.com/acme/docs/pull/42";
+  const fake = fakeCommands();
+  fake.answers.list = [];
+  fake.answers.views.set(D42, prJson(W42, "OPEN"));
+  const { owner } = await makeOwner({ run: fake.run });
+  owner.setUnits([{ path: FOLDER, refresh: true }]);
+  created(owner, FOLDER, D42);
+  await owner.idle();
+  expect(owner.pullRequestsFor(FOLDER)).toBeUndefined();
+  owner.observe(FOLDER, runEnd);
+  await owner.idle();
+  expect(fake.viewCalls().at(-1)?.args).toEqual([
+    "pr",
+    "view",
+    D42,
+    "--json",
+    "number,url,state,isDraft",
+  ]);
   owner.dispose();
 });
 

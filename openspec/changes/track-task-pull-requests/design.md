@@ -344,3 +344,44 @@ Fix: rewrite the test "refresh triggers" with Node's built-in mock timers. No ne
 ### R1 verification
 
 Run every scenario's "Verified by" command, the whole file `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/pull-request-owner.spec.ts --repeat-each 5`, `pnpm --filter @pi-gui/desktop run typecheck`, `pnpm --filter @pi-gui/desktop run test:core:task-pull-requests`, and `openspec validate track-task-pull-requests --strict`. Then commit and push.
+
+## Review fix round 2
+
+This round reviews PR #62 at `31afda9e`. Both findings were checked against the code and accepted. No scenario text changes. Product edits go in `apps/desktop/electron/pull-requests/pull-request-owner.ts` and `units.ts`. Test edits go in `apps/desktop/tests/unit/pull-request-owner.spec.ts`.
+
+### R2.1 Check that a folder is a task before saving its created URL
+
+Checked: `recordCreated` calls `folderEntry(path)` and `save()` before it knows whether `path` is a lifecycle task. A `gh pr create` in an ordinary folder is written to `pull-requests.json`. That goes against the requirement "Only lifecycle tasks are tracked". The round 1 plan (R1.2) allowed this write. This round withdraws that part of R1.2.
+
+Fix. The first-run event is still kept, because the folder is checked on disk at the moment the URL arrives:
+
+- In `units.ts`, export `isTaskFolder(path: string): Promise<boolean>`. It holds the two checks that exist today: `.git` is a file, and `.pi/task/state.json` is a file. `pullRequestUnits` uses it.
+- In the owner, rename the current body of `recordCreated` to `private addCreated(path, urls)`, and drop its `if (!this.units.has(path)) { ... }` branch. What stays: filter to new URLs, take `before`, push, save, call `onChanged` if the list changed, and enqueue if the unit has `refresh: true`.
+- Write a new `recordCreated(path, urls)`:
+  - If `urls.length === 0`, return.
+  - If `this.units.has(path)`, call `this.addCreated(path, urls)` and return.
+  - Otherwise start `const check = isTaskFolder(path).then((task) => { if (!task) return; this.addCreated(path, urls); this.options.onChanged(); }).finally(() => this.checks.delete(check));` and add it to a new field `private readonly checks = new Set<Promise<void>>()`.
+  - Nothing is written, and `onChanged` is not called, unless the check passes. The `onChanged` call makes the store run `refreshState`. That finds the unit, and the launch trigger looks up the URL, as in R1.2.
+- `idle()` also waits for the checks. It becomes `async idle(): Promise<void> { while (this.checks.size > 0) await Promise.all([...this.checks]); if (this.queue.length === 0 && this.running.size === 0) return; await new Promise<void>((resolve) => this.idleWaiters.push(resolve)); }`.
+
+Tests:
+
+- Add a helper `async function taskRepo(): Promise<{ primary: string; worktree: string }>`. It builds a temporary primary repository and one `git worktree add` folder with `.pi/task/state.json`, the same way "only task worktrees are tracked" builds its folders. That test can use the helper too.
+- Change the test "a pull request created before its folder is tracked is kept" to use `taskRepo().worktree` instead of `FOLDER`. After `created(...)`, call `await owner.idle()` before the checks. The checks stay as they are: one `onChanged`, no command, and unknown. Then call `setUnits` and `await owner.idle()`. The list is `[record(W42, "open")]` and one view ran. Then read `pull-requests.json` and check that `folders[worktree].createdUrls` equals `[W42]`.
+- New test "a pull request created in an ordinary folder is not saved". Use `taskRepo().primary` (a git repository with no state file) and a plain `mkdtemp` folder. Make the owner with an `onChanged` counter and no units. Call `created(owner, folder, W42, <different callId>)` for each folder, then `await owner.idle()`. Check that the counter is 0, `fake.calls` is empty, `pullRequestsFor` is `undefined` for both folders, and `<userDataDir>/pull-requests.json` does not exist. This fails before the fix: the counter is 2.
+
+### R2.2 A view of a different repository is not accepted
+
+Checked: `refresh` accepts a view whose number matches, in any repository. It then replaces the recorded URL. The reviewer's probe recorded `acme/docs` #42, got back `acme/widgets` #42, and published `acme/widgets` #42 as open.
+
+Rule: accept a view only when its URL equals the recorded URL, ignoring upper and lower case. GitHub treats host, owner and repository names without regard to case. The `/pull/<number>` part has no letters to differ in. Both URLs have already passed `parsePullRequestUrl`.
+
+Fix, in `refresh`: replace `if (item.known.number !== parsePullRequestUrl(url)?.number) throw ...` with `if (item.url.toLowerCase() !== url.toLowerCase()) throw new Error("wrong pull request");`. The rest of R1.5 stays: a different spelling replaces the recorded URL, and duplicates are dropped.
+
+Renamed or moved repositories. Spike: `gh pr view https://github.com/mozilla/rust/pull/10000 --json number,url` returns `https://github.com/rust-lang/rust/pull/10000`. It is the same pull request under a new owner. With this rule, that view is rejected. So the created pull request stays unknown, and the task's whole list stays unknown (absent) for as long as the old URL is recorded, which in practice is the rest of the task. Trade-off: this follows the rule "unknown unless sure" and never shows a wrong list, at the cost of losing a task's list in a rare event (a repository renamed or moved while a task has a pull request in it). A rename-aware rule would make one extra call, `gh api repos/<owner>/<name> --jq .full_name`, to confirm where the old name now points. It was not taken, to keep the fix small.
+
+Test: new test "a view of another repository leaves the created pull request unknown". Let `const D42 = "https://github.com/acme/docs/pull/42"`. Set `fake.answers.list = []` and `fake.answers.views.set(D42, prJson(W42, "OPEN"))`. Call `setUnits([{ path: FOLDER, refresh: true }])`, `created(owner, FOLDER, D42)` and `await owner.idle()`. `pullRequestsFor(FOLDER)` is `undefined`. Then call `observe(FOLDER, runEnd)` and `await owner.idle()`. The last view call's args are `["pr", "view", D42, "--json", "number,url,state,isDraft"]`, which shows the recorded URL was not replaced. The first check fails before the fix. The existing test "a created pull request is kept under gh's spelling of its url" (case-only difference) must still pass.
+
+### R2 verification
+
+Run every scenario's "Verified by" command, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/pull-request-owner.spec.ts --repeat-each 5`, `pnpm --filter @pi-gui/desktop run typecheck`, `pnpm --filter @pi-gui/desktop run test:core:task-pull-requests`, and `openspec validate track-task-pull-requests --strict`. Then commit and push.

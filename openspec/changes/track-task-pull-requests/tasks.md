@@ -48,3 +48,13 @@ Each task is planned in full in `design.md`, section "Review fix round 1". Write
 - [x] R1.9 Run the checks in design "R1 verification", then commit and push.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+Each task is planned in full in `design.md`, section "Review fix round 2".
+
+- [x] R2.1 Check `isTaskFolder(path)` before any created URL of a folder that is not yet a unit is stored or saved; `idle()` waits for those checks (design R2.1; changed test "a pull request created before its folder is tracked is kept", new test "a pull request created in an ordinary folder is not saved").
+- [x] R2.2 Accept a `gh pr view` result only when its URL equals the recorded one, ignoring case (design R2.2; new test "a view of another repository leaves the created pull request unknown").
+- [x] R2.3 Run the checks in design "R2 verification", then commit and push.
+
+Refuted findings: none.
