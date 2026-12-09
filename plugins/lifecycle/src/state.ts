@@ -130,3 +130,17 @@ export function writeState(root: string, state: TaskState): void {
   keepOutOfGit(root);
   writeFileSync(join(taskDir(root), "state.json"), `${JSON.stringify(state, null, 2)}\n`);
 }
+
+/** Order-only dependencies the epic workflow runner lists in `.pi/task/build-waits.json`. */
+export function readBuildWaits(root: string): string[] {
+  try {
+    const raw = JSON.parse(readFileSync(join(taskDir(root), "build-waits.json"), "utf8")) as {
+      waitsOn?: unknown;
+    };
+    return Array.isArray(raw.waitsOn)
+      ? raw.waitsOn.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}

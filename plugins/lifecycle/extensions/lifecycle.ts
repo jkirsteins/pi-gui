@@ -24,6 +24,7 @@ import {
 } from "../src/archive-offer.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
+import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
@@ -76,6 +77,7 @@ import {
   findCheckout,
   planPath,
   readBase,
+  readBuildWaits,
   readState,
   writeState,
   type Checkout,
@@ -1160,32 +1162,44 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         report.push("The user approved the plan.");
       } else if (target === "build" && next.change) {
         const dir = changeDir(root, next.change);
-        // Fingerprinted before the checks, so what the user approves is exactly what was checked.
         const fingerprint = specFingerprint(root, next.change);
-        const verdict = await gateAgent(ctx, "design", readTree(dir, root));
-        report.push(verdictText("Independent design check", verdict));
-        if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-        // The signal closes the card when the run is stopped. pi passes the options through to
-        // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
-        const options: ExtensionUIDialogOptions & { tabs: unknown } = {
-          signal,
-          tabs: designTabs(dir),
-        };
-        const approved = await ctx.ui.confirm(
-          `Approve design: ${next.taskName}`,
-          designSummary(dir, next.change),
-          options,
-        );
-        if (!approved)
-          return text(
-            `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+        if (current.approvedSpec === fingerprint) {
+          report.push("The design was approved earlier and has not changed.");
+        } else {
+          // Fingerprinted before the checks, so what the user approves is exactly what was checked.
+          const verdict = await gateAgent(ctx, "design", readTree(dir, root));
+          report.push(verdictText("Independent design check", verdict));
+          if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+          // The signal closes the card when the run is stopped. pi passes the options through to
+          // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
+          const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+            signal,
+            tabs: designTabs(dir),
+          };
+          const approved = await ctx.ui.confirm(
+            `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
+            designSummary(dir, next.change),
+            options,
           );
-        if (specFingerprint(root, next.change) !== fingerprint)
+          if (!approved)
+            return text(
+              `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+            );
+          if (specFingerprint(root, next.change) !== fingerprint)
+            return text(
+              `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
+            );
+          next.approvedSpec = fingerprint;
+          report.push("The user approved the design.");
+        }
+        const waits = readBuildWaits(root);
+        if (waits.length > 0) {
+          next.approvedSpec = fingerprint;
+          writeState(root, { ...next, stage: current.stage });
           return text(
-            `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
+            `${report.join("\n")}\nThe build waits on ${waits.join(", ")} (order-only dependencies in the epic workflow). Stage stays ${current.stage}. End your turn. The app sends you a message when they are merged; then call set_stage with stage build again.`,
           );
-        next.approvedSpec = fingerprint;
-        report.push("The user approved the design.");
+        }
       }
       if (target === "pr" && next.kind !== "plan" && next.change) {
         const diff = await nodeExec(
