@@ -263,24 +263,24 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
 
 Plan: design.md, "Review fix round 3". Start only after the user has approved the spec changes listed there. Write each test change first and confirm it fails, then make the fix.
 
-- [ ] R3.1 **Fix A** (findings 1, 2):
+- [x] R3.1 **Fix A** (findings 1, 2):
   - delete `ensureSubscriptionsForSessions` and its call in `refreshState`;
   - add `markCatalogIdle(refs)`, called in `initializeInternal` before the first refresh for every catalog row with status `running`, and in `onProcessLost` for `crash` or `user`, for the refs that were running.
 
   Test: the changed core tests "the window opens and quit works while pi has not started" (a saved row with status `running`, written into `catalogs.json` while the app is closed) and "a runtime crash stops the family until its next use and the running turn ends" (after the crash, select B and send, then start a new thread; A's family still has no process and A is not running).
 
-- [ ] R3.2 **Fix B** (finding 3): add `Instance.noteSaves` and `saveNote(family, instance, ref)`. `run` awaits it before a request for an interrupted thread. The marker is cleared only on success, kept on `RuntimeExitedError` (the request then rejects), and cleared with a log line on any other error. Test: the changed unit test "the interrupted note is saved once, before the thread's first request in a new process":
+- [x] R3.2 **Fix B** (finding 3): add `Instance.noteSaves` and `saveNote(family, instance, ref)`. `run` awaits it before a request for an interrupted thread. The marker is cleared only on success, kept on `RuntimeExitedError` (the request then rejects), and cleared with a log line on any other error. Test: the changed unit test "the interrupted note is saved once, before the thread's first request in a new process":
   - two concurrent requests while the note append is held;
   - a process that exits before answering the note;
   - a process that saves the note and crashes;
   - a fourth process that gets no note.
-- [ ] R3.3 **Fix C** (finding 4): `moveQueuedMessagesToDraft` calls `persistComposerAttachments(key, next)` with `.catch(log)`. Test: the changed core test "queued messages go back to the composer after a crash and are not sent". The queued "second" carries a PNG, and after the composer checks, the app quits and launches with the same user data and still shows the image in A's composer.
-- [ ] R3.4 **Fix D** (finding 5): pass `info` from `onExit` to `handleExit`, and set `lost = !instance.expected || instance.forced || info.code !== 0 || info.signal !== null`.
-- [ ] R3.5 **Fix E** (finding 6): `archived` reads `family.process` after `await hasUnarchivedThread` and returns if it is gone. Test for R3.4 and R3.5: the changed unit test "a family's process stops only when its last unarchived thread is archived":
+- [x] R3.3 **Fix C** (finding 4): `moveQueuedMessagesToDraft` calls `persistComposerAttachments(key, next)` with `.catch(log)`. Test: the changed core test "queued messages go back to the composer after a crash and are not sent". The queued "second" carries a PNG, and after the composer checks, the app quits and launches with the same user data and still shows the image in A's composer.
+- [x] R3.4 **Fix D** (finding 5): pass `info` from `onExit` to `handleExit`, and set `lost = !instance.expected || instance.forced || info.code !== 0 || info.signal !== null`.
+- [x] R3.5 **Fix E** (finding 6): `archived` reads `family.process` after `await hasUnarchivedThread` and returns if it is gone. Test for R3.4 and R3.5: the changed unit test "a family's process stops only when its last unarchived thread is archived":
   - a third family whose fake process exits with code 9 after `shutdown`; its groups reach the signal sink;
   - a fourth family whose process exits while `hasUnarchivedThread` is held; `archived` resolves and no stop is sent.
-- [ ] R3.6 **Fix F** (finding 7): in `createSession`'s `catch`, stop a live `temporary.process` with `stopInstance` and keep the family; delete the family only when it has no process. Test: the new unit test "a process whose first thread failed to start is asked to stop and still ended at quit". A ready fake process rejects `createSession`; it then gets `shutdown`, and `shutdownAll` kills it after the budget if it stays alive.
-- [ ] R3.7 **Fix G** (NOTEs 8, 9):
+- [x] R3.6 **Fix F** (finding 7): in `createSession`'s `catch`, stop a live `temporary.process` with `stopInstance` and keep the family; delete the family only when it has no process. Test: the new unit test "a process whose first thread failed to start is asked to stop and still ended at quit". A ready fake process rejects `createSession`; it then gets `shutdown`, and `shutdownAll` kills it after the budget if it stays alive.
+- [x] R3.7 **Fix G** (NOTEs 8, 9):
   - `deriveModelOnboardingState(undefined, ...)` returns `waitingForPi: true`, `requiresModelSelection: false`, the labels "Starting pi..." and no notice;
   - `NewThreadView` shows the `runtime-status` line with `t("runtime.starting")` while `waitingForPi`, instead of the onboarding banner;
   - `submitComposerToSession` awaits `store.ensureSessionReady(sessionRef)` before it resolves slash commands, when `options.userSubmit` is true.
