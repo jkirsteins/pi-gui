@@ -72,8 +72,12 @@ The row draws nothing new in any other case. So the switch off, an expanded fold
 }
 
 @keyframes folder-name-pulse {
-  from { opacity: 1; }
-  to { opacity: 0.55; }
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
 }
 
 .workspace-row__activity-count {
