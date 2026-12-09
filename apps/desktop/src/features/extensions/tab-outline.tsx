@@ -1,0 +1,209 @@
+import { useId, useLayoutEffect, useState, type KeyboardEvent } from "react";
+import type { HostUiOutline, HostUiOutlineItem } from "@pi-gui/session-driver";
+import { ChevronRightIcon } from "../../ui/icons";
+import { MessageMarkdown } from "../conversation/message-markdown";
+import { useSpecLayout } from "./spec-layout-preference";
+
+/** Below this card body width the two panes are too cramped, so the folded layout shows. */
+const PANES_MIN_WIDTH = 640;
+
+/** The card body remounts on a tab switch, so the element is tracked by a callback ref. */
+export function useShowsPanes(outlined: boolean): {
+  readonly bodyRef: (element: HTMLDivElement | null) => void;
+  readonly panes: boolean;
+} {
+  const layout = useSpecLayout();
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!body) return;
+    setWidth(body.clientWidth);
+    const observer = new ResizeObserver(() => setWidth(body.clientWidth));
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [body]);
+  return { bodyRef: setBody, panes: outlined && layout === "outline" && width >= PANES_MIN_WIDTH };
+}
+
+function countLabel(outline: HostUiOutline, count: number): string {
+  return `${count} ${count === 1 ? outline.detailNoun.one : outline.detailNoun.other}`;
+}
+
+function Badge({ item }: { readonly item: HostUiOutlineItem }) {
+  return item.badge ? <span className="tab-outline__badge">{item.badge}</span> : null;
+}
+
+export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) {
+  const baseId = useId();
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const foldable = outline.groups.flatMap((group, g) =>
+    group.items.flatMap((item, i) => (item.details.length ? [`${g}.${i}`] : [])),
+  );
+  const allOpen = foldable.length > 0 && foldable.every((key) => open.has(key));
+  const toggle = (key: string) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  return (
+    <div className="tab-outline">
+      {foldable.length ? (
+        <div className="tab-outline__bar">
+          <button
+            className="tab-outline__expand-all"
+            type="button"
+            onClick={() => setOpen(allOpen ? new Set() : new Set(foldable))}
+          >
+            {allOpen ? "Collapse all" : "Expand all"}
+          </button>
+        </div>
+      ) : null}
+      {outline.groups.map((group, g) => (
+        <section className="tab-outline__group" key={g}>
+          <h3>{group.title}</h3>
+          {group.markdown ? (
+            <div className="tab-outline__group-text">
+              <MessageMarkdown text={group.markdown} />
+            </div>
+          ) : null}
+          {group.items.map((item, i) => {
+            const key = `${g}.${i}`;
+            const isOpen = open.has(key);
+            const regionId = `${baseId}-${key}`;
+            return (
+              <div className="tab-outline__item" key={i}>
+                <h4>
+                  {item.title} <Badge item={item} />
+                </h4>
+                {item.markdown ? <MessageMarkdown text={item.markdown} /> : null}
+                {item.details.length ? (
+                  <>
+                    <button
+                      aria-controls={regionId}
+                      aria-expanded={isOpen}
+                      className="tab-outline__fold"
+                      type="button"
+                      onClick={() => toggle(key)}
+                    >
+                      <span className={`tab-outline__chevron${isOpen ? " tab-outline__chevron--open" : ""}`}>
+                        <ChevronRightIcon />
+                      </span>
+                      {countLabel(outline, item.details.length)}
+                    </button>
+                    <div hidden={!isOpen} id={regionId}>
+                      {item.details.map((detail, d) => (
+                        <div className="tab-outline__detail" key={d}>
+                          <h5>{detail.title}</h5>
+                          <MessageMarkdown text={detail.markdown} />
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            );
+          })}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function OutlinePanes({ outline }: { readonly outline: HostUiOutline }) {
+  const baseId = useId();
+  const entries = outline.groups.flatMap((group, g) =>
+    group.items.map((item, i) => ({ group, item, key: `${g}.${i}` })),
+  );
+  const [selected, setSelected] = useState(0);
+  const current = entries[selected];
+
+  const select = (index: number) => {
+    setSelected(index);
+    document.getElementById(`${baseId}-option-${index}`)?.focus();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
+    const next =
+      event.key === "ArrowDown"
+        ? Math.min(index + 1, entries.length - 1)
+        : event.key === "ArrowUp"
+          ? Math.max(index - 1, 0)
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? entries.length - 1
+              : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    select(next);
+  };
+
+  let index = 0;
+  return (
+    <div className="tab-outline tab-outline--panes">
+      <div aria-label="Requirements" className="tab-outline__list" role="listbox">
+        {outline.groups.map((group, g) => (
+          <div aria-labelledby={`${baseId}-group-${g}`} key={g} role="group">
+            <div className="tab-outline__list-group" id={`${baseId}-group-${g}`}>
+              {group.title}
+            </div>
+            {group.items.map((item) => {
+              const optionIndex = index++;
+              return (
+                <div
+                  aria-selected={optionIndex === selected}
+                  className="tab-outline__option"
+                  id={`${baseId}-option-${optionIndex}`}
+                  key={optionIndex}
+                  onClick={() => select(optionIndex)}
+                  onKeyDown={(event) => onKeyDown(event, optionIndex)}
+                  role="option"
+                  tabIndex={optionIndex === selected ? 0 : -1}
+                >
+                  <span className="tab-outline__option-title">{item.title}</span>
+                  <Badge item={item} />
+                  {item.details.length ? (
+                    <span className="tab-outline__option-count">
+                      {countLabel(outline, item.details.length)}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      {current ? (
+        <div
+          aria-labelledby={`${baseId}-title-${selected}`}
+          className="tab-outline__pane"
+          role="region"
+          tabIndex={0}
+        >
+          <div className="tab-outline__pane-group">{current.group.title}</div>
+          {current.group.markdown ? (
+            <div className="tab-outline__group-text">
+              <MessageMarkdown text={current.group.markdown} />
+            </div>
+          ) : null}
+          <h4 id={`${baseId}-title-${selected}`}>
+            {current.item.title} <Badge item={current.item} />
+          </h4>
+          {current.item.markdown ? <MessageMarkdown text={current.item.markdown} /> : null}
+          {current.item.details.length ? (
+            <div className="tab-outline__pane-group">
+              {countLabel(outline, current.item.details.length)}
+            </div>
+          ) : null}
+          {current.item.details.map((detail, d) => (
+            <div className="tab-outline__detail tab-outline__detail--boxed" key={d}>
+              <h5>{detail.title}</h5>
+              <MessageMarkdown text={detail.markdown} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
