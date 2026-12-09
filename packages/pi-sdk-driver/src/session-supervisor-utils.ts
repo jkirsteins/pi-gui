@@ -10,6 +10,9 @@ import type {
   ExtensionAction,
   ExtensionCard,
   ExtensionCardRow,
+  HostUiResponse,
+  QuestionRecordOutcome,
+  QuestionRecordQuestion,
   SessionAttachment,
   SessionConfig,
   SessionErrorInfo,
@@ -21,6 +24,7 @@ import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptItem,
   SessionTranscriptPin,
+  SessionTranscriptQuestion,
   SessionTranscriptShell,
   SessionRunOutcome,
   SessionUsageSnapshot,
@@ -29,6 +33,7 @@ import type {
 import {
   EXTENSION_CARD_CUSTOM_TYPE,
   EXTENSION_PIN_CUSTOM_TYPE,
+  QUESTION_RECORD_CUSTOM_TYPE,
   parseExtensionAction,
 } from "@pi-gui/session-driver";
 import type { SessionQueuedMessage } from "@pi-gui/session-driver/types";
@@ -348,7 +353,53 @@ type DisplaySource =
   | {
       readonly kind: "card";
       readonly item: SessionTranscriptCard | SessionTranscriptCustomMessage;
-    };
+    }
+  | { readonly kind: "question"; readonly entry: CustomEntry };
+
+/** How a question ended, from the response the host sent. See design.md decision 3. */
+export function questionOutcome(
+  kind: "select" | "confirm",
+  response: HostUiResponse,
+): QuestionRecordOutcome {
+  if ("value" in response) return { type: "picked", option: response.value };
+  if ("confirmed" in response) return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
+  switch (response.reason) {
+    case "dismissed":
+      return kind === "confirm" ? { type: "picked", option: "Cancel" } : { type: "dismissed" };
+    case "reply":
+      return { type: "reply" };
+    case "stopped":
+      return { type: "stopped" };
+    default:
+      return { type: "closed" };
+  }
+}
+
+export function isQuestionRecordEntry(entry: { readonly type: string }): entry is CustomEntry {
+  return (
+    entry.type === "custom" &&
+    (entry as Partial<CustomEntry>).customType === QUESTION_RECORD_CUSTOM_TYPE
+  );
+}
+
+function isQuestionRecordQuestion(value: unknown): value is QuestionRecordQuestion {
+  if (!isRecord(value) || typeof value.title !== "string") return false;
+  if (value.kind === "select") {
+    return Array.isArray(value.options) && value.options.every((o) => typeof o === "string");
+  }
+  return value.kind === "confirm" && typeof value.message === "string";
+}
+
+function isQuestionRecordOutcome(value: unknown): value is QuestionRecordOutcome {
+  if (!isRecord(value)) return false;
+  if (value.type === "picked") return typeof value.option === "string";
+  return (
+    value.type === "dismissed" ||
+    value.type === "reply" ||
+    value.type === "stopped" ||
+    value.type === "closed"
+  );
+}
 
 export function transcriptFromMessages(
   messages: readonly unknown[],
@@ -367,11 +418,19 @@ export function transcriptFromMessages(
 export function transcriptFromSession(
   sessionManager: Pick<SessionManager, "buildContextEntries" | "getBranch">,
   fallbackTimestamp = nowIso(),
+  openQuestionIds: ReadonlySet<string> = new Set(),
 ): SessionTranscriptItem[] {
-  return [
-    ...transcriptFromSources(displaySourcesFromSession(sessionManager), fallbackTimestamp),
-    ...pinsFromBranch(sessionManager.getBranch()),
-  ];
+  const transcript = transcriptFromSources(
+    displaySourcesFromSession(sessionManager),
+    fallbackTimestamp,
+  );
+  // A question with no recorded outcome that is not open ended without one (the app quit).
+  for (const [index, item] of transcript.entries()) {
+    if (item.kind === "question" && !item.outcome && !openQuestionIds.has(item.requestId)) {
+      transcript[index] = { ...item, outcome: { type: "closed" } };
+    }
+  }
+  return [...transcript, ...pinsFromBranch(sessionManager.getBranch())];
 }
 
 function transcriptFromSources(
@@ -381,8 +440,32 @@ function transcriptFromSources(
   const transcript: SessionTranscriptItem[] = [];
   const toolIndexByCallId = new Map<string, number>();
   const cardIndexById = new Map<string, number>();
+  const questionIndexByRequestId = new Map<string, number>();
 
   for (const [index, source] of sources.entries()) {
+    if (source.kind === "question") {
+      const { entry } = source;
+      const data: unknown = entry.data;
+      if (!isRecord(data) || typeof data.requestId !== "string" || !data.requestId) continue;
+      const existing = questionIndexByRequestId.get(data.requestId);
+      if (existing === undefined) {
+        if (!isQuestionRecordQuestion(data.question)) continue;
+        questionIndexByRequestId.set(data.requestId, transcript.length);
+        const item: SessionTranscriptQuestion = {
+          kind: "question",
+          id: `question:${data.requestId}`,
+          requestId: data.requestId,
+          createdAt: entry.timestamp || fallbackTimestamp,
+          question: data.question,
+          ...(isQuestionRecordOutcome(data.outcome) ? { outcome: data.outcome } : {}),
+        };
+        transcript.push(item);
+      } else if (isQuestionRecordOutcome(data.outcome)) {
+        const item = transcript[existing] as SessionTranscriptQuestion;
+        transcript[existing] = { ...item, outcome: data.outcome };
+      }
+      continue;
+    }
     if (source.kind === "card") {
       const { item } = source;
       // A keyed card (or a pin's error row) stays where it first appeared and shows its latest write.
@@ -529,6 +612,7 @@ function displaySourcesFromSession(
     if (isExtensionCardEntry(entry)) {
       return [{ kind: "card", item: transcriptItemFromCardEntry(entry) }];
     }
+    if (isQuestionRecordEntry(entry)) return [{ kind: "question", entry }];
     // A pin is drawn above the composer; only a malformed one leaves a row where it was written.
     if (isExtensionPinEntry(entry)) {
       const item = transcriptItemFromPinEntry(entry);
