@@ -385,10 +385,10 @@ test("two parallel plan calls in one thread save one workflow", async () => {
   test.setTimeout(120_000);
   const s = await setup({ twice: true });
   try {
-    await createNamedThread(s.window, "Epic workflow");
-    const composer = s.window.getByTestId("composer");
-    await composer.fill("Run TASK-1 as a workflow");
-    await composer.press("Enter");
+    await startThreadFromSurface(s.window, {
+      environment: "local",
+      prompt: "Run TASK-1 as a workflow",
+    });
     const openCards = async () => {
       const state = await getDesktopState(s.window);
       const dialogs =
@@ -441,6 +441,21 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
   test.setTimeout(120_000);
   const s = await setup();
   try {
+    // Only the primary checkout's working copy gets this title; the new worktree starts from the commit.
+    const primaryTitle = "Second in the primary checkout";
+    const listPath = join(s.project, "backlog", "fixture", "list.json");
+    const list = JSON.parse(await readFile(listPath, "utf8")) as {
+      tasks: { id: string; title: string }[];
+    };
+    await writeFile(
+      listPath,
+      JSON.stringify({
+        ...list,
+        tasks: list.tasks.map((task) =>
+          task.id === "TASK-1.2" ? { ...task, title: primaryTitle } : task,
+        ),
+      }),
+    );
     await startThreadFromSurface(s.window, {
       environment: "worktree",
       prompt: "Run TASK-1 as a workflow",
@@ -450,9 +465,16 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     const project = before.workspaces.find((entry) => entry.path === s.project)!;
     expect(caller.kind).toBe("worktree");
     expect(caller.rootWorkspaceId).toBe(project.id);
+    expect(
+      await readFile(join(caller.path, "backlog", "fixture", "list.json"), "utf8"),
+    ).not.toContain(primaryTitle);
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
     await expect(card.locator("tbody tr")).toHaveCount(2);
+    await expect(card.getByRole("listitem")).toHaveText([
+      `TASK-1.2: ${primaryTitle}`,
+      "TASK-1.3: Third",
+    ]);
     await card.getByTestId("extension-dialog-confirm").click();
     await expect(s.window.getByRole("heading", { name: "Workflow: TASK-1" })).toBeVisible();
     await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();

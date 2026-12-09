@@ -258,3 +258,70 @@ Run e2e commands as written. The test harness already drops `PI_GUI_PROCESS_ROLE
 
 - [x] 6.1 Run each of the 8 `Verified by` commands in `openspec/specs/epic-workflow/spec.md` exactly as written, plus the 2 in this change's delta spec. Verify: all 10 exit 0 and each e2e command reports `1 passed`.
 - [x] 6.2 Run `pnpm lint`, `pnpm check:architecture`, `pnpm typecheck` and `pnpm test:baseline`, each prefixed with `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_GUI_LAG_PROBE`. Verify: all 4 exit 0.
+
+## Review fix round 1
+
+Both fixes change only `apps/desktop/tests/core/epic-workflow.spec.ts`. No product code changes. The code below was run in a throwaway worktree at c3d017e9: the whole file gave 7 passed, and `pnpm lint` and `pnpm typecheck` exited 0.
+
+- [x] R1.1 Start the parallel-calls thread from the New thread surface (finding at line 388). In the test "two parallel plan calls in one thread save one workflow", replace these four lines:
+
+  ```ts
+  await createNamedThread(s.window, "Epic workflow");
+  const composer = s.window.getByTestId("composer");
+  await composer.fill("Run TASK-1 as a workflow");
+  await composer.press("Enter");
+  ```
+
+  with:
+
+  ```ts
+  await startThreadFromSurface(s.window, {
+    environment: "local",
+    prompt: "Run TASK-1 as a workflow",
+  });
+  ```
+
+  Keep the rest of the test, including the one-step confirm through `respondToHostUiRequest`. That shortcut stays because a thread shows only one card at a time, so the surface cannot confirm both cards at once. Keep the `createNamedThread` import; other tests in the file use it. Why the test is still sound: with the check removed from `addWorkflow`, it fails with "Received length: 2". Verify: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "two parallel plan calls in one thread save one workflow"` exits 0.
+
+- [x] R1.2 Make the worktree scenario tell the primary checkout's backlog from the worktree's copy (finding at line 454). This implements the reworded scenario "A task worktree thread runs its project's epic as a workflow" in the delta spec: the uncommitted rename in the primary checkout, the worktree's copy still saying "Second", and the card listing "TASK-1.2: Second in the primary checkout" and "TASK-1.3: Third". In the test "a task worktree thread runs its project's epic as a workflow", insert this block right after `try {` and before `await startThreadFromSurface(...)`:
+
+  ```ts
+  // Only the primary checkout's working copy gets this title; the new worktree starts from the commit.
+  const primaryTitle = "Second in the primary checkout";
+  const listPath = join(s.project, "backlog", "fixture", "list.json");
+  const list = JSON.parse(await readFile(listPath, "utf8")) as {
+    tasks: { id: string; title: string }[];
+  };
+  await writeFile(
+    listPath,
+    JSON.stringify({
+      ...list,
+      tasks: list.tasks.map((task) =>
+        task.id === "TASK-1.2" ? { ...task, title: primaryTitle } : task,
+      ),
+    }),
+  );
+  ```
+
+  Right after `expect(caller.rootWorkspaceId).toBe(project.id);`, add this check, which fails if the fixture stops being distinguishable:
+
+  ```ts
+  expect(
+    await readFile(join(caller.path, "backlog", "fixture", "list.json"), "utf8"),
+  ).not.toContain(primaryTitle);
+  ```
+
+  Right after `await expect(card.locator("tbody tr")).toHaveCount(2);`, add:
+
+  ```ts
+  await expect(card.getByRole("listitem")).toHaveText([
+    `TASK-1.2: ${primaryTitle}`,
+    "TASK-1.3: Third",
+  ]);
+  ```
+
+  Run `pnpm exec prettier --write apps/desktop/tests/core/epic-workflow.spec.ts`. Why it works: new worktrees start from `HEAD` (`buildWorktreeOptions`, `startPoint = "HEAD"`) and copy no uncommitted files, and `BacklogOwner.getTasks` runs the CLI on every call with no cache. Why it fails before the fix: with `BacklogOwner` listing all workspaces and `loadBacklog` passing `caller.workspaceId`, the card shows "TASK-1.2: Second", and the test fails at `toHaveText`. The PR head's version of this test passes in that case. Verify: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a task worktree thread runs its project's epic as a workflow"` exits 0.
+
+- [x] R1.3 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts` and `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_GUI_LAG_PROBE pnpm lint`. Verify: 7 passed, and lint exits 0. Commit R1.1 to R1.3 together and push.
+
+Refuted findings: none.
