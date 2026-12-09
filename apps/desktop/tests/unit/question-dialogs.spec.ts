@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { questionOf } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import {
   composerDelivery,
@@ -82,4 +85,17 @@ test("a question's first line is its heading and the lines after it are its cont
     heading: "Which way?",
     context: "## Found\n\n- one\n- two",
   });
+});
+
+test("the card-or-modal choice follows the shared question rule", () => {
+  for (const dialog of [confirm, select, input, editor]) {
+    expect(isQuestionDialog(dialog)).toBe(questionOf(dialog) !== undefined);
+  }
+  expect(pendingQuestion([input, editor, select, confirm])).toBe(select);
+  expect(pendingModalDialog([confirm, select, input, editor])).toBe(input);
+
+  const source = readFileSync(join(__dirname, "../../contracts/question-dialogs.ts"), "utf8");
+  expect(source).toContain("questionOf(");
+  expect(source).not.toContain('"confirm"');
+  expect(source).not.toContain('"select"');
 });

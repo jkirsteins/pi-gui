@@ -71,7 +71,7 @@ interface ConversationOwnerHost {
   hasPendingQuestion(sessionRef: SessionRef): boolean;
   /** Why the thread's MCP card keeps its composer from sending, if it does. */
   mcpSendBlock(sessionRef: SessionRef): string | undefined;
-  closePendingQuestions(sessionRef: SessionRef): Promise<void>;
+  closePendingQuestions(sessionRef: SessionRef, reason: "reply" | "stopped"): Promise<void>;
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -623,7 +623,7 @@ async function submitComposerToSession(
       });
       if (closesQuestions) {
         // The reply is queued already, so a failure here must not hand the draft back.
-        await store.closePendingQuestions(sessionRef).catch((error: unknown) => {
+        await store.closePendingQuestions(sessionRef, "reply").catch((error: unknown) => {
           console.error("[main] closing the answered question failed", error);
         });
       }
@@ -772,7 +772,7 @@ async function cancelCurrentRun(
 
   try {
     // A tool waiting on a question would keep the run alive, so Stop answers it with "no".
-    await store.closePendingQuestions(sessionRef);
+    await store.closePendingQuestions(sessionRef, "stopped");
     await store.driver.cancelCurrentRun(sessionRef);
     // The queued message-end event owns this clear, so a delayed host event queue
     // can still associate the partial live row with its persisted Pi entry.

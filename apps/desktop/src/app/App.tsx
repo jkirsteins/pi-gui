@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
+import type { HostUiResponse } from "@pi-gui/session-driver";
 import {
   getSelectedSession,
   getSelectedWorkspace,
@@ -846,10 +847,7 @@ export default function App() {
   selectThreadRef.current = handleSelectSession;
 
   const handleRespondToExtensionDialog = (
-    response:
-      | { readonly requestId: string; readonly value: string }
-      | { readonly requestId: string; readonly confirmed: boolean }
-      | { readonly requestId: string; readonly cancelled: true },
+    response: HostUiResponse,
   ) => {
     if (!selectedWorkspace || !selectedSession) {
       return;

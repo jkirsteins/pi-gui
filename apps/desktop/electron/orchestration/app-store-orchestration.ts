@@ -34,6 +34,7 @@ import {
 } from "../../contracts/thread-message";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
+import { questionOutcomeLabel, splitQuestionTitle } from "../../contracts/question-dialogs";
 import { buildChildCompletionNotice, type ChildRunStatus } from "./child-completion-notice";
 import {
   archiveChildThreadsAction,
@@ -2742,6 +2743,10 @@ function transcriptText(message: TranscriptMessage): string {
       const { title, subtitle } = message.card;
       return subtitle ? `${title}: ${subtitle}` : title;
     }
+    case "question":
+      return message.outcome
+        ? `[question] ${splitQuestionTitle(message.question.title).heading} -> ${questionOutcomeLabel(message.outcome)}`
+        : "";
     // The output of a `!!` command is kept from agents, so only its command is told.
     case "shell":
       return message.excludeFromContext || !message.output
