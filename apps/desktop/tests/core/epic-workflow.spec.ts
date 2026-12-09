@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
 import {
+  startThreadFromSurface,
   createNamedThread,
   emitTestSessionEvent,
   getDesktopState,
@@ -71,7 +72,13 @@ export default function askCards(pi) {
  * A git project with OpenSpec, a bare `origin` and a backlog with the epic TASK-1, and a model
  * that calls `propose_epic_plan` when asked to run the epic as a workflow.
  */
-async function setup(options: { readonly noEdges?: boolean; readonly askCards?: boolean } = {}) {
+async function setup(
+  options: {
+    readonly noEdges?: boolean;
+    readonly askCards?: boolean;
+    readonly twice?: boolean;
+  } = {},
+) {
   const fixture = await createBacklogFixture();
   const project = fixture.alpha;
   const tasks = [
@@ -112,8 +119,16 @@ async function setup(options: { readonly noEdges?: boolean; readonly askCards?: 
   const server = await startScriptedOpenAiServer((request) => {
     const last = [...request.messages]
       .reverse()
-      .find((m) => m.role === "user" || m.role === "tool");
+      // A worktree thread under the lifecycle gets a "Lifecycle: ..." note after the user's message.
+      .find((m) => m.role === "tool" || (m.role === "user" && !m.content.startsWith("Lifecycle:")));
     if (!request.toolNames.includes("propose_epic_plan")) return { text: "Thread title" };
+    if (last?.role === "user" && last.content.includes("as a workflow") && options.twice) {
+      const call = {
+        tool: "propose_epic_plan",
+        args: { parent_task: "TASK-1", concurrency: 2, edges },
+      };
+      return { tools: [call, call] };
+    }
     if (last?.role === "user" && last.content.includes("as a workflow"))
       return {
         tool: "propose_epic_plan",
@@ -360,6 +375,122 @@ test("one click approves every listed design and nothing else", async () => {
     await expect.poll(async () => (await dialogs("TASK-1.3"))?.length ?? 0).toBe(0);
     await expect(s.window.getByTestId("workflow-designs")).toHaveCount(0);
     expect((await dialogs("TASK-1.4"))?.map((dialog) => dialog.title)).toEqual(["Merge it?"]);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("two parallel plan calls in one thread save one workflow", async () => {
+  test.setTimeout(120_000);
+  const s = await setup({ twice: true });
+  try {
+    await startThreadFromSurface(s.window, {
+      environment: "local",
+      prompt: "Run TASK-1 as a workflow",
+    });
+    const openCards = async () => {
+      const state = await getDesktopState(s.window);
+      const dialogs =
+        state.sessionExtensionUiBySession[`${state.selectedWorkspaceId}:${state.selectedSessionId}`]
+          ?.pendingDialogs ?? [];
+      return {
+        workspaceId: state.selectedWorkspaceId,
+        sessionId: state.selectedSessionId,
+        requestIds: dialogs
+          .filter((dialog) => dialog.title === "Run TASK-1 as a workflow?")
+          .map((dialog) => dialog.requestId),
+      };
+    };
+    await expect.poll(async () => (await openCards()).requestIds.length).toBe(2);
+    // One card shows at a time, so both are answered through the Confirm button's own API at once.
+    await s.window.evaluate(
+      async ({ workspaceId, sessionId, requestIds }) => {
+        await Promise.all(
+          requestIds.map((requestId) =>
+            globalThis.window.piApp!.respondToHostUiRequest(workspaceId, sessionId, {
+              requestId,
+              confirmed: true,
+            }),
+          ),
+        );
+      },
+      await openCards(),
+    );
+    const toolResults = () =>
+      s.server.requests
+        .flatMap((request) => request.messages)
+        .filter((message) => message.role === "tool")
+        .map((message) => message.content);
+    await expect.poll(() => toolResults().length).toBe(2);
+    expect(
+      toolResults().filter((text) => text.includes("The user approved the plan")),
+    ).toHaveLength(1);
+    expect(toolResults().filter((text) => text.includes("already runs a workflow"))).toHaveLength(
+      1,
+    );
+    expect((await getDesktopState(s.window)).workflows).toHaveLength(1);
+    await expect(s.window.locator(".session-row__workflow")).toHaveCount(1);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a task worktree thread runs its project's epic as a workflow", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    // Only the primary checkout's working copy gets this title; the new worktree starts from the commit.
+    const primaryTitle = "Second in the primary checkout";
+    const listPath = join(s.project, "backlog", "fixture", "list.json");
+    const list = JSON.parse(await readFile(listPath, "utf8")) as {
+      tasks: { id: string; title: string }[];
+    };
+    await writeFile(
+      listPath,
+      JSON.stringify({
+        ...list,
+        tasks: list.tasks.map((task) =>
+          task.id === "TASK-1.2" ? { ...task, title: primaryTitle } : task,
+        ),
+      }),
+    );
+    await startThreadFromSurface(s.window, {
+      environment: "worktree",
+      prompt: "Run TASK-1 as a workflow",
+    });
+    const before = await getDesktopState(s.window);
+    const caller = before.workspaces.find((entry) => entry.id === before.selectedWorkspaceId)!;
+    const project = before.workspaces.find((entry) => entry.path === s.project)!;
+    expect(caller.kind).toBe("worktree");
+    expect(caller.rootWorkspaceId).toBe(project.id);
+    const worktreeList = JSON.parse(
+      await readFile(join(caller.path, "backlog", "fixture", "list.json"), "utf8"),
+    ) as { tasks: { id: string; title: string }[] };
+    expect(worktreeList.tasks.find((task) => task.id === "TASK-1.2")?.title).toBe("Second");
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toContainText("Run TASK-1 as a workflow?");
+    await expect(card.locator("tbody tr")).toHaveCount(2);
+    await expect(card.getByRole("listitem")).toHaveText([
+      `TASK-1.2: ${primaryTitle}`,
+      "TASK-1.3: Third",
+    ]);
+    await card.getByTestId("extension-dialog-confirm").click();
+    await expect(s.window.getByRole("heading", { name: "Workflow: TASK-1" })).toBeVisible();
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const state = await getDesktopState(s.window);
+    expect(state.workflows).toHaveLength(1);
+    expect(state.workflows[0]).toMatchObject({
+      workspaceId: caller.id,
+      sessionId: before.selectedSessionId,
+    });
+    const lead = state.workspaces.find(
+      (entry) => entry.id === leadOf(state, "TASK-1.2")!.workspaceId,
+    )!;
+    expect(lead.rootWorkspaceId).toBe(project.id);
+    expect(dirname(lead.path)).toBe(dirname(caller.path));
+    expect(await git(lead.path, "rev-parse", "HEAD")).toBe(s.originHead);
   } finally {
     await s.harness.close();
     await s.server.close();
