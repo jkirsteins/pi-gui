@@ -67,6 +67,7 @@ import { OpenInEditorButton } from "../features/threads/open-in-editor-button";
 import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
+import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
 import { EmptyCanvas } from "./empty-canvas";
 import { useBacklogIntegration } from "../features/backlog/use-backlog-integration";
@@ -232,6 +233,7 @@ export default function App() {
     composerDraftRef,
     flushComposerDraft,
     flushComposerDraftAsync,
+    clearComposerDraftForSubmit,
   } = useComposerDraftSync({ api, snapshot, selectedSession: workbenchTarget });
   const extensionViews = useExtensionViews({ api, target: workbenchTarget });
   const workbench = useWorkbench({ api, target: workbenchTarget });
@@ -451,7 +453,6 @@ export default function App() {
     setComposerDraft,
     focusComposer,
   });
-
   const runMcpCardAction = useMcpCardActions(api, workbenchTarget);
   const mcp = useMcpOpenCard(activeTranscript, viewport.scrollToItem);
 
@@ -568,7 +569,6 @@ export default function App() {
     openScheduledEditor: setScheduledEditor,
     flushComposerDraft,
   });
-
   const newThread = useNewThreadController({
     api,
     snapshot,
@@ -605,6 +605,7 @@ export default function App() {
     setComposerDraft,
     composerDraftRef,
     flushComposerDraft,
+    clearComposerDraftForSubmit,
     composerRef,
     requiresModelSelection: selectedSessionModelOnboarding.requiresModelSelection,
     mcpSendBlocked: mcp.sendBlocked,
@@ -1189,7 +1190,7 @@ export default function App() {
                       </button>
                     </div>
                   ) : null}
-
+                  <WorkflowPane snapshot={snapshot} onOpen={handleSelectSession} />
                   <ConversationTimeline
                     key={selectedSessionKey}
                     transcript={pins.timeline}

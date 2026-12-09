@@ -60,9 +60,7 @@
       "project": null,
       "assignees": [],
       "reporter": null,
-      "labels": [
-        "infra"
-      ],
+      "labels": ["infra"],
       "milestone": null,
       "parentTaskId": null,
       "acceptanceCriteriaCompleted": 0,

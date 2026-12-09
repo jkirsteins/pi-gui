@@ -15,6 +15,10 @@ export type {
   NavigateSessionTreeResult,
   HostUiRequest,
   HostUiTab,
+  HostUiOutline,
+  HostUiOutlineGroup,
+  HostUiOutlineItem,
+  HostUiOutlineDetail,
   HostUiRequestEvent,
   RunCompletedEvent,
   RunFailedEvent,
@@ -97,6 +101,7 @@ export {
 export type { ExtensionAction, ExtensionActionType } from "./extension-actions.js";
 export { parseExtensionAction, parseExtensionUrl } from "./extension-actions.js";
 export { sessionKey } from "./identity.js";
+export { SESSION_BUSY_ERROR_CODE, isSessionBusyError } from "./session-busy.js";
 export type { ParsedShellCommand, ShellDraftMode } from "./shell-command.js";
 export { parseShellCommand, shellDraftMode } from "./shell-command.js";
 export type {

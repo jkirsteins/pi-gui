@@ -3,9 +3,11 @@ import type { HostHandler } from "@pi-gui/pi-sdk-driver/process";
 import type { DesktopExtensionViewOwner } from "../extensions/extension-view-owner";
 import type { OrchestrationRuntimeBridge } from "../orchestration/orchestration-runtime";
 import type { ScheduledTaskRuntimeBridge } from "../scheduled-tasks/scheduled-task-runtime";
+import type { WorkflowRuntimeBridge } from "../workflows/workflow-runtime";
 import {
   createOrchestrationHostHandlers,
   createScheduledTaskHostHandlers,
+  createWorkflowHostHandlers,
   type CallerThread,
 } from "./runtime-bridges";
 
@@ -16,6 +18,7 @@ export function createMainHostHandlers(options: {
   readonly views: () => DesktopExtensionViewOwner;
   readonly orchestration: OrchestrationRuntimeBridge;
   readonly scheduledTasks: ScheduledTaskRuntimeBridge;
+  readonly workflows: WorkflowRuntimeBridge;
   readonly workspaceOfCaller: (caller: CallerThread) => string | undefined;
   readonly onDiagnostic: (source: string, message: string) => void;
 }): Record<string, HostHandler> {
@@ -26,6 +29,7 @@ export function createMainHostHandlers(options: {
   const bridged = {
     ...createOrchestrationHostHandlers(options.orchestration),
     ...createScheduledTaskHostHandlers(options.scheduledTasks, options.workspaceOfCaller),
+    ...createWorkflowHostHandlers(options.workflows, options.workspaceOfCaller),
   };
   return {
     ...Object.fromEntries(Object.entries(bridged).map(([name, handler]) => [name, wrap(handler)])),
