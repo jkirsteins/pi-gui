@@ -14,7 +14,7 @@ references:
 parent_task_id: TASK-281
 priority: high
 type: bug
-ordinal: 260000
+ordinal: 110
 ---
 
 ## Description
