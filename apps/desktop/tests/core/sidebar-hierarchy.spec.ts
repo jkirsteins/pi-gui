@@ -138,6 +138,15 @@ async function launchSidebar(
   const window = await harness.firstWindow();
   const row = (title: string) => window.locator(`.session-row[data-session-id="${idOf(title)}"]`);
   await expect(window.locator(".session-row").first()).toBeVisible();
+  if (options.iconFolders) {
+    // The project icon arrives after launch and moves the rows; hovering a row before that can
+    // lose its hover controls under the pointer.
+    const icon = window.locator(".workspace-row__project-icon").first();
+    await expect(icon).toBeVisible();
+    await expect
+      .poll(() => icon.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+  }
   for (const parent of options.expand ?? []) {
     // Tests that only need the children listed share this step; the default state itself
     // is asserted by the "parents are collapsed at launch" test.
@@ -581,7 +590,7 @@ test("worker titles are fainter but legible", async () => {
         await expect(row("Worker thread")).toBeVisible();
         await window.mouse.move(1, 1);
         await window.evaluate(() =>
-          Promise.all(document.getAnimations().map((animation) => animation.finished)),
+          Promise.allSettled(document.getAnimations().map((animation) => animation.finished)),
         );
         const parent = await sampleTitle(row("Parent thread").locator(".session-row__title"));
         const worker = await sampleTitle(row("Worker thread").locator(".session-row__title"));
@@ -616,7 +625,7 @@ test("selected worker title is full strength", async () => {
     await expect(row("Worker thread")).toHaveClass(/session-row--active/);
     await window.mouse.move(1, 1);
     await window.evaluate(() =>
-      Promise.all(document.getAnimations().map((animation) => animation.finished)),
+      Promise.allSettled(document.getAnimations().map((animation) => animation.finished)),
     );
     const color = (title: string) =>
       row(title)

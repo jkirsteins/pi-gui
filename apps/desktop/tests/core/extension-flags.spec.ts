@@ -36,6 +36,8 @@ export default function flagsExtension(pi) {
 async function startReportThread(window: Page) {
   const composer = window.getByTestId("new-thread-composer");
   await composer.fill("/flags-report ");
+  // The models arrive from the workspace runtime after the window opens.
+  await expect(window.getByRole("button", { name: "Start thread" })).toBeEnabled();
   await composer.press("Enter");
   await expect(window.getByTestId("composer")).toBeVisible({ timeout: 15_000 });
 }
@@ -111,6 +113,10 @@ test("new threads start with the chosen extension flags, remembered per workspac
   });
   try {
     const window = await secondRun.firstWindow();
+    // The extension's commands arrive from the workspace runtime after the window opens.
+    await expect
+      .poll(async () => Object.keys((await getDesktopState(window)).runtimeByWorkspace).length)
+      .toBeGreaterThan(0);
     await window.locator(".session-row__select").first().click();
     await expect(window.getByTestId("extension-flags-session-badge")).toHaveText("Flags · 1");
     await reportInThread(window);

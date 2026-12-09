@@ -123,7 +123,9 @@ async function showAllThreads(window: Page) {
 async function settle(window: Page) {
   await window.mouse.move(1, 1);
   await window.evaluate(() =>
-    Promise.all(document.getAnimations().map((animation) => animation.finished)),
+    // A row that re-renders when its thread's runtime reports ready cancels its transitions;
+    // cancelled counts as done here.
+    Promise.allSettled(document.getAnimations().map((animation) => animation.finished)),
   );
 }
 

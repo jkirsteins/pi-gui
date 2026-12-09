@@ -412,6 +412,15 @@ export function SecondarySurfaces({
       testId={customizeTab ? `${customizeTab}-surface` : "settings-surface"}
       title={t("settings.title")}
     >
+      {snapshot.workspaceRuntimeStatus ? (
+        <div className="runtime-status" role="status" data-testid="runtime-status">
+          <span className="runtime-status__text">
+            {snapshot.workspaceRuntimeStatus === "restarting"
+              ? t("runtime.restarting")
+              : t("runtime.starting")}
+          </span>
+        </div>
+      ) : null}
       {customizeTab ? (
         <CustomizePage
           commandCompatibility={extensionsCommandCompatibility}

@@ -12,7 +12,10 @@ const jiti = createJiti(__filename);
 let defineFacet: typeof import("@earendil-works/chord").defineFacet;
 let defineService: typeof import("@earendil-works/chord").defineService;
 let DesktopExtensionViewOwner: typeof import("../../electron/extensions/extension-view-owner").DesktopExtensionViewOwner;
+let createRuntimeViewHost: typeof import("@pi-gui/pi-sdk-driver").createRuntimeViewHost;
 test.beforeAll(async () => {
+  ({ createRuntimeViewHost } =
+    await jiti.import<typeof import("@pi-gui/pi-sdk-driver")>("@pi-gui/pi-sdk-driver"));
   ({ defineFacet, defineService } =
     await jiti.import<typeof import("@earendil-works/chord")>("@earendil-works/chord"));
   ({ DesktopExtensionViewOwner } = await jiti.import<
@@ -21,6 +24,60 @@ test.beforeAll(async () => {
 });
 
 const target = { workspaceId: "workspace-a", sessionId: "session-a" };
+
+type OwnerOptions = Omit<ConstructorParameters<typeof DesktopExtensionViewOwner>[0], "viewRuntime">;
+
+/**
+ * Joins a view owner to the runtime-side view host in this process, as the runtime process and
+ * main are joined across their channel. Runtime input with backend functions goes in through the
+ * host's observer, so the owner only ever sees declarations without them.
+ */
+async function createOwner(
+  options: OwnerOptions,
+): Promise<InstanceType<typeof DesktopExtensionViewOwner>> {
+  let owner!: InstanceType<typeof DesktopExtensionViewOwner>;
+  let replace!: typeof owner.replaceRuntime;
+  let invalidate!: typeof owner.invalidateRuntime;
+  const host = createRuntimeViewHost({
+    config: undefined as never,
+    callMain: async (method, params) => {
+      if (method === "views.changed") {
+        return replace(params[0] as never);
+      }
+      if (method === "views.invalidated") {
+        return invalidate(params[0] as never, params[1] as string);
+      }
+      throw new Error(`Unexpected call ${method}`);
+    },
+    notifyMain: (method, params) => {
+      if (method === "views.message") owner.deliverFromRuntime(params[0] as string, params[1]);
+      if (method === "views.connectionError") {
+        owner.connectionFailed(params[0] as string, params[1] as string);
+      }
+    },
+  });
+  const signal = new AbortController().signal;
+  const call = async (method: string, ...params: unknown[]): Promise<void> => {
+    await host.handlers[method]!(params, signal);
+  };
+  owner = new DesktopExtensionViewOwner({
+    ...options,
+    viewRuntime: {
+      activate: (_target, generation, id) => call("views.activate", _target, generation, id),
+      dispose: (_target, generation, id) => call("views.dispose", generation, id),
+      connect: (_target, generation, id, connectionId) =>
+        call("views.connect", connectionId, generation, id),
+      receive: (_target, connectionId, message) => call("views.receive", connectionId, message),
+      close: (_target, connectionId, reason) => call("views.close", connectionId, reason),
+    },
+  });
+  replace = owner.replaceRuntime.bind(owner);
+  invalidate = owner.invalidateRuntime.bind(owner);
+  owner.replaceRuntime = (input) => host.observer.onChanged(input as never) as Promise<void>;
+  owner.invalidateRuntime = (invalidated, generation) =>
+    host.observer.onInvalidated({ target: invalidated, generation }) as Promise<void>;
+  return owner;
+}
 
 async function fixture() {
   const temporary = await mkdtemp(path.join(os.tmpdir(), "pi-view-owner-"));
@@ -71,7 +128,7 @@ async function fixture() {
 test("desktop view connections keep one backend and enforce their original window and generation", async () => {
   const data = await fixture();
   const actions: unknown[] = [];
-  const owner = new DesktopExtensionViewOwner({
+  const owner = await createOwner({
     frameDocument: ({ frontendUrl }) => `<script type="module" src="${frontendUrl}"></script>`,
     onHostAction: async (context) => {
       actions.push(context);
@@ -145,7 +202,7 @@ test("desktop view connections keep one backend and enforce their original windo
 
 test("desktop asset routes require a live capability and apply the opaque-frame policy", async () => {
   const data = await fixture();
-  const owner = new DesktopExtensionViewOwner({
+  const owner = await createOwner({
     frameDocument: () => "<main id='root'></main>",
     hostAssets: { "frame-bridge.js": { body: "export {};", contentType: "text/javascript" } },
     onHostAction: async () => {},
@@ -188,7 +245,7 @@ test("desktop asset routes require a live capability and apply the opaque-frame 
 test("same view IDs from different extensions are isolated and old invalidation cannot close a new runtime", async () => {
   const first = await fixture();
   const second = await fixture();
-  const owner = new DesktopExtensionViewOwner({
+  const owner = await createOwner({
     frameDocument: () => "",
     onHostAction: async () => {},
   });
@@ -231,7 +288,7 @@ test("one failed disposer cannot retain another removed view or its connections"
         },
       }),
   };
-  const owner = new DesktopExtensionViewOwner({
+  const owner = await createOwner({
     frameDocument: () => "",
     onHostAction: async () => {},
     onDiagnostic: (_target, _source, message) => diagnostics.push(message),
@@ -281,7 +338,7 @@ test("a stalled activation reports a view error and disposes its late host", asy
         },
       }),
   };
-  const owner = new DesktopExtensionViewOwner({
+  const owner = await createOwner({
     frameDocument: () => "",
     onHostAction: async () => {},
     activationTimeoutMs: 20,
@@ -311,7 +368,7 @@ test("a stalled activation reports a view error and disposes its late host", asy
 
 test("a loaded extension with a missing browser build appears as an actionable view error", async () => {
   const data = await fixture();
-  const owner = new DesktopExtensionViewOwner({
+  const owner = await createOwner({
     frameDocument: () => "",
     onHostAction: async () => {},
   });
@@ -373,7 +430,7 @@ test("a replacement declaration can reuse the ID of a removed pending activation
       }),
   };
   const diagnostics: string[] = [];
-  const owner = new DesktopExtensionViewOwner({
+  const owner = await createOwner({
     frameDocument: () => "",
     onHostAction: async () => {},
     onDiagnostic: (_target, _source, message) => diagnostics.push(message),
@@ -406,6 +463,58 @@ test("a replacement declaration can reuse the ID of a removed pending activation
   } finally {
     release();
     await initial;
+    await owner.dispose();
+    await rm(data.directory, { recursive: true, force: true });
+  }
+});
+
+test("a view whose runtime never activates its backend fails with a timeout", async () => {
+  const data = await fixture();
+  const diagnostics: string[] = [];
+  const owner = new DesktopExtensionViewOwner({
+    frameDocument: () => "",
+    onHostAction: async () => {},
+    onDiagnostic: (_target, _source, message) => diagnostics.push(message),
+    activationTimeoutMs: 1,
+    viewRuntime: {
+      activate: () => new Promise<void>(() => undefined),
+      dispose: async () => undefined,
+      connect: async () => undefined,
+      receive: async () => undefined,
+      close: async () => undefined,
+    },
+  });
+  try {
+    await owner.replaceRuntime({
+      target,
+      generation: "one",
+      extensions: [{ resolvedPath: data.source }],
+      declarations: [
+        {
+          declarationId: "d1",
+          id: "counter",
+          title: "Counter",
+          source: data.declaration.source,
+          frontend: String(data.declaration.frontend),
+        },
+      ],
+    });
+    expect(owner.listViews(target)).toEqual([
+      expect.objectContaining({
+        id: "counter",
+        state: "error",
+        error: expect.stringContaining("timed out"),
+      }),
+    ]);
+    const [view] = owner.listViews(target);
+    await expect(
+      owner.openConnection(
+        { target, extensionId: view!.extensionId, viewId: view!.id, senderId: 1 },
+        () => undefined,
+      ),
+    ).rejects.toThrow("timed out");
+    expect(diagnostics.some((message) => message.includes("timed out"))).toBe(true);
+  } finally {
     await owner.dispose();
     await rm(data.directory, { recursive: true, force: true });
   }

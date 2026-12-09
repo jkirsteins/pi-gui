@@ -22,11 +22,13 @@ export interface McpStatusHost {
     readonly exitCode: number | null;
   }>;
   /** Whether the folder's `mcp.json` files hold a server that is switched on. */
-  readonly hasEnabledServers: (workspaceId: string) => boolean;
+  readonly hasEnabledServers: (workspaceId: string) => boolean | Promise<boolean>;
   /** The folder's servers that sign in with OAuth, from its `mcp.json` files. */
   readonly oauthServers: (
     workspaceId: string,
-  ) => readonly { readonly name: string; readonly scope: McpServerScope }[];
+  ) =>
+    | readonly { readonly name: string; readonly scope: McpServerScope }[]
+    | Promise<readonly { readonly name: string; readonly scope: McpServerScope }[]>;
   readonly publish: (status: McpWorkspaceStatus) => void;
   /** A sign-in ended and the folder's state was read again; `connected` says it worked. */
   readonly signInFinished?: (result: McpSignInResult) => void;
@@ -49,7 +51,7 @@ export interface BundledMcpHost {
   /** Every bundled server, with whether its switch is on. */
   readonly servers: () => readonly { readonly name: string; readonly enabled: boolean }[];
   /** Every server name the folder's `mcp.json` files define; such a name replaces a bundled one. */
-  readonly configuredNames: (workspaceId: string) => readonly string[];
+  readonly configuredNames: (workspaceId: string) => readonly string[] | Promise<readonly string[]>;
   /** Connects to the named bundled servers once, from the folder. */
   readonly read: (
     workspaceId: string,
@@ -423,7 +425,9 @@ export class McpStatusOwner {
   private async readBundled(workspaceId: string): Promise<McpServerStatus[]> {
     const bundled = this.host.bundled;
     if (!bundled) return [];
-    const configured = new Set(bundled.configuredNames(workspaceId).map(mcpNamespace));
+    // A host that answers at once adds no wait before the read starts.
+    const names = bundled.configuredNames(workspaceId);
+    const configured = new Set((names instanceof Promise ? await names : names).map(mcpNamespace));
     const servers = bundled
       .servers()
       .filter((server) => !configured.has(mcpNamespace(server.name)));
@@ -449,11 +453,13 @@ export class McpStatusOwner {
     workspaceId: string,
   ): Promise<{ readonly servers: McpServerStatus[] } | { readonly readError: string }> {
     // Nothing to connect to, so no pi process is started for it.
-    if (!this.host.hasEnabledServers(workspaceId)) return { servers: [] };
+    const hasEnabled = this.host.hasEnabledServers(workspaceId);
+    if (!(hasEnabled instanceof Promise ? await hasEnabled : hasEnabled)) return { servers: [] };
+    const oauthServers = this.host.oauthServers(workspaceId);
     const oauth = new Set(
-      this.host
-        .oauthServers(workspaceId)
-        .map((server) => signInKey(workspaceId, server.scope, server.name)),
+      (oauthServers instanceof Promise ? await oauthServers : oauthServers).map((server) =>
+        signInKey(workspaceId, server.scope, server.name),
+      ),
     );
     // `mcp list --json` exits 1 when a server is not connected, and still prints the list.
     const result = await this.host.runMcp(workspaceId, ["list", "--json"], {

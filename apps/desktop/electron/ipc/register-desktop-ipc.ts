@@ -120,6 +120,7 @@ type ConversationOwner = Pick<
   | "startThread"
   | "forkThread"
   | "cancelCurrentRun"
+  | "restartRuntime"
   | "addComposerAttachments"
   | "removeComposerAttachment"
   | "editQueuedComposerMessage"
@@ -880,6 +881,10 @@ export function registerDesktopIpc({
     },
   );
 
+  ipcMain.handle(desktopIpc.restartRuntime, (event, rawTarget: unknown) => {
+    windows.windowForSender(event.sender);
+    owners.conversation.restartRuntime(expectSessionTarget(rawTarget));
+  });
   ipcMain.handle(desktopIpc.cancelCurrentRun, (event) => {
     const target = windows.targetForSender(event.sender);
     // A long slash command can still own the serialized action queue.

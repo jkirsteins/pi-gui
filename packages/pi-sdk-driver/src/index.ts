@@ -9,6 +9,7 @@ export type {
   ExtensionUiWidgetState,
 } from "./extension-ui-state.js";
 export type { BuiltinExtension } from "./builtin-extensions.js";
+export { findBuiltinExtension } from "./builtin-extensions.js";
 export type {
   BundledMcpServer,
   BundledMcpServers,
@@ -38,7 +39,9 @@ export { SessionLeasedError } from "./session-lease.js";
 export type { LeaseInfo } from "./session-lease.js";
 export { RUNTIME_SCHEMA_VERSION } from "./session-schema.js";
 export type { GenerateThreadTitleOptions } from "./thread-title-generator.js";
+export { generateThreadTitle } from "./thread-title-generator.js";
 export type { PickWorkspaceIconOptions } from "./workspace-icon-picker.js";
+export { pickWorkspaceIcon } from "./workspace-icon-picker.js";
 export type {
   PiDesktopExtensionObserver,
   PiDesktopExtensionRuntime,
@@ -58,3 +61,9 @@ export {
 } from "./bundled-mcp.js";
 export type { BundledMcpServerState, BundledMcpSignInOptions } from "./bundled-mcp.js";
 export type { McpCliResult, RunMcpCliOptions } from "./mcp-cli.js";
+export * from "./process/index.js";
+export { createRuntimeViewHost } from "./process/runtime-view-host.js";
+export type {
+  WireDesktopExtensionRuntime,
+  WireViewDeclaration,
+} from "./process/runtime-view-host.js";

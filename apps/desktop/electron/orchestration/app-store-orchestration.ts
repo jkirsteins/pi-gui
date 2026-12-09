@@ -14,7 +14,7 @@ import type {
   SessionSnapshot,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type {
   DesktopAppState,
   OrchestrationEvidenceRecord,
@@ -86,7 +86,7 @@ interface OrchestrationStateView {
   readonly orchestrationChildren: readonly OrchestrationChildThread[];
 }
 
-type OrchestrationDriver = Pick<PiSdkDriver, "cancelCurrentRun" | "createSession">;
+type OrchestrationDriver = Pick<RuntimeDriver, "cancelCurrentRun" | "createSession">;
 
 interface OrchestrationOwnerHost {
   readonly driver: OrchestrationDriver;
@@ -303,11 +303,15 @@ async function createChildThreadRecord(
     const parentFlags = parentFlag(input.parentSessionId, (name) =>
       store.isBuiltinExtensionEnabled(name),
     );
-    const session = await store.driver.createSession(workspace, {
-      ...createOptions,
-      ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),
-      title: titleFromPrompt(prompt),
-    });
+    const session = await store.driver.createSession(
+      workspace,
+      {
+        ...createOptions,
+        ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),
+        title: titleFromPrompt(prompt),
+      },
+      { parent: { workspaceId: input.parentWorkspaceId, sessionId: input.parentSessionId } },
+    );
     const childRef = session.ref;
     store.seedSession(session);
     await store.ensureSessionSubscription(childRef);

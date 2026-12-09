@@ -32,6 +32,11 @@ export class NotificationManager {
     private readonly silentSessionIds: ReadonlySet<string> = new Set(),
   ) {}
 
+  /** Whether notifications for the thread are muted, as its extensions asked. */
+  isMuted(sessionId: string): boolean {
+    return this.silentSessionIds.has(sessionId);
+  }
+
   start(): () => void {
     const stopState = this.store.subscribe((state) => {
       this.latestState = state;
@@ -129,7 +134,7 @@ export class NotificationManager {
     if (!Notification.isSupported()) {
       return;
     }
-    if (this.silentSessionIds.has(event.sessionRef.sessionId) || !this.shouldNotify(event)) {
+    if (this.isMuted(event.sessionRef.sessionId) || !this.shouldNotify(event)) {
       return;
     }
 

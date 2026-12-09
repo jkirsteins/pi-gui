@@ -11,6 +11,8 @@ export interface ModelOnboardingNotice {
 }
 
 export interface ModelOnboardingState {
+  /** No runtime snapshot yet: pi is starting, so nothing about models is known. */
+  readonly waitingForPi: boolean;
   readonly hasSelectableModels: boolean;
   readonly requiresModelSelection: boolean;
   readonly unselectedModelLabel: string;
@@ -28,6 +30,16 @@ export function deriveModelOnboardingState(
   runtime: RuntimeSnapshot | undefined,
   currentSelection: ModelSelectionInput,
 ): ModelOnboardingState {
+  if (!runtime) {
+    return {
+      waitingForPi: true,
+      hasSelectableModels: false,
+      requiresModelSelection: false,
+      unselectedModelLabel: "Starting pi...",
+      emptyModelTitle: "Starting pi...",
+      emptyModelDescription: "",
+    };
+  }
   const selectableModels = buildModelOptions(runtime);
   const selectableSet = new Set(
     selectableModels.map((model) => `${model.providerId}:${model.modelId}`),
@@ -46,6 +58,7 @@ export function deriveModelOnboardingState(
 
   if (!hasSelectableModels) {
     return {
+      waitingForPi: false,
       hasSelectableModels: false,
       requiresModelSelection: true,
       unselectedModelLabel: "No models available",
@@ -75,6 +88,7 @@ export function deriveModelOnboardingState(
 
   if (hasCurrentSelection && !currentSelectionUsable) {
     return {
+      waitingForPi: false,
       hasSelectableModels: true,
       requiresModelSelection: true,
       unselectedModelLabel: "Pick a model",
@@ -93,6 +107,7 @@ export function deriveModelOnboardingState(
 
   if (!hasDefaultModel) {
     return {
+      waitingForPi: false,
       hasSelectableModels: true,
       requiresModelSelection: !currentSelectionUsable,
       unselectedModelLabel: "Pick a model",
@@ -112,6 +127,7 @@ export function deriveModelOnboardingState(
   if (!defaultModelUsable) {
     const defaultLabel = `${settingsDefault.provider}:${settingsDefault.modelId}`;
     return {
+      waitingForPi: false,
       hasSelectableModels: true,
       requiresModelSelection: !currentSelectionUsable,
       unselectedModelLabel: "Pick a model",
@@ -129,6 +145,7 @@ export function deriveModelOnboardingState(
   }
 
   return {
+    waitingForPi: false,
     hasSelectableModels: true,
     requiresModelSelection: false,
     unselectedModelLabel: "Pick a model",

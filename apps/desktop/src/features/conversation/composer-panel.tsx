@@ -310,3 +310,5 @@ export function ComposerPanel({
     </footer>
   );
 }
+
+export { RuntimeStatusLine } from "./runtime-status-line";

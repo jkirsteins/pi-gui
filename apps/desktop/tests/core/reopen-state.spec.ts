@@ -87,6 +87,12 @@ test("reopens persisted folders and thread state while a saved running session k
         sessionTitle: "Reopen reliability session",
       });
     await expect(window.locator(".chat-header__title")).toHaveText("Reopen reliability session");
+    // Launch opens no session: the thread opens once it is shown, after its runtime starts.
+    // The saved "running" was reset at launch; the events below come after the startup scan.
+    await expect(window.getByTestId("transcript")).toContainText("Resumed session");
+    await expect
+      .poll(async () => Object.keys((await getDesktopState(window)).runtimeByWorkspace).length)
+      .toBeGreaterThan(0);
 
     await emitTestSessionEvent(secondRun, {
       type: "sessionUpdated",

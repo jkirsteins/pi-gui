@@ -345,6 +345,13 @@ export const en = {
   "shell.truncatedFull": "Only the end of the output is shown. The full output is in {path}",
   "shell.composer.shared": "Shell command - the output is shared with the agent",
   "shell.composer.notShared": "Shell command - the output is not shared with the agent",
+  "runtime.starting": "Starting pi...",
+  "runtime.restarting": "Restarting pi...",
+  "runtime.busy": "pi is busy",
+  "runtime.restartPi": "Restart pi",
+  "runtime.stoppedUnexpectedly": "pi stopped unexpectedly",
+  "runtime.crashLoop": "The pi runtime keeps crashing",
+  "runtime.restart": "Restart",
 } as const;
 
 export type MessageKey = keyof typeof en;

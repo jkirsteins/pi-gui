@@ -23,12 +23,27 @@ async function leaseHolderPid(leasePath: string): Promise<number | undefined> {
   }
 }
 
+/** The pid of the runtime process that holds a thread open; the lease names it, not main. */
+async function threadRuntimePid(harness: DesktopHarness): Promise<number | undefined> {
+  const processes = await harness.electronApp.evaluate(
+    () =>
+      (
+        globalThis as {
+          __PI_APP_TEST_HOOKS?: {
+            runtimeProcesses(): { kind: string; pid?: number; sessionKeys: string[] }[];
+          };
+        }
+      ).__PI_APP_TEST_HOOKS?.runtimeProcesses() ?? [],
+  );
+  return processes.find((entry) => entry.kind === "family" && entry.sessionKeys.length > 0)?.pid;
+}
+
 /**
  * Two pi-gui processes (separate user-data dirs, so the single-instance lock
  * does not stop the second) share one pi agent dir. The first holds a thread
  * open; the second must refuse to open it until the first quits.
  */
-test("a second pi-gui process cannot open a thread the first one holds", async () => {
+test("a thread's lease is held by its runtime process and blocks a second pi-gui", async () => {
   test.setTimeout(120_000);
   const agentDir = await makeUserDataDir("pi-gui-shared-agent-");
   const workspacePath = await makeWorkspace("lease-workspace");
@@ -59,15 +74,20 @@ test("a second pi-gui process cannot open a thread the first one holds", async (
     );
 
     const [leasePath] = await findLeaseFiles(agentDir);
-    const firstPid = first.electronApp.process().pid;
-    expect(await leaseHolderPid(leasePath)).toBe(firstPid);
+    const firstRuntimePid = await threadRuntimePid(first);
+    expect(firstRuntimePid).toBeDefined();
+    expect(firstRuntimePid).not.toBe(first.electronApp.process().pid);
+    expect(await leaseHolderPid(leasePath)).toBe(firstRuntimePid);
 
     // Once the holder quits its lease is dead, so the thread opens here and
     // this process takes the lease over.
     await first.close();
     await selectSession(secondWindow, title);
     await expect(secondWindow.getByTestId("composer-error-banner")).toHaveCount(0);
-    await expect.poll(() => leaseHolderPid(leasePath)).toBe(second.electronApp.process().pid);
+    const secondRuntimePid = await threadRuntimePid(second);
+    expect(secondRuntimePid).toBeDefined();
+    expect(secondRuntimePid).not.toBe(second.electronApp.process().pid);
+    await expect.poll(() => leaseHolderPid(leasePath)).toBe(secondRuntimePid);
   } finally {
     await second?.close();
     await first.close().catch(() => {});

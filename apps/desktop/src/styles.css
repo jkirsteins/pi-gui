@@ -13,6 +13,7 @@
 @import "./styles/extension-views.css";
 @import "./styles/timeline.css";
 @import "./styles/scheduled-tasks.css";
+@import "./styles/runtime-status.css";
 @import "./styles/backlog.css";
 @import "./styles/thread-switch.css";
 @import "./styles/command-palette.css";
