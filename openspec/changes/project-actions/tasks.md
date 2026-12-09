@@ -25,20 +25,20 @@ Title each test exactly as the `--grep` or `-g` text of its scenario's "Verified
 
 ## 5. Sidebar, menu and run view
 
-- [ ] 5.1 Add the script `test:core:project-runs` to `apps/desktop/package.json` and create `apps/desktop/tests/core/project-runs.spec.ts` with the shared `setUp()`, the helpers and the teardown of Decision 14. Write "the menu lists, searches and pins the scripts". Build the Run button and menu (Decision 12) and the pins (Decision 7). Verify the scenario's command passes.
-- [ ] 5.2 Write "a script runs in the project folder and its row appears under the project". Build the `rows` model in `thread-groups.ts`, `ScriptRunRow` (Decision 12) and a first `ScriptRunView` (Decision 13). Verify the scenario's command passes.
-- [ ] 5.3 Write "rows show running, succeeded, failed and stopped runs". Finish the marks, `run-row-time`, Stop and Archive, the Archived section and time grouping (Decision 12). Verify the scenario's command passes.
-- [ ] 5.4 Write "selecting a run row opens its output with colours". Finish the run view header and body and the selection rules (Decisions 11 and 13). Verify the scenario's command passes.
-- [ ] 5.5 Write "an active script shows stop and show instead of run". Finish the Running section, Stop and Show in the menu, and the owner's duplicate refusal (Decisions 6 and 12). Verify the scenario's command passes.
+- [x] 5.1 Add the script `test:core:project-runs` to `apps/desktop/package.json` and create `apps/desktop/tests/core/project-runs.spec.ts` with the shared `setUp()`, the helpers and the teardown of Decision 14. Write "the menu lists, searches and pins the scripts". Build the Run button and menu (Decision 12) and the pins (Decision 7). Verify the scenario's command passes.
+- [x] 5.2 Write "a script runs in the project folder and its row appears under the project". Build the `rows` model in `thread-groups.ts`, `ScriptRunRow` (Decision 12) and a first `ScriptRunView` (Decision 13). Verify the scenario's command passes.
+- [x] 5.3 Write "rows show running, succeeded, failed and stopped runs". Finish the marks, `run-row-time`, Stop and Archive, the Archived section and time grouping (Decision 12). Verify the scenario's command passes.
+- [x] 5.4 Write "selecting a run row opens its output with colours". Finish the run view header and body and the selection rules (Decisions 11 and 13). Verify the scenario's command passes.
+- [x] 5.5 Write "an active script shows stop and show instead of run". Finish the Running section, Stop and Show in the menu, and the owner's duplicate refusal (Decisions 6 and 12). Verify the scenario's command passes.
 
 ## 6. Environment, stop, lifetime, notifications, restart
 
-- [ ] 6.1 Write "a run sees the shell's environment and gets no input". Make it pass (Decision 5). Verify the scenario's command passes.
-- [ ] 6.2 Write "stop from the menu, the row and the view ends the script and its child". Make it pass. Verify the scenario's command passes.
-- [ ] 6.3 Write "a run keeps running after its window closes and every runtime crashes". Make it pass. Verify the scenario's command passes.
-- [ ] 6.4 Write "quit asks, cancel keeps the run, quit stops it". Add the quit prompt (Decision 9). Verify the scenario's command passes, and `apps/desktop/tests/core/app-lifecycle.spec.ts` through `test:e2e:runner` with the same prefix.
-- [ ] 6.5 Write "success and failure notify, a stop does not". Add `notifyScriptRunEnded` (Decision 10). Verify the scenario's command passes, and `sh -c '! grep -n -w -i -E "lead|implementer|reviewer|babysitter|verifier|monitor|stage" apps/desktop/electron/platform/notification-manager.ts'` passes.
-- [ ] 6.6 Write "output and result are shown after a restart", including the step that quits with the run view open. Make it pass (Decision 8). Verify the scenario's command passes.
+- [x] 6.1 Write "a run sees the shell's environment and gets no input". Make it pass (Decision 5). Verify the scenario's command passes.
+- [x] 6.2 Write "stop from the menu, the row and the view ends the script and its child". Make it pass. Verify the scenario's command passes.
+- [x] 6.3 Write "a run keeps running after its window closes and every runtime crashes". Make it pass. Verify the scenario's command passes.
+- [x] 6.4 Write "quit asks, cancel keeps the run, quit stops it". Add the quit prompt (Decision 9). Verify the scenario's command passes, and `apps/desktop/tests/core/app-lifecycle.spec.ts` through `test:e2e:runner` with the same prefix.
+- [x] 6.5 Write "success and failure notify, a stop does not". Add `notifyScriptRunEnded` (Decision 10). Verify the scenario's command passes, and `sh -c '! grep -n -w -i -E "lead|implementer|reviewer|babysitter|verifier|monitor|stage" apps/desktop/electron/platform/notification-manager.ts'` passes.
+- [x] 6.6 Write "output and result are shown after a restart", including the step that quits with the run view open. Make it pass (Decision 8). Verify the scenario's command passes.
 
 ## 7. Integration
 

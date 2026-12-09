@@ -13,6 +13,7 @@ import {
   sessionLastInteractedAt,
   type RecencyBucketId,
 } from "../../../contracts/thread-recency";
+import { scriptRunActivityAt, type ScriptRunRecord } from "../../../contracts/project-runs";
 import { splitStageTitle } from "./stage-title";
 
 export interface ThreadEnvironmentMeta {
@@ -66,9 +67,41 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   return "none";
 }
 
+export interface ScriptRunListEntry {
+  readonly kind: "run";
+  readonly folderId: string;
+  readonly run: ScriptRunRecord;
+}
+
+export type SidebarListRow =
+  { readonly kind: "thread"; readonly entry: ThreadListEntry } | ScriptRunListEntry;
+
 export interface WorkspaceThreadGroup {
   readonly workspace: WorkspaceRecord;
   readonly threads: readonly ThreadListEntry[];
+  /** The unarchived top-level threads and runs of the folder, newest activity first. */
+  readonly rows: readonly SidebarListRow[];
+}
+
+export function sidebarRowKey(row: SidebarListRow): string {
+  return row.kind === "run" ? `run:${row.run.id}` : sessionThreadKey(row.entry);
+}
+
+function rowActivityAt(row: SidebarListRow): string {
+  return row.kind === "run"
+    ? scriptRunActivityAt(row.run)
+    : sessionLastInteractedAt(row.entry.session);
+}
+
+function rowTitle(row: SidebarListRow): string {
+  return row.kind === "run" ? row.run.scriptName : row.entry.session.title;
+}
+
+function compareRows(left: SidebarListRow, right: SidebarListRow): number {
+  const leftAt = rowActivityAt(left);
+  const rightAt = rowActivityAt(right);
+  if (leftAt !== rightAt) return rightAt.localeCompare(leftAt);
+  return rowTitle(left).localeCompare(rowTitle(right));
 }
 
 export const THREAD_HISTORY_PREVIEW_LIMIT = 5;
@@ -88,6 +121,7 @@ export interface RecencyThreadSection {
   readonly bucket: RecencyBucketId;
   readonly label: string;
   readonly threads: readonly ThreadListEntry[];
+  readonly rows: readonly SidebarListRow[];
 }
 
 export interface ThreadSidebarModel {
@@ -96,6 +130,7 @@ export interface ThreadSidebarModel {
   readonly pinnedThreads: readonly ThreadListEntry[];
   readonly recencySections: readonly RecencyThreadSection[];
   readonly archivedThreads: readonly ThreadListEntry[];
+  readonly archivedRuns: readonly ScriptRunListEntry[];
   readonly recencyOrder: readonly ThreadListEntry[];
 }
 
@@ -146,32 +181,70 @@ export function buildThreadSidebarModel(
     .filter((entry) => !entry.session.archivedAt)
     .sort((left, right) => compareByRecency(left.session, right.session));
 
-  // Bucket each thread once, in recency order, instead of re-checking every thread per bucket.
+  const folders = listFolders(state);
+  const folderIds = new Set(folders.map((folder) => folder.id));
+  const runEntries = state.scriptRuns
+    .filter((run) => folderIds.has(run.workspaceId))
+    .map((run): ScriptRunListEntry => ({ kind: "run", folderId: run.workspaceId, run }));
+  const liveRuns = runEntries.filter((entry) => !entry.run.archivedAt);
+  const archivedRuns = runEntries
+    .filter((entry) => Boolean(entry.run.archivedAt))
+    .sort((left, right) => compareRows(left, right));
+  const rowsOf = (threads: readonly ThreadListEntry[], runs: readonly ScriptRunListEntry[]) =>
+    [...threads.map((entry): SidebarListRow => ({ kind: "thread", entry })), ...runs].sort(
+      compareRows,
+    );
+
+  // Bucket each row once, in recency order, instead of re-checking every row per bucket.
   const bucketOf = recencyBucketer(nowMs);
-  const historyByBucket = new Map<RecencyBucketId, ThreadListEntry[]>();
-  for (const entry of historyThreads) {
-    const bucket = bucketOf(sessionLastInteractedAt(entry.session));
-    const threads = historyByBucket.get(bucket);
-    if (threads) {
-      threads.push(entry);
-    } else {
-      historyByBucket.set(bucket, [entry]);
+  const historyByBucket = new Map<
+    RecencyBucketId,
+    { threads: ThreadListEntry[]; runs: ScriptRunListEntry[] }
+  >();
+  const bucketHolder = (bucket: RecencyBucketId) => {
+    let holder = historyByBucket.get(bucket);
+    if (!holder) {
+      holder = { threads: [], runs: [] };
+      historyByBucket.set(bucket, holder);
     }
+    return holder;
+  };
+  for (const entry of historyThreads) {
+    bucketHolder(bucketOf(sessionLastInteractedAt(entry.session))).threads.push(entry);
+  }
+  for (const entry of liveRuns) {
+    bucketHolder(bucketOf(scriptRunActivityAt(entry.run))).runs.push(entry);
   }
 
-  const folders = listFolders(state);
   return {
     folders,
-    workspaceGroups: folders.map((workspace) => ({
-      workspace,
-      threads: historyThreads.filter((entry) => entry.folderId === workspace.id),
-    })),
+    workspaceGroups: folders.map((workspace) => {
+      const threads = historyThreads.filter((entry) => entry.folderId === workspace.id);
+      return {
+        workspace,
+        threads,
+        rows: rowsOf(
+          threads,
+          liveRuns.filter((entry) => entry.folderId === workspace.id),
+        ),
+      };
+    }),
     pinnedThreads,
     recencySections: RECENCY_BUCKET_ORDER.flatMap((bucket) => {
-      const threads = historyByBucket.get(bucket);
-      return threads ? [{ bucket, label: RECENCY_BUCKET_LABELS[bucket], threads }] : [];
+      const holder = historyByBucket.get(bucket);
+      return holder
+        ? [
+            {
+              bucket,
+              label: RECENCY_BUCKET_LABELS[bucket],
+              threads: holder.threads,
+              rows: rowsOf(holder.threads, holder.runs),
+            },
+          ]
+        : [];
     }),
     archivedThreads,
+    archivedRuns,
     recencyOrder,
   };
 }

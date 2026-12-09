@@ -54,6 +54,8 @@ import {
   type ThreadListEntry,
 } from "../features/threads/thread-groups";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
+import { ScriptRunView } from "../features/project-runs/run-view";
+import { scriptRunKey } from "./actions/action-keys";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
 import {
   loadThreadSwitcherOrder,
@@ -1003,6 +1005,8 @@ export default function App() {
       {!snapshot.sidebarCollapsed ? (
         <Sidebar
           activeView={snapshot.activeView}
+          selectedRunId={snapshot.selectedRunId}
+          scriptRuns={snapshot.scriptRuns}
           selectedWorkspace={selectedWorkspace}
           selectedSession={selectedSession}
           visibleWorkspaces={visibleWorkspaces}
@@ -1095,6 +1099,18 @@ export default function App() {
         <>
           {snapshot.activeView === "backlog" ? (
             backlog.view
+          ) : snapshot.activeView === "run" ? (
+            <ScriptRunView
+              run={snapshot.scriptRuns.find((run) => run.id === snapshot.selectedRunId)}
+              api={api}
+              onStop={(runId) => {
+                void runStateAction({
+                  key: scriptRunKey(runId),
+                  label: "Stopping...",
+                  run: () => api.stopScriptRun(runId),
+                });
+              }}
+            />
           ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}
