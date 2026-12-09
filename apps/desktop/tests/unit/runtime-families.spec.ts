@@ -966,9 +966,9 @@ test("a process whose first thread failed to start is asked to stop and still en
   await flush();
   const [failed] = world.processes();
   expect(failed!.messages.filter((m) => m.kind === "shutdown")).toHaveLength(1);
-  expect(router.processes()).toHaveLength(1);
+  expect(failed!.exited).toBe(true);
 
-  // It stays alive: quit waits for it and kills it when the budget ends.
+  // It stays alive: quit waits for it, and it is killed when its stop's budget ends.
   const stubborn = new World();
   const stubbornRouter = stubborn.makeRouter();
   stubborn.failMethods.add("createSession");
@@ -979,10 +979,10 @@ test("a process whose first thread failed to start is asked to stop and still en
     "createSession failed",
   );
   const [alive] = stubborn.processes();
-  const quitting = stubbornRouter.shutdownAll(4_000);
+  const quitting = stubbornRouter.shutdownAll(STOP_BUDGET_MS);
   await flush();
   expect(alive!.killed).toEqual([]);
-  stubborn.clock.advance(4_000);
+  stubborn.clock.advance(STOP_BUDGET_MS);
   await quitting;
   expect(alive!.killed).toEqual(["SIGKILL"]);
 });

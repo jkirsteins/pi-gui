@@ -294,7 +294,9 @@ export class RuntimeRouter {
       this.afterRequest(temporary, snapshot.ref, "createSession", [], snapshot);
       return snapshot;
     } catch (error) {
-      this.families.delete(temporary.key);
+      // A process that started is stopped, and stays listed so quit still waits for it.
+      if (temporary.process) this.stopInstance(temporary.process, STOP_BUDGET_MS);
+      else this.families.delete(temporary.key);
       throw error;
     }
   }
