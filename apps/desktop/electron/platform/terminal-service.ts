@@ -439,14 +439,17 @@ export class TerminalService {
   }
 
   private resolveShell(): string {
-    const configuredShell = this.options.getIntegratedTerminalShell()?.trim();
-    const shellPath = configuredShell || process.env.SHELL || defaultShellForPlatform();
-    if (process.platform !== "win32" && !path.isAbsolute(shellPath)) {
-      throw new Error(`Integrated terminal shell must be an absolute path: ${shellPath}`);
-    }
-    ensureExecutable(shellPath);
-    return shellPath;
+    return resolveTerminalShell(this.options.getIntegratedTerminalShell());
   }
+}
+
+export function resolveTerminalShell(configuredShell: string | undefined): string {
+  const shellPath = configuredShell?.trim() || process.env.SHELL || defaultShellForPlatform();
+  if (process.platform !== "win32" && !path.isAbsolute(shellPath)) {
+    throw new Error(`Integrated terminal shell must be an absolute path: ${shellPath}`);
+  }
+  ensureExecutable(shellPath);
+  return shellPath;
 }
 
 function normalizeSize(size?: Partial<TerminalSize>): TerminalSize {
@@ -500,7 +503,7 @@ function defaultShellForPlatform(): string {
   return "/bin/bash";
 }
 
-function buildTerminalEnv(): Record<string, string> {
+export function buildTerminalEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === "string") {
