@@ -248,3 +248,86 @@ test("only leads and ordinary threads may ask the user", () => {
   assert.equal(mayAskUser(true, { kind: "role", role: "reviewer" }), false);
   assert.equal(mayAskUser(true, { kind: "blocked", error: "bad brief" }), false);
 });
+
+test("the Specs tab outlines each capability's requirements and scenarios without the spec headings", () => {
+  const dir = change({
+    "specs/farewell/spec.md": [
+      "# Spec Delta",
+      "",
+      "## Purpose",
+      "",
+      "Says goodbye.",
+      "",
+      "## ADDED Requirements",
+      "",
+      "### Requirement: Wave goodbye",
+      "",
+      "The system SHALL wave.",
+      "",
+      "#### Scenario: Leaving",
+      "",
+      "- **WHEN** the user leaves",
+      "- **THEN** it waves",
+      "- **Verified by:** `true`",
+      "",
+      "#### Scenario: Staying",
+      "",
+      "- **WHEN** the user stays",
+      "- **THEN** it does not wave",
+      "- **Verified by:** `true`",
+      "",
+      "## MODIFIED Requirements",
+      "",
+      "### Requirement: Say goodbye",
+      "",
+      "The system SHALL say goodbye.",
+      "",
+      "#### Scenario: Politely",
+      "",
+      "- **WHEN** asked",
+      "- **THEN** it says bye",
+      "- **Verified by:** `true`",
+      "",
+    ].join("\n"),
+    "specs/greeting/spec.md": [
+      "## REMOVED Requirements",
+      "",
+      "### Requirement: Old greeting",
+      "",
+      "**Reason**: unused",
+      "**Migration**: none",
+      "",
+      "## RENAMED Requirements",
+      "",
+      "- FROM: `### Requirement: Old greeting`",
+      "- TO: `### Requirement: New greeting`",
+      "",
+    ].join("\n"),
+  });
+  const specs = designTabs(dir).find((tab) => tab.label.startsWith("Specs"));
+  assert.ok(specs?.outline);
+  assert.match(specs.markdown, /^# farewell\n\n# Spec Delta/);
+  const { groups, detailNoun } = specs.outline;
+  assert.deepEqual(detailNoun, { one: "scenario", other: "scenarios" });
+  assert.deepEqual(groups.map((g) => g.title), ["farewell", "greeting"]);
+  const [farewell, greeting] = groups;
+  assert.equal(farewell!.markdown, "Says goodbye.");
+  assert.deepEqual(farewell!.items.map((i) => [i.title, i.badge]), [
+    ["Wave goodbye", undefined],
+    ["Say goodbye", "Modified"],
+  ]);
+  assert.equal(farewell!.items[0]!.markdown, "The system SHALL wave.");
+  assert.deepEqual(farewell!.items[0]!.details.map((d) => d.title), ["Leaving", "Staying"]);
+  assert.equal(
+    farewell!.items[0]!.details[0]!.markdown,
+    "- **WHEN** the user leaves\n- **THEN** it waves\n- **Verified by:** `true`",
+  );
+  assert.equal(greeting!.items[0]!.badge, "Removed");
+  assert.equal(
+    greeting!.markdown,
+    "## RENAMED Requirements\n\n- FROM: `### Requirement: Old greeting`\n- TO: `### Requirement: New greeting`",
+  );
+  const all = JSON.stringify(specs.outline);
+  assert.doesNotMatch(all, /Spec Delta|## Purpose|## (ADDED|MODIFIED|REMOVED) Requirements|"(Requirement|Scenario):/);
+  assert.doesNotMatch(all, /"title":"(Requirement|Scenario):/);
+});
