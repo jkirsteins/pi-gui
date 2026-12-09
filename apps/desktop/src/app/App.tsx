@@ -67,6 +67,7 @@ import { OpenInEditorButton } from "../features/threads/open-in-editor-button";
 import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
+import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
 import { EmptyCanvas } from "./empty-canvas";
 import { useBacklogIntegration } from "../features/backlog/use-backlog-integration";
@@ -1189,7 +1190,7 @@ export default function App() {
                       </button>
                     </div>
                   ) : null}
-
+                  <WorkflowPane snapshot={snapshot} onOpen={handleSelectSession} />
                   <ConversationTimeline
                     key={selectedSessionKey}
                     transcript={pins.timeline}

@@ -1218,6 +1218,19 @@
   white-space: nowrap;
 }
 
+.session-row__workflow {
+  flex: none;
+  align-self: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--accent, var(--line-strong));
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
 .session-row__stage--ready {
   border-color: var(--line-strong);
   color: var(--muted-strong);

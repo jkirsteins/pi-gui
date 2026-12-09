@@ -24,6 +24,7 @@ import {
 } from "../src/archive-offer.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
+import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
@@ -1174,7 +1175,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           tabs: designTabs(dir),
         };
         const approved = await ctx.ui.confirm(
-          `Approve design: ${next.taskName}`,
+          `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
           designSummary(dir, next.change),
           options,
         );

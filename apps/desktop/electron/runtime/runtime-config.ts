@@ -18,4 +18,5 @@ export interface RuntimeStaticConfig {
 
 export const ORCHESTRATION_BUILTIN_NAME = "pi-gui-thread-orchestration";
 export const SCHEDULED_TASKS_BUILTIN_NAME = "pi-gui-scheduled-tasks";
+export const WORKFLOWS_BUILTIN_NAME = "pi-gui-workflows";
 export const LIFECYCLE_BUILTIN_NAME = "pi-gui-lifecycle";
