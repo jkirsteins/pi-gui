@@ -16,6 +16,7 @@ references:
   - apps/desktop/electron/application/app-store.ts
   - TASK-147
   - TASK-246
+parent_task_id: TASK-281
 priority: high
 type: spike
 ordinal: 285000

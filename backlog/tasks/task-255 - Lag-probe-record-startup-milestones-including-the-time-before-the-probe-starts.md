@@ -15,6 +15,7 @@ references:
   - apps/desktop/electron/main.ts
   - apps/desktop/electron/diagnostics/lag-probe.ts
   - apps/desktop/electron/diagnostics/lag-report.ts
+parent_task_id: TASK-281
 priority: medium
 type: enhancement
 ordinal: 264000

@@ -15,6 +15,7 @@ references:
   - apps/desktop/electron/application/window-owner.ts
   - TASK-204
   - TASK-246
+parent_task_id: TASK-281
 priority: high
 type: enhancement
 ordinal: 284000

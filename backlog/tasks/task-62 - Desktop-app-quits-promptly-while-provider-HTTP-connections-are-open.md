@@ -13,6 +13,7 @@ references:
   - https://github.com/jkirsteins/pi-gui/pull/4
   - apps/desktop/tests/core/auto-title-fallback.spec.ts
   - apps/desktop/tests/core/cross-project-thread-messages.spec.ts
+parent_task_id: TASK-281
 priority: low
 type: bug
 ordinal: 61000

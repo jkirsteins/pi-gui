@@ -12,6 +12,7 @@ dependencies: []
 references:
   - apps/desktop/tests/perf/lag-workload.spec.ts
   - apps/desktop/scripts/lag-probe/workload.ts
+parent_task_id: TASK-281
 priority: low
 type: enhancement
 ordinal: 261000

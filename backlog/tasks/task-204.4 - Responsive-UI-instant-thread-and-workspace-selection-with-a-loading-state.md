@@ -14,7 +14,7 @@ references:
   - apps/desktop/src/app/App.tsx
   - apps/desktop/src/features/threads/hooks/use-workspace-menu.tsx
   - apps/desktop/electron/application/app-store.ts
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: high
 type: feature
 ordinal: 205000

@@ -12,6 +12,7 @@ references:
   - apps/desktop/electron/diagnostics/lag-probe.ts
   - packages/pi-sdk-driver/src/runtime-supervisor.ts
   - TASK-246
+parent_task_id: TASK-281
 priority: medium
 type: enhancement
 ordinal: 287000

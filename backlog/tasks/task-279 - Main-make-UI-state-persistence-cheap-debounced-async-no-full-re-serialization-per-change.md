@@ -13,6 +13,7 @@ dependencies: []
 references:
   - apps/desktop/electron/application/app-store.ts
   - TASK-246
+parent_task_id: TASK-281
 priority: high
 type: enhancement
 ordinal: 288000
