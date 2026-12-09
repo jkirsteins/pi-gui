@@ -53,14 +53,14 @@ test("plans that are refused or declined store nothing", async () => {
     const result = await tool.execute("id", params, undefined, undefined, ctx as never);
     return (result.content[0] as { text: string }).text;
   };
-  const edge = (task: string, waits_on: string) => ({ task, waits_on, kind: "design" });
+  const edge = (task: string, waits_on: string) => ({ task, waits_on });
 
   const valid = { parent_task: "TASK-1", edges: [edge("TASK-1.3", "TASK-1.2")], concurrency: 2 };
   expect(await run("a", valid)).toContain("approved");
   expect(cards).toHaveLength(1);
   expect(cards[0]?.title).toBe("Run TASK-1 as a workflow?");
   expect(cards[0]?.message).toContain("Concurrency: 2");
-  expect(cards[0]?.message).toContain("TASK-1.2 (design dependency)");
+  expect(cards[0]?.message).toMatch(/^\| TASK-1\.3 \| .* \| TASK-1\.2 \|$/m);
   expect(cards[0]?.message).toContain("Done already: TASK-1.1.");
   expect(saved).toHaveLength(1);
 

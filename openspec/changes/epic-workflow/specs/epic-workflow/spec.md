@@ -2,12 +2,12 @@
 
 ### Requirement: One approval starts an epic workflow
 
-pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrency, and edges between its Backlog.md subtasks, each of kind design or order). It SHALL refuse an invalid plan without a card. For a valid plan it SHALL show one confirm card with the graph, the edge kinds and the concurrency. On approval the thread SHALL become the epic's workflow thread, marked with a "Workflow" badge. Without approval nothing SHALL be stored.
+pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrency, and edges between its Backlog.md subtasks, each meaning "waits for the other to merge"). It SHALL refuse an invalid plan without a card. For a valid plan it SHALL show one confirm card with the graph and the concurrency. On approval the thread SHALL become the epic's workflow thread, marked with a "Workflow" badge. Without approval nothing SHALL be stored.
 
 #### Scenario: The plan card makes the thread a workflow thread
 
-- **WHEN** in the desktop app a project with OpenSpec and a backlog has the parent task TASK-1 with subtasks TASK-1.1 (status Done), TASK-1.2 and TASK-1.3, and a scripted model in a Local thread calls `propose_epic_plan` with the edge "TASK-1.3 waits on TASK-1.2, kind design" and concurrency 2
-- **THEN** a card titled "Run TASK-1 as a workflow?" shows rows for TASK-1.2 and TASK-1.3, the text "TASK-1.2 (design dependency)" in the TASK-1.3 row, TASK-1.1 as done, and "Concurrency: 2"
+- **WHEN** in the desktop app a project with OpenSpec and a backlog has the parent task TASK-1 with subtasks TASK-1.1 (status Done), TASK-1.2 and TASK-1.3, and a scripted model in a Local thread calls `propose_epic_plan` with the edge "TASK-1.3 waits on TASK-1.2" and concurrency 2
+- **THEN** a card titled "Run TASK-1 as a workflow?" shows exactly two table rows: one for TASK-1.2 with "-" in that row's last cell, and one for TASK-1.3 with "TASK-1.2" in that row's last cell; it also shows TASK-1.1 as done, and "Concurrency: 2"
 - **AND** after the user confirms, that thread's sidebar row contains a `.session-row__workflow` badge reading "Workflow", no other row contains one, and the thread view shows the board with the heading "Workflow: TASK-1"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the plan card makes the thread a workflow thread"`
 
@@ -19,12 +19,12 @@ pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrenc
 
 ### Requirement: Plain code decides when a subtask starts
 
-Pure functions SHALL decide starts and results. A subtask SHALL start only when it has no lead, its design dependencies are merged, no dependency failed, and the workflow thread is not archived; order-only dependencies SHALL NOT delay it. At most `concurrency` subtasks SHALL run, started in ordinal order. A subtask is merged when it was done in Backlog.md at approval or its lead is at done with no outcome, and failed when its lead is at done with an outcome. Results SHALL be saved.
+Pure functions SHALL decide starts and results. A subtask SHALL start only when it has no lead, every dependency is merged, and the workflow thread is not archived. At most `concurrency` subtasks SHALL run, started in ordinal order. A subtask is merged when it was done in Backlog.md at approval or its lead is at done with no outcome, and failed when its lead is at done with an outcome. Results SHALL be saved.
 
 #### Scenario: Start and wait decisions
 
-- **WHEN** the start function is given: a subtask whose design dependency is running; a subtask whose design dependency is merged; a subtask whose only dependency is order-only and running; a subtask whose order-only dependency failed; a subtask whose dependency was done in Backlog.md before the run; four startable subtasks with concurrency 3 and one subtask already running; and a startable subtask in a workflow whose thread is archived
-- **THEN** it starts, in order: none; that subtask; that subtask; none; that subtask; the two startable subtasks with the lowest ordinals; none
+- **WHEN** the start function is given: a subtask whose dependency is running; a subtask whose dependency is merged; a subtask whose dependency failed; a subtask whose dependency was done in Backlog.md before the run; four startable subtasks with concurrency 3 and one subtask already running; and a startable subtask in a workflow whose thread is archived
+- **THEN** it starts, in order: none; that subtask; none; that subtask; the two startable subtasks with the lowest ordinals; none
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-scheduler.spec.ts -g "start and wait decisions"`
 
 #### Scenario: A subtask's result comes from its lead's task state
@@ -35,12 +35,12 @@ Pure functions SHALL decide starts and results. A subtask SHALL start only when 
 
 ### Requirement: Each started subtask runs as a normal task lead
 
-The runner SHALL start each subtask as a thread with no parent thread in a new worktree of the project branched from `origin/<base>` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name the subtask's backlog ID. A subtask SHALL never get a second lead, also across restarts. The runner SHALL run at app start, after a plan approval and every 60 seconds. Each lead SHALL nest under its workflow thread in the sidebar.
+The runner SHALL start each subtask as a thread with no parent thread in a new worktree of the project branched from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name the subtask's backlog ID. A subtask SHALL never get a second lead, also across restarts. The runner SHALL run at app start, after a plan approval and every 60 seconds. Each lead SHALL nest under its workflow thread in the sidebar.
 
 #### Scenario: Leads start in their own worktrees and nest under the workflow
 
-- **WHEN** the plan from "The plan card makes the thread a workflow thread" is approved in a project whose `origin` remote has the base branch
-- **THEN** TASK-1.2 gets one new thread whose workspace is a new worktree of the project with `HEAD` equal to `origin/<base>`, whose worktree has `.pi/task/state.json` with stage discuss, whose first user message contains "TASK-1.2", and whose sidebar row has `data-parent-thread` equal to the workflow thread's key
+- **WHEN** the plan from "The plan card makes the thread a workflow thread" is approved in a project whose base branch on `origin` has a newer commit than the primary checkout
+- **THEN** TASK-1.2 gets one new thread whose workspace is a new worktree of the project with `HEAD` equal to that newest commit on the origin's base branch, whose worktree has `.pi/task/state.json` with stage discuss, whose first user message contains "TASK-1.2", and whose sidebar row has `data-parent-thread` equal to the workflow thread's key
 - **AND** TASK-1.1 and TASK-1.3 have no thread
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "leads start in their own worktrees and nest under the workflow"`
 
@@ -68,23 +68,5 @@ The board SHALL list, under "Designs ready for approval", every lead of the work
 
 - **WHEN** a workflow has three running leads, two of them have an open confirm card titled "Approve design: A" and "Approve design: B", and the third has an open confirm card titled "Merge it?"
 - **THEN** the board lists A and B with their messages and a button "Approve 2 designs"
-- **AND** after the user clicks it, the A and B leads have no open card, and the third lead's "Merge it?" card is still open
+- **AND** after the user clicks it, the A and B leads' cards are answered as confirmed and closed, and the third lead's "Merge it?" card is still open and unanswered
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "one click approves every listed design and nothing else"`
-
-### Requirement: An order-only dependency holds only the build
-
-The runner SHALL list a lead's unmerged order-only dependencies in `.pi/task/build-waits.json`. When none are left, it SHALL empty the list, fast-forward the worktree to `origin/<base>` and message the lead once. While the list is not empty, `set_stage` into build SHALL save the approved fingerprint and keep the stage at design. When the saved fingerprint equals the current one, `set_stage` into build SHALL skip the design check and the card.
-
-#### Scenario: The lifecycle keeps an approved design waiting
-
-- **WHEN** a lead in design with a valid change calls `set_stage` with stage build while `.pi/task/build-waits.json` lists TASK-1.2, and the user approves the card; then calls it again after the list is emptied; then, in a second task set up the same way, a delta spec is edited after the approval and the list is emptied before the second call
-- **THEN** after the first call the stage is design, the state's `approvedSpec` equals the specs' fingerprint, and the reply names TASK-1.2; the second call moves the task to build without a card or a design check
-- **AND** in the second task the second call shows the card again
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-build-wait.test.ts "an approved design waits for its order-only dependencies"`
-
-#### Scenario: The runner writes and releases the build hold
-
-- **WHEN** the runner starts a lead for a subtask with an order-only dependency that is running, using a temporary repository with an `origin` remote; then the dependency's commit is pushed to `origin/<base>`, the dependency is marked merged, and the runner runs twice
-- **THEN** right after the start the lead's `.pi/task/build-waits.json` lists the dependency
-- **AND** after the first run the file lists nothing, the worktree's `HEAD` equals `origin/<base>`, and the lead got one message that names the dependency; the second run sends no message
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-build-waits.spec.ts -g "the runner writes and releases the build hold"`

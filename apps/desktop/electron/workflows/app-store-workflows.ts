@@ -1,10 +1,8 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { promisify } from "node:util";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
-import { readBase, readState, taskDir } from "../../../../plugins/lifecycle/src/state";
+import { readBase, readState } from "../../../../plugins/lifecycle/src/state";
 import { nextStarts, subtaskResult } from "./workflow-scheduler";
 
 const run = promisify(execFile);
@@ -32,11 +30,6 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
     const stderr = (error as { stderr?: string }).stderr?.trim();
     throw new Error(stderr || (error instanceof Error ? error.message : String(error)));
   }
-}
-
-function writeBuildWaits(root: string, waitsOn: readonly string[]): void {
-  mkdirSync(taskDir(root), { recursive: true });
-  writeFileSync(join(taskDir(root), "build-waits.json"), JSON.stringify({ waitsOn }));
 }
 
 async function baseOf(projectPath: string): Promise<string> {
@@ -71,33 +64,6 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     }
   }
 
-  async function releaseBuildHolds(id: string): Promise<void> {
-    const workflow = find(id);
-    const projectPath = workflow && host.workspacePath(workflow.projectWorkspaceId);
-    if (!workflow || !projectPath) return;
-    for (const node of workflow.nodes) {
-      const waits = node.buildWaitsOn ?? [];
-      const merged = (taskId: string) =>
-        workflow.nodes.find((entry) => entry.taskId === taskId)?.status === "merged";
-      if (!node.lead || waits.length === 0 || !waits.every(merged)) continue;
-      await patch(id, node.taskId, { buildWaitsOn: [] });
-      writeBuildWaits(node.lead.path, []);
-      let outcome: string;
-      try {
-        const base = await baseOf(projectPath);
-        await git(node.lead.path, "fetch", "origin", base);
-        await git(node.lead.path, "merge", "--ff-only", `origin/${base}`);
-        outcome = `${waits.join(", ")} merged on ${base}. Your worktree now matches origin/${base}.`;
-      } catch (error) {
-        outcome = `${waits.join(", ")} merged. Your worktree could not be brought up to date: ${error instanceof Error ? error.message : String(error)}. Have the implementer merge origin/<base> before the build.`;
-      }
-      await host.deliver(
-        node.lead,
-        `${outcome} If the user approved your design, call set_stage with stage build now.`,
-      );
-    }
-  }
-
   async function startLeads(id: string): Promise<void> {
     const workflow = find(id);
     const projectPath = workflow && host.workspacePath(workflow.projectWorkspaceId);
@@ -108,13 +74,6 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     });
     for (const taskId of nextStarts(workflow, archived)) {
       const node = workflow.nodes.find((entry) => entry.taskId === taskId)!;
-      const waits = node.waitsOn
-        .filter(
-          (edge) =>
-            edge.kind === "order" &&
-            workflow.nodes.find((entry) => entry.taskId === edge.taskId)?.status !== "merged",
-        )
-        .map((edge) => edge.taskId);
       try {
         const base = await baseOf(projectPath);
         await git(projectPath, "fetch", "origin", base);
@@ -123,12 +82,10 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           title: `${node.taskId} ${node.title}`,
           startPoint: `origin/${base}`,
         });
-        writeBuildWaits(lead.path, waits);
         // Saved before the message, so a restart never starts a second lead.
         await patch(id, taskId, {
           status: "running",
           lead: { ...lead.ref, path: lead.path },
-          buildWaitsOn: waits,
         });
         await host.deliver(
           lead.ref,
@@ -146,7 +103,6 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
   async function tickOnce(): Promise<void> {
     for (const { id } of host.workflows()) {
       await refreshResults(id);
-      await releaseBuildHolds(id);
       await startLeads(id);
     }
   }

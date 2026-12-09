@@ -74,7 +74,7 @@ async function setup(options: { readonly noEdges?: boolean } = {}) {
   await git(project, "commit", "-q", "-m", "epic project");
   await git(project, "push", "-q", "origin", "main");
 
-  const edges = options.noEdges ? [] : [{ task: "TASK-1.3", waits_on: "TASK-1.2", kind: "design" }];
+  const edges = options.noEdges ? [] : [{ task: "TASK-1.3", waits_on: "TASK-1.2" }];
   const server = await startScriptedOpenAiServer((request) => {
     const last = [...request.messages]
       .reverse()
@@ -150,8 +150,17 @@ test("the plan card makes the thread a workflow thread", async () => {
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
     await expect(card).toContainText("Concurrency: 2");
-    await expect(card).toContainText("TASK-1.2");
-    await expect(card).toContainText("TASK-1.2 (design dependency)");
+    await expect(card.locator("tbody tr")).toHaveCount(2);
+    await expect(card.locator("tbody tr").nth(0).locator("td")).toHaveText([
+      "TASK-1.2",
+      "Second",
+      "-",
+    ]);
+    await expect(card.locator("tbody tr").nth(1).locator("td")).toHaveText([
+      "TASK-1.3",
+      "Third",
+      "TASK-1.2",
+    ]);
     await expect(card).toContainText("Done already: TASK-1.1.");
     await card.getByTestId("extension-dialog-confirm").click();
 

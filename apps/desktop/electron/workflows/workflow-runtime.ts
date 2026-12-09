@@ -7,12 +7,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
-import type {
-  WorkflowEdge,
-  WorkflowEdgeKind,
-  WorkflowNode,
-  WorkflowRecord,
-} from "../../contracts/workflows";
+import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
 
 export const proposeEpicPlanToolName = "propose_epic_plan";
 const DEFAULT_CONCURRENCY = 3;
@@ -31,7 +26,6 @@ export interface WorkflowToolDeps {
 interface PlanEdge {
   readonly task: string;
   readonly waitsOn: string;
-  readonly kind: WorkflowEdgeKind;
 }
 
 function reply(text: string) {
@@ -43,15 +37,9 @@ function parseEdges(value: unknown): PlanEdge[] | string {
   if (!Array.isArray(value)) return "edges must be a list.";
   const edges: PlanEdge[] = [];
   for (const entry of value as Record<string, unknown>[]) {
-    const kind = entry?.kind;
-    if (
-      typeof entry?.task !== "string" ||
-      typeof entry.waits_on !== "string" ||
-      (kind !== "design" && kind !== "order")
-    ) {
-      return 'Each edge needs task, waits_on and kind ("design" or "order").';
-    }
-    edges.push({ task: entry.task.trim(), waitsOn: entry.waits_on.trim(), kind });
+    if (typeof entry?.task !== "string" || typeof entry.waits_on !== "string")
+      return "Each edge needs task and waits_on.";
+    edges.push({ task: entry.task.trim(), waitsOn: entry.waits_on.trim() });
   }
   return edges;
 }
@@ -72,10 +60,8 @@ function hasCycle(ids: readonly string[], edges: readonly PlanEdge[]): boolean {
 function cardMessage(concurrency: number, nodes: readonly WorkflowNode[]): string {
   const open = nodes.filter((node) => node.status !== "merged");
   const done = nodes.filter((node) => node.status === "merged");
-  const label = (edge: WorkflowEdge) =>
-    `${edge.taskId} (${edge.kind === "design" ? "design dependency" : "order-only"})`;
   const rows = open.map(
-    (node) => `| ${node.taskId} | ${node.title} | ${node.waitsOn.map(label).join(", ") || "-"} |`,
+    (node) => `| ${node.taskId} | ${node.title} | ${node.waitsOn.join(", ") || "-"} |`,
   );
   return [
     `Concurrency: ${concurrency}`,
@@ -85,8 +71,6 @@ function cardMessage(concurrency: number, nodes: readonly WorkflowNode[]): strin
     ...rows,
     "",
     `Done already: ${done.map((node) => node.taskId).join(", ") || "-"}.`,
-    "",
-    "A design dependency waits for the merge before the design starts. An order-only dependency lets the design start now; only the build waits for the merge.",
   ].join("\n");
 }
 
@@ -95,7 +79,7 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
     name: proposeEpicPlanToolName,
     label: "Propose epic plan",
     description:
-      'Propose running a Backlog.md parent task as a workflow: pi-gui starts a task lead for each subtask once its dependencies are merged. Use it when the user asks to run an epic as a workflow. Start from each subtask\'s backlog dependencies as "design" edges. Use "order" when the specs are independent but the subtasks touch the same files. Use concurrency 3 unless the user says otherwise. The user approves the plan on one card.',
+      "Propose running a Backlog.md parent task as a workflow: pi-gui starts a task lead for each subtask once every subtask it waits on is merged. Use it when the user asks to run an epic as a workflow. Start from each subtask's backlog dependencies as edges. Add an edge when a subtask needs another's code or touches the same files. Use concurrency 3 unless the user says otherwise. The user approves the plan on one card.",
     promptSnippet:
       "propose_epic_plan: show the user one card to run a backlog parent task as a workflow.",
     parameters: {
@@ -114,9 +98,8 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
             properties: {
               task: { type: "string", description: "The subtask that waits." },
               waits_on: { type: "string", description: "The subtask it waits for." },
-              kind: { type: "string", description: '"design" or "order".' },
             },
-            required: ["task", "waits_on", "kind"],
+            required: ["task", "waits_on"],
           },
         },
       },
@@ -161,9 +144,7 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
         taskId: task.id,
         title: task.title,
         ordinal: task.ordinal ?? index,
-        waitsOn: edges
-          .filter((edge) => edge.task === task.id)
-          .map((edge) => ({ taskId: edge.waitsOn, kind: edge.kind })),
+        waitsOn: edges.filter((edge) => edge.task === task.id).map((edge) => edge.waitsOn),
         status: task.status === doneStatus ? "merged" : "waiting",
       }));
       const approved = await ctx.ui.confirm(

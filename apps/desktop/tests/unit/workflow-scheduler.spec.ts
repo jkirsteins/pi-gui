@@ -1,16 +1,11 @@
 import { expect, test } from "@playwright/test";
-import type {
-  WorkflowEdge,
-  WorkflowNode,
-  WorkflowNodeStatus,
-  WorkflowRecord,
-} from "../../contracts/workflows";
+import type { WorkflowNode, WorkflowNodeStatus, WorkflowRecord } from "../../contracts/workflows";
 import { nextStarts, subtaskResult } from "../../electron/workflows/workflow-scheduler";
 
 function node(
   taskId: string,
   status: WorkflowNodeStatus,
-  waitsOn: WorkflowEdge[] = [],
+  waitsOn: string[] = [],
   ordinal = 0,
 ): WorkflowNode {
   return { taskId, title: taskId, ordinal, waitsOn, status };
@@ -30,23 +25,11 @@ function workflow(nodes: WorkflowNode[], concurrency = 3): WorkflowRecord {
 }
 
 test("start and wait decisions", () => {
-  const design = (taskId: string): WorkflowEdge => ({ taskId, kind: "design" });
-  const order = (taskId: string): WorkflowEdge => ({ taskId, kind: "order" });
-  expect(
-    nextStarts(workflow([node("A", "running"), node("B", "waiting", [design("A")])]), false),
-  ).toEqual([]);
-  expect(
-    nextStarts(workflow([node("A", "merged"), node("B", "waiting", [design("A")])]), false),
-  ).toEqual(["B"]);
-  expect(
-    nextStarts(workflow([node("A", "running"), node("B", "waiting", [order("A")])]), false),
-  ).toEqual(["B"]);
-  expect(
-    nextStarts(workflow([node("A", "failed"), node("B", "waiting", [order("A")])]), false),
-  ).toEqual([]);
-  expect(
-    nextStarts(workflow([node("A", "merged"), node("B", "waiting", [design("A")])]), false),
-  ).toEqual(["B"]);
+  const starts = (nodes: WorkflowNode[]) => nextStarts(workflow(nodes), false);
+  expect(starts([node("A", "running"), node("B", "waiting", ["A"])])).toEqual([]);
+  expect(starts([node("A", "merged"), node("B", "waiting", ["A"])])).toEqual(["B"]);
+  expect(starts([node("A", "failed"), node("B", "waiting", ["A"])])).toEqual([]);
+  expect(starts([node("A", "merged"), node("B", "waiting", ["A"])])).toEqual(["B"]);
   expect(
     nextStarts(
       workflow([
