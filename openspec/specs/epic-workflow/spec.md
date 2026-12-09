@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change epic-workflow. Update Purpose after archive.
+Run a Backlog.md parent task (an epic) from one place. One approved plan makes a thread the epic's workflow thread. Plain code then starts a normal task lead for each subtask once every subtask it waits on is merged, shows each subtask's state on a board, and lets the user approve ready designs as a batch.
 
 ## Requirements
 
