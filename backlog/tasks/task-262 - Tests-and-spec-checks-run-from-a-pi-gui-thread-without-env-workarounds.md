@@ -1,0 +1,28 @@
+---
+id: TASK-262
+title: Tests and spec checks run from a pi-gui thread without env workarounds
+status: To Do
+assignee: []
+created_date: '2026-12-09T10:03:24Z'
+labels:
+  - testing
+  - lifecycle
+dependencies: []
+priority: medium
+type: bug
+ordinal: 271000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Since pi runs in a separate runtime process (TASK-147), a pi-gui thread's environment carries PI_GUI_PROCESS_ROLE, PI_GUI_RUNTIME_CONFIG, PI_SESSION_FILE, PI_SESSION_ID and PI_GUI_LAG_PROBE. Child processes started from a thread inherit them. The desktop e2e runner then starts an app whose main process refuses to write the catalog ("may only be written by Electron's main process"), so no workspace loads. pi-sdk-driver tests that start a real PiSdkDriver fail the same way. This hits every lifecycle gate that runs Verified-by commands with the lead's environment (plugins/lifecycle/bin/check-specs.mjs passes process.env through). Found in the change approval-card-requirements-view, whose scenario commands had to be prefixed with `env -u ...` for all five variables as a workaround.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A desktop core e2e test run from inside a pi-gui thread passes without an env -u prefix
+- [ ] #2 A pi-sdk-driver test that starts a real PiSdkDriver passes from inside a pi-gui thread without an env -u prefix
+- [ ] #3 A lifecycle gate running a Verified-by e2e command from the lead's thread passes when the test passes
+- [ ] #4 Existing Verified-by commands that carry the env -u workaround keep working
+<!-- AC:END -->
