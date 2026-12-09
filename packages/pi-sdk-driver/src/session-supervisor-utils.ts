@@ -362,7 +362,8 @@ export function questionOutcome(
   response: HostUiResponse,
 ): QuestionRecordOutcome {
   if ("value" in response) return { type: "picked", option: response.value };
-  if ("confirmed" in response) return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
+  if ("confirmed" in response)
+    return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
   switch (response.reason) {
     case "dismissed":
       return kind === "confirm" ? { type: "picked", option: "Cancel" } : { type: "dismissed" };

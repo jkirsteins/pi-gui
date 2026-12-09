@@ -7,7 +7,12 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
-import type { AgentSessionRuntime, ExtensionAPI, ExtensionUIContext, ExtensionUIDialogOptions } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentSessionRuntime,
+  ExtensionAPI,
+  ExtensionUIContext,
+  ExtensionUIDialogOptions,
+} from "@earendil-works/pi-coding-agent";
 import { questionOf } from "@pi-gui/session-driver";
 import type {
   HostUiRequest,
@@ -147,16 +152,35 @@ async function fixture(t: TestContext) {
     return found!;
   };
   let asked = 0;
-  const answer = async <T,>(start: () => Promise<T>, response: Omit<HostUiResponse, "requestId">) => {
+  const answer = async <T,>(
+    start: () => Promise<T>,
+    response: Omit<HostUiResponse, "requestId">,
+  ) => {
     const pending = start();
     const request = await nextQuestion(asked);
     asked += 1;
-    await driver.respondToHostUiRequest(ref, { requestId: request.requestId, ...response } as HostUiResponse);
+    await driver.respondToHostUiRequest(ref, {
+      requestId: request.requestId,
+      ...response,
+    } as HostUiResponse);
     await pending;
     return request;
   };
   const transcript = () => driver.getTranscript(ref);
-  return { driver, ref, events, contexts, ui: () => ui, run, answer, until, sleep, requests, transcript, nextQuestion };
+  return {
+    driver,
+    ref,
+    events,
+    contexts,
+    ui: () => ui,
+    run,
+    answer,
+    until,
+    sleep,
+    requests,
+    transcript,
+    nextQuestion,
+  };
 }
 
 const questions = (items: readonly SessionTranscriptItem[]) =>
@@ -172,7 +196,10 @@ await test("a question is recorded where it was asked and kept on reopen", async
   ];
   const select = await h.answer(() => h.ui().select(title, ["Red", "Blue"]), { value: "Blue" });
   const confirm = await h.answer(
-    () => h.ui().confirm("Approve design: Records", "The summary", { tabs } as ExtensionUIDialogOptions),
+    () =>
+      h
+        .ui()
+        .confirm("Approve design: Records", "The summary", { tabs } as ExtensionUIDialogOptions),
     { confirmed: true },
   );
   await h.run("second");
@@ -245,11 +272,16 @@ await test("each way a question ends has its outcome", async (t) => {
   );
   await h.until("the last live item", () =>
     records.every((record) =>
-      h.events.some((e) => e.type === "transcriptItemAppended" && e.item.id === record.id && "outcome" in e.item),
+      h.events.some(
+        (e) =>
+          e.type === "transcriptItemAppended" && e.item.id === record.id && "outcome" in e.item,
+      ),
     ),
   );
   for (const record of records) {
-    const live = h.events.filter((e) => e.type === "transcriptItemAppended" && e.item.id === record.id);
+    const live = h.events.filter(
+      (e) => e.type === "transcriptItemAppended" && e.item.id === record.id,
+    );
     assert.deepEqual(live.at(-1)!.type === "transcriptItemAppended" && live.at(-1)!.item, record);
   }
 });
@@ -265,8 +297,15 @@ await test("no question card can skip its record", async (t) => {
   ];
   for (const [index, start] of starts.entries()) {
     const pending = start();
-    await h.until("the request", () => h.requests().filter((r) => ["confirm", "select", "input", "editor"].includes(r.kind)).length > index);
-    const request = h.requests().filter((r) => ["confirm", "select", "input", "editor"].includes(r.kind))[index]!;
+    await h.until(
+      "the request",
+      () =>
+        h.requests().filter((r) => ["confirm", "select", "input", "editor"].includes(r.kind))
+          .length > index,
+    );
+    const request = h
+      .requests()
+      .filter((r) => ["confirm", "select", "input", "editor"].includes(r.kind))[index]!;
     await h.driver.respondToHostUiRequest(h.ref, { requestId: request.requestId, cancelled: true });
     await pending;
   }
@@ -281,7 +320,11 @@ await test("no question card can skip its record", async (t) => {
   const hits: string[] = [];
   for (const file of files) {
     const text = await readFile(join(srcDir, file), "utf8");
-    for (let i = text.indexOf("pendingHostUiRequests.set("); i !== -1; i = text.indexOf("pendingHostUiRequests.set(", i + 1)) {
+    for (
+      let i = text.indexOf("pendingHostUiRequests.set(");
+      i !== -1;
+      i = text.indexOf("pendingHostUiRequests.set(", i + 1)
+    ) {
       hits.push(file);
     }
   }
@@ -291,7 +334,8 @@ await test("no question card can skip its record", async (t) => {
 await test("a question left open when the session closes reads closed without an answer", async (t) => {
   const h = await fixture(t);
   await h.run("first");
-  void h.ui().select("Left open", ["A", "B"]);
+  const left = h.ui().select("Left open", ["A", "B"]);
+  left.catch(() => {});
   const request = await h.nextQuestion(0);
   const open = questions(await h.transcript()).find((q) => q.requestId === request.requestId);
   assert.ok(open);
@@ -303,10 +347,18 @@ await test("a question left open when the session closes reads closed without an
   assert.deepEqual(reopened?.outcome, { type: "closed" });
 
   const file = await h.driver.getSessionFilePath(h.ref);
-  const lines = (await readFile(file!, "utf8")).split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  const entries = lines.filter((l) => l.customType === "pi-gui.question" && l.data.requestId === request.requestId);
+  const lines = (await readFile(file!, "utf8"))
+    .split("\n")
+    .filter(Boolean)
+    .map(
+      (l) =>
+        JSON.parse(l) as { customType?: string; data?: { requestId?: string; question?: unknown } },
+    );
+  const entries = lines.filter(
+    (l) => l.customType === "pi-gui.question" && l.data?.requestId === request.requestId,
+  );
   assert.equal(entries.length, 1);
-  assert.ok(entries[0].data.question);
+  assert.ok(entries[0]?.data?.question);
 });
 
 await test("an unclassified request kind fails the typecheck", async () => {
@@ -314,11 +366,21 @@ await test("an unclassified request kind fails the typecheck", async () => {
   const parsed = ts.getParsedCommandLineOfConfigFile(
     configPath,
     { noEmit: true },
-    { ...ts.sys, onUnRecoverableConfigFileDiagnostic: (d) => { throw new Error(String(d.messageText)); } },
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (d) => {
+        throw new Error(String(d.messageText));
+      },
+    },
   )!;
   const options = { ...parsed.options, noEmit: true };
   const clean = ts.createProgram(parsed.fileNames, options, ts.createCompilerHost(options));
-  assert.deepEqual(ts.getPreEmitDiagnostics(clean).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
+  assert.deepEqual(
+    ts
+      .getPreEmitDiagnostics(clean)
+      .map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")),
+    [],
+  );
 
   const host = ts.createCompilerHost(options);
   const readFileOriginal = host.readFile.bind(host);
@@ -334,7 +396,8 @@ await test("an unclassified request kind fails the typecheck", async () => {
   };
   const probed = ts.getPreEmitDiagnostics(ts.createProgram(parsed.fileNames, options, host));
   assert.ok(probed.length > 0);
-  const definingFile = (await readdir(join(fileURLToPath(new URL("../../session-driver/src", import.meta.url)))))
-    .find((f) => f === "transcript.ts")!;
+  const definingFile = (
+    await readdir(join(fileURLToPath(new URL("../../session-driver/src", import.meta.url))))
+  ).find((f) => f === "transcript.ts")!;
   assert.ok(probed.some((d) => d.file?.fileName.endsWith(definingFile)));
 });

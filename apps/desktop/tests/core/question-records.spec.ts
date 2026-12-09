@@ -211,10 +211,7 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
     await expect(body).not.toContainText("**");
     const planOptions = third.getByTestId("question-record-options").getByRole("listitem");
     await expect(planOptions).toHaveText([/Confirm/, /Cancel/]);
-    await expect(planOptions.filter({ hasText: "Cancel" })).toHaveAttribute(
-      "aria-current",
-      "true",
-    );
+    await expect(planOptions.filter({ hasText: "Cancel" })).toHaveAttribute("aria-current", "true");
     await expect(planOptions.filter({ hasText: "Confirm" })).not.toHaveAttribute(
       "aria-current",
       "true",
@@ -222,9 +219,7 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
 
     for (let index = 0; index < 3; index += 1) {
       await expect(
-        records
-          .nth(index)
-          .getByRole("button", { name: /^(Red|Blue|Confirm|Cancel|Dismiss)$/ }),
+        records.nth(index).getByRole("button", { name: /^(Red|Blue|Confirm|Cancel|Dismiss)$/ }),
       ).toHaveCount(0);
     }
   } finally {

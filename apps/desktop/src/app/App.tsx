@@ -846,9 +846,7 @@ export default function App() {
   };
   selectThreadRef.current = handleSelectSession;
 
-  const handleRespondToExtensionDialog = (
-    response: HostUiResponse,
-  ) => {
+  const handleRespondToExtensionDialog = (response: HostUiResponse) => {
     if (!selectedWorkspace || !selectedSession) {
       return;
     }

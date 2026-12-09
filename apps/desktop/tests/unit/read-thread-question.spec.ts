@@ -74,7 +74,9 @@ test("read_thread shows a question record as its first line and outcome", async 
   const text = result.content[0]?.type === "text" ? result.content[0].text : "";
   expect(text).toContain("- parent: Pick for me");
   expect(text).toContain("- system: [question] Pick a color -> Blue");
-  expect(text).toContain("- system: [question] Approve design: Records -> Closed without an answer");
+  expect(text).toContain(
+    "- system: [question] Approve design: Records -> Closed without an answer",
+  );
   expect(text).not.toContain("theme needs one");
   expect(text).not.toContain("Red");
   expect(text).not.toContain("Still open");

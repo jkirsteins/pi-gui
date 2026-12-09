@@ -89,7 +89,11 @@ export function sameRowContent(a: DisplayTimelineItem, b: DisplayTimelineItem): 
     case "mcp-card":
       return b.kind === a.kind && JSON.stringify(a) === JSON.stringify(b);
     case "question":
-      return b.kind === a.kind && a.id === b.id && JSON.stringify(a.outcome) === JSON.stringify(b.outcome);
+      return (
+        b.kind === a.kind &&
+        a.id === b.id &&
+        JSON.stringify(a.outcome) === JSON.stringify(b.outcome)
+      );
     case "shell":
       return (
         b.kind === a.kind &&

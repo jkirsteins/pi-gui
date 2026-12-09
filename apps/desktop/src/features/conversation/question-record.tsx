@@ -50,9 +50,7 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
                 key={option}
               >
                 {option}
-                {option === picked ? (
-                  <span className="question-record__chosen">Chosen</span>
-                ) : null}
+                {option === picked ? <span className="question-record__chosen">Chosen</span> : null}
               </li>
             ))}
           </ul>
