@@ -1,9 +1,9 @@
 # Tasks
 
-## 1. Lifecycle: approval title and build hold
+## 1. Lifecycle: approval title
 
 - [x] 1.1 Add `plugins/lifecycle/src/approval-title.ts` exporting `DESIGN_APPROVAL_TITLE_PREFIX = "Approve design: "` (no imports) and build the design card title in `plugins/lifecycle/extensions/lifecycle.ts` from it; verify `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-approval.test.ts "set_stage asks to approve the design with the change as tabs"` still passes
-- [x] 1.2 Add `readBuildWaits(root)` to `plugins/lifecycle/src/state.ts` and the build hold and skip-when-unchanged logic to `set_stage` into build for Spec tasks (design.md decision 6); write `plugins/lifecycle/test/lifecycle-build-wait.test.ts` with "an approved design waits for its order-only dependencies" first, modelled on `lifecycle-approval.test.ts`, and verify it passes
+- [x] 1.2 (Removed again by RFC.1 in review fix round 1; nothing of it is in the PR.) Add `readBuildWaits(root)` to `plugins/lifecycle/src/state.ts` and the build hold and skip-when-unchanged logic to `set_stage` into build for Spec tasks (design.md decision 6); write `plugins/lifecycle/test/lifecycle-build-wait.test.ts` with "an approved design waits for its order-only dependencies" first, modelled on `lifecycle-approval.test.ts`, and verify it passes
 
 ## 2. Main process: store, scheduler, tool
 
@@ -15,8 +15,8 @@
 ## 3. Main process: runner
 
 - [x] 3.1 Factor the worktree-and-session part of `startThread` in `apps/desktop/electron/workspace/app-store-worktree.ts` into a function that takes a start point and leaves the selection alone; `startThread` keeps its behaviour
-- [x] 3.2 Add `apps/desktop/electron/workflows/app-store-workflows.ts`: the serial tick, lead start, build-waits file and release (design.md decisions 3 and 6); wire the tick to app start, plan approval, a 60 second timer and a `tickWorkflows` test hook in `apps/desktop/electron/main.ts`
-- [x] 3.3 Write `apps/desktop/tests/unit/workflow-build-waits.spec.ts` with "the runner writes and releases the build hold" (temporary repository with a bare `origin`, fake session start and message delivery) first, and verify it passes
+- [x] 3.2 Add `apps/desktop/electron/workflows/app-store-workflows.ts`: the serial tick and lead start (design.md decision 3; the build-waits file and release built here were removed again by RFC.3); wire the tick to app start, plan approval, a 60 second timer and a `tickWorkflows` test hook in `apps/desktop/electron/main.ts`
+- [x] 3.3 (Removed again by RFC.3 in review fix round 1; the test file is not in the PR.) Write `apps/desktop/tests/unit/workflow-build-waits.spec.ts` with "the runner writes and releases the build hold" (temporary repository with a bare `origin`, fake session start and message delivery) first, and verify it passes
 
 ## 4. Renderer
 
@@ -25,7 +25,7 @@
 
 ## 5. End-to-end
 
-- [x] 5.1 Write `apps/desktop/tests/core/epic-workflow.spec.ts`: a git project with OpenSpec, a bare `origin`, the fake `backlog` CLI from `apps/desktop/tests/helpers/backlog-fixtures.ts` with a TASK-1 list, and a scripted provider that calls `propose_epic_plan` on the workflow request and answers other messages with text. Add, in order, "the plan card makes the thread a workflow thread", "leads start in their own worktrees and nest under the workflow", "dependents start after the merge, also after a restart", "board statuses" and "one click approves every listed design and nothing else" (inject cards with `emitTestSessionEvent` as in `question-cards.spec.ts`; use `tickWorkflows` instead of waiting for the timer); verify each passes
+- [x] 5.1 Write `apps/desktop/tests/core/epic-workflow.spec.ts`: a git project with OpenSpec, a bare `origin`, the fake `backlog` CLI from `apps/desktop/tests/helpers/backlog-fixtures.ts` with a TASK-1 list, and a scripted provider that calls `propose_epic_plan` on the workflow request and answers other messages with text. Add, in order, "the plan card makes the thread a workflow thread", "leads start in their own worktrees and nest under the workflow", "dependents start after the merge, also after a restart", "board statuses" and "one click approves every listed design and nothing else" (use `tickWorkflows` instead of waiting for the timer; RF1.12 and RF1.14 below say which cards are real and which question is injected); verify each passes
 - [x] 5.2 Run `openspec validate epic-workflow --strict` and the baseline checks in `docs/ci-baseline.md` (`pnpm check`), and verify they pass
 
 ## Review fix round 1

@@ -26,4 +26,5 @@ None.
 - New main-process code under `apps/desktop/electron/workflows/`, a new state slice `workflows` in `apps/desktop/contracts/desktop-state.ts`, and `parentTaskId` added to the parsed Backlog.md task list.
 - Renderer: a workflow badge in `apps/desktop/src/features/threads/sidebar.tsx`, workflow links in `thread-groups.ts`, and a new board under `apps/desktop/src/features/workflows/`.
 - Lifecycle plugin: only the design card's title prefix moves into a new shared file `plugins/lifecycle/src/approval-title.ts`. `set_stage` behaves as before.
-- Tests under `apps/desktop/tests/unit/`, `apps/desktop/tests/core/epic-workflow.spec.ts` and `plugins/lifecycle/test/`.
+- Main-process wiring: `apps/desktop/electron/application/app-store.ts` and `main.ts` (store, 60 second tick, `tickWorkflows` test hook), and `startThread` in `apps/desktop/electron/workspace/app-store-worktree.ts` split so the runner can reuse it.
+- Tests: new unit tests `workflow-plan.spec.ts`, `workflow-runner.spec.ts` and `workflow-scheduler.spec.ts` under `apps/desktop/tests/unit/`, the end-to-end test `apps/desktop/tests/core/epic-workflow.spec.ts`, and the new store added to `scripts/state-owner-boundary.test.mjs`. No lifecycle test changes: the existing `plugins/lifecycle/test/lifecycle-approval.test.ts` covers the moved title prefix.
