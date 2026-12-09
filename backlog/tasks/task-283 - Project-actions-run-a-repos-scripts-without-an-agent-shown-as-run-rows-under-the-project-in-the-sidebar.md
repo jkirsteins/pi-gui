@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T20:29:14Z'
-updated_date: '2026-12-09T20:32:42Z'
+updated_date: '2026-12-09T21:06:40Z'
 labels:
   - desktop
   - ux
@@ -134,5 +134,10 @@ Two kinds of run must both work:
 - [ ] #5 A run keeps running when the window is closed or an agent runtime process restarts or crashes; quitting pi-gui with active runs asks first and then stops them
 - [ ] #6 When a run ends, a desktop notification reports success or the exit code, and the run's output and result are still shown after an app restart
 - [ ] #7 A script that is already active in the same checkout cannot be started a second time from the menu; the menu shows Stop and Show for it instead
-- [ ] #8 The run view picks its output view by a view type stored on the run, and v1 ships the raw output type only
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-09: the user cut TASK-283 to an MVP. Acceptance criterion 8 (view type) and these UX spec items moved to TASK-288: view types, progress bar, run view buttons other than Stop (open address, copy, open folder, jump to end), Run again, the always-visible Run button with the active count, yarn/bun and the `workspaces` field, opening the run from the notification, and the owning-thread field. Scripts in direct subfolders (the ~/Projects/prototypes layout) are skipped for now. OpenSpec change: project-actions.
+<!-- SECTION:NOTES:END -->
