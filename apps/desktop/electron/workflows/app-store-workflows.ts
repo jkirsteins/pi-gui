@@ -95,6 +95,11 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       try {
         const base = await baseOf(projectPath);
         await fetchBase(projectPath, base);
+        // The saves and the fetch above are awaits; the workflow may have been archived during them.
+        if (host.isArchived({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId })) {
+          await patch(id, node.taskId, { status: "waiting" });
+          return;
+        }
         const lead = await host.startLead({
           projectWorkspaceId: workflow.projectWorkspaceId,
           title: `${node.taskId} ${node.title}`,

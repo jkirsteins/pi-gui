@@ -144,3 +144,24 @@ test("a lead starts from the base branch in a clone that does not track it", asy
   expect(fake.state.workflows[0]!.nodes[0]!.status).toBe("running");
   expect(git(path, "rev-parse", "HEAD")).toBe(git(root, "--git-dir", origin, "rev-parse", "jk"));
 });
+
+test("a workflow archived while its start is being saved starts no lead", async () => {
+  const { project } = makeRepo();
+  let starts = 0;
+  let saves = 0;
+  const fake = fakeHost([record([node("A", 1)], 1)], project, {
+    startLead: async () => {
+      starts += 1;
+      throw new Error("startLead is not expected");
+    },
+  });
+  const save = fake.host.saveWorkflows;
+  fake.host.saveWorkflows = async (next) => {
+    saves += 1;
+    if (saves === 1) fake.state.archived = true;
+    await save(next);
+  };
+  await createWorkflowOwner(fake.host).tick();
+  expect(starts).toBe(0);
+  expect(fake.state.workflows[0]!.nodes[0]!.status).toBe("waiting");
+});
