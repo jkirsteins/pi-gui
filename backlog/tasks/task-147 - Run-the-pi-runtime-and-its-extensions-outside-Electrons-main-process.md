@@ -1,10 +1,10 @@
 ---
 id: TASK-147
 title: Run the pi runtime and its extensions outside Electron's main process
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T20:35:01Z'
-updated_date: '2026-12-09T09:17:09Z'
+updated_date: '2026-12-09T09:18:34Z'
 labels:
   - desktop
   - driver
@@ -65,4 +65,6 @@ Open questions: which driver calls are synchronous today and need an async bound
 2026-12-08: after 2 review fix rounds, 5 blocking findings remained, nearly all races around a family process ending. The user chose to simplify the lifecycle instead of patching: no idle stop (a family process lives until its task is archived or done, or quit); no automatic replay after a crash (lazy restart, queued messages go back to the composer, interrupted note once); children killed by their parent on clean stop, main kills process groups only after crash or Restart pi (non-detached children and rare pid reuse are known limits); the window never waits for pi (folds in TASK-254). Back to design for re-approval.
 
 2026-12-09: review done. Round 3 (simplified lifecycle) confirmed all 9 items closed. One new bug from fix G moved to TASK-257 and a badge note to TASK-258 by the user, who chose to merge now. PR #49 is being archived and marked ready.
+
+2026-12-09: PR #49 merged into jk as merge commit 9f78a651. Follow-ups: TASK-257 (slash command during startup holds the window's action queue), TASK-258, TASK-259, TASK-256, TASK-247, TASK-242, TASK-243.
 <!-- SECTION:NOTES:END -->
