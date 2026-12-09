@@ -446,6 +446,14 @@ export class DesktopAppStore {
           // Nobody can answer the dead process's questions, its turns are over, and its queue is
           // handed back to the user: nothing is ever sent again on its own.
           this.dropQuestionsOfExitedRuntime(refs);
+          const wasRunning = refs.filter(
+            (sessionRef) => this.sessionFromState(sessionRef)?.status === "running",
+          );
+          void this.markCatalogIdle(wasRunning)
+            .then(() => this.emit())
+            .catch((error: unknown) =>
+              console.warn("[app-store] resetting running threads failed", error),
+            );
           for (const sessionRef of refs) {
             // Read again on next use, with the interrupted note the new process saves first.
             this.transcriptsToReload.add(sessionKey(sessionRef));
@@ -2798,6 +2806,13 @@ export class DesktopAppStore {
         workspaceId: persisted.selectedWorkspaceId,
         sessionId: persisted.selectedSessionId,
       };
+      // No runtime runs at launch, so a thread the catalog lists as running was interrupted.
+      const { sessions: savedSessions } = await this.catalogStore.sessions.listSessions();
+      await this.markCatalogIdle(
+        savedSessions
+          .filter((entry) => entry.status === "running")
+          .map((entry) => entry.sessionRef),
+      );
 
       await this.refreshState({
         selectedWorkspaceId: persisted.selectedWorkspaceId,
@@ -3065,7 +3080,6 @@ export class DesktopAppStore {
         : (await this.catalogStore.worktrees.listWorktrees()).worktrees;
 
       await this.pruneStaleSessionSubscriptions(sessionsSnapshot.sessions);
-      await this.ensureSubscriptionsForSessions(sessionsSnapshot.sessions);
 
       const selectedWorkspaceId = resolveSelectedWorkspaceIdFromCatalog(
         options.selectedWorkspaceId ?? this.state.selectedWorkspaceId,
@@ -3334,14 +3348,17 @@ export class DesktopAppStore {
     );
   }
 
-  private async ensureSubscriptionsForSessions(
-    sessions: readonly SessionCatalogEntry[],
-  ): Promise<void> {
-    for (const session of sessions) {
-      if (session.status !== "running") {
-        continue;
-      }
-      await this.ensureSessionSubscription(session.sessionRef);
+  /**
+   * Catalog status `running` is written only by a live runtime: main resets it to idle when no
+   * runtime can be running the thread (at launch, and after its process was lost).
+   */
+  private async markCatalogIdle(refs: readonly SessionRef[]): Promise<void> {
+    if (refs.length === 0) return;
+    const keys = new Set(refs.map(sessionKey));
+    const { sessions } = await this.catalogStore.sessions.listSessions();
+    for (const entry of sessions) {
+      if (entry.status !== "running" || !keys.has(sessionKey(entry.sessionRef))) continue;
+      await this.catalogStore.sessions.upsertSession({ ...entry, status: "idle" });
     }
   }
 

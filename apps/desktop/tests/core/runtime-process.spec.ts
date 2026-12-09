@@ -13,6 +13,7 @@ import {
   makeWorkspace,
   openExtensionsViaPalette,
   selectSession,
+  startThreadFromSurface,
   type DesktopHarness,
 } from "../helpers/electron-app";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
@@ -613,6 +614,7 @@ test("a runtime crash stops the family until its next use and the running turn e
   test.setTimeout(150_000);
   const rig = await setUp();
   try {
+    await createNamedThread(rig.window, "Crash B");
     await withDraft(rig, "Crash A");
     const before = await familyPid(rig, "Crash A");
     // The draft is typed while the turn runs, before the crash.
@@ -629,11 +631,21 @@ test("a runtime crash stops the family until its next use and the running turn e
     await expect.poll(statusOfA).not.toBe("running");
     await expect(reply(rig.window, "said: earlier exchange")).toBeVisible();
     await expect(rig.window.getByTestId("composer")).toHaveValue("kept draft");
-    expect(
+    const crashedFamilyRuns = async () =>
       (await processes(rig.harness)).some((entry) =>
         entry.sessionKeys.some((key) => key.endsWith(`::${crashId}`)),
-      ),
-    ).toBe(false);
+      );
+    expect(await crashedFamilyRuns()).toBe(false);
+    // Unrelated work refreshes the state; it starts nothing for A, and A stays not running.
+    await selectSession(rig.window, "Crash B");
+    await send(rig.window, "say in b");
+    await expect(reply(rig.window, "said: in b")).toBeVisible();
+    await startThreadFromSurface(rig.window, { prompt: "say new thread" });
+    await expect(reply(rig.window, "said: new thread")).toBeVisible();
+    expect(await crashedFamilyRuns()).toBe(false);
+    expect(await statusOfA()).not.toBe("running");
+    await selectSession(rig.window, "Crash A");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("kept draft");
     await rig.window.getByTestId("composer").fill("say after crash");
     await rig.window.getByTestId("send").click();
     await expect(reply(rig.window, "said: after crash")).toBeVisible();
@@ -1530,6 +1542,16 @@ test("the window opens and quit works while pi has not started", async () => {
   } finally {
     await tearDown(first);
   }
+  // As after a quit during A's turn: the catalog still says A is running.
+  const catalogsPath = join(userDataDir, "catalogs.json");
+  const catalogs = JSON.parse(await readFile(catalogsPath, "utf8")) as {
+    sessions: { title: string; status: string }[];
+  };
+  for (const session of catalogs.sessions) {
+    if (session.title === "Saved A") session.status = "running";
+  }
+  expect(catalogs.sessions.some((session) => session.status === "running")).toBe(true);
+  await writeFile(catalogsPath, JSON.stringify(catalogs));
 
   const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
   await writeFile(startGate, "");
@@ -1543,6 +1565,10 @@ test("the window opens and quit works while pi has not started", async () => {
     await expect(rig.window.locator(".session-row__select", { hasText: "Saved A" })).toBeVisible();
     await expect(rig.window.locator(".chat-header__title")).toHaveText("Saved A");
     await expect(status(rig.window)).toContainText("Starting pi...");
+    const savedA = (await getDesktopState(rig.window)).workspaces
+      .flatMap((workspace) => workspace.sessions)
+      .find((session) => session.title === "Saved A");
+    expect(savedA?.status).not.toBe("running");
     await rig.window.keyboard.press(desktopShortcut(","));
     const settings = rig.window.getByTestId("settings-surface");
     await expect(settings).toBeVisible();
