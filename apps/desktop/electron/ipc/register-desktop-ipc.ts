@@ -1,3 +1,5 @@
+import { getActiveLagProbe } from "../diagnostics/lag-probe-active";
+import { ingestRendererBatch } from "../diagnostics/lag-probe";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -118,6 +120,7 @@ type ConversationOwner = Pick<
   | "startThread"
   | "forkThread"
   | "cancelCurrentRun"
+  | "restartRuntime"
   | "addComposerAttachments"
   | "removeComposerAttachment"
   | "editQueuedComposerMessage"
@@ -314,6 +317,12 @@ export function registerDesktopIpc({
       throw error;
     }
   };
+
+  if (getActiveLagProbe()) {
+    ipcMain.on(desktopIpc.lagProbeBatch, (event, raw: unknown) => {
+      ingestRendererBatch(windows.windowForSender(event.sender).webContents.id, raw);
+    });
+  }
 
   ipcMain.handle(desktopIpc.ping, (event) => {
     windows.windowForSender(event.sender);
@@ -872,6 +881,10 @@ export function registerDesktopIpc({
     },
   );
 
+  ipcMain.handle(desktopIpc.restartRuntime, (event, rawTarget: unknown) => {
+    windows.windowForSender(event.sender);
+    owners.conversation.restartRuntime(expectSessionTarget(rawTarget));
+  });
   ipcMain.handle(desktopIpc.cancelCurrentRun, (event) => {
     const target = windows.targetForSender(event.sender);
     // A long slash command can still own the serialized action queue.

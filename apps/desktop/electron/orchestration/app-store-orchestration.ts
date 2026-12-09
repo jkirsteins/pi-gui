@@ -1,4 +1,5 @@
 import { parentFlag } from "./child-parent-flag";
+import { section } from "../diagnostics/lag-probe-active";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -13,7 +14,7 @@ import type {
   SessionSnapshot,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type {
   DesktopAppState,
   OrchestrationEvidenceRecord,
@@ -85,7 +86,7 @@ interface OrchestrationStateView {
   readonly orchestrationChildren: readonly OrchestrationChildThread[];
 }
 
-type OrchestrationDriver = Pick<PiSdkDriver, "cancelCurrentRun" | "createSession">;
+type OrchestrationDriver = Pick<RuntimeDriver, "cancelCurrentRun" | "createSession">;
 
 interface OrchestrationOwnerHost {
   readonly driver: OrchestrationDriver;
@@ -214,11 +215,15 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     dropChildNotice: (childRef) => dropChildNotice(store, childRef),
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
     setChildSupervisionLoopGate: (input) => setChildSupervisionLoopGate(store, input),
-    hydrateOrchestrationChildren: () => hydrateOrchestrationChildren(store),
+    hydrateOrchestrationChildren: () =>
+      section("orchestration.project", () => hydrateOrchestrationChildren(store)),
     hydrateVisibleOrchestrationChildren: () => hydrateVisibleOrchestrationChildren(store),
-    projectOrchestrationChildren: (children) => projectOrchestrationChildren(store, children),
+    projectOrchestrationChildren: (children) =>
+      section("orchestration.project", () => projectOrchestrationChildren(store, children)),
     projectOrchestrationChildrenForSessions: (sessionRefs) =>
-      projectOrchestrationChildrenForSessions(store, sessionRefs),
+      section("orchestration.project", () =>
+        projectOrchestrationChildrenForSessions(store, sessionRefs),
+      ),
     handleOrchestrationThreadToolResult: (event) =>
       handleOrchestrationThreadToolResult(store, event),
     hasOrchestrationChildSession: (sessionRef) =>
@@ -298,11 +303,15 @@ async function createChildThreadRecord(
     const parentFlags = parentFlag(input.parentSessionId, (name) =>
       store.isBuiltinExtensionEnabled(name),
     );
-    const session = await store.driver.createSession(workspace, {
-      ...createOptions,
-      ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),
-      title: titleFromPrompt(prompt),
-    });
+    const session = await store.driver.createSession(
+      workspace,
+      {
+        ...createOptions,
+        ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),
+        title: titleFromPrompt(prompt),
+      },
+      { parent: { workspaceId: input.parentWorkspaceId, sessionId: input.parentSessionId } },
+    );
     const childRef = session.ref;
     store.seedSession(session);
     await store.ensureSessionSubscription(childRef);

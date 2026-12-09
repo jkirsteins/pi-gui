@@ -4,10 +4,13 @@ import { expect, test, type Page } from "@playwright/test";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
 import {
   launchDesktop,
+  createPermanentWorktreeFromSidebar,
+  makeGitWorkspace,
   makeUserDataDir,
   makeWorkspace,
   seedAgentDir,
   seedNamedTextSessionFixture,
+  waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "../../src/features/threads/model-mark-logos";
 
@@ -38,16 +41,27 @@ const CHILDREN = [
 
 type ChildKey = (typeof CHILDREN)[number]["key"];
 
+const EXTRA_CHILDREN = [
+  { key: "task", title: "TASK-147: Task worker", worktree: false },
+  { key: "worktree", title: "TASK-148: Worktree worker", worktree: true },
+] as const;
+
+type ExtraKey = (typeof EXTRA_CHILDREN)[number]["key"];
+
 interface Fixture {
   readonly harness: Awaited<ReturnType<typeof launchDesktop>>;
   readonly window: Page;
-  readonly ids: { parent: string } & Record<ChildKey, string>;
+  readonly ids: { parent: string } & Record<ChildKey, string> & Partial<Record<ExtraKey, string>>;
 }
 
-async function launch(options: { customModels?: boolean } = {}): Promise<Fixture> {
+async function launch(
+  options: { customModels?: boolean; git?: boolean; longTitle?: boolean } = {},
+): Promise<Fixture> {
   const userDataDir = await makeUserDataDir("pi-sidebar-model-mark-");
   const agentDir = join(userDataDir, "agent");
-  const workspacePath = await makeWorkspace("sidebar-model-mark");
+  const workspacePath = options.git
+    ? await makeGitWorkspace("sidebar-model-mark")
+    : await makeWorkspace("sidebar-model-mark");
   await seedAgentDir(agentDir, {
     withOpenAiAuth: Boolean(options.customModels),
     withDefaultModel: false,
@@ -89,13 +103,55 @@ async function launch(options: { customModels?: boolean } = {}): Promise<Fixture
         : child.model;
     ids[child.key] = await seed(child.title, model);
   }
+  const initialWorkspaces = [workspacePath];
+  const linked: Array<{ title: string; sessionId: string; workspaceId: string }> = CHILDREN.map(
+    (child) => ({
+      title: child.title,
+      sessionId: ids[child.key],
+      workspaceId: workspacePath,
+    }),
+  );
+  let worktreePath: string | undefined;
+  if (options.git) {
+    const bootstrap = await launchDesktop(userDataDir, {
+      agentDir,
+      initialWorkspaces,
+      testMode: "background",
+      scrubProviderEnv: true,
+    });
+    try {
+      const bootstrapWindow = await bootstrap.firstWindow();
+      const root = await waitForWorkspaceByPath(bootstrapWindow, workspacePath);
+      worktreePath = (await createPermanentWorktreeFromSidebar(bootstrapWindow, root)).path;
+    } finally {
+      await bootstrap.close();
+    }
+    initialWorkspaces.push(worktreePath);
+    for (const child of EXTRA_CHILDREN) {
+      const cwd = child.worktree ? worktreePath! : workspacePath;
+      const title =
+        options.longTitle && child.worktree
+          ? `${child.title} ${"very long ".repeat(12)}`
+          : child.title;
+      const sessionId = (
+        await seedNamedTextSessionFixture(agentDir, cwd, {
+          title,
+          userText: "mark",
+          assistantText: `${title} reply`,
+          model: PARENT_MODEL,
+        })
+      ).sessionId;
+      ids[child.key] = sessionId;
+      linked.push({ title, sessionId, workspaceId: cwd });
+    }
+  }
   const iso = new Date().toISOString();
-  const orchestrationChildren: OrchestrationChildThread[] = CHILDREN.map((child, index) => ({
+  const orchestrationChildren: OrchestrationChildThread[] = linked.map((child, index) => ({
     id: `child-${index}`,
     parentWorkspaceId: workspacePath,
     parentSessionId: parent,
-    childWorkspaceId: workspacePath,
-    childSessionId: ids[child.key],
+    childWorkspaceId: child.workspaceId,
+    childSessionId: child.sessionId,
     title: child.title,
     goal: "model mark",
     status: "complete" as const,
@@ -117,7 +173,7 @@ async function launch(options: { customModels?: boolean } = {}): Promise<Fixture
   );
   const harness = await launchDesktop(userDataDir, {
     agentDir,
-    initialWorkspaces: [workspacePath],
+    initialWorkspaces,
     testMode: "background",
     scrubProviderEnv: true,
   });
@@ -227,34 +283,112 @@ test("mark colors follow the brand and the theme", async () => {
   }
 });
 
-test("the mark is vertically centered on the title", async () => {
-  test.setTimeout(60_000);
-  const { harness, window, ids } = await launch();
+test("the mark is centered with the trailing icons", async () => {
+  test.setTimeout(90_000);
+  const { harness, window, ids } = await launch({ git: true });
   try {
-    for (const child of CHILDREN) {
-      const row = window.locator(`.session-row[data-session-id="${ids[child.key]}"]`);
-      const offset = await row.evaluate((node) => {
-        const title = node.querySelector<HTMLElement>(".session-row__title")!;
-        const mark = node.querySelector<SVGSVGElement>(".session-row__model-mark svg")!;
-        const probe = document.createElement("span");
-        probe.style.cssText = "display:inline-block;width:0;height:0";
-        title.append(probe);
-        const baseline = probe.getBoundingClientRect().bottom;
-        probe.remove();
-        const context = document.createElement("canvas").getContext("2d")!;
-        context.font = getComputedStyle(title).font;
-        const capHeight = context.measureText("H").actualBoundingBoxAscent;
-        const rects = [...mark.querySelectorAll("path")].map((path) =>
-          path.getBoundingClientRect(),
+    const keys = [...CHILDREN.map((child) => child.key), ...EXTRA_CHILDREN.map((c) => c.key)];
+    for (const key of keys) {
+      const row = window.locator(`.session-row[data-session-id="${ids[key]}"]`);
+      await expect(row).toBeVisible();
+      if (key === "task" || key === "worktree") {
+        await expect(row.locator(".session-row__backlog-task")).toHaveText(
+          key === "task" ? "TASK-147" : "TASK-148",
         );
-        const markCenter =
-          (Math.min(...rects.map((rect) => rect.top)) +
-            Math.max(...rects.map((rect) => rect.bottom))) /
-          2;
-        return Math.abs(markCenter - (baseline - capHeight / 2));
+        const below = await row.evaluate(
+          (node) =>
+            node.querySelector(".session-row__backlog-task")!.getBoundingClientRect().top >=
+            node.querySelector(".session-row__title")!.getBoundingClientRect().bottom - 1,
+        );
+        expect(below, `${key} task line`).toBe(true);
+      }
+      const m = await row.evaluate((node) => {
+        const box = (selector: string) => {
+          const rect = node.querySelector(selector)?.getBoundingClientRect();
+          return rect
+            ? { center: (rect.top + rect.bottom) / 2, left: rect.left, right: rect.right }
+            : null;
+        };
+        return {
+          mark: box(".session-row__model-mark"),
+          arrow: box(".session-row__workspace-icon"),
+          time: box(".session-row__time"),
+        };
       });
-      expect(offset, child.title).toBeLessThan(1);
+      expect(m.mark, key).not.toBeNull();
+      expect(m.time, key).not.toBeNull();
+      expect(Math.abs(m.mark!.center - m.time!.center), `${key} time`).toBeLessThanOrEqual(1);
+      const next = key === "worktree" ? m.arrow : m.time;
+      if (key === "worktree") {
+        expect(Math.abs(m.mark!.center - m.arrow!.center), "arrow").toBeLessThanOrEqual(1);
+      }
+      const gap = next!.left - m.mark!.right;
+      expect(gap, `${key} gap`).toBeGreaterThanOrEqual(0);
+      expect(gap, `${key} gap`).toBeLessThanOrEqual(8);
     }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the mark stays visible on hover and focus", async () => {
+  test.setTimeout(90_000);
+  const { harness, window, ids } = await launch({ git: true, longTitle: true });
+  try {
+    const row = window.locator(`.session-row[data-session-id="${ids.worktree}"]`);
+    await expect(row).toBeVisible();
+    const check = async (label: string) => {
+      const m = await row.evaluate((node) => {
+        const rect = (selector: string) => node.querySelector(selector)?.getBoundingClientRect();
+        const mark = node.querySelector<HTMLElement>(".session-row__model-mark")!;
+        const style = getComputedStyle(mark);
+        const title = node.querySelector<HTMLElement>(".session-row__title")!;
+        const buttons = [...node.querySelectorAll<HTMLElement>(".session-row__action")]
+          .filter((button) => getComputedStyle(button).visibility === "visible")
+          .map((button) => button.getBoundingClientRect().left);
+        const markRect = mark.getBoundingClientRect();
+        return {
+          width: markRect.width,
+          height: markRect.height,
+          left: markRect.left,
+          right: markRect.right,
+          visibility: style.visibility,
+          opacity: style.opacity,
+          arrowLeft: rect(".session-row__workspace-icon")?.left,
+          buttons,
+          cut: title.scrollWidth > title.clientWidth,
+          ellipsis: getComputedStyle(title).textOverflow,
+          titleRight: title.getBoundingClientRect().right,
+        };
+      });
+      expect(m.width, label).toBeGreaterThan(0);
+      expect(m.height, label).toBeGreaterThan(0);
+      expect(m.visibility, label).toBe("visible");
+      expect(m.opacity, label).toBe("1");
+      expect(m.arrowLeft, label).toBeDefined();
+      expect(m.right, `${label} arrow`).toBeLessThanOrEqual(m.arrowLeft!);
+      for (const left of m.buttons) expect(m.right, `${label} button`).toBeLessThanOrEqual(left);
+      expect(m.cut, `${label} cut`).toBe(true);
+      expect(m.ellipsis, label).toBe("ellipsis");
+      expect(m.titleRight, `${label} title`).toBeLessThanOrEqual(m.left);
+    };
+
+    await row.hover();
+    await check("hover");
+
+    await window.mouse.move(0, 0);
+    const select = row.locator(".session-row__select");
+    await select.focus();
+    await window.keyboard.press("Shift+Tab");
+    for (let step = 0; step < 8; step += 1) {
+      await window.keyboard.press("Tab");
+      if (await select.evaluate((node) => node === document.activeElement)) break;
+    }
+    await expect(select).toBeFocused();
+    expect(await select.evaluate((node) => node.matches(":focus-visible")), "keyboard focus").toBe(
+      true,
+    );
+    await check("focus");
   } finally {
     await harness.close();
   }

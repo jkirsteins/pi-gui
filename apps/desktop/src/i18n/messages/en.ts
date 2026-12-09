@@ -202,10 +202,19 @@ export const en = {
   "settings.nav.providers": "Providers",
   "settings.nav.models": "Models",
   "settings.nav.mcp": "MCP servers",
+  "settings.nav.experimental": "Experimental features",
   "settings.nav.customize": "Skills and extensions",
   "settings.group.app": "App",
   "settings.group.agent": "Agent",
+  "settings.group.experimental": "Experimental",
   "settings.group.customize": "Customize",
+  "settings.section.experimental.description": "Try features that may change or go away.",
+  "settings.experimental.specLayout.title": "Spec layout in approval cards",
+  "settings.experimental.specLayout.description":
+    "How the Specs tab of a design approval shows requirements and their scenarios.",
+  "settings.experimental.specLayout.label": "Spec layout",
+  "settings.experimental.specLayout.folded": "Folded scenarios",
+  "settings.experimental.specLayout.outline": "Two panes",
   "settings.section.general.description": "App and runtime defaults.",
   "settings.section.appearance.description":
     "Choose light, dark or system mode and a color preset.",
@@ -345,6 +354,13 @@ export const en = {
   "shell.truncatedFull": "Only the end of the output is shown. The full output is in {path}",
   "shell.composer.shared": "Shell command - the output is shared with the agent",
   "shell.composer.notShared": "Shell command - the output is not shared with the agent",
+  "runtime.starting": "Starting pi...",
+  "runtime.restarting": "Restarting pi...",
+  "runtime.busy": "pi is busy",
+  "runtime.restartPi": "Restart pi",
+  "runtime.stoppedUnexpectedly": "pi stopped unexpectedly",
+  "runtime.crashLoop": "The pi runtime keeps crashing",
+  "runtime.restart": "Restart",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -214,6 +214,8 @@ export const desktopIpc = {
   extensionViewCatalogChanged: "pi-gui:extension-view-catalog-changed",
   stateRequest: "pi-gui:state-request",
   stateChanged: "pi-gui:state-changed",
+  /** Renderer lag probe batches; registered only when the probe is on. */
+  lagProbeBatch: "pi-gui:lag-probe-batch",
   getTaskWorkbenchTemplate: "pi-gui:get-task-workbench-template",
   saveTaskWorkbenchTemplate: "pi-gui:save-task-workbench-template",
   selectedTranscriptRequest: "pi-gui:selected-transcript-request",
@@ -257,6 +259,7 @@ export const desktopIpc = {
   deleteScheduledTask: "pi-gui:delete-scheduled-task",
   beginScheduledTaskInterview: "pi-gui:begin-scheduled-task-interview",
   cancelCurrentRun: "pi-gui:cancel-current-run",
+  restartRuntime: "pi-gui:restart-runtime",
   setActiveView: "pi-gui:set-active-view",
   setSidebarCollapsed: "pi-gui:set-sidebar-collapsed",
   setThreadGrouping: "pi-gui:set-thread-grouping",
@@ -889,6 +892,8 @@ export interface PiDesktopApi {
   deleteScheduledTask(id: string): Promise<DesktopAppState>;
   beginScheduledTaskInterview(): Promise<DesktopAppState>;
   cancelCurrentRun(): Promise<DesktopAppState>;
+  /** Restart pi for a busy thread's family, or Restart once the crash guard stopped restarts. */
+  restartRuntime(target: WorkspaceSessionTarget): Promise<void>;
   setActiveView(view: AppView): Promise<DesktopAppState>;
   setSidebarCollapsed(collapsed: boolean): Promise<DesktopAppState>;
   setThreadGrouping(grouping: ThreadGrouping): Promise<DesktopAppState>;
@@ -1098,4 +1103,10 @@ export interface PiDesktopApi {
   /** The window came back to the foreground, so outside changes (edits, git) may need rereading. */
   onWindowFocused(listener: () => void): () => void;
   relaunchApplication(): Promise<void>;
+  /** Present only when the app runs with `PI_GUI_LAG_PROBE=1`. */
+  lagProbe?: {
+    readonly enabled: true;
+    /** Reports one React render span, in `performance.now()` milliseconds of this window. */
+    renderSection(tag: string, start: number, end: number): void;
+  };
 }

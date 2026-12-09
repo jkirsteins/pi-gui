@@ -1,0 +1,17 @@
+{"type":"start","at":1700000000000,"formatVersion":1,"appVersion":"1.0.1","electronVersion":"37.10.3","platform":"darwin","cores":10,"pid":4242,"tickMs":50,"blockThresholdMs":50,"flushMs":5000,"summaryMs":30000,"loadMs":5000,"sectionCostNs":100,"load":{"load1":2.5,"cores":10,"machineCpuPct":20,"appCpuPct":8,"otherCpuPct":12,"busy":false}}
+{"type":"load","at":1700000005000,"load1":3.1,"cores":10,"machineCpuPct":30,"appCpuPct":10,"otherCpuPct":20,"busy":false}
+{"type":"load","at":1700000010000,"load1":18.4,"cores":10,"machineCpuPct":85,"appCpuPct":12,"otherCpuPct":73,"busy":true}
+{"type":"load","at":1700000015000,"load1":4.0,"cores":10,"machineCpuPct":35,"appCpuPct":15,"otherCpuPct":20,"busy":false}
+{"type":"block","at":1700000006000,"process":"main","delay":300,"sections":[["state.push",250],["driver:createSession",30]],"untagged":20,"busy":false,"focused":true}
+{"type":"block","at":1700000008000,"process":"main","delay":120,"sections":[["state.push",100]],"untagged":20,"busy":false,"focused":true}
+{"type":"block","at":1700000010500,"process":"main","delay":200,"sections":[["driver:createSession",40]],"untagged":160,"busy":true,"focused":true}
+{"type":"block","at":1700000012000,"process":"main","delay":80,"sections":[["state.push",20]],"untagged":60,"busy":true,"focused":true}
+{"type":"block","at":1700000006200,"process":"renderer","delay":150,"sections":[["render:timeline",120]],"untagged":30,"busy":false,"focused":true,"windowId":1}
+{"type":"block","at":1700000011000,"process":"renderer","delay":90,"sections":[["render:timeline",50],["render:sidebar",30]],"untagged":10,"busy":true,"focused":true,"windowId":1}
+{"type":"frame","at":1700000006300,"windowId":1,"duration":120,"script":90,"styleLayout":25,"blocking":70}
+{"type":"frame","at":1700000011100,"windowId":1,"duration":60,"script":40,"styleLayout":15,"blocking":10}
+{"type":"interaction","at":1700000006400,"windowId":1,"name":"keydown","target":"composer","duration":180,"inputDelay":40,"processing":130}
+{"type":"interaction","at":1700000011200,"windowId":1,"name":"click","target":"sidebar-toggle","duration":130,"inputDelay":20,"processing":100}
+{"type":"summary","at":1700000030000,"process":"main","intervalMs":30000,"sections":{"state.push":{"calls":200,"total":450,"max":250},"driver:createSession":{"calls":3,"total":90,"max":40},"ipc:pi-gui:select-session":{"calls":5,"total":35,"max":12}},"loopDelay":{"p50":2,"p99":40,"max":300},"probeMs":30,"sectionCalls":300000}
+{"type":"summary","at":1700000030000,"process":"renderer","intervalMs":30000,"sections":{"render:timeline":{"calls":80,"total":300,"max":120},"render:sidebar":{"calls":60,"total":90,"max":30},"ipc:pi-gui:state-changed":{"calls":50,"total":40,"max":9}},"loopDelay":{"p50":1,"p99":30,"max":150},"probeMs":20,"sectionCalls":100000,"windowId":1}
+{"type":"end","at":1700000030100}

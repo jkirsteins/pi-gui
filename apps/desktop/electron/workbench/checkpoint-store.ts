@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { section, tagOwnMethods } from "../diagnostics/lag-probe-active";
 import { randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import {
@@ -193,6 +194,7 @@ export class TurnCheckpointStore {
     ) {
       throw new Error("Checkpoint retention limits must be safe integers.");
     }
+    tagOwnMethods(this, { capture: "git.capture", recordBoundary: "git.capture" });
   }
 
   /**
@@ -480,38 +482,41 @@ export class TurnCheckpointStore {
         git(root, ["ls-files", "--stage", "-v", "-z"], signal),
         git(root, ["ls-files", "--others", "--exclude-standard", "-z"], signal),
       ]);
-      const paths = new Set<string>();
-      for (const entry of nulRecords(trackedOutput)) {
-        const match = /^([A-Za-z?]) ([0-7]{6}) ([a-f0-9]{40,64}) ([0-3])\t([\s\S]+)$/.exec(entry);
-        if (!match)
-          throw new CaptureError(
-            "inventory-invalid",
-            "Git returned an unreadable tracked-file inventory.",
-          );
-        if (match[1]!.toUpperCase() === "S")
-          throw new CaptureError(
-            "sparse-checkout",
-            "Sparse checkout paths are not yet supported by turn captures.",
-          );
-        if (match[2] === "160000")
-          throw new CaptureError(
-            "submodule",
-            "Submodule contents are excluded; this turn capture is unavailable.",
-          );
-        if (match[4] !== "0")
-          throw new CaptureError(
-            "conflicted-checkout",
-            "Resolve Git index conflicts before capturing a complete turn.",
-          );
-        paths.add(match[5]!);
-      }
-      // Git lists an untracked nested repository (or linked worktree) as one "dir/" entry.
-      // Its files belong to that repository, so the capture skips it and says so.
-      let skippedNestedRepository = false;
-      for (const path of nulRecords(otherOutput)) {
-        if (path.endsWith("/")) skippedNestedRepository = true;
-        else paths.add(path);
-      }
+      const { paths, skippedNestedRepository } = section("git.capture", () => {
+        const paths = new Set<string>();
+        for (const entry of nulRecords(trackedOutput)) {
+          const match = /^([A-Za-z?]) ([0-7]{6}) ([a-f0-9]{40,64}) ([0-3])\t([\s\S]+)$/.exec(entry);
+          if (!match)
+            throw new CaptureError(
+              "inventory-invalid",
+              "Git returned an unreadable tracked-file inventory.",
+            );
+          if (match[1]!.toUpperCase() === "S")
+            throw new CaptureError(
+              "sparse-checkout",
+              "Sparse checkout paths are not yet supported by turn captures.",
+            );
+          if (match[2] === "160000")
+            throw new CaptureError(
+              "submodule",
+              "Submodule contents are excluded; this turn capture is unavailable.",
+            );
+          if (match[4] !== "0")
+            throw new CaptureError(
+              "conflicted-checkout",
+              "Resolve Git index conflicts before capturing a complete turn.",
+            );
+          paths.add(match[5]!);
+        }
+        // Git lists an untracked nested repository (or linked worktree) as one "dir/" entry.
+        // Its files belong to that repository, so the capture skips it and says so.
+        let skippedNestedRepository = false;
+        for (const path of nulRecords(otherOutput)) {
+          if (path.endsWith("/")) skippedNestedRepository = true;
+          else paths.add(path);
+        }
+        return { paths, skippedNestedRepository };
+      });
       if (paths.size > this.limits.maxFiles)
         throw new CaptureError(
           "file-limit",
@@ -598,16 +603,18 @@ export class TurnCheckpointStore {
       spoolPath = undefined;
       signal.throwIfAborted();
       const files = new Map<string, CachedFile>();
-      for (const entry of stored) files.set(entry.path, entry.file);
-      spooled.forEach((entry, index) => {
-        // A file written within one timestamp tick of this read could change again without a
-        // visible version change, so it is not trusted for reuse until it has aged.
-        if (Math.max(entry.version.mtimeMs, entry.version.ctimeMs) < started - RACY_WINDOW_MS)
-          files.set(entry.path, {
-            ...fileVersion(entry.version),
-            gitMode: entry.mode,
-            oid: objectIds[index]!,
-          });
+      section("git.capture", () => {
+        for (const entry of stored) files.set(entry.path, entry.file);
+        spooled.forEach((entry, index) => {
+          // A file written within one timestamp tick of this read could change again without a
+          // visible version change, so it is not trusted for reuse until it has aged.
+          if (Math.max(entry.version.mtimeMs, entry.version.ctimeMs) < started - RACY_WINDOW_MS)
+            files.set(entry.path, {
+              ...fileVersion(entry.version),
+              gitMode: entry.mode,
+              oid: objectIds[index]!,
+            });
+        });
       });
       let treeOid: string;
       if (previous && spooled.length === 0 && stored.length === previous.entryCount) {
@@ -615,10 +622,10 @@ export class TurnCheckpointStore {
         // Its ref cannot have been pruned, because maintenance clears inventories first.
         treeOid = previous.treeOid;
       } else {
-        const indexEntries = [
+        const indexEntries = section("git.capture", () => [
           ...stored.map((entry) => `${entry.file.gitMode} ${entry.file.oid}\t${entry.path}\0`),
           ...spooled.map((entry, index) => `${entry.mode} ${objectIds[index]}\t${entry.path}\0`),
-        ];
+        ]);
         const indexEnvironment = { GIT_INDEX_FILE: indexPath };
         await git(
           this.repositoryPath,

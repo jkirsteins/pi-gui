@@ -1,0 +1,46 @@
+{
+  "size": "smoke",
+  "commit": "abc1234",
+  "label": "fixture",
+  "requests": 12,
+  "chunks": 300,
+  "phases": [
+    {
+      "name": "startup",
+      "start": 1700001000000,
+      "end": 1700001009000
+    },
+    {
+      "name": "open-long-threads",
+      "start": 1700001010000,
+      "end": 1700001019000
+    },
+    {
+      "name": "parallel-streaming",
+      "start": 1700001020000,
+      "end": 1700001029000
+    },
+    {
+      "name": "switch-while-streaming",
+      "start": 1700001030000,
+      "end": 1700001039000
+    },
+    {
+      "name": "lifecycle-task",
+      "start": 1700001040000,
+      "end": 1700001049000
+    },
+    {
+      "name": "typing",
+      "start": 1700001050000,
+      "end": 1700001059000
+    }
+  ],
+  "loadSample": {
+    "load1": 2.0,
+    "cores": 10,
+    "machineCpuPct": 30,
+    "otherCpuPct": 20,
+    "busy": false
+  }
+}

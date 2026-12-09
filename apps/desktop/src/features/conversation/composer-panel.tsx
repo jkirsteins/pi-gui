@@ -7,6 +7,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import { useRenderSection } from "../../lib/lag-probe";
 import type { McpOpenCard } from "./hooks/use-mcp-open-card";
 import { useTranslation } from "../../i18n";
 import type { ExtensionFlagValues, SessionUsageSnapshot } from "@pi-gui/session-driver";
@@ -162,6 +163,7 @@ export function ComposerPanel({
   extensionNotices,
   annotations,
 }: ComposerPanelProps) {
+  useRenderSection("render:composer");
   const { t } = useTranslation();
   const namesWhere = (needsSignIn: boolean) =>
     (mcp?.openRows ?? [])
@@ -308,3 +310,5 @@ export function ComposerPanel({
     </footer>
   );
 }
+
+export { RuntimeStatusLine } from "./runtime-status-line";

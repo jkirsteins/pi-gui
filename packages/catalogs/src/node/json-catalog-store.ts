@@ -292,6 +292,11 @@ export class JsonCatalogStore implements SessionFileCatalogStorage {
   }
 
   private async mutateState(mutator: (state: CatalogFileState) => void | false): Promise<void> {
+    if (process.env.PI_GUI_PROCESS_ROLE === "runtime") {
+      throw new Error(
+        "The catalog may only be written by Electron's main process, not inside a runtime process.",
+      );
+    }
     const operation = this.coordinator.mutationQueue.then(async () => {
       this.clearStateCache();
       const nextState = await this.loadState();

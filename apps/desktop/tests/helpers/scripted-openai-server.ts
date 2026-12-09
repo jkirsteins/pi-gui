@@ -21,6 +21,15 @@ export interface ScriptedChatRequest {
 export type ScriptedReply =
   | { readonly hang: true }
   | { readonly text: string; readonly finishReason?: "stop" | "length" }
+  /** Text streamed in parts; the reply stops after the first part until `pause` resolves. */
+  | { readonly chunks: readonly string[]; readonly pause: Promise<void> }
+  /** A text answer sent as separate chunks, `intervalMs` apart, like a streaming model. */
+  | {
+      readonly stream: readonly string[];
+      readonly intervalMs: number;
+      /** When set, the reply stays open after its last chunk until this settles. */
+      readonly finish?: Promise<void>;
+    }
   | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
   | { readonly status: number; readonly error: string };
 
@@ -28,6 +37,8 @@ export interface ScriptedOpenAiServer {
   readonly baseUrl: string;
   readonly requests: readonly ScriptedChatRequest[];
   readonly pendingRequestCount: () => number;
+  /** Chunks sent so far by `stream` replies. */
+  readonly streamedChunkCount: () => number;
   readonly close: () => Promise<void>;
 }
 
@@ -40,6 +51,7 @@ export async function startScriptedOpenAiServer(
 ): Promise<ScriptedOpenAiServer> {
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
+  let streamedChunks = 0;
   const pending = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     let body = "";
@@ -96,7 +108,17 @@ export async function startScriptedOpenAiServer(
             choices: [{ index: 0, delta, finish_reason: finishReason }],
           })}\n\n`,
         );
-      if ("tool" in next) {
+      if ("stream" in next) {
+        chunk({ role: "assistant", content: "" }, null);
+        for (const piece of next.stream) {
+          if (response.destroyed) return;
+          chunk({ content: piece }, null);
+          streamedChunks += 1;
+          await new Promise((resolve) => setTimeout(resolve, next.intervalMs));
+        }
+        await next.finish;
+        chunk({}, "stop");
+      } else if ("tool" in next) {
         calls += 1;
         chunk(
           {
@@ -113,6 +135,12 @@ export async function startScriptedOpenAiServer(
           null,
         );
         chunk({}, "tool_calls");
+      } else if ("chunks" in next) {
+        const [first, ...rest] = next.chunks;
+        chunk({ role: "assistant", content: first ?? "" }, null);
+        await next.pause;
+        for (const part of rest) chunk({ content: part }, null);
+        chunk({}, "stop");
       } else {
         chunk({ role: "assistant", content: next.text }, null);
         chunk({}, next.finishReason ?? "stop");
@@ -125,6 +153,7 @@ export async function startScriptedOpenAiServer(
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     requests,
     pendingRequestCount: () => pending.size,
+    streamedChunkCount: () => streamedChunks,
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -1,12 +1,19 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import {
+  section,
+  tagMethodGroupsWhenProbed,
+  tagMethodsWhenProbed,
+  tagOwnMethods,
+  timed,
+} from "../diagnostics/lag-probe-active";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { recordActionError } from "./action-error-scope";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   applyHostUiRequestToExtensionUiState,
   type BundledMcpServer,
@@ -18,12 +25,23 @@ import {
   type PickWorkspaceIconOptions,
   isExtensionUiDialogRequest,
   type McpCliResult,
-  PiSdkDriver,
-  type PiSdkDriverConfig,
+  findBuiltinExtension,
+  generateThreadTitle,
+  pickWorkspaceIcon,
   SessionLeasedError,
   type SharedMcpServer,
+  type SharedMcpServerRequest,
   type SharedMcpServersLost,
 } from "@pi-gui/pi-sdk-driver";
+import { createCatalogHostHandlers, type HostHandler } from "@pi-gui/pi-sdk-driver/process";
+import { builtinIdentities } from "../runtime/builtin-identities";
+import { RuntimeDriver } from "../runtime/runtime-driver";
+import {
+  RuntimeRouter,
+  type RuntimeProcessInfo,
+  type RuntimeRouterOptions,
+  type RouterClock,
+} from "../runtime/runtime-families";
 import type { SessionCatalogEntry } from "@pi-gui/catalogs";
 import {
   resolveSelectedSessionIdFromCatalog,
@@ -208,6 +226,15 @@ type ExtensionUiDialogRequest = Extract<
   readonly requestId: string;
   readonly timeoutMs?: number;
 };
+export interface DesktopRuntimeOptions {
+  readonly spawn: RuntimeRouterOptions["spawn"];
+  /** Main's answers to calls from the runtime, besides the catalog's. */
+  readonly hostHandlers: Readonly<Record<string, HostHandler>>;
+  readonly claudeBridgeBundled: boolean;
+  readonly clock?: RouterClock;
+  readonly onProcessLost?: (refs: readonly SessionRef[]) => void;
+}
+
 export interface DesktopAppStoreOptions {
   readonly userDataDir: string;
   readonly initialWorkspacePaths: readonly string[];
@@ -215,15 +242,8 @@ export interface DesktopAppStoreOptions {
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
   /** A built-in extension was switched on or off in Settings. */
   readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
-  readonly driverOptions?: Pick<
-    PiSdkDriverConfig,
-    | "additionalSkillPaths"
-    | "builtinExtensions"
-    | "desktopExtensions"
-    | "onTurnCaptureBoundary"
-    | "openUrl"
-    | "turnCaptureTimeoutMs"
-  >;
+  /** How main reaches the runtime processes that run pi. */
+  readonly runtime: DesktopRuntimeOptions;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
@@ -304,7 +324,10 @@ export class DesktopAppStore {
   /** Cached session schema info (version-skew flag) projected onto the transcript payload. */
   private readonly sessionSchemaInfoCache = new Map<string, SessionSchemaInfo>();
   private readonly sessionSchemaInfoInFlight = new Set<string>();
-  private readonly driver: PiSdkDriver;
+  private readonly driver: RuntimeDriver;
+  private readonly runtimeRouter: RuntimeRouter;
+  private readonly builtinNames: readonly { name: string; extensionPath?: string }[];
+  private projectedRuntimeStatus = false;
   private readonly catalogStore: JsonCatalogStore;
   private readonly worktreeManager: GitWorktreeManager;
   private readonly worktreeRoot: string;
@@ -368,35 +391,124 @@ export class DesktopAppStore {
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
     this.sharedMcp = options.sharedMcp;
-    this.catalogStore = new JsonCatalogStore({ catalogFilePath });
-    const driverOptions: PiSdkDriverConfig = {
-      catalogStorage: this.catalogStore,
-      ...(options.driverOptions ?? {}),
-      isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
-      ...(options.sharedMcp
-        ? {
-            sharedMcpServer: options.sharedMcp.sharedMcpServer,
-            onSharedMcpServersLost: options.sharedMcp.onHubLost,
-          }
-        : {}),
-      bundledMcpServers: () =>
-        this.bundledMcpServers.filter((server) => this.isBundledMcpServerEnabled(server.name)),
-      extensionFlagValuesForSession: (sessionRef) =>
+    this.catalogStore = tagMethodGroupsWhenProbed(
+      new JsonCatalogStore({ catalogFilePath }),
+      "catalog:",
+    );
+    const runtime = options.runtime;
+    this.builtinNames = builtinIdentities({ claudeBridgeBundled: runtime.claudeBridgeBundled });
+    this.runtimeRouter = new RuntimeRouter({
+      spawn: runtime.spawn,
+      ...(runtime.clock ? { clock: runtime.clock } : {}),
+      hostHandlers: {
+        ...createCatalogHostHandlers(this.catalogStore),
+        ...runtime.hostHandlers,
+        // A session's shared MCP server: the hub address main gives, or a refusal, after which
+        // the session runs the server as its own command.
+        "mcpHub.server": async ([request]) => {
+          const address = this.sharedMcp?.sharedMcpServer(request as SharedMcpServerRequest);
+          if (!address) throw new Error("pi-gui does not run this MCP server through its hub");
+          return address;
+        },
+      },
+      runtimeConfig: () => ({
+        disabledBuiltins: [...this.disabledBuiltinExtensions],
+        bundledMcpServers: this.bundledMcpServers
+          .filter((server) => this.isBundledMcpServerEnabled(server.name))
+          .map(({ name, config, scope }) => ({ name, config, ...(scope ? { scope } : {}) })),
+      }),
+      sessionFlags: (sessionRef) =>
         flagsForOpening(
           sessionRef,
           this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
           this.state.orchestrationChildren,
           (name) => !this.disabledBuiltinExtensions.has(name),
         ),
-      ...(options.generateThreadTitleOverride
-        ? { generateThreadTitleOverride: options.generateThreadTitleOverride }
-        : {}),
-      ...(options.pickWorkspaceIconOverride
-        ? { pickWorkspaceIconOverride: options.pickWorkspaceIconOverride }
-        : {}),
-    };
-
-    this.driver = new PiSdkDriver(driverOptions);
+      parentOf: (sessionRef) => {
+        const link = this.state.orchestrationChildren.find(
+          (child) =>
+            child.childWorkspaceId === sessionRef.workspaceId &&
+            child.childSessionId === sessionRef.sessionId,
+        );
+        return link
+          ? { workspaceId: link.parentWorkspaceId, sessionId: link.parentSessionId }
+          : undefined;
+      },
+      threads: {
+        isRunning: (sessionRef) => this.sessionFromState(sessionRef)?.status === "running",
+      },
+      hasUnarchivedThread: async (familyKey) => {
+        const { sessions } = await this.catalogStore.sessions.listSessions();
+        return sessions.some(
+          (entry) =>
+            !entry.archivedAt && this.runtimeRouter.familyKeyOf(entry.sessionRef) === familyKey,
+        );
+      },
+      onEvent: async () => undefined,
+      onStatusChanged: () => {
+        this.emit();
+      },
+      onProcessLost: (refs, cause) => {
+        if (cause !== "stop") {
+          // Nobody can answer the dead process's questions, its turns are over, and its queue is
+          // handed back to the user: nothing is ever sent again on its own.
+          this.dropQuestionsOfExitedRuntime(refs);
+          const wasRunning = refs.filter(
+            (sessionRef) => this.sessionFromState(sessionRef)?.status === "running",
+          );
+          void this.markCatalogIdle(wasRunning)
+            .then(() => this.emit())
+            .catch((error: unknown) =>
+              console.warn("[app-store] resetting running threads failed", error),
+            );
+          for (const sessionRef of refs) {
+            // Read again on next use, with the interrupted note the new process saves first.
+            this.transcriptsToReload.add(sessionKey(sessionRef));
+            this.moveQueuedMessagesToDraft(sessionRef);
+            if (this.sessionFromState(sessionRef)?.status === "running") {
+              this.markSessionInterrupted(sessionRef);
+            }
+          }
+        }
+        // The family's threads are closed; opening one again opens and watches it anew.
+        for (const sessionRef of refs) {
+          const key = sessionKey(sessionRef);
+          this.sessionState.sessionSubscriptions.get(key)?.();
+          this.sessionState.sessionSubscriptions.delete(key);
+        }
+        runtime.onProcessLost?.(refs);
+      },
+      log: (message, error) => console.warn(`[runtime] ${message}`, error),
+    });
+    // The hub exited: every runtime's sessions drop its addresses and ask for new ones.
+    options.sharedMcp?.onHubLost(() => this.runtimeRouter.sharedMcpServersLost());
+    this.driver = tagMethodsWhenProbed(
+      new RuntimeDriver(this.runtimeRouter, {
+        catalog: this.catalogStore,
+        generateThreadTitle: async (workspace, titleOptions) => {
+          const override = await options.generateThreadTitleOverride?.(workspace, titleOptions);
+          return override !== undefined
+            ? override
+            : generateThreadTitle(workspace, titleOptions, {
+                agentDir: dirname(resolveGlobalSettingsPath()),
+              });
+        },
+        pickWorkspaceIcon: async (workspace, iconOptions) => {
+          const override = await options.pickWorkspaceIconOverride?.(workspace, iconOptions);
+          return override !== undefined
+            ? override
+            : pickWorkspaceIcon(workspace, iconOptions, {
+                agentDir: dirname(resolveGlobalSettingsPath()),
+              });
+        },
+      }),
+      "driver:",
+    );
+    tagOwnMethods(this, {
+      projectStateForView: "state.project",
+      buildSelectedTranscriptRecord: "transcript.build",
+      persistUiState: "ui-state.write",
+    });
     this.worktreeRoot = join(options.userDataDir, "worktrees");
     this.isAppWorktreePath = appWorktreeRootMatcher(this.worktreeRoot);
     this.worktreeManager = new GitWorktreeManager({
@@ -419,7 +531,7 @@ export class DesktopAppStore {
           console.warn("[app-store] refresh after a workspace icon change failed", error);
         });
       },
-      rasterFallback: decodeWithElectron,
+      decodeRaster: decodeWithElectron,
       ...(options.onWorkspaceIconScan ? { onScan: options.onWorkspaceIconScan } : {}),
     });
     this.initialWorkspacePaths = options.initialWorkspacePaths;
@@ -745,9 +857,38 @@ export class DesktopAppStore {
 
   async initialize(): Promise<void> {
     if (!this.initPromise) {
-      this.initPromise = this.initializeInternal();
+      this.initPromise = this.initializeInternal().then(() => this.startStartupSync());
     }
     return this.initPromise;
+  }
+
+  private startupSyncTargets: [string, string | undefined][] = [];
+  /** The saved selection, for threads the catalog lists only after the startup scan. */
+  private startupSelection: { workspaceId?: string; sessionId?: string } = {};
+
+  /** Syncs the startup workspaces in the background, then refreshes the state. */
+  private startStartupSync(): void {
+    const targets = this.startupSyncTargets.splice(0);
+    if (targets.length === 0) return;
+    void (async () => {
+      const diagnostics = await Promise.all(
+        targets.map(([workspacePath, displayName]) =>
+          this.syncStartupWorkspace(workspacePath, displayName),
+        ),
+      );
+      await this.refreshState({
+        startupSelection: this.startupSelection,
+        refreshWorktrees: true,
+        hydrateSelectedSession: false,
+        markSelectedSessionViewed: false,
+      });
+      this.publishStartupDiagnostics([
+        ...this.state.startupDiagnostics,
+        ...diagnostics.filter((diagnostic): diagnostic is StartupDiagnostic => Boolean(diagnostic)),
+      ]);
+    })().catch((error: unknown) => {
+      console.error("[app-store] startup workspace sync failed", error);
+    });
   }
 
   async getState(): Promise<DesktopAppState> {
@@ -2088,7 +2229,7 @@ export class DesktopAppStore {
     filePath: string,
     enabled: boolean,
   ): Promise<DesktopAppState> {
-    const builtinName = this.driver.runtimeSupervisor.builtinExtensionName(filePath);
+    const builtinName = findBuiltinExtension(this.builtinNames as never, filePath)?.name;
     if (builtinName) {
       return this.setBuiltinExtensionEnabled(workspaceId, builtinName, enabled);
     }
@@ -2230,7 +2371,7 @@ export class DesktopAppStore {
     if (!ws) {
       throw new Error(`Unknown workspace: ${workspaceId}`);
     }
-    const listing = this.driver.runtimeSupervisor.listMcpServers(ws);
+    const listing = await this.driver.runtimeSupervisor.listMcpServers(ws);
     const configured = new Set(listing.servers.map((server) => mcpNamespace(server.name)));
     return {
       globalConfigPath: withHomeAsTilde(listing.globalConfigPath),
@@ -2263,10 +2404,12 @@ export class DesktopAppStore {
   }
 
   /** Every server name the folder's `mcp.json` files define, switched on or off. */
-  listMcpServerNames(workspaceId: string): readonly string[] {
+  async listMcpServerNames(workspaceId: string): Promise<readonly string[]> {
     const ws = this.workspaceRefFromState(workspaceId);
     return ws
-      ? this.driver.runtimeSupervisor.listMcpServers(ws).servers.map((server) => server.name)
+      ? (await this.driver.runtimeSupervisor.listMcpServers(ws)).servers.map(
+          (server) => server.name,
+        )
       : [];
   }
 
@@ -2320,18 +2463,22 @@ export class DesktopAppStore {
   }
 
   /** Whether the folder's `mcp.json` files hold a server that is switched on. */
-  hasEnabledMcpServers(workspaceId: string): boolean {
+  async hasEnabledMcpServers(workspaceId: string): Promise<boolean> {
     const ws = this.workspaceRefFromState(workspaceId);
     return ws
-      ? this.driver.runtimeSupervisor.listMcpServers(ws).servers.some((server) => server.enabled)
+      ? (await this.driver.runtimeSupervisor.listMcpServers(ws)).servers.some(
+          (server) => server.enabled,
+        )
       : false;
   }
 
   /** The folder's servers that sign in with OAuth, by name and scope. */
-  listMcpOAuthServers(workspaceId: string): readonly {
-    readonly name: string;
-    readonly scope: McpServerScope;
-  }[] {
+  async listMcpOAuthServers(workspaceId: string): Promise<
+    readonly {
+      readonly name: string;
+      readonly scope: McpServerScope;
+    }[]
+  > {
     const ws = this.workspaceRefFromState(workspaceId);
     return ws ? this.driver.runtimeSupervisor.listMcpOAuthServers(ws) : [];
   }
@@ -2701,15 +2848,39 @@ export class DesktopAppStore {
         workspacesToSync.set(ws.path, ws.displayName);
       }
 
-      const syncDiagnostics = await Promise.all(
-        [...workspacesToSync.entries()].map(([workspacePath, displayName]) =>
-          this.syncStartupWorkspace(workspacePath, displayName),
-        ),
-      );
-      startupDiagnostics.push(
-        ...syncDiagnostics.filter((diagnostic): diagnostic is StartupDiagnostic =>
-          Boolean(diagnostic),
-        ),
+      // Scanning session files runs in the workspace runtime; the window must not wait for it.
+      // A folder new to the catalog is listed at once, as the scan would list it.
+      const known = new Set(knownWorkspaces.workspaces.map((entry) => entry.path));
+      for (const workspacePath of initialWorkspacePaths) {
+        const canonical = await realpath(resolve(workspacePath)).catch(() => undefined);
+        if (!canonical || known.has(canonical)) continue;
+        known.add(canonical);
+        await this.catalogStore.workspaces.upsertWorkspace({
+          workspaceId: canonical,
+          path: canonical,
+          displayName: basename(canonical) || canonical,
+          lastOpenedAt: new Date().toISOString(),
+          sortOrder: known.size - 1,
+          pinned: false,
+        });
+      }
+      // An unavailable folder is reported at once; only the scan waits for the runtime.
+      this.startupSyncTargets = [];
+      for (const [workspacePath, displayName] of workspacesToSync) {
+        const unavailable = await this.unavailableStartupWorkspace(workspacePath);
+        if (unavailable) startupDiagnostics.push(unavailable);
+        else this.startupSyncTargets.push([workspacePath, displayName]);
+      }
+      this.startupSelection = {
+        workspaceId: persisted.selectedWorkspaceId,
+        sessionId: persisted.selectedSessionId,
+      };
+      // No runtime runs at launch, so a thread the catalog lists as running was interrupted.
+      const { sessions: savedSessions } = await this.catalogStore.sessions.listSessions();
+      await this.markCatalogIdle(
+        savedSessions
+          .filter((entry) => entry.status === "running")
+          .map((entry) => entry.sessionRef),
       );
 
       await this.refreshState({
@@ -2720,6 +2891,7 @@ export class DesktopAppStore {
         refreshWorktrees: true,
         hydrateSelectedSession: false,
         markSelectedSessionViewed: false,
+        loadRuntimes: false,
       });
       const startup = startupSelection(this.state, this.state.workspaces);
       if (startup.activeView) {
@@ -2728,6 +2900,7 @@ export class DesktopAppStore {
           selectNoSession: true,
           hydrateSelectedSession: false,
           markSelectedSessionViewed: false,
+          loadRuntimes: false,
         });
       }
       // Startup GC of leaked pi/* worktrees and branches; self-contained and
@@ -2857,15 +3030,28 @@ export class DesktopAppStore {
     }
   }
 
+  private async unavailableStartupWorkspace(
+    workspacePath: string,
+  ): Promise<StartupDiagnostic | undefined> {
+    try {
+      if (!(await stat(workspacePath)).isDirectory()) {
+        throw new Error("Path is not a directory.");
+      }
+      return undefined;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(
+        `[app-store] workspace unavailable during startup: ${workspacePath}: ${message}`,
+      );
+      return { scope: "workspace", workspacePath, message };
+    }
+  }
+
   private async syncStartupWorkspace(
     workspacePath: string,
     displayName: string | undefined,
   ): Promise<StartupDiagnostic | undefined> {
     try {
-      const workspaceStat = await stat(workspacePath);
-      if (!workspaceStat.isDirectory()) {
-        throw new Error("Path is not a directory.");
-      }
       await this.driver.syncWorkspace(workspacePath, displayName);
       return undefined;
     } catch (error) {
@@ -2938,6 +3124,23 @@ export class DesktopAppStore {
   private async refreshStateNow(options: RefreshStateOptions): Promise<DesktopAppState> {
     this.refreshStateDepth += 1;
     try {
+      // Decided as the refresh runs, so a thread the user chose meanwhile is kept.
+      const saved = options.startupSelection;
+      if (
+        saved?.sessionId &&
+        !this.state.selectedSessionId &&
+        this.state.activeView === "threads" &&
+        (!this.state.selectedWorkspaceId || this.state.selectedWorkspaceId === saved.workspaceId)
+      ) {
+        options = {
+          ...options,
+          selectedWorkspaceId: saved.workspaceId,
+          selectedSessionId: saved.sessionId,
+        };
+      } else if (saved && !this.state.selectedSessionId && this.state.activeView !== "threads") {
+        // Launch chose New thread (the saved thread is archived): the scan selects nothing.
+        options = { ...options, selectNoSession: true };
+      }
       const previousSelectedKey = this.currentSelectedSessionKey();
       const selectionAtStart = {
         workspaceId: this.state.selectedWorkspaceId,
@@ -2952,7 +3155,6 @@ export class DesktopAppStore {
         : (await this.catalogStore.worktrees.listWorktrees()).worktrees;
 
       await this.pruneStaleSessionSubscriptions(sessionsSnapshot.sessions);
-      await this.ensureSubscriptionsForSessions(sessionsSnapshot.sessions);
 
       const selectedWorkspaceId = resolveSelectedWorkspaceIdFromCatalog(
         options.selectedWorkspaceId ?? this.state.selectedWorkspaceId,
@@ -2975,7 +3177,7 @@ export class DesktopAppStore {
         await this.ensureComposerAttachmentsLoaded(sessionRef);
       }
 
-      const workspaces = buildWorkspaceRecords(
+      const workspaces = timed("state.refresh", buildWorkspaceRecords)(
         workspacesSnapshot.workspaces,
         worktreeEntries,
         sessionsSnapshot.sessions,
@@ -3011,10 +3213,16 @@ export class DesktopAppStore {
         if (!liveWorkspaceIds.has(workspaceId)) this.extensionFlagsByWorkspace.delete(workspaceId);
       }
 
-      if (selectedWorkspaceId && !this.runtimeByWorkspace.has(selectedWorkspaceId)) {
+      const loadRuntimes = options.loadRuntimes !== false;
+      if (
+        loadRuntimes &&
+        selectedWorkspaceId &&
+        !this.runtimeByWorkspace.has(selectedWorkspaceId)
+      ) {
         await this.ensureRuntimeLoaded(selectedWorkspaceId, workspacesSnapshot.workspaces);
       }
       const secondaryWorkspacesToLoad = workspacesSnapshot.workspaces
+        .filter(() => loadRuntimes)
         .filter((workspace) => workspace.workspaceId !== selectedWorkspaceId)
         .filter((workspace) => !this.runtimeByWorkspace.has(workspace.workspaceId));
       const secondaryRuntimeLoads = await Promise.allSettled(
@@ -3039,10 +3247,12 @@ export class DesktopAppStore {
           runtime,
         );
       }
-      const liveGlobalModelSettings = await this.loadLiveGlobalModelSettings(
-        workspacesSnapshot.workspaces,
-        selectedWorkspaceId || workspacesSnapshot.workspaces[0]?.workspaceId,
-      );
+      const liveGlobalModelSettings = loadRuntimes
+        ? await this.loadLiveGlobalModelSettings(
+            workspacesSnapshot.workspaces,
+            selectedWorkspaceId || workspacesSnapshot.workspaces[0]?.workspaceId,
+          )
+        : this.state.globalModelSettings;
       const globalModelSettings =
         this.state.modelSettingsScopeMode === "per-repo" &&
         hasStoredModelSettings(this.state.globalModelSettings)
@@ -3213,18 +3423,27 @@ export class DesktopAppStore {
     );
   }
 
-  private async ensureSubscriptionsForSessions(
-    sessions: readonly SessionCatalogEntry[],
-  ): Promise<void> {
-    for (const session of sessions) {
-      if (session.status !== "running") {
-        continue;
-      }
-      await this.ensureSessionSubscription(session.sessionRef);
+  /**
+   * Catalog status `running` is written only by a live runtime: main resets it to idle when no
+   * runtime can be running the thread (at launch, and after its process was lost).
+   */
+  private async markCatalogIdle(refs: readonly SessionRef[]): Promise<void> {
+    if (refs.length === 0) return;
+    const keys = new Set(refs.map(sessionKey));
+    const { sessions } = await this.catalogStore.sessions.listSessions();
+    for (const entry of sessions) {
+      if (entry.status !== "running" || !keys.has(sessionKey(entry.sessionRef))) continue;
+      await this.catalogStore.sessions.upsertSession({ ...entry, status: "idle" });
     }
   }
 
+  /** Threads of a lost process: their next use reloads the transcript the new process wrote. */
+  private readonly transcriptsToReload = new Set<string>();
+
   async ensureSessionReady(sessionRef: SessionRef): Promise<SessionSnapshot | undefined> {
+    if (this.transcriptsToReload.delete(sessionKey(sessionRef))) {
+      this.sessionState.loadedTranscriptKeys.delete(sessionKey(sessionRef));
+    }
     await this.ensureTranscriptLoaded(sessionRef);
     let snapshot: SessionSnapshot | undefined;
     if (!this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef))) {
@@ -3504,7 +3723,9 @@ export class DesktopAppStore {
     }
 
     const unsubscribe = this.driver.subscribe(sessionRef, (event) => {
-      this.enqueueSessionEvent(event, key);
+      this.sessionEventsReceived.set(key, (this.sessionEventsReceived.get(key) ?? 0) + 1);
+      // Returned, so the runtime sends this thread's next event only once main has handled it.
+      return this.enqueueSessionEvent(event, key);
     });
     this.sessionState.sessionSubscriptions.set(key, unsubscribe);
   }
@@ -3518,9 +3739,10 @@ export class DesktopAppStore {
    * `chainRecoveringEventQueue` shape — so a rejection is logged and swallowed
    * rather than leaving the tail rejected and freezing the queue for that session.
    */
-  private enqueueSessionEvent(event: SessionDriverEvent, subscriptionKey: string): void {
+  private enqueueSessionEvent(event: SessionDriverEvent, subscriptionKey: string): Promise<void> {
     const previous = this.sessionEventQueues.get(subscriptionKey) ?? Promise.resolve();
     const next = previous
+      .then(() => this.sessionEventHold)
       .then(() => this.handleSessionEvent(event, subscriptionKey))
       .catch((error) => {
         console.error(`[app-store] session event queue error for ${subscriptionKey}`, error);
@@ -3535,6 +3757,7 @@ export class DesktopAppStore {
       .catch((error: unknown) => {
         console.error("[app-store] session event queue cleanup failed", error);
       });
+    return next;
   }
 
   private migrateSessionSubscriptionKey(sourceKey: string, targetKey: string): void {
@@ -4119,7 +4342,8 @@ export class DesktopAppStore {
         this.sessionState.sessionErrorsBySession.delete(key);
       }
 
-      applyTimelineEvent(this.sessionState.transcriptCache, event, {
+      const eventTag = `session-event:${event.type}`;
+      timed(eventTag, applyTimelineEvent)(this.sessionState.transcriptCache, event, {
         runMetricsBySession: this.sessionState.runMetricsBySession,
         runningSinceBySession: this.sessionState.runningSinceBySession,
         activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
@@ -4127,7 +4351,7 @@ export class DesktopAppStore {
         extensionToolLabels: (ref) =>
           extensionToolLabels(this.runtimeByWorkspace.get(ref.workspaceId)),
       });
-      this.state = applySessionEventState(
+      this.state = timed(eventTag, applySessionEventState)(
         this.state,
         event,
         this.sessionState.transcriptCache,
@@ -4837,14 +5061,180 @@ export class DesktopAppStore {
     // happens to climb back past the renderer's high-water mark. Stamp the
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
-    this.state = { ...this.state, revision: this.publishRevision };
+    this.state = this.withRuntimeStatus({ ...this.state, revision: this.publishRevision });
     // Same reasoning as projectStateForView: listeners only read the snapshot or
     // send it over IPC, so it does not need a defensive deep copy.
     const snapshot = this.state;
-    for (const listener of this.listeners) {
-      listener(snapshot);
-    }
+    section("state.emit", () => {
+      for (const listener of this.listeners) listener(snapshot);
+    });
+    this.runtimeRouter.configChanged();
     return snapshot;
+  }
+
+  /** Projects each family's runtime status onto its threads. */
+  private withRuntimeStatus(input: DesktopAppState): DesktopAppState {
+    const workspaceStatus = this.runtimeRouter.workspaceStatus();
+    const { workspaceRuntimeStatus: _previous, ...rest } = input;
+    const state: DesktopAppState = workspaceStatus
+      ? { ...rest, workspaceRuntimeStatus: workspaceStatus }
+      : rest;
+    const active = this.runtimeRouter.hasStatus();
+    if (!active && !this.projectedRuntimeStatus) {
+      return state;
+    }
+    this.projectedRuntimeStatus = active;
+    return {
+      ...state,
+      workspaces: state.workspaces.map((workspace) => ({
+        ...workspace,
+        sessions: workspace.sessions.map((session) => {
+          const status = this.runtimeRouter.statusOf({
+            workspaceId: workspace.id,
+            sessionId: session.id,
+          });
+          if (status === session.runtimeStatus) {
+            return session;
+          }
+          const { runtimeStatus: _previous, ...rest } = session;
+          return status ? { ...rest, runtimeStatus: status } : rest;
+        }),
+      })),
+    };
+  }
+
+  /** A runtime process exited: its families' questions have nobody to answer them. */
+  private dropQuestionsOfExitedRuntime(sessionRefs: readonly SessionRef[]): void {
+    for (const sessionRef of sessionRefs) {
+      const uiState = this.sessionState.extensionUiBySession.get(sessionKey(sessionRef));
+      if (!uiState || uiState.pendingDialogs.length === 0) {
+        continue;
+      }
+      for (const dialog of uiState.pendingDialogs) {
+        this.clearExtensionDialogTimeout(sessionRef, dialog.requestId);
+      }
+      uiState.pendingDialogs = [];
+      this.state = this.syncDerivedSessionState(
+        { ...this.state, revision: this.state.revision + 1 },
+        sessionRef,
+      );
+    }
+    this.emit();
+  }
+
+  /** The turn a crashed runtime was running is over: the thread is idle, its queue kept. */
+  private markSessionInterrupted(sessionRef: SessionRef): void {
+    const workspace = this.state.workspaces.find((entry) => entry.id === sessionRef.workspaceId);
+    const session = workspace?.sessions.find((entry) => entry.id === sessionRef.sessionId);
+    if (!workspace || !session) {
+      return;
+    }
+    const key = sessionKey(sessionRef);
+    this.enqueueSessionEvent(
+      {
+        type: "sessionUpdated",
+        sessionRef,
+        timestamp: new Date().toISOString(),
+        snapshot: {
+          ref: sessionRef,
+          workspace: {
+            workspaceId: workspace.id,
+            path: workspace.path,
+            displayName: workspace.name,
+          },
+          title: session.title,
+          status: "idle",
+          updatedAt: session.updatedAt,
+          ...(session.preview ? { preview: session.preview } : {}),
+          ...(this.sessionState.sessionConfigBySession.get(key)
+            ? { config: this.sessionState.sessionConfigBySession.get(key) }
+            : {}),
+          ...(this.sessionState.sessionUsageBySession.get(key)
+            ? { usage: this.sessionState.sessionUsageBySession.get(key) }
+            : {}),
+        },
+      },
+      key,
+    ).catch(() => undefined);
+  }
+
+  /** Test mode: events the store's listeners have received, by session key. */
+  private readonly sessionEventsReceived = new Map<string, number>();
+  /** Test mode: handling of every session event waits for this. */
+  private sessionEventHold: Promise<void> = Promise.resolve();
+
+  /** Test mode: how many events reached the store's listener for a thread. */
+  sessionEventsReceivedForTest(sessionRef: SessionRef): number {
+    return this.sessionEventsReceived.get(sessionKey(sessionRef)) ?? 0;
+  }
+
+  /** Test mode: holds handling of session events until the returned function is called. */
+  holdSessionEventsForTest(): () => void {
+    let release!: () => void;
+    this.sessionEventHold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.sessionEventHold = Promise.resolve();
+      release();
+    };
+  }
+
+  /** Test mode: one request to a thread's runtime process, to drain the channel before it. */
+  async roundTripForTest(sessionRef: SessionRef): Promise<void> {
+    await this.runtimeRouter.request(sessionRef, "getSessionSchemaInfo", [sessionRef]);
+  }
+
+  /**
+   * Hands a lost process's queued messages back to the user: their texts go after the draft,
+   * each separated by a blank line, their attachments join the composer's, and the queue empties.
+   */
+  private moveQueuedMessagesToDraft(sessionRef: SessionRef): void {
+    const queued = this.getQueuedComposerMessages(sessionRef);
+    if (queued.length === 0) return;
+    const key = sessionKey(sessionRef);
+    const draft = [
+      this.sessionState.composerDraftsBySession.get(key) ?? "",
+      ...queued.map((m) => m.text),
+    ]
+      .filter((part) => part.trim())
+      .join("\n\n");
+    this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
+    const attachments = queued.flatMap((message) => message.attachments);
+    if (attachments.length > 0) {
+      const next = [
+        ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
+        ...attachments,
+      ];
+      this.sessionState.composerAttachmentsBySession.set(key, next);
+      // Saved like any composer attachment, so they survive a relaunch.
+      this.persistComposerAttachments(key, next).catch((error: unknown) =>
+        console.warn("[app-store] saving the moved queued attachments failed", error),
+      );
+    }
+    this.sessionState.queuedComposerMessagesBySession.delete(key);
+    this.sessionState.queuedComposerEditsBySession.delete(key);
+    this.emit();
+  }
+
+  /** The runtime processes now running, for tests and diagnostics. */
+  runtimeProcesses(): RuntimeProcessInfo[] {
+    return this.runtimeRouter.processes();
+  }
+
+  /** Restart pi for a busy thread's family, or Restart after the crash guard stopped restarts. */
+  restartRuntime(sessionRef: SessionRef): void {
+    this.runtimeRouter.restart(sessionRef);
+  }
+
+  /** Quit: ends every runtime process, killing a blocked one when the budget ends. */
+  shutdownRuntimes(budgetMs: number): Promise<void> {
+    return this.runtimeRouter.shutdownAll(budgetMs);
+  }
+
+  /** What each runtime process held and how a view relays to it (see DesktopExtensionViewOwner). */
+  get runtimeDriver(): RuntimeDriver {
+    return this.driver;
   }
 
   publishSelectedTranscript(): void {

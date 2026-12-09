@@ -12,15 +12,20 @@ import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
 export const proposeEpicPlanToolName = "propose_epic_plan";
 const DEFAULT_CONCURRENCY = 3;
 
-export interface WorkflowToolDeps {
-  readonly callerOf: (ctx: ExtensionContext) => SessionRef | undefined;
-  readonly loadBacklog: (caller: SessionRef) => Promise<BacklogTaskList>;
-  readonly hasWorkflow: (caller: SessionRef) => boolean;
+/** What main answers: the caller is the calling thread's ref, `ctx` is the tool's own context. */
+export interface WorkflowRuntimeBridge {
+  readonly loadBacklog: (caller: SessionRef, ctx: ExtensionContext) => Promise<BacklogTaskList>;
+  readonly hasWorkflow: (caller: SessionRef, ctx: ExtensionContext) => boolean | Promise<boolean>;
   /** Saves the approved workflow; the caller's thread becomes its workflow thread. */
   readonly approve: (
     caller: SessionRef,
     workflow: Omit<WorkflowRecord, "workspaceId" | "sessionId" | "projectWorkspaceId">,
+    ctx: ExtensionContext,
   ) => Promise<boolean>;
+}
+
+export interface WorkflowToolDeps extends WorkflowRuntimeBridge {
+  readonly callerOf: (ctx: ExtensionContext) => SessionRef | undefined;
 }
 
 interface PlanEdge {
@@ -110,7 +115,7 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const caller = deps.callerOf(ctx);
       if (!caller) return reply("This thread cannot start a workflow.");
-      if (deps.hasWorkflow(caller)) return reply("This thread already runs a workflow.");
+      if (await deps.hasWorkflow(caller, ctx)) return reply("This thread already runs a workflow.");
       const input = (params ?? {}) as Record<string, unknown>;
       const parentTask = typeof input.parent_task === "string" ? input.parent_task.trim() : "";
       const concurrency = input.concurrency ?? DEFAULT_CONCURRENCY;
@@ -121,7 +126,7 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
 
       let backlog: BacklogTaskList;
       try {
-        backlog = await deps.loadBacklog(caller);
+        backlog = await deps.loadBacklog(caller, ctx);
       } catch (error) {
         return reply(
           `The backlog could not be read: ${error instanceof Error ? error.message : String(error)}`,
@@ -158,13 +163,17 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
         return reply(
           "The user did not approve the plan. Nothing was stored. If a reply from them follows as a message, act on it. Otherwise ask what to change.",
         );
-      const stored = await deps.approve(caller, {
-        id: randomUUID(),
-        parentTask: parent.id,
-        parentTitle: parent.title,
-        concurrency,
-        nodes,
-      });
+      const stored = await deps.approve(
+        caller,
+        {
+          id: randomUUID(),
+          parentTask: parent.id,
+          parentTitle: parent.title,
+          concurrency,
+          nodes,
+        },
+        ctx,
+      );
       if (!stored) return reply("This thread already runs a workflow. Nothing was stored.");
       return reply(
         `The user approved the plan. This thread is now the workflow thread of ${parent.id}; pi-gui starts the leads and shows the board. Tell the user and end your turn.`,

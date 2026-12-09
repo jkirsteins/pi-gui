@@ -14,10 +14,11 @@ import {
 } from "electron";
 import {
   BUNDLED_CLAUDE_BRIDGE_NAME,
-  bundledClaudeBridge,
   findClaudeExecutable,
   isValidHttpBaseUrl,
 } from "@pi-gui/pi-sdk-driver";
+import { createMainHostHandlers } from "./runtime/main-host-handlers";
+import { createRuntimeSpawner } from "./runtime/spawn-runtime";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -36,7 +37,6 @@ import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
-import { createWorkflowRuntimeExtension } from "./workflows/workflow-runtime";
 import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
@@ -52,10 +52,12 @@ import {
   DESKTOP_EXTENSION_SCHEME,
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
-import { createLifecycleBuiltin, lifecycleRoot } from "./extensions/lifecycle-builtin";
+import { lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
+import { lagProbeWindowArguments, startLagProbe } from "./diagnostics/lag-probe";
+import { installLagProbeIpc } from "./diagnostics/lag-probe-ipc";
 import {
   createOrchestrationRuntimeExtension,
   createOrchestrationRuntimeTools,
@@ -134,6 +136,9 @@ const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
 const silentSessionIds = new Set<string>();
+const runtimeEntryPath = path.join(__dirname, "runtime.js");
+const signInUrlsOpened: string[] = [];
+let releaseSessionEvents: (() => void) | undefined;
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -328,6 +333,8 @@ function createTestExtensionContext(sessionRef: SessionRef): ExtensionToolContex
 const OPEN_FOLDER_MENU_ITEM_ID = "file.open-folder";
 const CHECK_FOR_UPDATES_MENU_ITEM_ID = "app.check-for-updates";
 const QUIT_FLUSH_TIMEOUT_MS = 5_000;
+// Inside the quit budget: runtimes asked to stop get this long before they are killed.
+const RUNTIME_QUIT_BUDGET_MS = 3_000;
 // Part of the quit budget above: renderers get this long to send their debounced drafts.
 const DRAFT_FLUSH_TIMEOUT_MS = 2_000;
 const composerDraftFlusher = new PendingComposerDraftFlusher(DRAFT_FLUSH_TIMEOUT_MS);
@@ -396,6 +403,7 @@ function openExternalWebUrl(url: string): boolean {
 
 /** MCP sign-in pages: any https URL, or http only on this machine (a local OAuth server). */
 function openMcpSignInUrl(url: string): void {
+  if (appTestMode) signInUrlsOpened.push(url);
   const parsed = parseExternalWebUrl(url);
   const loopback =
     parsed?.protocol === "http:" &&
@@ -535,7 +543,10 @@ function createWindow(): BrowserWindow {
       sandbox: true,
       // Keep hidden test windows responsive so Playwright exercises the same UI flows.
       backgroundThrottling: !backgroundTestMode,
-      additionalArguments: windowChromeArguments(process.platform),
+      additionalArguments: [
+        ...windowChromeArguments(process.platform),
+        ...lagProbeWindowArguments(),
+      ],
     },
   });
 
@@ -1012,6 +1023,7 @@ app
     if (!hasSingleInstanceLock) {
       return;
     }
+    startLagProbe();
 
     // On macOS, packaged builds already render the dock icon from `icon.icns`
     // in the app bundle. In dev we override the generic Electron dock icon with
@@ -1075,7 +1087,23 @@ app
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
+    const relayToRuntime = (target: SessionRef, method: string, ...params: unknown[]) =>
+      store.runtimeDriver.router
+        .request(target, method, params, { ifRunning: true })
+        .then(() => undefined);
     const extensionViews: DesktopExtensionViewOwner = new DesktopExtensionViewOwner({
+      viewRuntime: {
+        activate: (target, generation, id) =>
+          relayToRuntime(target, "views.activate", target, generation, id),
+        dispose: (target, generation, id) =>
+          relayToRuntime(target, "views.dispose", generation, id),
+        connect: (target, generation, id, connectionId) =>
+          relayToRuntime(target, "views.connect", connectionId, generation, id),
+        receive: (target, connectionId, message) =>
+          relayToRuntime(target, "views.receive", connectionId, message),
+        close: (target, connectionId, reason) =>
+          relayToRuntime(target, "views.close", connectionId, reason),
+      },
       frameDocument: extensionFrameDocument,
       hostAssets: {
         "frame-bridge.js": {
@@ -1104,77 +1132,59 @@ app
     protocol.handle(DESKTOP_EXTENSION_SCHEME, (request) =>
       extensionViews.assetResponse(request.url),
     );
-    const driverOptions: NonNullable<
-      ConstructorParameters<typeof DesktopAppStore>[0]["driverOptions"]
-    > = {
-      onTurnCaptureBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
+    const spawnRuntime = createRuntimeSpawner({
+      entryPath: runtimeEntryPath,
+      baseConfig: {
+        additionalSkillPaths: [pupSkillsDir],
+        turnCaptureTimeoutMs: TURN_CAPTURE_BACKSTOP_MS,
+        lifecycleRoot: lifecycleRoot({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
+        claudeBridgeBundled,
+        execPath: process.execPath,
+        testMode: Boolean(appTestMode),
+      },
+    });
+    const hostHandlers = createMainHostHandlers({
       // The store bounds each capture from when it starts; this only stops a stuck boundary,
       // including one waiting behind another run's capture in the same checkout.
-      turnCaptureTimeoutMs: TURN_CAPTURE_BACKSTOP_MS,
-      desktopExtensions: {
-        onChanged: (runtime) => extensionViews.replaceRuntime(runtime),
-        onInvalidated: ({ target, generation }) =>
-          extensionViews.invalidateRuntime(target, generation),
-      },
+      recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
-      additionalSkillPaths: [pupSkillsDir],
-      builtinExtensions: [
-        {
-          name: "pi-gui-thread-orchestration",
-          displayName: "Thread orchestration",
-          description: "Lets pi start, read and message other pi-gui threads",
-          factory: createOrchestrationRuntimeExtension(orchestrationRuntimeBridge),
+      views: () => extensionViews,
+      orchestration: orchestrationRuntimeBridge,
+      scheduledTasks: scheduledTaskRuntimeBridge,
+      workflows: {
+        loadBacklog: async (caller) => {
+          const result = await backlogOwner.getTasks(caller.workspaceId);
+          if (!result.ok) throw new Error(result.message);
+          return result.value;
         },
-        {
-          name: "pi-gui-scheduled-tasks",
-          displayName: "Scheduled tasks",
-          description: "Lets pi create and update local pi-gui scheduled tasks",
-          factory: createScheduledTaskRuntimeExtension(scheduledTaskRuntimeBridge, (ctx) => {
-            try {
-              return sessionRefFromExtensionContext(ctx);
-            } catch {
-              return undefined;
-            }
-          }),
-        },
-        {
-          name: "pi-gui-workflows",
-          displayName: "Epic workflows",
-          description: "Lets pi propose running a backlog parent task as a workflow",
-          factory: createWorkflowRuntimeExtension({
-            callerOf: (ctx) => {
-              try {
-                return sessionRefFromExtensionContext(ctx);
-              } catch {
-                return undefined;
-              }
-            },
-            loadBacklog: async (caller) => {
-              const result = await backlogOwner.getTasks(caller.workspaceId);
-              if (!result.ok) throw new Error(result.message);
-              return result.value;
-            },
-            hasWorkflow: (caller) => store.hasWorkflow(caller),
-            approve: (caller, workflow) => store.addWorkflow(caller, workflow),
-          }),
-        },
-        createLifecycleBuiltin(
-          lifecycleRoot({
-            isPackaged: app.isPackaged,
-            resourcesPath: process.resourcesPath,
-            appPath: app.getAppPath(),
-          }),
-        ),
-        ...(claudeBridgeBundled ? [bundledClaudeBridge()] : []),
-      ],
-    };
+        hasWorkflow: (caller) => store.hasWorkflow(caller),
+        approve: (caller, workflow) => store.addWorkflow(caller, workflow),
+      },
+      workspaceOfCaller: (caller) =>
+        store.findSessionRefByCwdAndSessionId(path.resolve(caller.cwd), caller.sessionId)
+          ?.workspaceId,
+      onDiagnostic: (source, message) => console.error("[extension-view]", source, message),
+    });
     store = new DesktopAppStore({
       userDataDir: configuredUserDataDir,
       initialWorkspacePaths: resolveInitialWorkspacePaths(),
       getWindow: () => mainWindow,
       shouldKeepSessionDialogs: (sessionRef) =>
         windowOwner?.isSessionVisibleInAnotherWindow(sessionRef) ?? false,
-      driverOptions,
+      runtime: {
+        spawn: spawnRuntime,
+        hostHandlers,
+        claudeBridgeBundled,
+        onProcessLost: (refs) => {
+          for (const ref of refs) {
+            extensionViewOwner?.dropTarget(ref).catch(() => undefined);
+          }
+        },
+      },
       onBuiltinExtensionToggled: (name) => {
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
@@ -1282,6 +1292,18 @@ app
           },
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
+          runtimeProcesses: () => store.runtimeProcesses(),
+          sessionEventsReceived: (sessionRef: SessionRef) =>
+            store.sessionEventsReceivedForTest(sessionRef),
+          holdSessionEvents: () => {
+            releaseSessionEvents = store.holdSessionEventsForTest();
+          },
+          releaseSessionEvents: () => releaseSessionEvents?.(),
+          roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
+          runtimeEntry: () => runtimeEntryPath,
+          signInUrlsOpened: () => [...signInUrlsOpened],
+          notificationsMuted: (sessionId: string) =>
+            notificationManager?.isMuted(sessionId) ?? silentSessionIds.has(sessionId),
           handleWindowActivation: () => {
             if (mainWindow) {
               windowOwner.activate(mainWindow);
@@ -1366,6 +1388,7 @@ app
       },
     });
 
+    installLagProbeIpc();
     registerDesktopIpc({
       windows: windowOwner,
       owners: {
@@ -1540,7 +1563,13 @@ app.on("before-quit", (event) => {
   // Renderers send their debounced drafts first so the store flush below includes them.
   const flush = composerDraftFlusher
     .flush(windowOwner.allWindows())
-    .then(() => Promise.all([quittingStore.flushPersistence(), extensionViewOwner?.dispose()]))
+    .then(() =>
+      Promise.all([
+        quittingStore.flushPersistence(),
+        extensionViewOwner?.dispose(),
+        quittingStore.shutdownRuntimes(RUNTIME_QUIT_BUDGET_MS),
+      ]),
+    )
     .catch((error: unknown) => {
       console.error("pi-gui: persistence flush failed during quit:", error);
     });

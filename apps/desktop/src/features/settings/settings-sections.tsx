@@ -8,6 +8,7 @@ import {
   PlugIcon,
   SettingsIcon,
   SkillIcon,
+  SparkIcon,
   SunIcon,
 } from "../../ui/icons";
 
@@ -92,6 +93,15 @@ export const SETTINGS_SECTIONS = [
     keywords: ["mcp", "mcp.json", "model context protocol", "servers", "code mode", "codemode"],
     descriptionKey: "settings.section.mcp.description",
     needsWorkspace: true,
+  },
+  {
+    id: "experimental",
+    titleKey: "settings.nav.experimental",
+    groupKey: "settings.group.experimental",
+    icon: <SparkIcon />,
+    keywords: ["experimental", "approval", "spec", "scenarios", "layout", "two panes", "folded"],
+    descriptionKey: "settings.section.experimental.description",
+    needsWorkspace: false,
   },
 ] as const satisfies readonly SettingsSectionDefinition[];
 

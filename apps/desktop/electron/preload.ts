@@ -15,6 +15,7 @@ import type {
 } from "../contracts/backlog";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { PRELOAD_DEV_RELOAD_MARKER } from "./dev-reload-preload-probe";
+import { installPreloadLagProbe } from "./diagnostics/lag-probe-preload";
 import {
   createDesktopCommandSubscription,
   desktopIpc,
@@ -107,6 +108,8 @@ if (devReloadMarkers) {
   contextBridge.exposeInMainWorld("__piDevReloadHost", devReloadMarkers);
 }
 
+const lagProbe = installPreloadLagProbe(ipcRenderer, process.argv, desktopIpc.lagProbeBatch);
+
 function subscribeIpc<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, payload: T) => listener(payload);
   ipcRenderer.on(channel, handler);
@@ -131,6 +134,7 @@ ipcRenderer.on(desktopIpc.appCommand, (_event, command: PiDesktopCommand) => {
 });
 
 contextBridge.exposeInMainWorld("piApp", {
+  ...(lagProbe ? { lagProbe } : {}),
   platform: process.platform,
   drawsWindowControls: process.argv.includes(drawWindowControlsArgument),
   versions: process.versions,
@@ -328,6 +332,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.beginScheduledTaskInterview) as Promise<DesktopAppState>,
   cancelCurrentRun: () =>
     ipcRenderer.invoke(desktopIpc.cancelCurrentRun) as Promise<DesktopAppState>,
+  restartRuntime: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.restartRuntime, target) as Promise<void>,
   setActiveView: (view: AppView) =>
     ipcRenderer.invoke(desktopIpc.setActiveView, view) as Promise<DesktopAppState>,
   setSidebarCollapsed: (collapsed: boolean) =>

@@ -298,4 +298,11 @@ export const zhCN: Partial<Messages> = {
   "settings.common.remove": "移除",
   "settings.common.edit": "编辑",
   "settings.common.cancel": "取消",
+  "runtime.starting": "正在启动 pi...",
+  "runtime.restarting": "正在重启 pi...",
+  "runtime.busy": "pi 正忙",
+  "runtime.restartPi": "重启 pi",
+  "runtime.stoppedUnexpectedly": "pi 意外停止",
+  "runtime.crashLoop": "pi 运行时不断崩溃",
+  "runtime.restart": "重启",
 };

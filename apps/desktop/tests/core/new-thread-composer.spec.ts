@@ -331,6 +331,8 @@ test("new thread starts once when Enter is pressed twice before it opens", async
 
     const composer = window.getByTestId("new-thread-composer");
     await composer.fill("start exactly one thread");
+    // The models arrive from the workspace runtime after the window opens.
+    await expect(window.getByRole("button", { name: "Start thread" })).toBeEnabled();
     // Both key presses land before the first start returns, as a fast double Enter does.
     await composer.evaluate((element) => {
       for (let press = 0; press < 2; press += 1) {

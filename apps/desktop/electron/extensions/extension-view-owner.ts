@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { createFacetHost, type FacetHost } from "@earendil-works/chord";
-import type { DesktopViewDeclaration } from "@pi-gui/extension-ui";
+import type { WireViewDeclaration } from "@pi-gui/pi-sdk-driver";
 import type { DesktopHostAction } from "@pi-gui/extension-ui/browser";
-import { createChordServerConnection } from "@pi-gui/extension-ui/transport";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { DesktopExtensionViewInfo } from "../../contracts/extension-views";
 import {
@@ -24,7 +22,7 @@ export interface DesktopExtensionRuntimeInput {
   readonly target: SessionRef;
   readonly generation: string;
   readonly extensions: readonly LoadedDesktopExtensionSource[];
-  readonly declarations: readonly DesktopViewDeclaration[];
+  readonly declarations: readonly WireViewDeclaration[];
 }
 
 export interface DesktopExtensionConnectionContext {
@@ -41,7 +39,22 @@ export interface DesktopExtensionHostAsset {
   readonly contentType: string;
 }
 
+/** How main reaches view backends, which run in the thread's runtime process. */
+export interface DesktopViewRuntime {
+  activate(target: SessionRef, generation: string, declarationId: string): Promise<void>;
+  dispose(target: SessionRef, generation: string, declarationId: string): Promise<void>;
+  connect(
+    target: SessionRef,
+    generation: string,
+    declarationId: string,
+    connectionId: string,
+  ): Promise<void>;
+  receive(target: SessionRef, connectionId: string, message: unknown): Promise<void>;
+  close(target: SessionRef, connectionId: string, reason: string): Promise<void>;
+}
+
 export interface DesktopExtensionViewOwnerOptions {
+  readonly viewRuntime: DesktopViewRuntime;
   readonly frameDocument: (input: {
     readonly connectionId: string;
     readonly frontendUrl: string;
@@ -60,18 +73,18 @@ interface RuntimeEntry {
   readonly target: SessionRef;
   readonly generation: string;
   readonly views: Map<string, ViewEntry>;
-  readonly pending: Map<DesktopViewDeclaration, Promise<void>>;
-  readonly activating: Map<string, DesktopViewDeclaration>;
-  desired: ReadonlySet<DesktopViewDeclaration>;
+  readonly pending: Map<string, Promise<void>>;
+  readonly activating: Map<string, string>;
+  desired: ReadonlySet<string>;
   alive: boolean;
 }
 
 interface ViewEntry {
-  readonly declaration: DesktopViewDeclaration;
+  readonly declaration: WireViewDeclaration;
   readonly source: DesktopExtensionSourceIdentity;
+  /** Present once the runtime activated the backend and the assets passed their checks. */
   readonly assets?: ValidatedDesktopExtensionSource;
   readonly info: DesktopExtensionViewInfo;
-  readonly host?: FacetHost;
 }
 
 interface ConnectionEntry {
@@ -80,7 +93,6 @@ interface ConnectionEntry {
   readonly view: ViewEntry;
   readonly assets: ValidatedDesktopExtensionSource;
   readonly send: (message: unknown) => void;
-  readonly transport: ReturnType<typeof createChordServerConnection>;
 }
 
 function messageOf(error: unknown): string {
@@ -91,15 +103,12 @@ function viewKey(extensionId: string, viewId: string): string {
   return `${extensionId}:${viewId}`;
 }
 
-function validateDeclaration(declaration: DesktopViewDeclaration): void {
+function validateDeclaration(declaration: WireViewDeclaration): void {
   if (!/^[a-z][a-z0-9._-]{0,63}$/.test(declaration.id)) {
     throw new Error("Desktop view ID must be a lowercase identifier of at most 64 characters");
   }
   if (!declaration.title.trim() || declaration.title.length > 120) {
     throw new Error("Desktop view title must be 1–120 characters");
-  }
-  if (typeof declaration.backend !== "function") {
-    throw new Error("Desktop view must declare a backend facet factory");
   }
 }
 
@@ -132,7 +141,7 @@ export class DesktopExtensionViewOwner {
         views: new Map(),
         pending: new Map(),
         activating: new Map(),
-        desired: new Set(input.declarations),
+        desired: new Set(input.declarations.map((declaration) => declaration.declarationId)),
         alive: true,
       };
       this.runtimes.set(key, runtime);
@@ -142,29 +151,37 @@ export class DesktopExtensionViewOwner {
         });
     }
     if (!runtime.alive) return;
-    const declarations = new Set(input.declarations);
-    runtime.desired = declarations;
+    const declarations = new Map(
+      input.declarations.map((declaration) => [declaration.declarationId, declaration]),
+    );
+    runtime.desired = new Set(declarations.keys());
     for (const [registeredKey, view] of runtime.views) {
-      if (declarations.has(view.declaration)) continue;
+      if (declarations.has(view.declaration.declarationId)) continue;
       runtime.views.delete(registeredKey);
       this.closeViewConnections(runtime, view, "Extension view was removed");
-      if (view.host)
-        view.host.dispose().catch((error: unknown) => {
-          this.options.onDiagnostic?.(runtime.target, view.source.sourcePath, messageOf(error));
-        });
+      if (view.assets) {
+        this.options.viewRuntime
+          .dispose(runtime.target, runtime.generation, view.declaration.declarationId)
+          .catch((error: unknown) => {
+            this.options.onDiagnostic?.(runtime.target, view.source.sourcePath, messageOf(error));
+          });
+      }
     }
     const activations: Promise<void>[] = [];
-    for (const declaration of declarations) {
-      if ([...runtime.views.values()].some((view) => view.declaration === declaration)) continue;
-      const pending = runtime.pending.get(declaration);
+    for (const declaration of declarations.values()) {
+      const id = declaration.declarationId;
+      if ([...runtime.views.values()].some((view) => view.declaration.declarationId === id)) {
+        continue;
+      }
+      const pending = runtime.pending.get(id);
       if (pending) {
         activations.push(pending);
         continue;
       }
       const activation = this.activateView(runtime, declaration, input.extensions).finally(() => {
-        runtime.pending.delete(declaration);
+        runtime.pending.delete(id);
       });
-      runtime.pending.set(declaration, activation);
+      runtime.pending.set(id, activation);
       activations.push(activation);
     }
     await Promise.all(activations);
@@ -192,7 +209,7 @@ export class DesktopExtensionViewOwner {
   ): Promise<{ readonly connectionId: string; readonly frameUrl: string }> {
     const runtime = this.runtimes.get(sessionKey(input.target));
     const view = runtime?.views.get(viewKey(input.extensionId, input.viewId));
-    if (!runtime?.alive || !view?.host || !view.assets) {
+    if (!runtime?.alive || !view?.assets) {
       throw new Error(view?.info.error ?? "Desktop extension view is unavailable");
     }
     const connectionId = randomUUID();
@@ -204,29 +221,24 @@ export class DesktopExtensionViewOwner {
       extensionId: input.extensionId,
       viewId: input.viewId,
     };
-    const transport = createChordServerConnection({
-      provider: view.host.services,
-      send: (message) => {
-        if (!this.connections.has(connectionId)) return;
-        try {
-          send(message);
-        } catch {
-          this.closeConnection(connectionId, input.senderId);
-        }
-      },
-      onError: (error) => {
-        this.options.onDiagnostic?.(runtime.target, view.source.sourcePath, messageOf(error));
-        this.closeConnection(connectionId, input.senderId);
-      },
-    });
     this.connections.set(connectionId, {
       context,
       runtime,
       view,
       assets: view.assets,
       send,
-      transport,
     });
+    try {
+      await this.options.viewRuntime.connect(
+        runtime.target,
+        runtime.generation,
+        view.declaration.declarationId,
+        connectionId,
+      );
+    } catch (error) {
+      this.connections.delete(connectionId);
+      throw error;
+    }
     return { connectionId, frameUrl: `${DESKTOP_EXTENSION_SCHEME}://${connectionId}/` };
   }
 
@@ -237,7 +249,7 @@ export class DesktopExtensionViewOwner {
 
   async receive(connectionId: string, senderId: number, message: unknown): Promise<void> {
     const connection = this.requireConnection(connectionId, senderId);
-    await connection.transport.receive(message);
+    await this.options.viewRuntime.receive(connection.runtime.target, connectionId, message);
     if (
       typeof message === "object" &&
       message !== null &&
@@ -263,6 +275,40 @@ export class DesktopExtensionViewOwner {
     if (connection.context.senderId !== senderId)
       throw new Error("Desktop view connection belongs to another window");
     this.close(connection, "Desktop view was closed");
+  }
+
+  /** A message the runtime's backend sends to a frame. */
+  deliverFromRuntime(connectionId: string, message: unknown): void {
+    const connection = this.connections.get(connectionId);
+    if (!connection) return;
+    try {
+      connection.send(message);
+    } catch {
+      this.close(connection, "Desktop view was closed");
+    }
+  }
+
+  /** The runtime's transport for a frame failed. */
+  connectionFailed(connectionId: string, message: string): void {
+    const connection = this.connections.get(connectionId);
+    if (!connection) return;
+    this.options.onDiagnostic?.(
+      connection.runtime.target,
+      connection.view.source.sourcePath,
+      message,
+    );
+    this.close(connection, "Desktop view was closed");
+  }
+
+  /** The runtime process that hosted `target` is gone; its views and connections are too. */
+  async dropTarget(target: SessionRef): Promise<void> {
+    const key = sessionKey(target);
+    const runtime = this.runtimes.get(key);
+    if (!runtime) return;
+    this.runtimes.delete(key);
+    const disposal = this.disposeRuntime(runtime);
+    this.publish(target);
+    await disposal;
   }
 
   closeSender(senderId: number): void {
@@ -362,7 +408,7 @@ export class DesktopExtensionViewOwner {
 
   private async activateView(
     runtime: RuntimeEntry,
-    declaration: DesktopViewDeclaration,
+    declaration: WireViewDeclaration,
     extensions: readonly LoadedDesktopExtensionSource[],
   ): Promise<void> {
     let source: DesktopExtensionSourceIdentity | undefined;
@@ -371,35 +417,40 @@ export class DesktopExtensionViewOwner {
     try {
       validateDeclaration(declaration);
       source = await validateDesktopExtensionIdentity(declaration.source, extensions);
-      if (!runtime.alive || !runtime.desired.has(declaration)) return;
+      if (!runtime.alive || !runtime.desired.has(declaration.declarationId)) return;
       key = viewKey(source.extensionId, declaration.id);
       const pendingDeclaration = runtime.activating.get(key);
       if (runtime.views.has(key) || (pendingDeclaration && runtime.desired.has(pendingDeclaration)))
         throw new Error("Duplicate desktop view ID in one extension");
       // A removed registration cannot reserve its ID while authored activation is still pending.
-      runtime.activating.set(key, declaration);
+      runtime.activating.set(key, declaration.declarationId);
       reserved = true;
       const assets = await validateDesktopExtensionFrontend(source, declaration.frontend);
-      if (!runtime.alive || !runtime.desired.has(declaration)) return;
-      const activation = createFacetHost({
-        facets: [declaration.backend()],
-        onError: (error) =>
-          this.options.onDiagnostic?.(runtime.target, declaration.source, messageOf(error)),
-      });
+      if (!runtime.alive || !runtime.desired.has(declaration.declarationId)) return;
+      const activation = this.options.viewRuntime.activate(
+        runtime.target,
+        runtime.generation,
+        declaration.declarationId,
+      );
       let expired = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      // Chord activation is cooperative. A late result still owns resources and must be disposed.
+      // Activation is cooperative. A late result still owns resources and must be disposed.
       void activation
-        .then((host) => {
-          if (expired) return host.dispose();
+        .then(() => {
+          if (expired) {
+            return this.options.viewRuntime.dispose(
+              runtime.target,
+              runtime.generation,
+              declaration.declarationId,
+            );
+          }
         })
         .catch((error: unknown) => {
           if (expired)
             this.options.onDiagnostic?.(runtime.target, declaration.source, messageOf(error));
         });
-      let host: FacetHost;
       try {
-        host = await Promise.race([
+        await Promise.race([
           activation,
           new Promise<never>((_resolve, reject) => {
             timer = setTimeout(() => {
@@ -414,15 +465,18 @@ export class DesktopExtensionViewOwner {
       } finally {
         if (timer) clearTimeout(timer);
       }
-      if (!runtime.alive || !runtime.desired.has(declaration)) {
-        await host.dispose();
+      if (!runtime.alive || !runtime.desired.has(declaration.declarationId)) {
+        await this.options.viewRuntime.dispose(
+          runtime.target,
+          runtime.generation,
+          declaration.declarationId,
+        );
         return;
       }
       runtime.views.set(key, {
         declaration,
         source,
         assets,
-        host,
         info: {
           id: declaration.id,
           extensionId: source.extensionId,
@@ -436,7 +490,7 @@ export class DesktopExtensionViewOwner {
       this.options.onDiagnostic?.(runtime.target, declaration.source, message);
       if (
         runtime.alive &&
-        runtime.desired.has(declaration) &&
+        runtime.desired.has(declaration.declarationId) &&
         source &&
         key &&
         !runtime.views.has(key) &&
@@ -456,7 +510,7 @@ export class DesktopExtensionViewOwner {
         });
       }
     } finally {
-      if (key && reserved && runtime.activating.get(key) === declaration)
+      if (key && reserved && runtime.activating.get(key) === declaration.declarationId)
         runtime.activating.delete(key);
       if (runtime.alive) this.publish(runtime.target);
     }
@@ -473,7 +527,9 @@ export class DesktopExtensionViewOwner {
 
   private close(connection: ConnectionEntry, reason: string): void {
     this.connections.delete(connection.context.connectionId);
-    connection.transport.close(reason);
+    this.options.viewRuntime
+      .close(connection.runtime.target, connection.context.connectionId, reason)
+      .catch(() => undefined);
     try {
       connection.send({ type: "closed", reason });
     } catch {
@@ -495,9 +551,17 @@ export class DesktopExtensionViewOwner {
         this.close(connection, "Pi extension runtime was replaced");
     }
     await Promise.allSettled(runtime.pending.values());
-    const hosts = [...runtime.views.values()].flatMap(({ host }) => (host ? [host] : []));
+    const activated = [...runtime.views.values()].filter(({ assets }) => assets);
     runtime.views.clear();
-    const results = await Promise.allSettled(hosts.map((host) => host.dispose()));
+    const results = await Promise.allSettled(
+      activated.map(({ declaration }) =>
+        this.options.viewRuntime.dispose(
+          runtime.target,
+          runtime.generation,
+          declaration.declarationId,
+        ),
+      ),
+    );
     for (const result of results) {
       if (result.status === "rejected")
         this.options.onDiagnostic?.(runtime.target, "desktop-view", messageOf(result.reason));

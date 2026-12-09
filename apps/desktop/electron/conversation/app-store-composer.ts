@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parseShellCommand, sessionKey, shellDraftMode } from "@pi-gui/session-driver";
 import type { SessionConfig, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
   ComposerAttachment,
@@ -51,7 +51,7 @@ type ConversationMutableState = Pick<
 >;
 
 type ConversationDriver = Pick<
-  PiSdkDriver,
+  RuntimeDriver,
   | "cancelCurrentRun"
   | "compactSession"
   | "reloadSession"
@@ -510,6 +510,11 @@ async function submitComposerToSession(
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const key = sessionKey(sessionRef);
+  // The user's submit waits for the thread's process, so its session commands are known and a
+  // slash command runs once it is ready.
+  if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
+    await store.ensureSessionReady(sessionRef);
+  }
   const runtime = store.runtimeForWorkspace(sessionRef.workspaceId);
   const sessionCommands =
     store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)) ?? [];

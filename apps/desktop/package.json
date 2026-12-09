@@ -36,6 +36,8 @@
     "test:e2e:native": "pnpm build && cross-env PI_APP_TEST_MODE=foreground pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/native",
     "test:e2e:live": "node scripts/require-live-auth.mjs && pnpm build && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/live",
     "test:dev:reload": "cross-env PI_APP_DEV_RELOAD_MARKERS=1 PI_APP_OPEN_DEVTOOLS=0 pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/dev/dev-reload.spec.ts",
+    "lag-report": "jiti scripts/lag-probe/report-cli.ts",
+    "perf:lag-workload": "jiti scripts/lag-probe/workload-cli.ts",
     "demo:product-media": "pnpm run build && pnpm --dir ../.. exec playwright test -c apps/desktop/scripts/product-media/playwright.config.ts",
     "demo:showcase-captures": "pnpm run build && jiti scripts/capture-showcase.mts",
     "test:core:navigation": "pnpm build && cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/navigation.spec.ts",
@@ -91,6 +93,7 @@
     "test:prod:packaged-mcp-status": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-mcp-status.spec.ts",
     "test:prod:packaged-claude-bridge": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-claude-bridge.spec.ts",
     "test:prod:packaged-lifecycle": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-lifecycle.spec.ts",
+    "test:prod:packaged-lag-probe": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-lag-probe.spec.ts",
     "test:prod:packaged-terminal": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-terminal.spec.ts",
     "test:prod:notification-onboarding": "pnpm run build && electron-builder --mac --dir --publish never -c.directories.output=release-notification-onboarding && cross-env PI_APP_TEST_MODE=background PI_APP_TEST_RELEASE_DIR=release-notification-onboarding pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/notification-onboarding-packaged.spec.ts",
     "test:prod:notification-settings": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/notification-settings-packaged.spec.ts",
@@ -100,7 +103,8 @@
     "test:prod:open-folder-real": "pnpm build && cross-env PI_APP_TEST_MODE=foreground pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/open-folder-real.spec.ts",
     "test:live:parallel": "node scripts/require-live-auth.mjs && pnpm build && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/live/parallel-provider-runs.spec.ts",
     "test:perf:parallel-children": "cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm run test:e2e:runner -- apps/desktop/tests/perf/parallel-children-profile.spec.ts",
-    "test:perf:scroll": "cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm run test:e2e:runner -- apps/desktop/tests/perf/streaming-profile.spec.ts --grep \"paced wheel\" --repeat-each=3"
+    "test:perf:scroll": "cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm run test:e2e:runner -- apps/desktop/tests/perf/streaming-profile.spec.ts --grep \"paced wheel\" --repeat-each=3",
+    "test:prod:packaged-runtime": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-runtime-process.spec.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.129.0",
