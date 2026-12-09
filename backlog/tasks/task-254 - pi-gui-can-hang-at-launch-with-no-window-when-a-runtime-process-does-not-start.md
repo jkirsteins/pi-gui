@@ -1,10 +1,10 @@
 ---
 id: TASK-254
 title: pi-gui can hang at launch with no window when a runtime process does not start
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-08T18:58:41Z'
-updated_date: '2026-12-08T19:50:25Z'
+updated_date: '2026-12-09T09:18:35Z'
 labels:
   - desktop
   - runtime
@@ -41,4 +41,6 @@ The window must never wait on a pi runtime process: it should open at once and s
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-08: folded into TASK-147's simplified design (the window never waits for pi). Close this task when PR #49 merges with that scenario.
+
+2026-12-09: closed by TASK-147 (PR #49, merge 9f78a651): the window opens at once, shows Starting pi... and quits before pi starts. The bounded wait with Retry is TASK-256.
 <!-- SECTION:NOTES:END -->
