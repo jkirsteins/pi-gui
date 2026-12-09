@@ -32,3 +32,19 @@ Read `design.md` first. It names every file, function, signature and command. Wr
 
 - [x] 7.1 Run every scenario's "Verified by" command of this change, `pnpm --filter @pi-gui/desktop build && pnpm --filter @pi-gui/desktop exec node scripts/run-core-spec.mjs apps/desktop/tests/core/task-done-stand-down.spec.ts` (its fake `gh` now also meets the new owner), `openspec validate track-task-pull-requests --strict`, and the baseline checks in `docs/ci-baseline.md` (including `check:architecture` and `test:guards`). Verify they all pass.
 - [x] 7.2 Check that the diff touches no file under `apps/desktop/src/` (no renderer change). Review the diff for unused code, duplicate paths and abstractions the design does not name. Simplify, rerun the affected checks, commit and push.
+
+## Review fix round 1
+
+Each task is planned in full in `design.md`, section "Review fix round 1". Write each new or changed test first and see it fail where the plan says it fails.
+
+- [x] R1.1 A new created URL calls `onChanged` when it changes the folder's list (design R1.1; new test "a new created url is published as unknown at once").
+- [x] R1.2 Created URLs are recorded for any folder; recording one in a folder that is not yet a unit calls `onChanged` (design R1.2; new test "a pull request created before its folder is tracked is kept").
+- [x] R1.3 `pump()` skips paths that are no longer units with `refresh: true`, and resolves idle waiters itself (design R1.3; new test "a folder that is no longer looked up starts no lookup").
+- [x] R1.4 `decodeSavedFile` validates URLs, branch, times, folder paths and pull request keys (design R1.4; new test "an invalid saved file turns the owner off").
+- [x] R1.5 A view in gh's spelling of the URL is accepted, and the created URL takes that spelling (design R1.5; new test "a created pull request is kept under gh's spelling of its url").
+- [x] R1.6 The branch-and-created test checks the exact `gh pr list` args and gets the branch items in reverse order (design R1.6).
+- [x] R1.7 The unknown-until test checks that the first view ran (design R1.7).
+- [x] R1.8 The refresh-triggers test uses Node's mock timers with exact times (design R1.8).
+- [x] R1.9 Run the checks in design "R1 verification", then commit and push.
+
+Refuted findings: none.

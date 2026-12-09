@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mock } from "node:test";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import { expect, test } from "@playwright/test";
 import { createdPullRequestUrls } from "../../electron/pull-requests/created-urls";
@@ -164,11 +165,15 @@ test("a task is unknown until its lookups succeed", async () => {
   created(owner, FOLDER, W42);
   await owner.idle();
   seen.push(owner.pullRequestsFor(FOLDER));
+  expect(fake.viewCalls().map((call) => call.args)).toEqual([
+    ["pr", "view", W42, "--json", "number,url,state,isDraft"],
+  ]);
 
   fake.answers.views.set(W42, prJson(W42, "OPEN"));
   owner.observe(FOLDER, runEnd);
   await owner.idle();
   seen.push(owner.pullRequestsFor(FOLDER));
+  expect(fake.viewCalls()).toHaveLength(2);
 
   expect(seen).toEqual([undefined, [], undefined, [record(W42, "open")]]);
   owner.dispose();
@@ -191,13 +196,27 @@ test("a failed refresh keeps the last known list", async () => {
 
 test("branch and created pull requests are listed with their own states", async () => {
   const fake = fakeCommands();
-  fake.answers.list = [prJson(W7, "MERGED"), prJson(W8, "OPEN", true)];
+  fake.answers.list = [prJson(W8, "OPEN", true), prJson(W7, "MERGED")];
   fake.answers.views.set(D3, prJson(D3, "CLOSED", true));
   const { owner } = await makeOwner({ run: fake.run });
-  owner.setUnits([{ path: FOLDER, refresh: true }]);
   created(owner, FOLDER, W8, "a");
   created(owner, FOLDER, D3, "b");
+  owner.setUnits([{ path: FOLDER, refresh: true }]);
   await owner.idle();
+  expect(fake.listCalls().map((call) => call.args)).toEqual([
+    [
+      "pr",
+      "list",
+      "--head",
+      "pi/ship",
+      "--state",
+      "all",
+      "--limit",
+      "100",
+      "--json",
+      "number,url,state,isDraft",
+    ],
+  ]);
   expect(owner.pullRequestsFor(FOLDER)).toEqual([
     record(D3, "closed"),
     record(W7, "merged"),
@@ -229,30 +248,53 @@ test("saved results are known at launch", async () => {
   next.owner.dispose();
 });
 
+function mockClock() {
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 0 });
+  return {
+    tick: (ms: number) => mock.timers.tick(ms),
+    flush: () => new Promise((resolve) => setImmediate(resolve)),
+  };
+}
+
 test("refresh triggers", async () => {
+  const { tick, flush } = mockClock();
   const fake = fakeCommands();
   fake.answers.views.set(W42, prJson(W42, "OPEN"));
-  const startedAt = Date.now();
   const { owner } = await makeOwner({ run: fake.run, periodMs: 1500, minGapMs: 500 });
-  owner.setUnits([{ path: FOLDER, refresh: true }]);
-  await owner.idle();
-  const launchAt = fake.listCalls()[0]!.at;
-  for (let i = 0; i < 3; i += 1) {
-    owner.observe(FOLDER, runEnd);
-    await wait(30);
+  try {
+    owner.setUnits([{ path: FOLDER, refresh: true }]);
+    await owner.idle();
+    expect(fake.listCalls().map((call) => call.at)).toEqual([0]);
+
+    for (let i = 0; i < 3; i += 1) owner.observe(FOLDER, runEnd);
+    tick(499);
+    await flush();
+    expect(fake.listCalls()).toHaveLength(1);
+    tick(1);
+    await flush();
+    await owner.idle();
+    expect(fake.listCalls().map((call) => call.at)).toEqual([0, 500]);
+
+    created(owner, FOLDER, W42);
+    await owner.idle();
+    expect(fake.listCalls().map((call) => call.at)).toEqual([0, 500, 500]);
+
+    tick(999);
+    await flush();
+    expect(fake.listCalls()).toHaveLength(3);
+    tick(1);
+    await flush();
+    await owner.idle();
+    expect(fake.listCalls().map((call) => call.at)).toEqual([0, 500, 500, 1500]);
+
+    tick(500);
+    await flush();
+    await owner.idle();
+    expect(fake.listCalls()).toHaveLength(4);
+  } finally {
+    owner.dispose();
+    mock.timers.reset();
   }
-  await expect.poll(() => fake.listCalls().length).toBe(2);
-  expect(fake.listCalls()[1]!.at - launchAt).toBeGreaterThanOrEqual(498);
-  await owner.idle();
-  const createdAt = Date.now();
-  created(owner, FOLDER, W42);
-  await owner.idle();
-  expect(fake.listCalls()).toHaveLength(3);
-  expect(fake.listCalls()[2]!.at - createdAt).toBeLessThan(200);
-  await wait(startedAt + 2000 - Date.now());
-  expect(fake.listCalls()).toHaveLength(4);
-  expect(fake.listCalls()[3]!.at - startedAt).toBeGreaterThanOrEqual(1490);
-  owner.dispose();
 });
 
 test("lookups are bounded", async () => {
@@ -276,5 +318,127 @@ test("lookups are bounded", async () => {
   expect(fake.listCalls()).toHaveLength(listsBefore + 1);
   expect(fake.viewCalls()).toHaveLength(1);
   expect(fake.answers.maxInFlight).toBeLessThanOrEqual(2);
+  owner.dispose();
+});
+
+test("a new created url is published as unknown at once", async () => {
+  const fake = fakeCommands();
+  fake.answers.list = [];
+  let changes = 0;
+  const { owner } = await makeOwner({ run: fake.run, onChanged: () => (changes += 1) });
+  owner.setUnits([{ path: FOLDER, refresh: true }]);
+  await owner.idle();
+  expect(owner.pullRequestsFor(FOLDER)).toEqual([]);
+  const before = changes;
+  fake.answers.views.set(W42, "fail");
+  created(owner, FOLDER, W42);
+  expect(changes).toBe(before + 1);
+  expect(owner.pullRequestsFor(FOLDER)).toBeUndefined();
+  await owner.idle();
+  expect(owner.pullRequestsFor(FOLDER)).toBeUndefined();
+  owner.dispose();
+});
+
+test("a pull request created before its folder is tracked is kept", async () => {
+  const fake = fakeCommands();
+  fake.answers.list = [];
+  fake.answers.views.set(W42, prJson(W42, "OPEN"));
+  let changes = 0;
+  const { owner } = await makeOwner({ run: fake.run, onChanged: () => (changes += 1) });
+  created(owner, FOLDER, W42);
+  expect(changes).toBe(1);
+  expect(fake.calls).toEqual([]);
+  expect(owner.pullRequestsFor(FOLDER)).toBeUndefined();
+  owner.setUnits([{ path: FOLDER, refresh: true }]);
+  await owner.idle();
+  expect(owner.pullRequestsFor(FOLDER)).toEqual([record(W42, "open")]);
+  expect(fake.viewCalls()).toHaveLength(1);
+  owner.dispose();
+});
+
+test("a folder that is no longer looked up starts no lookup", async () => {
+  const { tick, flush } = mockClock();
+  try {
+    const fake = fakeCommands();
+    fake.answers.list = [];
+    const { owner } = await makeOwner({ run: fake.run, minGapMs: 500 });
+    owner.setUnits([{ path: FOLDER, refresh: true }]);
+    await owner.idle();
+    expect(fake.listCalls()).toHaveLength(1);
+    owner.observe(FOLDER, runEnd);
+    owner.setUnits([{ path: FOLDER, refresh: false }]);
+    tick(500);
+    await flush();
+    await owner.idle();
+    expect(fake.listCalls()).toHaveLength(1);
+    owner.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+
+  const fake = fakeCommands();
+  fake.answers.list = [];
+  const { owner } = await makeOwner({ run: fake.run });
+  const unit = (n: number) => ({ path: `/tasks/t${n}`, refresh: true });
+  owner.setUnits([unit(1), unit(2), unit(3)]);
+  owner.setUnits([unit(1), unit(2)]);
+  await owner.idle();
+  expect(fake.calls.map((call) => call.cwd)).not.toContain("/tasks/t3");
+  expect(fake.listCalls()).toHaveLength(2);
+  owner.dispose();
+});
+
+test("an invalid saved file turns the owner off", async () => {
+  const at = "2026-12-09T10:00:00.000Z";
+  const files = [
+    { version: 1, folders: { [FOLDER]: { createdUrls: ["not-a-pr-url"] } }, pullRequests: {} },
+    {
+      version: 1,
+      folders: {
+        [FOLDER]: {
+          createdUrls: [],
+          branchLookup: { branch: "", urls: [], checkedAt: "not-a-date" },
+        },
+      },
+      pullRequests: {},
+    },
+    {
+      version: 1,
+      folders: {},
+      pullRequests: {
+        [W7]: { repository: "acme/widgets", number: 8, state: "open", checkedAt: at },
+      },
+    },
+  ];
+  for (const file of files) {
+    const userDataDir = await mkdtemp(join(tmpdir(), "pi-pr-owner-"));
+    const bytes = JSON.stringify(file);
+    await writeFile(join(userDataDir, "pull-requests.json"), bytes);
+    const fake = fakeCommands();
+    fake.answers.list = [];
+    const { owner } = await makeOwner({ run: fake.run, userDataDir });
+    owner.setUnits([{ path: FOLDER, refresh: true }]);
+    await owner.idle();
+    expect(owner.pullRequestsFor(FOLDER)).toBeUndefined();
+    expect(fake.calls).toEqual([]);
+    expect(await readFile(join(userDataDir, "pull-requests.json"), "utf8")).toBe(bytes);
+    owner.dispose();
+  }
+});
+
+test("a created pull request is kept under gh's spelling of its url", async () => {
+  const W42_CASE = "https://github.com/acme/Widgets/pull/42";
+  const fake = fakeCommands();
+  fake.answers.list = [];
+  fake.answers.views.set(W42_CASE, prJson(W42, "OPEN"));
+  const { owner } = await makeOwner({ run: fake.run });
+  owner.setUnits([{ path: FOLDER, refresh: true }]);
+  created(owner, FOLDER, W42_CASE);
+  await owner.idle();
+  expect(owner.pullRequestsFor(FOLDER)).toEqual([record(W42, "open")]);
+  fake.answers.list = [prJson(W42, "OPEN")];
+  owner.observe(FOLDER, runEnd);
+  await owner.idle();
+  expect(owner.pullRequestsFor(FOLDER)).toEqual([record(W42, "open")]);
   owner.dispose();
 });

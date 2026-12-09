@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import type { PullRequestRecord, PullRequestState } from "../../contracts/pull-requests";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
 import { isolatedGitEnvironment } from "../platform/files/git-environment";
-import { createdPullRequestUrls, parsePullRequestUrl } from "./created-urls";
+import { createdPullRequestUrls, parsePullRequestUrl, runsGhPrCreate } from "./created-urls";
 import type { PullRequestUnit } from "./units";
 
 export type CommandRun = (
@@ -143,18 +143,21 @@ export class PullRequestOwner {
   }
 
   observe(path: string, event: SessionDriverEvent): void {
-    const unit = this.units.get(path);
-    if (!this.usable || !unit) return;
+    if (!this.usable) return;
     if (event.type === "toolStarted") {
       const command = commandOf(event.toolName, event.input);
-      if (command !== undefined) this.pendingCommands.set(`${path}\n${event.callId}`, command);
+      if (command !== undefined && runsGhPrCreate(command))
+        this.pendingCommands.set(`${path}\n${event.callId}`, command);
     } else if (event.type === "toolFinished") {
       const key = `${path}\n${event.callId}`;
       const command = this.pendingCommands.get(key);
       if (command === undefined) return;
       this.pendingCommands.delete(key);
       this.recordCreated(path, createdPullRequestUrls(command, outputText(event.output)));
-    } else if ((event.type === "runCompleted" || event.type === "runFailed") && unit.refresh) {
+    } else if (
+      (event.type === "runCompleted" || event.type === "runFailed") &&
+      this.units.get(path)?.refresh
+    ) {
       this.queueAfterRun(path);
     }
   }
@@ -169,8 +172,14 @@ export class PullRequestOwner {
     const entry = this.folderEntry(path);
     const fresh = urls.filter((url) => !entry.createdUrls.includes(url));
     if (fresh.length === 0) return;
+    const before = JSON.stringify(this.pullRequestsFor(path));
     entry.createdUrls.push(...fresh);
     this.save().catch(warnSave);
+    if (!this.units.has(path)) {
+      this.options.onChanged();
+      return;
+    }
+    if (JSON.stringify(this.pullRequestsFor(path)) !== before) this.options.onChanged();
     if (this.units.get(path)?.refresh) this.enqueue(path);
   }
 
@@ -202,6 +211,7 @@ export class PullRequestOwner {
   private pump(): void {
     while (this.running.size < MAX_PARALLEL_REFRESHES && this.queue.length > 0) {
       const path = this.queue.shift()!;
+      if (!this.units.get(path)?.refresh) continue;
       this.running.add(path);
       this.refresh(path)
         .catch((error: unknown) =>
@@ -211,12 +221,12 @@ export class PullRequestOwner {
           this.running.delete(path);
           if (this.rerun.delete(path)) this.enqueue(path);
           this.pump();
-          if (this.queue.length === 0 && this.running.size === 0) {
-            const waiters = this.idleWaiters;
-            this.idleWaiters = [];
-            for (const resolve of waiters) resolve();
-          }
         });
+    }
+    if (this.queue.length === 0 && this.running.size === 0) {
+      const waiters = this.idleWaiters;
+      this.idleWaiters = [];
+      for (const resolve of waiters) resolve();
     }
   }
 
@@ -264,9 +274,15 @@ export class PullRequestOwner {
       try {
         const item = parsePullRequestItem(
           JSON.parse(await this.run("gh", ["pr", "view", url, "--json", VIEW_FIELDS], path)),
-          url,
         );
-        this.known.set(url, { ...item.known, checkedAt: new Date().toISOString() });
+        if (item.known.number !== parsePullRequestUrl(url)?.number)
+          throw new Error("wrong pull request");
+        if (item.url !== url) {
+          const at = entry.createdUrls.indexOf(url);
+          if (entry.createdUrls.includes(item.url)) entry.createdUrls.splice(at, 1);
+          else entry.createdUrls[at] = item.url;
+        }
+        this.known.set(item.url, { ...item.known, checkedAt: new Date().toISOString() });
         wrote = true;
       } catch {
         // keep the last known state
@@ -323,7 +339,7 @@ function parsePullRequestList(stdout: string) {
   return parsed.map((item) => parsePullRequestItem(item));
 }
 
-function parsePullRequestItem(value: unknown, expectedUrl?: string) {
+function parsePullRequestItem(value: unknown) {
   if (
     !isRecord(value) ||
     !Number.isInteger(value.number) ||
@@ -344,7 +360,7 @@ function parsePullRequestItem(value: unknown, expectedUrl?: string) {
             ? "draft"
             : "open"
           : undefined;
-  if (!parsedUrl || !state || (expectedUrl !== undefined && value.url !== expectedUrl)) {
+  if (!parsedUrl || !state) {
     throw new Error("gh returned an unexpected pull request");
   }
   return {
@@ -369,18 +385,20 @@ function decodeSavedFile(value: unknown): SavedFile {
   ) {
     return fail();
   }
-  const isStrings = (v: unknown): v is string[] =>
-    Array.isArray(v) && v.every((s) => typeof s === "string");
+  const isUrls = (v: unknown): v is string[] =>
+    Array.isArray(v) && v.every((s) => typeof s === "string" && parsePullRequestUrl(s));
   const folders: Record<string, FolderEntry> = {};
   for (const [path, raw] of Object.entries(value.folders)) {
-    if (!isRecord(raw) || !isStrings(raw.createdUrls)) return fail();
+    if (!isAbsolute(path) || !isRecord(raw) || !isUrls(raw.createdUrls)) return fail();
     const lookup = raw.branchLookup;
     if (lookup !== undefined) {
       if (
         !isRecord(lookup) ||
         typeof lookup.branch !== "string" ||
-        !isStrings(lookup.urls) ||
-        typeof lookup.checkedAt !== "string"
+        lookup.branch === "" ||
+        lookup.branch !== lookup.branch.trim() ||
+        !isUrls(lookup.urls) ||
+        !isIsoTime(lookup.checkedAt)
       ) {
         return fail();
       }
@@ -394,12 +412,14 @@ function decodeSavedFile(value: unknown): SavedFile {
   }
   const pullRequests: Record<string, KnownPullRequest> = {};
   for (const [url, raw] of Object.entries(value.pullRequests)) {
+    const parsed = parsePullRequestUrl(url);
     if (
+      !parsed ||
       !isRecord(raw) ||
-      typeof raw.repository !== "string" ||
-      !Number.isInteger(raw.number) ||
+      raw.repository !== parsed.repository ||
+      raw.number !== parsed.number ||
       !STATES.includes(raw.state as PullRequestState) ||
-      typeof raw.checkedAt !== "string"
+      !isIsoTime(raw.checkedAt)
     ) {
       return fail();
     }
@@ -411,4 +431,12 @@ function decodeSavedFile(value: unknown): SavedFile {
     };
   }
   return { version: 1, folders, pullRequests };
+}
+
+function isIsoTime(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    !Number.isNaN(Date.parse(value)) &&
+    new Date(value).toISOString() === value
+  );
 }

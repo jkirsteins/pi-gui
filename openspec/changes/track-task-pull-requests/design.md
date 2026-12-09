@@ -218,3 +218,129 @@ No UI is built here. A later view (sidebar indicator, floating task summary TASK
 - A pull request opened from another branch by a tool other than `bash` `gh pr create` (web, GitHub MCP) is not found. Spike 4 shows `gh pr create` is how agents open pull requests here.
 - A `gh pr create` that prints other pull request URLs in the same command output adds those too. Spike 4 found no such case.
 - Saved entries of removed worktrees are never pruned. Each entry is a few hundred bytes.
+
+## Review fix round 1
+
+Review of draft PR #62 at `6194bdfd`. All 8 findings were checked against the code and accepted. No scenario text changes: every fix makes the code or a test do what the approved scenarios and requirements already say. All product edits are in `apps/desktop/electron/pull-requests/`. All test edits are in `apps/desktop/tests/unit/pull-request-owner.spec.ts`. Nothing under `apps/desktop/src/` changes.
+
+### R1.1 A new created URL publishes its effect at once
+
+Checked: `recordCreated` (`pull-request-owner.ts`, around line 168) appends the URL and never calls `onChanged`. `refresh` computes `before` after the append, so when the view fails, `before` and the result are both `undefined` and nothing is published. The renderer keeps showing `[]` while the owner says unknown. That breaks the requirement "Every thread's state carries its folder's pull requests" (absent when unknown).
+
+Fix, in `recordCreated(path, urls)`:
+
+1. If `urls` has no new URL, return, as today.
+2. Before the append, take `const before = JSON.stringify(this.pullRequestsFor(path));`.
+3. Append the new URLs and save, as today.
+4. If `!this.units.has(path)`: call `this.options.onChanged()` and return. This is R1.2's trigger.
+5. Otherwise, if `JSON.stringify(this.pullRequestsFor(path)) !== before`, call `this.options.onChanged()`. Then, if the unit has `refresh: true`, call `this.enqueue(path)` as today.
+
+`refresh` stays as it is.
+
+Test: new test "a new created url is published as unknown at once". Set up an owner with `onChanged` counting calls and `fake.answers.list = []`. Call `setUnits([{ path: FOLDER, refresh: true }])`, `await owner.idle()`, and check that `pullRequestsFor(FOLDER)` is `[]`. Store the call count, set `fake.answers.views.set(W42, "fail")`, and call `created(owner, FOLDER, W42)`. Synchronously, before any `await`, check that the count went up by one and that `pullRequestsFor(FOLDER)` is `undefined`. Then `await owner.idle()` and check that `pullRequestsFor(FOLDER)` is still `undefined`. This fails before the fix because the count does not change.
+
+### R1.2 A pull request created on a new task's first run is not lost
+
+Checked: `observe` returns early when `path` is not in `this.units`. Units only change in `setUnits`, which a full `refreshState` calls. The lifecycle plugin writes `.pi/task/state.json` in its `input` handler, after the app's last refresh and before the first tool call. So a `gh pr create` on the first run is dropped, and with it the only record of a pull request from another branch or repository.
+
+Fix: record created URLs for any folder, and let the next state refresh find the unit.
+
+- In `created-urls.ts`, export `runsGhPrCreate(command: string): boolean` (the `GH_PR_CREATE` test). `createdPullRequestUrls` uses it.
+- In `observe(path, event)`:
+  - Return early only when `!this.usable`.
+  - `toolStarted`: store `callId -> command` only when `commandOf(...)` gives a command and `runsGhPrCreate(command)` is true. Do this for any `path`.
+  - `toolFinished`: unchanged. It calls `recordCreated(path, ...)` for any `path`.
+  - `runCompleted` / `runFailed`: call `queueAfterRun(path)` only when `this.units.get(path)?.refresh`, as today.
+- `recordCreated` for a path that is not a unit stores the URL and calls `onChanged` (R1.1 step 4). The store's `onChanged` runs `refreshState`, which runs `pullRequestUnits`. The state file exists by then, so `setUnits` finds the unit for the first time and queues it (launch trigger). That refresh views the recorded URL.
+- Folders that are really not tracked get a saved `createdUrls` entry and one extra state refresh per created pull request. They still report unknown and run no `gh`, as the requirement "Only lifecycle tasks are tracked" says.
+
+Test: new test "a pull request created before its folder is tracked is kept". Set `fake.answers.list = []` and `fake.answers.views.set(W42, prJson(W42, "OPEN"))`. Use an owner whose `onChanged` counts calls and that has no units. Call `created(owner, FOLDER, W42)`. Check that the count is 1, that `fake.calls` is empty, and that `pullRequestsFor(FOLDER)` is `undefined`. Then call `setUnits([{ path: FOLDER, refresh: true }])` and `await owner.idle()`. Check that `pullRequestsFor(FOLDER)` equals `[record(W42, "open")]` and that one view call ran for W42. This fails before the fix because the URL is dropped and the list is `[]`.
+
+### R1.3 Eligibility is checked when a lookup starts
+
+Checked: the gap timer callback and the queue never look at `this.units` again. A folder that was removed, or whose threads are all archived, still runs `gh`. That breaks "looks up a tracked folder only while it has at least one unarchived thread".
+
+Fix, in `pump()`:
+
+- After `const path = this.queue.shift()!;`, add `if (!this.units.get(path)?.refresh) continue;`. Every path into a lookup goes through `pump`: the gap timer, the period, a created URL, a rerun and the launch.
+- Move the code that resolves `idleWaiters` out of the `finally` block to the end of `pump()`: after the loop, if `this.queue.length === 0 && this.running.size === 0`, resolve and clear the waiters. The `finally` block keeps `running.delete`, the rerun `enqueue`, and the call to `pump()`. Without this move, `idle()` would hang when the last queued item is skipped.
+
+Test: new test "a folder that is no longer looked up starts no lookup", in two parts.
+
+- Gap timer: use the mock clock of R1.8, with `minGapMs: 500`. Call `setUnits([{ path: FOLDER, refresh: true }])` and `await owner.idle()`, which gives 1 list call. Call `observe(FOLDER, runEnd)` (this arms the timer), then `setUnits([{ path: FOLDER, refresh: false }])`, `tick(500)` and `await owner.idle()`. The list call count is still 1.
+- Queue: use real timers and a fake with no delay. Call `setUnits` for `/tasks/t1`, `/tasks/t2` and `/tasks/t3`, all with `refresh: true`. In the same synchronous block, call `setUnits` for only t1 and t2. Then `await owner.idle()`. There is no call with `cwd` `/tasks/t3`.
+
+Both parts fail before the fix.
+
+### R1.4 The saved file is validated at the boundary
+
+Checked: `decodeSavedFile` accepts any string as a created URL or a lookup URL, an empty branch, any `checkedAt`, and `pullRequests` entries whose repository and number do not match their URL key. `refresh` then passes a saved `createdUrls` string to `gh pr view` as its selector. An empty branch lookup reports `[]` with no successful lookup behind it. That breaks the unknown/none rule and the architecture rule to validate external data at the persistence boundary.
+
+Fix, in `decodeSavedFile`. Any violation rejects the whole file, so the owner is turned off and never writes, as design Decision 7 says.
+
+- Every folder key satisfies `isAbsolute` from `node:path`.
+- Every `createdUrls` item and every `branchLookup.urls` item satisfies `parsePullRequestUrl(item) !== undefined`, which only accepts a full `https://<host>/<owner>/<name>/pull/<n>`.
+- `branchLookup.branch` is a non-empty string with no leading or trailing whitespace.
+- Every `checkedAt`, in folders and in pull requests, satisfies `isIsoTime(v)`: `typeof v === "string" && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v`. Add it as a local function.
+- Every `pullRequests` key satisfies `parsePullRequestUrl(key)`, and the entry's `repository` and `number` equal the key's parsed values.
+
+Test: new test "an invalid saved file turns the owner off". For each of these three files:
+
+1. `{"version":1,"folders":{"/tasks/ship":{"createdUrls":["not-a-pr-url"]}},"pullRequests":{}}`
+2. `{"version":1,"folders":{"/tasks/ship":{"createdUrls":[],"branchLookup":{"branch":"","urls":[],"checkedAt":"not-a-date"}}},"pullRequests":{}}`
+3. `{"version":1,"folders":{},"pullRequests":{"https://github.com/acme/widgets/pull/7":{"repository":"acme/widgets","number":8,"state":"open","checkedAt":"2026-12-09T10:00:00.000Z"}}}`
+
+write the file as `pull-requests.json` in a new temporary user data folder and run `makeOwner` on it. Call `setUnits([{ path: "/tasks/ship", refresh: true }])` and `await owner.idle()`. Check that `pullRequestsFor("/tasks/ship")` is `undefined`, that `fake.calls` is empty, and that the file's bytes are unchanged. Files 1 and 2 fail before the fix.
+
+### R1.5 A view in gh's spelling of the URL is accepted
+
+Checked: `parsePullRequestItem(value, url)` rejects a view whose `url` is not exactly the recorded string. Spike: `gh pr view https://github.com/jkirsteins/PI-GUI/pull/62 --json number,url` exits 0 and returns `.../jkirsteins/pi-gui/pull/62`. A repository rename does the same. Such a task stays unknown forever. The approved design (Decision 4) never asked for exact equality.
+
+The reviewer suggested storing the result under the recorded URL. That is rejected: the branch lookup returns gh's spelling, so the same pull request would then be listed twice. Instead, the created URL takes gh's spelling.
+
+Fix, in `refresh`, in the loop over `createdUrls`:
+
+- Parse the answer with `parsePullRequestItem(value)`. Remove its `expectedUrl` parameter and the equality check.
+- If `item.known.number !== parsePullRequestUrl(url)!.number`, treat it as a failed view (throw inside the existing `try`).
+- If `item.url !== url`: replace `url` in `entry.createdUrls` with `item.url`. If `item.url` is already in the list, remove `url` instead.
+- Store the state with `this.known.set(item.url, ...)`. Leave any saved `known` entry for the old spelling as it is; nothing lists it any more.
+
+Test: new test "a created pull request is kept under gh's spelling of its url". Let `const W42_CASE = "https://github.com/acme/Widgets/pull/42"`. Set `fake.answers.list = []` and `fake.answers.views.set(W42_CASE, prJson(W42, "OPEN"))`; the answer carries the lower-case URL. Call `setUnits`, `created(owner, FOLDER, W42_CASE)` and `await owner.idle()`. The list is `[record(W42, "open")]`. Then set `fake.answers.list = [prJson(W42, "OPEN")]`, call `observe(FOLDER, runEnd)` and `await owner.idle()`. The list is still exactly `[record(W42, "open")]`. The first check fails before the fix (it is `undefined`).
+
+### R1.6 The branch-and-created test proves the head and the number order
+
+Checked: the fake answers `gh pr list` for any head, and the branch items already arrive in number order. A wrong `--head` or a missing number tie-break passes.
+
+Fix, in the test "branch and created pull requests are listed with their own states":
+
+- Return the branch items in reverse order: `fake.answers.list = [prJson(W8, "OPEN", true), prJson(W7, "MERGED")]`.
+- After `await owner.idle()`, add: `expect(fake.listCalls().map((call) => call.args)).toEqual([["pr", "list", "--head", "pi/ship", "--state", "all", "--limit", "100", "--json", "number,url,state,isDraft"]]);`.
+
+The expected list stays `[D3 closed, W7 merged, W8 draft]`. Without the number tie-break, the stable sort keeps W8 before W7 and the test fails. With a different head, the args check fails.
+
+### R1.7 The unknown-until test proves the first view ran and failed
+
+Checked: nothing in the test shows that the first `gh pr view` ran. Skipping it also gives `undefined`.
+
+Fix, in the test "a task is unknown until its lookups succeed": right after the third `await owner.idle()` (the step with the failing view), add `expect(fake.viewCalls().map((call) => call.args)).toEqual([["pr", "view", W42, "--json", "number,url,state,isDraft"]]);`. After the fourth step add `expect(fake.viewCalls()).toHaveLength(2);`.
+
+### R1.8 The refresh-triggers test uses a controlled clock
+
+Checked: the test only shows a fourth list call between about 1490 ms and 2000 ms. An interval 350 ms too long passes.
+
+Fix: rewrite the test "refresh triggers" with Node's built-in mock timers. No new dependency is needed. Spike: under Node 26.4.0, `mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 0 })` from `node:test` works in a plain Node process. It runs `unref()` timers, fires a 1500 ms interval at exactly `Date.now() === 1500` and not at 1499, and does not mock `setImmediate`.
+
+- `import { mock } from "node:test";`. Enable as above before `makeOwner`, because `initialize` starts the interval. Use `try { ... } finally { owner.dispose(); mock.timers.reset(); }`.
+- Use `const flush = () => new Promise((resolve) => setImmediate(resolve));`. Do not use `expect.poll` or `wait` in this test, because both use the mocked `setTimeout`.
+- Make the owner with `periodMs: 1500` and `minGapMs: 500`, and set `fake.answers.views.set(W42, prJson(W42, "OPEN"))`.
+- Steps and checks, with `at` from the mocked `Date.now()`:
+  1. `setUnits([{ path: FOLDER, refresh: true }])`, `await owner.idle()`: 1 list call, at 0.
+  2. `observe(FOLDER, runEnd)` three times, then `tick(499)` and `flush()`: still 1 call. Then `tick(1)` and `await owner.idle()`: 2 calls, the second at 500.
+  3. `created(owner, FOLDER, W42)`, `await owner.idle()`: 3 calls, the third at 500.
+  4. `tick(999)` (now 1499), `flush()`: still 3. `tick(1)` (now 1500), `await owner.idle()`: 4 calls, the fourth at 1500.
+  5. `tick(500)` (now 2000), `flush()`: still exactly 4.
+- The R1.3 gap-timer part uses the same setup.
+
+### R1 verification
+
+Run every scenario's "Verified by" command, the whole file `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/pull-request-owner.spec.ts --repeat-each 5`, `pnpm --filter @pi-gui/desktop run typecheck`, `pnpm --filter @pi-gui/desktop run test:core:task-pull-requests`, and `openspec validate track-task-pull-requests --strict`. Then commit and push.

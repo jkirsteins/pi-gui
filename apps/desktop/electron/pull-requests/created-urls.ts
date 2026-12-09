@@ -3,9 +3,13 @@ const GH_PR_CREATE = /(?:^|[\s;&|(])gh\s+(?:(?:-R|--repo)(?:\s+|=)\S+\s+)?pr\s+c
 export const PULL_REQUEST_URL =
   /https:\/\/[A-Za-z0-9.-]+\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?!\d)/g;
 
+export function runsGhPrCreate(command: string): boolean {
+  return GH_PR_CREATE.test(command);
+}
+
 /** Pull request URLs printed by a `gh pr create` command, in order and without duplicates. */
 export function createdPullRequestUrls(command: string, output: string): string[] {
-  if (!GH_PR_CREATE.test(command)) return [];
+  if (!runsGhPrCreate(command)) return [];
   return [...new Set(output.match(PULL_REQUEST_URL) ?? [])];
 }
 
