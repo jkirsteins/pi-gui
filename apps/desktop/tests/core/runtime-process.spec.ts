@@ -1040,6 +1040,21 @@ test("an extension's question in the runtime process is answered in the window",
   }
 });
 
+test("the first message after a crash shows the tool's question", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await createNamedThread(rig.window, "Question after crash");
+    await send(rig.window, "tool crash_runtime");
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    await send(rig.window, "tool pick_color");
+    await rig.window.getByRole("button", { name: "blue", exact: true }).click();
+    await expect(reply(rig.window, "result: blue")).toBeVisible();
+  } finally {
+    await tearDown(rig);
+  }
+});
+
 async function openRuntimeView(window: Page): Promise<void> {
   if (!(await window.getByTestId("workbench").isVisible())) {
     await window.getByTestId("toggle-side-panel").click();
