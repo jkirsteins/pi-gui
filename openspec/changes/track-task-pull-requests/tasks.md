@@ -58,3 +58,9 @@ Each task is planned in full in `design.md`, section "Review fix round 2".
 - [x] R2.3 Run the checks in design "R2 verification", then commit and push.
 
 Refuted findings: none.
+
+## Review fix round 3
+
+- [x] R3.1 `idle()` loops until no check, queued item or running refresh is left (design "Review fix round 3"; new test "idle waits for a folder check that starts while a refresh runs"), then run the checks in design "R3 verification", commit and push.
+
+Refuted findings: none.

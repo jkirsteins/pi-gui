@@ -514,3 +514,25 @@ test("a created pull request is kept under gh's spelling of its url", async () =
   expect(owner.pullRequestsFor(FOLDER)).toEqual([record(W42, "open")]);
   owner.dispose();
 });
+
+test("idle waits for a folder check that starts while a refresh runs", async () => {
+  const { worktree } = await taskRepo();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const run: CommandRun = async (command) => {
+    if (command === "git") {
+      await gate;
+      return "pi/ship\n";
+    }
+    throw new Error("gh failed");
+  };
+  let changes = 0;
+  const { owner } = await makeOwner({ run, onChanged: () => (changes += 1) });
+  owner.setUnits([{ path: FOLDER, refresh: true }]);
+  const done = owner.idle();
+  created(owner, worktree, W42);
+  release();
+  await done;
+  expect(changes).toBe(1);
+  owner.dispose();
+});

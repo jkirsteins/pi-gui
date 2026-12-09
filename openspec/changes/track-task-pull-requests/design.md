@@ -385,3 +385,40 @@ Test: new test "a view of another repository leaves the created pull request unk
 ### R2 verification
 
 Run every scenario's "Verified by" command, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/pull-request-owner.spec.ts --repeat-each 5`, `pnpm --filter @pi-gui/desktop run typecheck`, `pnpm --filter @pi-gui/desktop run test:core:task-pull-requests`, and `openspec validate track-task-pull-requests --strict`. Then commit and push.
+
+## Review fix round 3
+
+This round reviews PR #62 at `9fd50802`. The finding was checked against the code and accepted. `idle()` (`pull-request-owner.ts`, line 167) waits for `checks` only once, before it waits for the queue. A folder check that starts while it waits for the queue is missed. So `idle()` can resolve while that check is still running. That breaks the method's own contract: "Resolves when nothing is queued, running or being checked." Only tests call `idle()`, but every owner test relies on it, so this would make those tests flaky. No scenario text changes.
+
+### R3.1 `idle()` checks everything again after each wait
+
+Fix, in `apps/desktop/electron/pull-requests/pull-request-owner.ts`, replace the body of `idle()` with a loop:
+
+```ts
+async idle(): Promise<void> {
+  for (;;) {
+    if (this.checks.size > 0) {
+      await Promise.all([...this.checks]);
+      continue;
+    }
+    if (this.queue.length === 0 && this.running.size === 0) return;
+    await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
+  }
+}
+```
+
+Nothing else changes.
+
+Test: add a new test "idle waits for a folder check that starts while a refresh runs" to `apps/desktop/tests/unit/pull-request-owner.spec.ts`.
+
+- Build a fake `run` in the test. Use `let release!: () => void; const gate = new Promise<void>((resolve) => (release = resolve));`. For `git`, the fake does `await gate` and then returns `"pi/ship\n"`. For `gh`, it throws. So the refresh fails and saves nothing, and it ends within microtasks once the gate opens.
+- Make the owner with an `onChanged` counter. Call `setUnits([{ path: FOLDER, refresh: true }])`. The refresh now waits on `git`.
+- `const done = owner.idle();`
+- With `const { worktree } = await taskRepo();` made before the owner, call `created(owner, worktree, W42)` in the same synchronous block, then `release()`.
+- `await done;` then `expect(changes).toBe(1)`.
+
+Why it fails before the fix: the folder check waits on real `stat` calls in the thread pool. The failed refresh finishes within microtasks, so `pump()` wakes the waiter first and `changes` is 0. After the fix, `idle()` sees the check, waits for it, and `changes` is 1.
+
+### R3 verification
+
+Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/pull-request-owner.spec.ts --repeat-each 5`, `pnpm --filter @pi-gui/desktop run typecheck`, and every scenario's "Verified by" command. Then commit and push.

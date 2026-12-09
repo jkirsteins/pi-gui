@@ -165,9 +165,14 @@ export class PullRequestOwner {
 
   /** Resolves when nothing is queued, running or being checked. */
   async idle(): Promise<void> {
-    while (this.checks.size > 0) await Promise.all([...this.checks]);
-    if (this.queue.length === 0 && this.running.size === 0) return;
-    await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
+    for (;;) {
+      if (this.checks.size > 0) {
+        await Promise.all([...this.checks]);
+        continue;
+      }
+      if (this.queue.length === 0 && this.running.size === 0) return;
+      await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
+    }
   }
 
   private recordCreated(path: string, urls: readonly string[]): void {
