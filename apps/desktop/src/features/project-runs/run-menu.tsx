@@ -3,6 +3,7 @@ import {
   useContext,
   type ContextType,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type RefObject,
@@ -93,35 +94,45 @@ function RunMenuContent({
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const [position, setPosition] = useState<{ top: number; left: number } | undefined>();
+  const [position, setPosition] = useState<
+    { top: number; left: number; maxHeight: number } | undefined
+  >();
   const activeRuns = runs.filter(
     (run) => run.workspaceId === workspace.id && run.state === "running",
   );
   const now = useTick(activeRuns.length > 0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const rect = anchorRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    const menu = menuRef.current;
+    if (!rect || !menu) return;
     const width = 340;
-    setPosition({
-      top: rect.bottom + 6,
-      left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
-    });
-  }, [anchorRef]);
+    const gap = 6;
+    const margin = 8;
+    const below = window.innerHeight - rect.bottom - gap - margin;
+    const above = rect.top - gap - margin;
+    const openBelow = menu.scrollHeight <= below || below >= above;
+    const maxHeight = Math.max(120, Math.min(480, openBelow ? below : above));
+    const height = Math.min(menu.scrollHeight, maxHeight);
+    const top = Math.max(margin, openBelow ? rect.bottom + gap : rect.top - gap - height);
+    const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin));
+    setPosition((current) =>
+      current?.top === top && current.left === left && current.maxHeight === maxHeight
+        ? current
+        : { top, left, maxHeight },
+    );
+  }, [anchorRef, catalog, error, query, activeRuns.length]);
 
   useEffect(() => {
     let cancelled = false;
-    runAction({
-      key: projectScriptKey(workspace.id, "list"),
-      label: "Listing scripts...",
-      run: () => api.listProjectScripts(workspace.id),
-    })
-      .then((outcome) => {
-        if (cancelled) return;
-        if (outcome.kind === "succeeded") setCatalog(outcome.value);
-        else if (outcome.kind === "failed") setError(outcome.error);
+    api
+      .listProjectScripts(workspace.id)
+      .then((next) => {
+        if (!cancelled) setCatalog(next);
       })
-      .catch(logUnexpectedActionError);
+      .catch((reason: unknown) => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
+      });
     return () => {
       cancelled = true;
     };
@@ -265,7 +276,11 @@ function RunMenuContent({
       className="run-menu"
       data-testid="run-menu"
       role="menu"
-      style={position ? { top: position.top, left: position.left } : { visibility: "hidden" }}
+      style={
+        position
+          ? { top: position.top, left: position.left, maxHeight: position.maxHeight }
+          : { visibility: "hidden" }
+      }
     >
       <div className="run-menu__header" data-testid="run-menu-header">
         {catalog

@@ -1304,6 +1304,8 @@ app
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           runtimeProcesses: () => store.runtimeProcesses(),
+          scriptRunNotificationsSettled: () =>
+            notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
           sessionEventsReceived: (sessionRef: SessionRef) =>
             store.sessionEventsReceivedForTest(sessionRef),
           holdSessionEvents: () => {

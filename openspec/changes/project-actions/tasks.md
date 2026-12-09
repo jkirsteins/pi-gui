@@ -49,18 +49,18 @@ Title each test exactly as the `--grep` or `-g` text of its scenario's "Verified
 
 Each task is planned in full in `design.md`, section "Review fix round 1". Write each new or changed test first and see it fail where the plan says it fails. Then fix, run the scenario command or test named, and commit and push. No scenario text changes.
 
-- [ ] R1.1 Run ids are checked before any log path is built (new test "a run id that is not a known run reads no file").
-- [ ] R1.2 A second quit waits for the runs to stop (new core test "a second quit request waits for the runs to stop").
-- [ ] R1.3 Start publishes a run only once its process exists, and quit waits for starts (new tests "quit during a start leaves no process" and "a start whose log cannot be created leaves no running run").
-- [ ] R1.4 Quit waits for every process group still being stopped (new test "quit waits for a group already being stopped").
-- [ ] R1.5 Pending log output is bounded (new test "a stalled log disk keeps output bounded").
-- [ ] R1.6 A pruned run's log stays deleted (new test "a pruned run's log is not recreated").
-- [ ] R1.7 Trimming keeps the newest output (new test "a long last line keeps its newest bytes in the capped log").
-- [ ] R1.8 Every environment fallback keeps the required variables (new tests "a failing env command falls back to the main environment" and "a shell that cannot be used still sets force color").
-- [ ] R1.9 A script name that starts with a dash runs as a script (new test "a script name that starts with a dash runs as that script").
-- [ ] R1.11 A reopened menu does not wait on a skipped list request (new core test "a reopened run menu lists its scripts after a dismissed load").
-- [ ] R1.12 The Run menu fits in the window (new core test "the run menu fits in the window at the bottom of the sidebar").
-- [ ] R1.13 Shortcut numbers follow the rows the sidebar shows (new test "the shortcut order skips threads a newer run pushes out of the preview").
-- [ ] R1.14 to R1.22 Strengthen the scenario tests as listed. Then run every "Verified by" command of the change, `apps/desktop/tests/unit/thread-groups.spec.ts`, `node --test scripts/state-owner-boundary.test.mjs`, the notification word check, and `pnpm check`.
+- [x] R1.1 Run ids are checked before any log path is built (new test "a run id that is not a known run reads no file").
+- [x] R1.2 A second quit waits for the runs to stop (new core test "a second quit request waits for the runs to stop").
+- [x] R1.3 Start publishes a run only once its process exists, and quit waits for starts (new tests "quit during a start leaves no process" and "a start whose log cannot be created leaves no running run").
+- [x] R1.4 Quit waits for every process group still being stopped (new test "quit waits for a group already being stopped").
+- [x] R1.5 Pending log output is bounded (new test "a stalled log disk keeps output bounded").
+- [x] R1.6 A pruned run's log stays deleted (new test "a pruned run's log is not recreated").
+- [x] R1.7 Trimming keeps the newest output (new test "a long last line keeps its newest bytes in the capped log").
+- [x] R1.8 Every environment fallback keeps the required variables (new tests "a failing env command falls back to the main environment" and "a shell that cannot be used still sets force color").
+- [x] R1.9 A script name that starts with a dash runs as a script (new test "a script name that starts with a dash runs as that script").
+- [x] R1.11 A reopened menu does not wait on a skipped list request (new core test "a reopened run menu lists its scripts after a dismissed load").
+- [x] R1.12 The Run menu fits in the window (new core test "the run menu fits in the window at the bottom of the sidebar").
+- [x] R1.13 Shortcut numbers follow the rows the sidebar shows (new test "the shortcut order skips threads a newer run pushes out of the preview").
+- [x] R1.14 to R1.22 Strengthen the scenario tests as listed. Then run every "Verified by" command of the change, `apps/desktop/tests/unit/thread-groups.spec.ts`, `node --test scripts/state-owner-boundary.test.mjs`, the notification word check, and `pnpm check`.
 
 Refuted: R1.10 (backup recovery for a parseable but schema-invalid `runs.json`). The behaviour matches `docs/architecture.md`, `readJsonWithBackup` and every other store; the app never writes such a file. See design.md R1.10.

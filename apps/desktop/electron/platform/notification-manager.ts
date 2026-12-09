@@ -23,6 +23,7 @@ export class NotificationManager {
   private lastActivelyViewedSession: SessionRef | undefined;
   private backgroundCandidateSessions: SessionRef[] = [];
   private permissionRequestPending = false;
+  private readonly scriptRunNotifications = new Set<Promise<void>>();
 
   constructor(
     private readonly store: DesktopAppStore,
@@ -76,9 +77,12 @@ export class NotificationManager {
       const projectName =
         this.latestState?.workspaces.find((workspace) => workspace.id === run.workspaceId)?.name ??
         basename(run.folderPath);
-      void this.notifyScriptRunEnded(run, projectName).catch((error: unknown) => {
-        console.error("[notification-manager] notifyScriptRunEnded failed", error);
-      });
+      const pending = this.notifyScriptRunEnded(run, projectName)
+        .catch((error: unknown) => {
+          console.error("[notification-manager] notifyScriptRunEnded failed", error);
+        })
+        .finally(() => this.scriptRunNotifications.delete(pending));
+      this.scriptRunNotifications.add(pending);
     });
     return () => {
       stopState();
@@ -322,6 +326,11 @@ export class NotificationManager {
     });
     this.activeBySession.set(sessionKey(sessionRef), notification);
     notification.show();
+  }
+
+  /** Resolves once every script run notification still being written is done. */
+  async scriptRunNotificationsSettled(): Promise<void> {
+    await Promise.all([...this.scriptRunNotifications]);
   }
 
   /** A script run that ended by itself: always shown, whatever the thread notification switches say. */

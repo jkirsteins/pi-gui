@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { mkdtemp } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   chooseThreadGrouping,
   commitAllInGitRepo,
@@ -12,6 +13,9 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  releaseMainIpc,
+  slowMainIpc,
+  waitForMainIpcCalls,
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -43,6 +47,8 @@ async function makeProject(): Promise<string> {
         where: "node where.js",
         serve: "node serve.js",
         envcheck: "node envcheck.js",
+        preview: "node preview.js --dev",
+        stubborn: "node stubborn.js",
       },
     }),
   );
@@ -68,6 +74,14 @@ process.stdin.on("end", () => console.log("STDIN_CLOSED"));
 process.stdin.resume();
 `,
   );
+  await write(
+    "stubborn.js",
+    `const fs = require("node:fs");
+fs.writeFileSync("stubborn.pid", String(process.pid));
+process.on("SIGTERM", () => fs.writeFileSync("term", "1"));
+setInterval(() => {}, 1000);
+`,
+  );
   await write("pnpm-workspace.yaml", "packages:\n  - 'packages/*'\n");
   await mkdir(join(workspacePath, "packages", "web"), { recursive: true });
   await writeFile(
@@ -85,7 +99,7 @@ async function makeFakeShell(): Promise<string> {
   const shell = join(dir, "fake-shell.sh");
   await writeFile(
     shell,
-    '#!/bin/sh\nPI_RUN_MARK=from-shell\nexport PI_RUN_MARK\nexec /bin/sh -c "$2"\n',
+    '#!/bin/sh\n[ "$1" = "-ilc" ] || exit 1\nPI_RUN_MARK=from-shell\nexport PI_RUN_MARK\nexec /bin/sh -c "$2"\n',
   );
   await chmod(shell, 0o755);
   return shell;
@@ -151,6 +165,12 @@ async function openRunMenu(window: Page, projectName: string): Promise<Locator> 
   return menu;
 }
 
+async function openRunMenuWithoutHeader(window: Page, projectName: string): Promise<void> {
+  await projectHeader(window, projectName).hover();
+  await window.getByRole("button", { name: `Run a script in ${projectName}` }).click();
+  await expect(window.getByTestId("run-menu")).toBeVisible();
+}
+
 function allScripts(menu: Locator): Locator {
   return menu.getByRole("region", { name: "All scripts" });
 }
@@ -210,6 +230,31 @@ async function readServePids(workspacePath: string): Promise<number[]> {
     )
     .toBe(true);
   return pids;
+}
+
+async function markColor(target: Locator, property: "color" | "backgroundColor"): Promise<string> {
+  return target.evaluate(
+    (element, prop) => getComputedStyle(element)[prop as "color" | "backgroundColor"],
+    property,
+  );
+}
+
+async function probeColor(
+  window: Page,
+  property: "color" | "backgroundColor",
+  value: string,
+): Promise<string> {
+  return window.evaluate(
+    ({ prop, css }) => {
+      const probe = document.createElement("span");
+      probe.style[prop as "color" | "backgroundColor"] = css;
+      document.body.appendChild(probe);
+      const computed = getComputedStyle(probe)[prop as "color" | "backgroundColor"];
+      probe.remove();
+      return computed;
+    },
+    { prop: property, css: value },
+  );
 }
 
 async function xtermText(window: Page): Promise<string> {
@@ -273,24 +318,32 @@ test("the menu lists, searches and pins the scripts", async () => {
     await expect(all.getByText("package.json", { exact: true })).toBeVisible();
     await expect(all.getByText("@acme/web", { exact: true })).toBeVisible();
     await expect(all.getByText("Makefile", { exact: true })).toBeVisible();
-    await expect(
-      all.locator('[data-script-id="package:@acme/web:dev"] .run-menu__command'),
-    ).toHaveText("vite --port 4173");
-    await expect(all.locator('[data-script-id="make:build"] .run-menu__command')).toHaveText(
-      "make build",
-    );
-    await expect(all.locator('[data-script-id="root:hello"] .run-menu__command')).toHaveText(
-      "node hello.js",
-    );
+    const commands: Record<string, string> = {
+      "root:hello": "node hello.js",
+      "root:boom": "node boom.js",
+      "root:where": "node where.js",
+      "root:serve": "node serve.js",
+      "root:envcheck": "node envcheck.js",
+      "root:preview": "node preview.js --dev",
+      "root:stubborn": "node stubborn.js",
+      "package:@acme/web:dev": "vite --port 4173",
+      "make:build": "make build",
+    };
+    for (const [id, command] of Object.entries(commands)) {
+      await expect(all.locator(`[data-script-id="${id}"] .run-menu__command`)).toHaveText(command);
+    }
 
     await menu.getByLabel("Search scripts").fill("dev");
-    await expect(menu.getByTestId("run-menu-script")).toHaveCount(1);
-    await expect(menu.getByTestId("run-menu-script")).toHaveAttribute(
-      "data-script-id",
-      "package:@acme/web:dev",
-    );
+    await expect(menu.getByTestId("run-menu-script")).toHaveCount(2);
+    expect(
+      (
+        await menu
+          .getByTestId("run-menu-script")
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-script-id")))
+      ).sort(),
+    ).toEqual(["package:@acme/web:dev", "root:preview"]);
     await menu.getByLabel("Search scripts").fill("");
-    await expect(menu.getByTestId("run-menu-script")).toHaveCount(7);
+    await expect(menu.getByTestId("run-menu-script")).toHaveCount(9);
 
     await menu.getByRole("button", { name: "Pin hello", exact: true }).click();
     const pinned = menu.getByRole("region", { name: "Pinned" });
@@ -331,7 +384,11 @@ test("a script runs in the project folder and its row appears under the project"
     const { window } = rig;
     const before = await getDesktopState(window);
     await runFromMenu(window, rig.projectName, "where");
-    const row = runRow(window, "where");
+    const workspaceId = (await getDesktopState(window)).selectedWorkspaceId;
+    const row = window
+      .locator(`.workspace-group[data-workspace-id="${workspaceId}"]`)
+      .getByTestId("run-row")
+      .filter({ hasText: "where" });
     await expect(row).toHaveCount(1);
     await expect(row.getByTestId("run-row-label")).toHaveText("main");
     await expectRunState(row, "succeeded");
@@ -366,6 +423,17 @@ test("rows show running, succeeded, failed and stopped runs", async () => {
     await expectRunState(serve, "running");
     await expect(hello.getByTestId("run-state-mark")).toHaveAttribute("data-state", "succeeded");
     await expect(boom.getByTestId("run-state-mark")).toHaveAttribute("title", "Exit code 3");
+    await expect(hello.getByTestId("run-state-mark").locator("svg")).toBeVisible();
+    await expect(boom.getByTestId("run-state-mark").locator(".run-row__dot")).toBeVisible();
+    expect(await markColor(hello.getByTestId("run-state-mark").locator("svg"), "color")).toBe(
+      await probeColor(window, "color", "var(--status-success)"),
+    );
+    expect(
+      await markColor(
+        boom.getByTestId("run-state-mark").locator(".run-row__dot"),
+        "backgroundColor",
+      ),
+    ).toBe(await probeColor(window, "backgroundColor", "var(--status-error)"));
 
     for (const row of [hello, boom, serve]) {
       await expect(row.getByTestId("run-row-label")).toHaveText("main");
@@ -394,13 +462,22 @@ test("rows show running, succeeded, failed and stopped runs", async () => {
     await serve.hover();
     await expect(serve.getByRole("button", { name: "Archive serve" })).toHaveCount(0);
 
-    await expect(hello.getByTestId("run-row-time")).toHaveText("now");
-    await window.waitForTimeout(2000);
-    await expect(hello.getByTestId("run-row-time")).toHaveText("now");
-
     await serve.getByRole("button", { name: "Stop serve" }).click();
     await expectRunState(serve, "stopped");
     await expect(serve.getByTestId("run-state-mark")).toHaveAttribute("data-state", "stopped");
+    const stoppedDot = serve.getByTestId("run-state-mark").locator(".run-row__dot");
+    await expect(stoppedDot).toBeVisible();
+    expect(await markColor(stoppedDot, "backgroundColor")).toBe(
+      await probeColor(window, "backgroundColor", "var(--muted-soft)"),
+    );
+
+    for (const row of [hello, boom, serve]) {
+      await expect(row.getByTestId("run-row-time")).toHaveText("now");
+    }
+    await window.waitForTimeout(2000);
+    for (const row of [hello, boom, serve]) {
+      await expect(row.getByTestId("run-row-time")).toHaveText("now");
+    }
 
     await boom.hover();
     await boom.getByRole("button", { name: "Archive boom" }).click();
@@ -610,13 +687,23 @@ test("a run keeps running after its window closes and every runtime crashes", as
     );
     const runtimePids = runtimes.flatMap((entry) => (entry.pid ? [entry.pid] : []));
     expect(runtimePids.length).toBeGreaterThan(0);
-    for (const pid of runtimePids) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
+    for (const pid of runtimePids) process.kill(pid, "SIGKILL");
+    await expect
+      .poll(
+        async () =>
+          (
+            await harness.electronApp.evaluate(
+              () =>
+                (
+                  globalThis as unknown as {
+                    __PI_APP_TEST_HOOKS?: { runtimeProcesses(): { pid?: number }[] };
+                  }
+                ).__PI_APP_TEST_HOOKS?.runtimeProcesses() ?? [],
+            )
+          ).filter((entry) => entry.pid !== undefined && runtimePids.includes(entry.pid)).length,
+        { timeout: 15_000 },
+      )
+      .toBe(0);
     await second.waitForTimeout(2000);
     expect(pids.map(pidAlive)).toEqual([true, true]);
     await expectRunState(second.getByTestId("run-row").filter({ hasText: "serve" }), "running");
@@ -685,7 +772,7 @@ test("success and failure notify, a stop does not", async () => {
   test.setTimeout(120_000);
   const rig = await setUp();
   try {
-    const { window } = rig;
+    const { window, harness } = rig;
     await runFromMenu(window, rig.projectName, "hello");
     await runFromMenu(window, rig.projectName, "boom");
     await expectRunState(runRow(window, "hello"), "succeeded");
@@ -695,20 +782,28 @@ test("success and failure notify, a stop does not", async () => {
     await serve.hover();
     await serve.getByRole("button", { name: "Stop serve" }).click();
     await expectRunState(serve, "stopped");
+    await harness.electronApp.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __PI_APP_TEST_HOOKS?: { scriptRunNotificationsSettled(): Promise<void> };
+        }
+      ).__PI_APP_TEST_HOOKS?.scriptRunNotificationsSettled(),
+    );
 
-    const read = async () =>
-      (await readFile(rig.notificationLogPath, "utf8").catch(() => ""))
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as { title: string; body: string });
-    await expect.poll(async () => (await read()).length, { timeout: 15_000 }).toBeGreaterThan(1);
-    await window.waitForTimeout(1000);
-    const entries = (await read()).filter((entry) => /^(hello|boom|serve) /.test(entry.body));
-    expect(entries.every((entry) => entry.title === rig.projectName)).toBe(true);
-    const bodies = entries.map((entry) => entry.body);
-    expect(bodies.filter((body) => /^hello succeeded in \d+s$/.test(body))).toHaveLength(1);
-    expect(bodies.filter((body) => body === "boom failed (exit 3)")).toHaveLength(1);
-    expect(bodies.filter((body) => body.startsWith("serve "))).toHaveLength(0);
+    const runs = (await getDesktopState(window)).scriptRuns;
+    const idOf = (name: string) => runs.find((run) => run.scriptName === name)!.id;
+    const entries = (await readFile(rig.notificationLogPath, "utf8").catch(() => ""))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { runId?: string; title: string; body: string });
+    const forRun = (name: string) => entries.filter((entry) => entry.runId === idOf(name));
+    expect(forRun("hello")).toHaveLength(1);
+    expect(forRun("hello")[0]!.title).toBe(rig.projectName);
+    expect(forRun("hello")[0]!.body).toMatch(/^hello succeeded in \d+s$/);
+    expect(forRun("boom")).toHaveLength(1);
+    expect(forRun("boom")[0]!.title).toBe(rig.projectName);
+    expect(forRun("boom")[0]!.body).toBe("boom failed (exit 3)");
+    expect(forRun("serve")).toHaveLength(0);
   } finally {
     await closeAnsweringQuit(rig.harness);
   }
@@ -754,5 +849,107 @@ test("output and result are shown after a restart", async () => {
     await expect(red.filter({ hasText: "RED_OUT" }).first()).toBeVisible({ timeout: 15_000 });
   } finally {
     await closeAnsweringQuit(harness);
+  }
+});
+
+test("a second quit request waits for the runs to stop", async () => {
+  test.setTimeout(120_000);
+  const rig = await setUp();
+  const { harness } = rig;
+  try {
+    const promptLog = join(rig.userDataDir, "prompts.log");
+    await mockPromptAnswers(harness, [0, 0], promptLog);
+    await runFromMenu(rig.window, rig.projectName, "stubborn");
+    await expectRunState(runRow(rig.window, "stubborn"), "running");
+    let pid = 0;
+    await expect
+      .poll(
+        async () => {
+          pid = Number(
+            await readFile(join(rig.workspacePath, "stubborn.pid"), "utf8").catch(() => "0"),
+          );
+          return pid;
+        },
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThan(0);
+
+    const exited = new Promise<void>((resolve) =>
+      harness.electronApp.process().once("exit", () => resolve()),
+    );
+    await harness.electronApp.evaluate(({ app }) => app.quit());
+    await expect
+      .poll(() => readFile(join(rig.workspacePath, "term"), "utf8").catch(() => ""), {
+        timeout: 20_000,
+      })
+      .toBe("1");
+    await harness.electronApp.evaluate(({ app }) => app.quit()).catch(() => undefined);
+    await exited;
+    expect(pidAlive(pid)).toBe(false);
+  } finally {
+    await harness.close().catch(() => undefined);
+  }
+});
+
+test("a reopened run menu lists its scripts after a dismissed load", async () => {
+  test.setTimeout(90_000);
+  const rig = await setUp();
+  try {
+    const { window, harness } = rig;
+    const channel = desktopIpc.listProjectScripts;
+    await slowMainIpc(harness, { channels: [channel], hold: true });
+    await openRunMenuWithoutHeader(window, rig.projectName);
+    await waitForMainIpcCalls(harness, channel, 1);
+    await window.keyboard.press("Escape");
+    await expect(window.getByTestId("run-menu")).toBeHidden();
+    await openRunMenuWithoutHeader(window, rig.projectName);
+    await waitForMainIpcCalls(harness, channel, 2);
+    await releaseMainIpc(harness, channel);
+    await expect(
+      window.getByTestId("run-menu").getByRole("button", { name: "Run hello", exact: true }),
+    ).toBeVisible({ timeout: 5000 });
+  } finally {
+    await releaseMainIpc(rig.harness).catch(() => undefined);
+    await closeAnsweringQuit(rig.harness);
+  }
+});
+
+test("the run menu fits in the window at the bottom of the sidebar", async () => {
+  test.setTimeout(180_000);
+  const others: string[] = [];
+  for (let index = 0; index < 23; index++) {
+    const path = await makeWorkspace(`runs-extra-${String(index).padStart(2, "0")}`);
+    await writeFile(
+      join(path, "package.json"),
+      JSON.stringify({ name: `extra-${index}`, scripts: { hello: "echo hello" } }),
+    );
+    others.push(path);
+  }
+  const rig = await setUp(others);
+  try {
+    const { window } = rig;
+    const last = basename(others[others.length - 1]!);
+    for (const path of others) await waitForWorkspaceByPath(window, path);
+    const header = projectHeader(window, last);
+    await header.scrollIntoViewIfNeeded();
+    await window.getByTestId("workspace-list").evaluate((node) => {
+      let element: HTMLElement | null = node as HTMLElement;
+      while (element) {
+        element.scrollTop = element.scrollHeight;
+        element = element.parentElement;
+      }
+    });
+    await openRunMenuWithoutHeader(window, last);
+    const menu = window.getByTestId("run-menu");
+    await expect(menu.getByRole("button", { name: "Run hello", exact: true })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Run hello", exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    const box = (await menu.boundingBox())!;
+    const viewportHeight = await window.evaluate(() => window.innerHeight);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewportHeight);
+  } finally {
+    await closeAnsweringQuit(rig.harness);
   }
 });
