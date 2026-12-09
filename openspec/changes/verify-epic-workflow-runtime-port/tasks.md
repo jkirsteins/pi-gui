@@ -325,3 +325,26 @@ Both fixes change only `apps/desktop/tests/core/epic-workflow.spec.ts`. No produ
 - [x] R1.3 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts` and `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_GUI_LAG_PROBE pnpm lint`. Verify: 7 passed, and lint exits 0. Commit R1.1 to R1.3 together and push.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+- [x] R2.1 Check the exact title of TASK-1.2 in the caller worktree's backlog (finding at line 468). The scenario "A task worktree thread runs its project's epic as a workflow" says the worktree's backlog "still names TASK-1.2 "Second"". Today the test only checks that the primary-only title is absent, so a missing TASK-1.2 or another title also passes. In `apps/desktop/tests/core/epic-workflow.spec.ts`, in that test, replace:
+
+  ```ts
+  expect(
+    await readFile(join(caller.path, "backlog", "fixture", "list.json"), "utf8"),
+  ).not.toContain(primaryTitle);
+  ```
+
+  with:
+
+  ```ts
+  const worktreeList = JSON.parse(
+    await readFile(join(caller.path, "backlog", "fixture", "list.json"), "utf8"),
+  ) as { tasks: { id: string; title: string }[] };
+  expect(worktreeList.tasks.find((task) => task.id === "TASK-1.2")?.title).toBe("Second");
+  ```
+
+  Change nothing else. `primaryTitle` is still used by the write before the thread starts and by the card check. Why it fails when it should: a Playwright `expect` check on four lists showed that the old check passes when TASK-1.2 is missing or titled "Unexpected title". The new check fails in both cases, and also for the primary title. It passes only for "Second". In an e2e run with TASK-1.2 committed as "Unexpected title", the test failed at this line (Expected "Second", Received "Unexpected title"). Verify: `pnpm exec prettier --check apps/desktop/tests/core/epic-workflow.spec.ts` exits 0; `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts` exits 0 with 7 passed; `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_GUI_LAG_PROBE pnpm lint` exits 0. Commit and push.
+
+Refuted findings: none.

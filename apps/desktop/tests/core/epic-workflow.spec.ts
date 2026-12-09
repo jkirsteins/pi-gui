@@ -465,9 +465,10 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     const project = before.workspaces.find((entry) => entry.path === s.project)!;
     expect(caller.kind).toBe("worktree");
     expect(caller.rootWorkspaceId).toBe(project.id);
-    expect(
+    const worktreeList = JSON.parse(
       await readFile(join(caller.path, "backlog", "fixture", "list.json"), "utf8"),
-    ).not.toContain(primaryTitle);
+    ) as { tasks: { id: string; title: string }[] };
+    expect(worktreeList.tasks.find((task) => task.id === "TASK-1.2")?.title).toBe("Second");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
     await expect(card.locator("tbody tr")).toHaveCount(2);
