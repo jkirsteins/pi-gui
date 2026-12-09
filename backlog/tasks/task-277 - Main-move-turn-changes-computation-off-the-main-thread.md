@@ -12,6 +12,7 @@ references:
   - apps/desktop/electron/workbench/review-owner.ts
   - apps/desktop/electron/ipc/review-requests.ts
   - TASK-246
+parent_task_id: TASK-281
 priority: medium
 type: enhancement
 ordinal: 286000

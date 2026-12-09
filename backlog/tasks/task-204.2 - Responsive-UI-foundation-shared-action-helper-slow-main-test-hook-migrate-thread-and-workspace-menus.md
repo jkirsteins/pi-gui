@@ -19,7 +19,7 @@ references:
   - apps/desktop/src/features/threads/hooks/use-thread-actions.ts
   - apps/desktop/src/features/threads/sidebar.tsx
   - apps/desktop/electron/ipc/register-desktop-ipc.ts
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: high
 type: feature
 ordinal: 203000

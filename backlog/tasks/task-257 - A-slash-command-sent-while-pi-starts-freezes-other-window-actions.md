@@ -12,6 +12,7 @@ dependencies: []
 references:
   - apps/desktop/electron/conversation/app-store-composer.ts
   - https://github.com/jkirsteins/pi-gui/pull/49
+parent_task_id: TASK-281
 priority: high
 type: bug
 ordinal: 266000
