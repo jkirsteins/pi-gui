@@ -125,3 +125,33 @@ All 8 findings are accepted. No scenario wording changes and no Verified-by comm
   - Prove it: temporarily prefix `questionOutcomeLabel`'s result with `"Not "` in `question-record.tsx`, run both scenario commands, see both fail, then revert. The reviewer's mutation passed both.
 
 - [x] R1.9 Run the 6.1 integration list again, plus `apps/desktop/tests/unit/timeline-turns.spec.ts`, and all nine scenario commands. Verify they pass, then commit and push.
+
+## Review fix round 2
+
+One finding, accepted. No product code changes. No scenario wording changes and no Verified-by command changes: the fix only strengthens Part 2 of the existing test "no question card can skip its record" in `packages/pi-sdk-driver/test/question-records.test.mts`.
+
+Why it is accepted: Part 2 checks only the uses of `this.#pending`. The reviewer's repro (`/tmp/pi-pr63-r1-repros.jjp6bR/second-map/src/host-dialogs.ts`) adds a private field `#choicePending`, a method `askChoice` with its own `new Promise` and its own `#choicePending.set`, and makes `respond`, `cancelAll`, `ids` and `size` read both maps. The guard passed (`second-map.log`: pass 1, fail 0), but the scenario requires exactly one place where a request waits for an answer.
+
+The new rule, so that a second wait in any form fails: a waiter that `respond` can reach must live in state shared across calls. In `host-dialogs.ts` the only such state is the class's fields and module-level variables. So the test allows exactly one field (`#pending`, a `Map`), no module-level variables, one `new Promise` (inside `ask`), and one `#pending.set` (inside `ask`, as today). And the only way the app answers (`respondToHostUiRequest`) must go straight to `PendingDialogs.respond`.
+
+- [x] R2.1 Extend Part 2 of the test "no question card can skip its record". Keep everything it checks today and add these AST checks on `host-dialogs.ts` (same `ts.createSourceFile` source):
+  - **Top level.** Every top-level statement of the file is an `ImportDeclaration`, the `InterfaceDeclaration` named `DialogRecorder`, or the `ClassDeclaration` named `PendingDialogs`. Anything else fails, with its line: a variable statement, a function, another class, an `export const`.
+  - **Class members.** The members of `PendingDialogs`, as the list of `[kind, name]`, sorted, deep-equal exactly:
+    - `["property", "#pending"]`
+    - `["method", "ask"]`, `["method", "respond"]`, `["method", "cancelAll"]`, `["method", "ids"]`, `["method", "#record"]`
+    - `["get", "size"]`
+    Use `ts.isPropertyDeclaration`, `ts.isMethodDeclaration`, `ts.isGetAccessorDeclaration`, and `"other"` for every other member kind (constructor, set accessor, static block, index signature), so any of those fails. A member with the `static` modifier also fails.
+  - **The one field.** The initializer of `#pending` is a `NewExpression` whose expression is the identifier `Map`.
+  - **Constructions.** Walk the whole file and collect every `NewExpression` as `[callee text, name of the enclosing method or property]`. It must deep-equal exactly `[["Map", "#pending"], ["Promise", "ask"]]`. So a second `Promise`, `Map`, `Set`, `WeakMap` or `Array` anywhere fails, including inside `ask`.
+  - **The one way in.** Parse `session-supervisor.ts` and `pi-sdk-driver.ts`.
+    - In `session-supervisor.ts`, the method `respondToHostUiRequest` has exactly two statements, whose text with whitespace removed is `constrecord=awaitthis.ensureRecord(sessionRef);` and `record.dialogs.respond(response);`.
+    - In `pi-sdk-driver.ts`, the method `respondToHostUiRequest` has exactly one statement, whose text with whitespace removed is `returnthis.supervisor.respondToHostUiRequest(sessionRef,response);`.
+    So a second wait kept anywhere else in the driver cannot be answered by the app.
+  - Keep each failure message naming the rule and the line, so a failure says which rule broke.
+- [x] R2.2 Prove the check fails on each of these, each time running the unchanged scenario command `pnpm --filter @pi-gui/session-driver run build && pnpm --filter @pi-gui/pi-sdk-driver run build && node --test --test-name-pattern "no question card can skip its record" packages/pi-sdk-driver/test/question-records.test.mts`, then restore `src/host-dialogs.ts` or the changed file with `git checkout -- <file>`:
+  - (a) the reviewer's second-map repro: copy `/tmp/pi-pr63-r1-repros.jjp6bR/second-map/src/host-dialogs.ts` over `packages/pi-sdk-driver/src/host-dialogs.ts`. It must fail on the class-members rule (`#choicePending`, `askChoice`).
+  - (b) add `const waiting = new Map<string, () => void>();` at the top level of `host-dialogs.ts`. It must fail on the top-level rule.
+  - (c) inside `ask`, add a second `new Promise<void>(() => {})`. It must fail on the constructions rule.
+  - (d) in `session-supervisor.ts` `respondToHostUiRequest`, add a line before the `respond` call, for example `if (response.requestId === "x") return;`. It must fail on the one-way-in rule.
+  Check that the unmodified tree passes, and record the four failure messages in the commit message.
+- [x] R2.3 Run `pnpm --filter @pi-gui/pi-sdk-driver test` and `pnpm check`, and verify they pass. Then commit and push.

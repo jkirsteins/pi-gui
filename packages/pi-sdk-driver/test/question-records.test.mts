@@ -398,6 +398,127 @@ await test("no question card can skip its record", async (t) => {
   visit(source);
   assert.equal(sets, 1, "exactly one #pending.set");
   assert.ok(askText.includes("questionOf(") && askText.includes("recorder.asked("));
+
+  const at = (node: ts.Node, file: ts.SourceFile) =>
+    file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+
+  for (const statement of source.statements) {
+    const allowedTop =
+      ts.isImportDeclaration(statement) ||
+      (ts.isInterfaceDeclaration(statement) && statement.name.text === "DialogRecorder") ||
+      (ts.isClassDeclaration(statement) && statement.name?.text === "PendingDialogs");
+    assert.ok(allowedTop, `top-level rule: unexpected statement at line ${at(statement, source)}`);
+  }
+
+  const dialogsClass = source.statements.find(
+    (statement): statement is ts.ClassDeclaration =>
+      ts.isClassDeclaration(statement) && statement.name?.text === "PendingDialogs",
+  );
+  assert.ok(dialogsClass, "class-members rule: PendingDialogs is missing");
+  const members = dialogsClass.members.map((member) => {
+    const isStatic =
+      ts.getCombinedModifierFlags(member as ts.Declaration) & ts.ModifierFlags.Static;
+    const name = member.name?.getText(source) ?? "";
+    const kind = isStatic
+      ? "other"
+      : ts.isPropertyDeclaration(member)
+        ? "property"
+        : ts.isMethodDeclaration(member)
+          ? "method"
+          : ts.isGetAccessorDeclaration(member)
+            ? "get"
+            : "other";
+    return [kind, kind === "other" ? `line ${at(member, source)}` : name];
+  });
+  assert.deepEqual(
+    members.sort((x, y) => `${x[0]}${x[1]}`.localeCompare(`${y[0]}${y[1]}`)),
+    [
+      ["get", "size"],
+      ["method", "#record"],
+      ["method", "ask"],
+      ["method", "cancelAll"],
+      ["method", "ids"],
+      ["method", "respond"],
+      ["property", "#pending"],
+    ],
+    "class-members rule: PendingDialogs holds exactly one field and the listed methods",
+  );
+
+  const pendingField = dialogsClass.members.find(
+    (member): member is ts.PropertyDeclaration =>
+      ts.isPropertyDeclaration(member) && member.name.getText(source) === "#pending",
+  );
+  const init = pendingField?.initializer;
+  assert.ok(
+    init &&
+      ts.isNewExpression(init) &&
+      ts.isIdentifier(init.expression) &&
+      init.expression.text === "Map",
+    "one-field rule: #pending must be initialised with new Map",
+  );
+
+  const constructions: string[][] = [];
+  const collect = (node: ts.Node): void => {
+    if (ts.isNewExpression(node)) {
+      let owner: ts.Node | undefined = node.parent;
+      while (owner && !ts.isMethodDeclaration(owner) && !ts.isPropertyDeclaration(owner)) {
+        owner = owner.parent;
+      }
+      constructions.push([
+        node.expression.getText(source),
+        owner
+          ? (owner as ts.MethodDeclaration | ts.PropertyDeclaration).name.getText(source)
+          : `line ${at(node, source)}`,
+      ]);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+  assert.deepEqual(
+    constructions,
+    [
+      ["Map", "#pending"],
+      ["Promise", "ask"],
+    ],
+    "constructions rule: host-dialogs.ts builds exactly one Map and one Promise",
+  );
+
+  const bodyOf = async (file: string, className: string) => {
+    const path = join(srcDir, file);
+    const parsed = ts.createSourceFile(
+      path,
+      await readFile(path, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    let found: string[] | undefined;
+    const find = (node: ts.Node): void => {
+      if (
+        ts.isMethodDeclaration(node) &&
+        node.name.getText(parsed) === "respondToHostUiRequest" &&
+        node.body &&
+        ts.isClassDeclaration(node.parent) &&
+        node.parent.name?.text === className
+      ) {
+        found = node.body.statements.map((statement) =>
+          statement.getText(parsed).replace(/\s+/g, ""),
+        );
+      }
+      ts.forEachChild(node, find);
+    };
+    find(parsed);
+    return found;
+  };
+  assert.deepEqual(
+    await bodyOf("session-supervisor.ts", "SessionSupervisor"),
+    ["constrecord=awaitthis.ensureRecord(sessionRef);", "record.dialogs.respond(response);"],
+    "one-way-in rule: SessionSupervisor.respondToHostUiRequest must go straight to dialogs.respond",
+  );
+  assert.deepEqual(
+    await bodyOf("pi-sdk-driver.ts", "PiSdkDriver"),
+    ["returnthis.supervisor.respondToHostUiRequest(sessionRef,response);"],
+    "one-way-in rule: PiSdkDriver.respondToHostUiRequest must go straight to the supervisor",
+  );
 });
 
 await test("a question left open when the session closes reads closed without an answer", async (t) => {
