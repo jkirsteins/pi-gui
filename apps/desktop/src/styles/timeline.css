@@ -887,6 +887,52 @@
   text-decoration: underline;
 }
 
+.message__mermaid {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.message__mermaid-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.message__mermaid-toolbar button {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted-strong);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.message__mermaid-toolbar button:hover,
+.message__mermaid-toolbar button[aria-pressed="true"] {
+  background: var(--code-inline-bg);
+  color: var(--code-ink);
+}
+
+.message__mermaid-diagram {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.message__mermaid-diagram svg {
+  display: block;
+}
+
+.message__mermaid-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+}
+
 .message__table-scroll {
   width: max-content;
   max-width: 100%;

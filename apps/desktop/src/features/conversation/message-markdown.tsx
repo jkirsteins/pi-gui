@@ -1,13 +1,52 @@
 import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { MermaidBlock } from "./mermaid-block";
 import {
   remarkWorkspaceFileLines,
   workspaceFileLineFromAnchorProps,
   type WorkspaceFileLine,
 } from "./workspace-file-line";
 
-const REMARK_PLUGINS = [remarkGfm];
+interface MermaidNode {
+  type: string;
+  lang?: string | null;
+  children?: MermaidNode[];
+  position?: { start: { offset?: number }; end: { offset?: number } };
+  data?: { hProperties?: Record<string, string> };
+}
+
+function isClosedFence(raw: string): boolean {
+  const opening = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+  const lines = raw.split("\n");
+  if (!opening || lines.length < 2) return false;
+  const last = (lines[lines.length - 1] ?? "").replace(/^[ >]+/, "").trimEnd();
+  return last.length >= opening.length && last === opening[0]!.repeat(last.length);
+}
+
+// Marks each mermaid fence closed or open, so a streaming message only renders a
+// diagram once its closing fence arrived.
+function remarkMermaidFences() {
+  return (tree: MermaidNode, file: { value?: unknown }) => {
+    const source = String(file.value ?? "");
+    const visit = (node: MermaidNode): void => {
+      if (node.type === "code" && node.lang === "mermaid") {
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        const closed =
+          start !== undefined && end !== undefined && isClosedFence(source.slice(start, end));
+        node.data = {
+          ...node.data,
+          hProperties: { ...node.data?.hProperties, dataMermaid: closed ? "closed" : "open" },
+        };
+      }
+      node.children?.forEach(visit);
+    };
+    visit(tree);
+  };
+}
+
+const REMARK_PLUGINS = [remarkGfm, remarkMermaidFences];
 
 function markdownComponents(
   onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void,
@@ -16,6 +55,14 @@ function markdownComponents(
     code: ({ className, children }) => {
       const code = String(children).replace(/\n$/, "");
       return <code className={className}>{code}</code>;
+    },
+    pre: ({ node, children }) => {
+      const code = node?.children[0];
+      if (code?.type === "element" && code.properties?.dataMermaid === "closed") {
+        const text = code.children.map((child) => (child.type === "text" ? child.value : "")).join("");
+        return <MermaidBlock source={text.replace(/\n$/, "")} />;
+      }
+      return <pre>{children}</pre>;
     },
     a: ({ href, children, ...props }) => {
       const file = onOpenWorkspaceFileLine ? workspaceFileLineFromAnchorProps(props) : null;
@@ -75,7 +122,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   const remarkPlugins = useMemo(
     () =>
       onOpenWorkspaceFileLine
-        ? [remarkGfm, remarkWorkspaceFileLines(workspacePath ?? null)]
+        ? [remarkGfm, remarkMermaidFences, remarkWorkspaceFileLines(workspacePath ?? null)]
         : REMARK_PLUGINS,
     [onOpenWorkspaceFileLine, workspacePath],
   );
