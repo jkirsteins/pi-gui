@@ -42,5 +42,5 @@ Title each test exactly as the `--grep` or `-g` text of its scenario's "Verified
 
 ## 7. Integration
 
-- [ ] 7.1 Run every "Verified by" command of this change, `pnpm --filter @pi-gui/desktop run test:core:project-runs` with the `env -u ...` prefix, the core specs that touch the sidebar and selection (`sidebar-hierarchy`, `sidebar-recency`, `sidebar-folder-collapse`, `workspace-menu`, `archive`, `multi-window`, `notifications`, `quiet-notifications`, `integrated-terminal`, `persistence`) through `test:e2e:runner` with the same prefix, `openspec validate project-actions --strict`, and `pnpm check`. Verify they all pass.
-- [ ] 7.2 Review the diff for unused code, duplicate paths and abstractions the design does not name. Check that no file under `packages/` changed. Simplify, rerun the affected checks, commit and push.
+- [x] 7.1 Run every "Verified by" command of this change, `pnpm --filter @pi-gui/desktop run test:core:project-runs` with the `env -u ...` prefix, the core specs that touch the sidebar and selection (`sidebar-hierarchy`, `sidebar-recency`, `sidebar-folder-collapse`, `workspace-menu`, `archive`, `multi-window`, `notifications`, `quiet-notifications`, `integrated-terminal`, `persistence`) through `test:e2e:runner` with the same prefix, `openspec validate project-actions --strict`, and `pnpm check`. Verify they all pass.
+- [x] 7.2 Review the diff for unused code, duplicate paths and abstractions the design does not name. Check that no file under `packages/` changed. Simplify, rerun the affected checks, commit and push.
