@@ -85,3 +85,24 @@ Findings from "Review of PR #66" in `.pi/task/review-log.md`, at head `448e8bca`
 - [x] R1.5 Run every "Verified by" command of this change, then `openspec validate collapsed-folder-activity --strict` and `pnpm check`. Verify they all pass. Commit and push.
 
 No finding is refuted.
+
+## Review fix round 2
+
+One finding is open: the switch-off check, "with the switch off a busy collapsed folder looks as today". It is refuted. No code, test or scenario change. Nothing for the implementer to do in this round.
+
+- Finding 3 (round 1 verdict: the check still passes on the delayed-leak mutant): REFUTED.
+  - What the finding claimed: the negative checks can pass before the renderer has applied both thread events. The round 1 fix closes this. The test now waits until the row shows `data-folder-waiting="true"`, `data-folder-running="true"` and the count "2". So the renderer holds both thread states before the stored choice is removed. After the removal, the attributes are present until the renderer applies the switch, so the negative checks cannot pass early.
+  - What the delayed-leak mutant does: it hides the activity when the switch goes off, then shows it again 1.5 s later on its own timer, with no new input. That is a bug that appears at a later time with nothing to trigger it. It is not a renderer that has not yet applied the events. No test can rule out such a leak without waiting longer than the timer. That would be a fixed sleep, and `apps/desktop/tests/AGENTS.md` line 28 forbids it ("Wait on the app's real state").
+  - Evidence, from a scratch copy of the PR head `a7179eed` at `/tmp/cfa-fix2`. The mutants are in `/tmp/cfa-mutants`, with one log per run. Each run ran the current test and also a candidate rewrite, "R2". R2 never touches the switch. It expands the collapsed folder, waits until the Runner and Asker rows show `data-sidebar-indicator` "running" and "waiting", collapses the folder again, and then makes the same negative checks.
+
+    | Variant of `sidebar.tsx`                                                                    | Current test | Candidate R2 |
+    | ------------------------------------------------------------------------------------------- | ------------ | ------------ |
+    | PR code                                                                                     | exit 0       | exit 0       |
+    | always-on (ignores the switch)                                                              | exit 1       | exit 1       |
+    | late-data (the folder gets thread updates 1.5 s late and ignores the switch)                | exit 1       | exit 1       |
+    | delayed-leak (leaks 1.5 s after the switch is off; rebuilt from the reviewer's description) | exit 0       | exit 0       |
+    | output-timer (leaks 1.5 s after the thread data changes)                                    | exit 0       | exit 0       |
+
+    The reviewer's mutant source is not in their evidence folder. The rebuilt delayed-leak mutant behaves the same as theirs: the reviewer's `pr66-review-r1-off.spec.ts` exits 0 on it, and it sees both attributes and the count "2" after all the official checks have passed.
+
+  - Why no rewrite: R2, the positive check proposed with the expanded thread rows, scores the same as the current test on every variant. It would also need a new scenario wording and another approval. So the current test and the approved wording stay.
