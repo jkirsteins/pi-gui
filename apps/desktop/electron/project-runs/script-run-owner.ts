@@ -438,7 +438,7 @@ export class ScriptRunOwner {
 
   private trackStoppingGroup(group: Promise<void>): void {
     this.stoppingGroups.add(group);
-    void group.then(() => this.stoppingGroups.delete(group));
+    group.then(() => this.stoppingGroups.delete(group)).catch(() => undefined);
   }
 
   private stopOnWindows(live: LiveRun, child: ChildProcess, pid: number): void {

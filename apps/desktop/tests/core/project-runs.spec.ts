@@ -946,7 +946,7 @@ test("the run menu fits in the window at the bottom of the sidebar", async () =>
       ratio: 1,
     });
     const box = (await menu.boundingBox())!;
-    const viewportHeight = await window.evaluate(() => window.innerHeight);
+    const viewportHeight = await window.evaluate(() => globalThis.window.innerHeight);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(viewportHeight);
   } finally {
