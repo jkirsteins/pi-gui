@@ -34,3 +34,54 @@ Write each test first, run it and see it fail, then implement. Commit and push a
 
 - [x] 4.1 Run every "Verified by" command of this change, `openspec validate collapsed-folder-activity --strict`, and `pnpm check` (format, lint, architecture, typecheck, baseline tests; see `docs/ci-baseline.md`). Verify they all pass.
 - [x] 4.2 Run the existing sidebar specs that touch folder rows and status marks, with the same `env -u ...` prefix and `test:e2e:runner`: `apps/desktop/tests/core/sidebar-child-activity.spec.ts`, `apps/desktop/tests/core/sidebar-layout.spec.ts` and `apps/desktop/tests/core/workspace-icon.spec.ts`. Verify they still pass.
+
+## Review fix round 1
+
+Findings from "Review of PR #66" in `.pi/task/review-log.md`, at head `448e8bca`. All four are accepted. Each fix below was tried in a copy of the PR code: the strengthened test passes on the fixed code and fails on the faulty code or mutant named. Scenario wording changed for all four; the spec already holds the new wording. Use the same `env -u ...` e2e command form as the spec's "Verified by" lines. All test names stay the same.
+
+- [x] R1.1 Finding 1: the count drops to a second line. Cause: `.workspace-row__select` is a grid with one column (`minmax(0, 1fr)`), or two with a project icon (`16px minmax(0, 1fr)`), so the count becomes a new grid row. `flex-shrink` and `margin-left` on the count do nothing there.
+  - Fix in `apps/desktop/src/styles/sidebar.css`: replace the `.workspace-row__activity-count` rule with these two rules, in this order, placed after the `@keyframes folder-name-pulse` block (they must come after `.workspace-row__select:has(.workspace-row__project-icon)` in the file, which they already do):
+
+    ```css
+    .workspace-row__select:has(.workspace-row__activity-count) {
+      grid-template-columns: none;
+      grid-auto-flow: column;
+      grid-auto-columns: auto;
+      justify-content: start;
+      column-gap: 6px;
+    }
+
+    .workspace-row__activity-count {
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+    ```
+
+    The absolutely positioned `.workspace-row__icon` takes no grid cell. The project icon, the name and the count each get one auto column. The name column shrinks below its text width because `.workspace-row__name` has `min-width: 0`, so a long name still ends with an ellipsis and the count stays visible. Do not change `sidebar.tsx`.
+
+  - Test in `apps/desktop/tests/core/collapsed-folder-activity.spec.ts`:
+    1. Give `prepare()` a third parameter `icon = false`. When it is true, run `await mkdir(join(workspacePath, "build"))` and `await writeTinyPng(join(workspacePath, "build", "icon.png"))` before seeding sessions. Import `mkdir` from `node:fs/promises` and `writeTinyPng` from `../helpers/electron-app`.
+    2. Add a helper `countPlacement(scene)` that evaluates on `folderRow(scene).locator(".workspace-row__select")` and returns `{ dy, gap, countRight, buttonRight }`. Take `getBoundingClientRect()` of `.workspace-row__name` (the element, not a text range), of `.workspace-row__activity-count` and of the button. `dy` is the absolute difference of the name's and the count's vertical centers. `gap` is `count.left - name.right`. `countRight` is `count.right` and `buttonRight` is `button.right`.
+    3. Rewrite the test "a waiting and a running thread make a collapsed folder name amber and pulsing" as a loop over `for (const icon of [false, true])` inside the one test, with `test.setTimeout(150_000)`. Each pass opens its own scene with `launch(await prepare(icon ? "both-icon" : "both", true, icon))` and closes it in `finally`. When `icon` is true, first wait for `folderRow(scene)` to have `data-project-icon="shown"`; when false, expect `.workspace-row__project-icon` count 0. Keep the existing assertions. Then add: `dy < 3`, `gap >= 0`, `gap <= 8`, `countRight <= buttonRight`.
+  - Evidence: on the PR's CSS this check gave `dy` 14 to 14.5 and `gap` -98, so it fails. With the fix it gave `dy` 0 and `gap` 6, with and without the icon, and the name was truncated (91 px and 69 px wide).
+  - Verified by the scenario "A waiting thread and a running thread make the name amber and pulsing".
+
+- [x] R1.2 Finding 2: the running-only test does not check that the pulse repeats, and it does not check the waiting attribute after the run ends.
+  - Fix in the test "a running thread makes a collapsed folder name pulse until the run ends": after `expect(busy.animationName).toBe("folder-name-pulse");` add `expect(busy.animationIterationCount).toBe("infinite");`. After `await endRun(...)` and the existing `not.toHaveAttribute("data-folder-running", /.*/)`, add `await expect(row).not.toHaveAttribute("data-folder-waiting", /.*/);`. No product code change.
+  - Evidence: with the pulse set to one iteration, the test now fails ("infinite" expected, "1" received). With `data-folder-waiting="false"` rendered instead of no attribute, it now fails.
+  - Verified by the scenario "A running thread makes the name pulse until its run ends".
+
+- [x] R1.3 Finding 3: the switch-off test waits a fixed 500 ms, then makes only negative checks. They can pass before the renderer has the new state. This breaks the rule in `apps/desktop/tests/AGENTS.md` to wait on the app's real state.
+  - Fix in the test "with the switch off a busy collapsed folder looks as today": delete `await scene.window.waitForTimeout(500);`. In its place, after `startRun` and `ask`: call `enableFolderActivity(scene.window)`; expect the row to have `data-folder-waiting="true"` and `data-folder-running="true"`, and the count to read "2". Then remove the choice with `scene.window.evaluate(() => { window.localStorage.removeItem("pi-gui:collapsed-folder-activity"); window.dispatchEvent(new Event("pi-gui:folder-activity-change")); })`. Keep the existing negative checks and the style comparison after that. The positive checks prove the renderer holds both thread states. The negative checks then can only pass once the renderer drops the activity for the switch. No product code change.
+  - Evidence: the new test passes on the PR code. With a mutant that ignores the switch (`useFolderActivity() || true`), it fails on `data-folder-waiting="true"`.
+  - Verified by the scenario "With the switch off a busy collapsed folder looks as today".
+
+- [x] R1.4 Finding 4: the switch test starts the run only after leaving Settings. So it does not prove that turning the switch on shows a run that was already active.
+  - Fix in the test "the folder activity switch is off by default, turns the feature on and survives a restart": move `await startRun(first, "run-1");` to the start of the first `try` block, before `openSwitch`. Send no thread event after leaving Settings. Keep every other assertion. No product code change.
+  - Evidence: the reviewer's version of this order fails on a mutant that ignores runs started before the switch is on, and passes on the PR code. The moved test passes on the PR code here too.
+  - Verified by the scenario "The switch is off by default, turns the feature on and survives a restart".
+
+- [x] R1.5 Run every "Verified by" command of this change, then `openspec validate collapsed-folder-activity --strict` and `pnpm check`. Verify they all pass. Commit and push.
+
+No finding is refuted.

@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
@@ -11,6 +11,7 @@ import {
   makeWorkspace,
   seedAgentDir,
   seedNamedTextSessionFixture,
+  writeTinyPng,
 } from "../helpers/electron-app";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
@@ -23,11 +24,15 @@ interface Scene {
   readonly runner: SessionRef;
 }
 
-async function prepare(name: string, collapsed: boolean) {
+async function prepare(name: string, collapsed: boolean, icon = false) {
   const userDataDir = await makeUserDataDir(`pi-folder-activity-${name}-`);
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace(`folder-activity-${name}`);
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  if (icon) {
+    await mkdir(join(workspacePath, "build"));
+    await writeTinyPng(join(workspacePath, "build", "icon.png"));
+  }
   const sessions = [];
   for (const title of ["Asker", "Runner", "Sleeper"]) {
     sessions.push(
@@ -187,6 +192,21 @@ async function nameStyle(scene: Scene) {
     });
 }
 
+async function countPlacement(scene: Scene) {
+  return folderRow(scene)
+    .locator(".workspace-row__select")
+    .evaluate((button) => {
+      const name = button.querySelector(".workspace-row__name")!.getBoundingClientRect();
+      const count = button.querySelector(".workspace-row__activity-count")!.getBoundingClientRect();
+      return {
+        dy: Math.abs(name.top + name.height / 2 - (count.top + count.height / 2)),
+        gap: count.left - name.right,
+        countRight: count.right,
+        buttonRight: button.getBoundingClientRect().right,
+      };
+    });
+}
+
 async function warningColor(window: Page): Promise<string> {
   return window.evaluate(() => {
     const probe = document.createElement("span");
@@ -216,10 +236,12 @@ test("a running thread makes a collapsed folder name pulse until the run ends", 
     await expect(activityCount(scene)).toHaveText("1");
     const busy = await nameStyle(scene);
     expect(busy.animationName).toBe("folder-name-pulse");
+    expect(busy.animationIterationCount).toBe("infinite");
     expect(busy.color).toBe(idle.color);
 
     await endRun(scene, "run-1");
     await expect(row).not.toHaveAttribute("data-folder-running", /.*/);
+    await expect(row).not.toHaveAttribute("data-folder-waiting", /.*/);
     await expect(activityCount(scene)).toHaveCount(0);
     const after = await nameStyle(scene);
     expect(after.color).toBe(idle.color);
@@ -230,22 +252,34 @@ test("a running thread makes a collapsed folder name pulse until the run ends", 
 });
 
 test("a waiting and a running thread make a collapsed folder name amber and pulsing", async () => {
-  test.setTimeout(90_000);
-  const scene = await openScene("both");
-  try {
-    await enableFolderActivity(scene.window);
-    await ask(scene);
-    await startRun(scene, "run-1");
-    const row = folderRow(scene);
-    await expect(row).toHaveAttribute("data-folder-waiting", "true");
-    await expect(row).toHaveAttribute("data-folder-running", "true");
-    await expect(activityCount(scene)).toHaveText("2");
-    const style = await nameStyle(scene);
-    expect(style.color).toBe(await warningColor(scene.window));
-    expect(style.animationName).toBe("folder-name-pulse");
-    expect(style.animationIterationCount).toBe("infinite");
-  } finally {
-    await scene.harness.close();
+  test.setTimeout(150_000);
+  for (const icon of [false, true]) {
+    const scene = await launch(await prepare(icon ? "both-icon" : "both", true, icon));
+    try {
+      if (icon) {
+        await expect(folderRow(scene)).toHaveAttribute("data-project-icon", "shown");
+      } else {
+        await expect(scene.window.locator(".workspace-row__project-icon")).toHaveCount(0);
+      }
+      await enableFolderActivity(scene.window);
+      await ask(scene);
+      await startRun(scene, "run-1");
+      const row = folderRow(scene);
+      await expect(row).toHaveAttribute("data-folder-waiting", "true");
+      await expect(row).toHaveAttribute("data-folder-running", "true");
+      await expect(activityCount(scene)).toHaveText("2");
+      const style = await nameStyle(scene);
+      expect(style.color).toBe(await warningColor(scene.window));
+      expect(style.animationName).toBe("folder-name-pulse");
+      expect(style.animationIterationCount).toBe("infinite");
+      const placement = await countPlacement(scene);
+      expect(placement.dy).toBeLessThan(3);
+      expect(placement.gap).toBeGreaterThanOrEqual(0);
+      expect(placement.gap).toBeLessThanOrEqual(8);
+      expect(placement.countRight).toBeLessThanOrEqual(placement.buttonRight);
+    } finally {
+      await scene.harness.close();
+    }
   }
 });
 
@@ -290,7 +324,14 @@ test("with the switch off a busy collapsed folder looks as today", async () => {
     const before = await nameStyle(scene);
     await startRun(scene, "run-1");
     await ask(scene);
-    await scene.window.waitForTimeout(500);
+    await enableFolderActivity(scene.window);
+    await expect(row).toHaveAttribute("data-folder-waiting", "true");
+    await expect(row).toHaveAttribute("data-folder-running", "true");
+    await expect(activityCount(scene)).toHaveText("2");
+    await scene.window.evaluate(() => {
+      window.localStorage.removeItem("pi-gui:collapsed-folder-activity");
+      window.dispatchEvent(new Event("pi-gui:folder-activity-change"));
+    });
     await expect(row).not.toHaveAttribute("data-folder-waiting", /.*/);
     await expect(row).not.toHaveAttribute("data-folder-running", /.*/);
     await expect(activityCount(scene)).toHaveCount(0);
@@ -334,13 +375,13 @@ test("the folder activity switch is off by default, turns the feature on and sur
 
   const first = await launch(prepared);
   try {
+    await startRun(first, "run-1");
     const toggle = await openSwitch(first.window);
     await expect(toggle).not.toBeChecked();
     await toggle.click();
     await expect(toggle).toBeChecked();
     await first.window.keyboard.press("Escape");
     await expect(first.window.getByTestId("settings-surface")).toBeHidden();
-    await startRun(first, "run-1");
     await expect(folderRow(first)).toHaveAttribute("data-folder-running", "true");
     await expect(activityCount(first)).toHaveText("1");
   } finally {

@@ -7,7 +7,7 @@ In the desktop sidebar, a folder (workspace) row can be collapsed when threads a
 - **Amber name for waiting work.** When a collapsed folder holds a thread that waits for the user's answer, the folder name text turns amber. The amber is the same color as the waiting dot on a thread row (`--status-warning`).
 - **Pulsing name for running work.** When a collapsed folder holds a running thread, the folder name text slowly fades in and out. No spinner is added.
 - **Both at once.** When one thread waits and another runs, the name is amber and pulses.
-- **Active thread count.** A small muted number after the folder name shows how many of the folder's threads are waiting or running. It shows only when that number is above zero.
+- **Active thread count.** A small muted number right after the folder name, on the same line, shows how many of the folder's threads are waiting or running. It shows only when that number is above zero.
 - **Same thread states as the thread rows.** A thread counts as waiting or running when its own sidebar mark would be "waiting" or "running". So a lead whose worker runs counts once, and a finished task ("[Done]", "[Merged]", "[Closed]") never counts as waiting. Ready, failed and unseen threads do not count.
 - **Only while collapsed.** An expanded folder looks exactly as today. An idle collapsed folder looks exactly as today.
 - **Reduced motion.** When the system asks for reduced motion, the name does not pulse. The amber color and the count still show.

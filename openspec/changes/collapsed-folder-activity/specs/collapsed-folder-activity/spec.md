@@ -12,18 +12,18 @@ The sidebar SHALL derive a folder's activity from the status marks of the folder
 
 ### Requirement: A collapsed folder shows its active threads through its name
 
-While the experimental switch is on and a folder row is collapsed, the row SHALL show its activity. A waiting thread SHALL make the name amber (`--status-warning`) and set `data-folder-waiting="true"`. A running thread SHALL make the name pulse (`folder-name-pulse`) and set `data-folder-running="true"`. A count above zero SHALL show as a muted number after the name. With a count of zero, the row SHALL look as it does today. An expanded row SHALL look as it does today.
+While the experimental switch is on and a folder row is collapsed, the row SHALL show its activity. A waiting thread SHALL make the name amber (`--status-warning`) and set `data-folder-waiting="true"`. A running thread SHALL make the name pulse (`folder-name-pulse`) and set `data-folder-running="true"`. A count above zero SHALL show as a muted number right after the name, on the same line. With a count of zero, the row SHALL look as it does today. An expanded row SHALL look as it does today.
 
 #### Scenario: A waiting thread and a running thread make the name amber and pulsing
 
 - **WHEN** the switch is on, a folder is collapsed, one of its threads opens a question for the user and another of its threads starts a run
-- **THEN** the folder row has `data-folder-waiting="true"` and `data-folder-running="true"`, the name's color equals the computed color of `var(--status-warning)`, the name's animation is `folder-name-pulse` with an infinite iteration count, and `.workspace-row__activity-count` reads "2"
+- **THEN** the folder row has `data-folder-waiting="true"` and `data-folder-running="true"`, the name's color equals the computed color of `var(--status-warning)`, the name's animation is `folder-name-pulse` with an infinite iteration count, and `.workspace-row__activity-count` reads "2"; the count sits on the name's line (their vertical centers differ by less than 3 px), its left edge is 0 to 8 px right of the name element's right edge, and its right edge is inside the folder button, both for a folder without a project icon and for a folder whose project icon has loaded
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/collapsed-folder-activity.spec.ts -g "a waiting and a running thread make a collapsed folder name amber and pulsing"`
 
 #### Scenario: A running thread makes the name pulse until its run ends
 
 - **WHEN** the switch is on, a folder is collapsed and idle, then one of its threads starts a run, then that run completes
-- **THEN** while idle, the row has no `data-folder-waiting` or `data-folder-running` attribute and no count; while the run is live, the row has `data-folder-running="true"` and no `data-folder-waiting`, the name pulses with `folder-name-pulse`, its color is the same as while idle, and the count reads "1"; after the run completes, the row again has no activity attributes and no count, and the name's color and animation name equal the idle values
+- **THEN** while idle, the row has no `data-folder-waiting` or `data-folder-running` attribute and no count; while the run is live, the row has `data-folder-running="true"` and no `data-folder-waiting`, the name pulses with `folder-name-pulse` with an infinite iteration count, its color is the same as while idle, and the count reads "1"; after the run completes, the row again has no activity attributes and no count, and the name's color and animation name equal the idle values
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/collapsed-folder-activity.spec.ts -g "a running thread makes a collapsed folder name pulse until the run ends"`
 
 #### Scenario: An expanded folder shows no folder activity
@@ -48,13 +48,13 @@ Settings > Experimental features SHALL show a switch named "Show activity on col
 
 #### Scenario: With the switch off a busy collapsed folder looks as today
 
-- **WHEN** the switch was never set, a folder is collapsed, one of its threads waits and another runs
+- **WHEN** the switch was never set, a folder is collapsed, one of its threads waits and another runs, the switch is then turned on and the row shows `data-folder-waiting="true"`, `data-folder-running="true"` and the count "2", and the stored choice is then removed so the switch is back to never set
 - **THEN** the row has no `data-folder-waiting` or `data-folder-running` attribute, there is no `.workspace-row__activity-count`, and the name's color and animation name equal those before the threads became active
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/collapsed-folder-activity.spec.ts -g "with the switch off a busy collapsed folder looks as today"`
 
 #### Scenario: The switch is off by default, turns the feature on and survives a restart
 
-- **WHEN** the user opens Settings > Experimental features on a fresh profile, turns on "Show activity on collapsed folders", returns to the sidebar where a collapsed folder has a running thread, and then restarts the app with the same profile
+- **WHEN** on a fresh profile a thread in a collapsed folder is already running, the user opens Settings > Experimental features, turns on "Show activity on collapsed folders", returns to the sidebar without any new thread event, and then restarts the app with the same profile
 - **THEN** the switch is first unchecked; after it is turned on, the folder row gets `data-folder-running="true"` and the count reads "1"; after the restart, the switch is still checked
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/collapsed-folder-activity.spec.ts -g "the folder activity switch is off by default, turns the feature on and survives a restart"`
 

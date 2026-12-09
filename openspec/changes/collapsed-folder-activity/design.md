@@ -80,9 +80,15 @@ The row draws nothing new in any other case. So the switch off, an expanded fold
   }
 }
 
+.workspace-row__select:has(.workspace-row__activity-count) {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  justify-content: start;
+  column-gap: 6px;
+}
+
 .workspace-row__activity-count {
-  flex-shrink: 0;
-  margin-left: 6px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -96,6 +102,8 @@ The row draws nothing new in any other case. So the switch off, an expanded fold
 ```
 
 The attribute selectors have higher specificity than any `.workspace-row--active .workspace-row__name` rule, so amber wins on the selected folder too. The global reduced-motion rule in `base.css` only shortens animations. It keeps the animation name. So the explicit `animation: none` is needed, and tests can read `animationName === "none"`.
+
+`.workspace-row__select` is a grid with one column (`minmax(0, 1fr)`), or two with a project icon. Without the `:has(...)` rule, the count would start a second grid row. The `:has(...)` rule gives the project icon, the name and the count one auto column each, side by side, 6 px apart. It must come after the `.workspace-row__select:has(.workspace-row__project-icon)` rule, which has the same specificity. The absolutely positioned `.workspace-row__icon` takes no grid cell. The name column can shrink below the text width because `.workspace-row__name` has `min-width: 0`, so a long name still ends with an ellipsis and the count stays visible. The count needs no margin and no `flex-shrink`.
 
 ### 5. Settings
 

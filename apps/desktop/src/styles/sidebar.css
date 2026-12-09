@@ -443,9 +443,15 @@
   }
 }
 
+.workspace-row__select:has(.workspace-row__activity-count) {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  justify-content: start;
+  column-gap: 6px;
+}
+
 .workspace-row__activity-count {
-  flex-shrink: 0;
-  margin-left: 6px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
