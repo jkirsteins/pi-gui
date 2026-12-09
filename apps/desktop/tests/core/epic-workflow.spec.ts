@@ -71,7 +71,13 @@ export default function askCards(pi) {
  * A git project with OpenSpec, a bare `origin` and a backlog with the epic TASK-1, and a model
  * that calls `propose_epic_plan` when asked to run the epic as a workflow.
  */
-async function setup(options: { readonly noEdges?: boolean; readonly askCards?: boolean } = {}) {
+async function setup(
+  options: {
+    readonly noEdges?: boolean;
+    readonly askCards?: boolean;
+    readonly twice?: boolean;
+  } = {},
+) {
   const fixture = await createBacklogFixture();
   const project = fixture.alpha;
   const tasks = [
@@ -114,6 +120,13 @@ async function setup(options: { readonly noEdges?: boolean; readonly askCards?: 
       .reverse()
       .find((m) => m.role === "user" || m.role === "tool");
     if (!request.toolNames.includes("propose_epic_plan")) return { text: "Thread title" };
+    if (last?.role === "user" && last.content.includes("as a workflow") && options.twice) {
+      const call = {
+        tool: "propose_epic_plan",
+        args: { parent_task: "TASK-1", concurrency: 2, edges },
+      };
+      return { tools: [call, call] };
+    }
     if (last?.role === "user" && last.content.includes("as a workflow"))
       return {
         tool: "propose_epic_plan",
@@ -360,6 +373,62 @@ test("one click approves every listed design and nothing else", async () => {
     await expect.poll(async () => (await dialogs("TASK-1.3"))?.length ?? 0).toBe(0);
     await expect(s.window.getByTestId("workflow-designs")).toHaveCount(0);
     expect((await dialogs("TASK-1.4"))?.map((dialog) => dialog.title)).toEqual(["Merge it?"]);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("two parallel plan calls in one thread save one workflow", async () => {
+  test.setTimeout(120_000);
+  const s = await setup({ twice: true });
+  try {
+    await createNamedThread(s.window, "Epic workflow");
+    const composer = s.window.getByTestId("composer");
+    await composer.fill("Run TASK-1 as a workflow");
+    await composer.press("Enter");
+    const openCards = async () => {
+      const state = await getDesktopState(s.window);
+      const dialogs =
+        state.sessionExtensionUiBySession[`${state.selectedWorkspaceId}:${state.selectedSessionId}`]
+          ?.pendingDialogs ?? [];
+      return {
+        workspaceId: state.selectedWorkspaceId,
+        sessionId: state.selectedSessionId,
+        requestIds: dialogs
+          .filter((dialog) => dialog.title === "Run TASK-1 as a workflow?")
+          .map((dialog) => dialog.requestId),
+      };
+    };
+    await expect.poll(async () => (await openCards()).requestIds.length).toBe(2);
+    // One card shows at a time, so both are answered through the Confirm button's own API at once.
+    await s.window.evaluate(
+      async ({ workspaceId, sessionId, requestIds }) => {
+        await Promise.all(
+          requestIds.map((requestId) =>
+            globalThis.window.piApp!.respondToHostUiRequest(workspaceId, sessionId, {
+              requestId,
+              confirmed: true,
+            }),
+          ),
+        );
+      },
+      await openCards(),
+    );
+    const toolResults = () =>
+      s.server.requests
+        .flatMap((request) => request.messages)
+        .filter((message) => message.role === "tool")
+        .map((message) => message.content);
+    await expect.poll(() => toolResults().length).toBe(2);
+    expect(
+      toolResults().filter((text) => text.includes("The user approved the plan")),
+    ).toHaveLength(1);
+    expect(toolResults().filter((text) => text.includes("already runs a workflow"))).toHaveLength(
+      1,
+    );
+    expect((await getDesktopState(s.window)).workflows).toHaveLength(1);
+    await expect(s.window.locator(".session-row__workflow")).toHaveCount(1);
   } finally {
     await s.harness.close();
     await s.server.close();
