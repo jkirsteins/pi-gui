@@ -110,7 +110,7 @@ Start only after TASK-214 (change `shared-mcp-servers`) is merged: task 4.2 and 
 
 This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostly deletion. Design: sections 8, 9, 10 and 15. Each task ends with its checks; commit and push after each.
 
-- [ ] 7.1 **Tests first.** Change the tests to the new specs before the code, and confirm the new and changed ones fail.
+- [x] 7.1 **Tests first.** Change the tests to the new specs before the code, and confirm the new and changed ones fail.
   - `apps/desktop/tests/unit/runtime-families.spec.ts`:
     - **Delete:**
       - "a family process is kept while a thread is in use and stopped after the grace period";
@@ -157,7 +157,7 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
       - "an extension view opens in a thread whose family recovered from a crash", now using the next use instead of recovery;
       - "a crash ends the shell commands its family's process started";
       - "a background process a shell command left behind ends when its family crashes".
-- [ ] 7.2 **Delete the idle stop.**
+- [x] 7.2 **Delete the idle stop.**
   - In `apps/desktop/electron/runtime/runtime-families.ts`, delete:
     - `RuntimeRouterOptions.idleGraceMs`;
     - `RouterThreads.isInUse`;
@@ -175,7 +175,7 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
 
   Verify `pnpm typecheck`.
 
-- [ ] 7.3 **Stop a family when its task is archived.**
+- [x] 7.3 **Stop a family when its task is archived.**
   - Add `RuntimeRouter.stopFamily(ref)`. It marks the instance expected and sends `shutdown` once. If the process has not exited within `STOP_BUDGET_MS` (5 s, on the router clock), it kills it and ends its reported groups (`endChildGroups`).
   - Add the router option `hasUnarchivedThread(familyKey): Promise<boolean>`, which reads main's catalog.
   - In `RuntimeDriver.archiveSession` and `archiveSessionIfIdle`, after the request resolves, call `router.stopFamily(ref)` when `hasUnarchivedThread` is false.
@@ -185,7 +185,7 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
 
   Verify the unit test "a family's process stops only when its last unarchived thread is archived" and the core test "archiving a task ends its family's process and the processes its commands started".
 
-- [ ] 7.4 **Replace recovery with lazy restart.**
+- [x] 7.4 **Replace recovery with lazy restart.**
   - In `runtime-families.ts`, delete:
     - `interface Held`;
     - `Family.held`, `Family.crashed` (the guard keeps only `crashCount` and the state) and `Family.recoveringInstance`;
@@ -210,7 +210,7 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
 
   Verify the recovery and guard unit tests in `specs/runtime-recovery/spec.md`.
 
-- [ ] 7.5 **Main's side of a lost family**, in `app-store.ts` `onProcessLost(refs, { cause })`:
+- [x] 7.5 **Main's side of a lost family**, in `app-store.ts` `onProcessLost(refs, { cause })`:
   - for `stop`, unsubscribe as today;
   - for `crash` and `user`:
     - `dropQuestionsOfExitedRuntime(refs)`;
@@ -219,7 +219,7 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
 
   Delete `markSessionInterrupted`'s `queuedMessages` field, because the queue is now empty. Verify the core tests "queued messages go back to the composer after a crash and are not sent" and "a runtime crash stops the family until its next use and the running turn ends".
 
-- [ ] 7.6 **Quit.**
+- [x] 7.6 **Quit.**
   - `shutdownAll` sets `quitting`, kills every instance that is not ready at once, and gives the ready ones the clean stop within the budget.
   - After the budget, it kills the rest and ends their reported groups.
   - It awaits every family's `childrenEnding`.
@@ -227,7 +227,7 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
 
   Verify the unit test "an exit main asked for is not a crash" and the core test "quitting the app ends every runtime process".
 
-- [ ] 7.7 **The window never waits for pi.**
+- [x] 7.7 **The window never waits for pi.**
   - In `app-store.ts` `initializeInternal`, take `syncStartupWorkspace` out of the awaited path. Run it in the background after `initialize()` resolves, and refresh the state when it finishes. The first state comes from main's catalog.
   - Make sure no other awaited step of `initialize()` calls the router.
   - Add `DesktopAppState.workspaceRuntimeStatus` (`"starting" | "restarting"`), projected from the workspace runtime.
@@ -235,14 +235,14 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
 
   Verify the core test "the window opens and quit works while pi has not started" and `apps/desktop/tests/core/app-lifecycle.spec.ts`.
 
-- [ ] 7.8 **Status texts.**
+- [x] 7.8 **Status texts.**
   - Add `stoppedUnexpectedly` to `RuntimeStatus` in `apps/desktop/contracts/desktop-state.ts`.
   - Add the text "pi stopped unexpectedly" to the thread-view status line and to every message catalog.
   - "Restarting pi..." is now `starting` with `afterCrash`.
 
   Verify `apps/desktop/tests/unit/i18n.spec.ts`, `apps/desktop/tests/unit/desktop-app-state.spec.ts` and `pnpm check:architecture`.
 
-- [ ] 7.9 **Docs and size.**
+- [x] 7.9 **Docs and size.**
   - Update `docs/architecture.md`: lifetime, crash handling, launch.
   - Run `git diff --stat origin/jk -- apps/desktop/electron/runtime packages/pi-sdk-driver/src/process`, and state the lines removed against `bf84bb6c` in the pull request.
 
@@ -250,7 +250,7 @@ This group replaces parts of tasks 3.3, 3.5, 3.6, 5.1 and 6.1. The plan is mostl
 
 ## 8. Integration
 
-- [ ] 8.1 Run `pnpm check` and the full core suite `pnpm --dir apps/desktop run test:e2e:core`. Fix every failure. Then run every scenario command of this change once more and confirm each exits 0.
+- [x] 8.1 Run `pnpm check` and the full core suite `pnpm --dir apps/desktop run test:e2e:core`. Fix every failure. Then run every scenario command of this change once more and confirm each exits 0.
 - [ ] 8.2 Run the desktop flows from `.agents/skills/verify-pi-gui/SKILL.md` on the real Electron surface with a real provider:
   - send, stream, threads, tools, stop, drafts and restart;
   - a thread with a slow-loading extension installed, to see "Starting pi..." and "pi is busy" in practice;
