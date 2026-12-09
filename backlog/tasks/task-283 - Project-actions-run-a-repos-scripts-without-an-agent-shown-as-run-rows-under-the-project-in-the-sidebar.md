@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T20:29:14Z'
+updated_date: '2026-12-09T20:32:42Z'
 labels:
   - desktop
   - ux
@@ -41,13 +42,13 @@ Two kinds of run must both work:
 - One-shot runs (a build, a package + re-sign). They need a progress indicator. They end by themselves and report how they ended (exit code, output).
 - Long-running runs (a dev server). They need to stay visible while they run and be easy to stop.
 
-Some runs belong to the project's default branch (for example rebuild + re-sign pi-gui from `jk`). Others belong to a thread's worktree (for example a dev server for a feature branch).
+**Scope split (user, 2026-12-09):** this task covers runs in the project's primary checkout only. Runs in a thread's worktree (entry point, nesting under the thread, ending with the thread or worktree) moved to TASK-284, to revisit later.
 
 ## Decisions (user, 2026-12-09)
 
 1. **Actions are discovered scripts only.** There are no hand-defined actions and no actions file. A multi-step action (for example pi-gui's `package:dir` followed by `ditto ... ~/Downloads/pi-gui.app`) becomes a script in the repo first.
-2. **The main entry point runs in the primary checkout on its default branch**, never in a worktree. For pi-gui that is `~/Projects/pi-gui` on `jk`, not `main`.
-3. **Worktree runs start from the floating task card** (TASK-244.1, which now has this scope). They run in the current thread's worktree folder.
+2. **The entry point runs in the primary checkout on its default branch**, never in a worktree. For pi-gui that is `~/Projects/pi-gui` on `jk`, not `main`.
+3. **Worktree runs are TASK-284**, not this task. This task keeps the data model ready for them: each run record stores its checkout folder and an optional owning thread (always empty in this task), and the run owner can start a run in any folder.
 4. **The entry point is the project header in the sidebar.** It gets an extra right-aligned Run button next to the existing `+` (new thread) and `...` (workspace menu) buttons.
 5. **Runs are a new kind of sidebar item, nested under the project like threads.** Selecting one opens its streamed output in the main area. Tailored views for structured output may come later. The view must be chosen per run so they can be added.
 6. **pi-gui never touches git for a run.** No fetch, no pull, no branch switch. The run uses whatever the checkout has checked out. The branch name is shown for information only.
@@ -60,7 +61,7 @@ Some runs belong to the project's default branch (for example rebuild + re-sign 
 - Like the other row actions, it shows on hover or focus. When the project has at least one active run, it stays visible with a spinner and the count of active runs, so a running dev server is visible without hovering.
 - Clicking it opens a menu anchored to the button, styled like `.workspace-menu`:
   - Header line: `Runs in <primary checkout folder name> on <branch>` (the branch currently checked out, read-only).
-  - **Running**: this project's active primary-checkout runs, each with script name, elapsed time and a Stop button. Clicking the row selects the run's sidebar row.
+  - **Running**: this project's active runs, each with script name, elapsed time and a Stop button. Clicking the row selects the run's sidebar row.
   - **Pinned**: scripts the user pinned for this project, each with Run. A pin toggle shows on hover.
   - **All scripts**: every discovered script, with a search field at the top (pi-gui's root `package.json` alone has about 40). Grouped by source: root `package.json`, each workspace package by name, `Makefile`. Each row shows the script name and, dimmed, the command it runs.
   - Empty state: "No scripts found in package.json or Makefile".
@@ -70,11 +71,10 @@ Some runs belong to the project's default branch (for example rebuild + re-sign 
 ### Run rows in the sidebar
 
 - A run row is a new entry type in the project's thread list (today `ThreadListEntry` in `thread-groups.ts` holds only sessions). It sorts with the threads by recency, using last activity (start or end time).
-- Primary-checkout runs nest directly under the project. Worktree runs started from the floating card nest under the thread that owns that worktree, the way child threads nest under a lead.
-- Row content: a terminal-style icon in place of the status dot, the script name, a checkout label (`jk` or the worktree's branch) and the elapsed time while running or the age once finished, like the thread rows.
+- Runs nest directly under the project.
+- Row content: a terminal-style icon in place of the status dot, the script name, a checkout label (the branch, for example `jk`) and the elapsed time while running or the age once finished, like the thread rows.
 - State mark: running (spinner), succeeded (check), failed (red, exit code in the tooltip), stopped by the user (grey).
 - Row actions on hover: Stop while active, Run again when finished, Archive (same behaviour as archiving a thread: hidden, restorable).
-- A thread row whose nested runs include an active one does not change its own indicator. Runs are not agent work.
 
 ### Run view (main area)
 
@@ -101,25 +101,26 @@ Some runs belong to the project's default branch (for example rebuild + re-sign 
 - **Environment**: the same shell environment and PATH as the integrated terminal (login shell resolution in `terminal-service.ts`). The working folder is the checkout root. stdin is closed in v1.
 - **Process ownership**: runs are owned by Electron main (or a dedicated utility process), outside every pi runtime process, like the MCP hub. Agent runtime restarts, crashes and idle stops never end them, and closing a window does not end them. Each run starts in its own process group. Stop sends SIGTERM to the group, then SIGKILL after 5 s. On Windows use a tree kill.
 - **Output storage**: the live output is kept in memory, bounded, for the view. It is also written to a log file under pi-gui's user data folder (`runs/<run id>.log`), capped at about 5 MB with the tail kept, so finished runs show their output after a restart.
-- **Persistence**: run records (id, project, checkout path, branch, script source and name, command, start and end time, state, exit code or signal, log path, archived) are saved by a persistence owner following the existing atomic-write rules in `docs/architecture.md`. Keep the newest 50 runs per project. A run that was active when the app quit is shown as "Stopped (app quit)" after the restart.
+- **Persistence**: run records (id, project, checkout path, optional owning thread, branch, script source and name, command, view type, start and end time, state, exit code or signal, log path, archived) are saved by a persistence owner following the existing atomic-write rules in `docs/architecture.md`. Keep the newest 50 runs per project. A run that was active when the app quit is shown as "Stopped (app quit)" after the restart.
 - **Lifetime**
   - Quitting pi-gui while runs are active asks first (`N runs are still running. Quit and stop them?`), then stops them.
-  - Worktree runs end when their owning thread is archived or its worktree is removed.
-  - Primary-checkout runs end only when the user stops them or quits the app.
+  - Runs end only when the user stops them or quits the app.
 - **Git**: no git command is run for a run, and no branch check. A primary checkout that is not on its default branch is still used as is. The label shows the actual branch.
 
 ## Relation to other tasks
 
+- **TASK-284** (worktree runs) adds runs in a thread's worktree: nesting under the thread and ending with the thread or worktree. It reuses this task's run owner, records, rows and view.
 - **TASK-250** (managed background processes started by an agent through a tool) must reuse this task's run owner, run records, sidebar run rows and run view. An agent-started run is the same object with "started by <thread>" in its header. Build the owner here so TASK-250 only adds the tool.
-- **TASK-244.1** (floating task summary card) adds the worktree entry point on top of this task: the current worktree's scripts, its active and recent runs, and Run, Stop and Show.
+- **TASK-244.1** (floating task summary card) hosts the worktree entry point that TASK-284 needs.
 
 ## Out of scope for this task
 
+- Runs in a thread's worktree, their nesting under the thread, and their lifetime (TASK-284).
 - Hand-defined or composite actions, and an actions config file (decision 1).
 - Any git operation before a run (decision 6).
 - Tailored structured-output views. Only the raw view ships. The extension point is in scope.
 - Interactive input to a running script (stdin).
-- Port management between parallel dev servers in different worktrees.
+- Port management between parallel dev servers.
 - Discovery for Cargo, Godot, Xcode and others. They can follow as further sources.
 - Command palette entries for scripts. A possible follow-up.
 <!-- SECTION:DESCRIPTION:END -->
