@@ -10,6 +10,8 @@ import {
   createNamedThread,
   emitTestSessionEvent,
   getDesktopState,
+  getSelectedTranscript,
+  writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
@@ -46,11 +48,30 @@ function backlogTask(id: string, title: string, status: string, parent: string |
   };
 }
 
+// Opens a real confirm card in each lead, chosen by the subtask in its first message, and logs the answer.
+const askCardsSource = (logPath: string) => `
+import { appendFileSync } from "node:fs";
+const cards = [
+  ["TASK-1.2", "Approve design: A", "Design A is ready."],
+  ["TASK-1.3", "Approve design: B", "Design B is ready."],
+  ["TASK-1.4", "Merge it?", "Merge the pull request."],
+];
+export default function askCards(pi) {
+  pi.on("before_agent_start", async (event, ctx) => {
+    const card = cards.find(([id]) => (event.prompt ?? "").includes("Work on backlog task " + id));
+    if (!card) return;
+    void ctx.ui.confirm(card[1], card[2]).then((confirmed) =>
+      appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ title: card[1], confirmed }) + "\\n"),
+    );
+  });
+}
+`;
+
 /**
  * A git project with OpenSpec, a bare `origin` and a backlog with the epic TASK-1, and a model
  * that calls `propose_epic_plan` when asked to run the epic as a workflow.
  */
-async function setup(options: { readonly noEdges?: boolean } = {}) {
+async function setup(options: { readonly noEdges?: boolean; readonly askCards?: boolean } = {}) {
   const fixture = await createBacklogFixture();
   const project = fixture.alpha;
   const tasks = [
@@ -70,9 +91,22 @@ async function setup(options: { readonly noEdges?: boolean } = {}) {
   await git(project, "init", "-q", "--bare", "-b", "main", origin);
   await git(project, "remote", "add", "origin", origin);
   await git(project, "config", "lifecycle.setup", "declined");
+  const cardLog = join(fixture.emptyBinDir, "..", "card-answers.log");
+  if (options.askCards)
+    await writeProjectExtension(project, "ask-cards.ts", askCardsSource(cardLog));
   await git(project, "add", "-A");
   await git(project, "commit", "-q", "-m", "epic project");
   await git(project, "push", "-q", "origin", "main");
+  // origin gets a commit the project's own HEAD and origin/main ref do not have.
+  const ahead = join(fixture.emptyBinDir, "..", "ahead");
+  await git(fixture.emptyBinDir, "clone", "-q", origin, ahead);
+  await git(ahead, "config", "user.name", "t");
+  await git(ahead, "config", "user.email", "t@example.invalid");
+  await writeFile(join(ahead, "ahead.txt"), "ahead\n");
+  await git(ahead, "add", "-A");
+  await git(ahead, "commit", "-q", "-m", "ahead");
+  await git(ahead, "push", "-q", "origin", "main");
+  const originHead = await git(ahead, "rev-parse", "HEAD");
 
   const edges = options.noEdges ? [] : [{ task: "TASK-1.3", waits_on: "TASK-1.2" }];
   const server = await startScriptedOpenAiServer((request) => {
@@ -89,7 +123,7 @@ async function setup(options: { readonly noEdges?: boolean } = {}) {
   });
   await seedScriptedModelAgentDir(fixture.userDataDir, server.baseUrl);
   const launched = await launchBacklogFixture(fixture, { repositories: [project] });
-  return { fixture, project, server, ...launched };
+  return { fixture, project, server, originHead, cardLog, ...launched };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -186,25 +220,25 @@ test("leads start in their own worktrees and nest under the workflow", async () 
     const state = await getDesktopState(s.window);
     const path = leadPath(state, "TASK-1.2");
     expect(path).not.toBe(s.project);
-    expect(await git(path, "rev-parse", "HEAD")).toBe(
-      await git(s.project, "rev-parse", "origin/main"),
-    );
+    expect(await git(path, "rev-parse", "HEAD")).toBe(s.originHead);
+    expect(await git(s.project, "rev-parse", "HEAD")).not.toBe(s.originHead);
     await expect
       .poll(async () => readFile(join(path, ".pi", "task", "state.json"), "utf8").catch(() => ""))
       .toContain('"stage": "discuss"');
-    await expect
-      .poll(() =>
-        s.server.requests.some((request) =>
-          request.messages.some((m) => m.role === "user" && m.content.includes("TASK-1.2")),
-        ),
-      )
-      .toBe(true);
     const lead = leadOf(state, "TASK-1.2")!;
     await expandWorkflow(s.window);
     await expect(s.window.locator(`[data-session-id="${lead.sessionId}"]`)).toHaveAttribute(
       "data-parent-thread",
       `${workflowRef.workspaceId}:${workflowRef.sessionId}`,
     );
+    await s.window.locator(`[data-session-id="${lead.sessionId}"]`).click();
+    await expect
+      .poll(async () => {
+        const transcript = (await getSelectedTranscript(s.window))?.transcript ?? [];
+        const first = transcript.find((m) => (m as { role?: string }).role === "user");
+        return (first as { text?: string } | undefined)?.text ?? "";
+      })
+      .toContain("Work on backlog task TASK-1.2");
     expect(leadOf(state, "TASK-1.1")).toBeUndefined();
     expect(leadOf(state, "TASK-1.3")).toBeUndefined();
   } finally {
@@ -220,6 +254,7 @@ test("dependents start after the merge, also after a restart", async () => {
   try {
     const workflowRef = await approveWorkflow(s.window);
     await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const firstLead = leadOf(await getDesktopState(s.window), "TASK-1.2");
     await finishLead(s, "TASK-1.2");
     await harness.close();
 
@@ -238,6 +273,11 @@ test("dependents start after the merge, also after a restart", async () => {
       ).toHaveAttribute("data-parent-thread", key);
     }
     expect(state.workflows[0]!.nodes.filter((node) => node.lead)).toHaveLength(2);
+    expect(leadOf(state, "TASK-1.2")).toEqual(firstLead);
+    const worktrees = (await git(s.project, "worktree", "list", "--porcelain"))
+      .split("\n")
+      .filter((line) => line.startsWith("worktree "));
+    expect(worktrees).toHaveLength(3);
   } finally {
     await harness.close();
     await s.server.close();
@@ -262,14 +302,12 @@ test("board statuses", async () => {
       request: { kind: "input", requestId: "q1", title: "Which one?" },
     });
     await expect(row(s.window, "TASK-1.2")).toContainText("Needs you");
-    await s.window.evaluate(
-      ({ workspaceId, sessionId }) =>
-        globalThis.window.piApp.respondToHostUiRequest(workspaceId, sessionId, {
-          requestId: "q1",
-          cancelled: true,
-        }),
-      lead,
-    );
+    await expandWorkflow(s.window);
+    await s.window.locator(`[data-session-id="${lead.sessionId}"]`).click();
+    const dialog = s.window.getByRole("dialog", { name: "Which one?" });
+    await dialog.getByRole("textbox").fill("The first");
+    await dialog.getByTestId("extension-dialog-submit").click();
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
     await expect(row(s.window, "TASK-1.2")).toContainText("Running");
 
     await finishLead(s, "TASK-1.2", "closed");
@@ -290,41 +328,39 @@ test("board statuses", async () => {
 
 test("one click approves every listed design and nothing else", async () => {
   test.setTimeout(180_000);
-  const s = await setup({ noEdges: true });
+  const s = await setup({ noEdges: true, askCards: true });
   try {
-    const workflowRef = await approveWorkflow(s.window);
+    await approveWorkflow(s.window);
     for (const taskId of ["TASK-1.2", "TASK-1.3", "TASK-1.4"])
       await expect.poll(async () => leadOf(await getDesktopState(s.window), taskId)).toBeTruthy();
-    const state = await getDesktopState(s.window);
-    const ask = (taskId: string, requestId: string, title: string, message: string) =>
-      emitTestSessionEvent(s.harness, {
-        type: "hostUiRequest",
-        sessionRef: leadOf(state, taskId)!,
-        timestamp: new Date().toISOString(),
-        request: { kind: "confirm", requestId, title, message },
-      });
-    await ask("TASK-1.2", "a", "Approve design: A", "Design A is ready.");
-    await ask("TASK-1.3", "b", "Approve design: B", "Design B is ready.");
-    await ask("TASK-1.4", "c", "Merge it?", "Merge the pull request.");
+    const dialogs = async (taskId: string) => {
+      const state = await getDesktopState(s.window);
+      const lead = leadOf(state, taskId)!;
+      return state.sessionExtensionUiBySession[`${lead.workspaceId}:${lead.sessionId}`]
+        ?.pendingDialogs as readonly { title?: string }[] | undefined;
+    };
+    for (const taskId of ["TASK-1.2", "TASK-1.3", "TASK-1.4"])
+      await expect.poll(async () => (await dialogs(taskId))?.length ?? 0).toBe(1);
 
     await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
     const designs = s.window.getByTestId("workflow-designs");
+    await expect(designs.locator(".workflow-board__design strong")).toHaveText(["A", "B"]);
     await expect(designs).toContainText("Design A is ready.");
     await expect(designs).toContainText("Design B is ready.");
     await expect(designs).not.toContainText("Merge the pull request.");
     await designs.getByRole("button", { name: "Approve 2 designs" }).click();
 
-    const dialogs = async (taskId: string) => {
-      const lead = leadOf(await getDesktopState(s.window), taskId)!;
-      const key = `${lead.workspaceId}:${lead.sessionId}`;
-      return (
-        (await getDesktopState(s.window)).sessionExtensionUiBySession[key]?.pendingDialogs ?? []
-      );
-    };
-    await expect.poll(async () => (await dialogs("TASK-1.2")).length).toBe(0);
-    await expect.poll(async () => (await dialogs("TASK-1.3")).length).toBe(0);
-    expect((await dialogs("TASK-1.4")).map((dialog) => dialog.requestId)).toEqual(["c"]);
-    expect(workflowRef.sessionId).toBeTruthy();
+    const answers = async () =>
+      (await readFile(s.cardLog, "utf8").catch(() => ""))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { title: string; confirmed: boolean })
+        .sort((a, b) => a.title.localeCompare(b.title));
+    await expect.poll(answers).toEqual([
+      { title: "Approve design: A", confirmed: true },
+      { title: "Approve design: B", confirmed: true },
+    ]);
+    expect((await dialogs("TASK-1.4"))?.map((dialog) => dialog.title)).toEqual(["Merge it?"]);
   } finally {
     await s.harness.close();
     await s.server.close();
