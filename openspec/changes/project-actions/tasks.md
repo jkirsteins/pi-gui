@@ -6,18 +6,18 @@ Title each test exactly as the `--grep` or `-g` text of its scenario's "Verified
 
 ## 1. Contract
 
-- [ ] 1.1 Add `apps/desktop/contracts/project-runs.ts` (design Decision 2). Add `"run"` to `AppView`, `scriptRuns` and `selectedRunId` to `DesktopAppState` and `createEmptyDesktopAppState`, and `selectedRunId` to `DesktopAppViewState`. Add the `desktopIpc` channels and `PiDesktopApi` methods of Decision 2. Verify with `pnpm --filter @pi-gui/desktop run typecheck` after stubbing what the compiler asks for.
+- [x] 1.1 Add `apps/desktop/contracts/project-runs.ts` (design Decision 2). Add `"run"` to `AppView`, `scriptRuns` and `selectedRunId` to `DesktopAppState` and `createEmptyDesktopAppState`, and `selectedRunId` to `DesktopAppViewState`. Add the `desktopIpc` channels and `PiDesktopApi` methods of Decision 2. Verify with `pnpm --filter @pi-gui/desktop run typecheck` after stubbing what the compiler asks for.
 
 ## 2. Discovery
 
-- [ ] 2.1 Write `apps/desktop/tests/unit/project-scripts.spec.ts` with "scripts come from the root, the pnpm workspace packages and the makefile" and "pnpm is used when the folder says so, npm otherwise". Then add `apps/desktop/electron/project-runs/script-discovery.ts` (Decision 3). Verify both scenarios' commands pass.
+- [x] 2.1 Write `apps/desktop/tests/unit/project-scripts.spec.ts` with "scripts come from the root, the pnpm workspace packages and the makefile" and "pnpm is used when the folder says so, npm otherwise". Then add `apps/desktop/electron/project-runs/script-discovery.ts` (Decision 3). Verify both scenarios' commands pass.
 
 ## 3. Run owner
 
-- [ ] 3.1 In `terminal-service.ts`, export `resolveTerminalShell` and `buildTerminalEnv` (Decision 5) without changing the terminal's behaviour. Verify with `pnpm --filter @pi-gui/desktop run typecheck`.
-- [ ] 3.2 Write `apps/desktop/tests/unit/script-run-owner.spec.ts` with "the run owner runs no git command and labels a subfolder project". Then add `branch-label.ts` (Decision 4), `shell-environment.ts` (Decision 5) and `script-run-owner.ts` with `start` (Decision 6). Verify the scenario's command passes.
-- [ ] 3.3 Write "a process that ignores sigterm is killed after the grace time". Implement stop and the run end (Decision 6). Verify the scenario's command passes, then run the file with `--repeat-each 5` to check the timing is stable.
-- [ ] 3.4 Write "saved runs and logs are bounded". Implement the output and log (Decision 6) and `script-run-store.ts` (Decision 7). Update `scripts/state-owner-boundary.test.mjs` as Decision 7 says. Verify the scenario's command and `node --test scripts/state-owner-boundary.test.mjs` pass.
+- [x] 3.1 In `terminal-service.ts`, export `resolveTerminalShell` and `buildTerminalEnv` (Decision 5) without changing the terminal's behaviour. Verify with `pnpm --filter @pi-gui/desktop run typecheck`.
+- [x] 3.2 Write `apps/desktop/tests/unit/script-run-owner.spec.ts` with "the run owner runs no git command and labels a subfolder project". Then add `branch-label.ts` (Decision 4), `shell-environment.ts` (Decision 5) and `script-run-owner.ts` with `start` (Decision 6). Verify the scenario's command passes.
+- [x] 3.3 Write "a process that ignores sigterm is killed after the grace time". Implement stop and the run end (Decision 6). Verify the scenario's command passes, then run the file with `--repeat-each 5` to check the timing is stable.
+- [x] 3.4 Write "saved runs and logs are bounded". Implement the output and log (Decision 6) and `script-run-store.ts` (Decision 7). Update `scripts/state-owner-boundary.test.mjs` as Decision 7 says. Verify the scenario's command and `node --test scripts/state-owner-boundary.test.mjs` pass.
 
 ## 4. Main wiring
 
