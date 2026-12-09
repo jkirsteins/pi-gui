@@ -1922,6 +1922,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}
             </span>
+            {thread.isWorkflow ? <span className="session-row__workflow">Workflow</span> : null}
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
           </button>
           {stageTitle.backlogTask && backlogLinked ? (
