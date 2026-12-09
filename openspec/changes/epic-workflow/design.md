@@ -28,14 +28,20 @@ Card message (Markdown), for the confirm card titled `Run <parent> as a workflow
 ```
 Concurrency: <n>
 
-| Subtask | Title | Waits on |
-| --- | --- | --- |
-| TASK-1.3 | ... | TASK-1.2, TASK-1.4 |
+| Subtask | Waits on |
+| --- | --- |
+| TASK-1.2 | - |
+| TASK-1.3 | TASK-1.2, TASK-1.4 |
+
+Titles:
+
+- TASK-1.2: <title>
+- TASK-1.3: <title>
 
 Done already: TASK-1.1.
 ```
 
-Rows with no edges show `-`. A `|` in a title is written as `\|`, so it stays in its cell. Subtasks are those Backlog.md task list entries with `parentTaskId` equal to the parent and not archived. A subtask is done when its status is the last configured status (`BacklogTaskList.statuses`). `parseTaskList` gains `parentTaskId` for this.
+Rows with no edges show `-`. The table holds only task IDs, which Backlog.md assigns and the tool checks against the subtask list. Titles are free text (Backlog.md accepts `|`, `\|` and line breaks in them), so they stay out of the table: each is one list line, with every run of whitespace, line breaks included, turned into one space. A title can then change how its own line looks (a link, emphasis), but it cannot add, remove or move a table cell, a row or another list line. Review fix round 2 replaced cell escaping with this, because escaping `|` alone failed for `\|` and for line breaks. Spike: 12 hostile titles rendered with the card's renderer (react-markdown with remark-gfm), all kept the table cells and the two list lines exact. Subtasks are those Backlog.md task list entries with `parentTaskId` equal to the parent and not archived. A subtask is done when its status is the last configured status (`BacklogTaskList.statuses`). `parseTaskList` gains `parentTaskId` for this.
 
 ### 2. Leads are top-level threads in new worktrees; nesting comes from the workflow, not from child links
 
@@ -86,7 +92,7 @@ The tick runs serially (one promise chain): at app start after initialisation, r
 
 1. For each running node, read the lead's task state with `readState(path)` and set `status` from `subtaskResult`. A saved merged or failed status never changes back. This keeps results after the lead's worktree is removed.
    A running node with no `lead` is marked failed with the error "pi-gui stopped while starting this lead. A worktree for <ID> may be left in the project. Remove it, or start the task by hand." Ticks are serial, so such a node exists only after the app stopped during a start.
-2. Start subtasks one at a time. Each iteration re-reads the workflow and whether its thread is archived, and takes the first ID `nextStarts` returns; it stops when there is none. For that subtask: save `status: "running"` first, then fetch, create the worktree and session, save `lead`, then deliver the first message with `deliverBackgroundInstruction`. Saving `running` before the session exists means a restart can never start a second lead; at worst it leaves one orphan worktree and a Failed row. If fetching, the worktree or the session fails, set `status: "failed"` and `error`, and save; the board shows Failed.
+2. Start subtasks one at a time. Each iteration re-reads the workflow and whether its thread is archived, and takes the first ID `nextStarts` returns; it stops when there is none. For that subtask: save `status: "running"` first, then fetch, then check again that the workflow thread is not archived (it may have been archived during those awaits; if it was, save the subtask back to `waiting` and stop), then create the worktree and session, save `lead`, then deliver the first message with `deliverBackgroundInstruction`. Saving `running` before the session exists means a restart can never start a second lead; at worst it leaves one orphan worktree and a Failed row. If fetching, the worktree or the session fails, set `status: "failed"` and `error`, and save; the board shows Failed.
 
 `nextStarts` returns the waiting nodes whose dependencies are all merged, sorted by ordinal then ID, limited to `concurrency` minus the running count.
 

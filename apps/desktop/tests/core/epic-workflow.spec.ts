@@ -185,16 +185,12 @@ test("the plan card makes the thread a workflow thread", async () => {
     await expect(card).toContainText("Run TASK-1 as a workflow?");
     await expect(card).toContainText("Concurrency: 2");
     await expect(card.locator("tbody tr")).toHaveCount(2);
-    await expect(card.locator("tbody tr").nth(0).locator("td")).toHaveText([
-      "TASK-1.2",
-      "Second",
-      "-",
-    ]);
+    await expect(card.locator("tbody tr").nth(0).locator("td")).toHaveText(["TASK-1.2", "-"]);
     await expect(card.locator("tbody tr").nth(1).locator("td")).toHaveText([
       "TASK-1.3",
-      "Third",
       "TASK-1.2",
     ]);
+    await expect(card.getByRole("listitem")).toHaveText(["TASK-1.2: Second", "TASK-1.3: Third"]);
     await expect(card).toContainText("Done already: TASK-1.1.");
     await card.getByTestId("extension-dialog-confirm").click();
 
@@ -360,6 +356,9 @@ test("one click approves every listed design and nothing else", async () => {
       { title: "Approve design: A", confirmed: true },
       { title: "Approve design: B", confirmed: true },
     ]);
+    await expect.poll(async () => (await dialogs("TASK-1.2"))?.length ?? 0).toBe(0);
+    await expect.poll(async () => (await dialogs("TASK-1.3"))?.length ?? 0).toBe(0);
+    await expect(s.window.getByTestId("workflow-designs")).toHaveCount(0);
     expect((await dialogs("TASK-1.4"))?.map((dialog) => dialog.title)).toEqual(["Merge it?"]);
   } finally {
     await s.harness.close();

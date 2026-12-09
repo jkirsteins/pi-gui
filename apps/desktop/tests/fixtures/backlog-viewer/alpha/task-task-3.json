@@ -11,21 +11,13 @@
     "project": null,
     "assignees": [],
     "reporter": null,
-    "labels": [
-      "docs",
-      "release"
-    ],
+    "labels": ["docs", "release"],
     "milestone": "m-0",
     "parentTaskId": null,
     "acceptanceCriteriaCompleted": 1,
     "acceptanceCriteriaCount": 2,
-    "dependencies": [
-      "TASK-1"
-    ],
-    "references": [
-      "https://example.com/release-notes",
-      "docs/releasing.md"
-    ],
+    "dependencies": ["TASK-1"],
+    "references": ["https://example.com/release-notes", "docs/releasing.md"],
     "modifiedFiles": [],
     "ordinal": 3000,
     "createdAt": "2026-12-07T16:40:05Z",
@@ -66,9 +58,7 @@
     "readiness": {
       "isReady": false,
       "isBlocked": true,
-      "blockingDependencies": [
-        "TASK-1"
-      ],
+      "blockingDependencies": ["TASK-1"],
       "missingDependencies": []
     },
     "documentation": [],

@@ -60,16 +60,17 @@ function hasCycle(ids: readonly string[], edges: readonly PlanEdge[]): boolean {
 function cardMessage(concurrency: number, nodes: readonly WorkflowNode[]): string {
   const open = nodes.filter((node) => node.status !== "merged");
   const done = nodes.filter((node) => node.status === "merged");
-  const rows = open.map(
-    (node) =>
-      `| ${node.taskId} | ${node.title.replace(/\|/g, "\\|")} | ${node.waitsOn.join(", ") || "-"} |`,
-  );
+  // Titles are free text, so they stay out of the table: only IDs go in cells.
   return [
     `Concurrency: ${concurrency}`,
     "",
-    "| Subtask | Title | Waits on |",
-    "| --- | --- | --- |",
-    ...rows,
+    "| Subtask | Waits on |",
+    "| --- | --- |",
+    ...open.map((node) => `| ${node.taskId} | ${node.waitsOn.join(", ") || "-"} |`),
+    "",
+    "Titles:",
+    "",
+    ...open.map((node) => `- ${node.taskId}: ${node.title.replace(/\s+/g, " ").trim()}`),
     "",
     `Done already: ${done.map((node) => node.taskId).join(", ") || "-"}.`,
   ].join("\n");

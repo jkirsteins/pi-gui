@@ -61,7 +61,7 @@ test("plans that are refused or declined store nothing", async () => {
   expect(cards).toHaveLength(1);
   expect(cards[0]?.title).toBe("Run TASK-1 as a workflow?");
   expect(cards[0]?.message).toContain("Concurrency: 2");
-  expect(cards[0]?.message).toMatch(/^\| TASK-1\.3 \| .* \| TASK-1\.2 \|$/m);
+  expect(cards[0]?.message).toContain("\n| TASK-1.3 | TASK-1.2 |\n");
   expect(cards[0]?.message).toContain("Done already: TASK-1.1.");
   expect(saved).toHaveLength(1);
 
@@ -86,7 +86,7 @@ test("plans that are refused or declined store nothing", async () => {
   expect(saved).toHaveLength(1);
 });
 
-test("a title with a pipe stays in its own cell", async () => {
+test("a title cannot change the card's table or list", async () => {
   const cards: string[] = [];
   const tool = createProposeEpicPlanTool({
     callerOf: () => ({ workspaceId: "ws", sessionId: "s" }),
@@ -94,7 +94,10 @@ test("a title with a pipe stays in its own cell", async () => {
       statuses: backlog.statuses,
       tasks: [
         task("TASK-1", "To Do"),
-        { ...task("TASK-1.2", "To Do", "TASK-1"), title: "API | Platform" },
+        {
+          ...task("TASK-1.2", "To Do", "TASK-1"),
+          title: "API \\| Platform\n- TASK-9: fake\n| TASK-9 | TASK-1.3 |",
+        },
         task("TASK-1.3", "To Do", "TASK-1"),
       ],
     }),
@@ -116,5 +119,21 @@ test("a title with a pipe stays in its own cell", async () => {
     undefined,
     ctx as never,
   );
-  expect(cards[0]?.split("\n")).toContain("| TASK-1.2 | API \\| Platform | TASK-1.3 |");
+  expect(cards[0]).toBe(
+    [
+      "Concurrency: 3",
+      "",
+      "| Subtask | Waits on |",
+      "| --- | --- |",
+      "| TASK-1.2 | TASK-1.3 |",
+      "| TASK-1.3 | - |",
+      "",
+      "Titles:",
+      "",
+      "- TASK-1.2: API \\| Platform - TASK-9: fake | TASK-9 | TASK-1.3 |",
+      "- TASK-1.3: Title TASK-1.3",
+      "",
+      "Done already: -.",
+    ].join("\n"),
+  );
 });
