@@ -36,19 +36,12 @@
       "project": null,
       "assignees": [],
       "reporter": null,
-      "labels": [
-        "ui",
-        "sidebar",
-        "a11y"
-      ],
+      "labels": ["ui", "sidebar", "a11y"],
       "milestone": null,
       "parentTaskId": null,
       "acceptanceCriteriaCompleted": 1,
       "acceptanceCriteriaCount": 3,
-      "dependencies": [
-        "TASK-1",
-        "TASK-6"
-      ],
+      "dependencies": ["TASK-1", "TASK-6"],
       "references": [],
       "modifiedFiles": [],
       "ordinal": 2000,
@@ -67,21 +60,13 @@
       "project": null,
       "assignees": [],
       "reporter": null,
-      "labels": [
-        "docs",
-        "release"
-      ],
+      "labels": ["docs", "release"],
       "milestone": "m-0",
       "parentTaskId": null,
       "acceptanceCriteriaCompleted": 1,
       "acceptanceCriteriaCount": 2,
-      "dependencies": [
-        "TASK-1"
-      ],
-      "references": [
-        "https://example.com/release-notes",
-        "docs/releasing.md"
-      ],
+      "dependencies": ["TASK-1"],
+      "references": ["https://example.com/release-notes", "docs/releasing.md"],
       "modifiedFiles": [],
       "ordinal": 3000,
       "createdAt": "2026-12-07T16:40:05Z",

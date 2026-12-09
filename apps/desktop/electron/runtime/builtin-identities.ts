@@ -7,6 +7,7 @@ import {
   LIFECYCLE_BUILTIN_NAME,
   ORCHESTRATION_BUILTIN_NAME,
   SCHEDULED_TASKS_BUILTIN_NAME,
+  WORKFLOWS_BUILTIN_NAME,
   type RuntimeStaticConfig,
 } from "./runtime-config";
 
@@ -17,6 +18,7 @@ export function builtinIdentities(
   return [
     { name: ORCHESTRATION_BUILTIN_NAME },
     { name: SCHEDULED_TASKS_BUILTIN_NAME },
+    { name: WORKFLOWS_BUILTIN_NAME },
     { name: LIFECYCLE_BUILTIN_NAME },
     ...(config.claudeBridgeBundled
       ? [

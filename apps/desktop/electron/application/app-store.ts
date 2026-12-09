@@ -200,6 +200,9 @@ import {
   withoutTasksOfArchivedThreads,
   type ScheduledTaskOwner,
 } from "../scheduled-tasks/app-store-scheduled-tasks";
+import { workflowView, type WorkflowRecord } from "../../contracts/workflows";
+import { createWorkflowOwner } from "../workflows/app-store-workflows";
+import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
 import {
   readScheduledTasksFile,
@@ -332,6 +335,9 @@ export class DesktopAppStore {
   private readonly uiStateFilePath: string;
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
+  private readonly workflowsFilePath: string;
+  private workflowRecords: readonly WorkflowRecord[] = [];
+  private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
   private readonly workspaceIcons: WorkspaceIconOwner;
   private workspaceIconRefresh: Promise<unknown> = Promise.resolve();
@@ -370,6 +376,7 @@ export class DesktopAppStore {
   private readonly workspaceOwner: WorkspaceOwner;
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
+  private readonly workflowOwner: ReturnType<typeof createWorkflowOwner>;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
   private readonly bundledMcpServers: readonly BundledMcpServer[];
@@ -510,6 +517,7 @@ export class DesktopAppStore {
     });
     this.uiStateFilePath = join(options.userDataDir, "ui-state.json");
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
+    this.workflowsFilePath = join(options.userDataDir, "workflows.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
     this.workspaceIcons = new WorkspaceIconOwner({
       userDataDir: options.userDataDir,
@@ -824,6 +832,24 @@ export class DesktopAppStore {
         this.conversationOwner.deliverBackgroundInstruction(sessionRef, text),
       transcriptFor: (sessionRef) =>
         this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
+    });
+
+    this.workflowOwner = createWorkflowOwner({
+      workflows: () => this.workflowRecords,
+      saveWorkflows: (workflows) => this.saveWorkflows(workflows),
+      workspacePath: (workspaceId) => this.workspaceRefFromState(workspaceId)?.path,
+      isArchived: (ref) => {
+        const session = this.sessionFromState(ref);
+        return !session || Boolean(session.archivedAt);
+      },
+      threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
+      startLead: ({ projectWorkspaceId, title, startPoint }) =>
+        this.workspaceOwner.startWorktreeThread({
+          rootWorkspaceId: projectWorkspaceId,
+          title,
+          startPoint,
+        }),
+      deliver: (ref, text) => this.conversationOwner.deliverBackgroundInstruction(ref, text),
     });
   }
 
@@ -1692,6 +1718,42 @@ export class DesktopAppStore {
 
   async beginScheduledTaskInterview(): Promise<DesktopAppState> {
     return this.scheduledTaskOwner.beginScheduledTaskInterview();
+  }
+
+  hasWorkflow(ref: SessionRef): boolean {
+    return this.workflowOwner.hasWorkflow(ref);
+  }
+
+  /** The thread becomes the workflow thread and the first pass starts the leads. False when it already has one. */
+  async addWorkflow(
+    ref: SessionRef,
+    workflow: Omit<WorkflowRecord, "workspaceId" | "sessionId" | "projectWorkspaceId">,
+  ): Promise<boolean> {
+    await this.initialize();
+    const added = await this.workflowOwner.addWorkflow({
+      ...workflow,
+      ...ref,
+      projectWorkspaceId: ref.workspaceId,
+    });
+    if (added) this.tickWorkflowsInBackground();
+    return added;
+  }
+
+  tickWorkflows(): Promise<void> {
+    return this.workflowOwner.tick();
+  }
+
+  private tickWorkflowsInBackground(): void {
+    this.tickWorkflows().catch((error: unknown) => {
+      console.error("[app-store] tickWorkflows failed", error);
+    });
+  }
+
+  private async saveWorkflows(workflows: readonly WorkflowRecord[]): Promise<void> {
+    this.workflowRecords = workflows;
+    this.state = { ...this.state, workflows: workflows.map(workflowView) };
+    await writeWorkflowsFile(this.workflowsFilePath, workflows);
+    this.emit();
   }
 
   async fireDueScheduledTasks(now?: Date): Promise<DesktopAppState> {
@@ -2765,6 +2827,13 @@ export class DesktopAppStore {
     }
 
     try {
+      this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);
+      this.state = { ...this.state, workflows: this.workflowRecords.map(workflowView) };
+    } catch (error) {
+      console.error("[app-store] workflows.json is invalid; workflows disabled", error);
+    }
+
+    try {
       const initialWorkspacePaths = this.initialWorkspacePaths
         .map((path) => path.trim())
         .filter(Boolean);
@@ -2852,6 +2921,9 @@ export class DesktopAppStore {
       this.scheduleOrchestrationSupervision();
       await this.sweepScheduledTasksOfArchivedThreads();
       this.scheduleScheduledTasks();
+      this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
+      this.workflowTimer.unref?.();
+      this.tickWorkflowsInBackground();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });

@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationRuntimeBridge } from "../orchestration/orchestration-runtime";
 import {
   mergeScheduleFields,
@@ -8,6 +9,7 @@ import {
   type ScheduledTaskRuntimeBridge,
   type ScheduledTaskToolUpdate,
 } from "../scheduled-tasks/scheduled-task-runtime";
+import type { WorkflowRuntimeBridge } from "../workflows/workflow-runtime";
 
 /** What a runtime knows about the thread a tool runs in: main resolves the rest. */
 export interface CallerThread {
@@ -30,6 +32,10 @@ export function callerThreadOf(ctx: ExtensionContext): CallerThread {
 }
 
 export function scheduledTaskCallerOf(ctx: ExtensionContext): ScheduledTaskCaller {
+  return { workspaceId: CALLER_WORKSPACE, sessionId: callerThreadOf(ctx).sessionId };
+}
+
+export function workflowCallerOf(ctx: ExtensionContext): SessionRef {
   return { workspaceId: CALLER_WORKSPACE, sessionId: callerThreadOf(ctx).sessionId };
 }
 
@@ -75,6 +81,17 @@ export function createRuntimeScheduledTaskBridge(callMain: CallMain): ScheduledT
       const { resolveSchedule: _resolveSchedule, ...wire } = input;
       return callMain("scheduledTasks.update", [callerThreadOf(ctx), wire]) as never;
     },
+  };
+}
+
+export function createRuntimeWorkflowBridge(callMain: CallMain): WorkflowRuntimeBridge {
+  return {
+    loadBacklog: (_caller, ctx) =>
+      callMain("workflows.loadBacklog", [callerThreadOf(ctx)]) as never,
+    hasWorkflow: (_caller, ctx) =>
+      callMain("workflows.hasWorkflow", [callerThreadOf(ctx)]) as never,
+    approve: (_caller, workflow, ctx) =>
+      callMain("workflows.approve", [callerThreadOf(ctx), workflow]) as never,
   };
 }
 
@@ -145,6 +162,27 @@ export function createScheduledTaskHostHandlers(
             }
           : {}),
       });
+    },
+  };
+}
+
+/** The calling thread's workspace replaces the runtime's stand-in. Each call runs in main's one thread, so `approve`'s check and save stay atomic. */
+export function createWorkflowHostHandlers(
+  bridge: WorkflowRuntimeBridge,
+  workspaceOfCaller: (caller: CallerThread) => string | undefined,
+): Record<string, BridgeHandler> {
+  const resolve = (caller: unknown): [SessionRef, ExtensionContext] => {
+    const thread = caller as CallerThread;
+    const workspaceId = workspaceOfCaller(thread);
+    if (!workspaceId) throw new Error("Unable to resolve the calling thread's workspace.");
+    return [{ workspaceId, sessionId: thread.sessionId }, contextOf(thread)];
+  };
+  return {
+    "workflows.loadBacklog": ([caller]) => bridge.loadBacklog(...resolve(caller)),
+    "workflows.hasWorkflow": ([caller]) => bridge.hasWorkflow(...resolve(caller)),
+    "workflows.approve": ([caller, workflow]) => {
+      const [ref, ctx] = resolve(caller);
+      return bridge.approve(ref, workflow as never, ctx);
     },
   };
 }
