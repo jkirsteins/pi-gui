@@ -57,3 +57,15 @@ export function blockingDependencies(
     })
     .map((edge) => edge.taskId);
 }
+
+/** What the window gets: no worktree paths and no build holds. */
+export function workflowView(record: WorkflowRecord): WorkflowView {
+  const { projectWorkspaceId: _project, nodes, ...rest } = record;
+  return {
+    ...rest,
+    nodes: nodes.map(({ buildWaitsOn: _waits, lead, ...node }) => ({
+      ...node,
+      ...(lead ? { lead: { workspaceId: lead.workspaceId, sessionId: lead.sessionId } } : {}),
+    })),
+  };
+}

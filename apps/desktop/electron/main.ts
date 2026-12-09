@@ -36,6 +36,7 @@ import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { createWorkflowRuntimeExtension } from "./workflows/workflow-runtime";
 import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
@@ -1136,6 +1137,27 @@ app
             }
           }),
         },
+        {
+          name: "pi-gui-workflows",
+          displayName: "Epic workflows",
+          description: "Lets pi propose running a backlog parent task as a workflow",
+          factory: createWorkflowRuntimeExtension({
+            callerOf: (ctx) => {
+              try {
+                return sessionRefFromExtensionContext(ctx);
+              } catch {
+                return undefined;
+              }
+            },
+            loadBacklog: async (caller) => {
+              const result = await backlogOwner.getTasks(caller.workspaceId);
+              if (!result.ok) throw new Error(result.message);
+              return result.value;
+            },
+            hasWorkflow: (caller) => store.hasWorkflow(caller),
+            approve: (caller, workflow) => store.addWorkflow(caller, workflow),
+          }),
+        },
         createLifecycleBuiltin(
           lifecycleRoot({
             isPackaged: app.isPackaged,
@@ -1271,6 +1293,7 @@ app
             runOrchestrationRuntimeToolForTest(orchestrationRuntimeBridge, input),
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
+          tickWorkflows: () => store.tickWorkflows(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {
