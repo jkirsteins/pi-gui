@@ -19,7 +19,7 @@ references:
 parent_task_id: TASK-281
 priority: high
 type: spike
-ordinal: 285000
+ordinal: 100
 ---
 
 ## Description
