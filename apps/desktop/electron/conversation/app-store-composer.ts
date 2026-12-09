@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { parseShellCommand, sessionKey, shellDraftMode } from "@pi-gui/session-driver";
+import {
+  isSessionBusyError,
+  parseShellCommand,
+  sessionKey,
+  shellDraftMode,
+} from "@pi-gui/session-driver";
 import type { SessionConfig, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
@@ -21,11 +26,7 @@ import {
   parseComposerCommand,
   resolveRuntimeSlashCommand,
 } from "../../contracts/composer-commands";
-import {
-  appendQueuedUserMessage,
-  appendUserMessage,
-  clearActiveAssistantMessage,
-} from "./app-store-timeline";
+import { appendQueuedUserMessage, appendUserMessage } from "./app-store-timeline";
 import {
   cloneComposerAttachments,
   makeActivityItem,
@@ -105,7 +106,10 @@ interface ConversationOwnerHost {
     draft: string,
     source: "persist" | "command" | "extension-editor-text" | "queued-message-edit",
   ): void;
-  ensureSessionReady(sessionRef: SessionRef): Promise<unknown>;
+  ensureSessionReady(
+    sessionRef: SessionRef,
+    options?: { readonly refreshCommands?: boolean },
+  ): Promise<unknown>;
   refreshSessionCommandsFor(sessionRef: SessionRef): Promise<void>;
   getLearnedRuntimeCommandCompatibility(
     workspaceId: string,
@@ -510,10 +514,10 @@ async function submitComposerToSession(
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const key = sessionKey(sessionRef);
-  // The user's submit waits for the thread's process, so its session commands are known and a
-  // slash command runs once it is ready.
+  // The user's submit reopens a thread whose process was lost. Only a slash command also waits
+  // for the session's commands from the runtime; other text shows in the thread at once.
   if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
-    await store.ensureSessionReady(sessionRef);
+    await store.ensureSessionReady(sessionRef, { refreshCommands: text.startsWith("/") });
   }
   const runtime = store.runtimeForWorkspace(sessionRef.workspaceId);
   const sessionCommands =
@@ -534,7 +538,7 @@ async function submitComposerToSession(
     : undefined;
 
   if (allowCommands && text.startsWith("/") && !runtimeSlashCommand) {
-    const handled = await runComposerCommand(store, sessionRef, text);
+    const handled = await runComposerCommand(store, sessionRef, text, textInput);
     if (handled) {
       return handled;
     }
@@ -571,7 +575,7 @@ async function submitComposerToSession(
       store.beginRuntimeCommandExecution(sessionRef, resolvedRuntimeSlashCommand);
     }
 
-    if (isRunning && !resolvedRuntimeSlashCommand) {
+    const queueForRunningTurn = async (): Promise<DesktopAppState> => {
       // A shell command waits its turn as a follow-up. It is no answer to a question, and the
       // attachments stay in the composer for the next message.
       const delivery = composerDelivery({
@@ -632,6 +636,10 @@ async function submitComposerToSession(
         clearLastError: true,
         markSelectedSessionViewed: false,
       });
+    };
+
+    if (isRunning && !resolvedRuntimeSlashCommand) {
+      return await queueForRunningTurn();
     }
 
     if (resolvedRuntimeSlashCommand?.source === "extension") {
@@ -640,9 +648,21 @@ async function submitComposerToSession(
       store.setComposerDraftForSession(sessionRef, "", "command");
       await sendExtensionCommand(store, sessionRef, text);
     } else {
-      await sendMessageToSession(store, sessionRef, text, attachments, {
-        restoresArchived: options.userSubmit === true,
-      });
+      try {
+        await sendMessageToSession(store, sessionRef, text, attachments, {
+          restoresArchived: options.userSubmit === true,
+        });
+      } catch (error) {
+        // The app showed the thread idle while pi still runs its turn: queue like a running thread.
+        if (
+          options.userSubmit === true &&
+          !resolvedRuntimeSlashCommand &&
+          isSessionBusyError(error)
+        ) {
+          return await queueForRunningTurn();
+        }
+        throw error;
+      }
     }
     const runtimeCommandOutcome = resolvedRuntimeSlashCommand
       ? store.finishRuntimeCommandExecution(sessionRef)
@@ -839,7 +859,6 @@ async function deliverBackgroundInstruction(
     instruction,
   );
   store.publishSelectedTranscriptFor(sessionRef);
-  clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
   try {
     await store.driver.sendUserMessage(sessionRef, {
@@ -894,7 +913,6 @@ async function sendMessageToSession(
         toTranscriptAttachments(attachments),
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
-  clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
   store.conversationState.composerDraftsBySession.delete(key);
   if (!shell) {
@@ -979,11 +997,14 @@ async function runComposerCommand(
   store: ComposerStore,
   sessionRef: SessionRef,
   commandText: string,
+  draftText: string,
 ): Promise<DesktopAppState | undefined> {
   const parsed = parseComposerCommand(commandText);
   if (!parsed) {
     const message = incompleteComposerCommandMessage(commandText);
     if (message) {
+      // A refused command hands its text back, like any failed send.
+      store.setComposerDraftForSession(sessionRef, draftText, "command");
       return store.withSessionError(sessionRef, message);
     }
     return undefined;
@@ -1052,6 +1073,7 @@ async function runComposerCommand(
     return finishComposerCommand(store, sessionRef, key, "Reloaded session resources");
   }
 
+  store.setComposerDraftForSession(sessionRef, draftText, "command");
   return store.withSessionError(sessionRef, `Unsupported slash command: ${commandText}`);
 }
 
