@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T19:40:25Z'
+updated_date: '2026-12-09T19:58:13Z'
 labels:
   - orchestration
   - desktop
@@ -38,3 +39,9 @@ Workaround: call propose_epic_plan from a Local thread in the project's primary 
 - [ ] #1 propose_epic_plan called from a thread in a task worktree reads the backlog of the project's primary checkout and shows the plan card
 - [ ] #2 A test covers the worktree-thread case
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up in OpenSpec change `verify-epic-workflow-runtime-port` (with TASK-270), worktree pi/can-we-fix-task-27-4d0e69. Confirmed cause plus a second break: the workflow saved the caller's worktree as its project, so leads resolved the base from the task branch (or landed in the wrong worktree folder when the base is pinned). Fix: DesktopAppStore.projectWorkspaceIdOf, used by the backlog read and addWorkflow.
+<!-- SECTION:NOTES:END -->
