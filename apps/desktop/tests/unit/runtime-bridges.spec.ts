@@ -60,6 +60,7 @@ test("every orchestration and scheduled-task call reaches main's handler for the
     },
     archiveTask: record("archiveTask"),
     standDownTask: record("standDownTask"),
+    pullRequests: async () => undefined,
     archiveChildThreads: record("archiveChildThreads"),
     createChildThread: record("createChildThread"),
     listThreads: record("listThreads"),

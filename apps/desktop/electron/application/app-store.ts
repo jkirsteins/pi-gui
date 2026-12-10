@@ -106,6 +106,7 @@ import {
   type ScheduledTaskRecord,
   type UpdateScheduledTaskInput,
 } from "../../contracts/desktop-state";
+import type { PullRequestRecord } from "../../contracts/pull-requests";
 import {
   applyTimelineEvent,
   appendAssistantDelta,
@@ -1723,6 +1724,12 @@ export class DesktopAppStore {
   /** A note in a stopped thread's transcript saying who stopped it and why; it starts no turn. */
   private appendStopNote(sessionRef: SessionRef, text: string): Promise<void> {
     return this.driver.appendThreadNote(sessionRef, { customType: "pi-gui-thread-stopped", text });
+  }
+
+  /** The pull requests main knows for the thread's folder; undefined when it knows none yet. */
+  pullRequestsForSession(ref: SessionRef): readonly PullRequestRecord[] | undefined {
+    const workspace = this.state.workspaces.find((entry) => entry.id === ref.workspaceId);
+    return workspace ? this.pullRequests.pullRequestsFor(workspace.path) : undefined;
   }
 
   async standDownTask(leadRef: SessionRef): Promise<void> {

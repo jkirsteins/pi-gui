@@ -28,7 +28,7 @@ Title each test exactly as the quoted name in its scenario's "Verified by" line.
   - Update "the lead passes a short summary at monitor and done" in `test/prompts.test.ts` to its scenario, and see it fail.
   - Then replace the summary bullet in `prompts/lead.md` (Decision 5).
   - Verify both role-instructions scenario commands and `node --test test/prompts.test.ts`.
-- [ ] S6 App pushes the pull requests.
+- [x] S6 App pushes the pull requests.
   - Write `apps/desktop/tests/unit/pull-request-push.spec.ts` with "the orchestration extension pushes the thread's pull requests", and see it fail.
   - Then make the app side changes (Decision 6).
   - Verify its scenario command and `pnpm test:desktop-unit` from the worktree root.
