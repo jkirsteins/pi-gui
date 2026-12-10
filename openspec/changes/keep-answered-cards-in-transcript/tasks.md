@@ -164,17 +164,17 @@ To revert only this PR's own lines in a file, use `git diff origin/jk...HEAD -- 
 
 ### S1. Session-driver contract
 
-- [ ] S1.1 `packages/session-driver/src/types.ts`: remove `HostUiCloseReason` and the `reason` field (and its comment) from the cancelled variant of `HostUiResponse`. Keep `SessionTranscriptQuestion` in `TranscriptItemAppendedEvent`.
-- [ ] S1.2 `packages/session-driver/src/index.ts`: remove the `HostUiCloseReason` export.
-- [ ] S1.3 `packages/session-driver/src/transcript.ts`:
+- [x] S1.1 `packages/session-driver/src/types.ts`: remove `HostUiCloseReason` and the `reason` field (and its comment) from the cancelled variant of `HostUiResponse`. Keep `SessionTranscriptQuestion` in `TranscriptItemAppendedEvent`.
+- [x] S1.2 `packages/session-driver/src/index.ts`: remove the `HostUiCloseReason` export.
+- [x] S1.3 `packages/session-driver/src/transcript.ts`:
   - Change the `confirm` variant of `QuestionRecordQuestion` to `{ kind: "confirm"; title: string; message: string }` (no `tabs`), and drop the `HostUiTab` import.
   - Change `QuestionRecordOutcome` to `{ readonly type: "picked"; readonly option: string } | { readonly type: "closed" }`.
   - In `questionOf`, return `{ kind: "confirm", title: request.title, message: request.message }` for a confirm. Keep the `never` default branch and the full list of kinds as they are.
 
 ### S2. Driver
 
-- [ ] S2.1 Delete `packages/pi-sdk-driver/src/host-dialogs.ts`.
-- [ ] S2.2 `packages/pi-sdk-driver/src/session-supervisor.ts`:
+- [x] S2.1 Delete `packages/pi-sdk-driver/src/host-dialogs.ts`.
+- [x] S2.2 `packages/pi-sdk-driver/src/session-supervisor.ts`:
   - Restore `pendingHostUiRequests` exactly as on `jk`: the `ManagedSessionRecord` field, `new Map()` in the record factory, `respondToHostUiRequest`, the `archiveSessionIfIdle` busy check, and the `cancelPendingHostUiRequests` loop. Remove the `PendingDialogs` and `DialogRecorder` import.
   - In `getTranscript`, pass `new Set(record.pendingHostUiRequests.keys())` on both the in-memory and the disk-tail path (keep the `readTranscriptFromDisk` parameter).
   - Restore `createDialogPromise` to its `jk` body, with these changes only:
@@ -184,43 +184,43 @@ To revert only this PR's own lines in a file, use `git diff origin/jk...HEAD -- 
     4. In the stored `resolve`: `cleanup(); resolve(parseResponse(response)); recorder?.closed(questionOutcome(response));`.
     5. At the end: `this.emitHostUiRequest(record, request); recorder?.asked();`.
   - Replace `questionRecorder(record)` with `private questionRecorder(record: ManagedSessionRecord, requestId: string, question: QuestionRecordQuestion): { asked(): void; closed(outcome: QuestionRecordOutcome): void }`. It captures `const manager = this.requireSession(record).sessionManager`, `let askedAt = nowIso()` and `let recorded = false`. `asked()` runs `askedAt = this.recordQuestion(record, manager, requestId, question, askedAt, undefined) ?? askedAt; recorded = true;` inside `try`. `closed(outcome)` returns at once when `!recorded`, else runs `this.recordQuestion(..., outcome)` inside `try`. Both `catch (error)` blocks call `console.warn("[pi-sdk-driver] question record failed:", error)`. Keep `recordQuestion` as it is.
-- [ ] S2.3 `packages/pi-sdk-driver/src/session-supervisor-utils.ts`:
+- [x] S2.3 `packages/pi-sdk-driver/src/session-supervisor-utils.ts`:
   - `questionOutcome(response: HostUiResponse): QuestionRecordOutcome` (drop the `kind` parameter): `value` -> picked that value; `confirmed` -> picked "Confirm" or "Cancel"; anything else -> `{ type: "closed" }`.
   - `parseQuestionRecordQuestion`: for `confirm`, return `{ kind: "confirm", title, message }` and never read `value.tabs`. Remove the `confirmTabs` import.
   - `parseQuestionRecordOutcome`: return `{ type: "picked", option }` for a string option, `{ type: "closed" }` for type `"closed"`, else `undefined`.
-- [ ] S2.4 Revert `packages/pi-sdk-driver/test/archive-session-if-idle.test.mts`, `archived-send-guard.test.mts` and `session-supervisor-persist.test.mts`.
+- [x] S2.4 Revert `packages/pi-sdk-driver/test/archive-session-if-idle.test.mts`, `archived-send-guard.test.mts` and `session-supervisor-persist.test.mts`.
 
 ### S3. Driver tests (`packages/pi-sdk-driver/test/question-records.test.mts`)
 
-- [ ] S3.1 Make the helper `answer` return `{ request, value: await pending }` instead of `request`, and update its callers (for example `select.requestId` becomes `select.request.requestId`).
-- [ ] S3.2 "a question is recorded where it was asked and kept on reopen": the confirmation's expected `question` is `{ kind: "confirm", title: "Approve design: Records", message: "The summary" }`, and assert `!("tabs" in second.question)`. Keep the `[kind, id]` order check after reopen and the leak checks.
-- [ ] S3.3 "each way a question ends has its outcome": six cases in this order: select answered `{ value: "B" }`; confirm answered `{ confirmed: true }`; confirm answered `{ confirmed: false }`, and assert its `value` is `false`; select answered `{ cancelled: true }`; select aborted by its signal (`nextQuestion(4)`); select with `{ timeout: 50 }` (`nextQuestion(5)`). The expected outcomes are picked "B", picked "Confirm", picked "Cancel", then `{ type: "closed" }` three times. Keep the check that the last live item equals the projected one.
-- [ ] S3.4 Rename "no question card can skip its record" to "only confirmations and choices are recorded". Keep Part 1. Delete Part 2 (every source scan and AST check).
-- [ ] S3.5 Rename "a question left open when the session closes reads closed without an answer" to "a question left open when the session closes reads not answered". Its checks stay.
-- [ ] S3.6 Rename "a saved question keeps only its known fields and drops malformed tabs" to "a saved question keeps only its known fields". Change the second confirm's tabs to valid ones (`[{ label: "Proposal", markdown: "x" }]`), so it shows that even valid tabs are not kept. Add a fourth entry: select `s2` with outcome `{ type: "dismissed" }`. Assert that `s2`'s outcome is `{ type: "closed" }`.
-- [ ] S3.7 Delete the test "an unclassified request kind fails the typecheck". Remove every import that is then unused (`typescript`, `readdir`, `fileURLToPath`, `questionOf` if unused, and so on); `pnpm lint` tells which.
-- [ ] S3.8 Keep "a failed record write does not block the answer" as it is.
-- [ ] S3.9 Verify the four driver scenario commands in the spec pass. Prove the "only confirmations and choices are recorded" check by temporarily making `questionOf` return `undefined` for `select`: the scenario command must fail. Then revert.
+- [x] S3.1 Make the helper `answer` return `{ request, value: await pending }` instead of `request`, and update its callers (for example `select.requestId` becomes `select.request.requestId`).
+- [x] S3.2 "a question is recorded where it was asked and kept on reopen": the confirmation's expected `question` is `{ kind: "confirm", title: "Approve design: Records", message: "The summary" }`, and assert `!("tabs" in second.question)`. Keep the `[kind, id]` order check after reopen and the leak checks.
+- [x] S3.3 "each way a question ends has its outcome": six cases in this order: select answered `{ value: "B" }`; confirm answered `{ confirmed: true }`; confirm answered `{ confirmed: false }`, and assert its `value` is `false`; select answered `{ cancelled: true }`; select aborted by its signal (`nextQuestion(4)`); select with `{ timeout: 50 }` (`nextQuestion(5)`). The expected outcomes are picked "B", picked "Confirm", picked "Cancel", then `{ type: "closed" }` three times. Keep the check that the last live item equals the projected one.
+- [x] S3.4 Rename "no question card can skip its record" to "only confirmations and choices are recorded". Keep Part 1. Delete Part 2 (every source scan and AST check).
+- [x] S3.5 Rename "a question left open when the session closes reads closed without an answer" to "a question left open when the session closes reads not answered". Its checks stay.
+- [x] S3.6 Rename "a saved question keeps only its known fields and drops malformed tabs" to "a saved question keeps only its known fields". Change the second confirm's tabs to valid ones (`[{ label: "Proposal", markdown: "x" }]`), so it shows that even valid tabs are not kept. Add a fourth entry: select `s2` with outcome `{ type: "dismissed" }`. Assert that `s2`'s outcome is `{ type: "closed" }`.
+- [x] S3.7 Delete the test "an unclassified request kind fails the typecheck". Remove every import that is then unused (`typescript`, `readdir`, `fileURLToPath`, `questionOf` if unused, and so on); `pnpm lint` tells which.
+- [x] S3.8 Keep "a failed record write does not block the answer" as it is.
+- [x] S3.9 Verify the four driver scenario commands in the spec pass. Prove the "only confirmations and choices are recorded" check by temporarily making `questionOf` return `undefined` for `select`: the scenario command must fail. Then revert.
 
 ### S4. Main process
 
-- [ ] S4.1 Revert `apps/desktop/electron/application/app-store.ts`, `apps/desktop/electron/conversation/app-store-composer.ts` and `apps/desktop/electron/ipc/request-validation.ts`. Undo any change to `apps/desktop/tests/unit/ipc-request-validation.spec.ts` made for the reason field.
-- [ ] S4.2 `apps/desktop/electron/orchestration/app-store-orchestration.ts`: revert the file, then add `case "question":` to the `case "pin": case "mcp-card": return "";` group. Change the comment above that group to say a question record is not something the thread said either.
+- [x] S4.1 Revert `apps/desktop/electron/application/app-store.ts`, `apps/desktop/electron/conversation/app-store-composer.ts` and `apps/desktop/electron/ipc/request-validation.ts`. Undo any change to `apps/desktop/tests/unit/ipc-request-validation.spec.ts` made for the reason field.
+- [x] S4.2 `apps/desktop/electron/orchestration/app-store-orchestration.ts`: revert the file, then add `case "question":` to the `case "pin": case "mcp-card": return "";` group. Change the comment above that group to say a question record is not something the thread said either.
 
 ### S5. Renderer and contracts
 
-- [ ] S5.1 `apps/desktop/contracts/question-dialogs.ts`: remove `oneLine`. `questionOutcomeLabel` returns `outcome.option` for `picked` and `"Not answered"` for `closed`. Keep `isQuestionDialog` calling `questionOf`, and keep `questionRequestIds`.
-- [ ] S5.2 `apps/desktop/src/features/extensions/question-card.tsx`: revert the file (Dismiss sends `{ requestId, cancelled: true }`, and `QuestionTabs` is no longer exported). Then give the Cancel/Dismiss button `onClick={() => onRespond(dialog.kind === "confirm" ? { requestId: dialog.requestId, confirmed: false } : { requestId: dialog.requestId, cancelled: true })}`, with a one-line comment: Cancel is the "no" answer, which the record shows as "Cancel".
-- [ ] S5.3 `apps/desktop/src/features/conversation/question-record.tsx`: remove the `QuestionTabs` import and the `tabs` logic. The body is `[context, question.kind === "confirm" ? question.message.trim() : ""]`, filtered and joined with a blank line. Keep the test ids `question-record-heading`, `question-record-outcome`, `question-record-body`, `question-record-toggle` and `question-record-options`.
-- [ ] S5.4 `apps/desktop/src/app/App.tsx`: restore the inline response union of `handleRespondToExtensionDialog` from `jk`, and remove the `HostUiResponse` import. Keep `useTimelineRows`.
-- [ ] S5.5 Keep `use-timeline-rows.ts`, the `openQuestionIds` rule in `timeline-turns.ts`, `timeline-layout.ts`, `conversation-timeline.tsx`, `timeline-item.tsx` and the `.question-record` styles as they are.
+- [x] S5.1 `apps/desktop/contracts/question-dialogs.ts`: remove `oneLine`. `questionOutcomeLabel` returns `outcome.option` for `picked` and `"Not answered"` for `closed`. Keep `isQuestionDialog` calling `questionOf`, and keep `questionRequestIds`.
+- [x] S5.2 `apps/desktop/src/features/extensions/question-card.tsx`: revert the file (Dismiss sends `{ requestId, cancelled: true }`, and `QuestionTabs` is no longer exported). Then give the Cancel/Dismiss button `onClick={() => onRespond(dialog.kind === "confirm" ? { requestId: dialog.requestId, confirmed: false } : { requestId: dialog.requestId, cancelled: true })}`, with a one-line comment: Cancel is the "no" answer, which the record shows as "Cancel".
+- [x] S5.3 `apps/desktop/src/features/conversation/question-record.tsx`: remove the `QuestionTabs` import and the `tabs` logic. The body is `[context, question.kind === "confirm" ? question.message.trim() : ""]`, filtered and joined with a blank line. Keep the test ids `question-record-heading`, `question-record-outcome`, `question-record-body`, `question-record-toggle` and `question-record-options`.
+- [x] S5.4 `apps/desktop/src/app/App.tsx`: restore the inline response union of `handleRespondToExtensionDialog` from `jk`, and remove the `HostUiResponse` import. Keep `useTimelineRows`.
+- [x] S5.5 Keep `use-timeline-rows.ts`, the `openQuestionIds` rule in `timeline-turns.ts`, `timeline-layout.ts`, `conversation-timeline.tsx`, `timeline-item.tsx` and the `.question-record` styles as they are.
 
 ### S6. Desktop tests
 
-- [ ] S6.1 Delete `apps/desktop/tests/unit/read-thread-question.spec.ts`.
-- [ ] S6.2 `apps/desktop/tests/unit/question-dialogs.spec.ts`: delete the test "the card-or-modal choice follows the shared question rule" and the imports only it used. The existing test "yes/no and pick-one prompts are questions; text prompts are not" stays.
-- [ ] S6.3 Keep the test "a question record is not drawn while its card is still open" in `apps/desktop/tests/unit/timeline-turns.spec.ts`. Change nothing in it.
-- [ ] S6.4 `apps/desktop/tests/core/question-records.spec.ts`:
+- [x] S6.1 Delete `apps/desktop/tests/unit/read-thread-question.spec.ts`.
+- [x] S6.2 `apps/desktop/tests/unit/question-dialogs.spec.ts`: delete the test "the card-or-modal choice follows the shared question rule" and the imports only it used. The existing test "yes/no and pick-one prompts are questions; text prompts are not" stays.
+- [x] S6.3 Keep the test "a question record is not drawn while its card is still open" in `apps/desktop/tests/unit/timeline-turns.spec.ts`. Change nothing in it.
+- [x] S6.4 `apps/desktop/tests/core/question-records.spec.ts`:
   - In the test extension, remove the "ask while running" branch (the model always replies "Done."). Remove `/ask-abort` and `/ask-plain`. Change the `/ask-approval` message from "The summary" to `"## Summary\n\n- The scenario **one** passes."`, and keep its two tabs.
   - Delete the tests "a record says the question was answered by a typed reply, stopped or dismissed" and "a question its extension closes is never shown as a card and a record at once".
   - Rewrite "an answered question is kept in the thread, collapsed, and survives relaunch" as the scenario says. Check every heading and outcome with `toHaveText` on `question-record-heading` and `question-record-outcome`.
@@ -238,11 +238,11 @@ To revert only this PR's own lines in a file, use `git diff origin/jk...HEAD -- 
 
 ### S7. Integration
 
-- [ ] S7.1 Run and verify they pass:
+- [x] S7.1 Run and verify they pass:
   - `pnpm check`;
   - the five scenario commands in `specs/user-questions/spec.md`;
   - `pnpm --filter @pi-gui/pi-sdk-driver test`;
   - `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/question-dialogs.spec.ts apps/desktop/tests/unit/timeline-turns.spec.ts apps/desktop/tests/unit/timeline-layout.spec.ts apps/desktop/tests/unit/orchestration-evidence.spec.ts apps/desktop/tests/unit/ipc-request-validation.spec.ts`;
   - `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts apps/desktop/tests/core/extension-cards.spec.ts apps/desktop/tests/core/extensions-dialogs.spec.ts apps/desktop/tests/core/long-dialogs.spec.ts apps/desktop/tests/core/merge-card.spec.ts apps/desktop/tests/core/archive-finished-task.spec.ts apps/desktop/tests/core/lifecycle-setup-offer.spec.ts apps/desktop/tests/core/extension-continuation.spec.ts`;
   - `openspec validate keep-answered-cards-in-transcript --strict`.
-- [ ] S7.2 Check that `git diff origin/jk...HEAD --stat` no longer lists `host-dialogs.ts`, `read-thread-question.spec.ts`, `request-validation.ts`, `app-store-composer.ts`, `app-store.ts` or the three reverted driver test fixtures. Then commit and push.
+- [x] S7.2 Check that `git diff origin/jk...HEAD --stat` no longer lists `host-dialogs.ts`, `read-thread-question.spec.ts`, `request-validation.ts`, `app-store-composer.ts`, `app-store.ts` or the three reverted driver test fixtures. Then commit and push.

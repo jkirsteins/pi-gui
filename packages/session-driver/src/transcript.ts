@@ -149,8 +149,7 @@ export type QuestionRecordQuestion =
   | { readonly kind: "confirm"; readonly title: string; readonly message: string };
 
 export type QuestionRecordOutcome =
-  | { readonly type: "picked"; readonly option: string }
-  | { readonly type: "closed" };
+  { readonly type: "picked"; readonly option: string } | { readonly type: "closed" };
 
 /** A question card kept in the transcript. It has no outcome while the card is still open. */
 export interface SessionTranscriptQuestion {
