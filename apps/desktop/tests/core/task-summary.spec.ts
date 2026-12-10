@@ -228,6 +228,36 @@ test("a Local thread in a sub-folder of a checkout shows its branch", async () =
   }
 });
 
+test("the card stays inside the window with the side panel open", async () => {
+  test.setTimeout(180_000);
+  const project = await makeProject("task-summary-clip", false);
+  const rig = await startRig(project);
+  const { window } = rig;
+  try {
+    await startThreadFromSurface(window, { prompt: "Hello" });
+    await waitForReplies(window, 1);
+    await rig.harness.electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1000, 700);
+    });
+    await expect.poll(() => window.evaluate(() => window.innerWidth)).toBe(1000);
+    await window.getByTestId("toggle-side-panel").click();
+    await expect(window.locator("#task-workbench")).toBeVisible();
+    await openCard(window);
+    const box = (await card(window).boundingBox())!;
+    const width = await window.evaluate(() => window.innerWidth);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    const covered = await window.evaluate(
+      ([x, y]) =>
+        document.elementFromPoint(x!, y!)?.closest('[data-testid="task-summary"]') !== null,
+      [box.x + 4, box.y + 20],
+    );
+    expect(covered).toBe(true);
+  } finally {
+    await rig.close();
+  }
+});
+
 test("cost, subscription and turns", async () => {
   test.setTimeout(180_000);
   const project = await makeProject("task-summary-cost", false);
