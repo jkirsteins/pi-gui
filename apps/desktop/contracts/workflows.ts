@@ -18,6 +18,8 @@ export interface WorkflowNode extends WorkflowNodeView {
     readonly workspaceId: string;
     readonly sessionId: string;
     readonly path: string;
+    /** Saved until the lead has its first message. */
+    readonly briefPending?: true;
   };
 }
 

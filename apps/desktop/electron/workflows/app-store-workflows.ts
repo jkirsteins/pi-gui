@@ -140,6 +140,47 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     }
   }
 
+  const briefing = new Set<string>();
+
+  function briefText(workflow: WorkflowRecord, node: WorkflowNode): string {
+    const title = host.threadTitle({
+      workspaceId: workflow.workspaceId,
+      sessionId: workflow.sessionId,
+    });
+    return `Work on backlog task ${node.taskId}: ${node.title}. It is a subtask of ${workflow.parentTask}, run by the epic workflow in the thread "${title}". The backlog task is your requirement; read it with task_view. Pass backlog_task ${node.taskId} to set_stage.`;
+  }
+
+  /** Sends the lead its first message without waiting for its run, and saves that it has it. */
+  function brief(id: string, taskId: string): void {
+    const workflow = find(id);
+    const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
+    if (!workflow || !node || node.status !== "running" || !node.lead) return;
+    const lead = node.lead;
+    briefing.add(lead.sessionId);
+    host.deliver(lead, briefText(workflow, node)).then(
+      async () => {
+        try {
+          const current = find(id)?.nodes.find((entry) => entry.taskId === taskId);
+          if (current?.status === "running" && current.lead?.sessionId === lead.sessionId)
+            await patch(id, taskId, {
+              lead: { workspaceId: lead.workspaceId, sessionId: lead.sessionId, path: lead.path },
+            });
+        } catch (failure) {
+          console.error("[workflows] could not save that a lead got its brief", failure);
+        } finally {
+          briefing.delete(lead.sessionId);
+        }
+      },
+      async (error: unknown) => {
+        try {
+          await briefFailed(id, taskId, lead.sessionId, error);
+        } finally {
+          briefing.delete(lead.sessionId);
+        }
+      },
+    );
+  }
+
   async function refreshResults(id: string): Promise<void> {
     for (const taskId of (find(id)?.nodes ?? []).map((entry) => entry.taskId)) {
       // Read again: the saves below are awaits, and a retry or a failed brief may have changed this node since.
@@ -156,11 +197,23 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       if ((node.status !== "running" && node.status !== "failed") || !node.lead) continue;
       const state = readState(node.lead.path);
       const status = subtaskResult(node.status, state);
-      if (status === node.status) continue;
-      await patch(id, node.taskId, status === "merged" ? { status, error: undefined } : { status });
-      if (status === "failed") tell(id, node.taskId, { kind: "closed", reason: state?.reason });
-      else if (state?.outcome === "completed")
-        tell(id, node.taskId, { kind: "completed", reason: state.reason });
+      if (status !== node.status) {
+        await patch(
+          id,
+          node.taskId,
+          status === "merged" ? { status, error: undefined } : { status },
+        );
+        if (status === "failed") tell(id, node.taskId, { kind: "closed", reason: state?.reason });
+        else if (state?.outcome === "completed")
+          tell(id, node.taskId, { kind: "completed", reason: state.reason });
+      }
+      const current = find(id)?.nodes.find((entry) => entry.taskId === taskId);
+      if (
+        current?.status === "running" &&
+        current.lead?.briefPending &&
+        !briefing.has(current.lead.sessionId)
+      )
+        brief(id, taskId);
     }
   }
 
@@ -192,13 +245,10 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           title: `${node.taskId} ${node.title}`,
           startPoint: `origin/${base}`,
         });
-        await patch(id, node.taskId, { lead: { ...lead.ref, path: lead.path } });
-        host
-          .deliver(
-            lead.ref,
-            `Work on backlog task ${node.taskId}: ${node.title}. It is a subtask of ${workflow.parentTask}, run by the epic workflow in the thread "${host.threadTitle({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId })}". The backlog task is your requirement; read it with task_view. Pass backlog_task ${node.taskId} to set_stage.`,
-          )
-          .catch((error: unknown) => briefFailed(id, node.taskId, lead.ref.sessionId, error));
+        await patch(id, node.taskId, {
+          lead: { ...lead.ref, path: lead.path, briefPending: true },
+        });
+        brief(id, node.taskId);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await patch(id, node.taskId, { status: "failed", error: message });

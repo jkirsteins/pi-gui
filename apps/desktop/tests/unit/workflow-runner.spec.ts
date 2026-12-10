@@ -430,3 +430,38 @@ test("messages to the workflow thread go one at a time", async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(sent).toHaveLength(2);
 });
+
+test("a lead cut off before its first message gets it after a restart", async () => {
+  const { project } = makeRepo();
+  const briefs: string[] = [];
+  const toWorkflow: string[] = [];
+  const first = fakeHost([record([node("TASK-1.2", 1)])], project, {
+    startLead: async () => ({ ref: ref("lead-1"), path: leadWith({ stage: "discuss" }).path }),
+    deliver: (to) => {
+      if (to.sessionId === "lead-1") briefs.push("first");
+      return new Promise(() => undefined);
+    },
+  });
+  const firstOwner = createWorkflowOwner(first.host);
+  await firstOwner.tick();
+  await firstOwner.tick();
+  expect(briefs).toHaveLength(1);
+  expect(first.state.workflows[0]!.nodes[0]!.lead).toMatchObject({ briefPending: true });
+
+  const second = fakeHost(structuredClone(first.state.workflows), project, {
+    deliver: async (to) => {
+      if (to.sessionId === "lead-1") briefs.push("second");
+      if (to.sessionId === "wf") toWorkflow.push("notice");
+    },
+  });
+  const secondOwner = createWorkflowOwner(second.host);
+  await secondOwner.tick();
+  await expect.poll(() => second.state.workflows[0]!.nodes[0]!.lead?.briefPending).toBeUndefined();
+  await secondOwner.tick();
+  expect(briefs).toEqual(["first", "second"]);
+  expect(second.state.workflows[0]!.nodes[0]).toMatchObject({
+    status: "running",
+    lead: { sessionId: "lead-1" },
+  });
+  expect(toWorkflow).toHaveLength(0);
+});
