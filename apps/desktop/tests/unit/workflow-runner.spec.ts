@@ -309,7 +309,9 @@ test("a lead cut off before it has its first message fails after a restart", asy
       return new Promise(() => undefined);
     },
   });
-  void createWorkflowOwner(first.host).tick();
+  createWorkflowOwner(first.host)
+    .tick()
+    .catch(() => undefined);
   await expect.poll(() => briefed).toBe(true);
   expect(first.state.workflows[0]!.nodes[0]).toMatchObject({ status: "running" });
   expect(first.state.workflows[0]!.nodes[0]!.lead).toBeUndefined();
