@@ -31,8 +31,10 @@ None.
 
 ## Impact
 
-- Renderer: `apps/desktop/src/app/topbar.tsx` and `apps/desktop/src/app/App.tsx` (wiring), a new feature folder `apps/desktop/src/features/task-summary/`, a new icon in `apps/desktop/src/ui/icons.tsx`, a new stylesheet `apps/desktop/src/styles/task-summary.css`.
+- Renderer: `apps/desktop/src/app/App.tsx` renders the button as a child of `<Topbar>`, so `topbar.tsx` does not change. New feature folder `apps/desktop/src/features/task-summary/`. New icon in `apps/desktop/src/ui/icons.tsx`. New stylesheet `apps/desktop/src/styles/task-summary.css`, imported from `apps/desktop/src/styles.css`.
+- Renderer refactor, no behaviour change: `App.tsx` is at its lint limit of 1440 lines. The "Open folder" handler moves out of `App.tsx` into `useOpenInEditor` (`apps/desktop/src/features/threads/hooks/use-open-in-editor.ts`), which now returns `openFolder`. `OpenInEditorButton` (`apps/desktop/src/features/threads/open-in-editor-button.tsx`) calls `state.openFolder` and no longer takes an `onOpenFolder` prop.
+- Window state: `buildWorkspaceRecords` in `apps/desktop/electron/application/app-store-utils.ts` now sets `branchName` on a primary workspace record too, from the primary entry of the worktree catalog. Before, only worktree records had it, so the card's Branch row was empty for a Local thread. The field is derived on every state build. It is not saved to disk. Existing views that already read `branchName` for a primary workspace now show it: the topbar title tooltip, the topbar label in the threads view with no thread, and the checkout label in the Review options menu.
 - Contracts and IPC: a new `getTaskChanges` request in `apps/desktop/contracts/ipc.ts`, `apps/desktop/contracts/review.ts` and `apps/desktop/electron/preload.ts`.
 - Main: `apps/desktop/electron/workbench/review-owner.ts` and `apps/desktop/electron/ipc/review-requests.ts`; a new module `apps/desktop/electron/workbench/task-base.ts` that reuses `readBase` from `plugins/lifecycle/src/state.ts`.
 - Tests: `apps/desktop/tests/core/task-summary.spec.ts` with a new script `test:core:task-summary`, and `apps/desktop/tests/unit/task-base.spec.ts`.
-- No change to stored state, to the pull request tracking, or to the lifecycle plugin.
+- No change to what the app saves to disk, to the pull request tracking, or to the lifecycle plugin.

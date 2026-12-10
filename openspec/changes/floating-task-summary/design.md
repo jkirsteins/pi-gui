@@ -8,7 +8,7 @@ See proposal.md for why. Almost every fact the card shows is already in the wind
 | --- | --- |
 | Local or Worktree | `WorkspaceRecord.kind` of the selected workspace (`"primary"` or `"worktree"`). The new-thread picker uses the same words. |
 | Repository | `rootWorkspace.name` (already the topbar's first label). |
-| Branch | `selectedWorktree?.branchName ?? selectedWorkspace.branchName` (`App.tsx` already derives `selectedWorktree`). |
+| Branch | `selectedWorktree?.branchName ?? selectedWorkspace.branchName` (`App.tsx` already derives `selectedWorktree`). A primary workspace record had no `branchName` before this change; see Decision 9. |
 | Worktree name | `selectedWorktree?.name ?? selectedWorkspace.name`, for `kind === "worktree"` only. Same rule as `checkoutLabel` in `topbar.tsx`. |
 | Cost | `snapshot.sessionUsageBySession["<workspaceId>:<sessionId>"]`, fields `totals.cost` and `subscription`. The context meter reads the same entry. |
 | Turns | The selected thread's transcript (`activeTranscript` in `App.tsx`): items with `kind === "message"` and `role === "user"`. |
@@ -21,7 +21,7 @@ See proposal.md for why. Almost every fact the card shows is already in the wind
 **Goals:**
 
 - One card, read only, that is correct for plain threads, task leads and task workers.
-- No new state field and no new stored data. One new narrow request for the changed files.
+- No new state field and no new data saved to disk. One new narrow request for the changed files.
 
 **Non-Goals:**
 
@@ -99,6 +99,20 @@ The button calls `workbench.setChanges({ workspaceId: selectedWorkspace.id, sele
 - Appearance: Settings -> Appearance -> radio "Light" / "Dark" -> "Back to app", as `applyTheme` in `tests/core/sidebar-stage-badge.spec.ts` does. Wait until `document.documentElement.classList.contains("dark")` matches before the screenshot.
 - Screenshots: `window.screenshot({ path, animations: "disabled" })` of the whole window with the card open, into `<repository root>/.artifacts/task-summary/`, resolved from the spec file (`fileURLToPath(new URL("../../../../.artifacts/task-summary/", import.meta.url))`), not from the working directory. `.artifacts/` is already ignored by git. Each test removes its own files first, and after writing reads each file back and checks the 8-byte PNG signature and a size above 1000 bytes, so a missing or empty file fails the test. Files: `plain-thread-light.png`, `plain-thread-dark.png`, `task-thread-light.png`, `task-thread-dark.png`, `pull-requests-none.png`, `pull-requests-unknown.png`.
 - `apps/desktop/tests/unit/task-base.spec.ts`: temp repositories made with `git init -b main` and `git worktree add`; the remote branch is made with `git update-ref refs/remotes/origin/jk HEAD`; the detached case with `git -C <primary> checkout --detach`.
+
+### 9. Branch of a primary workspace
+
+Found during build: `buildWorkspaceRecords` (`apps/desktop/electron/application/app-store-utils.ts`) set `branchName` only on worktree records. `worktreesByWorkspace` holds linked worktrees only. So the renderer had no branch for a Local thread, and scenario 1 (Branch "main") could not pass.
+
+Fix: a helper `primaryBranchName(workspace, worktrees)` returns `{ branchName }` from the catalog entry with `kind === "primary"` and the same `workspaceId`, or `{}` on a detached HEAD. `buildWorkspaceRecords` spreads it into a primary record. This fills the existing optional field `WorkspaceRecord.branchName`. It is rebuilt on every state build from the worktree catalog and is not part of the saved UI state (`ui-state.json` stores no workspace records).
+
+Side effect, accepted: three existing views already read `branchName` for a primary workspace and now show it. These are the topbar title tooltip (project name, then the branch), the topbar label in the threads view when no thread is selected, and the checkout label in the Review options menu. These code paths were written for it; they were empty only because the field was never set.
+
+Alternative rejected: return the branch from `getTaskChanges`. That request runs only for task threads, and a Local thread is never one.
+
+### 10. Open folder handler moves into useOpenInEditor
+
+Found during build: `App.tsx` has an ESLint `max-lines` limit of 1440 (`eslint.config.mjs`), and the `TaskSummary` element pushed it over. To make room, the "Open folder" callback moves from `App.tsx` into `useOpenInEditor` (`src/features/threads/hooks/use-open-in-editor.ts`). The hook already has `api` and `workspaceId`, and now returns `openFolder`. `OpenInEditorButton` calls `state.openFolder()` instead of an `onOpenFolder` prop. It still calls `api.openWorkspaceInFinder(workspaceId)` and logs a failure the same way. Behaviour does not change.
 
 ## Spikes
 
