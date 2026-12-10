@@ -247,12 +247,12 @@ test("the card stays inside the window with the side panel open", async () => {
     await rig.harness.electronApp.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1000, 700);
     });
-    await expect.poll(() => window.evaluate(() => window.innerWidth)).toBe(1000);
+    await expect.poll(() => window.evaluate(() => globalThis.window.innerWidth)).toBe(1000);
     await window.getByTestId("toggle-side-panel").click();
     await expect(window.locator("#task-workbench")).toBeVisible();
     await openCard(window);
     const box = (await card(window).boundingBox())!;
-    const width = await window.evaluate(() => window.innerWidth);
+    const width = await window.evaluate(() => globalThis.window.innerWidth);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     const covered = await window.evaluate(
