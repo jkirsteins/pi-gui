@@ -251,6 +251,23 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     }
   }
 
+  /** Archives the lead of a subtask that ended merged or completed, with its workers, once it is idle. */
+  async function archiveFinishedLeads(id: string): Promise<void> {
+    for (const node of find(id)?.nodes ?? []) {
+      if (node.status !== "merged" || !node.lead || node.leadArchived) continue;
+      const state = readState(node.lead.path);
+      if (state?.stage !== "done" || state.outcome === "closed") continue;
+      const lead = leadRef(node)!;
+      if (host.isRunning(lead)) continue;
+      try {
+        if (!host.isArchived(lead)) await host.archiveLead(lead);
+        await patch(id, node.taskId, { leadArchived: true });
+      } catch (error) {
+        console.error("[workflows] could not archive a finished lead", error);
+      }
+    }
+  }
+
   async function startLeads(id: string): Promise<void> {
     // One start per pass of the loop, so each start sees the results and the archive state left by the one before.
     for (;;) {
@@ -301,6 +318,7 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
   async function tickOnce(): Promise<void> {
     for (const { id } of host.workflows()) {
       await refreshResults(id);
+      await archiveFinishedLeads(id);
       await startLeads(id);
     }
     await relayQuestions();

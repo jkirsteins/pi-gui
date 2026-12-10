@@ -13,9 +13,11 @@ import {
   emitTestSessionEvent,
   getDesktopState,
   getSelectedTranscript,
+  runOrchestrationRuntimeTool,
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { existsSync } from "node:fs";
 import { readOptionalLog } from "../helpers/notification-events";
 import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
@@ -234,7 +236,7 @@ function leadPath(state: DesktopAppState, taskId: string): string {
   return state.workspaces.find((workspace) => workspace.id === lead.workspaceId)!.path;
 }
 
-async function finishLead(setupState: Setup, taskId: string, outcome?: "closed") {
+async function finishLead(setupState: Setup, taskId: string, outcome?: "closed" | "completed") {
   const state = await getDesktopState(setupState.window);
   await mkdir(join(leadPath(state, taskId), ".pi", "task"), { recursive: true });
   await writeFile(
@@ -745,6 +747,86 @@ test("a lead thread shows no card and no waiting mark", async () => {
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
     await card.getByTestId("extension-dialog-confirm").click();
     await expect(workflowRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("finished leads are archived with their workers, closed ones are not", async () => {
+  test.setTimeout(240_000);
+  const s = await setup({ noEdges: true });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    const taskIds = ["TASK-1.2", "TASK-1.3", "TASK-1.4"];
+    for (const taskId of taskIds)
+      await expect.poll(async () => leadOf(await getDesktopState(s.window), taskId)).toBeTruthy();
+    const sessionOf = (state: DesktopAppState, id: string) =>
+      state.workspaces.flatMap((workspace) => workspace.sessions).find((entry) => entry.id === id);
+    for (const taskId of taskIds)
+      await expect
+        .poll(async () => {
+          const state = await getDesktopState(s.window);
+          return sessionOf(state, leadOf(state, taskId)!.sessionId)?.status;
+        })
+        .toBe("idle");
+
+    const stateNow = await getDesktopState(s.window);
+    const leads = Object.fromEntries(taskIds.map((id) => [id, leadOf(stateNow, id)!]));
+    const workers: Record<string, string> = {};
+    for (const taskId of ["TASK-1.2", "TASK-1.4"]) {
+      await runOrchestrationRuntimeTool(s.harness, {
+        sessionRef: leads[taskId]!,
+        toolName: "create_child_thread",
+        toolCallId: `worker-${taskId}`,
+        params: { prompt: `Role: implementer | Effort: low | Task: ${taskId}\nSay hello.` },
+      });
+      await expect
+        .poll(async () => {
+          const state = await getDesktopState(s.window);
+          const link = state.childThreadLinks.find(
+            (entry) => entry.parentSessionId === leads[taskId]!.sessionId,
+          );
+          workers[taskId] = link?.childSessionId ?? "";
+          return link ? sessionOf(state, link.childSessionId)?.status : undefined;
+        })
+        .toBe("idle");
+    }
+
+    await finishLead(s, "TASK-1.2");
+    await finishLead(s, "TASK-1.3", "completed");
+    await finishLead(s, "TASK-1.4", "closed");
+    const paths = await getDesktopState(s.window).then((state) =>
+      taskIds.map((id) => leadPath(state, id)),
+    );
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    await tickWorkflows(s.harness);
+
+    const archived = async () =>
+      (await getDesktopState(s.window)).workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .filter((session) => session.archivedAt)
+        .map((session) => session.id)
+        .sort();
+    await expect
+      .poll(archived)
+      .toEqual(
+        [leads["TASK-1.2"]!.sessionId, workers["TASK-1.2"]!, leads["TASK-1.3"]!.sessionId].sort(),
+      );
+    expect((await getDesktopState(s.window)).selectedSessionId).toBe(workflowRef.sessionId);
+    for (const path of paths) expect(existsSync(path)).toBe(true);
+
+    await s.window.evaluate(async (target) => {
+      await globalThis.window.piApp!.unarchiveSession(target);
+    }, leads["TASK-1.2"]!);
+    await expect
+      .poll(async () => (await archived()).includes(leads["TASK-1.2"]!.sessionId))
+      .toBe(false);
+    await tickWorkflows(s.harness);
+    expect((await archived()).includes(leads["TASK-1.2"]!.sessionId)).toBe(false);
+    await expect(row(s.window, "TASK-1.2")).toContainText("Done");
+    await expect(row(s.window, "TASK-1.3")).toContainText("Done");
+    await expect(row(s.window, "TASK-1.4")).toContainText("Failed");
   } finally {
     await s.harness.close();
     await s.server.close();
