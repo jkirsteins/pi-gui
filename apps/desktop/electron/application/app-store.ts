@@ -900,7 +900,7 @@ export class DesktopAppStore {
         return !session || Boolean(session.archivedAt);
       },
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
-      archiveLead: (ref) => this.archiveSession(ref).then(() => undefined),
+      archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
       threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
       publishWorkflows: () => {
         this.state = { ...this.state, workflows: this.workflowOwner.views() };
