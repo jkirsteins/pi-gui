@@ -494,3 +494,46 @@ test("the designer writes a minimum viable contract in simplified technical Engl
   ]);
   assert.doesNotMatch(text, /\u2014/);
 });
+
+test("the lead keeps the backlog in step with the task", () => {
+  const lead = read("lead.md");
+  const backlog = section(lead, "Backlog");
+  for (const word of [
+    "task_search",
+    "backlog_task",
+    "In Progress",
+    "ask the user before you file it",
+    "Done",
+    "finalSummary",
+    "Duplicate of",
+    "commentsAppend",
+    "task_archive",
+    "read-only",
+    "same outcome",
+    "To Do",
+  ])
+    assert.ok(backlog.includes(word), `Backlog section lacks ${word}`);
+  assert.ok(section(lead, "Review").includes("turn it into a backlog task"));
+});
+
+test("the lead passes a short summary at monitor and done", async () => {
+  const lead = read("lead.md");
+  assert.match(section(lead, "Review"), /`stage: "monitor"` and a `summary`/);
+  const monitor = section(lead, "Monitor");
+  for (const word of ["800 characters", "No backlog changes.", "at the current stage"])
+    assert.ok(monitor.includes(word), `Monitor lacks ${word}`);
+  assert.match(monitor, /`stage: "done"`[^\n]*a `summary`/);
+  const ending = section(lead, "Ending without merging");
+  assert.match(ending, /outcome: "completed"[^\n]*a `summary`/);
+  assert.match(ending, /outcome: "closed"[^\n]*a `summary`/);
+  const tools = new Map<string, { parameters: any }>();
+  const fakePi = new Proxy(
+    { registerTool: (tool: any) => tools.set(tool.name, tool) },
+    { get: (target, key) => (key in target ? (target as any)[key] : () => undefined) },
+  );
+  const { default: lifecycle } = await import("../extensions/lifecycle.ts");
+  lifecycle(fakePi as never);
+  const description = tools.get("set_stage")?.parameters.properties.summary?.description ?? "";
+  for (const word of ["monitor", "done", "800"])
+    assert.ok(description.includes(word), `summary description lacks ${word}`);
+});
