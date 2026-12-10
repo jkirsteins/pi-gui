@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type {
   DesktopAppState,
   SessionExtensionDialogRecord,
@@ -8,7 +9,14 @@ import {
   type WorkflowNodeView,
   type WorkflowView,
 } from "../../../contracts/workflows";
-import { isWorkflowQuestion } from "../../../contracts/workflow-cards";
+import { leadCardsForUser } from "../../../contracts/workflow-cards";
+import {
+  directBlockers,
+  isQueued,
+  relatedTasks,
+  sharedBlockers,
+  workflowSteps,
+} from "../../../contracts/workflow-order";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../../../plugins/lifecycle/src/approval-title";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
@@ -29,23 +37,154 @@ type UiBySession = Readonly<Record<string, SessionExtensionUiStateRecord>>;
 const leadUi = (ui: UiBySession, lead: LeadRef) =>
   ui[`${lead.workspaceId}:${lead.sessionId}`]?.pendingDialogs ?? [];
 
-export function nodeStatusLabel(
+type NodeKind = "done" | "failed" | "needs-you" | "running" | "queued" | "waiting";
+
+interface NodeState {
+  readonly kind: NodeKind;
+  readonly label: string;
+}
+
+export function nodeState(
   node: WorkflowNodeView,
   workflow: WorkflowView,
   ui: UiBySession,
-): string {
-  if (node.status === "merged") return "Done";
-  if (node.status === "failed") return "Failed";
+  hidden: readonly string[],
+): NodeState {
+  if (node.status === "merged") return { kind: "done", label: "Done" };
+  if (node.status === "failed") return { kind: "failed", label: "Failed" };
   if (node.status === "running")
-    return node.lead && leadUi(ui, node.lead).some((dialog) => !isWorkflowQuestion(dialog))
-      ? "Needs you"
-      : "Running";
-  const blockers = blockingDependencies(node, workflow.nodes);
-  const ended = blockers.filter(
+    return node.lead &&
+      leadCardsForUser({ workflows: [workflow], sessionExtensionUiBySession: ui }, node.lead)
+        .length > 0
+      ? { kind: "needs-you", label: "Needs you" }
+      : { kind: "running", label: "Running" };
+  if (isQueued(node, workflow.nodes)) return { kind: "queued", label: "Ready - queued" };
+  const ended = blockingDependencies(node, workflow.nodes).filter(
     (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",
   );
-  if (ended.length > 0) return `Blocked: ${ended.join(", ")} ended without a merge`;
-  return blockers.length > 0 ? `Waiting on ${blockers.join(", ")}` : "Waiting";
+  if (ended.length > 0)
+    return { kind: "waiting", label: `Blocked: ${ended.join(", ")} ended without a merge` };
+  const blockers = directBlockers(node, workflow.nodes).filter((id) => !hidden.includes(id));
+  return {
+    kind: "waiting",
+    label: blockers.length > 0 ? `Waiting on ${blockers.join(", ")}` : "Waiting",
+  };
+}
+
+function StatusIcon({ kind }: { readonly kind: NodeKind | "check" }) {
+  const common = {
+    className: "workflow-board__icon",
+    "data-testid": "workflow-status-icon",
+    "data-icon": kind,
+    "aria-hidden": true,
+    viewBox: "0 0 16 16",
+  } as const;
+  switch (kind) {
+    case "done":
+    case "check":
+      return (
+        <svg {...common} data-testid={kind === "check" ? undefined : common["data-testid"]}>
+          <circle cx="8" cy="8" r="7" fill="var(--success)" />
+          <path
+            d="M4.8 8.2l2.2 2.2 4.2-4.6"
+            fill="none"
+            stroke="var(--main)"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    case "running":
+      return (
+        <svg {...common} className="workflow-board__icon workflow-board__icon--spin">
+          <circle
+            cx="8"
+            cy="8"
+            r="6.2"
+            fill="none"
+            stroke="color-mix(in srgb, var(--success) 25%, transparent)"
+            strokeWidth="2"
+          />
+          <path
+            d="M8 1.8a6.2 6.2 0 0 1 6.2 6.2"
+            fill="none"
+            stroke="var(--success)"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "needs-you":
+      return (
+        <svg {...common}>
+          <circle cx="8" cy="8" r="7" fill="color-mix(in srgb, var(--warning) 25%, transparent)" />
+          <circle cx="8" cy="8" r="3.6" fill="var(--warning-ink)" />
+        </svg>
+      );
+    case "failed":
+      return (
+        <svg {...common}>
+          <circle cx="8" cy="8" r="7" fill="var(--error)" />
+          <path
+            d="M5.4 5.4l5.2 5.2M10.6 5.4l-5.2 5.2"
+            stroke="var(--main)"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "queued":
+      return (
+        <svg {...common}>
+          <circle
+            cx="8"
+            cy="8"
+            r="6.2"
+            fill="none"
+            stroke="var(--muted-strong)"
+            strokeWidth="1.5"
+            strokeDasharray="2.4 2.4"
+          />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <circle
+            cx="8"
+            cy="8"
+            r="6.2"
+            fill="none"
+            stroke="var(--muted-subtle)"
+            strokeWidth="1.5"
+          />
+        </svg>
+      );
+  }
+}
+
+function ProgressBar({
+  label,
+  now,
+  max,
+}: {
+  readonly label: string;
+  readonly now: number;
+  readonly max: number;
+}) {
+  return (
+    <div
+      className="workflow-board__progress"
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuenow={now}
+      aria-valuemax={max}
+    >
+      <span style={{ width: `${max > 0 ? (now / max) * 100 : 0}%` }} />
+    </div>
+  );
 }
 
 /** Every open "Approve design" confirm card of the workflow's running leads. */
@@ -79,30 +218,175 @@ function WorkflowBoard({
   readonly onApproveDesigns: (approvals: readonly DesignApproval[]) => void;
 }) {
   const approvals = designApprovals(workflow, sessionExtensionUiBySession);
+  const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
+  const [hoveredTask, setHoveredTask] = useState<string | null>(null);
+  const [focusedTask, setFocusedTask] = useState<string | null>(null);
+  const { nodes } = workflow;
+  const steps = workflowSteps(nodes);
+  const isExpanded = (step: readonly WorkflowNodeView[], number: number) =>
+    toggled.get(number) ?? !step.every((node) => node.status === "merged");
+  const shownTasks = new Set(
+    steps.flatMap((step, index) =>
+      isExpanded(step, index + 1) ? step.map((node) => node.taskId) : [],
+    ),
+  );
+  // A row that unmounts (its step collapsed) gets no blur or mouse leave.
+  const activeTask =
+    [hoveredTask, focusedTask].find((id) => id !== null && shownTasks.has(id)) ?? null;
+  useEffect(() => {
+    if (hoveredTask !== null && !shownTasks.has(hoveredTask)) setHoveredTask(null);
+    if (focusedTask !== null && !shownTasks.has(focusedTask)) setFocusedTask(null);
+  });
+  const related = activeTask ? relatedTasks(activeTask, nodes) : null;
+  const relationOf = (taskId: string) =>
+    !related
+      ? undefined
+      : taskId === activeTask
+        ? "self"
+        : related.upstream.has(taskId)
+          ? "upstream"
+          : related.downstream.has(taskId)
+            ? "downstream"
+            : "other";
+  const kindOf = (node: WorkflowNodeView) =>
+    nodeState(node, workflow, sessionExtensionUiBySession, []).kind;
+  const count = (kind: NodeKind) => nodes.filter((node) => kindOf(node) === kind).length;
+  const merged = count("done");
+  const running = count("running");
+  const needsYou = count("needs-you");
+  const failed = count("failed");
+  const slots = nodes.filter((node) => node.status === "running").length;
+  const attention = ["failed", "needs-you"].flatMap((kind) =>
+    [...nodes]
+      .filter((node) => kindOf(node) === kind)
+      .sort((a, b) => a.ordinal - b.ordinal)
+      .map((node) => ({ node, kind })),
+  );
   return (
-    <section className="workflow-board" data-testid="workflow-board">
+    <section
+      className="workflow-board"
+      data-testid="workflow-board"
+      data-highlighting={related ? "true" : undefined}
+    >
       <h2 className="workflow-board__title">Workflow: {workflow.parentTask}</h2>
-      <ul className="workflow-board__rows">
-        {workflow.nodes.map((node) => (
-          <li key={node.taskId}>
+      <div className="workflow-board__summary" data-testid="workflow-summary">
+        <span>
+          <strong>
+            {merged} of {nodes.length}
+          </strong>{" "}
+          done
+        </span>
+        <ProgressBar label="Workflow progress" now={merged} max={nodes.length} />
+        {needsYou > 0 ? <span>{needsYou} needs you</span> : null}
+        {running > 0 ? <span>{running} running</span> : null}
+        {failed > 0 ? <span>{failed} failed</span> : null}
+        <span className="workflow-board__slots">
+          {slots} of {workflow.concurrency} slots in use
+        </span>
+      </div>
+      {attention.length > 0 ? (
+        <div className="workflow-board__attention" data-testid="workflow-attention">
+          {attention.map(({ node, kind }) => (
             <button
+              key={node.taskId}
               type="button"
-              className="workflow-board__row"
-              data-testid="workflow-row"
+              className="workflow-board__attention-item"
+              data-testid="workflow-attention-item"
               data-task-id={node.taskId}
+              data-status={kind}
               disabled={!node.lead}
               onClick={() => node.lead && onOpenLead(node.lead)}
             >
-              <span className="workflow-board__id">{node.taskId}</span>
-              <span className="workflow-board__name">{node.title}</span>
-              <span className="workflow-board__status">
-                {nodeStatusLabel(node, workflow, sessionExtensionUiBySession)}
+              <StatusIcon kind={kind as NodeKind} />
+              <span>
+                <strong>
+                  {node.taskId} {kind === "failed" ? "failed" : "needs you"}
+                </strong>{" "}
+                - {node.title}
               </span>
             </button>
-            {node.error ? <p className="workflow-board__error">{node.error}</p> : null}
-          </li>
-        ))}
-      </ul>
+          ))}
+        </div>
+      ) : null}
+      <ol className="workflow-board__steps">
+        {steps.map((step, index) => {
+          const number = index + 1;
+          const done = step.filter((node) => node.status === "merged").length;
+          const complete = done === step.length;
+          const expanded = isExpanded(step, number);
+          const shared = sharedBlockers(step, nodes);
+          return (
+            <li
+              key={number}
+              className="workflow-board__step"
+              data-testid="workflow-step"
+              data-step={number}
+              data-complete={complete}
+            >
+              <span className="workflow-board__marker" data-testid="workflow-step-marker">
+                {complete ? <StatusIcon kind="check" /> : number}
+              </span>
+              {index < steps.length - 1 ? (
+                <span
+                  className="workflow-board__line"
+                  data-testid="workflow-step-line"
+                  data-complete={complete}
+                  aria-hidden="true"
+                />
+              ) : null}
+              <button
+                type="button"
+                className="workflow-board__step-toggle"
+                data-testid="workflow-step-toggle"
+                aria-expanded={expanded}
+                onClick={() => setToggled(new Map(toggled).set(number, !expanded))}
+              >
+                <strong>Step {number}</strong>
+                {shared.length > 0 ? (
+                  <span className="workflow-board__hint">after {shared.join(", ")}</span>
+                ) : null}
+                <span className="workflow-board__step-progress">
+                  {done} of {step.length} done
+                </span>
+                <ProgressBar label={`Step ${number} progress`} now={done} max={step.length} />
+              </button>
+              {expanded ? (
+                <ul className="workflow-board__rows">
+                  {step.map((node) => {
+                    const state = nodeState(node, workflow, sessionExtensionUiBySession, shared);
+                    return (
+                      <li key={node.taskId}>
+                        <button
+                          type="button"
+                          className="workflow-board__row"
+                          data-testid="workflow-row"
+                          data-task-id={node.taskId}
+                          data-status={state.kind}
+                          data-relation={relationOf(node.taskId)}
+                          aria-disabled={!node.lead}
+                          onClick={() => node.lead && onOpenLead(node.lead)}
+                          onMouseEnter={() => setHoveredTask(node.taskId)}
+                          onMouseLeave={() => setHoveredTask(null)}
+                          onFocus={() => setFocusedTask(node.taskId)}
+                          onBlur={() => setFocusedTask(null)}
+                        >
+                          <StatusIcon kind={state.kind} />
+                          <span className="workflow-board__id">{node.taskId}</span>
+                          <span className="workflow-board__name">{node.title}</span>
+                          <span className="workflow-board__status" data-testid="workflow-status">
+                            {state.label}
+                          </span>
+                        </button>
+                        {node.error ? <p className="workflow-board__error">{node.error}</p> : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
       {approvals.length > 0 ? (
         <div className="workflow-board__designs" data-testid="workflow-designs">
           <h3>Designs ready for approval</h3>
@@ -141,6 +425,7 @@ export function WorkflowPane({
   if (!workflow) return null;
   return (
     <WorkflowBoard
+      key={workflow.id}
       workflow={workflow}
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
       onOpenLead={onOpen}
