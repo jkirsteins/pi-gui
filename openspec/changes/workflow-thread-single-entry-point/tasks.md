@@ -17,9 +17,9 @@ Title each test exactly as the `-g` text or the quoted test name of its scenario
 
 ## 3. Workflow thread: relay, answer, instructions
 
-- [ ] 3.1 Write `apps/desktop/tests/unit/workflow-questions.spec.ts` "only the workflow's own lead questions are relayed and answered, once each". See it fail. Implement D5 and the owner, bridge, host handler, `main.ts` and `DesktopAppStore` parts of D6. Add `pendingDialogs`, `respond`, `isRunning` and `archiveLead` to the fake hosts in `workflow-runner.spec.ts` and any other test that builds a `WorkflowOwnerHost`. Verify the scenario's command passes.
-- [ ] 3.2 Write `apps/desktop/tests/unit/workflow-agent.spec.ts` "the workflow agent instructions load only in workflow threads". See it fail. Implement D11. Verify the scenario's command passes.
-- [ ] 3.3 Implement the tool part of D6 (`answer_subtask_question`, `answerRecord`, the `workflow-answer` message). Verify `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts apps/desktop/tests/unit/workflow-plan.spec.ts apps/desktop/tests/unit/workflow-questions.spec.ts apps/desktop/tests/unit/workflow-agent.spec.ts` passes.
+- [x] 3.1 Write `apps/desktop/tests/unit/workflow-questions.spec.ts` "only the workflow's own lead questions are relayed and answered, once each". See it fail. Implement D5 and the owner, bridge, host handler, `main.ts` and `DesktopAppStore` parts of D6. Add `pendingDialogs`, `respond`, `isRunning` and `archiveLead` to the fake hosts in `workflow-runner.spec.ts` and any other test that builds a `WorkflowOwnerHost`. Verify the scenario's command passes.
+- [x] 3.2 Write `apps/desktop/tests/unit/workflow-agent.spec.ts` "the workflow agent instructions load only in workflow threads". See it fail. Implement D11. Verify the scenario's command passes.
+- [x] 3.3 Implement the tool part of D6 (`answer_subtask_question`, `answerRecord`, the `workflow-answer` message). Verify `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts apps/desktop/tests/unit/workflow-plan.spec.ts apps/desktop/tests/unit/workflow-questions.spec.ts apps/desktop/tests/unit/workflow-agent.spec.ts` passes.
 
 ## 4. Desktop flows
 

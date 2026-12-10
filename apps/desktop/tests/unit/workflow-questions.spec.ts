@@ -4,8 +4,10 @@ import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state
 import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
 import {
   createWorkflowOwner,
+  type AnswerResult,
   type WorkflowOwnerHost,
 } from "../../electron/workflows/app-store-workflows";
+import { createAnswerSubtaskQuestionTool } from "../../electron/workflows/workflow-runtime";
 
 const ref = (sessionId: string): SessionRef => ({ workspaceId: "ws", sessionId });
 
@@ -106,4 +108,62 @@ test("only the workflow's own lead questions are relayed and answered, once each
   const result = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
   expect(result).toMatchObject({ answered: true, taskId: "TASK-1.2", question: "Which database?" });
   expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "q1", value: "Postgres" } }]);
+});
+
+test("answer_subtask_question answers through main and records the answer, and refusals record nothing", async () => {
+  const records: string[] = [];
+  const asked: { questionId: string; answer: string }[] = [];
+  let result: AnswerResult = {
+    answered: true,
+    taskId: "TASK-1.2",
+    title: "Second",
+    question: "Which database?",
+  };
+  const tool = createAnswerSubtaskQuestionTool(
+    {
+      callerOf: () => ref("wf-1"),
+      workflowOf: () => null,
+      loadBacklog: async () => {
+        throw new Error("unused");
+      },
+      changeWorkflow: async () => ({ saved: false, reason: "unused" }),
+      answerQuestion: async (_caller, input) => {
+        asked.push(input);
+        return result;
+      },
+      approve: async () => true,
+    },
+    (text) => records.push(text),
+  );
+  const run = async (params: Record<string, unknown>) =>
+    (await tool.execute("c", params, undefined, undefined, {} as never)).content
+      .map((part) => (part as { text: string }).text)
+      .join("\n");
+  const good = {
+    question_id: "q1",
+    answer: "Postgres",
+    decided_by: "workflow",
+    reason: " The epic\n names Postgres. ",
+  };
+
+  expect(await run({ ...good, reason: " " })).toContain("Nothing was answered");
+  expect(await run({ ...good, decided_by: "me" })).toContain("Nothing was answered");
+  expect(asked).toEqual([]);
+
+  expect(await run(good)).toBe(
+    "The answer went to the lead of TASK-1.2. It is shown in this thread.",
+  );
+  expect(asked).toEqual([{ questionId: "q1", answer: "Postgres" }]);
+  expect(records).toEqual([
+    [
+      "Answered a question from TASK-1.2 (Second): Which database?",
+      "Answer: Postgres",
+      "Decided by: the workflow agent",
+      "Reason: The epic names Postgres.",
+    ].join("\n"),
+  ]);
+
+  result = { answered: false, reason: "No open question." };
+  expect(await run(good)).toBe("No open question.");
+  expect(records).toHaveLength(1);
 });

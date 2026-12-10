@@ -8,6 +8,7 @@ import type {
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
 import type { AnswerResult } from "./app-store-workflows";
+import { workflowAgentInstructions } from "./workflow-agent-prompt";
 import {
   changePlan,
   hasCycle,
@@ -21,6 +22,7 @@ import {
 
 export const proposeEpicPlanToolName = "propose_epic_plan";
 export const updateEpicPlanToolName = "update_epic_plan";
+export const answerSubtaskQuestionToolName = "answer_subtask_question";
 const DEFAULT_CONCURRENCY = 3;
 
 /** What main answers: the caller is the calling thread's ref, `ctx` is the tool's own context. */
@@ -291,9 +293,96 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
   };
 }
 
+const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+
+export function answerRecord(
+  result: { taskId: string; title: string; question: string },
+  answer: string,
+  decidedBy: "workflow" | "user",
+  reason: string,
+): string {
+  return [
+    `Answered a question from ${result.taskId} (${result.title}): ${result.question}`,
+    `Answer: ${answer}`,
+    `Decided by: ${decidedBy === "workflow" ? "the workflow agent" : "the user"}`,
+    `Reason: ${oneLine(reason)}`,
+  ].join("\n");
+}
+
+export function createAnswerSubtaskQuestionTool(
+  deps: WorkflowToolDeps,
+  record: (text: string) => void,
+): ToolDefinition<any, object> {
+  return {
+    name: answerSubtaskQuestionToolName,
+    label: "Answer subtask question",
+    description:
+      "Answer a question that a subtask lead of the epic workflow this thread runs asked with ask_user. pi-gui sends each such question to this thread as a message with its question id. Answer it yourself only when the epic and what you know make the answer clear. Otherwise ask the user with ask_user first and pass on their answer. Every answer is shown in this thread with your reason. Design approvals, plan approvals and other cards wait for the user, who answers them in this thread; this tool cannot answer them.",
+    promptSnippet:
+      "answer_subtask_question: answer a subtask lead's ask_user question, with who decided and why.",
+    parameters: {
+      type: "object",
+      properties: {
+        question_id: {
+          type: "string",
+          description: "The question id from the workflow's message.",
+        },
+        answer: {
+          type: "string",
+          description: "The answer: one of the options, or your own text.",
+        },
+        decided_by: {
+          type: "string",
+          enum: ["workflow", "user"],
+          description: "workflow when you decided, user when you pass on the user's answer.",
+        },
+        reason: { type: "string", description: "Why, in one line." },
+      },
+      required: ["question_id", "answer", "decided_by", "reason"],
+    },
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const caller = deps.callerOf(ctx);
+      if (!caller) return reply("This thread cannot answer a subtask question.");
+      const input = (params ?? {}) as Record<string, unknown>;
+      const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+      const questionId = text(input.question_id);
+      const answer = text(input.answer);
+      const reason = text(input.reason);
+      const decidedBy = input.decided_by;
+      if (!questionId || !answer || !reason || (decidedBy !== "workflow" && decidedBy !== "user"))
+        return reply(
+          "Give the question id, the answer, decided_by (workflow or user) and a one-line reason. Nothing was answered.",
+        );
+      const result = await deps.answerQuestion(caller, { questionId, answer }, ctx);
+      if (!result.answered) return reply(result.reason);
+      record(answerRecord(result, answer, decidedBy, reason));
+      return reply(`The answer went to the lead of ${result.taskId}. It is shown in this thread.`);
+    },
+  };
+}
+
 export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): ExtensionFactory {
   return (pi: ExtensionAPI) => {
     pi.registerTool(createProposeEpicPlanTool(deps));
     pi.registerTool(createUpdateEpicPlanTool(deps));
+    pi.registerTool(
+      createAnswerSubtaskQuestionTool(deps, (text) =>
+        pi.sendMessage({ customType: "workflow-answer", content: text, display: true }),
+      ),
+    );
+    pi.on("before_agent_start", async (event, ctx) => {
+      const caller = deps.callerOf(ctx);
+      if (!caller) return undefined;
+      try {
+        const workflow = await deps.workflowOf(caller, ctx);
+        if (!workflow) return undefined;
+        return {
+          systemPrompt: `${event.systemPrompt}\n\n${workflowAgentInstructions(workflow)}`,
+        };
+      } catch (error) {
+        console.error("[workflows] could not look up the workflow of a thread", error);
+        return undefined;
+      }
+    });
   };
 }
