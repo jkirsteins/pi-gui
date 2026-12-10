@@ -12,6 +12,8 @@ import type {
   ReviewResult,
   SetReviewFileReviewedInput,
   SetReviewFileReviewedResult,
+  TaskChangesInput,
+  TaskChangesResult,
   TurnChangedFile,
   TurnChangeSummary,
   TurnChangesInput,
@@ -28,6 +30,7 @@ import {
   type GitReviewScope,
   type GitReviewSnapshot,
 } from "../platform/files/git-review";
+import { taskBaseRef } from "./task-base";
 import { ReviewedStore } from "./reviewed-store";
 
 export interface ReviewCheckpoint {
@@ -129,6 +132,26 @@ export class ReviewOwner {
       }
     }
     return files;
+  }
+
+  async getTaskChanges(input: TaskChangesInput): Promise<TaskChangesResult> {
+    try {
+      const path = await this.checkoutPath(input.target, input.target.workspaceId);
+      if (typeof path !== "string") return path;
+      const baseRef = await taskBaseRef(path);
+      if (!baseRef) return unavailable("missing-base", "No base branch for this task.");
+      const snapshot = await createGitReview(path, { kind: "branch", baseRef });
+      if (snapshot.state !== "available") return snapshot;
+      let added = 0;
+      let removed = 0;
+      for (const file of snapshot.files) {
+        added += file.lines?.added ?? 0;
+        removed += file.lines?.removed ?? 0;
+      }
+      return { state: "available", baseRef, files: snapshot.files.length, added, removed };
+    } catch (error: unknown) {
+      return failed(error);
+    }
   }
 
   async getReview(input: GetReviewInput): Promise<ReviewResult> {

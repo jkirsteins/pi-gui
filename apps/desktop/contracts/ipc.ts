@@ -28,6 +28,8 @@ import type {
   TurnChangesInput,
   TurnChangesResult,
   GetReviewInput,
+  TaskChangesInput,
+  TaskChangesResult,
   ReviewResult,
   ReviewFileInput,
   ReviewFileResult,
@@ -348,6 +350,7 @@ export const desktopIpc = {
   getFileDiff: "pi-gui:get-file-diff",
   stageFile: "pi-gui:stage-file",
   getTurnChanges: "pi-gui:get-turn-changes",
+  getTaskChanges: "pi-gui:get-task-changes",
   getReview: "pi-gui:get-review",
   getReviewFile: "pi-gui:get-review-file",
   setReviewFileReviewed: "pi-gui:set-review-file-reviewed",
@@ -1088,6 +1091,7 @@ export interface PiDesktopApi {
   watchBacklog(input: { readonly repositoryId: string | null }): Promise<void>;
   onBacklogChanged(listener: (event: BacklogChange) => void): () => void;
   getTurnChanges(input: TurnChangesInput): Promise<TurnChangesResult>;
+  getTaskChanges(input: TaskChangesInput): Promise<TaskChangesResult>;
   getReview(input: GetReviewInput): Promise<ReviewResult>;
   getReviewFile(input: ReviewFileInput): Promise<ReviewFileResult>;
   setReviewFileReviewed(input: SetReviewFileReviewedInput): Promise<SetReviewFileReviewedResult>;

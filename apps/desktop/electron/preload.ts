@@ -57,6 +57,8 @@ import type {
   TurnChangesInput,
   TurnChangesResult,
   GetReviewInput,
+  TaskChangesInput,
+  TaskChangesResult,
   ReviewResult,
   ReviewFileInput,
   ReviewFileResult,
@@ -190,6 +192,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.watchBacklog, input) as Promise<void>,
   onBacklogChanged: (listener: (event: BacklogChange) => void) =>
     subscribeIpc(desktopIpc.backlogChanged, listener),
+  getTaskChanges: (input: TaskChangesInput) =>
+    ipcRenderer.invoke(desktopIpc.getTaskChanges, input) as Promise<TaskChangesResult>,
   getReview: (input: GetReviewInput) =>
     ipcRenderer.invoke(desktopIpc.getReview, input) as Promise<ReviewResult>,
   getReviewFile: (input: ReviewFileInput) =>
