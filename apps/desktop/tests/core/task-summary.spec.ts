@@ -19,6 +19,7 @@ import {
   createChild,
   selectedRef,
   startStopWorkRig,
+  userMessages,
   type StopWorkRig,
 } from "../helpers/stop-work-rig";
 
@@ -66,10 +67,11 @@ const NO_PRS = `  "pr list"*) echo '[]' ;;`;
 async function startRig(
   project: string,
   envOverrides?: Record<string, string>,
+  reply: Parameters<typeof startStopWorkRig>[0]["reply"] = () => ({ text: "Done." }),
 ): Promise<StopWorkRig> {
   const rig = await startStopWorkRig({
     workspacePath: project,
-    reply: () => ({ text: "Done." }),
+    reply,
     ...(envOverrides ? { envOverrides } : {}),
   });
   await waitForWorkspaceByPath(rig.window, project);
@@ -261,12 +263,28 @@ test("the card stays inside the window with the side panel open", async () => {
 test("cost, subscription and turns", async () => {
   test.setTimeout(180_000);
   const project = await makeProject("task-summary-cost", false);
-  const rig = await startRig(project);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const rig = await startRig(project, undefined, async (request) => {
+    if (userMessages(request).at(-1) === "Second") await held;
+    return { text: "Done." };
+  });
   const { window } = rig;
   try {
     await startThreadFromSurface(window, { prompt: "First" });
     await waitForReplies(window, 1);
     await sendMessage(window, "Second");
+    await expect(
+      window.getByTestId("transcript").getByText("Second", { exact: true }),
+    ).toBeVisible();
+    await expect(window.locator(".timeline-item--assistant")).toHaveCount(1);
+    await openCard(window);
+    await expectRows(window, { turns: "2" });
+    await button(window).click();
+    await expectClosed(window);
+    release();
     await waitForReplies(window, 2);
 
     const ref = await selectedRef(window);
@@ -297,6 +315,14 @@ test("cost, subscription and turns", async () => {
         },
       });
     };
+    await expect
+      .poll(async () => {
+        const current = await getDesktopState(window);
+        return current.workspaces
+          .find((entry) => entry.id === ref.workspaceId)
+          ?.sessions.find((session) => session.id === ref.sessionId)?.status;
+      })
+      .toBe("idle");
     await emitUsage(false);
     await openCard(window);
     await expectRows(window, { turns: "2", cost: "$1.50" });
