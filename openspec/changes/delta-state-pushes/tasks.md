@@ -33,9 +33,9 @@ Read `design.md` first. It names the files, types, functions and rules. Write ea
 
 ## 6. Checks
 
-- [ ] 6.1 Run these existing suites and fix what fails, in the code or, for a late batched push only, in the test as design "Risks" says: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/streaming-publish.spec.ts apps/desktop/tests/core/extension-ui-updates.spec.ts apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/hydrate-recovery.spec.ts apps/desktop/tests/core/lag-probe.spec.ts apps/desktop/tests/core/sidebar-hierarchy.spec.ts apps/desktop/tests/core/sidebar-recency.spec.ts apps/desktop/tests/core/archive.spec.ts apps/desktop/tests/core/multi-window.spec.ts`, then `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit`. Report each result.
-- [ ] 6.2 Run `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm check`, and every "Verified by" command of this change once more. Report each result.
-- [ ] 6.3 Before marking the change done, review the diff for unused code (for example the old catalog-omission paths and the `PiDesktopStatePush` omit type) and remove it. Verify with `pnpm check`.
+- [x] 6.1 Run these existing suites and fix what fails, in the code or, for a late batched push only, in the test as design "Risks" says: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/streaming-publish.spec.ts apps/desktop/tests/core/extension-ui-updates.spec.ts apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/hydrate-recovery.spec.ts apps/desktop/tests/core/lag-probe.spec.ts apps/desktop/tests/core/sidebar-hierarchy.spec.ts apps/desktop/tests/core/sidebar-recency.spec.ts apps/desktop/tests/core/archive.spec.ts apps/desktop/tests/core/multi-window.spec.ts`, then `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit`. Report each result.
+- [x] 6.2 Run `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm check`, and every "Verified by" command of this change once more. Report each result.
+- [x] 6.3 Before marking the change done, review the diff for unused code (for example the old catalog-omission paths and the `PiDesktopStatePush` omit type) and remove it. Verify with `pnpm check`.
 
 ## 7. Lag workload evidence (recorded, not gated)
 
