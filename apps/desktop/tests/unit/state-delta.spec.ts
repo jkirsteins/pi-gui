@@ -209,12 +209,10 @@ test("a change for one thread is small and leaves the model catalog out", () => 
     sessions.map((s, i) => (i === 7 ? { ...s, preview: "streaming", status: "running" } : s)),
   );
   const threadDelta = diffDesktopState(first, changedThread)!;
-  expect(Object.keys(threadDelta.set ?? {})).toEqual(["revision"]);
-  expect(threadDelta.records).toBeUndefined();
-  expect(threadDelta.workspaces?.ids).toBeUndefined();
-  expect(threadDelta.workspaces?.changed).toHaveLength(1);
-  expect(threadDelta.workspaces!.changed[0]!.sessions!.map((s) => s.id)).toEqual(["s1-7"]);
-  expect(threadDelta.workspaces!.changed[0]!.header).toBeUndefined();
+  expect(threadDelta).toEqual({
+    set: { revision: first.revision + 1 },
+    workspaces: { changed: [{ id: "w1", sessions: [changedThread.workspaces[1]!.sessions[7]] }] },
+  });
   expect(JSON.stringify(threadDelta).length).toBeLessThan(JSON.stringify(first).length / 100);
 
   const catalog = { ...first.runtimeByWorkspace, w2: { id: "w2", key: "changed", pad: "y" } };
@@ -224,9 +222,8 @@ test("a change for one thread is small and leaves the model catalog out", () => 
     runtimeByWorkspace: catalog as never,
   };
   const catalogDelta = diffDesktopState(first, catalogNext)!;
-  expect(Object.keys(catalogDelta.set ?? {})).toEqual(["revision"]);
-  expect(Object.keys(catalogDelta.records ?? {})).toEqual(["runtimeByWorkspace"]);
-  expect(Object.keys(catalogDelta.records!.runtimeByWorkspace!.set)).toEqual(["w2"]);
-  expect(catalogDelta.records!.runtimeByWorkspace!.remove).toEqual([]);
-  expect(catalogDelta.workspaces).toBeUndefined();
+  expect(catalogDelta).toEqual({
+    set: { revision: first.revision + 1 },
+    records: { runtimeByWorkspace: { set: { w2: catalog.w2 }, remove: [] } },
+  });
 });
