@@ -7,6 +7,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
+import type { AnswerResult } from "./app-store-workflows";
 import {
   changePlan,
   hasCycle,
@@ -36,6 +37,12 @@ export interface WorkflowRuntimeBridge {
     change: PlanChange,
     ctx: ExtensionContext,
   ) => Promise<PlanChangeResult>;
+  /** Answers an open ask_user question of a lead of the caller's workflow. */
+  readonly answerQuestion: (
+    caller: SessionRef,
+    input: { questionId: string; answer: string },
+    ctx: ExtensionContext,
+  ) => Promise<AnswerResult>;
   /** Saves the approved workflow; the caller's thread becomes its workflow thread. */
   readonly approve: (
     caller: SessionRef,

@@ -71,6 +71,10 @@ function fakeHost(
     },
     workspacePath: () => project,
     isArchived: () => state.archived,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    pendingDialogs: () => [],
+    respond: async () => undefined,
     threadTitle: () => "Epic thread",
     startLead: async () => {
       throw new Error("startLead is not expected");

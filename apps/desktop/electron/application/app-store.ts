@@ -219,7 +219,7 @@ import {
   type WorkflowRecord,
   type WorkflowView,
 } from "../../contracts/workflows";
-import { createWorkflowOwner } from "../workflows/app-store-workflows";
+import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
 import {
@@ -895,7 +895,12 @@ export class DesktopAppStore {
         const session = this.sessionFromState(ref);
         return !session || Boolean(session.archivedAt);
       },
+      isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
+      archiveLead: (ref) => this.archiveSession(ref).then(() => undefined),
       threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
+      pendingDialogs: (ref) =>
+        this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
+      respond: (ref, response) => this.respondToHostUiRequest(ref, response).then(() => undefined),
       startLead: ({ projectWorkspaceId, title, startPoint }) =>
         this.workspaceOwner.startWorktreeThread({
           rootWorkspaceId: projectWorkspaceId,
@@ -1813,6 +1818,15 @@ export class DesktopAppStore {
     });
     if (added) this.tickWorkflowsInBackground();
     return added;
+  }
+
+  async answerWorkflowQuestion(
+    caller: SessionRef,
+    questionId: string,
+    answer: string,
+  ): Promise<AnswerResult> {
+    await this.initialize();
+    return this.workflowOwner.answerQuestion(caller, questionId, answer);
   }
 
   tickWorkflows(): Promise<void> {
@@ -4324,6 +4338,9 @@ export class DesktopAppStore {
             dialog,
           ];
           this.scheduleExtensionDialogTimeout(event.sessionRef, dialog);
+          this.workflowOwner.relayQuestions().catch((error: unknown) => {
+            console.error("[app-store] relayQuestions failed", error);
+          });
         }
         break;
     }

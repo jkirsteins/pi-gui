@@ -182,6 +182,10 @@ test("two plans proposed at once through the runtime bridge store one workflow",
     },
     workspacePath: () => undefined,
     isArchived: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    pendingDialogs: () => [],
+    respond: async () => undefined,
     threadTitle: () => "",
     startLead: () => Promise.reject(new Error("unused")),
     deliver: () => Promise.resolve(undefined),
@@ -206,6 +210,7 @@ test("two plans proposed at once through the runtime bridge store one workflow",
         loadBacklog: async () => backlog as never,
         workflowOf: () => null,
         changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+        answerQuestion: async () => ({ answered: false, reason: "not expected" }),
         // main's `addWorkflow` awaits initialization, then checks and saves in one step
         approve: async (caller, workflow) => {
           await Promise.resolve();
