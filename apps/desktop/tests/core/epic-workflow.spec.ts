@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
@@ -15,6 +16,8 @@ import {
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { readOptionalLog } from "../helpers/notification-events";
+import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -94,6 +97,7 @@ async function setup(
     readonly twice?: boolean;
     /** TASK-1.2's lead asks a question; the workflow agent answers it once this resolves. */
     readonly questionGate?: Promise<void>;
+    readonly notificationLogPath?: string;
   } = {},
 ) {
   const fixture = await createBacklogFixture();
@@ -185,7 +189,10 @@ async function setup(
     return { text: "Noted." };
   });
   await seedScriptedModelAgentDir(fixture.userDataDir, server.baseUrl);
-  const launched = await launchBacklogFixture(fixture, { repositories: [project] });
+  const launched = await launchBacklogFixture(fixture, {
+    repositories: [project],
+    notificationLogPath: options.notificationLogPath,
+  });
   return { fixture, project, server, originHead, cardLog, ...launched };
 }
 
@@ -673,6 +680,71 @@ test("a lead's cards are answered in the workflow thread", async () => {
       { title: "Which store?", answer: "Disk" },
     ]);
     await expect(card).toHaveCount(0);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a lead thread shows no card and no waiting mark", async () => {
+  test.setTimeout(180_000);
+  const notificationLogPath = join(
+    tmpdir(),
+    `epic-notifications-${process.pid}-${Date.now()}.jsonl`,
+  );
+  const s = await setup({ notificationLogPath });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
+    await createNamedThread(s.window, "Other thread");
+    await setSessionVisibilityOverride(s.harness, "active");
+    await emitTestSessionEvent(s.harness, {
+      type: "hostUiRequest",
+      sessionRef: lead,
+      timestamp: new Date().toISOString(),
+      request: {
+        kind: "confirm",
+        requestId: "d1",
+        title: "Approve design: A",
+        message: "Design A is ready.",
+      },
+    });
+
+    const entries = async () =>
+      (await readOptionalLog(notificationLogPath))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { sessionRef: SessionRef; title: string; body: string });
+    await expect
+      .poll(async () =>
+        (await entries()).filter((entry) => entry.body.includes("Approve design: A")),
+      )
+      .toHaveLength(1);
+    const [notification] = await entries();
+    expect(notification!.sessionRef).toEqual(workflowRef);
+    expect(notification!.title).toBe("Epic workflow");
+    expect((await entries()).some((entry) => entry.sessionRef.sessionId === lead.sessionId)).toBe(
+      false,
+    );
+
+    const workflowRow = s.window.locator(`[data-session-id="${workflowRef.sessionId}"]`);
+    await expandWorkflow(s.window);
+    const leadRow = s.window.locator(`[data-session-id="${lead.sessionId}"]`);
+    await leadRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await expect(s.window.locator("[data-question-card]")).toHaveCount(0);
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
+    await expect(leadRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+    await expect(workflowRow).toHaveAttribute("data-sidebar-indicator", "waiting");
+
+    await workflowRow.click();
+    const card = s.window.locator("[data-question-card]");
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await card.getByTestId("extension-dialog-confirm").click();
+    await expect(workflowRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
   } finally {
     await s.harness.close();
     await s.server.close();
