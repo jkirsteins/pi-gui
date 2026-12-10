@@ -170,10 +170,15 @@ export interface ConversationOwner {
   submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly draftAtSend?: string },
   ): Promise<DesktopAppState>;
   composerSubmitNeedsSenderView(sessionRef: SessionRef | undefined, textInput: string): boolean;
-  waitForComposerCommands(sessionRef: SessionRef | undefined, textInput: string): Promise<void>;
+  composerDraftFor(sessionRef: SessionRef): string;
+  waitForComposerCommands(
+    sessionRef: SessionRef | undefined,
+    textInput: string,
+    draftAtSend: string | undefined,
+  ): Promise<void>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
    * to the thread or taken from the composer, and the driver refuses anything that is not an
@@ -184,7 +189,11 @@ export interface ConversationOwner {
     sessionRef: SessionRef,
     textInput: string,
     attachments: readonly ComposerAttachment[],
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly allowCommands?: boolean },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly allowCommands?: boolean;
+      readonly draftAtSend?: string;
+    },
   ): Promise<DesktopAppState>;
   setSessionModel(
     target: WorkspaceSessionTarget,
@@ -200,6 +209,7 @@ export interface ConversationOwner {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly restoresArchived?: boolean;
+      readonly keepComposerDraft?: boolean;
     },
   ): Promise<void>;
   deliverBackgroundInstruction(
@@ -238,17 +248,30 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
             store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)),
           )
         : text.trimStart().startsWith("/"),
-    waitForComposerCommands: async (sessionRef, text) => {
+    composerDraftFor: (sessionRef) =>
+      store.conversationState.composerDraftsBySession.get(sessionKey(sessionRef)) ?? "",
+    waitForComposerCommands: async (sessionRef, text, draftAtSend) => {
+      // Cached commands can outlive a crashed process, so every slash command waits for the
+      // thread's live runtime here, outside the window queue.
       if (
         !sessionRef ||
         !text.trim().startsWith("/") ||
         !store.sessionFromState(sessionRef) ||
-        store.mcpSendBlock(sessionRef) ||
-        store.conversationState.sessionCommandsBySession.has(sessionKey(sessionRef))
+        store.mcpSendBlock(sessionRef)
       ) {
         return;
       }
-      await store.ensureSessionReady(sessionRef, { refreshCommands: true });
+      try {
+        await store.ensureSessionReady(sessionRef, { refreshCommands: true });
+      } catch (error) {
+        // Give the command back to its own thread, unless a newer draft was saved there.
+        const draft =
+          store.conversationState.composerDraftsBySession.get(sessionKey(sessionRef)) ?? "";
+        if (draft === (draftAtSend ?? "")) {
+          store.setComposerDraftForSession(sessionRef, text, "command");
+        }
+        throw error;
+      }
     },
     submitComposerToSession: (sessionRef, text, attachments, options) =>
       submitComposerToSession(store, sessionRef, text, attachments, options),
@@ -491,6 +514,7 @@ async function submitComposer(
   options: {
     readonly deliverAs?: "steer" | "followUp";
     readonly allowCommands?: boolean;
+    readonly draftAtSend?: string;
   } = {},
 ): Promise<DesktopAppState> {
   await store.initialize();
@@ -508,7 +532,13 @@ async function submitComposer(
   // goes through submitComposerToSession, so a thread waiting on a worker cannot deadlock.
   const blocked = store.mcpSendBlock(sessionRef);
   if (blocked) {
-    store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
+    const key = sessionKey(sessionRef);
+    if (
+      options.draftAtSend === undefined ||
+      (store.conversationState.composerDraftsBySession.get(key) ?? "") === options.draftAtSend
+    ) {
+      store.conversationState.composerDraftsBySession.set(key, textInput);
+    }
     return store.withSessionError(sessionRef, blocked);
   }
 
@@ -528,10 +558,16 @@ async function submitComposerToSession(
     readonly allowCommands?: boolean;
     /** Set for the user's own composer submit, never for a message from another agent. */
     readonly userSubmit?: boolean;
+    /** The thread's saved draft when the user sent; a different draft now is newer. */
+    readonly draftAtSend?: string;
   } = {},
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const key = sessionKey(sessionRef);
+  // True while nobody saved a newer draft for this thread since the send.
+  const ownsDraft = () =>
+    options.draftAtSend === undefined ||
+    (store.conversationState.composerDraftsBySession.get(key) ?? "") === options.draftAtSend;
   // The user's submit reopens a thread whose process was lost. Only a slash command also waits
   // for the session's commands from the runtime; other text shows in the thread at once.
   if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
@@ -585,7 +621,7 @@ async function submitComposerToSession(
           );
           await store.persistComposerAttachments(key, attachments);
         }
-        store.setComposerDraftForSession(sessionRef, textInput, "command");
+        if (ownsDraft()) store.setComposerDraftForSession(sessionRef, textInput, "command");
         store.publishComposerAttachments(sessionRef, attachments);
         return store.withSessionError(sessionRef, learnedCompatibility.message);
       }
@@ -621,7 +657,7 @@ async function submitComposerToSession(
           )
         : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
-      store.conversationState.composerDraftsBySession.delete(key);
+      if (ownsDraft()) store.conversationState.composerDraftsBySession.delete(key);
       if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
       store.setQueuedComposerEditState(sessionRef, undefined);
       const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
@@ -663,12 +699,13 @@ async function submitComposerToSession(
     if (resolvedRuntimeSlashCommand?.source === "extension") {
       // pi runs an extension command and ignores attachments, so it is not a message: only the
       // typed text is used up.
-      store.setComposerDraftForSession(sessionRef, "", "command");
+      if (ownsDraft()) store.setComposerDraftForSession(sessionRef, "", "command");
       await sendExtensionCommand(store, sessionRef, text);
     } else {
       try {
         await sendMessageToSession(store, sessionRef, text, attachments, {
           restoresArchived: options.userSubmit === true,
+          keepComposerDraft: !ownsDraft(),
         });
       } catch (error) {
         // The app showed the thread idle while pi still runs its turn: queue like a running thread.
@@ -696,7 +733,9 @@ async function submitComposerToSession(
     if (resolvedRuntimeSlashCommand) {
       store.finishRuntimeCommandExecution(sessionRef);
     }
-    if (resolvedRuntimeSlashCommand?.source === "extension") {
+    if (!ownsDraft()) {
+      // A newer draft was saved while the submit ran; keep it.
+    } else if (resolvedRuntimeSlashCommand?.source === "extension") {
       // The command path cleared the shown draft before sending, so hand the text back there too.
       store.setComposerDraftForSession(sessionRef, textInput, "command");
     } else if (textInput) {
@@ -911,6 +950,8 @@ async function sendMessageToSession(
     readonly rollbackOptimisticMessageOnError?: boolean;
     /** Set only for the user's own composer submit. */
     readonly restoresArchived?: boolean;
+    /** Keep the saved draft: it is newer than the message being sent. */
+    readonly keepComposerDraft?: boolean;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -936,7 +977,8 @@ async function sendMessageToSession(
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
-  store.conversationState.composerDraftsBySession.delete(key);
+  if (options.keepComposerDraft !== true)
+    store.conversationState.composerDraftsBySession.delete(key);
   if (!shell) {
     store.conversationState.composerAttachmentsBySession.delete(key);
     await store.persistComposerAttachments(key, []);

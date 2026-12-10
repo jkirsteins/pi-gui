@@ -1661,6 +1661,7 @@ test("window actions work while a slash command waits for pi to start", async ()
       .filter(Boolean).length;
   try {
     await expect(rig.window.locator(".chat-header__title")).toHaveText("Wait A");
+    const aId = await sessionIdOf(rig.window, "Wait A");
     const composer = rig.window.getByTestId("composer");
     await composer.fill("/record-run");
     await composer.press("Enter");
@@ -1678,9 +1679,115 @@ test("window actions work while a slash command waits for pi to start", async ()
     expect(await runs()).toBe(0);
     await rm(startGate);
     await expect.poll(runs).toBe(1);
+    const aPid = (await processes(rig.harness)).find(
+      (entry) => entry.kind === "family" && entry.family.endsWith(`::${aId}`),
+    )?.pid;
+    expect(aPid).toBeGreaterThan(0);
+    expect((await readFile(rig.file("command-runs.log"), "utf8")).trim()).toBe(`run ${aPid}`);
     await selectSession(rig.window, "Wait A");
     await expect(status(rig.window)).toHaveCount(0);
     expect(await runs()).toBe(1);
+  } finally {
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+async function gatedRelaunch(name: string) {
+  const first = await setUp();
+  const { userDataDir, dir, workspacePath } = first;
+  try {
+    await createNamedThread(first.window, `${name} B`);
+    await createNamedThread(first.window, `${name} A`);
+  } finally {
+    await tearDown(first);
+  }
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  await writeFile(startGate, "");
+  const rig = await setUp({
+    userDataDir,
+    dir,
+    workspacePath,
+    env: { PI_APP_TEST_RUNTIME_START_GATE: startGate },
+  });
+  return { rig, startGate };
+}
+
+async function familyPidOf(rig: Rig, sessionId: string): Promise<number> {
+  const pid = (await processes(rig.harness)).find(
+    (entry) => entry.kind === "family" && entry.family.endsWith(`::${sessionId}`),
+  )?.pid;
+  expect(pid).toBeGreaterThan(0);
+  return pid!;
+}
+
+async function commandRuns(rig: Rig): Promise<number> {
+  return (await readFile(rig.file("command-runs.log"), "utf8").catch(() => ""))
+    .split("\n")
+    .filter(Boolean).length;
+}
+
+test("a slash command sent while pi restarts after a crash does not hold the window", async () => {
+  test.setTimeout(150_000);
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  const rig = await setUp({ env: { PI_APP_TEST_RUNTIME_START_GATE: startGate } });
+  const composer = rig.window.getByTestId("composer");
+  try {
+    await createNamedThread(rig.window, "Crash B");
+    await createNamedThread(rig.window, "Crash A");
+    const state = await getDesktopState(rig.window);
+    const aId = await sessionIdOf(rig.window, "Crash A");
+    const key = `${state.selectedWorkspaceId}:${aId}`;
+    await expect
+      .poll(async () =>
+        ((await getDesktopState(rig.window)).sessionCommandsBySession[key] ?? []).map(
+          (command) => command.name,
+        ),
+      )
+      .toContain("record-run");
+    process.kill(await familyPidOf(rig, aId), "SIGKILL");
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    await writeFile(startGate, "");
+    await composer.fill("/record-run");
+    await composer.press("Escape");
+    await rig.window.getByTestId("send").click();
+    await expect(status(rig.window)).toContainText("Restarting pi...");
+    await rig.window.keyboard.press(desktopShortcut(","));
+    await expect(rig.window.getByTestId("settings-surface")).toBeVisible({ timeout: 5_000 });
+    expect(existsSync(startGate)).toBe(true);
+    expect(await commandRuns(rig)).toBe(0);
+    await rig.window.keyboard.press("Escape");
+    await rm(startGate);
+    await expect.poll(() => commandRuns(rig)).toBe(1);
+  } finally {
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("a draft typed while a slash command waits for pi is kept", async () => {
+  test.setTimeout(150_000);
+  const { rig, startGate } = await gatedRelaunch("Draft");
+  const composer = rig.window.getByTestId("composer");
+  const header = rig.window.locator(".chat-header__title");
+  try {
+    await expect(header).toHaveText("Draft A");
+    await composer.fill("/record-run");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect(status(rig.window)).toContainText("Starting pi...");
+    await composer.fill("Keep my unsent draft");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).composerDraft)
+      .toBe("Keep my unsent draft");
+    await rm(startGate);
+    await expect.poll(() => commandRuns(rig)).toBe(1);
+    await rig.window.keyboard.press(desktopShortcut(","));
+    await expect(rig.window.getByTestId("settings-surface")).toBeVisible();
+    await rig.window.keyboard.press("Escape");
+    await expect(header).toHaveText("Draft A");
+    await expect(composer).toHaveValue("Keep my unsent draft");
+    expect((await getDesktopState(rig.window)).composerDraft).toBe("Keep my unsent draft");
   } finally {
     await rm(startGate, { force: true });
     await tearDown(rig);

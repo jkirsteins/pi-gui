@@ -1547,7 +1547,7 @@ export class DesktopAppStore {
   async submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly draftAtSend?: string },
   ): Promise<DesktopAppState> {
     return this.conversationOwner.submitComposer(sessionRef, textInput, options);
   }
@@ -1556,8 +1556,16 @@ export class DesktopAppStore {
     return this.conversationOwner.composerSubmitNeedsSenderView(sessionRef, textInput);
   }
 
-  waitForComposerCommands(sessionRef: SessionRef | undefined, textInput: string): Promise<void> {
-    return this.conversationOwner.waitForComposerCommands(sessionRef, textInput);
+  composerDraftFor(sessionRef: SessionRef): string {
+    return this.conversationOwner.composerDraftFor(sessionRef);
+  }
+
+  waitForComposerCommands(
+    sessionRef: SessionRef | undefined,
+    textInput: string,
+    draftAtSend: string | undefined,
+  ): Promise<void> {
+    return this.conversationOwner.waitForComposerCommands(sessionRef, textInput, draftAtSend);
   }
 
   async runExtensionCommand(sessionRef: SessionRef, command: string): Promise<DesktopAppState> {

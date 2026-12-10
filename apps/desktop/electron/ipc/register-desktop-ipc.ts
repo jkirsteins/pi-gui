@@ -132,6 +132,7 @@ type ConversationOwner = Pick<
   | "updateComposerDraft"
   | "submitComposer"
   | "composerSubmitNeedsSenderView"
+  | "composerDraftFor"
   | "waitForComposerCommands"
   | "runExtensionCommand"
   | "reportExtensionActionFailure"
@@ -1091,7 +1092,9 @@ export function registerDesktopIpc({
         );
       // A slash command waits for its thread's commands outside the window queue, so a starting
       // pi never freezes other window actions and the choice below is made with known commands.
-      await owners.conversation.waitForComposerCommands(target, text);
+      // The draft saved when the user sent: a different draft later is newer and is kept.
+      const draftAtSend = target ? owners.conversation.composerDraftFor(target) : undefined;
+      await owners.conversation.waitForComposerCommands(target, text, draftAtSend);
       // Ordinary prompts, skills and prompt templates target a captured session and may await
       // the entire turn. Keep that wait outside the window queue so selection and other windows
       // stay usable. Local and extension commands can change selection (for example an
@@ -1099,7 +1102,9 @@ export function registerDesktopIpc({
       const dispatch = owners.conversation.composerSubmitNeedsSenderView(target, text)
         ? run
         : immediate;
-      return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
+      return dispatch(event, () =>
+        owners.conversation.submitComposer(target, text, { ...options, draftAtSend }),
+      );
     },
   );
   // Card buttons carry extension-authored data, so only the app's own frame may send them.

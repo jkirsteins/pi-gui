@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type MutableRefObject,
   type SetStateAction,
+  useRef,
   useState,
 } from "react";
 import {
@@ -89,6 +90,12 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       ? snapshotAttachments
       : snapshotAttachments.filter((attachment) => !submittedAttachmentIds.has(attachment.id));
 
+  // The thread shown now. A submit's result touches the composer only while its thread is shown.
+  const selectedThreadRef = useRef<string | undefined>(undefined);
+  selectedThreadRef.current = snapshot
+    ? `${snapshot.selectedWorkspaceId}:${snapshot.selectedSessionId}`
+    : undefined;
+
   const clearSubmittedAttachmentIds = (submittedIds: ReadonlySet<string>) => {
     // Only clear this submit's ids; a newer overlapping submit may own the state now.
     setSubmittedAttachmentIds((current) => (current === submittedIds ? EMPTY_ID_SET : current));
@@ -165,6 +172,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (submittedIds.size > 0) {
       setSubmittedAttachmentIds(submittedIds);
     }
+    const sentThread = selectedThreadRef.current;
     void (async () => {
       const nextState = await updateSnapshot(setSnapshot, () =>
         api.submitComposer(
@@ -176,19 +184,25 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       );
       // A failed send hands the text back as the draft; give back the annotations and the
       // typed text rather than their formatted blocks.
-      const returnedToComposer = sentAnnotations?.taken.length && nextState.composerDraft === text;
-      if (returnedToComposer) sentAnnotations.undo();
-      // Only apply the resolved draft if the user hasn't typed into the composer during the
-      // in-flight submit; otherwise their new input would be clobbered.
-      if (composerDraftRef.current === "") {
-        setComposerDraft(returnedToComposer ? previousDraft : nextState.composerDraft);
+      if (selectedThreadRef.current === sentThread) {
+        const returnedToComposer =
+          sentAnnotations?.taken.length && nextState.composerDraft === text;
+        if (returnedToComposer) sentAnnotations.undo();
+        // Only apply the resolved draft if the user hasn't typed into the composer during the
+        // in-flight submit; otherwise their new input would be clobbered.
+        if (composerDraftRef.current === "") {
+          setComposerDraft(returnedToComposer ? previousDraft : nextState.composerDraft);
+        }
       }
       clearSubmittedAttachmentIds(submittedIds);
     })().catch(() => {
-      if (composerDraftRef.current === "") {
-        setComposerDraft(previousDraft);
+      // Another thread is shown now: main gave the text back to the sent thread's draft.
+      if (selectedThreadRef.current === sentThread) {
+        if (composerDraftRef.current === "") {
+          setComposerDraft(previousDraft);
+        }
+        sentAnnotations?.undo();
       }
-      sentAnnotations?.undo();
       clearSubmittedAttachmentIds(submittedIds);
     });
   };
