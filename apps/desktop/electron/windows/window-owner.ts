@@ -16,6 +16,7 @@ interface WindowViewState {
   readonly selectedWorkspaceId: string;
   readonly selectedSessionId: string;
   readonly activeView: AppView;
+  readonly selectedRunId: string;
   readonly sidebarCollapsed: boolean;
 }
 
@@ -51,6 +52,7 @@ function viewFromState(state: DesktopAppState): WindowViewState {
     selectedWorkspaceId: state.selectedWorkspaceId,
     selectedSessionId: state.selectedSessionId,
     activeView: state.activeView,
+    selectedRunId: state.selectedRunId,
     sidebarCollapsed: state.sidebarCollapsed,
   };
 }

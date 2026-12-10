@@ -213,6 +213,8 @@ const sidePanelFocusedWebContentsIds = new Set<number>();
 const surfaceCloseShortcutIds = new Set<number>();
 // "flushing" while quit saves drafts and the store; "done" once quit may proceed.
 let quitFlush: "idle" | "flushing" | "done" = "idle";
+// "asking" while the stop-the-runs prompt is open; "stopped" once the user chose Quit.
+let quitRuns: "idle" | "asking" | "stopping" | "stopped" = "idle";
 
 const SUPPORTED_IMAGE_TYPES = SUPPORTED_COMPOSER_IMAGE_TYPES;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
@@ -1216,6 +1218,13 @@ app
       },
     });
     await store.initialize();
+    store.subscribeToScriptRunOutput((chunk) => {
+      for (const window of windowOwner.allWindows()) {
+        if (canPublishToWindow(window)) {
+          window.webContents.send(desktopIpc.scriptRunOutput, chunk);
+        }
+      }
+    });
     mcpStatusOwner = new McpStatusOwner(
       {
         runMcp: (workspaceId, args, options) => store.runMcpCli(workspaceId, args, options),
@@ -1295,6 +1304,8 @@ app
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           runtimeProcesses: () => store.runtimeProcesses(),
+          scriptRunNotificationsSettled: () =>
+            notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
           sessionEventsReceived: (sessionRef: SessionRef) =>
             store.sessionEventsReceivedForTest(sessionRef),
           holdSessionEvents: () => {
@@ -1415,6 +1426,7 @@ app
         conversation: store,
         orchestration: store,
         scheduledTasks: store,
+        scriptRuns: store,
         settings: store,
         mcp: mcpStatusOwner,
         mcpCards: store,
@@ -1518,6 +1530,11 @@ app.on("window-all-closed", () => {
   // Electron harness closes windows to end each isolated run, so let explicit
   // test-mode launches quit instead of leaving their process behind forever.
   if (process.platform !== "darwin" || appTestMode !== undefined) {
+    // Quitting may still be cancelled, so keep the services until it goes ahead.
+    if (store && quitRuns !== "stopped" && store.activeScriptRunCount() > 0) {
+      app.quit();
+      return;
+    }
     stopNotifications?.();
     stopNotifications = undefined;
     notificationManager = undefined;
@@ -1539,7 +1556,72 @@ function mcpStaleAfterMs(): number {
   return Number.isFinite(configured) && configured >= 0 ? configured : 30_000;
 }
 
+function scriptRunsQuitMessage(count: number): string {
+  return count === 1
+    ? "1 run is still running. Quit and stop it?"
+    : `${count} runs are still running. Quit and stop them?`;
+}
+
+async function askToStopScriptRuns(quittingStore: DesktopAppStore): Promise<void> {
+  const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
+  const options = {
+    type: "warning" as const,
+    message: scriptRunsQuitMessage(quittingStore.activeScriptRunCount()),
+    buttons: ["Quit", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  try {
+    const { response } = await (window
+      ? dialog.showMessageBox(window, options)
+      : dialog.showMessageBox(options));
+    if (response === 0) {
+      quitRuns = "stopping";
+      try {
+        await quittingStore.stopScriptRunsForQuit();
+      } catch (error) {
+        console.error("[main] Stopping script runs for quit failed", error);
+      }
+      quitRuns = "stopped";
+      app.quit();
+      return;
+    }
+  } catch (error) {
+    console.error("[main] The quit prompt for script runs failed", error);
+  }
+  quitRuns = "idle";
+  if (windowOwner.allWindows().length === 0) {
+    createAppWindow();
+  }
+}
+
 app.on("before-quit", (event) => {
+  if (quitRuns === "asking" || quitRuns === "stopping") {
+    event.preventDefault();
+    return;
+  }
+  if (store && quitRuns !== "stopped" && store.activeScriptRunCount() > 0) {
+    event.preventDefault();
+    quitRuns = "asking";
+    askToStopScriptRuns(store).catch((error: unknown) => {
+      console.error("[main] The quit prompt for script runs failed", error);
+    });
+    return;
+  }
+  if (store && quitRuns === "idle" && store.scriptRunGroupsStopping()) {
+    event.preventDefault();
+    quitRuns = "stopping";
+    store
+      .stopScriptRunsForQuit()
+      .catch((error: unknown) =>
+        console.error("[main] Stopping script runs for quit failed", error),
+      )
+      .finally(() => {
+        quitRuns = "stopped";
+        app.quit();
+      });
+    return;
+  }
   sharedMcpServers?.dispose();
   mcpStatusOwner?.dispose();
   stopNotifications?.();

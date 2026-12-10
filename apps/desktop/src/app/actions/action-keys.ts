@@ -34,3 +34,7 @@ export const workspaceActionKeys = (
   worktreeCreateKey(workspaceId),
   ...(worktreeId ? [worktreeRemoveKey(worktreeId)] : []),
 ];
+
+export const scriptRunKey = (runId: string) => `script-run:${runId}`;
+export const projectScriptKey = (workspaceId: string, scriptId: string) =>
+  `project-script:${workspaceId}:${scriptId}`;

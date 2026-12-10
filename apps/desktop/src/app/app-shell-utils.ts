@@ -26,5 +26,11 @@ export function isEventInsideTerminal(event: globalThis.KeyboardEvent): boolean 
 }
 
 export function canTogglePrimarySidebar(view: AppView | undefined): boolean {
-  return view === "threads" || view === "new-thread" || view === "scheduled" || view === "backlog";
+  return (
+    view === "threads" ||
+    view === "run" ||
+    view === "new-thread" ||
+    view === "scheduled" ||
+    view === "backlog"
+  );
 }

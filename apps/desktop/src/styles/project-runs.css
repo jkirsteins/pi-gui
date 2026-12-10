@@ -1,0 +1,245 @@
+.workspace-row__run-button {
+  opacity: 0;
+}
+
+.workspace-row:hover .workspace-row__run-button,
+.workspace-row:focus-within .workspace-row__run-button,
+.workspace-row__run-button[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.run-menu {
+  position: fixed;
+  z-index: 90;
+  width: 340px;
+  max-height: min(480px, calc(100vh - 80px));
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--radius-2xl);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xl);
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  font-size: 13px;
+}
+
+.run-menu__header {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.run-menu__empty {
+  padding: 10px 8px 12px;
+  color: var(--muted);
+}
+
+.run-menu__search {
+  margin: 2px 2px 4px;
+  padding: 7px 9px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--main);
+  color: var(--text);
+  font: inherit;
+}
+
+.run-menu__section {
+  display: grid;
+  gap: 2px;
+}
+
+.run-menu__section-title,
+.run-menu__group-title {
+  padding: 6px 8px 2px;
+  color: var(--muted-soft);
+  font-size: 11px;
+  font-weight: var(--font-medium);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.run-menu__group-title {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.run-menu__script {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 6px 5px 8px;
+  border-radius: var(--radius-lg);
+}
+
+.run-menu__script:hover {
+  background: var(--surface-muted);
+}
+
+.run-menu__script--running {
+  cursor: pointer;
+}
+
+.run-menu__script-text {
+  min-width: 0;
+  display: grid;
+}
+
+.run-menu__name {
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-menu__command {
+  color: var(--muted-soft);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-menu__script-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.run-menu__icon-button {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-lg);
+  color: var(--muted-soft);
+  background: transparent;
+}
+
+.run-menu__icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.run-menu__text-button {
+  padding: 3px 8px;
+  border-radius: var(--radius-lg);
+  color: var(--text-strong);
+  background: var(--surface-muted);
+  font-size: 12px;
+}
+
+.run-row__mark {
+  display: grid;
+  place-items: center;
+  width: var(--thread-status-width, 14px);
+  height: var(--thread-status-width, 14px);
+}
+
+.run-row__mark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.run-row__mark--succeeded {
+  color: var(--status-success);
+}
+
+.run-row__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+}
+
+.run-row__mark--failed .run-row__dot {
+  background: var(--status-error);
+}
+
+.run-row__mark--stopped .run-row__dot {
+  background: var(--muted-soft);
+}
+
+.run-view {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 20px;
+  overflow: hidden;
+}
+
+.run-view__header {
+  display: grid;
+  gap: 6px;
+}
+
+.run-view__title-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.run-view__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: var(--font-medium);
+  color: var(--text-strong);
+}
+
+.run-view__state,
+.run-view__end {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.run-view__state--failed {
+  color: var(--status-error);
+}
+
+.run-view__state--succeeded {
+  color: var(--status-success);
+}
+
+.run-view__stop {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.run-view__stop svg {
+  width: 12px;
+  height: 12px;
+}
+
+.run-view__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.run-view__command {
+  color: var(--muted-strong);
+}
+
+.run-view__output {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--line);
+  background: var(--main);
+  overflow: hidden;
+}
+
+.run-view__missing {
+  color: var(--muted);
+  padding: 24px;
+}
