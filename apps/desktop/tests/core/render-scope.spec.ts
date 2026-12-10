@@ -122,16 +122,19 @@ test("typing while two threads stream", async () => {
     await waitForQuietStatePushes(harness).catch(() => undefined);
     await installStatePushLog(harness);
     await window.evaluate(() => {
-      const g = globalThis as { __pagePushes?: number };
+      const g = globalThis as { __pagePushes?: number; __pageNamedIds?: Set<string> };
       g.__pagePushes = 0;
-      globalThis.window.piApp?.onStateChanged(() => {
+      g.__pageNamedIds = new Set();
+      globalThis.window.piApp?.onStateChanged((push) => {
         g.__pagePushes = (g.__pagePushes ?? 0) + 1;
+        const sessions =
+          push.kind === "full"
+            ? push.state.workspaces.flatMap((workspace) => workspace.sessions)
+            : (push.delta.workspaces?.changed ?? []).flatMap((change) => change.sessions ?? []);
+        for (const session of sessions) g.__pageNamedIds?.add(session.id);
       });
     });
     await settleAndResetCounts(window);
-    await window.evaluate(() => {
-      (globalThis as { __pagePushes?: number }).__pagePushes = 0;
-    });
 
     const streaming = [threads["Thread A"], threads["Thread B"]];
     await harness.electronApp.evaluate((_, payload) => {
@@ -173,13 +176,46 @@ test("typing while two threads stream", async () => {
       }, 15);
     }, streaming);
 
+    let observed: { counts: RenderCounts; pagePushes: number; namedIds: string[] };
     try {
+      // Both threads stream before typing starts.
+      for (const thread of streaming) {
+        await expect
+          .poll(() =>
+            window
+              .locator(`.session-row[data-session-id="${thread.sessionRef.sessionId}"]`)
+              .getAttribute("data-sidebar-indicator"),
+          )
+          .toBe("running");
+      }
       const text = "abcdefghijklmnopqrstuvwxyzabcdefghijklmn";
       expect(text).toHaveLength(40);
       const composer = window.getByTestId("composer");
+      await window.evaluate(() => {
+        const g = globalThis as {
+          __piRenderCounts?: RenderCounts;
+          __pagePushes?: number;
+          __pageNamedIds?: Set<string>;
+        };
+        g.__piRenderCounts = {};
+        g.__pagePushes = 0;
+        g.__pageNamedIds = new Set();
+      });
       await composer.pressSequentially(text);
       await expect(composer).toHaveValue(text);
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      // Read at once, while the streams still run, so the counts cover the typing only.
+      observed = await window.evaluate(() => {
+        const g = globalThis as {
+          __piRenderCounts?: RenderCounts;
+          __pagePushes?: number;
+          __pageNamedIds?: Set<string>;
+        };
+        return {
+          counts: { ...(g.__piRenderCounts ?? {}) },
+          pagePushes: g.__pagePushes ?? 0,
+          namedIds: [...(g.__pageNamedIds ?? [])],
+        };
+      });
     } finally {
       await harness.electronApp.evaluate(() => {
         const g = globalThis as unknown as { __piStreamTimer?: ReturnType<typeof setInterval> };
@@ -187,10 +223,9 @@ test("typing while two threads stream", async () => {
       });
     }
 
-    const counts = await readCounts(window);
-    const pagePushes = await window.evaluate(
-      () => (globalThis as { __pagePushes?: number }).__pagePushes ?? 0,
-    );
+    const { counts, pagePushes, namedIds } = observed;
+    expect(namedIds).toContain(threads["Thread A"].sessionRef.sessionId);
+    expect(namedIds).toContain(threads["Thread B"].sessionRef.sessionId);
     expect(pagePushes).toBeGreaterThan(0);
     expect(counts.composer ?? 0).toBeGreaterThanOrEqual(20);
     expect(counts.timeline ?? 0).toBe(0);
