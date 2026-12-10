@@ -38,6 +38,10 @@ export function nodeStatusLabel(
   if (node.status === "running")
     return node.lead && leadUi(ui, node.lead).length > 0 ? "Needs you" : "Running";
   const blockers = blockingDependencies(node, workflow.nodes);
+  const ended = blockers.filter(
+    (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",
+  );
+  if (ended.length > 0) return `Blocked: ${ended.join(", ")} ended without a merge`;
   return blockers.length > 0 ? `Waiting on ${blockers.join(", ")}` : "Waiting";
 }
 
