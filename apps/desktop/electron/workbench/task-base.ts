@@ -1,7 +1,4 @@
 import { execFile } from "node:child_process";
-import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
-import { join } from "node:path";
 import { promisify } from "node:util";
 import { baseFromLifecycle } from "../../../../plugins/lifecycle/src/state";
 
@@ -18,26 +15,17 @@ async function git(cwd: string, ...args: string[]): Promise<string | undefined> 
 
 const MAX_LIFECYCLE_BYTES = 4096;
 
-/** Text of `openspec/lifecycle.json`, only when it is a small regular file the repository really holds. */
+/**
+ * Text of `openspec/lifecycle.json` as committed at HEAD, only when it is a small regular blob.
+ * Git never follows a symlink inside a commit, so nothing outside the repository is read.
+ */
 async function readLifecycleJson(checkoutPath: string): Promise<string | undefined> {
-  try {
-    if (!(await lstat(join(checkoutPath, "openspec"))).isDirectory()) return undefined;
-    const handle = await open(
-      join(checkoutPath, "openspec", "lifecycle.json"),
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-    try {
-      const info = await handle.stat();
-      if (!info.isFile() || info.size > MAX_LIFECYCLE_BYTES) return undefined;
-      const buffer = Buffer.alloc(info.size);
-      const { bytesRead } = await handle.read(buffer, 0, info.size, 0);
-      return buffer.subarray(0, bytesRead).toString("utf8");
-    } finally {
-      await handle.close();
-    }
-  } catch {
-    return undefined;
-  }
+  const entry = await git(checkoutPath, "ls-tree", "-z", "HEAD", "--", "openspec/lifecycle.json");
+  const oid = /^(?:100644|100755) blob ([0-9a-f]+)\t/.exec(entry ?? "")?.[1];
+  if (!oid) return undefined;
+  const size = Number(await git(checkoutPath, "cat-file", "-s", oid));
+  if (!(size <= MAX_LIFECYCLE_BYTES)) return undefined;
+  return git(checkoutPath, "cat-file", "blob", oid);
 }
 
 /** The branch the primary checkout is on, from Git's own worktree list; the main worktree comes first. */

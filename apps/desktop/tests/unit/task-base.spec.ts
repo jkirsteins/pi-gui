@@ -59,26 +59,47 @@ async function makeRepo(): Promise<{ dir: string; primary: string; worktree: str
 test("a lifecycle file that is not a small regular file is ignored", async () => {
   const { dir, worktree } = await makeRepo();
   const lifecycle = join(worktree, "openspec", "lifecycle.json");
+  const folder = () => mkdir(join(worktree, "openspec"), { recursive: true });
+  const commit = async (message: string) => {
+    await git(worktree, "add", "-A");
+    await git(worktree, "commit", "-m", message);
+  };
   await mkdir(join(worktree, "openspec"));
 
   await symlink("/dev/zero", lifecycle);
+  await commit("zero link");
   expect(await taskBaseRef(worktree)).toBe("main");
-  await run("rm", [lifecycle]);
+  await git(worktree, "rm", "-q", "openspec/lifecycle.json");
+  await commit("drop");
 
   const target = join(dir, "target.json");
   await writeFile(target, '{"base":"jk"}\n');
+  await folder();
   await symlink(target, lifecycle);
+  await commit("file link");
   expect(await taskBaseRef(worktree)).toBe("main");
-  await run("rm", [lifecycle]);
+  await git(worktree, "rm", "-q", "openspec/lifecycle.json");
+  await commit("drop");
 
+  await folder();
   await writeFile(lifecycle, `{"base":"jk"}${" ".repeat(5000)}`);
+  await commit("big file");
   expect(await taskBaseRef(worktree)).toBe("main");
-  await run("rm", ["-r", join(worktree, "openspec")]);
+  await git(worktree, "rm", "-q", "openspec/lifecycle.json");
+  await commit("drop");
 
   const elsewhere = join(dir, "elsewhere");
   await mkdir(elsewhere);
   await writeFile(join(elsewhere, "lifecycle.json"), '{"base":"jk"}\n');
+  await run("rm", ["-rf", join(worktree, "openspec")]);
   await symlink(elsewhere, join(worktree, "openspec"));
+  await commit("folder link");
+  expect(await taskBaseRef(worktree)).toBe("main");
+  await git(worktree, "rm", "-q", "openspec");
+  await commit("drop");
+
+  await mkdir(join(worktree, "openspec"), { recursive: true });
+  await writeFile(lifecycle, '{"base":"jk"}\n');
   expect(await taskBaseRef(worktree)).toBe("main");
 });
 
