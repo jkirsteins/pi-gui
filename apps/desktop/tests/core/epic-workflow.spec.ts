@@ -868,9 +868,13 @@ test("finished leads are archived with their workers, closed ones are not", asyn
     expect((await getDesktopState(s.window)).selectedSessionId).toBe(workflowRef.sessionId);
     for (const path of paths) expect(existsSync(path)).toBe(true);
 
-    await s.window.evaluate(async (target) => {
-      await globalThis.window.piApp!.unarchiveSession(target);
-    }, leads["TASK-1.2"]!);
+    await s.window.locator(".archived-thread-group__toggle").click();
+    const restore = s.window.getByLabel(/^Restore TASK-1\.2 Second/);
+    const archivedRow = s.window
+      .locator(".session-list--archived .session-row")
+      .filter({ has: restore });
+    await archivedRow.hover();
+    await restore.click();
     await expect
       .poll(async () => (await archived()).includes(leads["TASK-1.2"]!.sessionId))
       .toBe(false);
