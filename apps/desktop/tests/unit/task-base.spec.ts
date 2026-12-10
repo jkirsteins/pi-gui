@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -38,4 +38,43 @@ test("the base follows the lifecycle base and prefers the remote branch", async 
   await run("rm", [join(worktree, "openspec", "lifecycle.json")]);
   await git(primary, "checkout", "--detach");
   expect(await taskBaseRef(worktree)).toBeUndefined();
+});
+
+async function makeRepo(): Promise<{ dir: string; primary: string; worktree: string }> {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "task-base-")));
+  const primary = join(dir, "primary");
+  const worktree = join(dir, "linked");
+  await mkdir(primary);
+  await git(primary, "init", "-b", "main");
+  await writeFile(join(primary, "README.md"), "x\n");
+  await git(primary, "add", ".");
+  await git(primary, "commit", "-m", "init");
+  await git(primary, "worktree", "add", "-b", "pi/ship-it", worktree);
+  return { dir, primary, worktree };
+}
+
+test("a lifecycle file that is not a small regular file is ignored", async () => {
+  const { dir, worktree } = await makeRepo();
+  const lifecycle = join(worktree, "openspec", "lifecycle.json");
+  await mkdir(join(worktree, "openspec"));
+
+  await symlink("/dev/zero", lifecycle);
+  expect(await taskBaseRef(worktree)).toBe("main");
+  await run("rm", [lifecycle]);
+
+  const target = join(dir, "target.json");
+  await writeFile(target, '{"base":"jk"}\n');
+  await symlink(target, lifecycle);
+  expect(await taskBaseRef(worktree)).toBe("main");
+  await run("rm", [lifecycle]);
+
+  await writeFile(lifecycle, `{"base":"jk"}${" ".repeat(5000)}`);
+  expect(await taskBaseRef(worktree)).toBe("main");
+  await run("rm", ["-r", join(worktree, "openspec")]);
+
+  const elsewhere = join(dir, "elsewhere");
+  await mkdir(elsewhere);
+  await writeFile(join(elsewhere, "lifecycle.json"), '{"base":"jk"}\n');
+  await symlink(elsewhere, join(worktree, "openspec"));
+  expect(await taskBaseRef(worktree)).toBe("main");
 });

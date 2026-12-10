@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -307,4 +307,61 @@ test("reviewed marks are bounded and forget the oldest acknowledgements first", 
   const before = await readFile(join(dir, "reviewed-files.json"), "utf8");
   await store.set(marks[1]!, true);
   expect(await readFile(join(dir, "reviewed-files.json"), "utf8")).toBe(before);
+});
+
+async function taskFixture(isTask: boolean) {
+  const dir = await mkdtemp(join(tmpdir(), "pi-gui-task-changes-"));
+  const primary = join(dir, "primary");
+  const worktree = join(dir, "linked");
+  await mkdir(primary);
+  await git(primary, ["init", "-b", "main"]);
+  await git(primary, ["config", "user.name", "Review Test"]);
+  await git(primary, ["config", "user.email", "review@example.invalid"]);
+  await writeFile(join(primary, "README.md"), "x\n");
+  await git(primary, ["add", "."]);
+  await git(primary, ["commit", "-m", "init"]);
+  await git(primary, ["worktree", "add", "-b", "pi/task", worktree]);
+  const owner = new ReviewOwner({
+    userDataDir: dir,
+    resolveCheckoutPath: (id) => (id === "workspace" ? worktree : undefined),
+    validateTask: (target) => target.workspaceId === "workspace",
+    isTaskCheckout: () => isTask,
+  });
+  return { worktree, owner };
+}
+
+test("task changes are refused for a checkout that is not a task", async () => {
+  const refused = await taskFixture(false);
+  await writeFile(join(refused.worktree, "a.txt"), "one\n");
+  await git(refused.worktree, ["add", "."]);
+  await git(refused.worktree, [
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-m",
+    "work",
+  ]);
+  await expect(refused.owner.getTaskChanges({ target: firstTask })).resolves.toMatchObject({
+    state: "unavailable",
+    code: "not-a-task",
+  });
+
+  const allowed = await taskFixture(true);
+  await writeFile(join(allowed.worktree, "a.txt"), "one\n");
+  await git(allowed.worktree, ["add", "."]);
+  await git(allowed.worktree, [
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-m",
+    "work",
+  ]);
+  await expect(allowed.owner.getTaskChanges({ target: firstTask })).resolves.toMatchObject({
+    state: "available",
+    files: 1,
+  });
 });

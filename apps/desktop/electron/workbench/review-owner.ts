@@ -62,6 +62,8 @@ export interface ReviewOwnerOptions {
   readonly userDataDir: string;
   readonly resolveCheckoutPath: (checkoutId: string) => string | undefined;
   readonly validateTask: (target: SessionRef) => boolean;
+  /** Whether the checkout is a lifecycle task worktree; the task summary reads only those. */
+  readonly isTaskCheckout?: (checkoutId: string) => boolean;
   readonly checkpoints?: ReviewCheckpointSource;
 }
 
@@ -136,6 +138,9 @@ export class ReviewOwner {
 
   async getTaskChanges(input: TaskChangesInput): Promise<TaskChangesResult> {
     try {
+      if (!this.options.isTaskCheckout?.(input.target.workspaceId)) {
+        return unavailable("not-a-task", "This thread is not part of a task.");
+      }
       const path = await this.checkoutPath(input.target, input.target.workspaceId);
       if (typeof path !== "string") return path;
       const baseRef = await taskBaseRef(path);
