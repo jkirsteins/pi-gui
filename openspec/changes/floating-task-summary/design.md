@@ -136,3 +136,142 @@ Found during build: `App.tsx` has an ESLint `max-lines` limit of 1440 (`eslint.c
 ## Open Questions
 
 None. "Running locally or remote": the app has no remote environment, so the card shows "Local" or "Worktree". This was flagged to the user and kept as designed. A later remote or cloud mode would add a third value to the same row.
+
+## Review fix round 1
+
+Review of draft PR #70 at `ce2074ae` (`.pi/task/review-log.md`, section "Review of PR #70"; evidence in `/tmp/pi-pr70-review.1Mf6KD`). There were 13 BLOCKING findings. 12 are accepted and 1 is refuted in part. No scenario text changes. Every fix makes the code do what the requirements already say, or makes a test check what its scenario already says.
+
+### R1.1 Bounded, contained read of `openspec/lifecycle.json`, and task-only requests (finding 1, accepted)
+
+`taskBaseRef` reads the repository's `openspec/lifecycle.json` through `readBase`, which calls `readFileSync` in Electron main. A repository can commit `openspec/lifecycle.json` as a symlink to `/dev/zero`. Then one click on the card blocks main and allocates memory until the read fails. `getTaskChanges` also runs for any catalogued thread, because `checkoutPath` checks only that the session exists, not that it is a task.
+
+Fix:
+- `plugins/lifecycle/src/state.ts`: split the pure part of `readBase` into `export function baseFromLifecycle(raw: string | undefined, primaryBranch: string): string | undefined`. It parses `raw` as JSON, returns the trimmed `base` string when set, and otherwise the same primary-branch fallback as today. `readBase` becomes `baseFromLifecycle(<file text or undefined>, primaryBranch)`. The lifecycle's behaviour does not change.
+- `apps/desktop/electron/workbench/task-base.ts`: new `async function readLifecycleJson(checkoutPath: string): Promise<string | undefined>`. It returns `undefined` unless all of these hold:
+  1. `lstat(join(checkoutPath, "openspec"))` is a directory (not a symlink).
+  2. `open(join(checkoutPath, "openspec", "lifecycle.json"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)` succeeds.
+  3. `fstat` of that handle is a regular file of at most 4096 bytes.
+  
+  It then reads at most 4096 bytes and always closes the handle. All of this uses `node:fs/promises`. `taskBaseRef` calls `baseFromLifecycle(await readLifecycleJson(checkoutPath), primaryBranch)` and no longer imports `readBase`.
+- `apps/desktop/electron/workbench/review-owner.ts`: add the option `readonly isTaskCheckout?: (checkoutId: string) => boolean` to `ReviewOwnerOptions`. `getTaskChanges` first returns `unavailable("not-a-task", "This thread is not part of a task.")` unless `this.options.isTaskCheckout?.(input.target.workspaceId)` is true. Only then does it call `checkoutPath` and `taskBaseRef`.
+- `apps/desktop/electron/main.ts`: pass `isTaskCheckout: (checkoutId) => store.snapshot().workspaces.some((workspace) => workspace.id === checkoutId && workspace.kind === "worktree" && workspace.usesOpenSpec)`. This is the same rule the card uses (Decision 1).
+
+Tests:
+- `apps/desktop/tests/unit/task-base.spec.ts`, new test "a lifecycle file that is not a small regular file is ignored". In a linked worktree of a repository on `main`, the test makes `openspec/lifecycle.json` a symlink to `/dev/zero`, then a symlink to a file holding `{"base":"jk"}`, then a regular file of 5000 bytes that starts with `{"base":"jk"}` and is padded with spaces. It also makes `openspec` itself a symlink to a folder holding a valid `lifecycle.json` with `{"base":"jk"}`. Every case returns `main`, and the whole test finishes within its default timeout. Before the fix, the `/dev/zero` case blocks for seconds and the symlink cases return `jk`.
+- `apps/desktop/tests/unit/review-owner.spec.ts`, new test "task changes are refused for a checkout that is not a task". It builds a `ReviewOwner` whose `isTaskCheckout` returns false, on a linked worktree with one commit ahead of `main`. `getTaskChanges` returns `state: "unavailable"` with code `not-a-task`. With `isTaskCheckout` returning true, the same call returns `state: "available"` with `files: 1`. Before the fix the first call returns `available`.
+
+### R1.2 Primary branch from Git's worktree list (finding 2, accepted)
+
+`dirname(--git-common-dir)` is not the primary checkout when the repository uses `git init --separate-git-dir`. The reviewer reproduced it: the result is no base instead of `main`. Spike: in such a repository, `git worktree list --porcelain` run in the linked worktree prints the main worktree first, with `branch refs/heads/main`. On a detached primary checkout, that block has a `detached` line and no `branch` line.
+
+Fix in `task-base.ts`: new `async function primaryBranch(checkoutPath: string): Promise<string>`. It runs `git worktree list --porcelain` in `checkoutPath` and takes the first block (up to the first empty line). It returns the name after `branch refs/heads/` in that block, or `""` when the block has no `branch` line or git fails. `taskBaseRef` uses it and drops the `--git-common-dir` call and the `dirname` import.
+
+Test: `task-base.spec.ts`, new test "the primary branch is found when the git folder is separate". The primary repository is created with `git init -b main --separate-git-dir <tmp>/meta/db <tmp>/primary`, given one commit, and given a linked worktree. `taskBaseRef(<worktree>)` returns `main`. Before the fix it returns `undefined`.
+
+### R1.3 Pin the base to the exact branch ref (finding 3, accepted)
+
+`taskBaseRef` checks `refs/remotes/origin/<base>` but returns the short name `origin/<base>`. Git resolves a short name to a tag before a remote branch. The reviewer reproduced it: with a tag `origin/jk` at the worktree's HEAD, the card counted 0 files instead of 1. Spike: with that tag present, `git rev-parse --symbolic-full-name origin/jk` exits non-zero ("refname 'origin/jk' is ambiguous"). Without the tag it prints the full ref.
+
+Fix in `task-base.ts`. After choosing the base, set the pair:
+- `short = "origin/<base>"` and `full = "refs/remotes/origin/<base>"` when the remote branch exists;
+- otherwise `short = "<base>"` and `full = "refs/heads/<base>"`.
+
+Then return `short` when `git rev-parse --symbolic-full-name <short>` exits 0 and prints exactly `full`. Otherwise return `full` when `git rev-parse --verify --quiet <full>` succeeds, and otherwise return `short`. The card shows the returned ref, and "Open Changes" passes the same ref to the Changes tool, so both compare the same commits. In every case without a clashing name, the result is unchanged (scenario 6 still shows `main`; scenario 7's results are unchanged).
+
+Test: `task-base.spec.ts`, new test "a tag with the same name does not replace the remote branch". The test commits `{"base":"jk"}` as `openspec/lifecycle.json` in the worktree, sets `refs/remotes/origin/jk` to the primary's commit, makes a commit in the worktree, and runs `git tag origin/jk` there. `taskBaseRef` returns `refs/remotes/origin/jk`. Before the fix it returns `origin/jk`.
+
+### R1.4 A capped count says so (finding 4, accepted)
+
+`createGitReview` lists at most 2000 files and reports `coverage.state === "partial"` above that. `getTaskChanges` dropped the coverage, so the reviewer's 2001-file branch showed "2000 files" as the total. `numstat` has the same 2000 cap (`git-review.ts`), so exact totals would need a second, uncapped listing. Instead, the card says the count is a lower bound, the same way the Changes tool does.
+
+Fix:
+- `apps/desktop/contracts/review.ts`: the available `TaskChangesResult` gains `readonly complete: boolean`.
+- `review-owner.ts` `getTaskChanges`: return `complete: snapshot.coverage.state === "complete"`.
+- `apps/desktop/src/features/task-summary/task-summary-model.ts`: new pure `export function taskFilesLabel(files: number, complete: boolean): string`. It returns `"1 file"`, `"<n> files"`, or, when not complete, `"More than <n> files"`.
+- `task-summary.tsx`: the files row uses `taskFilesLabel`. When not complete, it adds the muted text `in the first <n>` after the `-Y` span and before `vs <base>`.
+
+Tests:
+- `review-owner.spec.ts`, new test "task changes above the file cap are marked incomplete". A worktree gets one commit that adds 2001 one-line files. `getTaskChanges` returns `files: 2000` and `complete: false`. A worktree with one changed file returns `complete: true`. Before the fix the field does not exist.
+- New file `apps/desktop/tests/unit/task-summary-model.spec.ts`, test "the files label says when the count is a lower bound". `taskFilesLabel(1, true)`, `(2, true)` and `(2000, false)` give `"1 file"`, `"2 files"` and `"More than 2000 files"`.
+
+### R1.5 Branch of a Local folder opened inside a checkout (finding 5, accepted)
+
+When the user opens a sub-folder of a git checkout as a project, `listGitWorktrees` (`apps/desktop/electron/platform/worktrees/worktree-manager.ts`) adds a synthetic `kind: "primary"` entry for that folder without `branchName`. The checkout root's entry, which has the branch, is `linked` from that folder's point of view and is dropped later by `ownLinkedWorktrees`. The reviewer reproduced a missing Branch row on `main`.
+
+Fix in `listGitWorktrees`: when it adds the synthetic primary entry, first find the discovered entry whose `path` is the longest one with `workspacePath.startsWith(entry.path + sep)` (import `sep` from `node:path`). Copy its `branchName` and `headSha`, when set, into the synthetic entry. `primaryBranchName` in `app-store-utils.ts` then finds it as it does for a root folder. This fills the existing optional `branchName` field of a worktree catalog entry, which the app already keeps.
+
+Test: `apps/desktop/tests/core/task-summary.spec.ts`, new test "a Local thread in a sub-folder of a checkout shows its branch". It runs `makeGitWorkspace`, creates the sub-folder `packages`, starts the rig on that sub-folder, starts a Local thread and opens the card. The Environment row reads "Local" and the Branch row reads "main". Before the fix the Branch row is missing.
+
+### R1.6 The open state is reset on thread change (finding 6, accepted)
+
+`TaskSummaryCard` keeps `openKey`, and `open` is `openKey === sessionKey`. A keyboard selection of another thread hides the card, but `openKey` keeps the old key, so going back reopens it. The reviewer reproduced this.
+
+Fix in `task-summary.tsx`: replace `openKey` with `const [open, setOpen] = useState(false)` and `const [openFor, setOpenFor] = useState(sessionKey)`. During render, `if (openFor !== sessionKey) { setOpenFor(sessionKey); setOpen(false); }`. This is the reset-in-render pattern `useNow` in `context-meter.tsx` uses. Every `setOpenKey(null)` becomes `setOpen(false)`, and the button toggles with `setOpen((value) => !value)`.
+
+Test: the worker test (R1.10) selects the worker and then the lead again by keyboard, and checks `aria-expanded="false"` and no card after each selection. Before the fix the second check fails.
+
+### R1.7 The card is drawn above the panes, inside the window (finding 7, accepted)
+
+The card is `position: absolute; right: 0` inside `.main`, which has `overflow: hidden`. With the side panel open at 1000x700, its left part is cut off (reviewer screenshot `surface-results/.../clipping.png`: the labels are cut).
+
+Fix, following `apps/desktop/src/features/project-runs/run-menu.tsx`:
+- Render the card with `createPortal(card, document.body)`. Add a `cardRef`.
+- In a `useLayoutEffect` that runs while open, and again on a `resize` event of `window`, read the button's `getBoundingClientRect()`. Set the style `{ top: rect.bottom + 8, left: Math.max(8, Math.min(rect.right - 300, window.innerWidth - 308)), maxHeight: window.innerHeight - (rect.bottom + 8) - 8 }`.
+- The outside-pointer listener ignores targets inside `rootRef` or `cardRef`.
+- `task-summary.css`: `.task-summary__card` becomes `position: fixed; z-index: 90;` (the run menu's value). It drops `top`, `right`, `margin-top` and `max-height`, and keeps `width: 300px` and `overflow-y: auto`.
+
+Test: `task-summary.spec.ts`, new test "the card stays inside the window with the side panel open". The test starts a Local thread, sets the window content size to 1000x700 with `BrowserWindow.getAllWindows()[0].setContentSize(1000, 700)`, and waits until `window.innerWidth` is 1000. It opens the side panel with `toggle-side-panel` and opens the card. The card's bounding box must have `left >= 0` and `right <= window.innerWidth`. `document.elementFromPoint(left + 4, top + 20)` must be inside the card. Before the fix `left` is 150 and `.main` starts at 220, so the point lands outside the card.
+
+### R1.8 The turns test tells user messages from replies, and usage follows the end of the run (finding 8, accepted)
+
+The fixture has two user messages and two replies, so a count of replies also gives "2". Usage is injected after a DOM count of replies, not after the run ended.
+
+Fix in the test "cost, subscription and turns":
+- The rig's `reply` holds the answer to the message "Second" on a promise that the test resolves.
+- After sending "Second", the test waits for that user message in the transcript and opens the card. The Turns row must read "2" while only one reply exists. Then it closes the card and resolves the held reply.
+- Before emitting usage, the test polls `getDesktopState` until the session's `status` is `"idle"` and the timeline has two replies.
+- The rest of the test is unchanged. Before the fix to the test, a product that counted replies would pass.
+
+### R1.9 The lead test reads the worktree record (finding 9, accepted)
+
+The scenario says the branch and worktree name come from "the thread's worktree record". The test reads `WorkspaceRecord` instead.
+
+Fix: find `record = state.worktreesByWorkspace[workspace.rootWorkspaceId!].find((entry) => entry.linkedWorkspaceId === lead.workspaceId)`. Assert that `record.branchName` matches `/^pi\/ship-it-/` and that `record.name` is not empty. Then assert the Branch row equals `record.branchName` and the Worktree row equals `record.name`. The fixture cannot make the worktree name differ from the workspace name, because both are the display name made from the prompt (`buildWorktreeOptions`). This is accepted as is.
+
+### R1.10 The worker test selects without a pointer (finding 10, accepted in part)
+
+Accepted: the test clicks "Expand children of ..." while the card is open, so that pointer event closes the card, not the thread change.
+
+Fix: the test clicks the expand button before it opens the card on the lead. Then it selects the worker by `focus()` on `.session-row[data-session-id="<worker>"] .session-row__select` and `keyboard.press("Enter")`. It waits for `selectedSessionId` to equal the worker, then checks that the card is closed. It opens the card and checks the task facts as before. It closes the card, opens it again, selects the lead the same way by keyboard, and checks that the card is closed (R1.6).
+
+Refuted: "isolate the lead data from the worker's for the PR assertion". The `task-pull-requests` requirement "Every thread's state carries its folder's pull requests" says every thread of a tracked folder carries the same list, and this change's requirement says every thread of a task shows the same pull requests. Reading the worker's own list is therefore correct, not a bug a test should catch. The lead lookup itself is still proven: the worker's title (`Implementer: TASK-77: Ship it`) has no stage, so the "Build" row can only come from the lead.
+
+### R1.11 The unknown/none test checks the exact lookups (finding 11, accepted in part)
+
+Accepted: the wait matches only `--head pi/...` substrings, not the `pr list` calls the scenario names.
+
+Fix:
+- The wait regexes become `/pr list --head pi\/unknown-pr-task-\S+ --state all/` and `/pr list --head pi\/no-pr-task-\S+ --state all/`, checked separately on the log.
+- Before opening the "No PR task" card, the test polls `getDesktopState` until that session's `pullRequests` equals `[]`.
+
+Refuted: "the assertions can pass before a bad failure handler converts Unknown to None". Turning a failed lookup into unknown is the pull request owner's job. That code is from PR #62, which this PR does not change. It is covered by the `task-pull-requests` scenario "A task is unknown until its lookups succeed" (`pull-request-owner.spec.ts`). This test checks how the card draws `undefined` and `[]`, and the fake `gh` fails every lookup for that branch, so a correct owner never reports `[]` for it.
+
+### R1.12 The Changes check looks at the files (finding 12, accepted)
+
+Fix in the test "files changed match the changes tool":
+- The card's files row must have the exact text `2 files +4 -1 vs main` (`toHaveText`, which normalizes whitespace).
+- After "Open Changes", the side panel must have exactly two `[data-testid^="diff-panel-reviewed-"]` elements: `diff-panel-reviewed-a.txt` and `diff-panel-reviewed-README.md`. `diff-panel-reviewed-scratch.txt` must not exist.
+
+### R1.13 The unit test commits the lifecycle file (finding 13, accepted)
+
+Fix in "the base follows the lifecycle base and prefers the remote branch": write `openspec/lifecycle.json` in the linked worktree, then `git add` and `git commit` it there, before the `jk` and `origin/jk` assertions. Before the detached case, `git rm` it and commit.
+
+### R1 Impact on the proposal
+
+The Impact list gains:
+- `plugins/lifecycle/src/state.ts` (pure helper split out, behaviour unchanged);
+- `apps/desktop/electron/main.ts` (`isTaskCheckout`);
+- `apps/desktop/electron/platform/worktrees/worktree-manager.ts` (R1.5);
+- the tests `apps/desktop/tests/unit/review-owner.spec.ts` and `apps/desktop/tests/unit/task-summary-model.spec.ts`.
+
+The proposal has been updated.
