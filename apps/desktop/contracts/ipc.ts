@@ -7,6 +7,7 @@ import type {
   ExtensionViewCatalogChange,
 } from "./extension-views";
 import type { RuntimeSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
+import type { DesktopStateDelta } from "./desktop-state-delta";
 import type { ExtensionActionEffect, ExtensionActionRequest } from "./extension-actions";
 import type {
   NavigateSessionTreeOptions,
@@ -221,6 +222,7 @@ export const desktopIpc = {
   extensionViewCatalogChanged: "pi-gui:extension-view-catalog-changed",
   stateRequest: "pi-gui:state-request",
   stateChanged: "pi-gui:state-changed",
+  stateResend: "pi-gui:state-resend",
   /** Renderer lag probe batches; registered only when the probe is on. */
   lagProbeBatch: "pi-gui:lag-probe-batch",
   getTaskWorkbenchTemplate: "pi-gui:get-task-workbench-template",
@@ -515,12 +517,15 @@ export function getSidePanelToggleShortcutLabel(platform: NodeJS.Platform): stri
   return platform === "darwin" ? "⌘⌥B" : "Ctrl+Alt+B";
 }
 
-// A state push leaves out the model catalog (`runtimeByWorkspace`) when it is unchanged
-// since the last push to that window; the window keeps the one it has.
-export type PiDesktopStatePush = Omit<DesktopAppState, "runtimeByWorkspace"> & {
-  readonly runtimeByWorkspace?: DesktopAppState["runtimeByWorkspace"];
-};
-export type PiDesktopStateListener = (state: PiDesktopStatePush) => void;
+export type PiDesktopStatePush =
+  | { readonly kind: "full"; readonly seq: number; readonly state: DesktopAppState }
+  | {
+      readonly kind: "delta";
+      readonly seq: number;
+      readonly baseSeq: number;
+      readonly delta: DesktopStateDelta;
+    };
+export type PiDesktopStateListener = (push: PiDesktopStatePush) => void;
 export type PiDesktopSelectedTranscriptListener = (
   payload: SelectedTranscriptRecord | SelectedTranscriptPatch | null,
 ) => void;
@@ -866,6 +871,8 @@ export interface PiDesktopApi {
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
   onStateChanged(listener: PiDesktopStateListener): () => void;
+  /** Ask main for a full state push after a change that did not fit the last push. */
+  resendState(afterSeq: number): void;
   getSelectedTranscript(): Promise<SelectedTranscriptRecord | null>;
   onSelectedTranscriptChanged(listener: PiDesktopSelectedTranscriptListener): () => void;
   resendSelectedTranscript(): void;
@@ -1132,6 +1139,8 @@ export interface PiDesktopApi {
   /** The window came back to the foreground, so outside changes (edits, git) may need rereading. */
   onWindowFocused(listener: () => void): () => void;
   relaunchApplication(): Promise<void>;
+  /** Present only when the app runs with `PI_APP_TEST_RENDER_COUNTS=1`, for tests that count renders. */
+  renderCounts?: true;
   /** Present only when the app runs with `PI_GUI_LAG_PROBE=1`. */
   lagProbe?: {
     readonly enabled: true;
