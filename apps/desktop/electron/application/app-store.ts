@@ -195,13 +195,13 @@ import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
 import { descendantThreads } from "../workspace/archive-family";
-import { WORKFLOW_LEAD_FLAG } from "../../contracts/extension-flags";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
-import { flagsForOpening } from "../orchestration/child-parent-flag";
+import { flagsForOpening, workflowLeadFlag } from "../orchestration/child-parent-flag";
+import { workflowLeadOf } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
   createOrchestrationOwner,
@@ -446,6 +446,7 @@ export class DesktopAppStore {
           this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
           this.state.orchestrationChildren,
           (name) => !this.disabledBuiltinExtensions.has(name),
+          (ref) => workflowLeadOf(this.state.workflows, ref)?.workflow.sessionId,
         ),
       parentOf: (sessionRef) => {
         const link = this.state.orchestrationChildren.find(
@@ -902,13 +903,18 @@ export class DesktopAppStore {
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
       respond: (ref, response) => this.respondToHostUiRequest(ref, response).then(() => undefined),
-      startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) =>
-        this.workspaceOwner.startWorktreeThread({
+      startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
+        const appFlags = workflowLeadFlag(
+          workflowSessionId,
+          (name) => !this.disabledBuiltinExtensions.has(name),
+        );
+        return this.workspaceOwner.startWorktreeThread({
           rootWorkspaceId: projectWorkspaceId,
           title,
           startPoint,
-          appFlags: { [WORKFLOW_LEAD_FLAG]: workflowSessionId },
-        }),
+          ...(appFlags ? { appFlags } : {}),
+        });
+      },
       deliver: (ref, text) =>
         this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true }),
     });

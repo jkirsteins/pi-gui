@@ -19,6 +19,7 @@ import {
   fallbackSelectionAfterWorkspaceRemoval,
   type WorkspaceOwnerHost,
 } from "./app-store-workspace";
+import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 
 /* ── Public methods ─────────────────────────────────────── */
@@ -143,10 +144,6 @@ async function createThreadSession(
     input.rootWorkspaceId,
     input.extensionFlags,
   );
-  const app = input.appFlags
-    ? await store.resolveExtensionFlags(input.rootWorkspaceId, input.appFlags)
-    : undefined;
-  const appliedFlags = { ...extensionFlags.applied, ...app?.applied };
   let targetWorkspace = rootWorkspace;
   let rollbackWorktree: (() => Promise<void>) | undefined;
   if (input.environment === "worktree") {
@@ -185,7 +182,7 @@ async function createThreadSession(
       title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
       ...(initialModel ? { initialModel } : {}),
       ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
-      extensionFlagValues: appliedFlags,
+      extensionFlagValues: { ...extensionFlags.applied, ...input.appFlags },
     });
   } catch (error) {
     if (rollbackWorktree) {
@@ -197,7 +194,7 @@ async function createThreadSession(
   // Only a start that chose flags (New thread) replaces the workspace's defaults.
   store.recordExtensionFlags(
     session.ref,
-    appliedFlags,
+    extensionFlags.applied,
     input.extensionFlags === undefined
       ? undefined
       : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
@@ -350,7 +347,8 @@ export async function forkThread(
     let session: Awaited<ReturnType<typeof store.driver.forkSession>>["snapshot"];
     let selectedText: Awaited<ReturnType<typeof store.driver.forkSession>>["selectedText"];
     // A fork keeps the flags its source thread started with, as terminal pi keeps them for the process.
-    const extensionFlagValues = store.extensionFlagsForSession(sourceRef) ?? {};
+    const extensionFlagValues =
+      withoutWorkflowLeadFlag(store.extensionFlagsForSession(sourceRef)) ?? {};
     try {
       ({ snapshot: session, selectedText } = await store.driver.forkSession(sourceRef, {
         targetWorkspace,

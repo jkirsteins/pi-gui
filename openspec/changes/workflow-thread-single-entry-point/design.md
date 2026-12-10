@@ -339,3 +339,161 @@ Write each test first and see it fail. Title each test exactly as the `-g` text 
   - "a lead thread shows no card and no waiting mark": add `notificationLogPath` to `launchBacklogFixture`'s options and pass it to `launchDesktop`. Create a second thread with `createNamedThread`, call `setSessionVisibilityOverride(harness, "active")` as in `tests/core/notifications.spec.ts`, then inject the card with `emitTestSessionEvent` (`kind: "confirm"`, `requestId: "d1"`, `title: "Approve design: A"`, `message: "Design A is ready."`) on the lead's ref.
   - "finished leads are archived with their workers, closed ones are not": `setup({ noEdges: true })`. Wait for the three leads and for each to be idle. Start a worker for the TASK-1.2 and TASK-1.4 leads with `runOrchestrationRuntimeTool` as in `archive-finished-task.spec.ts`. Change `finishLead` to take `outcome?: "closed" | "completed"`. Write the three lead states, select the workflow thread, call `tickWorkflows`, and read the archived session ids from the state (`session.archivedAt`). Restore TASK-1.2's lead with `window.piApp.unarchiveSession`, call `tickWorkflows` again, and check it is not archived.
   - "board statuses": after "Needs you", stay on (or select) the workflow thread and answer the dialog named "Which one?" there, instead of opening the lead thread.
+
+## Review fix round 1
+
+The review of PR #76 at `aad1b2a6` raised 11 BLOCKING findings (`.pi/task/review-log.md`, lines 3 to 13). Each was checked against the code and the reviewer's runs in `/tmp/pi-pr76-review.5zcuad`. Findings 1 to 8, 10 and 11 are accepted. Finding 9 is refuted. Where a fix changes an approved scenario, the new wording is under "Contract changes" at the end of this section. The implementer builds nothing here until the user has approved those changes.
+
+### F1. Only pi-gui makes a thread a workflow lead (accepted)
+
+Checked: `surfaces-2.log`. A fork of a lead got "standing approval to merge" in its system prompt. `forkThread` (`app-store-worktree.ts`) copies `extensionFlagsForSession(source)`, and `createThreadSession` records the app flag with the session's flags. `boundary.log`: `resolveExtensionFlags` keeps a requested `pi-gui-workflow-lead` in `applied`, so a Start thread request can set it.
+
+Fix: main sets the flag only for a thread a workflow names as a lead. Main never records it, and drops it wherever flags come from elsewhere. The lifecycle plugin does not change.
+
+- `apps/desktop/electron/orchestration/child-parent-flag.ts`:
+  - `export function workflowLeadFlag(workflowSessionId: string, isBuiltinEnabled: (name: string) => boolean): ExtensionFlagValues | undefined` returns `{ [WORKFLOW_LEAD_FLAG]: workflowSessionId }` when `isBuiltinEnabled(LIFECYCLE_BUILTIN)`, else undefined. This is the same rule as `parentFlag`.
+  - `export function withoutWorkflowLeadFlag(flags: ExtensionFlagValues | undefined): ExtensionFlagValues | undefined` returns a copy without that key. It returns undefined when nothing is left.
+  - `flagsForOpening` gets a fifth parameter `workflowSessionOf: (ref: SessionRef) => string | undefined`. It starts from `withoutWorkflowLeadFlag(saved)`, adds the parent flag as today, then adds `workflowLeadFlag(workflowSessionOf(ref), isBuiltinEnabled)` when `workflowSessionOf(ref)` is defined.
+- `apps/desktop/electron/workspace/extension-flags.ts`, `resolveExtensionFlags`: skip the name `WORKFLOW_LEAD_FLAG` (`continue` at the top of the loop), so neither `chosen` nor `applied` gets it.
+- `apps/desktop/electron/workspace/app-store-worktree.ts`, `createThreadSession`: do not resolve `input.appFlags`. Pass `extensionFlagValues: { ...extensionFlags.applied, ...input.appFlags }` to `createSession`. Pass only `extensionFlags.applied` to `recordExtensionFlags`. Delete the `app` and `appliedFlags` variables. `forkThread`: `const extensionFlagValues = withoutWorkflowLeadFlag(store.extensionFlagsForSession(sourceRef)) ?? {};`.
+- `apps/desktop/electron/application/app-store.ts`:
+  - `startLead` passes `appFlags: workflowLeadFlag(workflowSessionId, (name) => !this.disabledBuiltinExtensions.has(name))`. Leave the key out when that is undefined.
+  - `sessionFlags` passes `workflowSessionOf: (ref) => workflowLeadOf(this.state.workflows, ref)?.workflow.sessionId` to `flagsForOpening`. `workflowLeadOf` comes from `contracts/workflow-cards.ts`. `this.state.workflows` includes leads that are still starting (F3), so a lead's flag also holds when its session is opened again.
+
+### F2. The standing merge approval is sent once per ready pull request, also across a reopen (accepted)
+
+Checked: `merge.log`. Two settles in one session sent one message. After the extension was set up again on the same task and session, a third settle sent a second message. D12 promised that no second message comes while the pull request stays ready.
+
+Fix: keep the mark in the task state instead of in memory.
+
+- `plugins/lifecycle/src/state.ts`: `TaskState` gets `/** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */ autoMergeSent?: number;`. `readState` keeps it when it is a positive whole number.
+- `plugins/lifecycle/extensions/lifecycle.ts`: delete `let autoMergeSent`. In the monitor `agent_settled` handler, after `refreshMergeReady` and the name update:
+  - `const latest = readState(place.checkout.root);`
+  - when `!ready` and `latest?.autoMergeSent !== undefined`: `const { autoMergeSent: _sent, ...rest } = latest; writeState(root, rest);`
+  - in the `workflowLead()` branch, send only when `latest?.autoMergeSent !== number && reviewClear(root).ok`. Call `writeState(root, { ...latest!, autoMergeSent: number })` before `pi.sendMessage`. The message text does not change.
+- `refreshMergeReady` writes `mergeReady` before this, which is why `latest` is read after it.
+
+### F3. A lead counts as its workflow's lead before its first run (accepted)
+
+Checked: `surfaces-2.log`. The real first-run card of TASK-1.2's lead was notified with the lead's own ref and title. `startLeads` saves the `lead` link only after `host.deliver` of the brief resolves, and the brief starts the lead's first run. Until then `state.workflows` does not name the lead, so `notificationTarget`, `threadCards`, the relay and `flagsForOpening` all treat it as an ordinary thread. The existing requirement "The runner does not wait for a lead's first run" requires the saved record to have no lead while the brief waits. So the fix must not save the link earlier.
+
+Fix: the owner keeps the starting leads in memory and publishes them in the view only.
+
+- `apps/desktop/electron/workflows/app-store-workflows.ts`:
+  - `WorkflowOwnerHost` gets `/** Publishes the board state again, without saving. */ publishWorkflows(): void;`.
+  - `const starting = new Map<string, WorkflowNode["lead"] & {}>()`, keyed `${workflowId}:${taskId}`.
+  - `function withStarting(workflow: WorkflowRecord): WorkflowRecord` returns the record with `lead` filled from `starting` on each node that has no `lead`.
+  - The owner returns `views(): WorkflowView[]` = `host.workflows().map((workflow) => workflowView(withStarting(workflow)))`.
+  - `startLeads`: right after `host.startLead` returns, `starting.set(key, { ...lead.ref, path: lead.path })` and call `host.publishWorkflows()`. Then deliver the brief as today. Wrap the rest of that start in `try { ... } finally { starting.delete(key); host.publishWorkflows(); }`. The `patch` calls inside it stay as they are.
+  - `relayQuestions` and `answerQuestion` loop over `withStarting(workflow).nodes` instead of `workflow.nodes`.
+- `apps/desktop/electron/application/app-store.ts`:
+  - `saveWorkflows` and the load in `initializeInternal` set `workflows: this.workflowOwner.views()` instead of `workflows.map(workflowView)`.
+  - `publishWorkflows: () => { this.state = { ...this.state, revision: this.state.revision + 1, workflows: this.workflowOwner.views() }; this.emit(); }`.
+- Test: see the new scenario "A lead belongs to its workflow before its first run".
+
+### F4. The workflow thread shows exactly one card at a time, on both surfaces (accepted)
+
+Checked: `surfaces.log`. With TASK-1.2's confirm card and TASK-1.3's text prompt open, the text prompt's modal was open over the confirm card. `ModalPrompt` takes the first non-question card and `PendingQuestionCard` the first question card, each on its own.
+
+Fix:
+
+- `apps/desktop/contracts/workflow-cards.ts`: `export function shownCards(state: CardState, ref: ThreadRef): ThreadCard[]`. When `ref` is a workflow thread, it returns `threadCards(state, ref).slice(0, 1)`. Otherwise it returns `threadCards(state, ref)`.
+- `apps/desktop/src/app/App.tsx`: build the cards passed to `PendingQuestionCard` and `ModalPrompt` with `shownCards` instead of `threadCards`. The sidebar, the board and the notification manager keep using `threadCards` and `notificationTarget`.
+- Threads outside a workflow behave as before: both surfaces still get all of the thread's own cards.
+
+### F5. Typing in a lead thread or leaving it does not answer or close the lead's cards (accepted)
+
+Checked: `surfaces-3.log`. A message typed in the lead closed its hidden `ask_user` with "The workflow thread closed the question". The conversation owner's `hasPendingQuestion` and `closePendingQuestions` (`app-store.ts`) read the lead's own `pendingDialogs`, so a typed message is treated as the reply to the hidden card. The same cause also hits leaving the lead thread: `selectSession` calls `cancelPendingDialogsForSession(lead)`, which cancels the lead's text prompts that the workflow thread shows. This is not the known cancellation of a thread's own text prompts when the user leaves it. The lead's prompt is not shown in the lead thread, so leaving the lead thread must not close it.
+
+Fix, in `apps/desktop/electron/application/app-store.ts`, with `const isWorkflowLead = (ref: SessionRef) => workflowLeadOf(this.state.workflows, ref) !== undefined`:
+
+- `hasPendingQuestion: (ref) => !isWorkflowLead(ref) && pendingQuestion(...) !== undefined`.
+- `closePendingQuestions: (ref) => isWorkflowLead(ref) ? Promise.resolve() : this.cancelPendingDialogsForSession(ref, { questions: true })`.
+- `cancelPendingDialogsForSession`: first line `if (!options.force && !options.questions && isWorkflowLead(sessionRef)) return;`. Archiving still closes everything, because `archiveThreads` passes `questions: true`.
+- A message typed in a lead then goes to the lead as an ordinary message, queued behind its open card.
+
+### F6. An answer counts only after the lead's runtime takes it (accepted)
+
+Checked: `answer.log`. `respondToHostUiRequest` runs inside `withErrorHandling`, which turns a rejected driver call into an error snapshot. The wrapper `.then(() => undefined)` then reports success, and the tool recorded the answer.
+
+Fix:
+
+- `apps/desktop/electron/application/app-store.ts`: new private method `async answerDialog(ref: SessionRef, response: HostUiResponse): Promise<void>`. It runs `await this.driver.respondToHostUiRequest(ref, response); this.clearExtensionDialogTimeout(ref, response.requestId); this.removePendingExtensionDialog(ref, response.requestId);`. There is no `withErrorHandling` and no catch, so a rejection reaches the caller and the card stays listed. The host's `respond` is `(ref, response) => this.answerDialog(ref, response)`.
+- `apps/desktop/electron/workflows/app-store-workflows.ts`, `answerQuestion`: wrap `await host.respond(...)` in try/catch. On an error, return `{ answered: false, reason: \`The lead did not take the answer: ${message}. Nothing was answered. Try again.\` }`. The tool already records only when `answered` is true.
+
+### F7 and F8. Archiving a finished lead never stops it and is tried again when it fails (accepted)
+
+Checked: `archive.log`. F7: `archiveSession` runs inside `withErrorHandling`, so a failed write resolves. The runner then saved `leadArchived: true` with the lead still live, and never tried again. F8: the idle check runs once before the workers are archived. `archiveThreads` then calls `stopThreadRunIfBusy` on the lead, so a lead that started a run in the meantime was stopped and archived.
+
+Fix: archive the workers with the existing worker path, then the lead with the guarded idle archive. Both paths reject on failure.
+
+- `apps/desktop/electron/workspace/app-store-workspace.ts`: `WorkspaceOwner` gets `archiveFinishedLead(lead: SessionRef): Promise<void>`, implemented as `await archiveDescendants(store, lead); await archiveIdleSession(store, lead);`. `archiveIdleSession` uses `driver.archiveSessionIfIdle`. That call throws "The thread is running, waiting, or has queued messages; it was not archived." when the lead is busy or has an open card, and it never stops a run. Neither function catches errors. The selection does not change, because `archiveIdleSession` keeps it.
+- `apps/desktop/electron/application/app-store.ts`: `archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref)`.
+- `archiveFinishedLeads` does not change: a rejection is logged and leaves the node unmarked, so the next tick tries again. Workers already archived by a failed attempt stay archived. `archiveDescendants` archives only open threads, so a second attempt skips them.
+
+### F9. The board-status test types into an injected dialog (refuted)
+
+The scenario "Board statuses" checks board labels only. Its THEN says nothing about the value the lead receives, so the check proves what the scenario claims. The reviewer's concern is real: no test proves that a lead's text prompt answered in the workflow thread gets the typed value. That belongs to the requirement "The workflow thread shows its leads' cards to the user". The F4 change to its scenario adds a real text prompt in TASK-1.4's lead, answered "eu" in the workflow thread, with the value checked in the extension's log. That check fails if a cancellation or a wrong value is sent. So "Board statuses" keeps its injected prompt.
+
+### F10. The sidebar check passes when the lead's row is missing (accepted, test only)
+
+Checked: the reviewer's mutation run (`mutation.log`) passed with L removed from the sidebar model. `awaiting(id)` returns false for a missing entry.
+
+Fix: in `apps/desktop/tests/unit/workflow-cards.spec.ts`, "a thread outside a workflow keeps its own cards and waiting mark", add `expect(entryOf(entries, id)).toBeDefined()` for T, W and L before their `awaiting` checks. Replace `awaiting` with a helper that throws when the entry is missing. The scenario's wording does not change.
+
+### F11. The restore step uses preload instead of the sidebar (accepted, test only)
+
+`apps/desktop/tests/AGENTS.md` line 18 forbids IPC shortcuts for visible behaviour that has a product surface. The sidebar has Restore (`sidebar.tsx`, line 2069).
+
+Fix: in "finished leads are archived with their workers, closed ones are not", replace the `piApp.unarchiveSession` call. Click `.archived-thread-group__toggle`. Find the row `.session-list--archived .session-row` with the text "TASK-1.2 Second". Hover it and click `getByLabel(/^Restore TASK-1.2 Second/)`, as `composer-draft-flush.spec.ts` does. The scenario's wording does not change.
+
+### Contract changes (the user must approve them before build)
+
+These changes are now in `specs/epic-workflow/spec.md` word for word. The list below records them.
+
+Changed requirement texts and scenarios, all in `specs/epic-workflow/spec.md` of this change:
+
+1. Requirement "The workflow agent answers only its own leads' questions", scenario "Only the workflow's own lead questions are relayed and answered, once each" (F6). Add as the last AND line: "**AND** when L1's runtime rejects the answer, answering q1 returns a refusal that contains the runtime's error, and q1 stays open".
+2. Requirement "The workflow thread shows its leads' cards to the user", scenario "A lead's cards are answered in the workflow thread" (F4, F9). New WHEN, THEN and AND lines:
+   - **WHEN** in the desktop app the workflow of TASK-1 runs with no edges and a project extension that makes TASK-1.2's lead open a confirm card "Approve design: A", TASK-1.3's lead open a pick card "Which store?" with the options "Disk" and "Memory", and TASK-1.4's lead open a text prompt "Which region?", and the user selects the workflow thread once all three are open
+   - **THEN** the workflow thread shows one `[data-question-card]`, whose `[data-testid="question-card-subtask"]` reads "TASK-1.2 Second" and that contains "Approve design: A", and no dialog
+   - **AND** after the user clicks Confirm, it shows only the card labelled "TASK-1.3 Third" with "Which store?"; after the user clicks "Disk", it shows no question card and one dialog "Which region?" labelled "TASK-1.4 Fourth"; after the user types "eu" and submits, the extension's log shows that TASK-1.2's lead got confirmed, TASK-1.3's lead got "Disk" and TASK-1.4's lead got "eu"
+3. Requirement "A lead thread asks the user nothing" (F5). Add to its text: "Typing in a lead thread or leaving it SHALL NOT answer or close the lead's cards." Scenario "A lead thread shows no card and no waiting mark", new wording:
+   - **WHEN** in the desktop app with notifications logged the workflow of TASK-1 runs and TASK-1.2 has its lead, the user selects another thread, TASK-1.2's lead gets an open confirm card "Approve design: A" and an open text prompt "Which region?", then the user selects the TASK-1.2 lead thread, sends the message "Just looking." there, and selects the workflow thread again
+   - **THEN** the notification log has entries that contain "Approve design: A" and "Which region?" whose `sessionRef` is the workflow thread and whose title is the workflow thread's title, and no entry whose `sessionRef` is the lead
+   - **AND** while the lead thread is selected it shows no `[data-question-card]` and no dialog, the lead's sidebar row does not have `data-sidebar-indicator` "waiting", and the workflow thread's row has `data-sidebar-indicator` "waiting"
+   - **AND** after the message is sent and the lead thread is left, both cards are still open in the lead's pending cards
+   - **AND** after the user confirms the card and answers the text prompt in the workflow thread, the workflow thread's row no longer has `data-sidebar-indicator` "waiting"
+   - The Verified by line stays as it is.
+4. Requirement "A workflow lead's safe pull request is merged without a card", scenario "A workflow lead's ready, green pull request is merged with no card, and a blocked one is not" (F2). In WHEN, "whose run settles twice" becomes "whose run settles twice, and once more after its session is reopened". The THEN line keeps "got exactly one `merge-approved` message".
+5. Requirement "Finished leads are archived with their workers" (F7, F8). New text: "When the runner finds a subtask merged and its lead's task state at done with no outcome or with outcome completed, it SHALL archive the lead's workers and then the lead, as the sidebar's Archive does, without a card, and save that it did. It SHALL archive the lead only while it is idle and never stop it. A failed archive SHALL be tried again on a later run. Each lead is archived at most once. Closed or failed leads SHALL NOT be archived. Nothing SHALL be deleted." Add this scenario:
+
+   ```md
+   #### Scenario: A lead archive that fails or finds the lead busy is tried again later
+
+   - **WHEN** the runner runs twice over a workflow with TASK-1.2 and TASK-1.3 merged, each lead at done with no outcome and with one worker, through the real workspace owner over a fake store whose guarded idle archive fails once with "write failed" for TASK-1.2's lead, and whose TASK-1.3 lead starts a run while TASK-1.3's worker is being archived in the first run
+   - **THEN** after the first run TASK-1.2's lead is not archived and its subtask is not marked; after the second run it is archived and marked
+   - **AND** TASK-1.3's lead was never stopped, is not archived and is not marked, and its worker is archived
+   - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-archive.spec.ts -g "a lead archive that fails or finds the lead busy is tried again later"`
+   ```
+
+6. New requirement (F1, F3):
+
+   ```md
+   ### Requirement: Only pi-gui makes a thread a workflow lead
+
+   pi-gui SHALL treat a thread as a workflow lead, for its cards, its notifications and its flag, exactly when a workflow names it as a subtask's lead, from before its first run. Only pi-gui SHALL set the flag `pi-gui-workflow-lead`: a thread started with it in its requested flags, and a fork of a lead, SHALL NOT get it.
+
+   #### Scenario: A lead belongs to its workflow before its first run
+
+   - **WHEN** a runner starts TASK-1.2's lead and the brief to that lead never finishes queueing
+   - **THEN** while it waits, the saved record of TASK-1.2 has no lead, and the board state published before the brief was sent names that lead on TASK-1.2
+   - **AND** in that published state the lead's cards are shown in no thread but the workflow thread, and the notification target of a confirm card of the lead is the workflow thread
+   - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a lead belongs to its workflow before its first run"`
+
+   #### Scenario: Only a real workflow lead gets the workflow lead flag
+
+   - **WHEN** flags are resolved for a new thread that asks for `pi-gui-workflow-lead` "wf-1", flags are copied for a fork of a thread whose saved flags hold it, and flags for opening are made for a thread whose saved flags hold it but that no workflow names as a lead, for a lead that a workflow with thread "wf-1" names, and for that lead with the lifecycle built-in turned off
+   - **THEN** only the flags for opening the named lead with the lifecycle on hold `pi-gui-workflow-lead`, with the value "wf-1"
+   - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-lead-flag.spec.ts -g "only a real workflow lead gets the workflow lead flag"`
+   ```
