@@ -543,7 +543,9 @@ await test("only a question left open when its session closes stays marked", asy
     await pending;
     await h.untilMarks(`${c.name} unmarked`, (ids) => !ids.includes(request.requestId));
   }
-  h.ui().select("Left open", ["A", "B"]).catch(() => {});
+  h.ui()
+    .select("Left open", ["A", "B"])
+    .catch(() => {});
   const open = await h.nextQuestion(seen);
   await h.untilMarks("left open marked", (ids) => ids.includes(open.requestId));
   await h.driver.closeSession(h.ref);
