@@ -390,3 +390,34 @@ test("a missing, blank, too long or misplaced summary is refused", async () => {
     t.done();
   }
 });
+
+test("entering done as merged stores the pull request", async () => {
+  const t = await setup({
+    state: "MERGED",
+    number: 7,
+    title: "Ship it",
+    url: "https://github.com/o/r/pull/7",
+  });
+  try {
+    writeState(t.wt, { stage: "monitor", taskName: "drop it" });
+    await t.call({ stage: "done", summary: "Merged." });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      summary: "Merged.",
+      pullRequest: { number: 7, title: "Ship it", url: "https://github.com/o/r/pull/7" },
+    });
+
+    writeState(t.wt, { stage: "build", taskName: "drop it", pullRequest: { number: 7 } });
+    t.setGh("none");
+    await t.call({ stage: "done", outcome: "completed", reason: "why", summary: "Done." });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      outcome: "completed",
+      summary: "Done.",
+    });
+  } finally {
+    t.done();
+  }
+});

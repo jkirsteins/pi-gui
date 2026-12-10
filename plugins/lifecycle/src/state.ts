@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Exec } from "./exec.ts";
+import { toPullRequest, type PullRequest } from "./recap.ts";
 import { isStage, type Stage } from "./stages.ts";
 
 export interface TaskState {
@@ -29,6 +30,8 @@ export interface TaskState {
   mergeReady?: boolean;
   /** The lead's recap for the merge and archive cards. */
   summary?: string;
+  /** The pull request read when the task entered done as merged. */
+  pullRequest?: PullRequest;
 }
 export interface Checkout {
   /** Top folder of this checkout. */
@@ -67,6 +70,7 @@ export function readState(root: string): TaskState | undefined {
       unknown
     >;
     if (!isStage(raw.stage)) return undefined;
+    const pullRequest = toPullRequest(raw.pullRequest);
     return {
       stage: raw.stage,
       ...(typeof raw.taskName === "string" ? { taskName: raw.taskName } : {}),
@@ -78,6 +82,7 @@ export function readState(root: string): TaskState | undefined {
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
       ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+      ...(pullRequest ? { pullRequest } : {}),
     };
   } catch {
     return undefined;

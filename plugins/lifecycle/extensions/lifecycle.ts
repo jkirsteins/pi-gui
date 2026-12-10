@@ -42,8 +42,9 @@ import {
   reviewEntry,
   specFingerprint,
   type GateResult,
+  type MergedGate,
 } from "../src/gates.ts";
-import { RECAP_LIMIT, readPullRequest, recapBody, type PullRequest } from "../src/recap.ts";
+import { RECAP_LIMIT, recapBody, type PullRequest } from "../src/recap.ts";
 import { editAllowed, isChangeSpec } from "../src/guard.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
@@ -615,14 +616,6 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
   let archiveCardOpen = false;
 
-  async function viewPullRequest(root: string): Promise<PullRequest | undefined> {
-    const result = await nodeExec("gh", ["pr", "view", "--json", "number,title,url"], {
-      cwd: root,
-      timeoutMs: 30_000,
-    });
-    return result.code === 0 ? readPullRequest(result.stdout) : undefined;
-  }
-
   // The card is not awaited here: waiting would keep the run going while the user decides.
   pi.on("agent_settled", async (event, ctx) => {
     if (event.aborted || !ctx.hasUI || archiveCardOpen) return;
@@ -641,8 +634,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     archiveCardOpen = true;
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
-    const pr = state.outcome === undefined ? await viewPullRequest(root) : undefined;
-    const body = recapBody(readState(root) ?? state, pr);
+    const body = recapBody(state, state.pullRequest);
     void ctx.ui
       .select(questionTitle(ARCHIVE_QUESTION, body), [ARCHIVE_OPTION, KEEP_OPTION])
       .then((answer) => {
@@ -791,7 +783,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     p: Place,
     stage: Stage,
     state: TaskState,
-  ): Promise<GateResult | undefined> {
+  ): Promise<MergedGate | undefined> {
     const root = p.checkout.root;
     const needChange = (): GateResult => ({
       ok: false,
@@ -1173,6 +1165,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
       }
       next.outcome = input.outcome;
+      delete next.pullRequest;
       if (reason) endingReason = reason;
     } else {
       const skip = transitionError(current.stage, target);
@@ -1190,6 +1183,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (gate) {
         report.push(gateText(`Script gate into ${target}`, gate));
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+      }
+      if (target === "done" && !closing) {
+        if (gate?.pr) next.pullRequest = gate.pr;
+        else delete next.pullRequest;
       }
       if (target === "build" && next.kind === "plan") {
         // The whole plan is the card's message; the card scrolls, so no tabs and no model check.

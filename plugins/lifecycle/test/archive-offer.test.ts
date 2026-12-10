@@ -29,8 +29,7 @@ interface Thread {
   outcome?: "closed" | "completed";
   hasUI?: boolean;
   summary?: string;
-  /** What a fake `gh` prints; the fake exits 1 when this is not given. */
-  gh?: string;
+  pullRequest?: { number: number; title?: string; url?: string };
 }
 
 function repo(): { primary: string; worktree: string } {
@@ -68,14 +67,14 @@ async function startThread(thread: Thread) {
       taskName: "Task",
       ...(thread.outcome ? { outcome: thread.outcome } : {}),
       ...(thread.summary ? { summary: thread.summary } : {}),
+      ...(thread.pullRequest ? { pullRequest: thread.pullRequest } : {}),
     }),
   );
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-offer-gh-")));
   const ghLog = join(bin, "calls.log");
-  writeFileSync(join(bin, "reply.json"), thread.gh ?? "");
   writeFileSync(
     join(bin, "gh"),
-    `#!/bin/sh\necho "$@" >> "${ghLog}"\n${thread.gh === undefined ? "exit 1" : `cat "${join(bin, "reply.json")}"`}\n`,
+    `#!/bin/sh\necho "$@" >> "${ghLog}"\necho '{"number":99,"title":"From gh","url":"https://github.com/o/r/pull/99"}'\n`,
   );
   chmodSync(join(bin, "gh"), 0o755);
   const handlers = new Map<string, Handler[]>();
@@ -237,41 +236,37 @@ test("a lead whose task was closed without merging is offered the archive", asyn
 });
 
 test("the archive card shows how the task ended, its facts and the summary", async () => {
-  const pr = '{"number":21,"title":"Ship it","url":"https://github.com/o/r/pull/21"}';
   const bodyOf = (question: string) => question.split("\n").slice(1).join("\n");
-
-  const merged = await startThread({ role: "lead", summary: "Merged it.", gh: pr });
-  await merged.settle();
-  const closed = await startThread({
+  const merged = await startThread({
     role: "lead",
-    outcome: "closed",
-    summary: "Dropped.",
-    gh: pr,
+    summary: "Merged it.",
+    pullRequest: { number: 21, title: "Ship it", url: "https://github.com/o/r/pull/21" },
   });
-  await closed.settle();
-  const failing = await startThread({ role: "lead", summary: "Merged it." });
-  await failing.settle();
+  const completed = await startThread({ role: "lead", outcome: "completed", summary: "Found it." });
+  const closed = await startThread({ role: "lead", outcome: "closed", summary: "Dropped." });
+  for (const t of [merged, completed, closed]) await t.settle();
 
-  for (const t of [merged, closed, failing]) {
+  for (const t of [merged, completed, closed]) {
     assert.equal(t.cards.length, 1);
-    assert.equal(t.cards[0].question.split("\n")[0], ARCHIVE_QUESTION);
+    assert.equal(t.cards[0].question.split("\n")[0], "Task done. Archive this thread?");
     assert.deepEqual(t.cards[0].options, ["Archive task", "Keep open"]);
+    assert.equal(t.ghCalls(), "");
   }
   const first = bodyOf(merged.cards[0].question);
-  assert.match(
+  assert.ok(
+    first.includes("- **Pull request:** [#21 Ship it](https://github.com/o/r/pull/21)"),
     first,
-    /- \*\*Pull request:\*\* \[#21 Ship it\]\(https:\/\/github\.com\/o\/r\/pull\/21\)/,
   );
-  assert.match(first, /- \*\*Ended as:\*\* Merged/);
-  assert.match(first, /Merged it\./);
+  assert.ok(first.includes("- **Ended as:** Merged"), first);
+  assert.ok(first.includes("Merged it."), first);
 
-  const second = bodyOf(closed.cards[0].question);
-  assert.match(second, /- \*\*Ended as:\*\* Closed/);
-  assert.match(second, /Dropped\./);
+  const second = bodyOf(completed.cards[0].question);
+  assert.ok(second.includes("- **Ended as:** Completed"), second);
+  assert.ok(second.includes("Found it."), second);
   assert.doesNotMatch(second, /Pull request/);
-  assert.equal(closed.ghCalls(), "");
 
-  const third = bodyOf(failing.cards[0].question);
-  assert.match(third, /- \*\*Ended as:\*\* Merged/);
+  const third = bodyOf(closed.cards[0].question);
+  assert.ok(third.includes("- **Ended as:** Closed"), third);
+  assert.ok(third.includes("Dropped."), third);
   assert.doesNotMatch(third, /Pull request/);
 });

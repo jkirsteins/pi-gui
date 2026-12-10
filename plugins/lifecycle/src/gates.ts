@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
+import { readPullRequest, type PullRequest } from "./recap.ts";
 import { parseChange } from "./spec.ts";
 import { planPath, taskDir } from "./state.ts";
 
@@ -204,16 +205,23 @@ export function reviewClear(root: string): GateResult {
   return result(open.map((line) => `Open blocking finding: ${line.replace(unchecked, "")}`));
 }
 
-export async function merged(root: string, exec: Exec): Promise<GateResult> {
-  const pr = await exec("gh", ["pr", "view", "--json", "state"], { cwd: root });
+export interface MergedGate extends GateResult {
+  /** The pull request the check read, for the archive card's recap. */
+  pr?: PullRequest;
+}
+
+export async function merged(root: string, exec: Exec): Promise<MergedGate> {
+  const pr = await exec("gh", ["pr", "view", "--json", "state,number,title,url"], { cwd: root });
   const state = prState(pr.stdout);
-  return result(
+  const gate = result(
     state === "MERGED"
       ? []
       : [
           `The pull request is not merged (state: ${state || "unknown"}). It is merged by the user, or by the lead when the user says so.`,
         ],
   );
+  const read = pr.code === 0 ? readPullRequest(pr.stdout) : undefined;
+  return read ? { ...gate, pr: read } : gate;
 }
 
 /** A task may be closed without merging when its pull request is closed or the branch never had one. */
