@@ -17,31 +17,61 @@ Every request to save UI state SHALL go through one scheduler. A save SHALL run 
 - **AND** the main summaries that cover the time from the first key press to 2 s after the text reached `ui-state.json` count at least 1 and at most 2 `ui-state.write` calls
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "typing 50 characters saves ui state at most twice"`
 
+#### Scenario: A burst saves at least once per second and spaced requests save 250 ms after each
+
+- **WHEN** the save scheduler runs on a test clock and gets a save request every 100 ms from 0 ms to 2,900 ms, and later three requests at 10,000 ms, 10,400 ms and 10,800 ms
+- **THEN** the burst saves exactly at 1,000 ms, 2,000 ms and 3,000 ms
+- **AND** the three spaced requests save exactly at 10,250 ms, 10,650 ms and 11,050 ms
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/save-scheduler.spec.ts -g "a burst saves at least once per second and spaced requests save 250 ms after each"`
+
+#### Scenario: Only the listed places save at once
+
+- **WHEN** the TypeScript files under `apps/desktop/electron/` are parsed, and every call of `persistUiState`, `persistUiStateFile`, `writePersistedUiState` and `orchestrationChildStore.save` is listed with the name of the method, function or class field that contains it
+- **THEN** `persistUiState` is called exactly once each in `flushPersistence`, the `uiStateSaveScheduler` field, the `DesktopAppStore` constructor (the orchestration owner's host), `sendMessageToThreadToolResult` and `sendChildNotice`
+- **AND** `persistUiStateFile` is called exactly once each in `saveTaskWorkbenchTemplate`, `setBuiltinExtensionEnabled` and `setBundledMcpServerEnabled`
+- **AND** `writePersistedUiState` is called exactly once each in `persistUiState`, `persistUiStateFile` and `initializeInternal`, and `orchestrationChildStore.save` exactly once each in `persistUiState` and `initializeInternal`
+- **AND** there is no other call of these four
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ui-state-save-callers.spec.ts -g "only the listed places save ui state at once"`
+
+#### Scenario: A save waits for child writes still in flight
+
+- **WHEN** a test holds a child store's file write for one child and starts more saves of that child while the write is held
+- **THEN** a save of a newer value started during the hold leaves the newer value in the file after the release
+- **AND** a save of an unchanged copy started during the hold does not resolve before the held write finishes, and then returns no ids
+- **AND** when the held write fails, the saves that waited for it reject with its error, and the next save of that child writes it again
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-child-store.spec.ts -g "a save waits for child writes still in flight"`
+
 #### Scenario: Drafts, settings and child changes survive a quit right after the change
 
 - **WHEN** the user data holds a parent thread, a child thread and a child-store file that links the child to the parent, and the user renames the child thread from the sidebar, types "draft survives restart" into the parent's composer, collapses the sidebar, and the app quits at once without waiting
 - **THEN** after a restart the parent's composer shows "draft survives restart", the sidebar is collapsed, and `orchestrationChildren` in the app state has the child with its new title
+- **AND** after the quit and before the restart, the child's file in the child store holds the title "Renamed child"
 - **AND** `ui-state.json` has no `orchestrationChildren` field
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "drafts, settings and child changes survive a quit right after the change"`
 
 ### Requirement: Orchestration children are saved one file per child, and only when they change
 
-The app SHALL keep orchestration children in `<userData>/orchestration-children/`, one file `<encoded child id>.json` per child, holding compact JSON `{"version":1,"child":...}`. A save SHALL write only the files of children whose saved form changed since the last save or load. It SHALL NOT serialize the other children. A damaged child file SHALL be read from its `.bak` when the backup is valid, and SHALL never be overwritten when no usable backup exists.
+The app SHALL keep each orchestration child in `<userData>/orchestration-children/<encoded child id>.json` as compact JSON `{"version":1,"child":...}`. A save SHALL write and serialize only the children whose saved form changed since the last save or load. A file that cannot be parsed, or is missing while its `.bak` exists, SHALL be read from a valid `.bak`. A file that parses but is not a valid child, or has no usable backup, SHALL make loading fail with an error naming it and stay unchanged.
 
 #### Scenario: A save writes only the children that changed
 
-- **WHEN** a child store in an empty folder saves 270 generated children of about 55 KB each, then saves deep copies of the same children, then saves copies in which one child's last evidence entry has a new status
+- **WHEN** a child store in an empty folder saves 270 generated children of about 55 KB each, then saves deep copies of the same children, then saves copies in which one child's last evidence entry has a new status, then saves those copies again with an empty `command` added to one evidence entry of another child
 - **THEN** the first save returns all 270 ids and writes 270 files, each one line of compact JSON with `version` 1
 - **AND** the second save returns no ids and changes no file
 - **AND** the third save returns only that child's id, and only that child's file has a new inode
+- **AND** the second save serializes no child and the third save serializes only the changed child
+- **AND** during the second and third saves the store reads no file in its folder, neither a child file nor a `.bak`
+- **AND** the fourth save returns no ids and changes no file, because the saved form leaves an empty `command` out
 - **AND** a new store that loads the folder returns the 270 children as last saved, newest first by `createdAt`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-child-store.spec.ts -g "a save writes only the children that changed"`
 
 #### Scenario: A damaged child file is recovered from its backup or left unchanged
 
-- **WHEN** one store folder holds a child file with invalid JSON and a valid `.bak`, and another store folder holds a child file with invalid JSON and no `.bak`
+- **WHEN** one store folder holds a child file with invalid JSON and a valid `.bak`, a second folder holds a child file with invalid JSON and no `.bak`, a third folder holds only a valid `.bak` of a child file, and a fourth folder holds a child file that is valid JSON but not a valid child, and a valid `.bak`
 - **THEN** loading the first folder returns the child from the `.bak`, and the next save of a change to that child keeps the damaged bytes in a `.corrupt.<id>` file next to it
 - **AND** loading the second folder fails with an error that names the file, and the file's bytes are unchanged
+- **AND** loading the third folder returns the child from the `.bak`
+- **AND** loading the fourth folder fails with an error that names the file, and both of its files are unchanged
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-child-store.spec.ts -g "a damaged child file is recovered from its backup or left unchanged"`
 
 ### Requirement: Children in an older ui-state.json move into the child store
@@ -50,10 +80,11 @@ When `ui-state.json` holds `orchestrationChildren`, startup SHALL write each chi
 
 #### Scenario: Children in an older ui-state file move into the child store
 
-- **WHEN** the user data holds a pretty-printed version 19 `ui-state.json` with a draft and three orchestration children A, B and C, where A has the goal "Legacy goal", and the child store already holds A with the goal "Stored goal", and the app starts, quits and starts again
-- **THEN** after the first run `ui-state.json` is version 19, has the draft and has no `orchestrationChildren` field, and the child store holds files for A, B and C
+- **WHEN** the user data holds a pretty-printed version 19 `ui-state.json` with a draft and three orchestration children A, B and C, where A has the goal "Legacy goal", and the child store already holds A with the goal "Stored goal"; the app starts once while the child store folder is read-only; then the folder is made writable, and the app starts, quits and starts again
+- **THEN** the read-only start shows a startup diagnostic that the legacy UI state could not be fully migrated, `ui-state.json` still equals the seeded bytes, and no `ui-state.pre-child-store.*.json` file exists
+- **AND** after the first writable start `ui-state.json` is version 19, has the draft and has no `orchestrationChildren` field, and the child store holds files for A, B and C
 - **AND** exactly one `ui-state.pre-child-store.*.json` file exists and its bytes equal the seeded `ui-state.json`
-- **AND** after the second start the app state holds A with the goal "Stored goal", and B and C with their seeded goals, and the draft is restored
+- **AND** after the restart the app state holds A with the goal "Stored goal", and B and C with their seeded goals, and the draft is restored
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "children in an older ui-state file move into the child store"`
 
 ### Requirement: UI state writes are compact and validate the saved file once
@@ -62,7 +93,8 @@ When `ui-state.json` holds `orchestrationChildren`, startup SHALL write each chi
 
 #### Scenario: ui-state is compact and later writes do not read the saved file
 
-- **WHEN** `writePersistedUiState` writes a state with the draft "first" to a new path, the test then replaces that file and its `.bak` with invalid JSON, and `writePersistedUiState` writes a state with the draft "second" to the same path
-- **THEN** the second write succeeds
-- **AND** the file parses to version 19 with the draft "second", and its text is one line followed by a newline
+- **WHEN** `ui-state.json` already holds valid version 19 data, and `writePersistedUiState` writes a state with the draft "first", then "second", then "third" to it, while the test counts reads of the file and of its `.bak`
+- **THEN** the first write reads the saved file
+- **AND** the second and third writes read neither the file nor its `.bak`
+- **AND** the file parses to version 19 with the draft "third", and its text is one line followed by a newline
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/persisted-data.spec.ts -g "ui-state is compact and later writes do not read the saved file"`

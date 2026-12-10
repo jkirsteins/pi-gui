@@ -8,11 +8,16 @@ TASK-276 explained why saves rose 4x after TASK-147: mostly 4x more work per hou
 
 ## What Changes
 
-- Orchestration children move out of `ui-state.json` into their own store: one file per child under `<userData>/orchestration-children/`. A save writes only the children whose saved form changed since the last save.
-- On the first start after the update, children found in `ui-state.json` move into the child store. `ui-state.json` is then written without them. An exact copy of the old file is kept as `ui-state.pre-child-store.<id>.json`. No child data is lost and nothing is capped. `ui-state.json` keeps version 19. An older build can still read it; it just shows no children.
-- One save scheduler for every caller: 250 ms after the last request, and at most 1 s after the first request of a burst. `refreshState`, the settings setters, attachments, run events and orchestration updates all use it. Only six places still save at once, each for a stated reason (design D4). Quit still flushes the pending save.
-- After the first validated write of a file in a process, later writes of that file do not read and parse it again.
-- `ui-state.json` and the child files are written as compact JSON, not pretty-printed.
+Each bullet names the scenario that checks it.
+
+- Orchestration children move out of `ui-state.json` into their own store: one compact JSON file per child under `<userData>/orchestration-children/`. A save writes and serializes only the children whose saved form changed since the last save or load ("A save writes only the children that changed").
+- On the first start after the update, each child found in `ui-state.json` and not yet in the child store is written to the store. Only then is `ui-state.json` written without the children. An exact copy of the old file is kept as `ui-state.pre-child-store.<id>.json`. When a child is in both places, the store wins. `ui-state.json` keeps version 19 ("Children in an older ui-state file move into the child store").
+- One save scheduler: a save runs 250 ms after the last request, and at most 1 s after the first request of a burst ("A burst saves at least once per second and spaced requests save 250 ms after each", "Typing 50 characters saves UI state at most twice").
+- Only six places save at once, each for a stated reason (design D4 and R1.3): quit, three settings saves that roll back on failure (they write only `ui-state.json`), and two child-notice saves. Every other caller uses the scheduler ("Only the listed places save at once").
+- A save waits for child writes still in flight, and reports their failure. So quit writes every pending change ("A save waits for child writes still in flight", "Drafts, settings and child changes survive a quit right after the change").
+- A child file that cannot be parsed, or that is missing while its `.bak` exists, is read from its `.bak`. A child file that parses but is not a valid child, or that has no usable backup, makes loading fail and is left unchanged, as for `ui-state.json` ("A damaged child file is recovered from its backup or left unchanged").
+- After the first write of `ui-state.json` or of a child file in a process, later writes of that file do not read it again ("ui-state is compact and later writes do not read the saved file", "A save writes only the children that changed").
+- `ui-state.json` and the child files are compact JSON, not pretty-printed ("ui-state is compact and later writes do not read the saved file", "A save writes only the children that changed").
 
 Out of scope: caps or pruning of evidence, startup parse time (TASK-255), renderer work, and two problems found during design: the stale `queued` child status (follow-up TASK-281.6) and the `structuredClone` of all children on each orchestration projection (follow-up TASK-281.5).
 
@@ -30,10 +35,10 @@ None.
 
 | Backlog criterion | Covered by |
 | --- | --- |
-| 1. Typing 50 characters causes at most 2 UI state writes | Scenario "Typing 50 characters saves UI state at most twice" |
-| 2. UI state written while running is restored after a restart, with drafts | Scenarios "Drafts, settings and child changes survive a quit right after the change" and "Children in an older ui-state.json move into the child store" |
-| 3. No synchronous file I/O on the main thread | File I/O was already async. Reworded as measurable work: "A save writes only the children that changed" and "Later writes do not read the saved file again" |
-| 4. ui-state.write own time per hour at least 10x lower than jk in the scripted lag workload Replaced by user decision (design D9): it is not checkable as a command. Covered instead by "Typing 50 characters saves UI state at most twice" and "A save writes only the children that changed". |
+| 1. Typing 50 characters causes at most 2 UI state writes | "Typing 50 characters saves UI state at most twice" |
+| 2. UI state written while running is restored after a restart, with drafts | "Drafts, settings and child changes survive a quit right after the change" and "Children in an older ui-state file move into the child store" |
+| 3. No synchronous file I/O on the main thread | File I/O was already async. Reworded as measurable work: "A save writes only the children that changed" and "ui-state is compact and later writes do not read the saved file" |
+| 4. ui-state.write own time per hour at least 10x lower than jk in the scripted lag workload | Replaced by user decision (design D9), because it is not checkable as a command. Covered instead by "Typing 50 characters saves UI state at most twice" and "A save writes only the children that changed" |
 
 ## Impact
 
