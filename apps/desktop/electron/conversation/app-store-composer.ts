@@ -173,6 +173,7 @@ export interface ConversationOwner {
     options?: { readonly deliverAs?: "steer" | "followUp" },
   ): Promise<DesktopAppState>;
   composerSubmitNeedsSenderView(sessionRef: SessionRef | undefined, textInput: string): boolean;
+  waitForComposerCommands(sessionRef: SessionRef | undefined, textInput: string): Promise<void>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
    * to the thread or taken from the composer, and the driver refuses anything that is not an
@@ -237,6 +238,18 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
             store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)),
           )
         : text.trimStart().startsWith("/"),
+    waitForComposerCommands: async (sessionRef, text) => {
+      if (
+        !sessionRef ||
+        !text.trim().startsWith("/") ||
+        !store.sessionFromState(sessionRef) ||
+        store.mcpSendBlock(sessionRef) ||
+        store.conversationState.sessionCommandsBySession.has(sessionKey(sessionRef))
+      ) {
+        return;
+      }
+      await store.ensureSessionReady(sessionRef, { refreshCommands: true });
+    },
     submitComposerToSession: (sessionRef, text, attachments, options) =>
       submitComposerToSession(store, sessionRef, text, attachments, options),
     setSessionModel: (target, provider, modelId) =>

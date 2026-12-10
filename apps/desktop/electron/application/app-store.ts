@@ -1556,6 +1556,10 @@ export class DesktopAppStore {
     return this.conversationOwner.composerSubmitNeedsSenderView(sessionRef, textInput);
   }
 
+  waitForComposerCommands(sessionRef: SessionRef | undefined, textInput: string): Promise<void> {
+    return this.conversationOwner.waitForComposerCommands(sessionRef, textInput);
+  }
+
   async runExtensionCommand(sessionRef: SessionRef, command: string): Promise<DesktopAppState> {
     return this.conversationOwner.runExtensionCommand(sessionRef, command);
   }

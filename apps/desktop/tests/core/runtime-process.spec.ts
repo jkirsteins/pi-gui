@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   commitAllInGitRepo,
+  clickSession,
   createNamedThread,
   desktopShortcut,
   getDesktopState,
@@ -1628,6 +1629,56 @@ test("a slash command sent while pi starts runs once it is ready", async () => {
     await rm(startGate);
     await expect.poll(runs).toBe(1);
     await expect(composer).toHaveValue("");
+    await expect(status(rig.window)).toHaveCount(0);
+    expect(await runs()).toBe(1);
+  } finally {
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("window actions work while a slash command waits for pi to start", async () => {
+  test.setTimeout(150_000);
+  const first = await setUp();
+  const { userDataDir, dir, workspacePath } = first;
+  try {
+    await createNamedThread(first.window, "Wait B");
+    await createNamedThread(first.window, "Wait A");
+  } finally {
+    await tearDown(first);
+  }
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  await writeFile(startGate, "");
+  const rig = await setUp({
+    userDataDir,
+    dir,
+    workspacePath,
+    env: { PI_APP_TEST_RUNTIME_START_GATE: startGate },
+  });
+  const runs = async () =>
+    (await readFile(rig.file("command-runs.log"), "utf8").catch(() => ""))
+      .split("\n")
+      .filter(Boolean).length;
+  try {
+    await expect(rig.window.locator(".chat-header__title")).toHaveText("Wait A");
+    const composer = rig.window.getByTestId("composer");
+    await composer.fill("/record-run");
+    await composer.press("Enter");
+    await expect(status(rig.window)).toContainText("Starting pi...");
+    // Settings opens before B is selected: selecting B holds the window queue until pi
+    // starts (TASK-281.8).
+    await rig.window.keyboard.press(desktopShortcut(","));
+    await expect(rig.window.getByTestId("settings-surface")).toBeVisible({ timeout: 5_000 });
+    await rig.window.keyboard.press("Escape");
+    await clickSession(rig.window, "Wait B");
+    await expect(rig.window.locator(".chat-header__title")).toHaveText("Wait B", {
+      timeout: 5_000,
+    });
+    expect(existsSync(startGate)).toBe(true);
+    expect(await runs()).toBe(0);
+    await rm(startGate);
+    await expect.poll(runs).toBe(1);
+    await selectSession(rig.window, "Wait A");
     await expect(status(rig.window)).toHaveCount(0);
     expect(await runs()).toBe(1);
   } finally {

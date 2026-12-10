@@ -132,6 +132,7 @@ type ConversationOwner = Pick<
   | "updateComposerDraft"
   | "submitComposer"
   | "composerSubmitNeedsSenderView"
+  | "waitForComposerCommands"
   | "runExtensionCommand"
   | "reportExtensionActionFailure"
   | "getSessionTree"
@@ -1078,7 +1079,7 @@ export function registerDesktopIpc({
   );
   ipcMain.handle(
     desktopIpc.submitComposer,
-    (event, rawText: unknown, rawOptions: unknown, rawStamp: unknown) => {
+    async (event, rawText: unknown, rawOptions: unknown, rawStamp: unknown) => {
       const target = windows.targetForSender(event.sender);
       const text = expectString(rawText, "text");
       const options = expectOptionalDeliverOptions(rawOptions);
@@ -1088,6 +1089,9 @@ export function registerDesktopIpc({
           expectOptionalComposerSendStamp(rawStamp),
           sessionKey(target),
         );
+      // A slash command waits for its thread's commands outside the window queue, so a starting
+      // pi never freezes other window actions and the choice below is made with known commands.
+      await owners.conversation.waitForComposerCommands(target, text);
       // Ordinary prompts, skills and prompt templates target a captured session and may await
       // the entire turn. Keep that wait outside the window queue so selection and other windows
       // stay usable. Local and extension commands can change selection (for example an
