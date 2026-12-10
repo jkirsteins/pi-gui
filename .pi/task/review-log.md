@@ -1,3 +1,9 @@
+# Review of PR #83 at 427b4c7bf6ee385e8280f6038f0e1a97eae421d9
+
+- [ ] NOTE: openspec/changes/hide-dock-icon-in-background-tests/design.md:47 says pushes run the macOS shards, but `.github/workflows/ci.yml` only triggers push CI on `main`, not on `jk` or the PR branch. Both Dock checks skip in Linux PR CI; the local macOS checks are the evidence for this PR.
+
+Reviewed the full `gh pr diff 83` and both Verified-by commands against their WHEN/THEN. Ran `gh pr view 83 --json headRefOid`, `git rev-parse HEAD`, stable patch ID comparison against `git diff origin/jk...HEAD` (matches), and `git diff --check origin/jk...HEAD` (passed). Traced first-window readiness and launch environment overrides in the shared test harness. No gate checks rerun. Model: `openai-codex/gpt-6.2-sol`, medium effort, no fallback.
+
 # Review of PR #75 at 892e705dfd39eef9661fb613aa1cfd3b57356592
 
 - [x] BLOCKING: apps/desktop/scripts/lag-probe/workload-cli.test.mjs:61 The smoke verification still runs real Playwright against the developer's shared `apps/desktop/test-results`, so it deletes earlier traces and screenshots before `t.after` runs. The previous smoke test shared this behavior, but the new scenario says the test deletes only its new folder, and root `AGENTS.md` Safety says never to delete screenshots or temp artifacts without approval. Ran `node node_modules/playwright/cli.js test -c apps/desktop/playwright.config.ts apps/desktop/tests/perf/lag-workload.spec.ts` with the unchanged desktop config and a minimal test in scratch: it passed and removed the pre-existing `test-results/prior-run/trace.zip` canary. Run the real CLI verification in an isolated checkout or otherwise isolate its Playwright artifacts. -- Fixed at a8fafd51: the actual CLI with two real Playwright fixture runs left the shared trace untouched and wrote each fixture artifact under its own `run-<n>/playwright/`.
