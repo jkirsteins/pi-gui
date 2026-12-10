@@ -1158,21 +1158,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (target !== "done")
         return text('An outcome goes only with stage "done". The task state is unchanged.');
       const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-      // Repeating the stored outcome at done only refreshes the summary.
-      const refresh = current.stage === "done" && current.outcome === input.outcome;
-      if (!refresh) {
-        if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
-        const gate = await closable(root, nodeExec);
-        if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
-        if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
-      }
+      if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
+      const gate = await closable(root, nodeExec);
+      if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
       next.outcome = input.outcome;
-      delete next.pullRequest;
-      if (reason) endingReason = reason;
+      next.reason = reason;
+      endingReason = reason;
     } else {
       const skip = transitionError(current.stage, target);
       if (skip) return text(skip);
       delete next.outcome;
+      delete next.reason;
     }
 
     // A finished task with an outcome needs the merged gate to become a merged one.

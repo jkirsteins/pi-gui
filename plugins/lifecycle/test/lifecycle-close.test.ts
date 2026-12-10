@@ -143,6 +143,7 @@ test("completing a task without merging moves it to done without a card", async 
       taskName: "look into it",
       outcome: "completed",
       summary: "Found the cause.",
+      reason: "root cause found",
     });
     assert.equal(t.name(), "[Done] look into it");
     assert.match(reply, /root cause found/);
@@ -188,6 +189,7 @@ test("closing a task without merging moves it to done without a card", async () 
       taskName: "drop it",
       outcome: "closed",
       summary: "Dropped.",
+      reason: "fixed elsewhere",
     });
     assert.equal(t.name(), "[Closed] drop it");
     assert.match(reply, /fixed elsewhere/);

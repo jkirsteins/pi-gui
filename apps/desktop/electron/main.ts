@@ -1165,7 +1165,8 @@ app
           if (!result.ok) throw new Error(result.message);
           return result.value;
         },
-        hasWorkflow: (caller) => store.hasWorkflow(caller),
+        workflowOf: (caller) => store.workflowOf(caller),
+        changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>
@@ -1413,6 +1414,15 @@ app
           checkpoints,
           userDataDir: app.getPath("userData"),
           resolveCheckoutPath: (checkoutId) => store.getWorkspacePath(checkoutId),
+          isTaskCheckout: (checkoutId) =>
+            store
+              .snapshot()
+              .workspaces.some(
+                (workspace) =>
+                  workspace.id === checkoutId &&
+                  workspace.kind === "worktree" &&
+                  workspace.usesOpenSpec,
+              ),
           validateTask: (target) =>
             store
               .snapshot()

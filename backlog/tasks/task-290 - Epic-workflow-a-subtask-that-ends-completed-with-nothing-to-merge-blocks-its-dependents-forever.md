@@ -3,9 +3,10 @@ id: TASK-290
 title: >-
   Epic workflow: a subtask that ends "completed" with nothing to merge blocks
   its dependents forever
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-10T05:07:32Z'
+updated_date: '2026-12-10T09:32:49Z'
 labels:
   - orchestration
   - desktop
@@ -34,7 +35,13 @@ Fix direction: count outcome "completed" as merged in the result function (or as
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A subtask whose lead ends at done with outcome completed counts as merged, and its dependents start
-- [ ] #2 A subtask whose lead ends at done with outcome closed still counts as failed and its dependents do not start
-- [ ] #3 The epic-workflow spec scenario for subtask results states both cases
+- [x] #1 A subtask whose lead ends at done with outcome completed counts as merged, and its dependents start
+- [x] #2 A subtask whose lead ends at done with outcome closed still counts as failed and its dependents do not start
+- [x] #3 The epic-workflow spec scenario for subtask results states both cases
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #69 (merge commit 92ea4079), OpenSpec change workflow-lead-handles-unmerged-subtasks (archived). A lead ending "completed" counts as merged, also for records saved "failed" before, so TASK-281 resumes past TASK-274. "closed" and failed starts stay failed and wake the workflow thread once; it asks the user and can use update_epic_plan (satisfied, drop, edges; refuses out-of-date cards). The board shows "Blocked: TASK-X ended without a merge". Workflow messages always go onto the thread's queue, so leads start in parallel. The lifecycle saves the ending reason. Follow-ups: TASK-299, TASK-298.
+<!-- SECTION:FINAL_SUMMARY:END -->

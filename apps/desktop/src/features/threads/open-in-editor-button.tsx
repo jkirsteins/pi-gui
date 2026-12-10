@@ -4,10 +4,9 @@ import type { OpenInEditorState } from "./hooks/use-open-in-editor";
 
 interface OpenInEditorButtonProps {
   readonly state: OpenInEditorState;
-  readonly onOpenFolder: () => void;
 }
 
-export function OpenInEditorButton({ state, onOpenFolder }: OpenInEditorButtonProps) {
+export function OpenInEditorButton({ state }: OpenInEditorButtonProps) {
   const displayLabel = state.loading ? "…" : (state.targetLabel ?? "Folder");
   const label = state.loading
     ? "Looking for editors…"
@@ -92,7 +91,7 @@ export function OpenInEditorButton({ state, onOpenFolder }: OpenInEditorButtonPr
               type="button"
               onClick={() => {
                 state.toggleMenu();
-                onOpenFolder();
+                state.openFolder();
               }}
             >
               <span className="open-in-editor__item-label">Open folder</span>
