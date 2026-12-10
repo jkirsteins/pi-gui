@@ -42,7 +42,7 @@ Pure functions SHALL decide starts and results. A subtask SHALL start only when 
 
 ### Requirement: Each started subtask runs as a normal task lead
 
-The runner SHALL start each subtask as a parentless thread in a new project worktree at the newest `origin` base commit, so it becomes the lead; its first message names the backlog ID. A subtask SHALL have at most one active lead at any time, also across restarts. A new lead SHALL start only after the previous lead has ended and the user approved a retry with `update_epic_plan`; the runner SHALL never start a replacement lead on its own. The runner SHALL run at app start, after a plan approval and every 60 s.
+The runner SHALL start each subtask as a parentless thread in a new project worktree at the newest `origin` base commit, so it becomes the lead. Its first message SHALL name the backlog ID; it SHALL nest under the workflow thread. A subtask SHALL have at most one active lead at any time, also across restarts. A new lead SHALL start only after the previous lead has ended and the user approved a retry with `update_epic_plan`; the runner SHALL never start a replacement lead on its own.
 
 #### Scenario: Leads start in their own worktrees and nest under the workflow
 
@@ -89,7 +89,7 @@ When the runner saves a subtask as failed, or as merged because its lead ended w
 
 ### Requirement: A result is decided on the subtask as it is saved now
 
-The runner SHALL decide and save each subtask's result from the subtask as it is saved at that moment, not from a copy read earlier in the pass. A change saved meanwhile, such as a retry or a failed first message to a lead, SHALL NOT be overwritten, and each ending SHALL be told once.
+The runner SHALL run at app start, after a plan approval and every 60 seconds. In each pass it SHALL decide and save each subtask's result from the subtask as it is saved at that moment, not from a copy read earlier in the pass. A change saved meanwhile, such as a retry or a failed first message to a lead, SHALL NOT be overwritten, and each ending SHALL be told once.
 
 #### Scenario: A change saved during a pass is not overwritten
 
