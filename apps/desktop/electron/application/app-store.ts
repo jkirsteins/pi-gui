@@ -98,10 +98,12 @@ import {
   type ThemePresetId,
   type ThreadGrouping,
   type TranscriptMessage,
+  type TurnSlotSettings,
   type WorkspaceRecord,
   type WorkspaceSessionTarget,
   isThemeMode,
   isThemePresetId,
+  validateTurnSlotSettings,
   type CreateScheduledTaskInput,
   type ScheduledTaskRecord,
   type UpdateScheduledTaskInput,
@@ -222,6 +224,9 @@ import {
 } from "../../contracts/workflows";
 import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
+import { cpus, loadavg } from "node:os";
+import { LoadMonitor } from "../turn-gate/load-monitor";
+import { isLowPriorityBrief, TurnGate, type TurnGateFacts } from "../turn-gate/turn-gate";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
 import {
   readScheduledTasksFile,
@@ -263,6 +268,8 @@ export interface DesktopAppStoreOptions {
   readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
   /** How main reaches the runtime processes that run pi. */
   readonly runtime: DesktopRuntimeOptions;
+  /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
+  readonly turnLoadSampleMs?: number;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
@@ -409,8 +416,24 @@ export class DesktopAppStore {
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
+  /** Decides when an agent-started turn may begin; reads this store's state and never writes it. */
+  private readonly turnGate: TurnGate;
+  private readonly loadMonitor: LoadMonitor;
+  private readonly turnRefs = new Map<string, SessionRef>();
+  private viewedThreads: () => ReadonlySet<string> = () => new Set();
+  private projectedTurnWait = false;
 
   constructor(options: DesktopAppStoreOptions) {
+    this.turnGate = new TurnGate(this.turnGateFacts(), () => {
+      this.emit();
+    });
+    this.loadMonitor = new LoadMonitor({
+      readLoad: () => ({ loadAverage: loadavg()[0] ?? 0, cores: cpus().length }),
+      now: () => performance.now(),
+      timers: { setInterval: (callback, ms) => setInterval(callback, ms), clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout) },
+      sampleEveryMs: options.turnLoadSampleMs,
+      onChange: (high) => this.turnGate.setLoadHigh(high),
+    });
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
     this.sharedMcp = options.sharedMcp;
@@ -473,6 +496,7 @@ export class DesktopAppStore {
         this.emit();
       },
       onProcessLost: (refs, cause) => {
+        for (const sessionRef of refs) this.turnGate.release(sessionKey(sessionRef));
         if (cause !== "stop") {
           // Nobody can answer the dead process's questions, its turns are over, and its queue is
           // handed back to the user: nothing is ever sent again on its own.
@@ -638,6 +662,15 @@ export class DesktopAppStore {
       withSessionError: (sessionRef, error) => this.withSessionError(sessionRef, error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
+      passTurnGate: (sessionRef, starter, onHeld) => {
+        const key = sessionKey(sessionRef);
+        this.turnRefs.set(key, sessionRef);
+        const { held, ready } = this.turnGate.request(key, starter);
+        if (held) onHeld?.();
+        return ready;
+      },
+      releaseTurn: (sessionRef) => this.turnGate.release(sessionKey(sessionRef)),
+      noteQueuedTurn: (messageId, starter) => this.turnGate.noteQueued(messageId, starter),
       describeSession: (sessionRef) => {
         const workspaceEntry = this.state.workspaces.find(
           (entry) => entry.id === sessionRef.workspaceId,
@@ -887,7 +920,9 @@ export class DesktopAppStore {
       updateComposerDraft: (sessionRef, draft) =>
         this.conversationOwner.updateComposerDraft(sessionRef, draft),
       deliverBackgroundInstruction: (sessionRef, text) =>
-        this.conversationOwner.deliverBackgroundInstruction(sessionRef, text),
+        this.conversationOwner.deliverBackgroundInstruction(sessionRef, text, {
+          startedBy: "schedule",
+        }),
       transcriptFor: (sessionRef) =>
         this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
     });
@@ -2088,6 +2123,62 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  /** The driver's question: may this queued message start a turn? */
+  acquireTurnSlot(
+    request: { readonly sessionRef: SessionRef; readonly messageId: string },
+    signal: AbortSignal,
+  ): Promise<void> {
+    const key = sessionKey(request.sessionRef);
+    this.turnRefs.set(key, request.sessionRef);
+    return this.turnGate.acquire(key, request.messageId, signal);
+  }
+
+  releaseTurnSlot(sessionRef: SessionRef): void {
+    this.turnGate.release(sessionKey(sessionRef));
+  }
+
+  /** True while an agent start for the thread waits at the turn gate. */
+  turnStartPending(sessionRef: SessionRef): boolean {
+    return this.turnGate.pending(sessionKey(sessionRef));
+  }
+
+  setViewedThreads(viewed: () => ReadonlySet<string>): void {
+    this.viewedThreads = viewed;
+  }
+
+  /** Test hook: one machine load reading, per CPU core, at a time in milliseconds. */
+  feedTurnLoad(perCore: number, atMs: number): void {
+    this.loadMonitor.feed(perCore, atMs);
+  }
+
+  async setTurnSlotSettings(settings: TurnSlotSettings): Promise<DesktopAppState> {
+    const problem = validateTurnSlotSettings(settings);
+    if (problem) {
+      throw new Error(problem);
+    }
+    await this.initialize();
+    this.state = {
+      ...this.state,
+      turnSlotSettings: { ...settings },
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    this.applyTurnSlotSettings();
+    await this.persistUiState();
+    return this.emit();
+  }
+
+  private applyTurnSlotSettings(notify = true): void {
+    this.loadMonitor.configure(this.state.turnSlotSettings);
+    this.turnGate.setSettings(this.state.turnSlotSettings, notify);
+  }
+
+  async resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
+    await this.initialize();
+    this.turnGate.resume(sessionKey(toSessionRef(target)));
+    return this.emit();
+  }
+
   async setIntegratedTerminalShell(integratedTerminalShell: string): Promise<DesktopAppState> {
     await this.initialize();
     const normalizedShell = integratedTerminalShell.trim();
@@ -3191,6 +3282,7 @@ export class DesktopAppStore {
         ...this.state.notificationPreferences,
         ...persisted.notificationPreferences,
       },
+      turnSlotSettings: persisted.turnSlots ?? this.state.turnSlotSettings,
       integratedTerminalShell:
         persisted.integratedTerminalShell ?? this.state.integratedTerminalShell,
       lastViewedAtBySession: persisted.lastViewedAtBySession ?? {},
@@ -3206,6 +3298,7 @@ export class DesktopAppStore {
       enableTransparency: persisted.enableTransparency ?? this.state.enableTransparency,
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
+    this.applyTurnSlotSettings(false);
 
     this.sessionState.lastViewedAtBySession.clear();
     for (const [key, viewedAt] of Object.entries(persisted.lastViewedAtBySession ?? {})) {
@@ -5174,6 +5267,7 @@ export class DesktopAppStore {
       extensionFlagsByWorkspace: mapToRecord(this.extensionFlagsByWorkspace),
       extensionFlagsBySession: mapToRecord(this.sessionState.extensionFlagsBySession),
       notificationPreferences: this.state.notificationPreferences,
+      turnSlots: this.state.turnSlotSettings,
       disabledBuiltinExtensions:
         this.disabledBuiltinExtensions.size > 0
           ? [...this.disabledBuiltinExtensions].sort()
@@ -5319,7 +5413,10 @@ export class DesktopAppStore {
     // happens to climb back past the renderer's high-water mark. Stamp the
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
-    this.state = this.withRuntimeStatus({ ...this.state, revision: this.publishRevision });
+    this.turnGate.update();
+    this.state = this.withTurnWait(
+      this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+    );
     // Same reasoning as projectStateForView: listeners only read the snapshot or
     // send it over IPC, so it does not need a defensive deep copy.
     const snapshot = this.state;
@@ -5328,6 +5425,62 @@ export class DesktopAppStore {
     });
     this.runtimeRouter.configChanged();
     return snapshot;
+  }
+
+  /** Projects the turn gate's waiting threads onto their records; other rows keep their identity. */
+  private withTurnWait(input: DesktopAppState): DesktopAppState {
+    const waiting = this.turnGate.hasWaiting();
+    if (!waiting && !this.projectedTurnWait) {
+      return input;
+    }
+    this.projectedTurnWait = waiting;
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const reason = this.turnGate.waitReason(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
+        if (reason === session.turnWait) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { turnWait: _previous, ...rest } = session;
+        return reason ? { ...rest, turnWait: reason } : rest;
+      });
+      if (!sessionsChanged) {
+        return workspace;
+      }
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
+  }
+
+  private turnGateFacts(): TurnGateFacts {
+    const sessionOf = (key: string) => {
+      const ref = this.turnRefs.get(key);
+      return ref ? this.sessionFromState(ref) : undefined;
+    };
+    const hasDialog = (key: string) =>
+      (this.sessionState.extensionUiBySession.get(key)?.pendingDialogs.length ?? 0) > 0;
+    return {
+      isRunning: (key) => sessionOf(key)?.status === "running",
+      hasOpenDialog: hasDialog,
+      isViewed: (key) => this.viewedThreads().has(key),
+      isLowPriorityChild: (key) =>
+        this.state.orchestrationChildren.some(
+          (child) =>
+            sessionKey({ workspaceId: child.childWorkspaceId, sessionId: child.childSessionId }) ===
+              key && isLowPriorityBrief(child.goal),
+        ),
+      runningKeys: () =>
+        this.state.workspaces.flatMap((workspace) =>
+          workspace.sessions
+            .filter((session) => session.status === "running")
+            .map((session) => sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
+        ),
+    };
   }
 
   /** Projects each family's runtime status onto its threads. */

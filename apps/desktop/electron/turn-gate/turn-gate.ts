@@ -119,14 +119,18 @@ export class TurnGate {
     return this.requests.some((request) => request.key === key);
   }
 
+  hasWaiting(): boolean {
+    return this.reasons.size > 0;
+  }
+
   waitReason(key: string): TurnWaitReason | undefined {
     return this.reasons.get(key);
   }
 
-  setSettings(settings: TurnSlotSettings): void {
+  setSettings(settings: TurnSlotSettings, notify = true): void {
     this.settings = settings;
     this.walk();
-    this.onChange();
+    if (notify) this.onChange();
   }
 
   setLoadHigh(high: boolean): void {
@@ -166,6 +170,10 @@ export class TurnGate {
   }
 
   private walk(): void {
+    if (this.requests.length === 0 && this.reservations.size === 0) {
+      this.reasons = new Map();
+      return;
+    }
     for (const key of [...this.reservations]) {
       if (this.facts.isRunning(key)) {
         this.reservations.delete(key);
@@ -210,4 +218,10 @@ function abortError(): Error {
   const error = new Error("The turn start was withdrawn");
   error.name = "AbortError";
   return error;
+}
+
+/** Mirrors `parseBrief` in plugins/lifecycle/src/roles.ts: the brief's first line names the role. */
+export function isLowPriorityBrief(goal: string): boolean {
+  const firstLine = goal.split("\n", 1)[0] ?? "";
+  return /^Role:\s*(reviewer|babysitter)\b/i.test(firstLine.replace(/^[>*_`#\- ]+/, ""));
 }

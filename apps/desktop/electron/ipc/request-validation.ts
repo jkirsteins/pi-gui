@@ -23,6 +23,7 @@ import {
   type ThemeMode,
   type ThemePresetId,
   type ThreadGrouping,
+  type TurnSlotSettings,
   type WorkspaceSessionTarget,
   isThreadGrouping,
 } from "../../contracts/desktop-state";
@@ -332,6 +333,25 @@ export function expectNotificationPreferences(value: unknown): Partial<Notificat
     }
   }
   return preferences;
+}
+
+export function expectTurnSlotSettings(value: unknown): TurnSlotSettings {
+  const record = expectRecord(value, "settings");
+  const number = (key: string): number => {
+    const field = record[key];
+    if (typeof field !== "number" || !Number.isFinite(field)) {
+      throw new TypeError(`settings.${key} must be a number`);
+    }
+    return field;
+  };
+  return {
+    capEnabled: expectBoolean(record.capEnabled, "settings.capEnabled"),
+    cap: number("cap"),
+    loadPauseEnabled: expectBoolean(record.loadPauseEnabled, "settings.loadPauseEnabled"),
+    pauseAbove: number("pauseAbove"),
+    resumeBelow: number("resumeBelow"),
+    resumeAfterSeconds: number("resumeAfterSeconds"),
+  };
 }
 
 export function expectCustomProviderConfig(value: unknown): CustomProviderConfig {

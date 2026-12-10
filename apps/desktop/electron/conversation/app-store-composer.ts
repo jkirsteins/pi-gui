@@ -136,6 +136,19 @@ interface ConversationOwnerHost {
   reloadTranscriptFromDriver(sessionRef: SessionRef): Promise<void>;
   publishSelectedTranscriptFor(sessionRef: SessionRef): void;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
+  /**
+   * Resolves when the turn gate lets an agent start in this idle thread begin. `onHeld` runs at
+   * once when the start has to wait.
+   */
+  passTurnGate(
+    sessionRef: SessionRef,
+    starter: "agent" | "schedule",
+    onHeld?: () => void,
+  ): Promise<void>;
+  /** A granted start that did not start a turn. */
+  releaseTurn(sessionRef: SessionRef): void;
+  /** Tells the gate who queued a message, for when the driver asks about it. */
+  noteQueuedTurn(messageId: string, starter: "user" | "agent" | "schedule"): void;
 }
 
 type ComposerStore = ConversationOwnerHost;
@@ -183,7 +196,13 @@ export interface ConversationOwner {
     sessionRef: SessionRef,
     textInput: string,
     attachments: readonly ComposerAttachment[],
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly allowCommands?: boolean },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly allowCommands?: boolean;
+      readonly userSubmit?: boolean;
+      /** Runs at once when the turn gate holds the start. */
+      readonly onHeld?: () => void;
+    },
   ): Promise<DesktopAppState>;
   setSessionModel(
     target: WorkspaceSessionTarget,
@@ -209,6 +228,10 @@ export interface ConversationOwner {
       readonly deliverAs?: "steer" | "followUp";
       /** Queue the message even when the thread is idle; it then starts it. */
       readonly alwaysQueue?: boolean;
+      /** Who starts the turn; a scheduled run is held first when the machine is busy. */
+      readonly startedBy?: "agent" | "schedule";
+      /** Runs at once when the turn gate holds the start. */
+      readonly onHeld?: () => void;
     },
   ): Promise<string | undefined>;
 }
@@ -515,6 +538,7 @@ async function submitComposerToSession(
     readonly allowCommands?: boolean;
     /** Set for the user's own composer submit, never for a message from another agent. */
     readonly userSubmit?: boolean;
+    readonly onHeld?: () => void;
   } = {},
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
@@ -555,7 +579,14 @@ async function submitComposerToSession(
   if (selectedSession?.archivedAt && options.userSubmit !== true) {
     throw new Error(ARCHIVED_THREAD_ERROR);
   }
-  const isRunning = selectedSession?.status === "running";
+  let isRunning = selectedSession?.status === "running";
+  // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
+  let passedTurnGate = false;
+  if (options.userSubmit !== true && !isRunning && !resolvedRuntimeSlashCommand) {
+    await store.passTurnGate(sessionRef, "agent", options.onHeld);
+    passedTurnGate = true;
+    isRunning = store.sessionFromState(sessionRef)?.status === "running";
+  }
   const editingState = store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   try {
@@ -625,6 +656,7 @@ async function submitComposerToSession(
         store.publishSelectedTranscriptFor(sessionRef);
       }
       store.recordUserMessageRecency(sessionRef);
+      store.noteQueuedTurn(nextMessage.id, options.userSubmit === true ? "user" : "agent");
       // Hand the message to the driver before any await: the session may settle meanwhile, and
       // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
       await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages, {
@@ -680,6 +712,7 @@ async function submitComposerToSession(
       markSelectedSessionViewed: false,
     });
   } catch (error) {
+    if (passedTurnGate) store.releaseTurn(sessionRef);
     if (resolvedRuntimeSlashCommand) {
       store.finishRuntimeCommandExecution(sessionRef);
     }
@@ -825,6 +858,8 @@ async function deliverBackgroundInstruction(
     readonly rollbackOnError?: boolean;
     readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
+    readonly startedBy?: "agent" | "schedule";
+    readonly onHeld?: () => void;
   } = {},
 ): Promise<string | undefined> {
   const instruction = text.trim();
@@ -833,12 +868,19 @@ async function deliverBackgroundInstruction(
   }
   if (shellDraftMode(instruction) !== undefined) throw new Error(SHELL_FROM_AGENT_ERROR);
   await store.ensureSessionReady(sessionRef);
-  const session = store.sessionFromState(sessionRef);
+  let session = store.sessionFromState(sessionRef);
   if (!session) {
     throw new Error(`Unknown session: ${sessionRef.workspaceId}:${sessionRef.sessionId}`);
   }
   if (session.archivedAt) {
     throw new Error(ARCHIVED_THREAD_ERROR);
+  }
+  const startedBy = options.startedBy ?? "agent";
+  let passedTurnGate = false;
+  if (session.status !== "running" && !options.alwaysQueue) {
+    await store.passTurnGate(sessionRef, startedBy, options.onHeld);
+    passedTurnGate = true;
+    session = store.sessionFromState(sessionRef) ?? session;
   }
 
   store.recordUserMessageRecency(sessionRef);
@@ -850,10 +892,16 @@ async function deliverBackgroundInstruction(
       mode: options.deliverAs ?? "followUp",
     });
     const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
-    await store.driver.replaceQueuedMessages(
-      sessionRef,
-      toSessionQueuedMessages(nextQueuedMessages),
-    );
+    store.noteQueuedTurn(nextMessage.id, startedBy);
+    try {
+      await store.driver.replaceQueuedMessages(
+        sessionRef,
+        toSessionQueuedMessages(nextQueuedMessages),
+      );
+    } catch (error) {
+      if (passedTurnGate) store.releaseTurn(sessionRef);
+      throw error;
+    }
     await store.refreshState({
       clearLastError: true,
       markSelectedSessionViewed: false,
@@ -875,6 +923,7 @@ async function deliverBackgroundInstruction(
       attachments: [],
     });
   } catch (error) {
+    if (passedTurnGate) store.releaseTurn(sessionRef);
     // A caller that reports the failure and may retry must not leave an undelivered row.
     // A scheduled run keeps it, labelled with the run's error.
     if (!options.rollbackOnError) throw error;

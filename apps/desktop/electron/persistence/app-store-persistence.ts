@@ -11,8 +11,15 @@ import type {
   ThemeMode,
   ThemePresetId,
   ThreadGrouping,
+  TurnSlotSettings,
 } from "../../contracts/desktop-state";
-import { isThemeMode, isThemePresetId, isThreadGrouping } from "../../contracts/desktop-state";
+import {
+  DEFAULT_TURN_SLOT_SETTINGS,
+  isThemeMode,
+  isThemePresetId,
+  isThreadGrouping,
+  validateTurnSlotSettings,
+} from "../../contracts/desktop-state";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
@@ -39,6 +46,7 @@ export interface PersistedUiState {
   /** Flag values each thread's pi session started with, by session key. */
   readonly extensionFlagsBySession?: Record<string, ExtensionFlagValues>;
   readonly notificationPreferences?: Partial<NotificationPreferences>;
+  readonly turnSlots?: TurnSlotSettings;
   /** Names of pi-gui built-in extensions the user switched off. */
   readonly disabledBuiltinExtensions?: readonly string[];
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
@@ -108,6 +116,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     extensionFlagsByWorkspace: toExtensionFlagRecords(candidate.extensionFlagsByWorkspace, true),
     extensionFlagsBySession: toExtensionFlagRecords(candidate.extensionFlagsBySession),
     notificationPreferences: toNotificationPreferences(candidate.notificationPreferences),
+    turnSlots: toTurnSlotSettings(candidate.turnSlots),
     disabledBuiltinExtensions: toStringArray(candidate.disabledBuiltinExtensions),
     bundledMcpServerSwitches: toBooleanRecord(candidate.bundledMcpServerSwitches),
     integratedTerminalShell:
@@ -215,6 +224,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "extensionFlagsByWorkspace",
       "extensionFlagsBySession",
       "notificationPreferences",
+      "turnSlots",
       "disabledBuiltinExtensions",
       "bundledMcpServerSwitches",
       "integratedTerminalShell",
@@ -304,6 +314,20 @@ function validateUiState(value: unknown): Record<string, unknown> {
     );
     for (const key of ["backgroundCompletion", "backgroundFailure", "attentionNeeded"])
       optional(preferences, key, boolean, `notificationPreferences.${key}`);
+  }
+  if (root.turnSlots !== undefined) {
+    const turnSlots = objectRecord(root.turnSlots) ?? fail("turnSlots");
+    const keys = ["capEnabled", "cap", "loadPauseEnabled", "pauseAbove", "resumeBelow", "resumeAfterSeconds"];
+    knownKeys(turnSlots, keys, "turnSlots");
+    for (const key of keys)
+      optional(
+        turnSlots,
+        key,
+        key === "capEnabled" || key === "loadPauseEnabled"
+          ? boolean
+          : (v) => typeof v === "number" && Number.isFinite(v),
+        `turnSlots.${key}`,
+      );
   }
   if (root.appGlobalModelSettings !== undefined) {
     const settings = objectRecord(root.appGlobalModelSettings) ?? fail("appGlobalModelSettings");
@@ -814,6 +838,24 @@ function numberValue(value: unknown): number | undefined {
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+function toTurnSlotSettings(value: unknown): TurnSlotSettings | undefined {
+  const candidate = objectRecord(value);
+  if (!candidate) {
+    return undefined;
+  }
+  const settings = { ...DEFAULT_TURN_SLOT_SETTINGS };
+  const write = <K extends keyof TurnSlotSettings>(key: K, valid: boolean) => {
+    if (valid) (settings as Record<string, unknown>)[key] = candidate[key];
+  };
+  write("capEnabled", typeof candidate.capEnabled === "boolean");
+  write("cap", typeof candidate.cap === "number");
+  write("loadPauseEnabled", typeof candidate.loadPauseEnabled === "boolean");
+  write("pauseAbove", typeof candidate.pauseAbove === "number");
+  write("resumeBelow", typeof candidate.resumeBelow === "number");
+  write("resumeAfterSeconds", typeof candidate.resumeAfterSeconds === "number");
+  return validateTurnSlotSettings(settings) === undefined ? settings : undefined;
 }
 
 function toNotificationPreferences(value: unknown): Partial<NotificationPreferences> | undefined {

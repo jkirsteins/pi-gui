@@ -1160,6 +1160,10 @@ app
       // including one waiting behind another run's capture in the same checkout.
       recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
+      turnGate: {
+        acquire: (request, signal) => store.acquireTurnSlot(request, signal),
+        release: (sessionRef) => store.releaseTurnSlot(sessionRef),
+      },
       views: () => extensionViews,
       orchestration: orchestrationRuntimeBridge,
       scheduledTasks: scheduledTaskRuntimeBridge,
@@ -1202,6 +1206,7 @@ app
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
       pickWorkspaceIconOverride: async (workspace, options) =>
@@ -1226,6 +1231,7 @@ app
         notificationPermissionService?.trackWindow(window);
       },
     });
+    store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
     await store.initialize();
     store.subscribeToScriptRunOutput((chunk) => {
       for (const window of windowOwner.allWindows()) {
@@ -1313,6 +1319,7 @@ app
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           runtimeProcesses: () => store.runtimeProcesses(),
+          feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
           sessionEventsReceived: (sessionRef: SessionRef) =>
