@@ -165,7 +165,15 @@ export function useTimelineViewport({
     position.kind === "following"
       ? Math.max(0, totalHeight - current.height)
       : (resolveAnchor(layout, position.anchor) ?? 0);
-  const placements = searchMode ? layout : visibleRows(layout, target, current.height || 800);
+  const freshPlacements = searchMode ? layout : visibleRows(layout, target, current.height || 800);
+  // Same rows in the same order keep the same array, so the timeline can skip a render.
+  const placementsRef = useRef(freshPlacements);
+  const placements =
+    placementsRef.current.length === freshPlacements.length &&
+    placementsRef.current.every((row, index) => row === freshPlacements[index])
+      ? placementsRef.current
+      : freshPlacements;
+  placementsRef.current = placements;
   const placedFromEstimates = placements.some((row) => !current.heights.has(row.item.id));
 
   useLayoutEffect(() => {

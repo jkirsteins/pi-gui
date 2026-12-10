@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -186,7 +187,7 @@ export function useThreadActions({
     },
   };
 
-  return {
+  const current: ThreadMenuState = {
     platform,
     openMenu,
     renameSessionId,
@@ -234,4 +235,27 @@ export function useThreadActions({
     restore,
     setPinned,
   };
+  const latest = useRef(current);
+  latest.current = current;
+  // Rows keep this object until a menu or rename changes; its functions call the latest ones.
+  return useMemo<ThreadMenuState>(
+    () => ({
+      platform,
+      openMenu,
+      renameSessionId,
+      renameDraft,
+      setRenameDraft,
+      menuWrapRef,
+      renamePanelRef,
+      openSidebarMenu: (sessionId) => latest.current.openSidebarMenu(sessionId),
+      toggleHeaderMenu: () => latest.current.toggleHeaderMenu(),
+      submitRename: (subject) => latest.current.submitRename(subject),
+      cancelRename: () => latest.current.cancelRename(),
+      actionsFor: (subject) => latest.current.actionsFor(subject),
+      archive: (target) => latest.current.archive(target),
+      restore: (target) => latest.current.restore(target),
+      setPinned: (target, pinned) => latest.current.setPinned(target, pinned),
+    }),
+    [platform, openMenu, renameSessionId, renameDraft],
+  );
 }

@@ -56,6 +56,7 @@ import { lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
+import { RENDER_COUNTS_ARGUMENT } from "../contracts/render-counts";
 import { lagProbeWindowArguments, startLagProbe } from "./diagnostics/lag-probe";
 import { installLagProbeIpc } from "./diagnostics/lag-probe-ipc";
 import {
@@ -548,6 +549,7 @@ function createWindow(): BrowserWindow {
       additionalArguments: [
         ...windowChromeArguments(process.platform),
         ...lagProbeWindowArguments(),
+        ...(process.env.PI_APP_TEST_RENDER_COUNTS === "1" ? [RENDER_COUNTS_ARGUMENT] : []),
       ],
     },
   });

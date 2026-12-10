@@ -1139,6 +1139,8 @@ export interface PiDesktopApi {
   /** The window came back to the foreground, so outside changes (edits, git) may need rereading. */
   onWindowFocused(listener: () => void): () => void;
   relaunchApplication(): Promise<void>;
+  /** Present only when the app runs with `PI_APP_TEST_RENDER_COUNTS=1`, for tests that count renders. */
+  renderCounts?: true;
   /** Present only when the app runs with `PI_GUI_LAG_PROBE=1`. */
   lagProbe?: {
     readonly enabled: true;

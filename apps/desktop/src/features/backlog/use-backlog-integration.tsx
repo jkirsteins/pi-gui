@@ -45,16 +45,18 @@ export function useBacklogIntegration(
     .join("|");
   const { repositories, ready: discovered } = useBacklogRepositories(api, signature);
   const available = repositories.some((repository) => repository.hasBacklog);
-  const workspaceIds = useMemo(() => {
-    const withBacklog = new Set(
-      repositories.filter((repository) => repository.hasBacklog).map((entry) => entry.id),
-    );
-    return new Set(
-      (snapshot?.workspaces ?? [])
-        .filter((workspace) => withBacklog.has(workspace.rootWorkspaceId ?? workspace.id))
-        .map((workspace) => workspace.id),
-    );
-  }, [repositories, snapshot?.workspaces]);
+  const withBacklog = new Set(
+    repositories.filter((repository) => repository.hasBacklog).map((entry) => entry.id),
+  );
+  // Keyed by content, so a push that changes other workspace fields keeps the same Set.
+  const workspaceIdsKey = (snapshot?.workspaces ?? [])
+    .filter((workspace) => withBacklog.has(workspace.rootWorkspaceId ?? workspace.id))
+    .map((workspace) => workspace.id)
+    .join("\n");
+  const workspaceIds = useMemo(
+    () => new Set(workspaceIdsKey ? workspaceIdsKey.split("\n") : []),
+    [workspaceIdsKey],
+  );
   const threads = useMemo<readonly BacklogThread[]>(
     () =>
       snapshot?.activeView === "backlog"

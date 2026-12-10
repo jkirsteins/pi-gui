@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from "react";
 import { useRenderSection } from "../../lib/lag-probe";
+import { useRenderCount } from "../../lib/render-counts";
+import { useStableProps } from "../../lib/stable-props";
 import type {
   DisplayTimelineItem,
   TimelineTranscriptItem,
@@ -60,7 +62,16 @@ interface ConversationTimelineProps {
   readonly platform: NodeJS.Platform;
 }
 const NO_MARKERS: readonly AnnotationMarker[] = [];
-export function ConversationTimeline({
+
+/** App rebuilds its callbacks on every render; the body sees forwarders and re-renders only when data changes. */
+export function ConversationTimeline(props: ConversationTimelineProps) {
+  const viewport = useStableProps(props.viewport);
+  const threadSearch = useStableProps(props.threadSearch);
+  const stable = useStableProps({ ...props, viewport, threadSearch });
+  return <ConversationTimelineBody {...stable} />;
+}
+
+const ConversationTimelineBody = memo(function ConversationTimelineBody({
   transcript,
   running,
   isTranscriptLoading,
@@ -81,6 +92,7 @@ export function ConversationTimeline({
   platform,
 }: ConversationTimelineProps) {
   useRenderSection("render:timeline");
+  useRenderCount("timeline");
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const annotationSelection = useAnnotationSelection({
     paneRef: surfaceRef,
@@ -219,7 +231,7 @@ export function ConversationTimeline({
       </div>
     </ExtensionToolLabelsContext.Provider>
   );
-}
+});
 
 function TranscriptSkeleton() {
   return (
