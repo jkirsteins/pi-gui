@@ -547,12 +547,15 @@ test("the lead passes a short summary at monitor and done", async () => {
   assert.match(section(lead, "Review"), /`stage: "monitor"` and a `summary`/);
   const monitor = section(lead, "Monitor");
   for (const word of [
-    "800 characters",
+    "already shows the pull request",
+    "one or two sentences",
+    "the backlog task",
     "No backlog changes.",
-    "at the current stage",
-    "the same `outcome`",
+    "800 characters",
+    "another `set_stage` call",
   ])
     assert.ok(monitor.includes(word), `Monitor lacks ${word}`);
+  assert.doesNotMatch(monitor, /The card already shows the task name/);
   assert.match(monitor, /`stage: "done"`[^\n]*a `summary`/);
   const ending = section(lead, "Ending without merging");
   assert.match(ending, /outcome: "completed"[^\n]*a `summary`/);

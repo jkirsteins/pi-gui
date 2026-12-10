@@ -24,7 +24,7 @@ Title each test exactly as the quoted name in its scenario's "Verified by" line.
   - In `test/merge-ready.test.ts`, change the done case of "the readiness check drops its result when the task left monitor" to the renamed task, and see it fail.
   - Then change `refreshMergeReady` (Decision 4): base `--json` fields, `number` again, and names from `latest.taskName ?? task`. Change "merge readiness is refreshed only in monitor" to read `.number`.
   - Verify both readiness scenario commands and `node --test test/merge-ready.test.ts test/lifecycle-merge-ready.test.ts`.
-- [ ] S5 Lead prompt.
+- [x] S5 Lead prompt.
   - Update "the lead passes a short summary at monitor and done" in `test/prompts.test.ts` to its scenario, and see it fail.
   - Then replace the summary bullet in `prompts/lead.md` (Decision 5).
   - Verify both role-instructions scenario commands and `node --test test/prompts.test.ts`.
