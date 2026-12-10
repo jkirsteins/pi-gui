@@ -26,7 +26,7 @@ export interface WorkflowOwnerHost {
     title: string;
     startPoint: string;
   }): Promise<{ ref: SessionRef; path: string }>;
-  /** Sends a message and resolves once the thread has it, queued or with its run started; never waits for the run to end. */
+  /** Puts a message on the thread's queue and resolves once it is queued; an idle thread starts it. Never waits for a run. */
   deliver(ref: SessionRef, text: string): Promise<unknown>;
 }
 

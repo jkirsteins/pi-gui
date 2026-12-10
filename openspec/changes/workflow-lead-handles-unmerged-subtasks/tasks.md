@@ -46,6 +46,6 @@ The user dropped retry. Read `design.md`, sections "Decisions" and "Review fix r
 
 Read `design.md`, section "Review fix round 2", and Decision 3.
 
-- [ ] T1 (finding 1 and 2): write `apps/desktop/tests/unit/workflow-delivery.spec.ts` with "a workflow message is queued, also on an idle thread" and see case 1 fail (it times out). Add `alwaysQueue` to `deliverBackgroundInstruction`, wire the workflow host's `deliver` to it, fix the `WorkflowOwnerHost.deliver` doc comment, remove `deliverWithoutWaiting` and delete `deliver-without-waiting.spec.ts`. Verify the scenario's command and the whole `workflow-runner.spec.ts`.
-- [ ] T2 (finding 3): in "a failed subtask wakes the workflow thread once", compare TASK-1.5's saved lead with the ref and path the fake start returned. Verify the scenario's command.
+- [x] T1 (finding 1 and 2): write `apps/desktop/tests/unit/workflow-delivery.spec.ts` with "a workflow message is queued, also on an idle thread" and see case 1 fail (it times out). Add `alwaysQueue` to `deliverBackgroundInstruction`, wire the workflow host's `deliver` to it, fix the `WorkflowOwnerHost.deliver` doc comment, remove `deliverWithoutWaiting` and delete `deliver-without-waiting.spec.ts`. Verify the scenario's command and the whole `workflow-runner.spec.ts`.
+- [x] T2 (finding 3): in "a failed subtask wakes the workflow thread once", compare TASK-1.5's saved lead with the ref and path the fake start returned. Verify the scenario's command.
 - [ ] T3: run every "Verified by" command of the change, `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm check`. Report each result.

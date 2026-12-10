@@ -196,9 +196,10 @@ test("a failed subtask wakes the workflow thread once", async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     taking = false;
   };
+  const leadPath = leadWith({ stage: "discuss" }).path;
   const startLead: WorkflowOwnerHost["startLead"] = async ({ title }) => {
     if (title.startsWith("TASK-1.4")) throw new Error("no worktree");
-    return { ref: ref("lead-1.5"), path: leadWith({ stage: "discuss" }).path };
+    return { ref: ref("lead-1.5"), path: leadPath };
   };
   const first = fakeHost(
     [
@@ -223,7 +224,7 @@ test("a failed subtask wakes the workflow thread once", async () => {
     "failed",
     "waiting",
   ]);
-  expect(nodes[3]!.lead).toBeDefined();
+  expect(nodes[3]!.lead).toEqual({ workspaceId: "ws", sessionId: "lead-1.5", path: leadPath });
   expect(nodes[4]!.lead).toBeUndefined();
   await owner.tick();
   const second = fakeHost(structuredClone(first.state.workflows), project, { deliver, startLead });

@@ -204,7 +204,12 @@ export interface ConversationOwner {
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
     text: string,
-    options?: { readonly rollbackOnError?: boolean; readonly deliverAs?: "steer" | "followUp" },
+    options?: {
+      readonly rollbackOnError?: boolean;
+      readonly deliverAs?: "steer" | "followUp";
+      /** Queue the message even when the thread is idle; it then starts it. */
+      readonly alwaysQueue?: boolean;
+    },
   ): Promise<string | undefined>;
 }
 
@@ -816,7 +821,11 @@ async function deliverBackgroundInstruction(
   store: ComposerStore,
   sessionRef: SessionRef,
   text: string,
-  options: { readonly rollbackOnError?: boolean; readonly deliverAs?: "steer" | "followUp" } = {},
+  options: {
+    readonly rollbackOnError?: boolean;
+    readonly deliverAs?: "steer" | "followUp";
+    readonly alwaysQueue?: boolean;
+  } = {},
 ): Promise<string | undefined> {
   const instruction = text.trim();
   if (!instruction) {
@@ -834,7 +843,7 @@ async function deliverBackgroundInstruction(
 
   store.recordUserMessageRecency(sessionRef);
 
-  if (session.status === "running") {
+  if (session.status === "running" || options.alwaysQueue) {
     const nextMessage = buildQueuedComposerMessage({
       text: instruction,
       attachments: [],

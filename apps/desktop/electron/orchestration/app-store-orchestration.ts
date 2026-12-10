@@ -152,8 +152,6 @@ interface OrchestrationOwnerHost {
 }
 
 export interface OrchestrationOwner {
-  /** Sends a message and resolves once the thread has it, queued or with its run started. */
-  deliverWithoutWaiting(sessionRef: SessionRef, text: string): Promise<void>;
   archiveChildThreadsToolResult(
     parentRef: SessionRef,
     threadIds: readonly string[],
@@ -208,7 +206,6 @@ export interface OrchestrationOwner {
 
 export function createOrchestrationOwner(store: OrchestrationOwnerHost): OrchestrationOwner {
   return {
-    deliverWithoutWaiting: (sessionRef, text) => deliverWithoutWaiting(store, sessionRef, text),
     archiveChildThreadsToolResult: (parentRef, threadIds) =>
       archiveChildThreadsToolResult(store, parentRef, threadIds),
     reconcileDueSupervisionLoops: () => reconcileDueSupervisionLoops(store),
@@ -1354,27 +1351,6 @@ function childSessionRef(child: OrchestrationChildThread): SessionRef {
     workspaceId: child.childWorkspaceId,
     sessionId: child.childSessionId,
   };
-}
-
-/**
- * Sends a message to a thread and returns once it is queued or its run started, not when the run ends.
- * It rejects when the send fails or the run does not start in time.
- */
-export async function deliverWithoutWaiting(
-  store: OrchestrationOwnerHost,
-  sessionRef: SessionRef,
-  text: string,
-): Promise<void> {
-  const send = () =>
-    store.deliverBackgroundInstruction(sessionRef, text, {
-      rollbackOnError: true,
-      deliverAs: "followUp",
-    });
-  if (store.sessionFromState(sessionRef)?.status === "running") {
-    await send();
-    return;
-  }
-  await launchPromptDelivery(store, sessionRef, text.trim(), "thread", send);
 }
 
 async function launchPromptDelivery(
