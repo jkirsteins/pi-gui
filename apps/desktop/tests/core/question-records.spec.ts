@@ -192,11 +192,18 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
 
     await sendComposer(window, "/ask-color ");
     await expect(window.getByTestId("extension-dialog-cancel")).toBeVisible();
+    await expect(records).toHaveCount(2);
     await window.getByTestId("extension-dialog-cancel").click();
     await expect(records).toHaveCount(3);
     const third = records.nth(2);
     await expect(third.getByTestId("question-record-heading")).toHaveText("Pick a color");
     await expect(third.getByTestId("question-record-outcome")).toHaveText("Not answered");
+    await expect(third.getByTestId("question-record-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(third.getByTestId("question-record-body")).toHaveCount(0);
+    await expect(third).not.toContainText("theme needs one");
 
     for (let index = 0; index < 3; index += 1) {
       await expect(
@@ -219,6 +226,7 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
         "false",
       );
     }
+    await expect(window.getByTestId("question-record-body")).toHaveCount(0);
     await expect(records.getByTestId("question-record-outcome")).toHaveText([
       "Blue",
       "Cancel",

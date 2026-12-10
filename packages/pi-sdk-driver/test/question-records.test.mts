@@ -211,6 +211,36 @@ await test("a question is recorded where it was asked and kept on reopen", async
   );
   await h.run("second");
 
+  const file = (await h.driver.getSessionFilePath(h.ref))!;
+  const entries = (await readFile(file, "utf8"))
+    .split("\n")
+    .filter(Boolean)
+    .map(
+      (line) =>
+        JSON.parse(line) as {
+          type?: string;
+          customType?: string;
+          data?: { requestId?: string; question?: unknown };
+        },
+    )
+    .filter(
+      (entry) =>
+        entry.type === "custom" &&
+        entry.customType === "pi-gui.question" &&
+        entry.data?.requestId === confirm.request.requestId,
+    );
+  assert.equal(entries.length, 2);
+  const raw = JSON.stringify(entries);
+  assert.ok(
+    !raw.includes("Proposal text") && !raw.includes("Design text"),
+    "tabs were saved in the raw session file",
+  );
+  assert.deepEqual(entries[0]?.data?.question, {
+    kind: "confirm",
+    title: "Approve design: Records",
+    message: "The summary",
+  });
+
   const items = await h.transcript();
   assert.deepEqual(
     items.map((item) => item.kind),

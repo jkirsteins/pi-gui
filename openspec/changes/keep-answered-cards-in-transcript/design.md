@@ -94,7 +94,7 @@ While a question is open, the live card shows it, and the timeline draws nothing
 
 - A deliberate driver refactor could add a second place that waits for an answer without recording. No test checks that the driver has only one wait path. The behaviour test ("Only questions are recorded") still fails if confirm or select stop being recorded through `ctx.ui`.
 - The record does not say why a card closed without an answer: Dismiss, a typed reply, Stop, abort, timeout, archive and app quit all read "Not answered".
-- No test proves that `pnpm typecheck` fails for an unclassified request kind. The `never` branch in `questionOf` does it, and spike 6 showed it works.
+- No test proves that `pnpm typecheck` fails for an unclassified request kind. The `never` branch in `questionOf` does it, and spike 5 showed it works.
 - An approval card's record keeps the summary message, not the Proposal, Specs and Design tabs.
 
 ## Spikes

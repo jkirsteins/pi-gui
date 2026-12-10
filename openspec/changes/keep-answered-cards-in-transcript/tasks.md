@@ -246,3 +246,26 @@ To revert only this PR's own lines in a file, use `git diff origin/jk...HEAD -- 
   - `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts apps/desktop/tests/core/extension-cards.spec.ts apps/desktop/tests/core/extensions-dialogs.spec.ts apps/desktop/tests/core/long-dialogs.spec.ts apps/desktop/tests/core/merge-card.spec.ts apps/desktop/tests/core/archive-finished-task.spec.ts apps/desktop/tests/core/lifecycle-setup-offer.spec.ts apps/desktop/tests/core/extension-continuation.spec.ts`;
   - `openspec validate keep-answered-cards-in-transcript --strict`.
 - [x] S7.2 Check that `git diff origin/jk...HEAD --stat` no longer lists `host-dialogs.ts`, `read-thread-question.spec.ts`, `request-validation.ts`, `app-store-composer.ts`, `app-store.ts` or the three reverted driver test fixtures. Then commit and push.
+
+## Review fix round 3
+
+Both findings are accepted. Both fixes are test-only. No product code changes, no scenario wording changes, and no Verified-by command changes. Each new assertion checks a clause the scenario already states.
+
+- [x] R3.1 (finding 1: no check that tabs stay out of the saved record) The requirement says the record does not keep a confirmation's tabs. The test checks only the projected item, and the projector drops `tabs` on its own. So a writer that saves tabs still passes: the reviewer's mutation exited 0, and a raw-file assertion turned that into exit 1.
+  - In `packages/pi-sdk-driver/test/question-records.test.mts`, test "a question is recorded where it was asked and kept on reopen": after `await h.run("second")` and before `closeSession`, read the session file with `const file = (await h.driver.getSessionFilePath(h.ref))!`. Parse every non-empty line with `JSON.parse`, and keep the entries with `type === "custom"`, `customType === "pi-gui.question"` and `data.requestId === confirm.request.requestId`.
+  - Assert there are exactly 2 such entries (asked and outcome).
+  - Assert the asked entry's `data.question` deep-equals `{ kind: "confirm", title: "Approve design: Records", message: "The summary" }`.
+  - Assert `!JSON.stringify(entries).includes("Proposal text")` and `!JSON.stringify(entries).includes("Design text")`, with the message `tabs were saved in the raw session file`.
+  - **Mutation it must fail on:** in `session-supervisor.ts`, make the asked entry save the request's tabs. For example, in `recordQuestion` write `{ requestId, question: { ...question, tabs: (request as { tabs?: unknown }).tabs } }`, or pass the tabs through the recorder. The scenario command must exit non-zero with "tabs were saved in the raw session file". Then revert.
+
+- [x] R3.2 (finding 2: gaps in the UI scenario) The scenario says no record is drawn while each card is open, each record has no body shown after its answer, and the records come back collapsed after the relaunch. The test leaves out three of these checks. The reviewer's mutation (body always drawn for a `closed` outcome) exited 0.
+  - In `apps/desktop/tests/core/question-records.spec.ts`, test "an answered question is kept in the thread, collapsed, and survives relaunch":
+    - **Third card open:** after `/ask-color ` the second time, and after `extension-dialog-cancel` is visible, assert `records` has count 2 before clicking Dismiss.
+    - **Third record collapsed:** after clicking Dismiss and the existing outcome check, assert `third.getByTestId("question-record-toggle")` has `aria-expanded="false"`, `third.getByTestId("question-record-body")` has count 0, and `third` does not contain "theme needs one".
+    - **After the relaunch:** keep the `aria-expanded` loop, and add `await expect(window.getByTestId("question-record-body")).toHaveCount(0);` after it.
+  - **Mutations it must fail on:**
+    1. The reviewer's mutation: in `apps/desktop/src/features/conversation/question-record.tsx`, render the body when `expanded || outcome.type === "closed"`. The scenario command must fail, on the third record's body check in the first run and on the body check after the relaunch. Then revert.
+    2. Draw open records. Make two edits together: in `apps/desktop/src/features/conversation/timeline-turns.ts`, make the `hidden` function in `buildDisplayTimelineItems` always return `false`; and in `question-record.tsx`, replace `if (!outcome) return null;` with `const shown = outcome ?? { type: "closed" as const };` and use `shown` wherever `outcome` was used. The record then shows while its card is open. The new "count 2 before Dismiss" check must fail. The existing count checks for the first two cards fail too. Revert both edits.
+  - Run the scenario command once without any mutation and check that it passes.
+
+- [x] R3.3 Run the scenario commands of "Recorded where it was asked and kept on reopen" and "Collapsed, expanded and after relaunch", and `pnpm check`. Verify they pass, then commit and push.
