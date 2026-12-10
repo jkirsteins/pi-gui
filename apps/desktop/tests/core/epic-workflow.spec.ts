@@ -334,12 +334,20 @@ test("dependents start after the merge, also after a restart", async () => {
     const state = await getDesktopState(window);
     const key = `${workflowRef.workspaceId}:${workflowRef.sessionId}`;
     await expandWorkflow(window);
-    await expect(window.locator(`[data-parent-thread="${key}"]`)).toHaveCount(2);
-    for (const taskId of ["TASK-1.2", "TASK-1.3"]) {
-      await expect(
-        window.locator(`[data-session-id="${leadOf(state, taskId)!.sessionId}"]`),
-      ).toHaveAttribute("data-parent-thread", key);
-    }
+    // TASK-1.2 merged, so its idle lead is archived; only TASK-1.3's lead stays nested.
+    await expect
+      .poll(async () => {
+        await tickWorkflows(harness);
+        const now = await getDesktopState(window);
+        return now.workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((entry) => entry.id === leadOf(now, "TASK-1.2")!.sessionId)?.archivedAt;
+      })
+      .toBeTruthy();
+    await expect(window.locator(`[data-parent-thread="${key}"]`)).toHaveCount(1);
+    await expect(
+      window.locator(`[data-session-id="${leadOf(state, "TASK-1.3")!.sessionId}"]`),
+    ).toHaveAttribute("data-parent-thread", key);
     expect(state.workflows[0]!.nodes.filter((node) => node.lead)).toHaveLength(2);
     expect(leadOf(state, "TASK-1.2")).toEqual(firstLead);
     const worktrees = (await git(s.project, "worktree", "list", "--porcelain"))
@@ -370,12 +378,10 @@ test("board statuses", async () => {
       request: { kind: "input", requestId: "q1", title: "Which one?" },
     });
     await expect(row(s.window, "TASK-1.2")).toContainText("Needs you");
-    await expandWorkflow(s.window);
-    await s.window.locator(`[data-session-id="${lead.sessionId}"]`).click();
     const dialog = s.window.getByRole("dialog", { name: "Which one?" });
+    await expect(dialog.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
     await dialog.getByRole("textbox").fill("The first");
     await dialog.getByTestId("extension-dialog-submit").click();
-    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
     await expect(row(s.window, "TASK-1.2")).toContainText("Running");
 
     await finishLead(s, "TASK-1.2", "closed");
