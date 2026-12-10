@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -250,7 +258,10 @@ test("the archive card shows how the task ended, its facts and the summary", asy
     assert.deepEqual(t.cards[0].options, ["Archive task", "Keep open"]);
   }
   const first = bodyOf(merged.cards[0].question);
-  assert.match(first, /- \*\*Pull request:\*\* \[#21\]\(https:\/\/github\.com\/o\/r\/pull\/21\) Ship it/);
+  assert.match(
+    first,
+    /- \*\*Pull request:\*\* \[#21\]\(https:\/\/github\.com\/o\/r\/pull\/21\) Ship it/,
+  );
   assert.match(first, /- \*\*Ended as:\*\* Merged/);
   assert.match(first, /Merged it\./);
 

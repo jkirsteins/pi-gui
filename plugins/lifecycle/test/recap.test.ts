@@ -44,10 +44,9 @@ test("pull request facts are read from gh output", () => {
     ),
     { number: 21, title: "Ship it", url: "https://github.com/o/r/pull/21" },
   );
-  assert.deepEqual(
-    readPullRequest('{"number":21,"title":"   ","url":"javascript:alert(1)"}'),
-    { number: 21 },
-  );
+  assert.deepEqual(readPullRequest('{"number":21,"title":"   ","url":"javascript:alert(1)"}'), {
+    number: 21,
+  });
   assert.equal(readPullRequest('{"number":0,"title":"x"}'), undefined);
   assert.equal(readPullRequest('{"title":"x"}'), undefined);
   assert.equal(readPullRequest("not json"), undefined);

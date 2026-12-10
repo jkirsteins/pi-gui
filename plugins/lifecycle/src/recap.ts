@@ -36,7 +36,11 @@ export function recapBody(state: TaskState, pr: PullRequest | undefined): string
   else if (state.change) facts.push(`- **Contract:** OpenSpec change \`${state.change}\``);
   if (state.stage === "done") {
     const ended =
-      state.outcome === "closed" ? "Closed" : state.outcome === "completed" ? "Completed" : "Merged";
+      state.outcome === "closed"
+        ? "Closed"
+        : state.outcome === "completed"
+          ? "Completed"
+          : "Merged";
     facts.push(`- **Ended as:** ${ended}`);
   }
   const lines = facts.join("\n");
