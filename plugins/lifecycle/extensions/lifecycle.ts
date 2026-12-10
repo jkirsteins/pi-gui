@@ -1131,11 +1131,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
       next.outcome = input.outcome;
+      next.reason = reason;
       endingReason = reason;
     } else {
       const skip = transitionError(current.stage, target);
       if (skip) return text(skip);
       delete next.outcome;
+      delete next.reason;
     }
 
     // A finished task with an outcome needs the merged gate to become a merged one.
