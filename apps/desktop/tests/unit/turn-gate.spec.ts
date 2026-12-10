@@ -23,7 +23,10 @@ function makeGate(settings: Partial<TurnSlotSettings>) {
   const granted: string[] = [];
   const request = (key: string, starter: "agent" | "schedule" = "agent") => {
     const result = gate.request(key, starter);
-    void result.ready.then(() => granted.push(key));
+    result.ready.then(
+      () => granted.push(key),
+      () => undefined,
+    );
     return result;
   };
   const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -67,9 +70,12 @@ test("the gate counts running turns without an open question and grants held sta
   gate.noteQueued("m1", "user");
   const controller = new AbortController();
   let userGranted = false;
-  void gate.acquire("C", "m1", controller.signal).then(() => {
-    userGranted = true;
-  });
+  gate.acquire("C", "m1", controller.signal).then(
+    () => {
+      userGranted = true;
+    },
+    () => undefined,
+  );
   await flush();
   expect(userGranted).toBe(true);
   running.add("C");
@@ -78,7 +84,10 @@ test("the gate counts running turns without an open question and grants held sta
 });
 
 test("high load holds scheduled runs, reviewers and babysitters only", async () => {
-  const { gate, viewed, low, granted, request, flush } = makeGate({ cap: 10, loadPauseEnabled: true });
+  const { gate, viewed, low, granted, request, flush } = makeGate({
+    cap: 10,
+    loadPauseEnabled: true,
+  });
   gate.setLoadHigh(true);
   low.add("R");
   low.add("Y");
@@ -92,7 +101,10 @@ test("high load holds scheduled runs, reviewers and babysitters only", async () 
   request("O");
   request("V");
   gate.noteQueued("u1", "user");
-  void gate.acquire("U", "u1", new AbortController().signal).then(() => granted.push("U"));
+  gate.acquire("U", "u1", new AbortController().signal).then(
+    () => granted.push("U"),
+    () => undefined,
+  );
   await flush();
 
   expect(gate.waitReason("S")).toBe("load");
@@ -143,7 +155,16 @@ test("the load turns high at once and normal only after the resume delay", () =>
   expect(calls).toEqual(["set 5000"]);
 
   const readings: Array<[number, number]> = [
-    [10, 0], [18, 5], [20, 10], [14, 15], [16, 45], [14, 50], [14, 109.999], [14, 110], [18, 115], [25, 120],
+    [10, 0],
+    [18, 5],
+    [20, 10],
+    [14, 15],
+    [16, 45],
+    [14, 50],
+    [14, 109.999],
+    [14, 110],
+    [18, 115],
+    [25, 120],
   ];
   const expected = [false, false, true, true, true, true, true, false, false, true];
   const actual: boolean[] = [];

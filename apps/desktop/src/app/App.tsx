@@ -1057,19 +1057,11 @@ export default function App() {
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
-          {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
-            <TurnWaitChip
-              session={selectedSession}
-              target={{ workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }}
-              onResume={(target) => {
-                void updateSnapshot(setSnapshot, () => api.resumeThreadTurn(target)).catch(
-                  (error: unknown) => {
-                    console.error("[renderer] resumeThreadTurn failed", error);
-                  },
-                );
-              }}
-            />
-          ) : null}
+          <TurnWaitChip
+            session={snapshot.activeView === "threads" ? selectedSession : undefined}
+            workspaceId={selectedWorkspace?.id}
+            {...{ api, setSnapshot }}
+          />
           {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions

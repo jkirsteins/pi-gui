@@ -104,9 +104,12 @@ async function startRig(
 }
 
 async function setSettings(rig: Rig, settings: Partial<TurnSlotSettings>): Promise<void> {
-  await rig.window.evaluate(async (next) => {
-    await globalThis.window.piApp?.setTurnSlotSettings(next);
-  }, { ...DEFAULT_TURN_SLOT_SETTINGS, ...settings });
+  await rig.window.evaluate(
+    async (next) => {
+      await globalThis.window.piApp?.setTurnSlotSettings(next);
+    },
+    { ...DEFAULT_TURN_SLOT_SETTINGS, ...settings },
+  );
 }
 
 async function newThread(rig: Rig, title: string): Promise<SessionRef> {
@@ -141,7 +144,11 @@ async function transcriptOf(rig: Rig, ref: SessionRef) {
   return record?.transcript ?? [];
 }
 
-async function messagesOf(rig: Rig, ref: SessionRef, role: "user" | "assistant"): Promise<string[]> {
+async function messagesOf(
+  rig: Rig,
+  ref: SessionRef,
+  role: "user" | "assistant",
+): Promise<string[]> {
   return (await transcriptOf(rig, ref)).flatMap((item) =>
     item.kind === "message" && item.role === role ? [item.text] : [],
   );
@@ -150,8 +157,15 @@ async function messagesOf(rig: Rig, ref: SessionRef, role: "user" | "assistant")
 const statusOf = async (rig: Rig, ref: SessionRef) => (await sessionOf(rig, ref))?.status;
 const turnWaitOf = async (rig: Rig, ref: SessionRef) => (await sessionOf(rig, ref))?.turnWait;
 
+let toolCalls = 0;
 function tool(rig: Rig, toolName: string, sessionRef: SessionRef, params: unknown) {
-  return runOrchestrationRuntimeTool(rig.harness, { toolName, sessionRef, params });
+  toolCalls += 1;
+  return runOrchestrationRuntimeTool(rig.harness, {
+    toolName,
+    toolCallId: `turn-gate-call-${toolCalls}`,
+    sessionRef,
+    params,
+  });
 }
 
 async function feedLoad(rig: Rig, perCore: number, seconds: number): Promise<void> {
@@ -242,14 +256,300 @@ test("a child started over the limit waits visibly and starts when a slot frees"
     expect(childUser.filter((text) => text === "Follow-up 9Z")).toHaveLength(1);
     expect(childUser.indexOf(brief)).toBeLessThan(childUser.indexOf("Follow-up 9Z"));
     await expect(rig.window.getByTestId("turn-wait")).toHaveCount(0);
-    await expect.poll(async () => (await messagesOf(rig, a, "user")).filter((t) => t.startsWith(NOTICE)).length, {
-      timeout: 30_000,
-    }).toBe(1);
+    await expect
+      .poll(
+        async () => (await messagesOf(rig, a, "user")).filter((t) => t.startsWith(NOTICE)).length,
+        {
+          timeout: 30_000,
+        },
+      )
+      .toBe(1);
     await rig.window.waitForTimeout(2_000);
-    expect((await messagesOf(rig, a, "user")).filter((text) => text.startsWith(NOTICE))).toHaveLength(1);
+    expect(
+      (await messagesOf(rig, a, "user")).filter((text) => text.startsWith(NOTICE)),
+    ).toHaveLength(1);
   } finally {
     releaseA.resolve();
     releaseC.resolve();
+    await rig.close();
+  }
+});
+
+const ASK_PICK_EXTENSION = String.raw`
+export default function askPick(pi) {
+  pi.registerTool({
+    name: "ask_pick",
+    label: "Ask pick",
+    description: "Ask the user to choose an option",
+    parameters: { type: "object", properties: {} },
+    async execute(_id, _input, _signal, _onUpdate, ctx) {
+      const value = await ctx.ui.select("Pick one", ["Alpha", "Beta"]);
+      return { content: [{ type: "text", text: "picked " + value }], details: {} };
+    },
+  });
+}
+`;
+
+const threadIdOf = (ref: SessionRef) => `${ref.workspaceId}:${ref.sessionId}`;
+
+test("a turn with an open question frees its slot", async () => {
+  test.setTimeout(120_000);
+  const rig = await startRig(
+    (request) => {
+      const first = firstUser(request);
+      if (first === "Ask A") {
+        return endsWithToolResult(request)
+          ? { text: "A is done after the pick" }
+          : { tool: "ask_pick", args: {} };
+      }
+      if (first === "Hello B") return { text: "B reply" };
+      return undefined;
+    },
+    { extension: ASK_PICK_EXTENSION, settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+    const c = await newThread(rig, "Thread C");
+
+    await userSend(rig, a, "Ask A");
+    await select(rig, a);
+    await expect(rig.window.locator("[data-question-card]")).toContainText("Pick one", {
+      timeout: 30_000,
+    });
+    expect(await statusOf(rig, a)).toBe("running");
+
+    const sent = await tool(rig, "send_message_to_thread", c, {
+      thread_id: threadIdOf(b),
+      message: "Hello B",
+    });
+    expect(sent.details?.status).not.toBe("waiting");
+    await expect
+      .poll(async () => (await messagesOf(rig, b, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("B reply");
+    await select(rig, a);
+    await expect(rig.window.locator("[data-question-card]")).toContainText("Pick one");
+
+    await rig.window.locator("[data-question-card]").getByRole("button", { name: "Alpha" }).click();
+    await expect
+      .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("A is done after the pick");
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+  } finally {
+    await rig.close();
+  }
+});
+
+test("resume anyway starts a waiting thread at once", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const rig = await startRig(
+    (request) => {
+      const first = firstUser(request);
+      if (first === "Ask A") return held(releaseA.promise, "Reply A");
+      if (first === "Hello B") return { text: "B reply" };
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const sent = await tool(rig, "send_message_to_thread", a, {
+      thread_id: threadIdOf(b),
+      message: "Hello B",
+    });
+    expect(sent.details?.status).toBe("waiting");
+    await expect.poll(() => turnWaitOf(rig, b)).toBe("slot");
+
+    await select(rig, b);
+    await rig.window.getByTestId("turn-wait-resume").click();
+    await expect
+      .poll(async () => (await messagesOf(rig, b, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("B reply");
+    expect(await statusOf(rig, a)).toBe("running");
+    await expect(rig.window.getByTestId("turn-wait")).toHaveCount(0);
+    await expect(rig.window.locator('[data-sidebar-indicator="slot"]')).toHaveCount(0);
+    expect(await turnWaitOf(rig, b)).toBeUndefined();
+  } finally {
+    releaseA.resolve();
+    await rig.close();
+  }
+});
+
+test("a busy machine pauses a scheduled run and a reviewer, then resumes them", async () => {
+  test.setTimeout(180_000);
+  const releaseA = deferred();
+  const reviewerBrief = "Role: reviewer | Effort: high | Task: Check";
+  const ordinaryBrief = "CHILD: ordinary work";
+  const rig = await startRig(
+    (request) => {
+      const first = firstUser(request);
+      if (first === "Ask A") {
+        return lastUser(request).startsWith(NOTICE)
+          ? { text: "Noted." }
+          : held(releaseA.promise, "Reply A");
+      }
+      if (first === "Hello V") return { text: "V reply" };
+      if (first === reviewerBrief) return { text: "Reviewer reply" };
+      if (first === ordinaryBrief) return { text: "Ordinary reply" };
+      if (first === "Ping SCHED") return { text: "Sched reply" };
+      return undefined;
+    },
+    { settings: { loadPauseEnabled: true } },
+  );
+  try {
+    const v = await newThread(rig, "Thread V");
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    await select(rig, v);
+    await feedLoad(rig, 2.5, 0);
+
+    const before = new Set(
+      (await getDesktopState(rig.window)).workspaces.flatMap((w) => w.sessions.map((s) => s.id)),
+    );
+    const created = await runScheduledTaskRuntimeTool(rig.harness, {
+      toolName: "create_scheduled_task",
+      sessionRef: a,
+      params: {
+        title: "Sched ping",
+        instruction: "Ping SCHED",
+        repeat: "interval",
+        every_minutes: 15,
+      },
+    });
+    expect(created.details?.error).toBeUndefined();
+    const fired = fireDueScheduledTasks(
+      rig.harness,
+      new Date(Date.now() + 20 * 60_000).toISOString(),
+    );
+    fired.catch(() => undefined);
+
+    const reviewerCreated = await tool(rig, "create_child_thread", a, { prompt: reviewerBrief });
+    expect(reviewerCreated.details?.deliveryStatus).toBe("waiting");
+    const ordinaryCreated = await tool(rig, "create_child_thread", a, { prompt: ordinaryBrief });
+    expect(ordinaryCreated.details?.deliveryStatus).not.toBe("waiting");
+    await tool(rig, "send_message_to_thread", a, { thread_id: threadIdOf(v), message: "Hello V" });
+
+    const children = (await getDesktopState(rig.window)).orchestrationChildren;
+    const reviewer = children.find((child) => child.goal.startsWith("Role: reviewer"))!;
+    const reviewerRef = {
+      workspaceId: reviewer.childWorkspaceId,
+      sessionId: reviewer.childSessionId,
+    };
+    const scheduledId = await (async () => {
+      let found: string | undefined;
+      await expect
+        .poll(async () => {
+          const state = await getDesktopState(rig.window);
+          found = state.workspaces
+            .flatMap((w) => w.sessions)
+            .find(
+              (s) => !before.has(s.id) && s.turnWait === "load" && s.id !== reviewerRef.sessionId,
+            )?.id;
+          return found;
+        })
+        .toBeTruthy();
+      return found!;
+    })();
+    const scheduledRef = { workspaceId: reviewerRef.workspaceId, sessionId: scheduledId };
+    expect(await turnWaitOf(rig, reviewerRef)).toBe("load");
+
+    await expandChildren(rig, "Thread A");
+    for (const ref of [scheduledRef, reviewerRef]) {
+      const title = (await sessionOf(rig, ref))!.title;
+      const row = sidebarRow(rig, title);
+      await expect(row).toHaveAttribute("data-sidebar-indicator", "paused");
+      await expect(row.locator('[title="Paused - high load"]')).toHaveCount(1);
+    }
+    await expect
+      .poll(async () => (await messagesOf(rig, v, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("V reply");
+    const ordinary = children.find((child) => child.goal === ordinaryBrief)!;
+    await expect
+      .poll(
+        async () =>
+          (
+            await messagesOf(
+              rig,
+              { workspaceId: ordinary.childWorkspaceId, sessionId: ordinary.childSessionId },
+              "assistant",
+            )
+          ).join("|"),
+        { timeout: 30_000 },
+      )
+      .toContain("Ordinary reply");
+
+    await select(rig, reviewerRef);
+    await expect(rig.window.getByTestId("turn-wait")).toContainText("Paused - high load");
+    await expect(rig.window.getByTestId("turn-wait-resume")).toHaveText("Resume anyway");
+    expect(await statusOf(rig, reviewerRef)).toBe("idle");
+
+    releaseA.resolve();
+    await expect
+      .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("Reply A (part 1) Reply A (part 2)");
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+
+    await feedLoad(rig, 1.0, 100);
+    await feedLoad(rig, 1.0, 160);
+    for (const [ref, text, reply] of [
+      [reviewerRef, reviewerBrief, "Reviewer reply"],
+      [scheduledRef, "Ping SCHED", "Sched reply"],
+    ] as const) {
+      await expect
+        .poll(async () => (await messagesOf(rig, ref, "assistant")).join("|"), { timeout: 30_000 })
+        .toContain(reply);
+      expect((await messagesOf(rig, ref, "user")).filter((entry) => entry === text)).toHaveLength(
+        1,
+      );
+    }
+    await expect(rig.window.locator('[data-sidebar-indicator="paused"]')).toHaveCount(0);
+    await fired;
+  } finally {
+    releaseA.resolve();
+    await rig.close();
+  }
+});
+
+test("the agent turns settings default, refuse a bad value and survive a restart", async () => {
+  test.setTimeout(120_000);
+  const rig = await startRig(() => undefined);
+  const open = async () => {
+    const settings = rig.window.getByRole("button", { name: "Settings", exact: true });
+    if (await settings.count()) await settings.click();
+    await rig.window.getByRole("button", { name: "Agent turns", exact: true }).click();
+    return rig.window.getByTestId("settings-surface");
+  };
+  const field = (surface: ReturnType<Page["locator"]>, name: string) =>
+    surface.getByLabel(name, { exact: true });
+  try {
+    let surface = await open();
+    await expect(field(surface, "Limit turns at once")).toBeChecked();
+    await expect(field(surface, "Turns at once")).toHaveValue("5");
+    await expect(field(surface, "Pause when the machine is busy")).not.toBeChecked();
+    await expect(field(surface, "Pause above")).toHaveValue("2.0");
+    await expect(field(surface, "Resume below")).toHaveValue("1.5");
+    await expect(field(surface, "Resume after")).toHaveValue("60");
+
+    await field(surface, "Turns at once").fill("3");
+    await field(surface, "Turns at once").press("Enter");
+    await field(surface, "Pause when the machine is busy").click();
+    await expect(field(surface, "Pause when the machine is busy")).toBeChecked();
+    await field(surface, "Resume below").fill("2.5");
+    await field(surface, "Resume below").press("Enter");
+    await expect(surface).toContainText("Resume below must be lower than Pause above");
+
+    await rig.relaunch();
+    surface = await open();
+    await expect(field(surface, "Turns at once")).toHaveValue("3");
+    await expect(field(surface, "Pause when the machine is busy")).toBeChecked();
+    await expect(field(surface, "Resume below")).toHaveValue("1.5");
+  } finally {
     await rig.close();
   }
 });

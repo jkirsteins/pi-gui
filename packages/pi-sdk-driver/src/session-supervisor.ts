@@ -1828,7 +1828,10 @@ export class SessionSupervisor {
           const controller = new AbortController();
           record.queuedStartWait = controller;
           try {
-            await gate.acquire({ sessionRef: record.ref, messageId: candidate.id }, controller.signal);
+            await gate.acquire(
+              { sessionRef: record.ref, messageId: candidate.id },
+              controller.signal,
+            );
             granted = true;
           } catch (error) {
             if (controller.signal.aborted) return;

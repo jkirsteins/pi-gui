@@ -430,7 +430,10 @@ export class DesktopAppStore {
     this.loadMonitor = new LoadMonitor({
       readLoad: () => ({ loadAverage: loadavg()[0] ?? 0, cores: cpus().length }),
       now: () => performance.now(),
-      timers: { setInterval: (callback, ms) => setInterval(callback, ms), clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout) },
+      timers: {
+        setInterval: (callback, ms) => setInterval(callback, ms),
+        clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
+      },
       sampleEveryMs: options.turnLoadSampleMs,
       onChange: (high) => this.turnGate.setLoadHigh(high),
     });

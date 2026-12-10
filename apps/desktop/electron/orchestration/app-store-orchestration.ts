@@ -389,12 +389,17 @@ async function createChildThreadRecord(
     setNoticeDue(store, child.id, { requestedAt: new Date().toISOString(), runSeen: false });
     let deliveryStatus: CreatedChildThreadResult["deliveryStatus"];
     try {
-      deliveryStatus = await launchPromptDelivery(store, childRef, prompt, "child thread", (onHeld) =>
-        store.submitComposerToSession(childRef, prompt, [], {
-          deliverAs: "followUp",
-          allowCommands: false,
-          onHeld,
-        }),
+      deliveryStatus = await launchPromptDelivery(
+        store,
+        childRef,
+        prompt,
+        "child thread",
+        (onHeld) =>
+          store.submitComposerToSession(childRef, prompt, [], {
+            deliverAs: "followUp",
+            allowCommands: false,
+            onHeld,
+          }),
       );
     } catch (error) {
       launchingChildren.delete(child.id);
@@ -2726,7 +2731,10 @@ function toOrchestrationStatus(
   sessionRef: SessionRef,
   store: OrchestrationOwnerHost,
 ): OrchestrationChildThreadStatus {
-  if (store.getQueuedComposerMessages(sessionRef).length > 0 || store.turnStartPending(sessionRef)) {
+  if (
+    store.getQueuedComposerMessages(sessionRef).length > 0 ||
+    store.turnStartPending(sessionRef)
+  ) {
     return "waiting";
   }
   if (status === "failed") {

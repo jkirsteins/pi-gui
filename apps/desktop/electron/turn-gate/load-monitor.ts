@@ -33,7 +33,10 @@ export class LoadMonitor {
       return;
     }
     if (this.options.sampleEveryMs !== undefined && this.handle === undefined) {
-      this.handle = this.options.timers.setInterval(() => this.sample(), this.options.sampleEveryMs);
+      this.handle = this.options.timers.setInterval(
+        () => this.sample(),
+        this.options.sampleEveryMs,
+      );
       this.sample();
     }
   }

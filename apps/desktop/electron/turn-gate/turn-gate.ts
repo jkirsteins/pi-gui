@@ -155,8 +155,20 @@ export class TurnGate {
     reject: (error: Error) => void,
   ): StartRequest {
     const priority: Priority =
-      starter === "user" ? "user" : starter === "schedule" || this.facts.isLowPriorityChild(key) ? "low" : "normal";
-    return { key, source, order: this.nextOrder++, priority, exempt: this.facts.isViewed(key), resolve, reject };
+      starter === "user"
+        ? "user"
+        : starter === "schedule" || this.facts.isLowPriorityChild(key)
+          ? "low"
+          : "normal";
+    return {
+      key,
+      source,
+      order: this.nextOrder++,
+      priority,
+      exempt: this.facts.isViewed(key),
+      resolve,
+      reject,
+    };
   }
 
   private used(): number {

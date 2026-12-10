@@ -317,7 +317,14 @@ function validateUiState(value: unknown): Record<string, unknown> {
   }
   if (root.turnSlots !== undefined) {
     const turnSlots = objectRecord(root.turnSlots) ?? fail("turnSlots");
-    const keys = ["capEnabled", "cap", "loadPauseEnabled", "pauseAbove", "resumeBelow", "resumeAfterSeconds"];
+    const keys = [
+      "capEnabled",
+      "cap",
+      "loadPauseEnabled",
+      "pauseAbove",
+      "resumeBelow",
+      "resumeAfterSeconds",
+    ];
     knownKeys(turnSlots, keys, "turnSlots");
     for (const key of keys)
       optional(

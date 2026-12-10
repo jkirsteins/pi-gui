@@ -243,7 +243,8 @@ export const en = {
   "settings.turns.resumeBelow.title": "Resume below",
   "settings.turns.resumeBelow.description": "The load per CPU core must stay under this to resume.",
   "settings.turns.resumeAfter.title": "Resume after",
-  "settings.turns.resumeAfter.description": "Seconds the load must stay low before held starts resume.",
+  "settings.turns.resumeAfter.description":
+    "Seconds the load must stay low before held starts resume.",
   "turnSlots.waitingForSlot": "Waiting for a free slot",
   "turnSlots.pausedHighLoad": "Paused - high load",
   "turnSlots.resumeAnyway": "Resume anyway",

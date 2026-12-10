@@ -187,7 +187,10 @@ function controlledGate() {
   const gate: QueuedStartGate = {
     acquire: (request, signal) =>
       new Promise<void>((resolve, reject) => {
-        asked.push({ sessionKey: `${request.sessionRef.workspaceId}/${request.sessionRef.sessionId}`, messageId: request.messageId });
+        asked.push({
+          sessionKey: `${request.sessionRef.workspaceId}/${request.sessionRef.sessionId}`,
+          messageId: request.messageId,
+        });
         const index = aborted.push(false) - 1;
         resolvers.push(resolve);
         signal.addEventListener("abort", () => {

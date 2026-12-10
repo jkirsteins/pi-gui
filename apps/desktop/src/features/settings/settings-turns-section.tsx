@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { validateTurnSlotSettings, type TurnSlotSettings } from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
 import { SettingsSwitch } from "./settings-controls";
@@ -20,20 +20,32 @@ function draftsOf(settings: TurnSlotSettings): Record<NumberField, string> {
   };
 }
 
-export function SettingsTurnsSection({ settings, onSetTurnSlotSettings }: SettingsTurnsSectionProps) {
+export function SettingsTurnsSection({
+  settings,
+  onSetTurnSlotSettings,
+}: SettingsTurnsSectionProps) {
   const { t } = useTranslation();
   const [drafts, setDrafts] = useState(() => draftsOf(settings));
   const [error, setError] = useState<{ field: NumberField; message: string } | undefined>();
 
+  // The newest settings this page sent, so a second change made before the first one comes back
+  // does not undo it.
+  const latest = useRef(settings);
   useEffect(() => {
+    latest.current = settings;
     setDrafts(draftsOf(settings));
     setError(undefined);
   }, [settings]);
 
+  const send = (next: TurnSlotSettings) => {
+    latest.current = next;
+    onSetTurnSlotSettings(next);
+  };
+
   const commit = (field: NumberField) => {
-    const candidate = { ...settings, [field]: Number(drafts[field]) } as TurnSlotSettings;
-    if (candidate[field] === settings[field]) {
-      setDrafts(draftsOf(settings));
+    const candidate = { ...latest.current, [field]: Number(drafts[field]) } as TurnSlotSettings;
+    if (candidate[field] === latest.current[field]) {
+      setDrafts(draftsOf(latest.current));
       setError(undefined);
       return;
     }
@@ -43,7 +55,7 @@ export function SettingsTurnsSection({ settings, onSetTurnSlotSettings }: Settin
       return;
     }
     setError(undefined);
-    onSetTurnSlotSettings(candidate);
+    send(candidate);
   };
 
   const numberInput = (field: NumberField, label: string) => (
@@ -81,7 +93,7 @@ export function SettingsTurnsSection({ settings, onSetTurnSlotSettings }: Settin
           <SettingsSwitch
             checked={settings.capEnabled}
             label={t("settings.turns.cap.label")}
-            onChange={(checked) => onSetTurnSlotSettings({ ...settings, capEnabled: checked })}
+            onChange={(checked) => send({ ...latest.current, capEnabled: checked })}
           />
         </SettingsRow>
         <SettingsRow
@@ -99,9 +111,7 @@ export function SettingsTurnsSection({ settings, onSetTurnSlotSettings }: Settin
           <SettingsSwitch
             checked={settings.loadPauseEnabled}
             label={t("settings.turns.loadPause.label")}
-            onChange={(checked) =>
-              onSetTurnSlotSettings({ ...settings, loadPauseEnabled: checked })
-            }
+            onChange={(checked) => send({ ...latest.current, loadPauseEnabled: checked })}
           />
         </SettingsRow>
         <SettingsRow

@@ -105,7 +105,11 @@ export function validateTurnSlotSettings(value: TurnSlotSettings): string | unde
   if (value.resumeBelow >= value.pauseAbove) {
     return "Resume below must be lower than Pause above";
   }
-  if (!Number.isInteger(value.resumeAfterSeconds) || value.resumeAfterSeconds < 0 || value.resumeAfterSeconds > 3600) {
+  if (
+    !Number.isInteger(value.resumeAfterSeconds) ||
+    value.resumeAfterSeconds < 0 ||
+    value.resumeAfterSeconds > 3600
+  ) {
     return "Resume after must be a whole number of seconds from 0 to 3600";
   }
   return undefined;
