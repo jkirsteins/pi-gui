@@ -4,12 +4,8 @@ import { expect, test } from "@playwright/test";
 import ts from "typescript";
 
 const electronDir = join(__dirname, "../../electron");
-const CALLEES = [
-  "persistUiState",
-  "persistUiStateFile",
-  "writePersistedUiState",
-  "orchestrationChildStore.save",
-];
+const METHODS = new Set(["persistUiState", "persistUiStateFile", "writePersistedUiState"]);
+const STORE = "orchestrationChildStore";
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -17,20 +13,6 @@ function sourceFiles(dir: string): string[] {
     if (entry.isDirectory()) return sourceFiles(path);
     return entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts") ? [path] : [];
   });
-}
-
-function calleeName(call: ts.CallExpression): string | undefined {
-  const target = call.expression;
-  if (ts.isIdentifier(target)) return target.text;
-  if (!ts.isPropertyAccessExpression(target)) return undefined;
-  const name = target.name.text;
-  if (
-    name === "save" &&
-    ts.isPropertyAccessExpression(target.expression) &&
-    target.expression.name.text === "orchestrationChildStore"
-  )
-    return "orchestrationChildStore.save";
-  return name;
 }
 
 function containerName(node: ts.Node): string {
@@ -47,7 +29,34 @@ function containerName(node: ts.Node): string {
   return "<top level>";
 }
 
-function saveCallSites(): string[] {
+/** The member name of `a.b`, or of `a["b"]` and ``a[`b`]`` when the key is written out. */
+function memberName(node: ts.Node): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
+    return node.argumentExpression.text;
+  return undefined;
+}
+
+function isDeclarationName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  return (
+    ((ts.isMethodDeclaration(parent) ||
+      ts.isMethodSignature(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isPropertyAssignment(parent)) &&
+      parent.name === node) ||
+    ts.isImportSpecifier(parent) ||
+    ts.isExportSpecifier(parent)
+  );
+}
+
+/**
+ * Every call of, and every other reference to, the protected save methods and the child
+ * store's `save`: a call is `<file> <container> -> <name>`, any other use is marked.
+ */
+function saveReferences(): string[] {
   const sites: string[] = [];
   for (const file of sourceFiles(electronDir)) {
     const source = ts.createSourceFile(
@@ -56,11 +65,33 @@ function saveCallSites(): string[] {
       ts.ScriptTarget.Latest,
       true,
     );
+    const where = (node: ts.Node) => `${relative(electronDir, file)} ${containerName(node)}`;
+    const record = (node: ts.Node, name: string) => {
+      const parent = node.parent;
+      const called = ts.isCallExpression(parent) && parent.expression === node;
+      sites.push(`${where(node)} -> ${name}${called ? "" : " (reference)"}`);
+    };
     const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node)) {
-        const name = calleeName(node);
-        if (name && CALLEES.includes(name))
-          sites.push(`${relative(electronDir, file)} ${containerName(node)} -> ${name}`);
+      const member = memberName(node);
+      if (member !== undefined && METHODS.has(member)) {
+        record(node, member);
+      } else if (member === STORE) {
+        const outer = node.parent;
+        const outerMember = memberName(outer);
+        const assigned =
+          ts.isBinaryExpression(outer) &&
+          outer.left === node &&
+          outer.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+        if (outerMember === "save") record(outer, `${STORE}.save`);
+        else if (outerMember !== "load" && !assigned) record(node, STORE);
+      } else if (ts.isIdentifier(node) && METHODS.has(node.text) && !isDeclarationName(node)) {
+        const parent = node.parent;
+        if (!(ts.isPropertyAccessExpression(parent) && parent.name === node))
+          record(node, node.text);
+      } else if (ts.isStringLiteralLike(node) && (METHODS.has(node.text) || node.text === STORE)) {
+        const parent = node.parent;
+        if (!(ts.isElementAccessExpression(parent) && parent.argumentExpression === node))
+          sites.push(`${where(node)} -> "${node.text}" (string)`);
       }
       ts.forEachChild(node, visit);
     };
@@ -70,7 +101,7 @@ function saveCallSites(): string[] {
 }
 
 test("only the listed places save ui state at once", () => {
-  expect(saveCallSites()).toEqual(
+  expect(saveReferences()).toEqual(
     [
       "application/app-store.ts constructor -> persistUiState",
       "application/app-store.ts flushPersistence -> persistUiState",
