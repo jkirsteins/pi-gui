@@ -69,12 +69,7 @@ export async function runWorkload(options: WorkloadOptions): Promise<WorkloadRes
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const outDir = resolve(
     options.out ??
-      join(
-        desktopDir,
-        "test-results",
-        "lag-workload",
-        `${stamp}${options.label ? `-${options.label}` : ""}`,
-      ),
+      join(desktopDir, "lag-results", `${stamp}${options.label ? `-${options.label}` : ""}`),
   );
   if (existsSync(outDir) && readdirSync(outDir).length > 0) {
     return {

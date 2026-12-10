@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -46,14 +46,39 @@ test("a busy machine is refused", async () => {
   );
 });
 
-test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, async () => {
-  const out = path.join(await mkdtemp(path.join(tmpdir(), "lag-workload-cli-")), "out");
+test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, async (t) => {
+  const label = `lag-cli-${process.pid}-${Date.now()}`;
+  const resultsDir = path.join(desktopDir, "lag-results");
+  const listFolders = () =>
+    existsSync(resultsDir)
+      ? readdirSync(resultsDir).filter((name) => name.endsWith(`-${label}`))
+      : [];
+  t.after(async () => {
+    for (const name of listFolders()) {
+      await rm(path.join(resultsDir, name), { recursive: true, force: true });
+    }
+  });
   const result = await command(
     "pnpm",
-    ["run", "perf:lag-workload", "--", "--force", "--runs", "2", "--size", "smoke", "--out", out],
+    [
+      "run",
+      "perf:lag-workload",
+      "--",
+      "--force",
+      "--runs",
+      "2",
+      "--size",
+      "smoke",
+      "--label",
+      label,
+    ],
     { PI_GUI_LAG_WORKLOAD_LOAD_SAMPLE: undefined },
   );
   assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+  const folders = listFolders();
+  assert.equal(folders.length, 1, `one new folder in lag-results: ${folders}`);
+  assert.match(folders[0], new RegExp(`^\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z-${label}$`));
+  const out = path.join(resultsDir, folders[0]);
   for (const folder of ["run-1", "run-2"]) {
     const files = readdirSync(path.join(out, folder));
     const recordings = files.filter((name) => name.endsWith(".jsonl"));
@@ -70,4 +95,54 @@ test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, a
   assert.match(report, /^\| run-1 \|/m);
   assert.match(report, /^\| run-2 \|/m);
   assert.match(report, /^\| Median of 2 runs \|/m);
+});
+
+const repoRoot = path.join(desktopDir, "../..");
+
+test(
+  "the default results folder is outside every Playwright output folder",
+  { timeout: 5 * 60_000 },
+  async () => {
+    const listed = await run("git", ["ls-files", "--", "*playwright*.config.*"], { cwd: repoRoot });
+    const configs = listed.stdout.split("\n").filter(Boolean);
+    assert.ok(configs.length > 0, "found Playwright configs");
+    const defaultFolder = path.join(realpathSync(desktopDir), "lag-results");
+    for (const config of configs) {
+      const { stdout } = await run(
+        "pnpm",
+        ["exec", "playwright", "test", "-c", config, "--list", "--reporter=json"],
+        { cwd: repoRoot, maxBuffer: 256 * 1024 * 1024 },
+      );
+      const outputDirs = JSON.parse(stdout).config.projects.map((project) => project.outputDir);
+      assert.ok(outputDirs.length > 0, `${config} reports an output folder`);
+      for (const outputDir of outputDirs) {
+        const relative = path.relative(outputDir, defaultFolder);
+        const inside =
+          relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+        assert.ok(!inside, `${defaultFolder} is inside ${outputDir} of ${config}`);
+      }
+    }
+  },
+);
+
+test("git and prettier ignore the results folder", async () => {
+  const file = "apps/desktop/lag-results/x/report.md";
+  await run("git", ["check-ignore", "-q", file], { cwd: repoRoot });
+  const { stdout } = await run("pnpm", ["exec", "prettier", "--file-info", file], {
+    cwd: repoRoot,
+  });
+  assert.equal(JSON.parse(stdout).ignored, true);
+});
+
+test("the readme names the new default folder", async () => {
+  const readme = readFileSync(path.join(desktopDir, "README.md"), "utf8");
+  assert.ok(readme.includes("apps/desktop/lag-results/<timestamp>-<label>/"));
+  const oldDefault = ["test-results", "lag-workload"].join("/");
+  const grep = await run("git", ["grep", "-n", oldDefault, "--", ":!openspec", ":!backlog"], {
+    cwd: repoRoot,
+  }).then(
+    () => 0,
+    (error) => error.code,
+  );
+  assert.equal(grep, 1, "no file names the old default folder");
 });
