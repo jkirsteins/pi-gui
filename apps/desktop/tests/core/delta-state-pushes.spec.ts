@@ -93,10 +93,9 @@ test("while a thread streams each push is a small part of the state", async () =
       ]);
     }
 
-    await expect(sidebarRow(window, "Thread 1").first()).toHaveAttribute(
-      "data-sidebar-indicator",
-      "running",
-    );
+    await expect(
+      window.locator(`.session-row[data-session-id="${thread1.sessionRef.sessionId}"]`),
+    ).toHaveAttribute("data-sidebar-indicator", "running");
     await waitForQuietStatePushes(harness);
     const fullSize = await window.evaluate(
       async () => JSON.stringify(await globalThis.window.piApp!.getState()).length,
