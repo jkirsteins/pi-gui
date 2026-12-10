@@ -1,4 +1,4 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
 import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
@@ -10,7 +10,12 @@ const CHILD_FILE_SUFFIX = ".json";
 /** One file per orchestration child, so a save only writes the children that changed. */
 export class OrchestrationChildStore {
   private readonly directory: string;
-  private readonly saved = new Map<string, OrchestrationChildThread>();
+  /** The last object passed to `save` (or loaded) per id: the cheap equality fast path. */
+  private readonly savedInput = new Map<string, OrchestrationChildThread>();
+  /** The decoded form last written (or loaded) per id: what is on disk. */
+  private readonly savedDecoded = new Map<string, OrchestrationChildThread>();
+  /** The latest write started per id, until it settles. */
+  private readonly inFlight = new Map<string, Promise<void>>();
 
   constructor(userDataDir: string) {
     this.directory = join(userDataDir, "orchestration-children");
@@ -46,48 +51,79 @@ export class OrchestrationChildStore {
         }),
     );
     children.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
-    this.saved.clear();
-    for (const child of children) this.saved.set(child.id, child);
+    this.savedInput.clear();
+    this.savedDecoded.clear();
+    for (const child of children) {
+      this.savedInput.set(child.id, child);
+      this.savedDecoded.set(child.id, child);
+    }
     return children;
   }
 
-  /** Writes the children whose persisted form differs from the last saved or loaded one. Returns their ids. */
+  /**
+   * Writes the children whose saved form differs from the last saved or loaded one, and waits
+   * for every write of these children still in flight. Returns the ids it wrote.
+   */
   async save(children: readonly OrchestrationChildThread[]): Promise<readonly string[]> {
-    const writes: { readonly id: string; readonly promise: Promise<void> }[] = [];
     const ids: string[] = [];
+    const waits: Promise<void>[] = [];
     for (const child of children) {
-      const previous = this.saved.get(child.id);
-      if (previous !== undefined && (previous === child || sameJson(previous, child))) continue;
-      const decoded = decodePersistedOrchestrationChild(child, child.id);
-      const contents = `${JSON.stringify({ version: CHILD_FILE_VERSION, child: decoded })}\n`;
-      this.saved.set(child.id, child);
-      ids.push(child.id);
-      writes.push({
-        id: child.id,
-        promise: this.writeChild(child.id, contents),
-      });
-    }
-    const results = await Promise.allSettled(writes.map((write) => write.promise));
-    let failure: { readonly reason: unknown } | undefined;
-    results.forEach((result, index) => {
-      if (result.status === "rejected") {
-        this.saved.delete(writes[index]!.id);
-        failure ??= { reason: result.reason };
+      const input = this.savedInput.get(child.id);
+      if (input !== undefined && (input === child || sameJson(input, child))) {
+        const pending = this.inFlight.get(child.id);
+        if (pending) waits.push(pending);
+        continue;
       }
-    });
-    if (failure) throw failure.reason;
+      const decoded = decodePersistedOrchestrationChild(child, child.id);
+      this.savedInput.set(child.id, child);
+      const onDisk = this.savedDecoded.get(child.id);
+      if (onDisk !== undefined && sameJson(onDisk, decoded)) {
+        const pending = this.inFlight.get(child.id);
+        if (pending) waits.push(pending);
+        continue;
+      }
+      this.savedDecoded.set(child.id, decoded);
+      ids.push(child.id);
+      waits.push(
+        this.startWrite(
+          child.id,
+          `${JSON.stringify({ version: CHILD_FILE_VERSION, child: decoded })}\n`,
+        ),
+      );
+    }
+    await settleAll(waits);
     return ids;
   }
 
-  private async writeChild(id: string, contents: string): Promise<void> {
-    await mkdir(this.directory, { recursive: true });
-    await writeFileAtomicQueued(
+  /** Joins the path's write queue in this tick, so writes land in call order. */
+  private startWrite(id: string, contents: string): Promise<void> {
+    const write: Promise<void> = writeFileAtomicQueued(
       join(this.directory, fileNameOf(id)),
       contents,
       (value) => decodeChildFile(value, id),
       { validateExistingOnce: true },
-    );
+    )
+      .catch((error: unknown) => {
+        if (this.inFlight.get(id) === write) {
+          // Forget what is on disk, so the next save writes this child again.
+          this.savedInput.delete(id);
+          this.savedDecoded.delete(id);
+        }
+        throw error;
+      })
+      .finally(() => {
+        if (this.inFlight.get(id) === write) this.inFlight.delete(id);
+      });
+    this.inFlight.set(id, write);
+    return write;
   }
+}
+
+/** Waits for every promise, then throws the first rejection. */
+export async function settleAll(promises: readonly Promise<unknown>[]): Promise<void> {
+  const results = await Promise.allSettled(promises);
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
 }
 
 function fileNameOf(childId: string): string {

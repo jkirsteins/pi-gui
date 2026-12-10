@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import fsp, { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -39,6 +40,84 @@ async function newUserData(): Promise<string> {
   return mkdtemp(join(tmpdir(), "child-store-"));
 }
 
+/** Holds the first `mkdir` of `folder` until `release()`; then fails with `failWith` or runs it. */
+function holdFirstMkdir(folder: string, failWith?: string) {
+  const original = fsp.mkdir;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let signalEntered!: () => void;
+  const entered = new Promise<void>((resolve) => (signalEntered = resolve));
+  let armed = true;
+  const patched = async (path: Parameters<typeof fsp.mkdir>[0], ...rest: unknown[]) => {
+    if (armed && String(path) === folder) {
+      armed = false;
+      signalEntered();
+      await held;
+      if (failWith) throw new Error(failWith);
+    }
+    return (original as (...args: unknown[]) => Promise<string | undefined>)(path, ...rest);
+  };
+  (fsp as { mkdir: unknown }).mkdir = patched;
+  syncBuiltinESMExports();
+  return {
+    entered,
+    release,
+    restore: () => {
+      (fsp as { mkdir: unknown }).mkdir = original;
+      syncBuiltinESMExports();
+    },
+  };
+}
+
+/** Counts `readFile` calls on paths under `folder` until `restore()`. */
+function countReads(folder: string) {
+  const original = fsp.readFile;
+  const counter = { calls: 0, restore: () => {} };
+  (fsp as { readFile: unknown }).readFile = (path: unknown, ...rest: unknown[]) => {
+    if (String(path).startsWith(folder)) counter.calls += 1;
+    return (original as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  };
+  syncBuiltinESMExports();
+  counter.restore = () => {
+    (fsp as { readFile: unknown }).readFile = original;
+    syncBuiltinESMExports();
+  };
+  return counter;
+}
+
+/** Counts `JSON.stringify` calls that serialize a child or a child envelope until `restore()`. */
+function countChildSerializations() {
+  const original = JSON.stringify;
+  const counter = { calls: 0, restore: () => {} };
+  JSON.stringify = ((value: unknown, ...rest: unknown[]) => {
+    if (typeof value === "object" && value !== null && ("child" in value || "childSessionId" in value))
+      counter.calls += 1;
+    return (original as (...args: unknown[]) => string)(value, ...rest);
+  }) as typeof JSON.stringify;
+  counter.restore = () => {
+    JSON.stringify = original;
+  };
+  return counter;
+}
+
+/** "pending" when the promise has not settled within 200 ms. Decides nothing by wall clock. */
+async function stillPending(promise: Promise<unknown>): Promise<"pending" | "done"> {
+  return Promise.race([
+    promise.then(
+      () => "done" as const,
+      () => "done" as const,
+    ),
+    new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), 200)),
+  ]);
+}
+
+const childFileTitle = async (folder: string, id: string): Promise<string> =>
+  (
+    JSON.parse(await readFile(join(folder, `${encodeURIComponent(id)}.json`), "utf8")) as {
+      child: OrchestrationChildThread;
+    }
+  ).child.title;
+
 test("a save writes only the children that changed", async () => {
   const userData = await newUserData();
   const folder = join(userData, "orchestration-children");
@@ -48,10 +127,15 @@ test("a save writes only the children that changed", async () => {
   expect(await store.save(children)).toHaveLength(270);
   const files = (await readdir(folder)).filter((name) => name.endsWith(".json"));
   expect(files).toHaveLength(270);
-  for (const name of files.slice(0, 5)) {
+  const byId = new Map(children.map((child) => [child.id, child]));
+  for (const name of files) {
     const text = await readFile(join(folder, name), "utf8");
-    expect(text.trimEnd()).not.toContain("\n");
-    expect((JSON.parse(text) as { version: number }).version).toBe(1);
+    expect(text.endsWith("\n")).toBe(true);
+    expect(text.slice(0, -1)).not.toContain("\n");
+    const envelope = JSON.parse(text) as { version: number; child: OrchestrationChildThread };
+    expect(Object.keys(envelope).sort()).toEqual(["child", "version"]);
+    expect(envelope.version).toBe(1);
+    expect(envelope.child).toEqual(byId.get(decodeURIComponent(name.slice(0, -".json".length))));
   }
   const inodes = async () =>
     new Map(
@@ -62,9 +146,6 @@ test("a save writes only the children that changed", async () => {
   const before = await inodes();
 
   const copies = structuredClone(children) as OrchestrationChildThread[];
-  expect(await store.save(copies)).toEqual([]);
-  expect(await inodes()).toEqual(before);
-
   const changed = structuredClone(copies) as OrchestrationChildThread[];
   const target = changed[100]!;
   const lastEvidence = target.evidence.at(-1)!;
@@ -72,18 +153,114 @@ test("a save writes only the children that changed", async () => {
     ...target,
     evidence: [...target.evidence.slice(0, -1), { ...lastEvidence, status: "accepted" }],
   };
-  expect(await store.save(changed)).toEqual([target.id]);
+
+  const reads = countReads(folder);
+  try {
+    const serialized = countChildSerializations();
+    let secondIds: readonly string[];
+    try {
+      secondIds = await store.save(copies);
+    } finally {
+      serialized.restore();
+    }
+    expect(secondIds).toEqual([]);
+    expect(serialized.calls).toBe(0);
+    expect(await inodes()).toEqual(before);
+
+    const serializedThird = countChildSerializations();
+    let thirdIds: readonly string[];
+    try {
+      thirdIds = await store.save(changed);
+    } finally {
+      serializedThird.restore();
+    }
+    expect(thirdIds).toEqual([target.id]);
+    expect(serializedThird.calls).toBe(1);
+  } finally {
+    reads.restore();
+  }
+  expect(reads.calls).toBe(0);
   const after = await inodes();
   const differing = [...after].filter(([name, ino]) => before.get(name) !== ino);
   expect(differing.map(([name]) => name)).toEqual([`${encodeURIComponent(target.id)}.json`]);
 
+  // The saved form leaves an empty `command` out, so this changes nothing on disk.
+  const fourth = structuredClone(changed) as OrchestrationChildThread[];
+  const other = fourth[7]!;
+  fourth[7] = {
+    ...other,
+    evidence: [{ ...other.evidence[0]!, command: "" }, ...other.evidence.slice(1)],
+  };
+  expect(await store.save(fourth)).toEqual([]);
+  expect(await inodes()).toEqual(after);
+
   const loaded = await new OrchestrationChildStore(userData).load();
-  expect(loaded).toHaveLength(270);
   const expected = [...changed].sort(
     (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
   );
-  expect(loaded.map((child) => child.id)).toEqual(expected.map((child) => child.id));
-  expect(loaded.find((child) => child.id === target.id)?.evidence.at(-1)?.status).toBe("accepted");
+  expect(loaded).toEqual(expected);
+});
+
+test("a save waits for child writes still in flight", async () => {
+  const base = makeChild(0);
+
+  // Order: a newer save started while an older write is held lands last.
+  {
+    const userData = await newUserData();
+    const folder = join(userData, "orchestration-children");
+    const hold = holdFirstMkdir(folder);
+    try {
+      const store = new OrchestrationChildStore(userData);
+      const older = store.save([{ ...base, title: "older" }]);
+      await hold.entered;
+      const newer = store.save([{ ...base, title: "newer" }]);
+      hold.release();
+      await Promise.all([older, newer]);
+      expect(await childFileTitle(folder, base.id)).toBe("newer");
+    } finally {
+      hold.restore();
+    }
+  }
+
+  // Join: a save of an unchanged copy waits for the held write.
+  {
+    const userData = await newUserData();
+    const folder = join(userData, "orchestration-children");
+    const hold = holdFirstMkdir(folder);
+    try {
+      const store = new OrchestrationChildStore(userData);
+      const first = store.save([{ ...base, title: "renamed" }]);
+      await hold.entered;
+      const again = store.save([structuredClone({ ...base, title: "renamed" })]);
+      expect(await stillPending(again)).toBe("pending");
+      hold.release();
+      await first;
+      expect(await again).toEqual([]);
+      expect(await childFileTitle(folder, base.id)).toBe("renamed");
+    } finally {
+      hold.restore();
+    }
+  }
+
+  // Failure: saves that joined a failed write reject with its error; the next save writes again.
+  {
+    const userData = await newUserData();
+    const folder = join(userData, "orchestration-children");
+    const hold = holdFirstMkdir(folder, "held failure");
+    try {
+      const store = new OrchestrationChildStore(userData);
+      const first = store.save([base]);
+      await hold.entered;
+      const again = store.save([structuredClone(base)]);
+      hold.release();
+      await expect(first).rejects.toThrow("held failure");
+      await expect(again).rejects.toThrow("held failure");
+      expect(await store.save([structuredClone(base)])).toEqual([base.id]);
+      expect(await childFileTitle(folder, base.id)).toBe(base.title);
+    } finally {
+      hold.restore();
+    }
+  }
 });
 
 test("a damaged child file is recovered from its backup or left unchanged", async () => {
