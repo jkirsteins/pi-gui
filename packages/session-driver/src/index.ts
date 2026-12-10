@@ -88,6 +88,9 @@ export type {
   SessionTranscriptItem,
   SessionTranscriptMessage,
   SessionTranscriptPin,
+  SessionTranscriptQuestion,
+  QuestionRecordOutcome,
+  QuestionRecordQuestion,
   SessionTranscriptRole,
   SessionTranscriptShell,
   SessionTranscriptToolCall,
@@ -97,6 +100,8 @@ export {
   EXTENSION_CARD_CUSTOM_TYPE,
   EXTENSION_PIN_CUSTOM_TYPE,
   isCardEntryItem,
+  QUESTION_RECORD_CUSTOM_TYPE,
+  questionOf,
 } from "./transcript.js";
 export type { ExtensionAction, ExtensionActionType } from "./extension-actions.js";
 export { parseExtensionAction, parseExtensionUrl } from "./extension-actions.js";

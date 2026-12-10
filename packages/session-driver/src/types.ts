@@ -3,6 +3,7 @@ import type {
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
   SessionTranscriptPin,
+  SessionTranscriptQuestion,
   SessionTranscriptShell,
 } from "./transcript.js";
 
@@ -234,6 +235,7 @@ export interface TranscriptItemAppendedEvent extends SessionEventBase {
     | SessionTranscriptCustomMessage
     | SessionTranscriptCard
     | SessionTranscriptPin
+    | SessionTranscriptQuestion
     | SessionTranscriptShell;
 }
 

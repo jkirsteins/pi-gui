@@ -191,12 +191,32 @@ async function selectSessionViaIpcAndCaptureStateEvents(
       throw new Error("piApp IPC bridge is unavailable");
     }
     const stateEvents: string[] = [];
-    const unsubscribe = app.onStateChanged((nextState) => {
-      const workspace = nextState.workspaces.find(
-        (entry) => entry.id === nextState.selectedWorkspaceId,
-      );
-      const session = workspace?.sessions.find((entry) => entry.id === nextState.selectedSessionId);
-      stateEvents.push(session?.title ?? "");
+    const titles = new Map<string, string>();
+    for (const workspace of (await app.getState()).workspaces) {
+      for (const session of workspace.sessions) {
+        titles.set(session.id, session.title);
+      }
+    }
+    const unsubscribe = app.onStateChanged((push) => {
+      let selectedSessionId: string | undefined;
+      if (push.kind === "full") {
+        for (const workspace of push.state.workspaces) {
+          for (const session of workspace.sessions) {
+            titles.set(session.id, session.title);
+          }
+        }
+        selectedSessionId = push.state.selectedSessionId;
+      } else {
+        for (const change of push.delta.workspaces?.changed ?? []) {
+          for (const session of change.sessions ?? []) {
+            titles.set(session.id, session.title);
+          }
+        }
+        selectedSessionId = push.delta.set?.selectedSessionId;
+      }
+      if (selectedSessionId !== undefined) {
+        stateEvents.push(titles.get(selectedSessionId) ?? "");
+      }
     });
     try {
       const state = await app.getState();
@@ -206,7 +226,11 @@ async function selectSessionViaIpcAndCaptureStateEvents(
           continue;
         }
         await app.selectSession({ workspaceId: workspace.id, sessionId: session.id });
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        // A push can wait up to one batching interval behind the last one.
+        const deadline = Date.now() + 2_000;
+        while (stateEvents.length === 0 && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
         return stateEvents;
       }
       throw new Error(`Session not found: ${targetTitle}`);
