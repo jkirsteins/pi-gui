@@ -73,6 +73,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
     isArchived: () => false,
     isRunning: () => false,
     archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
     threadTitle: () => "Epic thread",
     startLead: async () => {
       throw new Error("not expected");

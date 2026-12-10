@@ -214,7 +214,6 @@ import {
   type ScheduledTaskOwner,
 } from "../scheduled-tasks/app-store-scheduled-tasks";
 import {
-  workflowView,
   type PlanChange,
   type PlanChangeResult,
   type WorkflowRecord,
@@ -900,6 +899,10 @@ export class DesktopAppStore {
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
       archiveLead: (ref) => this.archiveSession(ref).then(() => undefined),
       threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
+      publishWorkflows: () => {
+        this.state = { ...this.state, workflows: this.workflowOwner.views() };
+        this.emit();
+      },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
       respond: (ref, response) => this.respondToHostUiRequest(ref, response).then(() => undefined),
@@ -1849,7 +1852,7 @@ export class DesktopAppStore {
 
   private async saveWorkflows(workflows: readonly WorkflowRecord[]): Promise<void> {
     this.workflowRecords = workflows;
-    this.state = { ...this.state, workflows: workflows.map(workflowView) };
+    this.state = { ...this.state, workflows: this.workflowOwner.views() };
     await writeWorkflowsFile(this.workflowsFilePath, workflows);
     this.emit();
   }
@@ -3036,7 +3039,7 @@ export class DesktopAppStore {
 
     try {
       this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);
-      this.state = { ...this.state, workflows: this.workflowRecords.map(workflowView) };
+      this.state = { ...this.state, workflows: this.workflowOwner.views() };
     } catch (error) {
       console.error("[app-store] workflows.json is invalid; workflows disabled", error);
     }

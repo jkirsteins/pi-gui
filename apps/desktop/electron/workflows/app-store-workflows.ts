@@ -10,6 +10,8 @@ import {
   type PlanChangeResult,
   type WorkflowNode,
   type WorkflowRecord,
+  type WorkflowView,
+  workflowView,
 } from "../../contracts/workflows";
 import { readBase, readState } from "../../../../plugins/lifecycle/src/state";
 import { nextStarts, subtaskResult } from "./workflow-scheduler";
@@ -37,6 +39,8 @@ export interface WorkflowOwnerHost {
   }): Promise<{ ref: SessionRef; path: string }>;
   /** Puts a message on the thread's queue and resolves once it is queued; an idle thread starts it. Never waits for a run. */
   deliver(ref: SessionRef, text: string): Promise<unknown>;
+  /** Publishes the board state again, without saving. */
+  publishWorkflows(): void;
   /** A thread's open cards, oldest first. */
   pendingDialogs(ref: SessionRef): readonly SessionExtensionDialogRecord[];
   /** Answers a thread's open card, as the user's click does. */
@@ -146,6 +150,15 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     return next;
   }
   const relayed = new Set<string>();
+  /** Leads started but not yet saved: they get their link only once the brief is queued. */
+  const starting = new Map<string, NonNullable<WorkflowNode["lead"]>>();
+  const withStarting = (workflow: WorkflowRecord): WorkflowRecord => ({
+    ...workflow,
+    nodes: workflow.nodes.map((node) => {
+      const lead = node.lead ?? starting.get(`${workflow.id}:${node.taskId}`);
+      return lead ? { ...node, lead } : node;
+    }),
+  });
   const leadRef = (node: WorkflowNode): SessionRef | undefined =>
     node.lead && { workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId };
   const threadOf = (workflow: WorkflowRecord): SessionRef => ({
@@ -155,7 +168,8 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
 
   /** Sends each open ask_user question of a lead to its workflow thread, once. */
   async function relayQuestions(): Promise<void> {
-    for (const workflow of host.workflows()) {
+    for (const saved of host.workflows()) {
+      const workflow = withStarting(saved);
       for (const node of workflow.nodes) {
         const lead = leadRef(node);
         if (!lead) continue;
@@ -179,13 +193,13 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     questionId: string,
     answer: string,
   ): Promise<AnswerResult> {
-    const workflow = host
+    const saved = host
       .workflows()
       .find(
         (entry) => entry.workspaceId === caller.workspaceId && entry.sessionId === caller.sessionId,
       );
-    if (!workflow) return { answered: false, reason: "This thread runs no workflow." };
-    for (const node of workflow.nodes) {
+    if (!saved) return { answered: false, reason: "This thread runs no workflow." };
+    for (const node of withStarting(saved).nodes) {
       const lead = leadRef(node);
       if (!lead) continue;
       const dialog = host.pendingDialogs(lead).find((entry) => entry.requestId === questionId);
@@ -298,15 +312,23 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           workflowSessionId: workflow.sessionId,
         });
         const link = { lead: { ...lead.ref, path: lead.path } };
+        const key = `${id}:${node.taskId}`;
+        starting.set(key, link.lead);
+        host.publishWorkflows();
         try {
-          await host.deliver(lead.ref, briefText(workflow, node));
-        } catch (error) {
-          const reason = `The lead thread started but could not get its task: ${error instanceof Error ? error.message : String(error)}`;
-          await patch(id, node.taskId, { ...link, status: "failed", error: reason });
-          await tell(id, node.taskId, { kind: "not-started", reason });
-          continue;
+          try {
+            await host.deliver(lead.ref, briefText(workflow, node));
+          } catch (error) {
+            const reason = `The lead thread started but could not get its task: ${error instanceof Error ? error.message : String(error)}`;
+            await patch(id, node.taskId, { ...link, status: "failed", error: reason });
+            await tell(id, node.taskId, { kind: "not-started", reason });
+            continue;
+          }
+          await patch(id, node.taskId, link);
+        } finally {
+          starting.delete(key);
+          host.publishWorkflows();
         }
-        await patch(id, node.taskId, link);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await patch(id, node.taskId, { status: "failed", error: message });
@@ -330,6 +352,9 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       .some((entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId);
 
   return {
+    /** The workflows as the window sees them, with the leads that are still starting. */
+    views: (): WorkflowView[] =>
+      host.workflows().map((workflow) => workflowView(withStarting(workflow))),
     /** Runs one pass over every workflow; passes never overlap. */
     tick(): Promise<void> {
       const pass = chain.then(tickOnce);

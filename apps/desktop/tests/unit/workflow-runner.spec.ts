@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
+import { createEmptyDesktopAppState } from "../../contracts/desktop-state";
+import type { WorkflowNode, WorkflowRecord, WorkflowView } from "../../contracts/workflows";
+import { notificationTarget, threadCards } from "../../contracts/workflow-cards";
 import {
   createWorkflowOwner,
   type WorkflowOwnerHost,
@@ -80,6 +82,7 @@ function fakeHost(
       throw new Error("startLead is not expected");
     },
     deliver: async () => undefined,
+    publishWorkflows: () => undefined,
     ...overrides,
   };
   return { state, host };
@@ -338,4 +341,44 @@ test("a lead cut off before it has its first message fails after a restart", asy
   expect(starts).toBe(1);
   expect(messages).toHaveLength(1);
   expect(messages[0]).toMatch(/^Subtask TASK-1\.2 /);
+});
+
+test("a lead belongs to its workflow before its first run", async () => {
+  const { project } = makeRepo();
+  const published: WorkflowView[][] = [];
+  let atBrief: WorkflowView[] | undefined;
+  let owner: ReturnType<typeof createWorkflowOwner> | undefined;
+  const fake = fakeHost([record([node("TASK-1.2", 1)])], project, {
+    startLead: async () => ({ ref: ref("lead-1"), path: leadWith({ stage: "discuss" }).path }),
+    deliver: (to) => {
+      if (to.sessionId === "lead-1") atBrief = published[published.length - 1];
+      return new Promise(() => undefined);
+    },
+    publishWorkflows: () => {
+      published.push(owner!.views());
+    },
+  });
+  owner = createWorkflowOwner(fake.host);
+  owner.tick().catch(() => undefined);
+  await expect.poll(() => atBrief !== undefined).toBe(true);
+
+  expect(fake.state.workflows[0]!.nodes[0]!.lead).toBeUndefined();
+  expect(atBrief![0]!.nodes[0]!.lead).toEqual(ref("lead-1"));
+
+  const confirm = {
+    kind: "confirm" as const,
+    requestId: "d1",
+    title: "Approve design: A",
+    message: "Design A is ready.",
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workflows: atBrief!,
+    sessionExtensionUiBySession: {
+      "ws:lead-1": { statuses: [], widgets: [], notices: [], pendingDialogs: [confirm] },
+    },
+  };
+  expect(threadCards(state, ref("lead-1"))).toEqual([]);
+  expect(threadCards(state, ref("wf")).map((card) => card.owner)).toEqual([ref("lead-1")]);
+  expect(notificationTarget(state, ref("lead-1"), confirm)).toEqual(ref("wf"));
 });

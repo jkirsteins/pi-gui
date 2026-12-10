@@ -193,6 +193,7 @@ function changeSetup() {
     isArchived: () => false,
     isRunning: () => false,
     archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
     pendingDialogs: () => [],
     respond: async () => undefined,
     threadTitle: () => "t",
