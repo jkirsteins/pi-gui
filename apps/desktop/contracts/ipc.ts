@@ -22,12 +22,19 @@ import type {
 } from "./backlog";
 import type { ClipboardImageRead } from "./composer-attachments";
 import type { DesktopEditorList } from "./editors";
+import type {
+  ProjectScriptCatalog,
+  ScriptRunOutputChunk,
+  ScriptRunOutputSnapshot,
+} from "./project-runs";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "./workbench";
 import type {
   TurnChangesInput,
   TurnChangesResult,
   GetReviewInput,
+  TaskChangesInput,
+  TaskChangesResult,
   ReviewResult,
   ReviewFileInput,
   ReviewFileResult,
@@ -258,6 +265,14 @@ export const desktopIpc = {
   updateScheduledTask: "pi-gui:update-scheduled-task",
   deleteScheduledTask: "pi-gui:delete-scheduled-task",
   beginScheduledTaskInterview: "pi-gui:begin-scheduled-task-interview",
+  listProjectScripts: "pi-gui:list-project-scripts",
+  startScriptRun: "pi-gui:start-script-run",
+  stopScriptRun: "pi-gui:stop-script-run",
+  setScriptRunArchived: "pi-gui:set-script-run-archived",
+  selectScriptRun: "pi-gui:select-script-run",
+  setProjectScriptPinned: "pi-gui:set-project-script-pinned",
+  getScriptRunOutput: "pi-gui:get-script-run-output",
+  scriptRunOutput: "pi-gui:script-run-output",
   cancelCurrentRun: "pi-gui:cancel-current-run",
   restartRuntime: "pi-gui:restart-runtime",
   setActiveView: "pi-gui:set-active-view",
@@ -348,6 +363,7 @@ export const desktopIpc = {
   getFileDiff: "pi-gui:get-file-diff",
   stageFile: "pi-gui:stage-file",
   getTurnChanges: "pi-gui:get-turn-changes",
+  getTaskChanges: "pi-gui:get-task-changes",
   getReview: "pi-gui:get-review",
   getReviewFile: "pi-gui:get-review-file",
   setReviewFileReviewed: "pi-gui:set-review-file-reviewed",
@@ -891,6 +907,18 @@ export interface PiDesktopApi {
   updateScheduledTask(id: string, patch: UpdateScheduledTaskInput): Promise<DesktopAppState>;
   deleteScheduledTask(id: string): Promise<DesktopAppState>;
   beginScheduledTaskInterview(): Promise<DesktopAppState>;
+  listProjectScripts(workspaceId: string): Promise<ProjectScriptCatalog>;
+  startScriptRun(workspaceId: string, scriptId: string): Promise<DesktopAppState>;
+  stopScriptRun(runId: string): Promise<DesktopAppState>;
+  setScriptRunArchived(runId: string, archived: boolean): Promise<DesktopAppState>;
+  selectScriptRun(runId: string): Promise<DesktopAppState>;
+  setProjectScriptPinned(
+    workspaceId: string,
+    scriptId: string,
+    pinned: boolean,
+  ): Promise<ProjectScriptCatalog>;
+  getScriptRunOutput(runId: string): Promise<ScriptRunOutputSnapshot>;
+  onScriptRunOutput(listener: (chunk: ScriptRunOutputChunk) => void): () => void;
   cancelCurrentRun(): Promise<DesktopAppState>;
   /** Restart pi for a busy thread's family, or Restart once the crash guard stopped restarts. */
   restartRuntime(target: WorkspaceSessionTarget): Promise<void>;
@@ -1088,6 +1116,7 @@ export interface PiDesktopApi {
   watchBacklog(input: { readonly repositoryId: string | null }): Promise<void>;
   onBacklogChanged(listener: (event: BacklogChange) => void): () => void;
   getTurnChanges(input: TurnChangesInput): Promise<TurnChangesResult>;
+  getTaskChanges(input: TaskChangesInput): Promise<TaskChangesResult>;
   getReview(input: GetReviewInput): Promise<ReviewResult>;
   getReviewFile(input: ReviewFileInput): Promise<ReviewFileResult>;
   setReviewFileReviewed(input: SetReviewFileReviewedInput): Promise<SetReviewFileReviewedResult>;

@@ -12,6 +12,7 @@ dependencies: []
 references:
   - apps/desktop/electron/diagnostics/lag-probe-renderer-core.ts
   - https://github.com/jkirsteins/pi-gui/pull/56
+parent_task_id: TASK-281
 priority: low
 type: enhancement
 ordinal: 258000

@@ -13,6 +13,11 @@ import type {
   BacklogTaskDetail,
   BacklogTaskList,
 } from "../contracts/backlog";
+import type {
+  ProjectScriptCatalog,
+  ScriptRunOutputChunk,
+  ScriptRunOutputSnapshot,
+} from "../contracts/project-runs";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 const composerSendPage = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -57,6 +62,8 @@ import type {
   TurnChangesInput,
   TurnChangesResult,
   GetReviewInput,
+  TaskChangesInput,
+  TaskChangesResult,
   ReviewResult,
   ReviewFileInput,
   ReviewFileResult,
@@ -190,6 +197,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.watchBacklog, input) as Promise<void>,
   onBacklogChanged: (listener: (event: BacklogChange) => void) =>
     subscribeIpc(desktopIpc.backlogChanged, listener),
+  getTaskChanges: (input: TaskChangesInput) =>
+    ipcRenderer.invoke(desktopIpc.getTaskChanges, input) as Promise<TaskChangesResult>,
   getReview: (input: GetReviewInput) =>
     ipcRenderer.invoke(desktopIpc.getReview, input) as Promise<ReviewResult>,
   getReviewFile: (input: ReviewFileInput) =>
@@ -334,6 +343,35 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.deleteScheduledTask, id) as Promise<DesktopAppState>,
   beginScheduledTaskInterview: () =>
     ipcRenderer.invoke(desktopIpc.beginScheduledTaskInterview) as Promise<DesktopAppState>,
+  listProjectScripts: (workspaceId: string) =>
+    ipcRenderer.invoke(desktopIpc.listProjectScripts, workspaceId) as Promise<ProjectScriptCatalog>,
+  startScriptRun: (workspaceId: string, scriptId: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.startScriptRun,
+      workspaceId,
+      scriptId,
+    ) as Promise<DesktopAppState>,
+  stopScriptRun: (runId: string) =>
+    ipcRenderer.invoke(desktopIpc.stopScriptRun, runId) as Promise<DesktopAppState>,
+  setScriptRunArchived: (runId: string, archived: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.setScriptRunArchived,
+      runId,
+      archived,
+    ) as Promise<DesktopAppState>,
+  selectScriptRun: (runId: string) =>
+    ipcRenderer.invoke(desktopIpc.selectScriptRun, runId) as Promise<DesktopAppState>,
+  setProjectScriptPinned: (workspaceId: string, scriptId: string, pinned: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.setProjectScriptPinned,
+      workspaceId,
+      scriptId,
+      pinned,
+    ) as Promise<ProjectScriptCatalog>,
+  getScriptRunOutput: (runId: string) =>
+    ipcRenderer.invoke(desktopIpc.getScriptRunOutput, runId) as Promise<ScriptRunOutputSnapshot>,
+  onScriptRunOutput: (listener: (chunk: ScriptRunOutputChunk) => void) =>
+    subscribeIpc(desktopIpc.scriptRunOutput, listener),
   cancelCurrentRun: () =>
     ipcRenderer.invoke(desktopIpc.cancelCurrentRun) as Promise<DesktopAppState>,
   restartRuntime: (target: WorkspaceSessionTarget) =>

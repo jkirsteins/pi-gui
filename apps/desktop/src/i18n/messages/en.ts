@@ -215,6 +215,10 @@ export const en = {
   "settings.experimental.specLayout.label": "Spec layout",
   "settings.experimental.specLayout.folded": "Folded scenarios",
   "settings.experimental.specLayout.outline": "Two panes",
+  "settings.experimental.folderActivity.title": "Activity on collapsed folders",
+  "settings.experimental.folderActivity.description":
+    "A collapsed folder's name turns amber when a thread waits for you and pulses while a thread runs. A small number counts these threads.",
+  "settings.experimental.folderActivity.label": "Show activity on collapsed folders",
   "settings.section.general.description": "App and runtime defaults.",
   "settings.section.appearance.description":
     "Choose light, dark or system mode and a color preset.",

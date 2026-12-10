@@ -2,6 +2,7 @@ import { desktopIpc } from "../../contracts/ipc";
 import {
   decodeTurnChangesInput,
   decodeGetReviewInput,
+  decodeTaskChangesInput,
   decodeReviewFileInput,
   decodeSetReviewFileReviewedInput,
   decodeChangeReviewFileStageInput,
@@ -12,6 +13,7 @@ import type { MainFrameHandler } from "./main-frame-ipc";
 export type ReviewRequestsOwner = Pick<
   ReviewOwner,
   | "getTurnChanges"
+  | "getTaskChanges"
   | "getReview"
   | "getReviewFile"
   | "setReviewFileReviewed"
@@ -20,6 +22,7 @@ export type ReviewRequestsOwner = Pick<
 
 export function registerReviewRequests(handle: MainFrameHandler, owner: ReviewRequestsOwner): void {
   handle(desktopIpc.getTurnChanges, decodeTurnChangesInput, (input) => owner.getTurnChanges(input));
+  handle(desktopIpc.getTaskChanges, decodeTaskChangesInput, (input) => owner.getTaskChanges(input));
   handle(desktopIpc.getReview, decodeGetReviewInput, (input) => owner.getReview(input));
   handle(desktopIpc.getReviewFile, decodeReviewFileInput, (input) => owner.getReviewFile(input));
   handle(desktopIpc.setReviewFileReviewed, decodeSetReviewFileReviewedInput, (input) =>

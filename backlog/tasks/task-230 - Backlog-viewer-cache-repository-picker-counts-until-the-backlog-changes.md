@@ -4,10 +4,12 @@ title: 'Backlog viewer: cache repository picker counts until the backlog changes
 status: To Do
 assignee: []
 created_date: '2026-12-07T16:20:01Z'
+updated_date: '2026-12-09T17:21:05Z'
 labels:
   - backlog
   - performance
 dependencies: []
+parent_task_id: TASK-281
 priority: low
 type: enhancement
 ordinal: 237000
@@ -24,3 +26,9 @@ From the review of PR #41 (backlog-viewer). apps/desktop/src/features/backlog/ba
 - [ ] #1 Opening the repository picker twice with no backlog file changes in between runs the backlog CLI for each repository at most once
 - [ ] #2 After a file under a repository's backlog/ folder changes, the next picker open shows that repository's updated counts
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-09 lag probe data (TASK-246): `ipc:pi-gui:list-backlog-repositories` blocks Electron main about 135 ms per call (p95 166 ms, max 221 ms), 4-9 calls/h in real use, before and after TASK-147. Caching the counts should remove this; also check that the uncached path does not do synchronous file reads on main.
+<!-- SECTION:NOTES:END -->

@@ -11,11 +11,13 @@ import type {
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import type { SessionSchemaInfo } from "@pi-gui/session-driver";
+import type { PullRequestRecord } from "./pull-requests";
 export type { SessionSchemaInfo } from "@pi-gui/session-driver";
 export type SessionStatus = "idle" | "running" | "failed";
 export type { SessionRole, TimelineToolCall, TranscriptMessage } from "./timeline-types";
 import type { TranscriptMessage } from "./timeline-types";
 import type { ScheduledTaskRecord } from "./scheduled-tasks";
+import type { ScriptRunRecord } from "./project-runs";
 export type {
   CreateScheduledTaskInput,
   ScheduledTaskFilter,
@@ -27,7 +29,7 @@ export type {
 } from "./scheduled-tasks";
 
 export type AppView =
-  "threads" | "new-thread" | "scheduled" | "backlog" | "skills" | "extensions" | "settings";
+  "threads" | "run" | "new-thread" | "scheduled" | "backlog" | "skills" | "extensions" | "settings";
 export type WorkspaceKind = "primary" | "worktree";
 export type WorktreeStatus = "ready" | "missing" | "error";
 export type NewThreadEnvironment = "local" | "worktree";
@@ -109,6 +111,8 @@ export interface SessionRecord {
   readonly lastViewedAt?: string;
   readonly lastInteractedAt?: string;
   readonly archivedAt?: string;
+  /** Absent means unknown; empty means none. */
+  readonly pullRequests?: readonly PullRequestRecord[];
   readonly preview: string;
   readonly status: SessionStatus;
   readonly runningSince?: string;
@@ -520,6 +524,10 @@ export interface DesktopAppState {
   readonly orchestrationChildren: readonly OrchestrationChildThread[];
   readonly childThreadLinks: readonly ChildThreadLink[];
   readonly scheduledTasks: readonly ScheduledTaskRecord[];
+  /** Script runs of every project, archived ones included. */
+  readonly scriptRuns: readonly ScriptRunRecord[];
+  /** The run the run view shows; empty when none. */
+  readonly selectedRunId: string;
   readonly workflows: readonly WorkflowView[];
   readonly notificationPreferences: NotificationPreferences;
   readonly integratedTerminalShell: string;
@@ -578,6 +586,8 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     orchestrationChildren: [],
     childThreadLinks: [],
     scheduledTasks: [],
+    scriptRuns: [],
+    selectedRunId: "",
     workflows: [],
     notificationPreferences: {
       backgroundFailure: true,
@@ -612,6 +622,7 @@ export interface DesktopAppViewState {
   readonly selectedWorkspaceId?: string;
   readonly selectedSessionId?: string;
   readonly activeView?: AppView;
+  readonly selectedRunId?: string;
   readonly sidebarCollapsed?: boolean;
 }
 

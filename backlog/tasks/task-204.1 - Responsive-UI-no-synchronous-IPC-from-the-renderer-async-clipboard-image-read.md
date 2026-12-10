@@ -15,7 +15,7 @@ dependencies: []
 references:
   - apps/desktop/electron/preload.ts
   - apps/desktop/src/features/conversation/composer-attachments.ts
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: medium
 type: enhancement
 ordinal: 202000

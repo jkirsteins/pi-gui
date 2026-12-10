@@ -22,6 +22,7 @@ import type {
   WorkspaceRecord,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
+import type { PullRequestRecord } from "../../contracts/pull-requests";
 import {
   TOOL_IMAGE_SCHEME,
   isShownToolImageData,
@@ -129,12 +130,14 @@ export function buildWorkspaceRecords(
   lastInteractedAtBySession: Map<string, string>,
   pinnedAtBySession: Map<string, string>,
   iconUrlFor: (workspaceId: string) => string | undefined,
+  pullRequestsFor: (path: string) => readonly PullRequestRecord[] | undefined,
 ): WorkspaceRecord[] {
   const workspaceRoots = resolveWorkspaceRoots(workspaces, worktrees);
 
   return workspaces.map((workspace) => {
     const rootWorkspaceId = workspaceRoots.get(workspace.workspaceId);
     const iconUrl = iconUrlFor(rootWorkspaceId ?? workspace.workspaceId);
+    const pullRequests = pullRequestsFor(workspace.path);
 
     return {
       id: workspace.workspaceId,
@@ -155,7 +158,7 @@ export function buildWorkspaceRecords(
             rootWorkspaceId,
             branchName: linkedWorktreeBranchName(workspace, worktrees, rootWorkspaceId),
           }
-        : {}),
+        : primaryBranchName(workspace, worktrees)),
       sessions: sessions
         .filter((session) => session.workspaceId === workspace.workspaceId)
         .map((session) =>
@@ -167,6 +170,7 @@ export function buildWorkspaceRecords(
             lastViewedAtBySession,
             lastInteractedAtBySession,
             pinnedAtBySession,
+            pullRequests,
           ),
         ),
     };
@@ -244,6 +248,16 @@ function resolveWorkspaceRoots(
   );
 }
 
+function primaryBranchName(
+  workspace: WorkspaceCatalogEntry,
+  worktrees: readonly WorktreeCatalogEntry[],
+): { branchName: string } | Record<string, never> {
+  const branchName = worktrees.find(
+    (worktree) => worktree.kind === "primary" && worktree.workspaceId === workspace.workspaceId,
+  )?.branchName;
+  return branchName ? { branchName } : {};
+}
+
 function linkedWorktreeBranchName(
   workspace: WorkspaceCatalogEntry,
   worktrees: readonly WorktreeCatalogEntry[],
@@ -265,6 +279,7 @@ function buildSessionRecord(
   lastViewedAtBySession: Map<string, string>,
   lastInteractedAtBySession: Map<string, string>,
   pinnedAtBySession: Map<string, string>,
+  pullRequests: readonly PullRequestRecord[] | undefined,
 ): SessionRecord {
   const key = sessionKey(session.sessionRef);
   const transcript = transcriptCache.get(key) ?? [];
@@ -280,6 +295,7 @@ function buildSessionRecord(
     lastViewedAt,
     lastInteractedAt,
     archivedAt: session.archivedAt,
+    ...(pullRequests ? { pullRequests } : {}),
     preview,
     status: session.status,
     runningSince: runningSinceBySession.get(key),
