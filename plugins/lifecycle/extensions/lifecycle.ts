@@ -994,13 +994,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         },
         reason: {
           type: "string",
-          description:
-            "Why the task ended without merging. Required with an outcome, except when the call repeats the task's current outcome at done to refresh the summary.",
+          description: "Why the task ended without merging. Required with an outcome.",
         },
         summary: {
           type: "string",
           description:
-            'Short recap for the user, shown under the merge card (stage "monitor") and the archive card (stage "done"): what the task achieved, and every backlog change made or still to come. Markdown, at most 800 characters. Required with stage "monitor" and "done". To replace it, call set_stage at the current stage; at done, pass the same outcome as before (none for a merged task). Such a call runs no gate and needs no reason.',
+            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the archive card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
         },
       },
       required: ["stage"],
@@ -1138,20 +1137,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
 
     const summary = typeof input.summary === "string" ? input.summary.trim() : "";
-    const recapStage = target === "monitor" || target === "done";
-    if (input.summary !== undefined && !recapStage)
+    const entering = (target === "monitor" || target === "done") && target !== current.stage;
+    if (entering && !summary)
       return text(
-        'A "summary" goes only with stage "monitor" or "done". The task state is unchanged.',
-      );
-    if (recapStage && !summary)
-      return text(
-        `Stage "${target}" needs a "summary": a short recap for the ${target === "monitor" ? "merge" : "archive"} card of what the task achieved and every backlog change made. The task state is unchanged.`,
+        `Stage "${target}" needs a "summary": what was achieved, the backlog task and the backlog changes. The task state is unchanged.`,
       );
     if (summary.length > SUMMARY_LIMIT)
       return text(
-        `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. Keep what the task achieved and the backlog changes, and cut the rest. The task state is unchanged.`,
+        `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
       );
-    if (recapStage) next.summary = summary;
+    if (summary) next.summary = summary;
 
     const closing = input.outcome !== undefined;
     let endingReason: string | undefined;

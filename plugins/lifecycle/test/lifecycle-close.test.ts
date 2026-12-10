@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
-import { readState, writeState } from "../src/state.ts";
+import { readState, writeState, type TaskState } from "../src/state.ts";
 
 type GhReply = { state: "OPEN" | "MERGED" | "CLOSED" } | "none" | "auth";
 
@@ -308,7 +308,7 @@ test("the lead can switch a finished task between endings", async () => {
   }
 });
 
-test("a summary is stored at done and replaced at the current stage", async () => {
+test("a summary is stored when entering done and replaced by a later call", async () => {
   const t = await setup("none");
   try {
     await t.call({ ...complete, summary: "  Found the cause.  " });
@@ -316,73 +316,55 @@ test("a summary is stored at done and replaced at the current stage", async () =
       stage: "done",
       taskName: "drop it",
       outcome: "completed",
+      reason: "root cause found",
       summary: "Found the cause.",
     });
-    assert.equal(t.ghCalls().length, 1, "first call");
-
-    t.setGh("auth");
-    t.clearGhCalls();
-    const refresh = await t.call({ stage: "done", outcome: "completed", summary: "Newer." });
-    assert.match(refresh, /Stage is now done/);
-    assert.deepEqual(readState(t.wt), {
-      stage: "done",
-      taskName: "drop it",
-      outcome: "completed",
-      summary: "Newer.",
-    });
-    assert.equal(t.ghCalls().length, 0, "second call");
-
-    await t.call({ stage: "done", outcome: "closed", reason: "why", summary: "Closed." });
-    assert.deepEqual(readState(t.wt), {
-      stage: "done",
-      taskName: "drop it",
-      outcome: "completed",
-      summary: "Newer.",
-    });
-    assert.equal(t.ghCalls().length, 1, "third call");
-
-    t.clearGhCalls();
-    writeState(t.wt, { stage: "done", taskName: "drop it", summary: "old" });
-    const merged = await t.call({ stage: "done", summary: "new" });
-    assert.match(merged, /Stage is now done/);
-    assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it", summary: "new" });
 
     writeState(t.wt, { stage: "monitor", taskName: "drop it", summary: "old" });
-    const reply = await t.call({ stage: "monitor", summary: "new" });
-    assert.match(reply, /Stage is now monitor/);
+    assert.match(await t.call({ stage: "monitor", summary: "new" }), /Stage is now monitor/);
     assert.deepEqual(readState(t.wt), { stage: "monitor", taskName: "drop it", summary: "new" });
-    assert.equal(t.ghCalls().length, 0, "fourth and fifth calls");
+
+    assert.match(
+      await t.call({ stage: "monitor", backlog_task: "TASK-7" }),
+      /Stage is now monitor/,
+    );
+    assert.deepEqual(readState(t.wt), {
+      stage: "monitor",
+      taskName: "drop it",
+      backlogTask: "TASK-7",
+      summary: "new",
+    });
   } finally {
     t.done();
   }
 });
 
-test("a missing, blank, too long or misplaced summary is refused", async () => {
+test("a missing, blank or too long summary is refused when entering monitor or done", async () => {
   const base = { stage: "done", outcome: "completed", reason: "why" };
-  const cases: { params: Record<string, unknown>; reply: RegExp[] }[] = [
-    { params: base, reply: [/needs a "summary"/] },
-    { params: { ...base, summary: "   " }, reply: [/needs a "summary"/] },
-    { params: { ...base, summary: "x".repeat(801) }, reply: [/801/, /800/] },
-    {
-      params: { stage: "design", summary: "x" },
-      reply: [/goes only with stage "monitor" or "done"/],
-    },
+  const build: TaskState = { stage: "build", taskName: "drop it" };
+  const review: TaskState = { stage: "review", taskName: "drop it" };
+  const cases: { state: TaskState; params: Record<string, unknown>; reply: RegExp[] }[] = [
+    { state: build, params: base, reply: [/needs a "summary"/] },
+    { state: build, params: { ...base, summary: "   " }, reply: [/needs a "summary"/] },
+    { state: build, params: { ...base, summary: "x".repeat(801) }, reply: [/801/, /800/] },
+    { state: review, params: { stage: "monitor" }, reply: [/needs a "summary"/] },
   ];
   const t = await setup("none");
   try {
     for (const c of cases) {
-      writeState(t.wt, { stage: "build", taskName: "drop it" });
+      writeState(t.wt, c.state);
       const reply = await t.call(c.params);
       for (const re of c.reply) assert.match(reply, re);
       assert.equal(t.emitted.length, 0);
-      assert.deepEqual(t.ghCalls(), []);
-      assert.deepEqual(readState(t.wt), { stage: "build", taskName: "drop it" });
+      assert.deepEqual(readState(t.wt), c.state);
     }
+    writeState(t.wt, build);
     await t.call({ ...base, summary: "x".repeat(800) });
     assert.deepEqual(readState(t.wt), {
       stage: "done",
       taskName: "drop it",
       outcome: "completed",
+      reason: "why",
       summary: "x".repeat(800),
     });
   } finally {

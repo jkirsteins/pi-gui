@@ -11,7 +11,7 @@ Title each test exactly as the quoted name in its scenario's "Verified by" line.
   - Remove `pullRequest` from `src/state.ts`, `MergedGate` and the extra `--json` fields from `src/gates.ts`, and every `pullRequest`, `recapBody` and `MergedGate` use from `extensions/lifecycle.ts` ("Simplification", Remove).
   - Delete the test "entering done as merged stores the pull request" and the `pullRequest` option of `startThread` in `test/archive-offer.test.ts`.
   - Verify with `node --test test/gates.test.ts test/state.test.ts` in `plugins/lifecycle`.
-- [ ] S2 Summary rules in `set_stage`.
+- [x] S2 Summary rules in `set_stage`.
   - In `test/lifecycle-close.test.ts`, rewrite and rename the two summary tests to "a summary is stored when entering done and replaced by a later call" and "a missing, blank or too long summary is refused when entering monitor or done".
   - Then change `setStage` and the `summary` and `reason` descriptions as Decision 1 and "Simplification" say. Remove the refresh block and the "goes only with stage" refusal.
   - Verify both scenario commands and `node --test test/lifecycle-close.test.ts test/task-done.test.ts`.
