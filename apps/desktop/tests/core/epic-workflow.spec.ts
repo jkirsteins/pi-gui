@@ -84,6 +84,8 @@ export default function mixedCards(pi) {
       void ctx.ui.confirm("Approve design: A", "Design A is ready.").then((answer) => log({ title: "Approve design: A", answer }));
     if (prompt.includes("Work on backlog task TASK-1.3"))
       void ctx.ui.select("Which store?", ["Disk", "Memory"]).then((answer) => log({ title: "Which store?", answer }));
+    if (prompt.includes("Work on backlog task TASK-1.4"))
+      void ctx.ui.input("Which region?").then((answer) => log({ title: "Which region?", answer }));
   });
 }
 `;
@@ -664,18 +666,29 @@ test("a lead's cards are answered in the workflow thread", async () => {
             ?.pendingDialogs.length ?? 0)
         : 0;
     };
-    await expect.poll(() => openCards("TASK-1.2")).toBe(1);
-    await expect.poll(() => openCards("TASK-1.3")).toBe(1);
+    for (const taskId of ["TASK-1.2", "TASK-1.3", "TASK-1.4"])
+      await expect.poll(() => openCards(taskId)).toBe(1);
 
     await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
     const card = s.window.locator("[data-question-card]");
+    await expect(card).toHaveCount(1);
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
     await expect(card).toContainText("Approve design: A");
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
     await card.getByTestId("extension-dialog-confirm").click();
 
+    await expect(card).toHaveCount(1);
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.3 Third");
     await expect(card).toContainText("Which store?");
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
     await card.getByRole("button", { name: "Disk", exact: true }).click();
+
+    await expect(card).toHaveCount(0);
+    const dialog = s.window.getByRole("dialog", { name: "Which region?" });
+    await expect(dialog).toHaveCount(1);
+    await expect(dialog.getByTestId("question-card-subtask")).toHaveText("TASK-1.4 Fourth");
+    await dialog.getByRole("textbox").fill("eu");
+    await dialog.getByTestId("extension-dialog-submit").click();
 
     const answers = async () =>
       (await readFile(s.cardLog, "utf8").catch(() => ""))
@@ -685,9 +698,11 @@ test("a lead's cards are answered in the workflow thread", async () => {
         .sort((a, b) => a.title.localeCompare(b.title));
     await expect.poll(answers).toEqual([
       { title: "Approve design: A", answer: true },
+      { title: "Which region?", answer: "eu" },
       { title: "Which store?", answer: "Disk" },
     ]);
     await expect(card).toHaveCount(0);
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
   } finally {
     await s.harness.close();
     await s.server.close();

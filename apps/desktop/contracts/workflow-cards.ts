@@ -69,6 +69,12 @@ export function threadCards(state: CardState, ref: ThreadRef): ThreadCard[] {
   return cards;
 }
 
+/** The cards the thread's view draws: a workflow thread shows one card at a time, other threads all of theirs. */
+export function shownCards(state: CardState, ref: ThreadRef): ThreadCard[] {
+  const cards = threadCards(state, ref);
+  return state.workflows.some((workflow) => sameThread(workflow, ref)) ? cards.slice(0, 1) : cards;
+}
+
 /** The thread a desktop notification for this request names and opens, or undefined for none. */
 export function notificationTarget(
   state: CardState,

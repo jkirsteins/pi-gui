@@ -46,7 +46,7 @@ import type { WorkspaceFileLine } from "../features/conversation/workspace-file-
 import { buildModelOptions } from "../features/conversation/composer-commands";
 import { getDesktopShortcutLabel } from "../../contracts/ipc";
 import { isQuestionDialog } from "../../contracts/question-dialogs";
-import { threadCards, type ThreadCard } from "../../contracts/workflow-cards";
+import { shownCards, type ThreadCard } from "../../contracts/workflow-cards";
 import { CommandPaletteSurface } from "../features/command-palette/command-palette-surface";
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
@@ -861,7 +861,7 @@ export default function App() {
   };
   const threadCardList =
     snapshot && selectedWorkspace && selectedSession
-      ? threadCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
+      ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
       : [];
   const firstQuestionCard = threadCardList.find((card) => isQuestionDialog(card.dialog));
   const extensionDialogs = {
