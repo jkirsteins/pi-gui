@@ -142,9 +142,11 @@ function TaskSummaryCard(props: TaskSummaryCardProps) {
         >
           <TaskSummaryIcon />
         </button>
-        <span className="shortcut-tooltip topbar__tooltip" role="tooltip">
-          <span>Task summary</span>
-        </span>
+        {open ? null : (
+          <span className="shortcut-tooltip topbar__tooltip" role="tooltip">
+            <span>Task summary</span>
+          </span>
+        )}
       </div>
       {open ? (
         <div

@@ -154,6 +154,7 @@ async function expectClosed(window: Page): Promise<void> {
 }
 
 async function screenshot(window: Page, name: string): Promise<void> {
+  await expect(card(window)).not.toContainText("Counting...");
   await mkdir(SHOTS, { recursive: true });
   const path = join(SHOTS, name);
   await rm(path, { force: true });
@@ -358,6 +359,7 @@ test("a worker shows its lead's task facts", async () => {
       .toBe(2);
 
     await openCard(window);
+    await window.getByRole("button", { name: /^Expand children of/ }).click();
     await selectThread(window, worker);
     await expectClosed(window);
     await openCard(window);
@@ -380,8 +382,16 @@ test("unknown and none look different", async () => {
   const rig = await startRig(project, env);
   const { window } = rig;
   try {
+    // A task folder is tracked from the first state refresh after its state file appears, and only
+    // a later run is sure to cause one, so each thread gets a second message.
     const unknown = await startWorktreeThread(window, "Unknown PR task");
+    await sendMessage(window, "Again.");
+    await waitForReplies(window, 2);
     const none = await startWorktreeThread(window, "No PR task");
+    await sendMessage(window, "Again.");
+    await waitForReplies(window, 2);
+    // A task folder is tracked from the next state refresh after its state file appears; selecting
+    // a thread runs one.
     await expect
       .poll(() => readFile(log, "utf8").catch(() => ""), { timeout: 60_000 })
       .toMatch(
