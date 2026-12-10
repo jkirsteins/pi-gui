@@ -84,3 +84,25 @@ Refuted:
 
 - Finding 4 (a child-only change re-renders the parent row): the parent's own output does change in the reviewer's repro. The child goes from idle to running and the parent is idle, so the parent's status mark becomes "running" (`threadIndicator` in `apps/desktop/src/features/threads/thread-groups.ts`, the nested-run rule; approved spec `sidebar-child-activity`, requirement "A row's running spinner rolls up from nested threads ... expanded or collapsed"). The parent row must re-render to show it. The repro checked only render counts, not the parent's `data-sidebar-indicator`. When the parent's mark does not change (for example the parent itself is running), one extra row render per push is a negligible cost, and avoiding it would mean splitting the row from its child tree. No code change. The render-scope requirement's sentence "It SHALL NOT re-render the sidebar rows of other threads" reads, taken literally, as also covering ancestor rows; a wording change is proposed to the lead.
 - Finding 4, outcome: the user approved the wording change. Requirement "A push re-renders only the changed thread's row" in `specs/render-scope/spec.md` now also requires the rows of the threads the changed thread is nested under to re-render, matching the roll-up spec `sidebar-child-activity`. Its scenario is unchanged. No task follows from it.
+
+## Review fix round 2
+
+Review of PR #78 at `753eca01`. One finding is open: finding 10 (the typing test). Reviewer mutants: `/tmp/pi-pr78-r1.v9R0iS/`. No scenario or requirement text changes: the new check proves that the scenario's WHEN holds (both threads stream while the keys are typed); it adds no new behaviour.
+
+Finding 10, accepted. Checked against `apps/desktop/tests/core/render-scope.spec.ts` lines 119 to 231 at `753eca01`. The test resets and reads its counters in two `window.evaluate` calls before and after `pressSequentially`. A push that lands between the reset and the first key, or between the last key and the read, counts as "during typing". The reviewer's `typing-before-first-mutant.spec.ts` (one push at composer length 0, streams paused while typing) passes all current assertions.
+
+- [x] T1 In "typing while two threads stream" in `apps/desktop/tests/core/render-scope.spec.ts`:
+  1. Replace the page global `__pageNamedIds` (a `Set`) with `__pushInputs: { length: number; ids: string[] }[]`. In the `onStateChanged` listener, after computing `sessions`, push `{ length: document.querySelector<HTMLTextAreaElement>('[data-testid="composer"]')?.value.length ?? -1, ids: sessions.map((session) => session.id) }`. Keep `__pagePushes`. The listener reads the composer's DOM value at the moment the push arrives, so each entry ties that push to how many characters were typed by then.
+  2. In the reset `window.evaluate` right before `pressSequentially`, set `__pushInputs = []` instead of the `Set`.
+  3. In the read `window.evaluate` after `toHaveValue(text)`, return `pushInputs: [...(g.__pushInputs ?? [])]` instead of `namedIds`.
+  4. Replace the two `expect(namedIds).toContain(...)` lines with: `const duringTyping = pushInputs.filter((entry) => entry.length > 0 && entry.length < text.length);`, then `expect(duringTyping.some((entry) => entry.ids.includes(threads["Thread A"].sessionRef.sessionId)), "a push naming A arrived while typing").toBe(true);` and the same for Thread B. All other assertions stay.
+
+  Why it closes the finding: a push counts only when the composer held between 1 and 39 characters when it arrived, so it came after the first key and before the last one. A and B are checked separately, so one stream alone does not pass.
+
+  Spike, run before writing this (scratch copies in `/tmp/t275/r2/`, the built app at `eb036a35`, `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background`):
+  - The test with this change and real streams passed 3 of 3 runs. Each run recorded two pushes during typing, at composer lengths 1 to 3 and 24 to 25, each naming both A and B. Typing the 40 keys takes longer than one 50 ms push interval, and while the streams run main sends a push at least every 50 ms, so at least one push lands inside.
+  - `typing-before-first-mutant.spec.ts` with this check: fails at "a push naming A arrived while typing" (its only push came at length 0).
+  - `typing-last-key-mutant.spec.ts` with this check: fails at the same line (no push came before the 40th key).
+  - `typing-gap-mutant.spec.ts` (streams paused during typing, resumed after) with this check: fails at the same line (its only push came at length 40).
+
+  Verify: first copy the reviewer's `typing-before-first-mutant.spec.ts` and `typing-last-key-mutant.spec.ts` into `/tmp`, apply the same four edits to each, and see each fail at "a push naming A arrived while typing". Then run the scenario's command three times and see it pass every time: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/render-scope.spec.ts -g "typing while two threads stream"`. Run the whole `render-scope.spec.ts` once and `pnpm check`. Report each result.
