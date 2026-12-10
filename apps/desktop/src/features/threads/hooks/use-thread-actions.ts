@@ -51,6 +51,8 @@ type OpenThreadMenu =
 export interface ThreadMenuState {
   readonly platform: NodeJS.Platform;
   readonly openMenu: OpenThreadMenu | null;
+  /** The thread of the open sidebar menu has a scheduled task. A data field so that memoized rows see the change and the open menu shows the right action. */
+  readonly openMenuHasScheduledTask: boolean;
   readonly renameSessionId: string | null;
   readonly renameDraft: string;
   readonly setRenameDraft: Dispatch<SetStateAction<string>>;
@@ -187,9 +189,13 @@ export function useThreadActions({
     },
   };
 
+  const openMenuHasScheduledTask =
+    openMenu?.surface === "sidebar" &&
+    Boolean(nonCompletedBindingForSession(scheduledTasks, openMenu.sessionId));
   const current: ThreadMenuState = {
     platform,
     openMenu,
+    openMenuHasScheduledTask,
     renameSessionId,
     renameDraft,
     setRenameDraft,
@@ -242,6 +248,7 @@ export function useThreadActions({
     () => ({
       platform,
       openMenu,
+      openMenuHasScheduledTask,
       renameSessionId,
       renameDraft,
       setRenameDraft,
@@ -256,6 +263,6 @@ export function useThreadActions({
       restore: (target) => latest.current.restore(target),
       setPinned: (target, pinned) => latest.current.setPinned(target, pinned),
     }),
-    [platform, openMenu, renameSessionId, renameDraft],
+    [platform, openMenu, openMenuHasScheduledTask, renameSessionId, renameDraft],
   );
 }
