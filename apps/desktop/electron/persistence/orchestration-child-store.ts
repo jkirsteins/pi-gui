@@ -30,9 +30,18 @@ export class OrchestrationChildStore {
       if (isMissingFileError(error)) return [];
       throw error;
     }
+    // A primary may be missing while its `.bak` remains (a crash while the writer replaced it).
+    const primaries = new Set(
+      names.flatMap((name) =>
+        name.endsWith(CHILD_FILE_SUFFIX)
+          ? [name]
+          : name.endsWith(`${CHILD_FILE_SUFFIX}.bak`)
+            ? [name.slice(0, -".bak".length)]
+            : [],
+      ),
+    );
     const children = await Promise.all(
-      names
-        .filter((name) => name.endsWith(CHILD_FILE_SUFFIX))
+      [...primaries]
         .map(async (name) => {
           const filePath = join(this.directory, name);
           const result = await readJsonWithBackup(filePath);

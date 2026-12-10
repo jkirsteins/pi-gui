@@ -289,4 +289,23 @@ test("a damaged child file is recovered from its backup or left unchanged", asyn
   await writeFile(join(unusableFolder, name), "{ damaged");
   await expect(new OrchestrationChildStore(unusable).load()).rejects.toThrow(name);
   expect(await readFile(join(unusableFolder, name), "utf8")).toBe("{ damaged");
+
+  // Only the backup is left, for example after a crash while the writer replaced the primary.
+  const backupOnly = await newUserData();
+  const backupOnlyFolder = join(backupOnly, "orchestration-children");
+  await mkdir(backupOnlyFolder, { recursive: true });
+  await writeFile(`${join(backupOnlyFolder, name)}.bak`, goodBytes);
+  await writeFile(join(backupOnlyFolder, `${name}.123.abc.tmp`), "partial");
+  expect(await new OrchestrationChildStore(backupOnly).load()).toEqual([child]);
+
+  // Valid JSON that is not a valid child is never replaced by an older backup.
+  const invalidChild = await newUserData();
+  const invalidChildFolder = join(invalidChild, "orchestration-children");
+  await mkdir(invalidChildFolder, { recursive: true });
+  const invalidBytes = '{"version":1,"child":{}}';
+  await writeFile(join(invalidChildFolder, name), invalidBytes);
+  await writeFile(`${join(invalidChildFolder, name)}.bak`, goodBytes);
+  await expect(new OrchestrationChildStore(invalidChild).load()).rejects.toThrow(name);
+  expect(await readFile(join(invalidChildFolder, name), "utf8")).toBe(invalidBytes);
+  expect(await readFile(`${join(invalidChildFolder, name)}.bak`, "utf8")).toBe(goodBytes);
 });
