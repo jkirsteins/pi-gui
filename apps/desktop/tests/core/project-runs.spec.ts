@@ -13,6 +13,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcCalls,
   releaseMainIpc,
   slowMainIpc,
   waitForMainIpcCalls,
@@ -369,11 +370,66 @@ test("the menu lists, searches and pins the scripts", async () => {
     ).toBeVisible();
     await window.keyboard.press("Escape");
 
-    menu = await openRunMenu(window, basename(otherPath));
-    await expect(menu.getByText("No scripts found in package.json or Makefile")).toBeVisible();
+    const emptyRun = window.getByRole("button", { name: `Run a script in ${basename(otherPath)}` });
+    await expect(emptyRun).toBeDisabled();
+    await expect(emptyRun).toHaveAttribute("title", "No scripts found in package.json or Makefile");
     expect((await readdir(rig.workspacePath)).sort()).toEqual(before);
   } finally {
     await closeAnsweringQuit(harness);
+  }
+});
+
+async function opacityOf(locator: Locator): Promise<string> {
+  return locator.evaluate((element) => getComputedStyle(element).opacity);
+}
+
+async function focusWindow(harness: DesktopHarness): Promise<void> {
+  await harness.electronApp.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) win.emit("focus");
+  });
+}
+
+test("the run button is visible without hover", async () => {
+  test.setTimeout(90_000);
+  const rig = await setUp();
+  try {
+    const { window } = rig;
+    await window.getByTestId("composer").hover();
+    await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const runButton = window.getByRole("button", { name: `Run a script in ${rig.projectName}` });
+    const plusButton = window.getByRole("button", { name: `New thread in ${rig.projectName}` });
+    await expect(runButton).toBeEnabled();
+    expect(await opacityOf(runButton)).toBe("1");
+    expect(await opacityOf(runButton)).toBe(await opacityOf(plusButton));
+  } finally {
+    await closeAnsweringQuit(rig.harness);
+  }
+});
+
+test("a project without scripts has a disabled run button until a script appears", async () => {
+  test.setTimeout(90_000);
+  const emptyPath = await makeWorkspace("runs-no-scripts");
+  const rig = await setUp([emptyPath]);
+  try {
+    const { window } = rig;
+    await waitForWorkspaceByPath(window, emptyPath);
+    const name = basename(emptyPath);
+    await window.getByTestId("composer").hover();
+    await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const runButton = window.getByRole("button", { name: `Run a script in ${name}` });
+    await expect(runButton).toBeDisabled();
+    await expect(runButton).toHaveAttribute(
+      "title",
+      "No scripts found in package.json or Makefile",
+    );
+    expect(await opacityOf(runButton)).toBe("0.45");
+
+    await writeFile(join(emptyPath, "package.json"), '{"scripts":{"hello":"echo hello"}}');
+    await focusWindow(rig.harness);
+    await expect(runButton).toBeEnabled();
+    expect(await opacityOf(runButton)).toBe("1");
+  } finally {
+    await closeAnsweringQuit(rig.harness);
   }
 });
 
@@ -898,12 +954,13 @@ test("a reopened run menu lists its scripts after a dismissed load", async () =>
     const { window, harness } = rig;
     const channel = desktopIpc.listProjectScripts;
     await slowMainIpc(harness, { channels: [channel], hold: true });
+    const baseline = await readMainIpcCalls(harness, channel);
     await openRunMenuWithoutHeader(window, rig.projectName);
-    await waitForMainIpcCalls(harness, channel, 1);
+    await waitForMainIpcCalls(harness, channel, baseline + 1);
     await window.keyboard.press("Escape");
     await expect(window.getByTestId("run-menu")).toBeHidden();
     await openRunMenuWithoutHeader(window, rig.projectName);
-    await waitForMainIpcCalls(harness, channel, 2);
+    await waitForMainIpcCalls(harness, channel, baseline + 2);
     await releaseMainIpc(harness, channel);
     await expect(
       window.getByTestId("run-menu").getByRole("button", { name: "Run hello", exact: true }),
