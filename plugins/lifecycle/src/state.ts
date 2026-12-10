@@ -23,6 +23,8 @@ export interface TaskState {
   kind?: "plan";
   /** Set at done when the task ended without a merged pull request. */
   outcome?: "closed" | "completed";
+  /** Why the task ended without a merged pull request; set together with outcome. */
+  reason?: string;
   /** The user chose "Keep open" on the archive card; the card is not shown again. */
   archiveOffer?: "kept";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
@@ -73,6 +75,7 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
       ...(raw.kind === "plan" ? { kind: "plan" as const } : {}),
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
+      ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
     };

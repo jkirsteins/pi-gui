@@ -204,7 +204,8 @@ test("two plans proposed at once through the runtime bridge store one workflow",
     createWorkflowHostHandlers(
       {
         loadBacklog: async () => backlog as never,
-        hasWorkflow: (caller) => owner.hasWorkflow(caller),
+        workflowOf: () => null,
+        changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
         // main's `addWorkflow` awaits initialization, then checks and saves in one step
         approve: async (caller, workflow) => {
           await Promise.resolve();
