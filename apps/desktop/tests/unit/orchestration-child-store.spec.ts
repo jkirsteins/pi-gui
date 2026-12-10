@@ -69,6 +69,42 @@ function holdFirstMkdir(folder: string, failWith?: string) {
   };
 }
 
+/**
+ * While armed, holds every `mkdir` of `folder` until the test releases that call. Each call's
+ * `done` settles after the real `mkdir` ran.
+ */
+function gateMkdir(folder: string) {
+  const original = fsp.mkdir;
+  const calls: { release(): void; done: Promise<unknown> }[] = [];
+  let armed = true;
+  let signalFirst!: () => void;
+  const first = new Promise<void>((resolve) => (signalFirst = resolve));
+  (fsp as { mkdir: unknown }).mkdir = (path: unknown, ...rest: unknown[]) => {
+    const run = () => (original as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+    if (!armed || String(path) !== folder) return run();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const done = held.then(run);
+    calls.push({ release, done });
+    if (calls.length === 1) signalFirst();
+    return done;
+  };
+  syncBuiltinESMExports();
+  return {
+    calls,
+    first,
+    disarm: () => {
+      armed = false;
+    },
+    restore: () => {
+      (fsp as { mkdir: unknown }).mkdir = original;
+      syncBuiltinESMExports();
+    },
+  };
+}
+
+const flushCallbacks = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 /** Counts `readFile` calls on paths under `folder` until `restore()`. */
 function countReads(folder: string) {
   const original = fsp.readFile;
@@ -208,21 +244,29 @@ test("a save writes only the children that changed", async () => {
 test("a save waits for child writes still in flight", async () => {
   const base = makeChild(0);
 
-  // Order: a newer save started while an older write is held lands last.
+  // Order: a newer save started while an older write is held lands last, even when the
+  // newer save's own setup is let finish first.
   {
     const userData = await newUserData();
     const folder = join(userData, "orchestration-children");
-    const hold = holdFirstMkdir(folder);
+    const gate = gateMkdir(folder);
     try {
       const store = new OrchestrationChildStore(userData);
       const older = store.save([{ ...base, title: "older" }]);
-      await hold.entered;
+      await gate.first;
       const newer = store.save([{ ...base, title: "newer" }]);
-      hold.release();
+      await flushCallbacks();
+      for (let index = 1; index < gate.calls.length; index++) {
+        gate.calls[index]!.release();
+        await gate.calls[index]!.done;
+        await flushCallbacks();
+      }
+      gate.disarm();
+      gate.calls[0]!.release();
       await Promise.all([older, newer]);
       expect(await childFileTitle(folder, base.id)).toBe("newer");
     } finally {
-      hold.restore();
+      gate.restore();
     }
   }
 
