@@ -14,6 +14,7 @@ import {
   type RecencyBucketId,
 } from "../../../contracts/thread-recency";
 import { scriptRunActivityAt, type ScriptRunRecord } from "../../../contracts/project-runs";
+import { threadCards } from "../../../contracts/workflow-cards";
 import { splitStageTitle } from "./stage-title";
 
 export interface ThreadEnvironmentMeta {
@@ -180,7 +181,9 @@ export function buildThreadSidebarModel(
   const entries = nestThreads(
     collectThreadEntries(state).map((entry) => {
       const key = `${entry.workspaceId}:${entry.session.id}`;
-      const awaiting = (state.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0) > 0;
+      const awaiting =
+        threadCards(state, { workspaceId: entry.workspaceId, sessionId: entry.session.id }).length >
+        0;
       return {
         ...entry,
         ...(awaiting ? { awaitingAnswer: true } : {}),

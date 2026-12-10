@@ -107,12 +107,12 @@ When a lead's task enters done, the system SHALL, without any agent tool call, s
 
 ### Requirement: A ready pull request is offered for merging
 
-When a lead's turn settles in the monitor stage, the thread has a UI, and the merge readiness check finds the task's pull request ready, the system SHALL show a question card "PR #<number> is ready. Merge it?" with the options "Merge" and "Not yet", without waiting for the answer and without the lead being told to ask. "Merge" SHALL add a displayed `merge-approved` message naming the pull request and start a turn with it; "Not yet" and closing the card SHALL do nothing.
+When a lead's turn settles in monitor with a UI and a ready pull request, the system SHALL show a question card whose title's first line is "PR #<number> is ready. Merge it?", with the options "Merge" and "Not yet", without waiting and without the lead being told to ask. "Merge" SHALL add a displayed `merge-approved` message naming the pull request and start a turn; "Not yet" and closing SHALL do nothing.
 
 #### Scenario: A ready monitor lead is offered the merge card
 
 - **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree in the monitor stage, the session holds the lead role, the context has a UI, a fake `gh` first on `PATH` prints a ready pull request numbered 21, and `agent_settled` is fired while the fake `select` never answers
-- **THEN** the `agent_settled` handler returns, and `select` was called once with the title "PR #21 is ready. Merge it?" and the options "Merge" and "Not yet"
+- **THEN** the `agent_settled` handler returns, and `select` was called once with a title whose first line is "PR #21 is ready. Merge it?" and the options "Merge" and "Not yet"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "a ready monitor lead is offered the merge card without waiting for the answer"`
 
 #### Scenario: No merge card when it does not apply

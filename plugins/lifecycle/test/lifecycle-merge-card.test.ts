@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
-import { writeState } from "../src/state.ts";
+import { writeState, type TaskState } from "../src/state.ts";
 
 const TITLE = "PR #21 is ready. Merge it?";
 
@@ -26,21 +34,30 @@ interface Sent {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function prJson(isDraft: boolean): string {
+function prJson(isDraft: boolean, checks: unknown[] = []): string {
   return JSON.stringify({
     number: 21,
     state: "OPEN",
     isDraft,
     mergeable: "MERGEABLE",
-    statusCheckRollup: [],
+    statusCheckRollup: checks,
   });
 }
 
 /** A task worktree in `stage`, a fake `gh` first on PATH and the lifecycle extension loaded. */
 async function setUp(
-  options: { stage?: Stage; role?: string; hasUI?: boolean; draft?: boolean } = {},
+  options: {
+    stage?: Stage;
+    role?: string;
+    hasUI?: boolean;
+    draft?: boolean;
+    state?: Partial<TaskState>;
+    flags?: Record<string, unknown>;
+    checks?: unknown[];
+    reviewLog?: string;
+  } = {},
 ) {
-  const { stage = "monitor", role = "lead", hasUI = true, draft = false } = options;
+  const { stage = "monitor", role = "lead", hasUI = true, draft = false, state = {} } = options;
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(main, "init", "-q", "-b", "main");
@@ -51,11 +68,17 @@ async function setUp(
   git(main, "worktree", "add", "-q", wt, "-b", "pi/ship");
   mkdirSync(join(wt, "openspec"), { recursive: true });
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
-  writeState(wt, { stage, taskName: "ship it" });
+  writeState(wt, { stage, taskName: "ship it", ...state });
+  if (options.reviewLog !== undefined)
+    writeFileSync(join(wt, ".pi", "task", "review-log.md"), options.reviewLog);
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
-  writeFileSync(join(bin, "reply.json"), prJson(draft));
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat "${join(bin, "reply.json")}"\n`);
+  writeFileSync(join(bin, "reply.json"), prJson(draft, options.checks));
+  const ghLog = join(bin, "calls.log");
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\necho "$@" >> "${ghLog}"\ncat "${join(bin, "reply.json")}"\n`,
+  );
   chmodSync(join(bin, "gh"), 0o755);
 
   const handlers = new Map<string, Handler[]>();
@@ -65,10 +88,19 @@ async function setUp(
   const entries = [
     { type: "custom", customType: "lifecycle-role", data: { kind: "role", role, task: "ship it" } },
   ];
+  const bus = new Map<string, ((data: unknown) => void)[]>();
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { emit: () => true },
+    events: {
+      on: (channel: string, listener: (data: unknown) => void) => {
+        bus.set(channel, [...(bus.get(channel) ?? []), listener]);
+        return () => {};
+      },
+      emit: (channel: string, data: unknown) => {
+        for (const listener of bus.get(channel) ?? []) listener(data);
+      },
+    },
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;
@@ -79,7 +111,7 @@ async function setUp(
     appendEntry: () => {},
     registerTool: () => {},
     registerFlag: () => {},
-    getFlag: () => undefined,
+    getFlag: (name: string) => options.flags?.[name],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
@@ -107,7 +139,16 @@ async function setUp(
   const restore = () => {
     process.env.PATH = oldPath;
   };
-  return { fire, selects, sent, restore };
+  const ghCalls = () =>
+    existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter(Boolean) : [];
+  const emit = (channel: string, data: unknown) => fakePi.events.emit(channel, data);
+  /** The same task and session opened again: a new extension instance, as after a restart. */
+  const reopen = async () => {
+    handlers.clear();
+    lifecycle(fakePi as never);
+    await fire("session_start");
+  };
+  return { fire, selects, sent, restore, ghCalls, emit, reopen };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -116,7 +157,7 @@ test("a ready monitor lead is offered the merge card without waiting for the ans
     // The fake select never answers; the handler must return anyway.
     await t.fire("agent_settled");
     assert.equal(t.selects.length, 1);
-    assert.equal(t.selects[0]?.title, TITLE);
+    assert.equal(t.selects[0]?.title.split("\n")[0], TITLE);
     assert.deepEqual(t.selects[0]?.options, ["Merge", "Not yet"]);
     assert.equal(t.sent.length, 0);
   } finally {
@@ -190,5 +231,94 @@ test("one merge card at a time, and a new run closes it", async () => {
     assert.equal(t.selects[1]?.signal?.aborted, false);
   } finally {
     t.restore();
+  }
+});
+
+test("the merge card shows the pull request link and the summary", async () => {
+  const pullRequests = [
+    { number: 9, url: "https://github.com/o/r/pull/9" },
+    { number: 21, url: "https://github.com/o/r/pull/21" },
+  ];
+  const rest = (title: string) => title.split("\n").slice(1).join("\n").trim();
+
+  const pushed = await setUp({ state: { summary: "Ships it." } });
+  try {
+    pushed.emit("pi-gui:pull-requests", { sessionId: "s", pullRequests });
+    await pushed.fire("agent_settled");
+    assert.equal(pushed.selects.length, 1);
+    const title = pushed.selects[0]?.title ?? "";
+    assert.equal(title.split("\n")[0], TITLE);
+    assert.equal(rest(title), "[#21](https://github.com/o/r/pull/21)\n\nShips it.");
+    assert.equal(pushed.ghCalls().length, 1);
+  } finally {
+    pushed.restore();
+  }
+
+  const bare = await setUp();
+  try {
+    await bare.fire("agent_settled");
+    assert.equal(bare.selects[0]?.title, TITLE);
+  } finally {
+    bare.restore();
+  }
+
+  const other = await setUp({ state: { summary: "Ships it." } });
+  try {
+    other.emit("pi-gui:pull-requests", { sessionId: "other", pullRequests });
+    await other.fire("agent_settled");
+    assert.equal(rest(other.selects[0]?.title ?? ""), "Ships it.");
+  } finally {
+    other.restore();
+  }
+});
+
+test("a workflow lead's ready, green pull request is merged with no card, and a blocked one is not", async () => {
+  const flags = { "pi-gui-workflow-lead": "wf-1" };
+  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
+  const closed = "- [x] BLOCKING: fixed\n";
+
+  const ready = await setUp({ flags, checks: [passed], reviewLog: closed });
+  try {
+    await ready.fire("agent_settled");
+    await ready.fire("agent_settled");
+    assert.equal(ready.sent.length, 1);
+    await ready.reopen();
+    await ready.fire("agent_start");
+    await ready.fire("agent_settled");
+    assert.equal(ready.sent.length, 1, "no second message after the session is reopened");
+    const [only] = ready.sent;
+    assert.equal(only?.message.customType, "merge-approved");
+    assert.equal(only?.message.display, true);
+    assert.match(String(only?.message.content), /PR #21/);
+    assert.equal(only?.options?.triggerTurn, true);
+    assert.equal(ready.selects.length, 0);
+  } finally {
+    ready.restore();
+  }
+
+  const blocked = [
+    { checks: [{ status: "COMPLETED", conclusion: "FAILURE" }], reviewLog: closed },
+    { checks: [{ status: "IN_PROGRESS", conclusion: "" }], reviewLog: closed },
+    { checks: [passed], reviewLog: "- [ ] BLOCKING: broken\n" },
+  ];
+  for (const options of blocked) {
+    const t = await setUp({ flags, ...options });
+    try {
+      await t.fire("agent_settled");
+      assert.equal(t.sent.length, 0, JSON.stringify(options));
+      assert.equal(t.selects.length, 0, JSON.stringify(options));
+    } finally {
+      t.restore();
+    }
+  }
+
+  const plain = await setUp({ checks: [passed], reviewLog: closed });
+  try {
+    await plain.fire("agent_settled");
+    assert.equal(plain.selects.length, 1);
+    assert.equal(plain.selects[0]?.title, TITLE);
+    assert.equal(plain.sent.length, 0);
+  } finally {
+    plain.restore();
   }
 });

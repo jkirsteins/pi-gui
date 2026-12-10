@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T17:21:04Z'
+updated_date: '2026-12-10T10:28:55Z'
 labels:
   - desktop
   - performance
@@ -39,3 +40,9 @@ Direction: route every caller through one debounced scheduler (for example 250-5
 - [ ] #3 A UI state write does no synchronous file I/O on the main thread
 - [ ] #4 In a lag probe recording of the scripted workload, ui-state.write own time per hour is at least 10x lower than the current jk baseline
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-10: Picked up as OpenSpec change `cheap-ui-state-persistence`. Finding: the real ui-state.json is 17.6 MB, 15.3 MB of it orchestrationChildren (evidence 13.6 MB); drafts are 171 bytes. User chose to move orchestration children to their own store (one file per child) and write only changed children; no evidence cap. User approved replacing AC #4 (lag probe 10x per hour) with two automated checks: typing 50 characters causes at most 2 saves, and with 270 real-size children a save rewrites only the children that changed. Reason: the scripted workload has no orchestration children, so its ui-state file is a few KB and the 45 ms per save never happens there. Follow-ups filed: TASK-281.5 (structuredClone of all children per projection), TASK-281.6 (children show as queued after restart, supervision loops never stop).
+<!-- SECTION:NOTES:END -->

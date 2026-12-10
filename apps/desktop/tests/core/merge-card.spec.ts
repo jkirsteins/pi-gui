@@ -13,6 +13,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { selectedRef, sessionOf } from "../helpers/stop-work-rig";
 
 const run = promisify(execFile);
 const QUESTION = "PR #21 is ready. Merge it?";
@@ -83,7 +84,9 @@ export default function scriptedProvider(pi) {
 }
 `;
 
-async function launchMonitorTask() {
+const PR_URL = "https://github.com/acme/widgets/pull/21";
+
+async function launchMonitorTask(options: { summary?: string } = {}) {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const repo = await makeGitWorkspace("merge-card");
@@ -96,16 +99,30 @@ async function launchMonitorTask() {
   await mkdir(join(worktree, ".pi", "task"), { recursive: true });
   await writeFile(
     join(worktree, ".pi", "task", "state.json"),
-    JSON.stringify({ stage: "monitor", taskName: "Ready task", change: "ready-task" }),
+    JSON.stringify({
+      stage: "monitor",
+      taskName: "Ready task",
+      change: "ready-task",
+      ...(options.summary ? { summary: options.summary } : {}),
+    }),
   );
 
-  // A fake `gh` first on PATH: the lifecycle plugin's readiness check sees a ready PR #21.
+  // A fake `gh` first on PATH: the app's pull request list sees PR #21, and the lifecycle
+  // plugin's readiness check sees it ready.
   const bin = join(userDataDir, "bin");
   await mkdir(bin, { recursive: true });
   const pr = { number: 21, state: "OPEN", isDraft: false, mergeable: "MERGEABLE" };
+  const list = [{ number: 21, url: PR_URL, state: "OPEN", isDraft: false }];
   await writeFile(
     join(bin, "gh"),
-    `#!/bin/sh\necho '${JSON.stringify({ ...pr, statusCheckRollup: [] })}'\n`,
+    [
+      "#!/bin/sh",
+      'case "$*" in',
+      `  "pr list"*) echo '${JSON.stringify(list)}' ;;`,
+      `  *) echo '${JSON.stringify({ ...pr, statusCheckRollup: [] })}' ;;`,
+      "esac",
+      "",
+    ].join("\n"),
   );
   await chmod(join(bin, "gh"), 0o755);
 
@@ -208,6 +225,25 @@ test("typing a message while the merge card is open closes it, and one card is o
     await expect(card).toBeVisible();
     await expect(card).toHaveCount(1);
     await expect.poll(() => pendingQuestionCount(window)).toBe(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the merge card shows the pull request the app tracks", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, card } = await launchMonitorTask({ summary: "Ships it." });
+  try {
+    const lead = await selectedRef(window);
+    await expect
+      .poll(async () => (await sessionOf(window, lead))?.pullRequests, { timeout: 30_000 })
+      .toEqual([{ url: PR_URL, repository: "acme/widgets", number: 21, state: "open" }]);
+
+    await sendMessage(window, "Any news?");
+    await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
+    await expect(card).toBeVisible();
+    await expect(card.getByRole("link", { name: "#21" })).toHaveAttribute("href", PR_URL);
+    await expect(card).toContainText("Ships it.");
   } finally {
     await harness.close();
   }
