@@ -125,7 +125,8 @@ import {
   writePersistedUiState,
 } from "../persistence/app-store-persistence";
 import { AttachmentStore } from "../persistence/attachment-store";
-import { OrchestrationChildStore } from "../persistence/orchestration-child-store";
+import { SaveScheduler } from "../persistence/save-scheduler";
+import { OrchestrationChildStore, settleAll } from "../persistence/orchestration-child-store";
 import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
 import { PullRequestOwner } from "../pull-requests/pull-request-owner";
 import { readBranchLabel } from "../project-runs/branch-label";
@@ -385,9 +386,11 @@ export class DesktopAppStore {
   private readonly shouldKeepSessionDialogs: (sessionRef: SessionRef) => boolean;
   private composerDraftSyncTarget: SessionRef | undefined;
   private composerDraftProjectionNonce = 0;
-  private persistUiStateTimer: NodeJS.Timeout | undefined;
-  private persistUiStateBurstStartedAt: number | undefined;
-  private savedOrchestrationChildren: readonly OrchestrationChildThread[] | undefined;
+  private readonly uiStateSaveScheduler = new SaveScheduler(() => {
+    void this.persistUiState().catch((error: unknown) => {
+      console.error("[app-store] persistUiState failed", error);
+    });
+  });
   private persistenceReadiness: "pending" | "ready" | "blocked" = "pending";
   private orchestrationSupervisionTimer: NodeJS.Timeout | undefined;
   private scheduledOrchestrationSupervisionRunAt: string | undefined;
@@ -974,7 +977,7 @@ export class DesktopAppStore {
     this.taskWorkbenchTemplatesBySession.set(key, validated);
     try {
       // No emit: a save must not rearrange another window showing this task.
-      await this.persistUiState();
+      await this.persistUiStateFile();
     } catch (error) {
       if (this.taskWorkbenchTemplatesBySession.get(key) === validated) {
         if (previous) this.taskWorkbenchTemplatesBySession.set(key, previous);
@@ -2449,7 +2452,7 @@ export class DesktopAppStore {
         : this.disabledBuiltinExtensions.delete(name);
     setDisabled(!enabled);
     try {
-      await this.persistUiState();
+      await this.persistUiStateFile();
     } catch (error) {
       // New sessions read the set directly, so an unsaved change must not stay in effect.
       setDisabled(wasDisabled);
@@ -2529,7 +2532,7 @@ export class DesktopAppStore {
       this.bundledMcpServerSwitches.set(name, false);
     }
     try {
-      await this.persistUiState();
+      await this.persistUiStateFile();
     } catch (error) {
       // New threads read the switch directly, so an unsaved change must not stay in effect.
       restore();
@@ -2980,7 +2983,6 @@ export class DesktopAppStore {
           orchestration.toPersistedOrchestrationChildren(this.state.orchestrationChildren) ?? [],
         );
         await writePersistedUiState(this.uiStateFilePath, this.uiStatePayload());
-        this.savedOrchestrationChildren = this.state.orchestrationChildren;
       }
       if (skippedLegacyAttachments > 0) {
         startupDiagnostics.push({
@@ -5159,20 +5161,21 @@ export class DesktopAppStore {
     if (this.persistenceReadiness !== "ready") {
       return;
     }
-    const children = this.state.orchestrationChildren;
-    const childrenChanged = children !== this.savedOrchestrationChildren;
+    // The child store is always asked: it writes only changed children, and it makes this save
+    // wait for (and report) every child write still in flight, which quit relies on.
     const uiStateWrite = writePersistedUiState(this.uiStateFilePath, this.uiStatePayload());
-    this.savedOrchestrationChildren = children;
-    const childWrite = childrenChanged
-      ? this.orchestrationChildStore.save(
-          orchestration.toPersistedOrchestrationChildren(children) ?? [],
-        )
-      : Promise.resolve([]);
-    const results = await Promise.allSettled([uiStateWrite, childWrite]);
-    if (results[1].status === "rejected") this.savedOrchestrationChildren = undefined;
-    for (const result of results) {
-      if (result.status === "rejected") throw result.reason;
+    const childWrite = this.orchestrationChildStore.save(
+      orchestration.toPersistedOrchestrationChildren(this.state.orchestrationChildren) ?? [],
+    );
+    await settleAll([uiStateWrite, childWrite]);
+  }
+
+  /** Saves `ui-state.json` only, for settings that live only there and roll back on failure. */
+  private async persistUiStateFile(): Promise<void> {
+    if (this.persistenceReadiness !== "ready") {
+      return;
     }
+    await writePersistedUiState(this.uiStateFilePath, this.uiStatePayload());
   }
 
   async persistComposerAttachments(
@@ -5188,26 +5191,11 @@ export class DesktopAppStore {
     if (this.persistenceReadiness !== "ready") {
       return;
     }
-    const now = Date.now();
-    this.persistUiStateBurstStartedAt ??= now;
-    if (this.persistUiStateTimer) {
-      clearTimeout(this.persistUiStateTimer);
-    }
-    const delay = Math.max(0, Math.min(250, this.persistUiStateBurstStartedAt + 1_000 - now));
-    this.persistUiStateTimer = setTimeout(() => {
-      this.clearPersistUiStateSchedule();
-      void this.persistUiState().catch((error: unknown) => {
-        console.error("[app-store] persistUiState failed", error);
-      });
-    }, delay);
+    this.uiStateSaveScheduler.request();
   }
 
   private clearPersistUiStateSchedule(): void {
-    if (this.persistUiStateTimer) {
-      clearTimeout(this.persistUiStateTimer);
-      this.persistUiStateTimer = undefined;
-    }
-    this.persistUiStateBurstStartedAt = undefined;
+    this.uiStateSaveScheduler.cancel();
   }
 
   private blockPersistence(): void {
