@@ -285,6 +285,8 @@ test("plan changes that are refused, declined or out of date change nothing", as
   expect(state.workflows).toEqual(before);
 
   setAnswer(() => {
+    expect(cards[cards.length - 1]?.message).toContain("| TASK-1.4 | - |");
+    expect(cards[cards.length - 1]?.message).toContain("| TASK-1.5 | - |");
     state.workflows = state.workflows.map((workflow) => ({
       ...workflow,
       nodes: workflow.nodes.map((entry) =>
@@ -293,7 +295,7 @@ test("plan changes that are refused, declined or out of date change nothing", as
     }));
     return true;
   });
-  const outdated = await run(valid);
+  const outdated = await run({ edges: [] });
   expect(cards).toHaveLength(2);
   expect(outdated).toContain("Nothing was changed");
   const expected = structuredClone(before);

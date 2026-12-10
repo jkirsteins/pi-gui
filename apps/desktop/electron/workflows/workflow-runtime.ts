@@ -260,7 +260,8 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
         if (typeof parsed === "string") return reply(`${parsed} Nothing was changed.`);
         edges = parsed;
       }
-      const change: PlanChange = { satisfied, retry, drop, ...(edges ? { edges } : {}) };
+      const seen = Object.fromEntries(workflow.nodes.map((node) => [node.taskId, node.status]));
+      const change: PlanChange = { satisfied, retry, drop, seen, ...(edges ? { edges } : {}) };
       const nodes = changePlan(workflow.nodes, change);
       if (typeof nodes === "string") return reply(`${nodes} Nothing was changed.`);
       const list = (ids: readonly string[]) => ids.join(", ") || "-";

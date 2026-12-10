@@ -85,6 +85,8 @@ export interface PlanChange {
   readonly drop: readonly string[];
   /** The full new edges of the subtasks that have not started; undefined keeps the current ones. */
   readonly edges?: readonly PlanEdge[];
+  /** Each subtask's status as the card showed it. */
+  readonly seen: Readonly<Record<string, WorkflowNodeStatus>>;
 }
 
 export type PlanChangeResult =

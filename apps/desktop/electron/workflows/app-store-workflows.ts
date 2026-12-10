@@ -229,6 +229,14 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
         );
       if (!workflow)
         return Promise.resolve({ saved: false, reason: "This thread runs no workflow." });
+      const unchanged =
+        workflow.nodes.length === Object.keys(change.seen).length &&
+        workflow.nodes.every((node) => change.seen[node.taskId] === node.status);
+      if (!unchanged)
+        return Promise.resolve({
+          saved: false,
+          reason: "A subtask's status changed while the card was open.",
+        });
       const nodes = changePlan(workflow.nodes, change);
       if (typeof nodes === "string") return Promise.resolve({ saved: false, reason: nodes });
       return host
