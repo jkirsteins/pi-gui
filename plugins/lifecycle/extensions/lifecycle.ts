@@ -566,6 +566,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       add("always");
       if (assignment.kind === "role") add(assignment.role);
       add(backlogPrompt);
+      if (place.hasBacklog && assignment.kind === "role" && assignment.role === "lead")
+        add("lead-backlog");
       const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
       sections.push(
         [
