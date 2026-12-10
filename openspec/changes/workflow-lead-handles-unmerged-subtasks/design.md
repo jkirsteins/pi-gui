@@ -214,3 +214,150 @@ In `nodeStatusLabel` (`apps/desktop/src/features/workflows/workflow-board.tsx`),
 ## Open points
 
 - **A retried subtask's old lead leaves the workflow group in the sidebar.** The sidebar nests threads under the workflow thread through each node's `lead`. Retry clears the `lead`, so the old lead thread shows at the top level. Accepted.
+
+## Review fix round 1
+
+Findings from the review of PR #69 at e1c7bf10, in `.pi/task/review-log.md`. Each one was checked against the code. Findings 1 to 5 were reproduced with `node --test /tmp/pi-pr69-review.K3h8CN/repros.cjs`: all five cases fail on e1c7bf10. All eight findings are accepted.
+
+### Facts checked for this round
+
+- **Main's queue copy is current when `replaceQueuedMessages` resolves.** The supervisor's `replaceQueuedMessages` awaits `emit(sessionUpdated)` before it returns (`packages/pi-sdk-driver/src/session-supervisor.ts`, `replaceQueuedMessages` and `emit`). Across the process boundary each event waits for main's `eventAck` (`runtime-host.ts`, `watchSession`), and main sends that ack only after its listener ran `updateQueuedComposerMessages` (`runtime-client.ts`, `enqueueEvent`). So a second queued message read after the first one resolved sees the first.
+- **Two sends to one idle thread lose one.** Spike `/tmp/spike-deliver/spike2.mjs`: two `driver.sendUserMessage` calls at once on an idle `PiSdkDriver` session. The second is refused with "Agent is already processing", and the transcript holds only the first. `spike3.mjs` passes `deliverAs: "followUp"` to both, and the result is the same. So two notices sent at once to an idle workflow thread also lose one, not only on a running thread.
+- **The codebase already has "send and return once the thread has it".** `send_message_to_thread` (`sendMessageToThreadToolResult` in `apps/desktop/electron/orchestration/app-store-orchestration.ts`) awaits `deliverBackgroundInstruction` for a running thread, which returns once the message is queued. For an idle thread it uses `launchPromptDelivery`, which returns once the run has started (or answered) and does not wait for the run's end.
+
+### R1. Results are decided on the subtask as saved now (findings 1 and 2)
+
+Cause: `refreshResults` loops over `find(id)?.nodes`, a copy read before the loop. Each `await patch(...)` lets other code run: `changeWorkflow` (a retry) and `briefFailed`. The loop then decides later nodes from the old copy.
+
+Fix in `apps/desktop/electron/workflows/app-store-workflows.ts`, `refreshResults`:
+
+- Loop over the task IDs: `for (const taskId of (find(id)?.nodes ?? []).map((entry) => entry.taskId))`.
+- At the start of each step read the node again: `const node = find(id)?.nodes.find((entry) => entry.taskId === taskId); if (!node) continue;`.
+- Keep the rest of the step as it is. Between this read, `readState`, `subtaskResult` and the `patch(...)` call there is no `await`, and `patch` replaces the records synchronously (Assumption 3). So the check and the write are one step. A node that a retry made waiting is skipped. A node that `briefFailed` made failed gives `subtaskResult("failed", closed) === "failed"`, so nothing changes and no second message goes out.
+- `briefFailed` already reads the node and calls `patch` with no `await` in between. Keep it.
+
+Test: `apps/desktop/tests/unit/workflow-runner.spec.ts`, "a change saved during a pass is not overwritten".
+
+- Use `makeRepo()`. Records: concurrency 3; TASK-1.2 `running` with lead `a = leadWith({ stage: "build" })`; TASK-1.3 `failed` with error "old" and lead `b = leadWith({ stage: "build" })`; TASK-1.4 `waiting`.
+- Fake `startLead` returns `ref("lead-<n>")` and a new `leadWith({ stage: "discuss" })` path per call, counting from 1. Fake `deliver`: to `lead-1` it returns a promise the test rejects later; to other leads it resolves; to `ref("wf")` it records the text and resolves.
+- First pass: `await owner.tick()`. Nothing changes for TASK-1.2 and TASK-1.3. TASK-1.4 starts with `lead-1`.
+- Write `{ stage: "done", outcome: "closed" }` into `a`'s and `lead-1`'s state, and `{ stage: "done", outcome: "completed" }` into `b`'s state.
+- Wrap `fake.host.saveWorkflows`: the first call after this point calls the original save (which sets the records at once), resolves a `held` promise, and then waits for a `release` promise. Later calls go straight through.
+- Start the second pass without awaiting it. Await `held`: the pass now waits on saving TASK-1.2's result. Call `await owner.changeWorkflow(ref("wf"), { satisfied: [], retry: ["TASK-1.3"], drop: [], seen })`, where `seen` maps each saved node's task ID to its status at this moment; expect `{ saved: true }`. Reject `lead-1`'s brief with `new Error("runtime disconnected")` and poll until TASK-1.4 is `failed`. Resolve `release` and await the pass.
+- Expect: TASK-1.3 `running` with lead session `lead-2`; TASK-1.4 `failed` with an error that contains "runtime disconnected"; of the messages to `wf`, exactly one starts with "Subtask TASK-1.4 " and it contains "could not start"; none starts with "Subtask TASK-1.3 ".
+- Run `await owner.tick()` once more. Expect TASK-1.3 still `running` with lead session `lead-2`, and still no message that starts with "Subtask TASK-1.3 ". The old lead `b` is still at done with outcome completed, so this proves the old lead's result is not applied in a later pass either.
+- Why it fails before the fix: the old copy makes TASK-1.3 merged (completed lead) and tells it, and writes TASK-1.4 failed a second time with a "closed" message.
+
+### R2. Messages to one workflow thread go one at a time (finding 3)
+
+Cause: `tell` sends every message at once. Two messages to a running thread both build the queue from the same main copy, and `replaceQueuedMessages` keeps only the last list. Two messages to an idle thread lose the second (spike above).
+
+Fix, two parts:
+
+1. **`host.deliver` returns once the thread has the message.** In `app-store-orchestration.ts` add:
+
+   ```ts
+   /**
+    * Sends a message to a thread and returns once it is queued or its run started, not when the run ends.
+    * It rejects only when the send itself failed.
+    */
+   export async function deliverWithoutWaiting(store: OrchestrationOwnerHost, sessionRef: SessionRef, text: string): Promise<void> {
+     let sending: Promise<unknown> | undefined;
+     const send = () => (sending = store.deliverBackgroundInstruction(sessionRef, text, { rollbackOnError: true, deliverAs: "followUp" }));
+     if (store.sessionFromState(sessionRef)?.status === "running") {
+       await send();
+       return;
+     }
+     try {
+       await launchPromptDelivery(store, sessionRef, text.trim(), "thread", send);
+     } catch (error) {
+       // The start check gave up (10 s timeout, a failed run), but the send may still go through.
+       if (!sending) throw error;
+       await sending;
+     }
+   }
+   ```
+
+   `launchPromptDelivery` rejects after 10 seconds without a start, or on a `runFailed` event, while the send goes on (its comment: "a late failure can never become an unhandled rejection"). A new lead worktree can take longer than 10 seconds to start its runtime. Without the fallback such a lead would be saved failed while it works on its task, and a retry would give the subtask two active leads (R6).
+
+   Add `deliverWithoutWaiting(sessionRef: SessionRef, text: string): Promise<void>;` to the `OrchestrationOwner` interface and `deliverWithoutWaiting: (sessionRef, text) => deliverWithoutWaiting(store, sessionRef, text)` to `createOrchestrationOwner`. In `DesktopAppStore`'s `createWorkflowOwner({...})` wiring, set `deliver: (ref, text) => this.orchestrationOwner.deliverWithoutWaiting(ref, text)`. Change the doc comment of `WorkflowOwnerHost.deliver` to: `/** Sends a message and resolves once the thread has it, queued or with its run started; never waits for the run to end. */`. Do not change `send_message_to_thread`.
+
+2. **The owner sends to one workflow thread one message at a time.** In `createWorkflowOwner` add `const notices = new Map<string, Promise<void>>();` keyed by `${workspaceId}:${sessionId}` of the workflow thread. `tell` builds the text at once, as today, then:
+
+   ```ts
+   const key = `${workflow.workspaceId}:${workflow.sessionId}`;
+   const next = (notices.get(key) ?? Promise.resolve())
+     .then(() => host.deliver(to, text))
+     .then(
+       () => undefined,
+       (error: unknown) => console.error("[workflows] could not tell the workflow thread", error),
+     );
+   notices.set(key, next);
+   ```
+
+   `tell` stays synchronous and is never awaited, so no pass waits for it.
+
+With part 1 each step of the chain ends when the thread has the message. The next step then reads a current queue (running thread) or finds the thread running and queues (idle thread).
+
+Tests in `workflow-runner.spec.ts`:
+
+- New: "messages to the workflow thread go one at a time". Records: TASK-1.2 and TASK-1.3 `running`, leads at `{ stage: "done", outcome: "closed" }`. Fake `deliver` to `wf` pushes `{ text, release }` to a list and returns a promise that resolves when `release()` is called. `await owner.tick()` must return. Expect one entry, about TASK-1.2. Call its `release()`, then poll for a second entry, about TASK-1.3. Release it. Wait a few event-loop turns and expect exactly two entries. Before the fix both entries are there right after the pass, so the "one entry" check fails.
+- Change "a failed subtask wakes the workflow thread once": its fake delivery to `wf` now resolves at once, as the changed scenario says. With a delivery that never resolves, the chain would hold the second and third messages.
+
+The real `deliverWithoutWaiting` is the path `send_message_to_thread` already uses and tests. No new Electron test.
+
+### R3. A lead cut off before its first message gets it after a restart (finding 4)
+
+Cause: `startLeads` saves the lead link, then sends the brief without waiting. A restart before the lead has the brief leaves the node running with a lead that never got its task. Nothing finds it.
+
+Fix:
+
+- `apps/desktop/contracts/workflows.ts`: add `readonly briefPending?: true;` to the `lead` type of `WorkflowNode` (the saved record), with the comment `/** Saved until the lead has its first message. */`. `workflowView` already strips the lead to its ref.
+- In `createWorkflowOwner` add `const briefing = new Set<string>();` (lead session IDs whose brief this runner is sending now) and a function `brief(id: string, taskId: string): void`:
+  - Read the workflow and node. Return unless the node is `running` and has a lead.
+  - `const lead = node.lead; briefing.add(lead.sessionId);`
+  - `host.deliver(lead, briefText(workflow, node))`. On success: read the node again; if it is still `running` with the same `lead.sessionId`, `patch(id, taskId, { lead: { workspaceId: lead.workspaceId, sessionId: lead.sessionId, path: lead.path } })` (this drops `briefPending`). On failure: `briefFailed(id, taskId, lead.sessionId, error)`. In both cases then `briefing.delete(lead.sessionId)`. Errors of the patch go to `console.error`.
+  - `briefText(workflow, node)` is the brief string `startLeads` builds today, moved into a local function that uses `host.threadTitle(...)`.
+- `startLeads`: save the lead as `{ ...lead.ref, path: lead.path, briefPending: true }`, then call `brief(id, node.taskId)` instead of the inline `host.deliver(...)`.
+- `refreshResults`: after the result step for a node (R1), if the node, read again, is still `running`, has `lead.briefPending` and `!briefing.has(lead.sessionId)`, call `brief(id, taskId)`.
+- A record saved before this change has no `briefPending`, so its running leads get no second brief.
+- If the app quits after the lead has the brief but before `briefPending` is cleared, the lead gets the brief twice. It is the same text, so this is accepted.
+
+Test: new "a lead cut off before its first message gets it after a restart" in `workflow-runner.spec.ts`. One waiting node TASK-1.2. First owner: fake `startLead` returns `ref("lead-1")` and a `leadWith({ stage: "discuss" })` path; `deliver` to `lead-1` counts and never resolves. Tick twice. Expect one brief, and the saved lead has `briefPending: true`. Second owner over `structuredClone` of the records, with `deliver` that counts and resolves. Tick, poll until the saved lead has no `briefPending`, tick again. Expect two briefs in total, TASK-1.2 `running` with session `lead-1`, and no message to `wf`. Before the fix the second owner sends no brief.
+
+### R4. A plan change checks the statuses the card showed (finding 5)
+
+Cause: `changeWorkflow` checks the change only against the rules. An `edges` list replaces the edges of every waiting subtask, including the ones it leaves out. If such a subtask starts while the card is open, the change still passes and saves a plan the user did not see.
+
+Fix:
+
+- `contracts/workflows.ts`: add to `PlanChange` the field `/** Each subtask's status as the card showed it. */ readonly seen: Readonly<Record<string, WorkflowNodeStatus>>;`. `changePlan` ignores it.
+- `update_epic_plan` (`workflow-runtime.ts`): build `seen` from `workflow.nodes` (`Object.fromEntries(workflow.nodes.map((node) => [node.taskId, node.status]))`) and put it in `change`.
+- `createWorkflowOwner().changeWorkflow`: before `changePlan`, refuse with `{ saved: false, reason: "A subtask's status changed while the card was open." }` when the workflow's task IDs differ from the keys of `seen`, or any node's status differs from `seen[taskId]`. Keep the read, this check, `changePlan` and the `saveWorkflows` call in one synchronous step.
+
+Test: change the last case of "plan changes that are refused, declined or out of date change nothing" (`workflow-plan.spec.ts`) to the changed scenario: run `{ edges: [] }`, and in the fake `confirm` first expect the card message to contain `| TASK-1.4 | - |` and `| TASK-1.5 | - |`, then set TASK-1.5 to `running` and return true. Expect "Nothing was changed" and the saved records equal to `before` with TASK-1.5 running, so TASK-1.4 still waits on TASK-1.2. Before the fix TASK-1.4's edge is cleared. The declined case keeps `valid`.
+
+### R5. Test gaps (findings 6, 7 and 8)
+
+- **Finding 6**, "a completed subtask counts as merged, also in a record saved before": add `"TASK-1.5"` to the words the second message must contain.
+- **Finding 7**, "an approved plan change is saved": take `const before = structuredClone(state.workflows[0]!.nodes)` before `run`. Expect `byId("TASK-1.4")` to match `{ status: "waiting", waitsOn: ["TASK-1.2"] }` and `byId("TASK-1.5")` to match `{ status: "waiting", waitsOn: ["TASK-1.3"] }`. Expect `byId("TASK-1.1")` and `byId("TASK-1.7")` to equal their entries in `before` with `toEqual`.
+- **Finding 8**, the refusal test: besides the ID, expect the reason text of design Decision 5: reply 1 contains "only a failed subtask can be counted as done or started again", reply 2 the same, reply 3 "only a waiting subtask can be dropped", reply 4 "has already started".
+
+### R6. A subtask has at most one active lead (reviewer NOTE, with the user's wording)
+
+The main spec's requirement "Each started subtask runs as a normal task lead" says a subtask never gets a second lead, and retry breaks that. The user's rule: a subtask has at most one active lead at any time, also across restarts. A new lead starts only after the previous lead has ended and the user approved a retry with `update_epic_plan`. The runner never starts a replacement lead by itself. The old lead's result is never applied to the retried subtask.
+
+Spec: the delta MODIFIES "Each started subtask runs as a normal task lead" (full text copied). The "never a second lead" sentence becomes a pointer to a new ADDED requirement "A subtask has at most one active lead", which states the rule. "Ended" means: the lead's task state is at done, or its first message was never sent.
+
+Why the code holds to the rule, case by case:
+
+- **The runner never starts a replacement by itself.** `nextStarts` starts only `waiting` nodes. Only `update_epic_plan` with `retry` turns a node with a lead back into `waiting`. Restarts: a node is saved `running` before its worktree exists (unchanged), and R3 resends the brief to the same lead, never a new one. Proven by "Dependents start after the merge, also after a restart" (TASK-1.2 has exactly one lead after a restart) and "a lead cut off before its first message gets it after a restart" (same lead).
+- **A retry only after the old lead ended.** `changePlan` allows `retry` only for a `failed` node, and refuses a running one (proven by the refusal case "`retry` naming a running subtask"). A node is `failed` only when: its lead is at done with outcome closed; it has no lead (start error, or cut off before the lead existed); or its first message failed. With the fallback in R2, "first message failed" means the send itself failed, so that lead never got its task. Proven by the new scenario "A first message counts as not sent only when its send failed".
+- **The old lead's result is never applied to the retried subtask.** R1 reads the node again for each step, so a pass reads the lead that is saved now. Retry clears `lead`, and the new lead replaces it. `brief`'s success patch and `briefFailed` act only when the node's lead has the same session ID as the one they sent to. Proven by "a change saved during a pass is not overwritten", extended with one more pass (R1).
+
+Test for the new scenario: `apps/desktop/tests/unit/deliver-without-waiting.spec.ts`, test "a first message counts as not sent only when its send failed". It calls the exported `deliverWithoutWaiting` with a fake store cast to `OrchestrationOwnerHost`. The fake implements only what the function and `launchPromptDelivery` use: `sessionFromState` (status `idle`), `getSessionError` (undefined), `transcriptFor` (`[]`), `subscribeToSessionEvents` (keeps the listener, returns an unsubscribe), and `deliverBackgroundInstruction`.
+
+- Case 1: `deliverBackgroundInstruction` returns a promise the test resolves later. Right after the call, the test sends the listener a `{ type: "runFailed", sessionRef, error: { message: "boom" } }` event (fill the other fields the type needs with test values). Then it waits a few event-loop turns and expects the delivery still pending. It resolves the send and expects the delivery to resolve. Before the fix the delivery rejects with "Failed to start thread: boom".
+- Case 2: `deliverBackgroundInstruction` rejects with `new Error("session closed")`. Expect the delivery to reject with a message that contains "session closed".
+
+The two e2e scenarios of the MODIFIED requirement are copied unchanged, and their tests exist in `apps/desktop/tests/core/epic-workflow.spec.ts`: `test("leads start in their own worktrees and nest under the workflow"` and `test("dependents start after the merge, also after a restart"`.

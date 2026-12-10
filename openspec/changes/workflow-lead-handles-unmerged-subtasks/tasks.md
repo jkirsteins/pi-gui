@@ -32,3 +32,15 @@ Title each test exactly as the `-g` text or the quoted name of its scenario's "V
 ## 6. Checks
 
 - [x] 6.1 Run `pnpm check` and fix what fails. Run every "Verified by" command of the change once more and report each result.
+
+## Review fix round 1
+
+Read `design.md`, section "Review fix round 1". Do the tasks in this order. Messages to the workflow thread now go through a chain, so in every runner test poll (`expect.poll`) for message counts instead of reading them right after `tick()`.
+
+- [ ] R4 (finding 5): add `seen` to `PlanChange`, fill it in `update_epic_plan`, and check it in `changeWorkflow`. Change the last case of "plan changes that are refused, declined or out of date change nothing" to the `edges: []` case. See it fail on the old check, then pass. Verify the scenario's command.
+- [ ] R1 (findings 1 and 2): read each node again in `refreshResults`. Write "a change saved during a pass is not overwritten" first. See it fail, then pass. Verify the scenario's command.
+- [ ] R2 (finding 3): add `deliverWithoutWaiting` (with its fallback) to the orchestration owner, wire it as the workflow host's `deliver`, and chain `tell` per workflow thread. Write "messages to the workflow thread go one at a time" and change the fake delivery in "a failed subtask wakes the workflow thread once". Verify both scenarios' commands.
+- [ ] R3 (finding 4): add `briefPending`, `briefing` and `brief(...)`, and resend in `refreshResults`. Write "a lead cut off before its first message gets it after a restart". Verify its command and "a lead's brief does not hold up the next start".
+- [ ] R5 (findings 6, 7 and 8): tighten the three tests as design R5 says. Verify "a completed subtask counts as merged, also in a record saved before", "an approved plan change is saved" and "plan changes that are refused, declined or out of date change nothing".
+- [ ] R6 (reviewer NOTE, at most one active lead): write `apps/desktop/tests/unit/deliver-without-waiting.spec.ts` with "a first message counts as not sent only when its send failed" (design R6). Export `deliverWithoutWaiting` with the fallback of design R2 if R2 did not add it yet. See case 1 fail without the fallback, then pass. Verify its command, and "leads start in their own worktrees and nest under the workflow" and "dependents start after the merge, also after a restart" with their scenarios' commands.
+- [ ] Run every "Verified by" command of the change, `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm check`. Report each result. Do not run the reviewer's repros: they load a bundle built from e1c7bf10.
