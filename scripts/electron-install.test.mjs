@@ -115,14 +115,71 @@ test("the install check passes on a complete Electron", () => {
   );
 });
 
+const skipNote = "ELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download";
+
+function electronPackageCopy(prefix) {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  copyFileSync(path.join(electronDir, "package.json"), path.join(dir, "package.json"));
+  copyFileSync(path.join(electronDir, "index.js"), path.join(dir, "index.js"));
+  return dir;
+}
+
+function runCheck(dir, env = {}) {
+  const base = { ...process.env };
+  delete base.ELECTRON_SKIP_BINARY_DOWNLOAD;
+  delete base.ELECTRON_OVERRIDE_DIST_PATH;
+  return spawnSync(process.execPath, [checkScript, dir], {
+    env: { ...base, ...env },
+    encoding: "utf8",
+  });
+}
+
 test("an incomplete Electron fails the install check and names the cause", () => {
-  const noPathFile = mkdtempSync(path.join(tmpdir(), "pi-gui-electron-no-path-"));
-  copyFileSync(path.join(electronDir, "package.json"), path.join(noPathFile, "package.json"));
-  copyFileSync(path.join(electronDir, "index.js"), path.join(noPathFile, "index.js"));
-  const missing = spawnSync(process.execPath, [checkScript, noPathFile], { encoding: "utf8" });
+  const noPathFile = electronPackageCopy("pi-gui-electron-no-path-");
+  const missing = runCheck(noPathFile);
   assert.equal(missing.status, 1, missing.stdout + missing.stderr);
   assert.match(missing.stderr, /Electron check failed: .*path\.txt is missing/);
   assert.ok(missing.stderr.includes(repairHint(noPathFile)), missing.stderr);
+  assert.ok(!missing.stderr.includes(skipNote), missing.stderr);
+
+  const skipped = runCheck(noPathFile, { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" });
+  assert.equal(skipped.status, 1, skipped.stdout + skipped.stderr);
+  assert.ok(skipped.stderr.includes(repairHint(noPathFile)), skipped.stderr);
+  assert.ok(
+    skipped.stderr.includes(`${skipNote} and the repair does nothing. Unset it first.`),
+    skipped.stderr,
+  );
+
+  const emptyPathFile = electronPackageCopy("pi-gui-electron-empty-path-");
+  writeFileSync(path.join(emptyPathFile, "path.txt"), "");
+  const empty = runCheck(emptyPathFile);
+  assert.equal(empty.status, 1, empty.stdout + empty.stderr);
+  assert.ok(
+    empty.stderr.includes(
+      `Electron check failed: ${path.join(emptyPathFile, "path.txt")} is empty`,
+    ),
+    empty.stderr,
+  );
+  assert.ok(empty.stderr.includes(repairHint(emptyPathFile)), empty.stderr);
+
+  const otherVersion = electronPackageCopy("pi-gui-electron-other-version-");
+  const manifest = JSON.parse(readFileSync(path.join(otherVersion, "package.json"), "utf8"));
+  writeFileSync(
+    path.join(otherVersion, "package.json"),
+    JSON.stringify({ ...manifest, version: "0.0.0-mismatch" }),
+  );
+  copyFileSync(path.join(electronDir, "path.txt"), path.join(otherVersion, "path.txt"));
+  const mismatch = runCheck(otherVersion, {
+    ELECTRON_OVERRIDE_DIST_PATH: path.join(electronDir, "dist"),
+  });
+  assert.equal(mismatch.status, 1, mismatch.stdout + mismatch.stderr);
+  assert.ok(
+    mismatch.stderr.includes(
+      `starts but reports Electron "${electronVersion}", while the electron package is 0.0.0-mismatch`,
+    ),
+    mismatch.stderr,
+  );
+  assert.ok(mismatch.stderr.includes(repairHint(otherVersion)), mismatch.stderr);
 
   const { dist, binary } = brokenDist();
   const cannotStart = spawnSync("pnpm", ["run", "--silent", "postinstall"], {
@@ -155,6 +212,7 @@ test("desktop tests stop before any test runs when Electron is incomplete", () =
     ].join("\n"),
   );
   const { dist, binary } = brokenDist();
+  const reportPath = path.join(fixtureDir, "report.json");
   const result = spawnSync(
     process.execPath,
     [
@@ -162,18 +220,29 @@ test("desktop tests stop before any test runs when Electron is incomplete", () =
       "test",
       "--config",
       path.join(fixtureDir, "playwright.config.ts"),
+      "--reporter=json",
     ],
     {
       cwd: root,
-      env: { ...process.env, ELECTRON_OVERRIDE_DIST_PATH: dist },
+      env: {
+        ...process.env,
+        ELECTRON_OVERRIDE_DIST_PATH: dist,
+        PLAYWRIGHT_JSON_OUTPUT_NAME: reportPath,
+      },
       encoding: "utf8",
       timeout: 120_000,
     },
   );
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
+  const report = JSON.parse(readFileSync(reportPath, "utf8"));
+  const { expected, unexpected, flaky, skipped } = report.stats;
+  assert.deepEqual(
+    { expected, unexpected, flaky, skipped },
+    { expected: 0, unexpected: 0, flaky: 0, skipped: 0 },
+  );
   assert.ok(
-    (result.stdout + result.stderr).includes(`${binary} could not start`),
-    result.stdout + result.stderr,
+    report.errors.some((error) => error.message.includes(`${binary} could not start`)),
+    JSON.stringify(report.errors),
   );
   assert.equal(existsSync(marker), false);
 });

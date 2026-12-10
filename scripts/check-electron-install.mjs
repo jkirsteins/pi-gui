@@ -8,9 +8,13 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 function fail(message, electronDir) {
-  const repair = electronDir
+  let repair = electronDir
     ? `\nTo repair: delete ${path.join(electronDir, "dist")}, then run "node install.js" in ${electronDir}.`
     : "";
+  if (electronDir && process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {
+    repair +=
+      "\nELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download and the repair does nothing. Unset it first.";
+  }
   console.error(`Electron check failed: ${message}${repair}`);
   process.exit(1);
 }
@@ -30,6 +34,10 @@ if (!existsSync(pathFile)) {
   fail(`${pathFile} is missing, so Electron's download or unzip did not finish.`, electronDir);
 }
 
+if (readFileSync(pathFile, "utf8").trim() === "") {
+  fail(`${pathFile} is empty, so Electron's install step did not finish.`, electronDir);
+}
+
 const { version } = JSON.parse(readFileSync(path.join(electronDir, "package.json"), "utf8"));
 const binary = createRequire(path.join(electronDir, "package.json"))(electronDir);
 const probe = spawnSync(binary, ["-e", "process.stdout.write(process.versions.electron)"], {
@@ -37,12 +45,18 @@ const probe = spawnSync(binary, ["-e", "process.stdout.write(process.versions.el
   encoding: "utf8",
   timeout: 60_000,
 });
-if (probe.status !== 0 || probe.stdout !== version) {
+if (probe.error || probe.status !== 0) {
   const reason = probe.error
     ? probe.error.message
     : `exit code ${probe.status}, signal ${probe.signal}: ${(probe.stderr || "").trim().split("\n")[0]}`;
   fail(
     `${binary} could not start (${reason}). Its files are incomplete, or a system library it needs is missing.`,
+    electronDir,
+  );
+}
+if (probe.stdout !== version) {
+  fail(
+    `${binary} starts but reports Electron "${probe.stdout}", while the electron package is ${version}. The unpacked files belong to another Electron version.`,
     electronDir,
   );
 }
