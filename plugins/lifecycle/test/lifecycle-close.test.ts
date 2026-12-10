@@ -156,7 +156,12 @@ test("closing a task without merging moves it to done without a card", async () 
   try {
     const reply = await t.call(close);
     assert.equal(t.asked.length, 0);
-    assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it", outcome: "closed", reason: "fixed elsewhere" });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      outcome: "closed",
+      reason: "fixed elsewhere",
+    });
     assert.equal(t.name(), "[Closed] drop it");
     assert.match(reply, /fixed elsewhere/);
     assert.deepEqual(t.emitted, [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }]);
