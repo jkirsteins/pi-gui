@@ -9,6 +9,7 @@ import {
   type WorkflowNodeView,
   type WorkflowView,
 } from "../../../contracts/workflows";
+import { leadCardsForUser } from "../../../contracts/workflow-cards";
 import {
   directBlockers,
   isQueued,
@@ -52,7 +53,9 @@ export function nodeState(
   if (node.status === "merged") return { kind: "done", label: "Done" };
   if (node.status === "failed") return { kind: "failed", label: "Failed" };
   if (node.status === "running")
-    return node.lead && leadUi(ui, node.lead).length > 0
+    return node.lead &&
+      leadCardsForUser({ workflows: [workflow], sessionExtensionUiBySession: ui }, node.lead)
+        .length > 0
       ? { kind: "needs-you", label: "Needs you" }
       : { kind: "running", label: "Running" };
   if (isQueued(node, workflow.nodes)) return { kind: "queued", label: "Ready - queued" };

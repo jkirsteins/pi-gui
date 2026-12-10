@@ -39,6 +39,7 @@ import {
   monitorEntry,
   pushedState,
   planToBuild,
+  reviewClear,
   reviewEntry,
   specFingerprint,
   type GateResult,
@@ -98,6 +99,7 @@ function loadAssets(root: string): Assets {
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
+const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -174,8 +176,24 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       'Kind of the task a new thread starts: "plan", or anything else for a Spec task. Set by pi-gui.',
     type: "string",
   });
+  pi.registerFlag(WORKFLOW_LEAD_FLAG, {
+    description:
+      "Session id of the epic workflow thread whose subtask this lead runs. Set by pi-gui.",
+    type: "string",
+  });
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
+  /** The workflow thread's session id when this thread leads a workflow subtask, else undefined. */
+  const workflowThread = (): string | undefined => {
+    const value = pi.getFlag(WORKFLOW_LEAD_FLAG);
+    return typeof value === "string" &&
+      value.trim() !== "" &&
+      assignment.kind === "role" &&
+      assignment.role === "lead"
+      ? value.trim()
+      : undefined;
+  };
+  const workflowLead = () => workflowThread() !== undefined;
   let announced = false;
   let backlogRegistered = false;
   /** The open merge card, aborted when a new run starts. */
@@ -386,7 +404,26 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       nodeExec,
     );
     if (pi.getSessionName() !== name) pi.setSessionName(name);
-    if (ready && number !== undefined && ctx.hasUI && !mergeCard && run === runs) {
+    const root = place.checkout.root;
+    const latest = readState(root);
+    if (!ready && latest?.autoMergeSent !== undefined) {
+      const { autoMergeSent: _sent, ...rest } = latest;
+      writeState(root, rest);
+    }
+    if (!ready || number === undefined || run !== runs) return;
+    if (workflowLead()) {
+      if (latest && latest.autoMergeSent !== number && reviewClear(root).ok) {
+        writeState(root, { ...latest, autoMergeSent: number });
+        pi.sendMessage(
+          {
+            customType: "merge-approved",
+            content: `The epic workflow merges this task's pull request on the user's standing approval. PR #${number} is open and ready, has no conflicts, every check passed, and the review log has no open blocking finding. Merge it now.`,
+            display: true,
+          },
+          { triggerTurn: true },
+        );
+      }
+    } else if (ctx.hasUI && !mergeCard) {
       offerMerge(ctx, number);
     }
   });
@@ -559,6 +596,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       const state = stateOf(place);
       add("always");
       if (assignment.kind === "role") add(assignment.role);
+      if (workflowLead()) add("workflow-lead");
       add(backlogPrompt);
       const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
       sections.push(
@@ -573,6 +611,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           `- Worktree: ${place.checkout.root}`,
           `- Primary checkout: ${place.checkout.primary}`,
           workersLine(place.checkout.root),
+          ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
           place.base
             ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
             : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
@@ -622,6 +661,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       active: place.active,
       assignment,
       state,
+      workflowLead: workflowLead(),
       cardOpen: archiveCardOpen,
     });
     if (!offer) return;
@@ -923,8 +963,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       const labels = (options as string[]).map((option) => option.trim());
       const title = questionTitle(question as string, context as string);
       // The signal closes the card when the run is stopped.
-      const answer = await ctx.ui.select(title, labels, { signal });
-      return text(answerText(oneLine(question as string), answer));
+      const answer = await ctx.ui.select(title, labels, {
+        signal,
+        askUser: true,
+      } as ExtensionUIDialogOptions);
+      return text(
+        answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),
+      );
     },
   });
 

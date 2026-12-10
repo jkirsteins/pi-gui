@@ -11,6 +11,8 @@ export interface WorkflowNodeView {
   readonly status: WorkflowNodeStatus;
   readonly lead?: { readonly workspaceId: string; readonly sessionId: string };
   readonly error?: string;
+  /** pi-gui archived this lead and its workers once; never again. */
+  readonly leadArchived?: true;
 }
 
 export interface WorkflowNode extends WorkflowNodeView {

@@ -357,6 +357,8 @@ export type HostUiRequest =
       readonly title: string;
       readonly options: readonly string[];
       readonly allowMultiple?: boolean;
+      /** The lifecycle's ask_user question. */
+      readonly askUser?: boolean;
       readonly timeoutMs?: number;
     }
   | {

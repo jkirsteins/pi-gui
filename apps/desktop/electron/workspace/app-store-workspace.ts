@@ -134,6 +134,8 @@ export interface WorkspaceOwner {
   archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   /** Archives every thread `lead` started, children first, leaving `lead` and the selection alone. */
   archiveDescendants(lead: WorkspaceSessionTarget): Promise<void>;
+  /** Archives a finished lead's workers, then the lead only if it is idle. Never stops a run; throws on failure. */
+  archiveFinishedLead(lead: SessionRef): Promise<void>;
   /** Archives only if the driver confirms nothing is in flight; throws instead of reporting. */
   archiveIdleSession(sessionRef: SessionRef): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
@@ -146,6 +148,7 @@ export interface WorkspaceOwner {
     readonly rootWorkspaceId: string;
     readonly title: string;
     readonly startPoint: string;
+    readonly appFlags?: ExtensionFlagValues;
   }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
@@ -168,6 +171,10 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     renameSession: (target, title) => renameSession(store, target, title),
     archiveSession: (target) => archiveSession(store, target),
     archiveDescendants: (lead) => archiveDescendants(store, lead),
+    archiveFinishedLead: async (lead) => {
+      await archiveDescendants(store, lead);
+      await archiveIdleSession(store, lead);
+    },
     archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),

@@ -45,6 +45,8 @@ import { useWorkbenchWidth } from "../features/workbench/use-workbench-width";
 import type { WorkspaceFileLine } from "../features/conversation/workspace-file-line";
 import { buildModelOptions } from "../features/conversation/composer-commands";
 import { getDesktopShortcutLabel } from "../../contracts/ipc";
+import { isQuestionDialog } from "../../contracts/question-dialogs";
+import { shownCards, type ThreadCard } from "../../contracts/workflow-cards";
 import { CommandPaletteSurface } from "../features/command-palette/command-palette-surface";
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
@@ -841,17 +843,14 @@ export default function App() {
   selectThreadRef.current = handleSelectSession;
 
   const handleRespondToExtensionDialog = (
+    card: ThreadCard,
     response:
       | { readonly requestId: string; readonly value: string }
       | { readonly requestId: string; readonly confirmed: boolean }
       | { readonly requestId: string; readonly cancelled: true },
   ) => {
-    if (!selectedWorkspace || !selectedSession) {
-      return;
-    }
-
     void updateSnapshot(setSnapshot, () =>
-      api.respondToHostUiRequest(selectedWorkspace.id, selectedSession.id, response),
+      api.respondToHostUiRequest(card.owner.workspaceId, card.owner.sessionId, response),
     )
       .then(() => {
         focusComposer();
@@ -860,10 +859,18 @@ export default function App() {
         console.error("[renderer] updateSnapshot failed", error);
       });
   };
+  const threadCardList =
+    snapshot && selectedWorkspace && selectedSession
+      ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
+      : [];
+  const firstQuestionCard = threadCardList.find((card) => isQuestionDialog(card.dialog));
   const extensionDialogs = {
-    dialogs: selectedExtensionUi?.pendingDialogs,
+    cards: threadCardList,
     onRespond: handleRespondToExtensionDialog,
-    canReply: selectedSession?.status === "running",
+    canReply:
+      selectedSession?.status === "running" &&
+      firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&
+      firstQuestionCard?.owner.sessionId === selectedSession?.id,
   };
 
   const handleToggleExtensionDock = () => {
