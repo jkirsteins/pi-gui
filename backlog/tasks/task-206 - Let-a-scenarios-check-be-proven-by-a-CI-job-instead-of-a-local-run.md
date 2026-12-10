@@ -1,5 +1,6 @@
 ---
 id: TASK-206
+parent_task_id: TASK-305
 title: Let a scenario's check be proven by a CI job instead of a local run
 status: To Do
 assignee: []

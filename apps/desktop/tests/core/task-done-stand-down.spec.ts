@@ -61,7 +61,7 @@ function reply(request: ScriptedChatRequest) {
   if (request.messages[lastUser]?.content.includes(MOVE_TO_DONE)) {
     const afterIt = request.messages.slice(lastUser + 1).filter((m) => m.role === "tool");
     return afterIt.length === 0
-      ? { tool: "set_stage", args: { stage: "done" } }
+      ? { tool: "set_stage", args: { stage: "done", summary: "Merged." } }
       : { text: "Task is done" };
   }
   return { text: "Lead ok" };

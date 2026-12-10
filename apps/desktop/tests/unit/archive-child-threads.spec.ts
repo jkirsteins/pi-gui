@@ -207,6 +207,7 @@ function tools() {
     muteNotifications: () => undefined,
     archiveTask: async () => undefined,
     standDownTask: async () => undefined,
+    pullRequests: async () => undefined,
     createChildThread: async () => done,
     listThreads: async () => done,
     readThread: async () => done,

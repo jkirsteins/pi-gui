@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
@@ -12,9 +13,13 @@ import {
   emitTestSessionEvent,
   getDesktopState,
   getSelectedTranscript,
+  runOrchestrationRuntimeTool,
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { existsSync } from "node:fs";
+import { readOptionalLog } from "../helpers/notification-events";
+import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -68,6 +73,23 @@ export default function askCards(pi) {
 }
 `;
 
+// A confirm card in TASK-1.2's lead and a pick card in TASK-1.3's lead; each answer is logged.
+const mixedCardsSource = (logPath: string) => `
+import { appendFileSync } from "node:fs";
+const log = (entry) => appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(entry) + "\\n");
+export default function mixedCards(pi) {
+  pi.on("before_agent_start", async (event, ctx) => {
+    const prompt = event.prompt ?? "";
+    if (prompt.includes("Work on backlog task TASK-1.2"))
+      void ctx.ui.confirm("Approve design: A", "Design A is ready.").then((answer) => log({ title: "Approve design: A", answer }));
+    if (prompt.includes("Work on backlog task TASK-1.3"))
+      void ctx.ui.select("Which store?", ["Disk", "Memory"]).then((answer) => log({ title: "Which store?", answer }));
+    if (prompt.includes("Work on backlog task TASK-1.4"))
+      void ctx.ui.input("Which region?").then((answer) => log({ title: "Which region?", answer }));
+  });
+}
+`;
+
 /**
  * A git project with OpenSpec, a bare `origin` and a backlog with the epic TASK-1, and a model
  * that calls `propose_epic_plan` when asked to run the epic as a workflow.
@@ -75,8 +97,11 @@ export default function askCards(pi) {
 async function setup(
   options: {
     readonly noEdges?: boolean;
-    readonly askCards?: boolean;
+    readonly askCards?: boolean | "mixed";
     readonly twice?: boolean;
+    /** TASK-1.2's lead asks a question; the workflow agent answers it once this resolves. */
+    readonly questionGate?: Promise<void>;
+    readonly notificationLogPath?: string;
     readonly steps?: boolean;
   } = {},
 ) {
@@ -108,7 +133,11 @@ async function setup(
   await git(project, "config", "lifecycle.setup", "declined");
   const cardLog = join(fixture.emptyBinDir, "..", "card-answers.log");
   if (options.askCards)
-    await writeProjectExtension(project, "ask-cards.ts", askCardsSource(cardLog));
+    await writeProjectExtension(
+      project,
+      "ask-cards.ts",
+      options.askCards === "mixed" ? mixedCardsSource(cardLog) : askCardsSource(cardLog),
+    );
   await git(project, "add", "-A");
   await git(project, "commit", "-q", "-m", "epic project");
   await git(project, "push", "-q", "origin", "main");
@@ -135,12 +164,39 @@ async function setup(
     : options.noEdges
       ? []
       : [{ task: "TASK-1.3", waits_on: "TASK-1.2" }];
-  const server = await startScriptedOpenAiServer((request) => {
+  const server = await startScriptedOpenAiServer(async (request) => {
     const last = [...request.messages]
       .reverse()
       // A worktree thread under the lifecycle gets a "Lifecycle: ..." note after the user's message.
       .find((m) => m.role === "tool" || (m.role === "user" && !m.content.startsWith("Lifecycle:")));
     if (!request.toolNames.includes("propose_epic_plan")) return { text: "Thread title" };
+    if (options.questionGate) {
+      if (
+        last?.role === "user" &&
+        last.content.includes("Work on backlog task TASK-1.2") &&
+        request.messages.every((m) => m.role !== "tool")
+      )
+        return {
+          tool: "ask_user",
+          args: {
+            question: "Which database?",
+            context: "Both work.",
+            options: ["Postgres", "SQLite"],
+          },
+        };
+      if (last?.role === "user" && last.content.includes("Question id:")) {
+        await options.questionGate;
+        return {
+          tool: "answer_subtask_question",
+          args: {
+            question_id: /Question id: (\S+)/.exec(last.content)![1],
+            answer: "Postgres",
+            decided_by: "workflow",
+            reason: "The epic names Postgres.",
+          },
+        };
+      }
+    }
     if (last?.role === "user" && last.content.includes("as a workflow") && options.twice) {
       const call = {
         tool: "propose_epic_plan",
@@ -160,7 +216,10 @@ async function setup(
     return { text: "Noted." };
   });
   await seedScriptedModelAgentDir(fixture.userDataDir, server.baseUrl);
-  const launched = await launchBacklogFixture(fixture, { repositories: [project] });
+  const launched = await launchBacklogFixture(fixture, {
+    repositories: [project],
+    notificationLogPath: options.notificationLogPath,
+  });
   return { fixture, project, server, originHead, cardLog, ...launched };
 }
 
@@ -202,7 +261,7 @@ function leadPath(state: DesktopAppState, taskId: string): string {
   return state.workspaces.find((workspace) => workspace.id === lead.workspaceId)!.path;
 }
 
-async function finishLead(setupState: Setup, taskId: string, outcome?: "closed") {
+async function finishLead(setupState: Setup, taskId: string, outcome?: "closed" | "completed") {
   const state = await getDesktopState(setupState.window);
   await mkdir(join(leadPath(state, taskId), ".pi", "task"), { recursive: true });
   await writeFile(
@@ -300,12 +359,20 @@ test("dependents start after the merge, also after a restart", async () => {
     const state = await getDesktopState(window);
     const key = `${workflowRef.workspaceId}:${workflowRef.sessionId}`;
     await expandWorkflow(window);
-    await expect(window.locator(`[data-parent-thread="${key}"]`)).toHaveCount(2);
-    for (const taskId of ["TASK-1.2", "TASK-1.3"]) {
-      await expect(
-        window.locator(`[data-session-id="${leadOf(state, taskId)!.sessionId}"]`),
-      ).toHaveAttribute("data-parent-thread", key);
-    }
+    // TASK-1.2 merged, so its idle lead is archived; only TASK-1.3's lead stays nested.
+    await expect
+      .poll(async () => {
+        await tickWorkflows(harness);
+        const now = await getDesktopState(window);
+        return now.workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((entry) => entry.id === leadOf(now, "TASK-1.2")!.sessionId)?.archivedAt;
+      })
+      .toBeTruthy();
+    await expect(window.locator(`[data-parent-thread="${key}"]`)).toHaveCount(1);
+    await expect(
+      window.locator(`[data-session-id="${leadOf(state, "TASK-1.3")!.sessionId}"]`),
+    ).toHaveAttribute("data-parent-thread", key);
     expect(state.workflows[0]!.nodes.filter((node) => node.lead)).toHaveLength(2);
     expect(leadOf(state, "TASK-1.2")).toEqual(firstLead);
     const worktrees = (await git(s.project, "worktree", "list", "--porcelain"))
@@ -324,6 +391,7 @@ test("board statuses", async () => {
   try {
     await approveWorkflow(s.window);
     await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    await expect(row(s.window, "TASK-1.1")).toContainText("Done");
     await expect(row(s.window, "TASK-1.2")).toContainText("Running");
     await expect(row(s.window, "TASK-1.3")).toContainText("Waiting on TASK-1.2");
 
@@ -335,12 +403,10 @@ test("board statuses", async () => {
       request: { kind: "input", requestId: "q1", title: "Which one?" },
     });
     await expect(row(s.window, "TASK-1.2")).toContainText("Needs you");
-    await expandWorkflow(s.window);
-    await s.window.locator(`[data-session-id="${lead.sessionId}"]`).click();
     const dialog = s.window.getByRole("dialog", { name: "Which one?" });
+    await expect(dialog.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
     await dialog.getByRole("textbox").fill("The first");
     await dialog.getByTestId("extension-dialog-submit").click();
-    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
     await expect(row(s.window, "TASK-1.2")).toContainText("Running");
 
     await finishLead(s, "TASK-1.2", "closed");
@@ -521,6 +587,247 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
   }
 });
 
+test("a lead's question is answered through the workflow thread", async () => {
+  test.setTimeout(180_000);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const s = await setup({ questionGate: gate });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    const workflowRow = s.window
+      .locator(".session-row")
+      .filter({ hasText: "Epic workflow" })
+      .first();
+    const transcriptOf = async () =>
+      ((await getSelectedTranscript(s.window))?.transcript ?? []) as {
+        role?: string;
+        customType?: string;
+        text?: string;
+      }[];
+    await expect
+      .poll(async () =>
+        (await transcriptOf()).some((m) => m.role === "user" && m.text?.includes("Question id:")),
+      )
+      .toBe(true);
+
+    // The question is open: the lead shows nothing to answer, and the board says Running.
+    const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
+    await expect(row(s.window, "TASK-1.2")).toContainText("Running");
+    await expandWorkflow(s.window);
+    const leadRow = s.window.locator(`[data-session-id="${lead.sessionId}"]`);
+    await expect(leadRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+    await leadRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await expect(s.window.locator("[data-question-card]")).toHaveCount(0);
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
+    await expect(leadRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+
+    await workflowRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
+    const asked = (await transcriptOf()).find(
+      (m) => m.role === "user" && m.text?.includes("Question id:"),
+    )!;
+    for (const text of [
+      "TASK-1.2",
+      "Second",
+      "Which database?",
+      "Both work.",
+      "Postgres",
+      "SQLite",
+      "answer_subtask_question",
+    ])
+      expect(asked.text).toContain(text);
+
+    release();
+    await expect
+      .poll(
+        async () =>
+          (await transcriptOf()).find((m) => m.customType === "workflow-answer")?.text ?? "",
+      )
+      .toContain("The epic names Postgres.");
+    const record = (await transcriptOf()).find((m) => m.customType === "workflow-answer")!;
+    for (const text of ["TASK-1.2", "Second", "Which database?", "Postgres", "the workflow agent"])
+      expect(record.text).toContain(text);
+
+    await expect
+      .poll(() =>
+        s.server.requests
+          .flatMap((request) => request.messages)
+          .filter((message) => message.role === "tool")
+          .map((message) => message.content)
+          .find((text) => text.includes("The workflow thread answered")),
+      )
+      .toContain('The workflow thread answered "Which database?" with: Postgres');
+    const result = s.server.requests
+      .flatMap((request) => request.messages)
+      .find(
+        (message) =>
+          message.role === "tool" && message.content.includes("The workflow thread answered"),
+      )!;
+    expect(result.content).toContain("counts as the user's answer");
+  } finally {
+    release();
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a lead's cards are answered in the workflow thread", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ noEdges: true, askCards: "mixed" });
+  try {
+    await approveWorkflow(s.window);
+    const openCards = async (taskId: string) => {
+      const state = await getDesktopState(s.window);
+      const lead = leadOf(state, taskId);
+      return lead
+        ? (state.sessionExtensionUiBySession[`${lead.workspaceId}:${lead.sessionId}`]
+            ?.pendingDialogs.length ?? 0)
+        : 0;
+    };
+    for (const taskId of ["TASK-1.2", "TASK-1.3", "TASK-1.4"])
+      await expect.poll(() => openCards(taskId)).toBe(1);
+
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toHaveCount(1);
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await expect(card).toContainText("Approve design: A");
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
+    await card.getByTestId("extension-dialog-confirm").click();
+
+    await expect(card).toHaveCount(1);
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.3 Third");
+    await expect(card).toContainText("Which store?");
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
+    await card.getByRole("button", { name: "Disk", exact: true }).click();
+
+    await expect(card).toHaveCount(0);
+    const dialog = s.window.getByRole("dialog", { name: "Which region?" });
+    await expect(dialog).toHaveCount(1);
+    await expect(dialog.getByTestId("question-card-subtask")).toHaveText("TASK-1.4 Fourth");
+    await dialog.getByRole("textbox").fill("eu");
+    await dialog.getByTestId("extension-dialog-submit").click();
+
+    const answers = async () =>
+      (await readFile(s.cardLog, "utf8").catch(() => ""))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { title: string; answer: unknown })
+        .sort((a, b) => a.title.localeCompare(b.title));
+    await expect.poll(answers).toEqual([
+      { title: "Approve design: A", answer: true },
+      { title: "Which region?", answer: "eu" },
+      { title: "Which store?", answer: "Disk" },
+    ]);
+    await expect(card).toHaveCount(0);
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a lead thread shows no card and no waiting mark", async () => {
+  test.setTimeout(180_000);
+  const notificationLogPath = join(
+    tmpdir(),
+    `epic-notifications-${process.pid}-${Date.now()}.jsonl`,
+  );
+  const s = await setup({ notificationLogPath });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
+    await createNamedThread(s.window, "Other thread");
+    await setSessionVisibilityOverride(s.harness, "active");
+    const ask = (request: object) =>
+      emitTestSessionEvent(s.harness, {
+        type: "hostUiRequest",
+        sessionRef: lead,
+        timestamp: new Date().toISOString(),
+        request,
+      } as never);
+    await ask({
+      kind: "confirm",
+      requestId: "d1",
+      title: "Approve design: A",
+      message: "Design A is ready.",
+    });
+    await ask({ kind: "input", requestId: "r1", title: "Which region?" });
+
+    const entries = async () =>
+      (await readOptionalLog(notificationLogPath))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { sessionRef: SessionRef; title: string; body: string });
+    for (const text of ["Approve design: A", "Which region?"])
+      await expect
+        .poll(async () => (await entries()).filter((entry) => entry.body.includes(text)))
+        .toHaveLength(1);
+    for (const entry of (await entries()).filter(
+      (item) => item.body.includes("Approve design: A") || item.body.includes("Which region?"),
+    )) {
+      expect(entry.sessionRef).toEqual(workflowRef);
+      expect(entry.title).toBe("Epic workflow");
+    }
+    expect((await entries()).some((entry) => entry.sessionRef.sessionId === lead.sessionId)).toBe(
+      false,
+    );
+
+    const workflowRow = s.window.locator(`[data-session-id="${workflowRef.sessionId}"]`);
+    await expandWorkflow(s.window);
+    const leadRow = s.window.locator(`[data-session-id="${lead.sessionId}"]`);
+    await leadRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await expect(s.window.locator("[data-question-card]")).toHaveCount(0);
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
+    await expect(leadRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+    await expect(workflowRow).toHaveAttribute("data-sidebar-indicator", "waiting");
+
+    const leadDialogIds = async () => {
+      const state = await getDesktopState(s.window);
+      return (
+        state.sessionExtensionUiBySession[`${lead.workspaceId}:${lead.sessionId}`]
+          ?.pendingDialogs ?? []
+      ).map((dialog) => dialog.requestId);
+    };
+    const composer = s.window.getByTestId("composer");
+    await composer.fill("Just looking.");
+    await composer.press("Enter");
+    await expect
+      .poll(async () =>
+        ((await getSelectedTranscript(s.window))?.transcript ?? []).some(
+          (item) => (item as { text?: string }).text === "Just looking.",
+        ),
+      )
+      .toBe(true);
+    await workflowRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
+    expect(await leadDialogIds()).toEqual(["d1", "r1"]);
+
+    const card = s.window.locator("[data-question-card]");
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await card.getByTestId("extension-dialog-confirm").click();
+    const dialog = s.window.getByRole("dialog", { name: "Which region?" });
+    await dialog.getByRole("textbox").fill("eu");
+    await dialog.getByTestId("extension-dialog-submit").click();
+    await expect.poll(leadDialogIds).toEqual([]);
+    await expect(workflowRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
 async function startWorkflowFromSurface(window: Page): Promise<SessionRef> {
   await startThreadFromSurface(window, {
     environment: "local",
@@ -662,6 +969,90 @@ test("board steps", async () => {
   }
 });
 
+test("finished leads are archived with their workers, closed ones are not", async () => {
+  test.setTimeout(240_000);
+  const s = await setup({ noEdges: true });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    const taskIds = ["TASK-1.2", "TASK-1.3", "TASK-1.4"];
+    for (const taskId of taskIds)
+      await expect.poll(async () => leadOf(await getDesktopState(s.window), taskId)).toBeTruthy();
+    const sessionOf = (state: DesktopAppState, id: string) =>
+      state.workspaces.flatMap((workspace) => workspace.sessions).find((entry) => entry.id === id);
+    for (const taskId of taskIds)
+      await expect
+        .poll(async () => {
+          const state = await getDesktopState(s.window);
+          return sessionOf(state, leadOf(state, taskId)!.sessionId)?.status;
+        })
+        .toBe("idle");
+
+    const stateNow = await getDesktopState(s.window);
+    const leads = Object.fromEntries(taskIds.map((id) => [id, leadOf(stateNow, id)!]));
+    const workers: Record<string, string> = {};
+    for (const taskId of ["TASK-1.2", "TASK-1.4"]) {
+      await runOrchestrationRuntimeTool(s.harness, {
+        sessionRef: leads[taskId]!,
+        toolName: "create_child_thread",
+        toolCallId: `worker-${taskId}`,
+        params: { prompt: `Role: implementer | Effort: low | Task: ${taskId}\nSay hello.` },
+      });
+      await expect
+        .poll(async () => {
+          const state = await getDesktopState(s.window);
+          const link = state.childThreadLinks.find(
+            (entry) => entry.parentSessionId === leads[taskId]!.sessionId,
+          );
+          workers[taskId] = link?.childSessionId ?? "";
+          return link ? sessionOf(state, link.childSessionId)?.status : undefined;
+        })
+        .toBe("idle");
+    }
+
+    await finishLead(s, "TASK-1.2");
+    await finishLead(s, "TASK-1.3", "completed");
+    await finishLead(s, "TASK-1.4", "closed");
+    const paths = await getDesktopState(s.window).then((state) =>
+      taskIds.map((id) => leadPath(state, id)),
+    );
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    await tickWorkflows(s.harness);
+
+    const archived = async () =>
+      (await getDesktopState(s.window)).workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .filter((session) => session.archivedAt)
+        .map((session) => session.id)
+        .sort();
+    await expect
+      .poll(archived)
+      .toEqual(
+        [leads["TASK-1.2"]!.sessionId, workers["TASK-1.2"]!, leads["TASK-1.3"]!.sessionId].sort(),
+      );
+    expect((await getDesktopState(s.window)).selectedSessionId).toBe(workflowRef.sessionId);
+    for (const path of paths) expect(existsSync(path)).toBe(true);
+
+    await s.window.locator(".archived-thread-group__toggle").click();
+    const restore = s.window.getByLabel(/^Restore TASK-1\.2 Second/);
+    const archivedRow = s.window
+      .locator(".session-list--archived .session-row")
+      .filter({ has: restore });
+    await archivedRow.hover();
+    await restore.click();
+    await expect
+      .poll(async () => (await archived()).includes(leads["TASK-1.2"]!.sessionId))
+      .toBe(false);
+    await tickWorkflows(s.harness);
+    expect((await archived()).includes(leads["TASK-1.2"]!.sessionId)).toBe(false);
+    await expect(row(s.window, "TASK-1.2")).toContainText("Done");
+    await expect(row(s.window, "TASK-1.3")).toContainText("Done");
+    await expect(row(s.window, "TASK-1.4")).toContainText("Failed");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
 test("board summary and attention banner", async () => {
   test.setTimeout(180_000);
   const s = await setupSteps();
@@ -684,7 +1075,12 @@ test("board summary and attention banner", async () => {
       type: "hostUiRequest",
       sessionRef: lead,
       timestamp: new Date().toISOString(),
-      request: { kind: "input", requestId: "q1", title: "Which one?" },
+      request: {
+        kind: "select",
+        requestId: "q1",
+        title: "Which one?",
+        options: ["The first", "The second"],
+      },
     });
     await expect(summary).toContainText("1 needs you");
     await expect(summary).not.toContainText("running");
@@ -698,10 +1094,10 @@ test("board summary and attention banner", async () => {
     await expect
       .poll(async () => (await getDesktopState(w)).selectedSessionId)
       .toBe(lead.sessionId);
-    const dialog = w.getByRole("dialog", { name: "Which one?" });
-    await dialog.getByRole("textbox").fill("The first");
-    await dialog.getByTestId("extension-dialog-submit").click();
     await w.locator(`[data-session-id="${s.workflowRef.sessionId}"]`).click();
+    const card = w.locator("[data-question-card]");
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await card.getByRole("button", { name: "The first", exact: true }).click();
 
     await finishLead(s, "TASK-1.2", "closed");
     await tickWorkflows(s.harness);

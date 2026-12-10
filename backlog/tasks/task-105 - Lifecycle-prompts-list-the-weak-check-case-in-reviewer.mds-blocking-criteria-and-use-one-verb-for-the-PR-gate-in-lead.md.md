@@ -1,5 +1,6 @@
 ---
 id: TASK-105
+parent_task_id: TASK-305
 title: >-
   Lifecycle prompts: list the weak-check case in reviewer.md's blocking criteria
   and use one verb for the PR gate in lead.md

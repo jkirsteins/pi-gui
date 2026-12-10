@@ -2729,6 +2729,9 @@ export class SessionSupervisor {
             requestId,
             title,
             options,
+            ...((opts as { askUser?: unknown } | undefined)?.askUser === true
+              ? { askUser: true }
+              : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
           (response) =>
