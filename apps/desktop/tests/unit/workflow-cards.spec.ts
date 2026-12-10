@@ -105,7 +105,11 @@ test("a thread outside a workflow keeps its own cards and waiting mark", () => {
   const state = buildState();
   const model = buildThreadSidebarModel(state);
   const entries = model.workspaceGroups.flatMap((group) => group.threads);
-  const awaiting = (id: string) => entryOf(entries, id)?.awaitingAnswer === true;
+  const awaiting = (id: string) => {
+    const entry = entryOf(entries, id);
+    if (!entry) throw new Error(`The sidebar model has no entry for ${id}`);
+    return entry.awaitingAnswer === true;
+  };
 
   const own = threadCards(state, ref("T"));
   expect(own.map((card) => [card.owner, card.dialog.requestId, card.subtask])).toEqual([
