@@ -36,9 +36,19 @@ async function primaryBranch(checkoutPath: string): Promise<string> {
   return match?.[1] ?? "";
 }
 
+async function refExists(cwd: string, ref: string): Promise<boolean> {
+  try {
+    await run("git", ["show-ref", "--verify", "--quiet", ref], { cwd });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The ref a task's pull request targets: the lifecycle base, as `origin/<base>` when that remote
- * branch exists. A tag or branch with the same short name would win in Git, so then the full ref is used.
+ * branch exists, else the local branch. Only an exact branch counts; a tag or a revision
+ * expression is no base. When a tag shares the short name, the full ref is used.
  */
 export async function taskBaseRef(checkoutPath: string): Promise<string | undefined> {
   const base = baseFromLifecycle(
@@ -46,12 +56,18 @@ export async function taskBaseRef(checkoutPath: string): Promise<string | undefi
     await primaryBranch(checkoutPath),
   );
   if (!base) return undefined;
-  const hasRemote = Boolean(
-    await git(checkoutPath, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}`),
-  );
-  const short = hasRemote ? `origin/${base}` : base;
-  const full = hasRemote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
-  if ((await git(checkoutPath, "rev-parse", "--symbolic-full-name", short)) === full) return short;
-  if (await git(checkoutPath, "rev-parse", "--verify", "--quiet", full)) return full;
-  return short;
+  let short: string;
+  let full: string;
+  if (await refExists(checkoutPath, `refs/remotes/origin/${base}`)) {
+    short = `origin/${base}`;
+    full = `refs/remotes/origin/${base}`;
+  } else if (await refExists(checkoutPath, `refs/heads/${base}`)) {
+    short = base;
+    full = `refs/heads/${base}`;
+  } else {
+    return undefined;
+  }
+  return (await git(checkoutPath, "rev-parse", "--symbolic-full-name", short)) === full
+    ? short
+    : full;
 }

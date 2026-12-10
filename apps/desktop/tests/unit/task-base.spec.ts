@@ -32,6 +32,7 @@ test("the base follows the lifecycle base and prefers the remote branch", async 
   await writeFile(join(worktree, "openspec", "lifecycle.json"), '{"base":"jk"}\n');
   await git(worktree, "add", ".");
   await git(worktree, "commit", "-m", "lifecycle");
+  await git(primary, "branch", "jk");
   expect(await taskBaseRef(worktree)).toBe("jk");
 
   await git(primary, "update-ref", "refs/remotes/origin/jk", "HEAD");
@@ -126,4 +127,20 @@ test("a tag with the same name does not replace the remote branch", async () => 
   await git(primary, "update-ref", "refs/remotes/origin/jk", "main");
   await git(worktree, "tag", "origin/jk");
   expect(await taskBaseRef(worktree)).toBe("refs/remotes/origin/jk");
+});
+
+test("a base without an exact branch gives no base", async () => {
+  const { primary, worktree } = await makeRepo();
+  await mkdir(join(worktree, "openspec"));
+  const lifecycle = join(worktree, "openspec", "lifecycle.json");
+  await writeFile(lifecycle, '{"base":"jk"}\n');
+  await git(worktree, "add", ".");
+  await git(worktree, "commit", "-m", "lifecycle");
+  await git(worktree, "tag", "jk");
+  expect(await taskBaseRef(worktree)).toBeUndefined();
+
+  await git(primary, "update-ref", "refs/remotes/origin/jk", "main");
+  await writeFile(lifecycle, '{"base":"jk^{commit}"}\n');
+  await git(worktree, "commit", "-am", "expression");
+  expect(await taskBaseRef(worktree)).toBeUndefined();
 });
