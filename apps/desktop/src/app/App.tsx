@@ -18,7 +18,7 @@ import { canTogglePrimarySidebar } from "./app-shell-utils";
 import { useDesktopCommands } from "./use-desktop-commands";
 import { useRunningLabel } from "../features/conversation/hooks/use-running-label";
 import { useTimelineViewport } from "../features/conversation/hooks/use-timeline-viewport";
-import { buildDisplayTimelineItems } from "../features/conversation/timeline-turns";
+import { useTimelineRows } from "../features/conversation/hooks/use-timeline-rows";
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel, RuntimeStatusLine } from "../features/conversation/composer-panel";
@@ -301,15 +301,16 @@ export default function App() {
     running: selectedSessionRunning,
     workbench,
   });
-  const timelineRows = useMemo(
-    () =>
-      buildDisplayTimelineItems(pins.timeline, {
-        lastTurnRunning: selectedSessionRunning,
-        runningSince: selectedSessionRunning ? selectedSession?.runningSince : undefined,
-        turnChanges: turnChanges.turns,
-      }),
-    [pins.timeline, selectedSessionRunning, selectedSession?.runningSince, turnChanges.turns],
-  );
+  const selectedExtensionUi = selectedSession
+    ? snapshot?.sessionExtensionUiBySession[selectedSessionKey]
+    : undefined;
+  const timelineRows = useTimelineRows({
+    transcript: pins.timeline,
+    running: selectedSessionRunning,
+    runningSince: selectedSession?.runningSince,
+    turnChanges: turnChanges.turns,
+    dialogs: selectedExtensionUi?.pendingDialogs,
+  });
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
     rows: timelineRows,
@@ -329,9 +330,6 @@ export default function App() {
   const selectedSessionCommands = selectedSession
     ? (snapshot?.sessionCommandsBySession[selectedSessionKey] ?? [])
     : [];
-  const selectedExtensionUi = selectedSession
-    ? snapshot?.sessionExtensionUiBySession[selectedSessionKey]
-    : undefined;
   const selectedWorkspaceCommandCompatibility = selectedWorkspace
     ? (snapshot?.extensionCommandCompatibilityByWorkspace[selectedWorkspace.id] ?? [])
     : [];

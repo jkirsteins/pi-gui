@@ -156,3 +156,23 @@ test("the working line follows the running turn's newest row and carries the run
   expect(grown.map((item) => item.id)).toEqual(["u1", "a1", "t1", "t2", "working-indicator"]);
   expect(ids(transcript)).not.toContain("working-indicator");
 });
+
+test("a question record is not drawn while its card is still open", () => {
+  const transcript: TranscriptMessage[] = [
+    message("u1", "user", 0),
+    message("a1", "assistant", 2),
+    {
+      kind: "question",
+      id: "question:r1",
+      requestId: "r1",
+      createdAt: at(3),
+      question: { kind: "select", title: "Q", options: ["A"] },
+      outcome: { type: "picked", option: "A" },
+    },
+  ];
+  const kinds = (items: readonly { kind: string }[]) => items.map((item) => item.kind);
+  expect(
+    kinds(buildDisplayTimelineItems(transcript, { openQuestionIds: new Set(["r1"]) })),
+  ).not.toContain("question");
+  expect(kinds(buildDisplayTimelineItems(transcript))).toContain("question");
+});

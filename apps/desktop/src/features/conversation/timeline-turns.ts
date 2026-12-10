@@ -31,14 +31,22 @@ function isUserMessage(item: TimelineTranscriptItem | undefined): boolean {
  * where the newest output appears.
  */
 export function buildDisplayTimelineItems(
-  transcript: readonly TimelineTranscriptItem[],
+  fullTranscript: readonly TimelineTranscriptItem[],
   options: {
     readonly lastTurnRunning?: boolean;
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
+    /** Questions whose card is still open in this render; their record waits for the card. */
+    readonly openQuestionIds?: ReadonlySet<string>;
   } = {},
 ): readonly DisplayTimelineItem[] {
+  // A question with no outcome, or whose card is still open, is drawn as the live card only.
+  const hidden = (item: TimelineTranscriptItem) =>
+    item.kind === "question" && (!item.outcome || options.openQuestionIds?.has(item.requestId));
+  const transcript = fullTranscript.some(hidden)
+    ? fullTranscript.filter((item) => !hidden(item))
+    : fullTranscript;
   // Marker to emit immediately before the transcript item at that index.
   // Index `transcript.length` means "after the last item".
   const markersBefore = new Map<number, TimelineTurnMarker>();
@@ -78,6 +86,7 @@ export function buildDisplayTimelineItems(
       if (
         item.kind === "custom" ||
         item.kind === "card" ||
+        item.kind === "question" ||
         item.kind === "shell" ||
         item.kind === "mcp-card"
       ) {
@@ -156,6 +165,7 @@ function turnChangeCardPositions(
     if (
       item?.kind === "custom" ||
       item?.kind === "card" ||
+      item?.kind === "question" ||
       item?.kind === "shell" ||
       item?.kind === "mcp-card"
     ) {

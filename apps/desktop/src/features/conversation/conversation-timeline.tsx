@@ -445,7 +445,11 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
     return true;
   }
   if (
-    (a.kind === "card" || a.kind === "custom" || a.kind === "shell" || a.kind === "mcp-card") &&
+    (a.kind === "card" ||
+      a.kind === "custom" ||
+      a.kind === "question" ||
+      a.kind === "shell" ||
+      a.kind === "mcp-card") &&
     a.kind === b.kind
   ) {
     return sameRowContent(a, b);
