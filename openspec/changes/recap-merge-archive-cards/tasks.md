@@ -20,7 +20,7 @@ Title each test exactly as the quoted name in its scenario's "Verified by" line.
   - Replace the old recap tests with "the merge card shows the pull request link and the summary" in `test/lifecycle-merge-card.test.ts` and "the archive card shows the pull request link and the summary" in `test/archive-offer.test.ts`.
   - Then add `src/card-body.ts` and the listener, and change `offerMerge`, the monitor handler and the archive handler (Decision 3).
   - Verify both scenario commands, the four merge card scenario commands in `specs/task-stages/spec.md`, and `node --test test/archive-offer.test.ts`.
-- [ ] S4 Readiness check.
+- [x] S4 Readiness check.
   - In `test/merge-ready.test.ts`, change the done case of "the readiness check drops its result when the task left monitor" to the renamed task, and see it fail.
   - Then change `refreshMergeReady` (Decision 4): base `--json` fields, `number` again, and names from `latest.taskName ?? task`. Change "merge readiness is refreshed only in monitor" to read `.number`.
   - Verify both readiness scenario commands and `node --test test/merge-ready.test.ts test/lifecycle-merge-ready.test.ts`.

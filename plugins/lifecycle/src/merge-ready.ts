@@ -85,7 +85,7 @@ export async function refreshMergeReady(
   if (latest.stage !== "monitor") {
     const name = sessionName(
       "lead",
-      task,
+      latest.taskName ?? task,
       latest.stage,
       latest.backlogTask,
       latest.mergeReady,
@@ -96,7 +96,7 @@ export async function refreshMergeReady(
   if (latest.mergeReady !== ready) writeState(root, { ...latest, mergeReady: ready });
   const number = result.code === 0 ? prNumber(result.stdout) : undefined;
   return {
-    name: sessionName("lead", task, stage, latest.backlogTask, ready),
+    name: sessionName("lead", latest.taskName ?? task, stage, latest.backlogTask, ready),
     ready,
     ...(number === undefined ? {} : { number }),
   };
