@@ -48,3 +48,21 @@ test("step, blocker and relation logic", () => {
   expect([...related.upstream].sort()).toEqual(["TASK-1", "TASK-2"]);
   expect([...related.downstream].sort()).toEqual(["TASK-4"]);
 });
+
+test("invalid stored graphs do not throw", () => {
+  const stored = [
+    node("TASK-1", 1, ["TASK-9"], "waiting"),
+    node("TASK-2", 2, ["TASK-3"], "waiting"),
+    node("TASK-3", 3, ["TASK-2"], "waiting"),
+  ];
+  const steps = workflowSteps(stored);
+  expect(steps.map((step) => step.map((entry) => entry.taskId))).toEqual([
+    ["TASK-1", "TASK-3"],
+    ["TASK-2"],
+  ]);
+  const of = (id: string) => stored.find((entry) => entry.taskId === id)!;
+  expect(directBlockers(of("TASK-1"), stored)).toEqual(["TASK-9"]);
+  expect(directBlockers(of("TASK-2"), stored)).toEqual(["TASK-3"]);
+  expect(directBlockers(of("TASK-3"), stored)).toEqual(["TASK-2"]);
+  for (const entry of stored) expect(isQueued(entry, stored)).toBe(false);
+});

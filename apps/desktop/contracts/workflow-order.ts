@@ -9,13 +9,17 @@ const compareNodes = (a: WorkflowNodeView, b: WorkflowNodeView) =>
 export function workflowSteps(nodes: Nodes): WorkflowNodeView[][] {
   const byId = new Map(nodes.map((node) => [node.taskId, node]));
   const depths = new Map<string, number>();
+  const visiting = new Set<string>();
   const depthOf = (node: WorkflowNodeView): number => {
     const known = depths.get(node.taskId);
     if (known !== undefined) return known;
-    const depth =
-      node.waitsOn.length === 0
-        ? 0
-        : 1 + Math.max(...node.waitsOn.map((id) => depthOf(byId.get(id)!)));
+    visiting.add(node.taskId);
+    const dependencyDepths = node.waitsOn.flatMap((id) => {
+      const dependency = byId.get(id);
+      return dependency && !visiting.has(id) ? [depthOf(dependency)] : [];
+    });
+    visiting.delete(node.taskId);
+    const depth = dependencyDepths.length === 0 ? 0 : 1 + Math.max(...dependencyDepths);
     depths.set(node.taskId, depth);
     return depth;
   };
