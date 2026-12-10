@@ -11,7 +11,7 @@ import type {
   ExtensionUIContext,
   ExtensionUIDialogOptions,
 } from "@earendil-works/pi-coding-agent";
-import { questionOf } from "@pi-gui/session-driver";
+import { questionOf, sessionKey } from "@pi-gui/session-driver";
 import type {
   HostUiRequest,
   HostUiResponse,
@@ -174,7 +174,26 @@ async function fixture(t: TestContext) {
     return { request, value: await pending };
   };
   const transcript = () => driver.getTranscript(ref);
+  const marks = async (): Promise<string[]> => {
+    try {
+      const parsed = JSON.parse(await readFile(join(root, "catalogs.json"), "utf8")) as {
+        openQuestions?: Record<string, { requestIds?: string[] }>;
+      };
+      return parsed.openQuestions?.[sessionKey(ref)]?.requestIds ?? [];
+    } catch {
+      return [];
+    }
+  };
+  const untilMarks = async (what: string, condition: (ids: string[]) => boolean) => {
+    for (let attempt = 0; attempt < 500; attempt += 1) {
+      if (condition(await marks())) return;
+      await sleep(10);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
   return {
+    marks,
+    untilMarks,
     driver,
     ref,
     events,
@@ -470,4 +489,64 @@ await test("a failed record write does not block the answer", async (t) => {
   } finally {
     await restore();
   }
+});
+
+await test("only a question left open when its session closes stays marked", async (t) => {
+  const h = await fixture(t);
+  await h.run("first");
+  const respond = (requestId: string, response: Omit<HostUiResponse, "requestId">) =>
+    h.driver.respondToHostUiRequest(h.ref, { requestId, ...response } as HostUiResponse);
+  let seen = 0;
+  const cases: {
+    name: string;
+    start: (signal: AbortSignal) => Promise<unknown>;
+    close: (requestId: string, controller: AbortController) => Promise<void>;
+  }[] = [
+    {
+      name: "option",
+      start: () => h.ui().select("S1", ["A", "B"]),
+      close: (id) => respond(id, { value: "B" }),
+    },
+    {
+      name: "confirm",
+      start: () => h.ui().confirm("C1", "m"),
+      close: (id) => respond(id, { confirmed: true }),
+    },
+    {
+      name: "cancel",
+      start: () => h.ui().confirm("C2", "m"),
+      close: (id) => respond(id, { confirmed: false }),
+    },
+    {
+      name: "dismiss",
+      start: () => h.ui().select("S2", ["A", "B"]),
+      close: (id) => respond(id, { cancelled: true }),
+    },
+    {
+      name: "abort",
+      start: (signal) => h.ui().select("S3", ["A", "B"], { signal }),
+      close: async (_id, controller) => controller.abort(),
+    },
+    {
+      name: "timeout",
+      start: () => h.ui().select("S4", ["A", "B"], { timeout: 1000 }),
+      close: async () => {},
+    },
+  ];
+  for (const c of cases) {
+    const controller = new AbortController();
+    const pending = c.start(controller.signal);
+    const request = await h.nextQuestion(seen);
+    seen += 1;
+    await h.untilMarks(`${c.name} marked`, (ids) => ids.includes(request.requestId));
+    await c.close(request.requestId, controller);
+    await pending;
+    await h.untilMarks(`${c.name} unmarked`, (ids) => !ids.includes(request.requestId));
+  }
+  h.ui().select("Left open", ["A", "B"]).catch(() => {});
+  const open = await h.nextQuestion(seen);
+  await h.untilMarks("left open marked", (ids) => ids.includes(open.requestId));
+  await h.driver.closeSession(h.ref);
+  await h.sleep(200);
+  assert.deepEqual(await h.marks(), [open.requestId]);
 });
