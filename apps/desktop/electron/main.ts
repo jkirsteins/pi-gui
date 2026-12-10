@@ -1319,6 +1319,7 @@ app
             releaseSessionEvents = store.holdSessionEventsForTest();
           },
           releaseSessionEvents: () => releaseSessionEvents?.(),
+          holdScheduledUiStateSaves: () => store.holdScheduledUiStateSavesForTest(),
           roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
           runtimeEntry: () => runtimeEntryPath,
           signInUrlsOpened: () => [...signInUrlsOpened],

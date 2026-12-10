@@ -387,7 +387,10 @@ export class DesktopAppStore {
   private readonly shouldKeepSessionDialogs: (sessionRef: SessionRef) => boolean;
   private composerDraftSyncTarget: SessionRef | undefined;
   private composerDraftProjectionNonce = 0;
+  /** Test mode only: scheduled saves are dropped, so only an immediate save (quit) writes. */
+  private scheduledUiStateSavesHeld = false;
   private readonly uiStateSaveScheduler = new SaveScheduler(() => {
+    if (this.scheduledUiStateSavesHeld) return;
     void this.persistUiState().catch((error: unknown) => {
       console.error("[app-store] persistUiState failed", error);
     });
@@ -5444,6 +5447,11 @@ export class DesktopAppStore {
   }
 
   /** Test mode: holds handling of session events until the returned function is called. */
+  /** Test hook: drops every later scheduled save, so only quit or another immediate save writes. */
+  holdScheduledUiStateSavesForTest(): void {
+    this.scheduledUiStateSavesHeld = true;
+  }
+
   holdSessionEventsForTest(): () => void {
     let release!: () => void;
     this.sessionEventHold = new Promise<void>((resolve) => {

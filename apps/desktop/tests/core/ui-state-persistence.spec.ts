@@ -158,6 +158,14 @@ test("drafts, settings and child changes survive a quit right after the change",
   const firstRun = await launchSeeded(userDataDir, agentDir, workspacePath);
   try {
     const window = await firstRun.firstWindow();
+    // Scheduled saves are dropped from here on, so only the quit can write the changes.
+    await firstRun.electronApp.evaluate(() => {
+      (
+        globalThis as unknown as {
+          __PI_APP_TEST_HOOKS: { holdScheduledUiStateSaves(): void };
+        }
+      ).__PI_APP_TEST_HOOKS.holdScheduledUiStateSaves();
+    });
     const row = (title: string) => window.locator(".session-row", { hasText: title });
     await window.getByRole("button", { name: "Expand children of Parent thread" }).click();
     await row("Child thread").click({ button: "right" });
@@ -175,6 +183,19 @@ test("drafts, settings and child changes survive a quit right after the change",
     await composer.fill("draft survives restart");
     await window.getByTestId("sidebar-toggle").click();
     await expect.poll(async () => (await getDesktopState(window)).sidebarCollapsed).toBe(true);
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("draft survives restart");
+
+    // Longer than the scheduler's 1 s limit: a scheduled save would have written by now.
+    await window.waitForTimeout(1_500);
+    const uiStateText = await readFile(join(userDataDir, "ui-state.json"), "utf8");
+    expect(JSON.parse(uiStateText)).not.toHaveProperty("sidebarCollapsed");
+    expect(uiStateText).not.toContain("draft survives restart");
+    const childBeforeQuit = JSON.parse(
+      await readFile(join(userDataDir, "orchestration-children", "child-0.json"), "utf8"),
+    ) as { child: OrchestrationChildThread };
+    expect(childBeforeQuit.child.title).toBe("Child thread");
   } finally {
     await firstRun.close();
   }
