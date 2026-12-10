@@ -23,7 +23,6 @@ interface Change {
 type Compared = { title: string; items: Change[] }[];
 type Item = DesignOutline["groups"][number]["items"][number];
 type Detail = Item["details"][number];
-type Part = { title: string; markdown: string };
 
 const TONES: Record<Kind, BadgeTone> = { Added: "added", Removed: "removed", Changed: "changed" };
 const NOTHING = "No requirement or scenario changed since you approved it.";

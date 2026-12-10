@@ -25,6 +25,7 @@ import {
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
+import { designChanges, saveApprovedCopy } from "../src/design-changes.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
@@ -982,7 +983,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         },
         reason: {
           type: "string",
-          description: "Why the task ended without merging. Required with an outcome.",
+          description:
+            "Why the task ended without merging (required with an outcome), or why an approved spec is reopened (required with stage discuss or design after the user approved the design). The user sees the second kind on the next approval card.",
         },
       },
       required: ["stage"],
@@ -1063,7 +1065,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const latest = stateOf(place);
     if ((latest.kind === "plan") !== !toPlan || !beforeBuild(latest.stage))
       return text("The task changed while the card was open. The task state is unchanged.");
-    const { change: _change, approvedSpec: _spec, kind: _kind, ...kept } = latest;
+    const {
+      change: _change,
+      approvedSpec: _spec,
+      reworkReason: _reason,
+      kind: _kind,
+      ...kept
+    } = latest;
     writeState(root, toPlan ? { ...kept, kind: "plan" } : kept);
     const designer = readWorkers(root).designer;
     const reuse = designer
@@ -1138,11 +1146,25 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       delete next.outcome;
     }
 
+    if (
+      !closing &&
+      (target === "discuss" || target === "design") &&
+      current.approvedSpec !== undefined
+    ) {
+      const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+      if (!reason)
+        return text(
+          `The user approved this spec. Going back to ${target} needs a "reason": why the approved spec must change. The user sees it on the next approval card. The task state is unchanged.`,
+        );
+      next.reworkReason = reason;
+    }
+
     // A finished task with an outcome needs the merged gate to become a merged one.
     const reopensAsMerged = !closing && target === "done" && current.outcome !== undefined;
     const forward =
       reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
     const report: string[] = [];
+    let approvedChange: string | undefined;
     if (forward) {
       const gate = await scriptGate(place, target, next);
       if (gate) {
@@ -1170,13 +1192,17 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
         // The signal closes the card when the run is stopped. pi passes the options through to
         // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
+        const changes = designChanges(root, next.change, next.reworkReason);
+        const tabs = designTabs(dir);
         const options: ExtensionUIDialogOptions & { tabs: unknown } = {
           signal,
-          tabs: designTabs(dir),
+          tabs: changes ? [changes.tab, ...tabs] : tabs,
         };
         const approved = await ctx.ui.confirm(
-          `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
-          designSummary(dir, next.change),
+          changes
+            ? `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName} (changed since approval)`
+            : `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
+          changes ? changes.message : designSummary(dir, next.change),
           options,
         );
         if (!approved)
@@ -1188,6 +1214,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
             `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
           );
         next.approvedSpec = fingerprint;
+        delete next.reworkReason;
+        approvedChange = next.change;
         report.push("The user approved the design.");
       }
       if (target === "pr" && next.kind !== "plan" && next.change) {
@@ -1224,6 +1252,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
       );
     writeState(root, { ...next, stage: target });
+    if (approvedChange) saveApprovedCopy(root, approvedChange);
     nameLead(place);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
