@@ -198,8 +198,6 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
   let backlogRegistered = false;
   /** The open merge card, aborted when a new run starts. */
   let mergeCard: AbortController | undefined;
-  /** The workflow's merge message was sent and the pull request has stayed ready since. */
-  let autoMergeSent = false;
   /** Counts runs, so a settle whose `gh` call outlived it does not raise a card in a newer run. */
   let runs = 0;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
@@ -406,11 +404,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       nodeExec,
     );
     if (pi.getSessionName() !== name) pi.setSessionName(name);
-    if (!ready) autoMergeSent = false;
+    const root = place.checkout.root;
+    const latest = readState(root);
+    if (!ready && latest?.autoMergeSent !== undefined) {
+      const { autoMergeSent: _sent, ...rest } = latest;
+      writeState(root, rest);
+    }
     if (!ready || number === undefined || run !== runs) return;
     if (workflowLead()) {
-      if (!autoMergeSent && reviewClear(place.checkout.root).ok) {
-        autoMergeSent = true;
+      if (latest && latest.autoMergeSent !== number && reviewClear(root).ok) {
+        writeState(root, { ...latest, autoMergeSent: number });
         pi.sendMessage(
           {
             customType: "merge-approved",

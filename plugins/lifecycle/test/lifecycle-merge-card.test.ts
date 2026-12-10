@@ -117,7 +117,13 @@ async function setUp(
   const restore = () => {
     process.env.PATH = oldPath;
   };
-  return { fire, selects, sent, restore };
+  /** The same task and session opened again: a new extension instance, as after a restart. */
+  const reopen = async () => {
+    handlers.clear();
+    lifecycle(fakePi as never);
+    await fire("session_start");
+  };
+  return { fire, selects, sent, restore, reopen };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -213,6 +219,10 @@ test("a workflow lead's ready, green pull request is merged with no card, and a 
     await ready.fire("agent_settled");
     await ready.fire("agent_settled");
     assert.equal(ready.sent.length, 1);
+    await ready.reopen();
+    await ready.fire("agent_start");
+    await ready.fire("agent_settled");
+    assert.equal(ready.sent.length, 1, "no second message after the session is reopened");
     const [only] = ready.sent;
     assert.equal(only?.message.customType, "merge-approved");
     assert.equal(only?.message.display, true);
