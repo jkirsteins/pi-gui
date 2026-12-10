@@ -153,7 +153,14 @@ export class ReviewOwner {
         added += file.lines?.added ?? 0;
         removed += file.lines?.removed ?? 0;
       }
-      return { state: "available", baseRef, files: snapshot.files.length, added, removed };
+      return {
+        state: "available",
+        baseRef,
+        files: snapshot.files.length,
+        added,
+        removed,
+        complete: snapshot.coverage.state === "complete",
+      };
     } catch (error: unknown) {
       return failed(error);
     }

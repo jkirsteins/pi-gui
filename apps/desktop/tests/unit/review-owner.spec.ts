@@ -365,3 +365,27 @@ test("task changes are refused for a checkout that is not a task", async () => {
     files: 1,
   });
 });
+
+test("task changes above the file cap are marked incomplete", async () => {
+  const many = await taskFixture(true);
+  for (let index = 0; index < 2001; index += 1) {
+    await writeFile(join(many.worktree, `f${index}.txt`), "x\n");
+  }
+  await git(many.worktree, ["add", "."]);
+  await git(many.worktree, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "many"]);
+  await expect(many.owner.getTaskChanges({ target: firstTask })).resolves.toMatchObject({
+    state: "available",
+    files: 2000,
+    complete: false,
+  });
+
+  const one = await taskFixture(true);
+  await writeFile(join(one.worktree, "a.txt"), "x\n");
+  await git(one.worktree, ["add", "."]);
+  await git(one.worktree, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "one"]);
+  await expect(one.owner.getTaskChanges({ target: firstTask })).resolves.toMatchObject({
+    state: "available",
+    files: 1,
+    complete: true,
+  });
+});

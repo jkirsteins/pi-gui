@@ -114,6 +114,8 @@ export type TaskChangesResult =
       readonly files: number;
       readonly added: number;
       readonly removed: number;
+      /** False when the comparison lists only part of the changed files. */
+      readonly complete: boolean;
     }
   | ReviewIssue;
 

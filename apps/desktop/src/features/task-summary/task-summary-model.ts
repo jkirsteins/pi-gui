@@ -37,6 +37,11 @@ export interface TaskSummary {
 
 const MAX_LEAD_STEPS = 8;
 
+export function taskFilesLabel(files: number, complete: boolean): string {
+  if (!complete) return `More than ${files} files`;
+  return files === 1 ? "1 file" : `${files} files`;
+}
+
 function costText(usage: SessionUsageSnapshot | undefined): string {
   if (!usage) return "Unknown";
   return usage.subscription ? "Subscription" : `$${usage.totals.cost.toFixed(2)}`;

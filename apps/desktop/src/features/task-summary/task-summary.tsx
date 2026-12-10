@@ -11,7 +11,7 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 import type { PullRequestState } from "../../../contracts/pull-requests";
 import { TaskSummaryIcon } from "../../ui/icons";
 import type { useWorkbench } from "../workbench/use-workbench";
-import { deriveTaskSummary, type TaskSummaryInput } from "./task-summary-model";
+import { deriveTaskSummary, taskFilesLabel, type TaskSummaryInput } from "./task-summary-model";
 
 interface TaskSummaryCardProps extends TaskSummaryInput {
   readonly api: PiDesktopApi;
@@ -206,11 +206,16 @@ function TaskSummaryCard(props: TaskSummaryCardProps) {
                     <span className="task-summary__muted">Counting...</span>
                   ) : changes.state === "available" ? (
                     <>
-                      <span>
-                        {changes.files} {changes.files === 1 ? "file" : "files"}
-                      </span>{" "}
+                      <span>{taskFilesLabel(changes.files, changes.complete)}</span>{" "}
                       <span className="task-summary__added">+{changes.added}</span>{" "}
                       <span className="task-summary__removed">-{changes.removed}</span>{" "}
+                      {changes.complete ? null : (
+                        <>
+                          <span className="task-summary__muted">
+                            in the first {changes.files}
+                          </span>{" "}
+                        </>
+                      )}
                       <span className="task-summary__muted">vs {changes.baseRef}</span>
                     </>
                   ) : (
