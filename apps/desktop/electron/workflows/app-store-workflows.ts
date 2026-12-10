@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
+import {
+  changePlan,
+  type PlanChange,
+  type PlanChangeResult,
+  type WorkflowNode,
+  type WorkflowRecord,
+} from "../../contracts/workflows";
 import { readBase, readState } from "../../../../plugins/lifecycle/src/state";
 import { nextStarts, subtaskResult } from "./workflow-scheduler";
 
@@ -20,6 +26,7 @@ export interface WorkflowOwnerHost {
     title: string;
     startPoint: string;
   }): Promise<{ ref: SessionRef; path: string }>;
+  /** Puts a message on the thread's queue and resolves once it is queued; an idle thread starts it. Never waits for a run. */
   deliver(ref: SessionRef, text: string): Promise<unknown>;
 }
 
@@ -43,9 +50,40 @@ async function baseOf(projectPath: string): Promise<string> {
   return base;
 }
 
+type Ending =
+  | { readonly kind: "completed" | "closed"; readonly reason?: string }
+  | { readonly kind: "not-started"; readonly reason: string };
+
+/** The message that tells the workflow thread a subtask ended without a merge. */
+export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, ending: Ending): string {
+  const how =
+    ending.kind === "completed"
+      ? "its lead completed it with nothing to merge"
+      : ending.kind === "closed"
+        ? "its lead closed it"
+        : "its lead could not start";
+  const dependents =
+    workflow.nodes
+      .filter((entry) => entry.status === "waiting" && entry.waitsOn.includes(node.taskId))
+      .map((entry) => entry.taskId)
+      .join(", ") || "none";
+  const reason = ending.reason?.trim();
+  return [
+    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} ended without a merge: ${how}.`,
+    ...(reason ? [`Reason: ${reason}`] : []),
+    ending.kind === "completed"
+      ? `It counts as merged, so it no longer blocks: ${dependents}. No action is needed.`
+      : `Waiting on it: ${dependents}. They stay blocked until you act.`,
+    ...(ending.kind === "completed"
+      ? []
+      : [
+          "Ask the user with ask_user what to do before you act. Then call update_epic_plan: satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.",
+        ]),
+  ].join("\n");
+}
+
 export function createWorkflowOwner(host: WorkflowOwnerHost) {
   let chain: Promise<void> = Promise.resolve();
-
   const find = (id: string) => host.workflows().find((workflow) => workflow.id === id);
   const patch = (id: string, taskId: string, change: Partial<WorkflowNode>) =>
     host.saveWorkflows(
@@ -61,19 +99,47 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       ),
     );
 
+  /** Sends the workflow thread a notice and returns once the thread has it, not when its run ends. */
+  async function tell(id: string, taskId: string, ending: Ending): Promise<void> {
+    const workflow = find(id);
+    const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
+    if (!workflow || !node) return;
+    try {
+      await host.deliver(
+        { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId },
+        endingNotice(workflow, node, ending),
+      );
+    } catch (error) {
+      console.error("[workflows] could not tell the workflow thread", error);
+    }
+  }
+
+  function briefText(workflow: WorkflowRecord, node: WorkflowNode): string {
+    const title = host.threadTitle({
+      workspaceId: workflow.workspaceId,
+      sessionId: workflow.sessionId,
+    });
+    return `Work on backlog task ${node.taskId}: ${node.title}. It is a subtask of ${workflow.parentTask}, run by the epic workflow in the thread "${title}". The backlog task is your requirement; read it with task_view. Pass backlog_task ${node.taskId} to set_stage.`;
+  }
+
   async function refreshResults(id: string): Promise<void> {
     for (const node of find(id)?.nodes ?? []) {
-      if (node.status !== "running") continue;
-      if (!node.lead) {
+      if (node.status === "running" && !node.lead) {
         // Ticks are serial, so a running node with no lead was cut off by a restart.
-        await patch(id, node.taskId, {
-          status: "failed",
-          error: `pi-gui stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`,
-        });
+        const error = `pi-gui stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;
+        await patch(id, node.taskId, { status: "failed", error });
+        await tell(id, node.taskId, { kind: "not-started", reason: error });
         continue;
       }
-      const status = subtaskResult(node.status, readState(node.lead.path));
-      if (status !== node.status) await patch(id, node.taskId, { status });
+      if ((node.status !== "running" && node.status !== "failed") || !node.lead) continue;
+      const state = readState(node.lead.path);
+      const status = subtaskResult(node.status, state);
+      if (status === node.status) continue;
+      await patch(id, node.taskId, status === "merged" ? { status, error: undefined } : { status });
+      if (status === "failed")
+        await tell(id, node.taskId, { kind: "closed", reason: state?.reason });
+      else if (state?.outcome === "completed")
+        await tell(id, node.taskId, { kind: "completed", reason: state.reason });
     }
   }
 
@@ -105,16 +171,20 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           title: `${node.taskId} ${node.title}`,
           startPoint: `origin/${base}`,
         });
-        await patch(id, node.taskId, { lead: { ...lead.ref, path: lead.path } });
-        await host.deliver(
-          lead.ref,
-          `Work on backlog task ${node.taskId}: ${node.title}. It is a subtask of ${workflow.parentTask}, run by the epic workflow in the thread "${host.threadTitle({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId })}". The backlog task is your requirement; read it with task_view. Pass backlog_task ${node.taskId} to set_stage.`,
-        );
+        const link = { lead: { ...lead.ref, path: lead.path } };
+        try {
+          await host.deliver(lead.ref, briefText(workflow, node));
+        } catch (error) {
+          const reason = `The lead thread started but could not get its task: ${error instanceof Error ? error.message : String(error)}`;
+          await patch(id, node.taskId, { ...link, status: "failed", error: reason });
+          await tell(id, node.taskId, { kind: "not-started", reason });
+          continue;
+        }
+        await patch(id, node.taskId, link);
       } catch (error) {
-        await patch(id, node.taskId, {
-          status: "failed",
-          error: error instanceof Error ? error.message : String(error),
-        });
+        const message = error instanceof Error ? error.message : String(error);
+        await patch(id, node.taskId, { status: "failed", error: message });
+        await tell(id, node.taskId, { kind: "not-started", reason: message });
       }
     }
   }
@@ -144,5 +214,30 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       return host.saveWorkflows([...host.workflows(), workflow]).then(() => true);
     },
     hasWorkflow,
+    /** Checks and saves the change in one synchronous step, against the workflow as it is now. */
+    changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {
+      const workflow = host
+        .workflows()
+        .find(
+          (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
+        );
+      if (!workflow)
+        return Promise.resolve({ saved: false, reason: "This thread runs no workflow." });
+      const unchanged =
+        workflow.nodes.length === Object.keys(change.seen).length &&
+        workflow.nodes.every((node) => change.seen[node.taskId] === node.status);
+      if (!unchanged)
+        return Promise.resolve({
+          saved: false,
+          reason: "A subtask's status changed while the card was open.",
+        });
+      const nodes = changePlan(workflow.nodes, change);
+      if (typeof nodes === "string") return Promise.resolve({ saved: false, reason: nodes });
+      return host
+        .saveWorkflows(
+          host.workflows().map((entry) => (entry === workflow ? { ...entry, nodes } : entry)),
+        )
+        .then(() => ({ saved: true as const }));
+    },
   };
 }

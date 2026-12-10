@@ -52,5 +52,21 @@ test("a subtask's result comes from its lead's task state", () => {
     subtaskResult("running", { stage: "done", outcome: "closed" }),
     subtaskResult("running", { stage: "done", outcome: "completed" }),
     subtaskResult("merged", undefined),
-  ]).toEqual(["running", "merged", "failed", "failed", "merged"]);
+    subtaskResult("merged", { stage: "done", outcome: "closed" }),
+    subtaskResult("failed", { stage: "done", outcome: "completed" }),
+    subtaskResult("failed", { stage: "done" }),
+    subtaskResult("failed", { stage: "discuss" }),
+    subtaskResult("failed", undefined),
+  ]).toEqual([
+    "running",
+    "merged",
+    "failed",
+    "merged",
+    "merged",
+    "merged",
+    "merged",
+    "merged",
+    "failed",
+    "failed",
+  ]);
 });
