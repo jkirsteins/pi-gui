@@ -117,10 +117,16 @@ async function nameLead(window: Page): Promise<void> {
   await waitForReplies(window, 2);
 }
 
-async function selectThread(window: Page, ref: SessionRef): Promise<void> {
-  await window
-    .locator(`.session-row[data-session-id="${ref.sessionId}"] .session-row__select`)
-    .click();
+async function selectThread(window: Page, ref: SessionRef, byKeyboard = false): Promise<void> {
+  const select = window.locator(
+    `.session-row[data-session-id="${ref.sessionId}"] .session-row__select`,
+  );
+  if (byKeyboard) {
+    await select.focus();
+    await window.keyboard.press("Enter");
+  } else {
+    await select.click();
+  }
   await expect.poll(async () => (await selectedRef(window)).sessionId).toBe(ref.sessionId);
 }
 
@@ -439,12 +445,16 @@ test("a worker shows its lead's task facts", async () => {
       )
       .toBe(2);
 
-    await openCard(window);
     await window.getByRole("button", { name: /^Expand children of/ }).click();
-    await selectThread(window, worker);
+    await openCard(window);
+    await selectThread(window, worker, true);
     await expectClosed(window);
     await openCard(window);
     await expectTaskCard(window);
+    await selectThread(window, lead, true);
+    await expectClosed(window);
+    await selectThread(window, worker, true);
+    await expectClosed(window);
   } finally {
     await rig.close();
   }
