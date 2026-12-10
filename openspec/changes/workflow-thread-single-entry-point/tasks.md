@@ -6,14 +6,14 @@ Title each test exactly as the `-g` text or the quoted test name of its scenario
 
 ## 1. Lifecycle: the workflow lead
 
-- [ ] 1.1 Extend `plugins/lifecycle/test/support/harness.ts` as in design "Test details". Write `plugins/lifecycle/test/workflow-lead.test.ts` "a workflow lead gets the workflow rules, and other leads do not". See it fail. Implement design D4 (the lifecycle part: `askUser: true` on the `ask_user` card), D7 (the lifecycle part: the flag, `workflowThread()` and `workflowLead()`) and D8 (the prompt file, the Task state line, `answerText`). Verify the scenario's command passes.
-- [ ] 1.2 In `plugins/lifecycle/test/archive-offer.test.ts`, add the workflow lead case to "only a lead whose task is at Done is offered the archive" (design "Test details"). See it fail. Implement the archive part of D8. Verify the scenario's command passes.
-- [ ] 1.3 In `plugins/lifecycle/test/lifecycle-merge-card.test.ts`, write "a workflow lead's ready, green pull request is merged with no card, and a blocked one is not" (design "Test details"). See it fail. Implement D12. Verify the scenario's command passes, then run `node --test "plugins/lifecycle/test/**/*.test.ts"` and fix what fails.
+- [x] 1.1 Extend `plugins/lifecycle/test/support/harness.ts` as in design "Test details". Write `plugins/lifecycle/test/workflow-lead.test.ts` "a workflow lead gets the workflow rules, and other leads do not". See it fail. Implement design D4 (the lifecycle part: `askUser: true` on the `ask_user` card), D7 (the lifecycle part: the flag, `workflowThread()` and `workflowLead()`) and D8 (the prompt file, the Task state line, `answerText`). Verify the scenario's command passes.
+- [x] 1.2 In `plugins/lifecycle/test/archive-offer.test.ts`, add the workflow lead case to "only a lead whose task is at Done is offered the archive" (design "Test details"). See it fail. Implement the archive part of D8. Verify the scenario's command passes.
+- [x] 1.3 In `plugins/lifecycle/test/lifecycle-merge-card.test.ts`, write "a workflow lead's ready, green pull request is merged with no card, and a blocked one is not" (design "Test details"). See it fail. Implement D12. Verify the scenario's command passes, then run `node --test "plugins/lifecycle/test/**/*.test.ts"` and fix what fails.
 
 ## 2. Where cards are drawn
 
-- [ ] 2.1 Add `askUser` to `HostUiRequest` and to the supervisor's `select` (design D4).
-- [ ] 2.2 Write `apps/desktop/tests/unit/workflow-cards.spec.ts` "a thread outside a workflow keeps its own cards and waiting mark". See it fail. Create `apps/desktop/contracts/workflow-cards.ts` (D1) and use it in `thread-groups.ts` (D3). Verify the scenario's command passes.
+- [x] 2.1 Add `askUser` to `HostUiRequest` and to the supervisor's `select` (design D4).
+- [x] 2.2 Write `apps/desktop/tests/unit/workflow-cards.spec.ts` "a thread outside a workflow keeps its own cards and waiting mark". See it fail. Create `apps/desktop/contracts/workflow-cards.ts` (D1) and use it in `thread-groups.ts` (D3). Verify the scenario's command passes.
 
 ## 3. Workflow thread: relay, answer, instructions
 

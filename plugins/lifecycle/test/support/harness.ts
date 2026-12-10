@@ -164,11 +164,7 @@ export function harness(options: Options = {}) {
         asked.push({ title, message, options: opts });
         return (options.confirm ?? (() => true))(title, message);
       },
-      select: async (
-        title: string,
-        choices: string[],
-        opts?: { askUser?: boolean },
-      ) => {
+      select: async (title: string, choices: string[], opts?: { askUser?: boolean }) => {
         selected.push({ title, options: choices, opts });
         return options.select ? options.select(title, choices) : choices[0];
       },
