@@ -1912,13 +1912,9 @@ export class SessionSupervisor {
 
   /** The message startQueuedMessageWhenIdle would start now, or undefined when none may start. */
   private nextQueuedStartCandidate(record: ManagedSessionRecord): SessionQueuedMessage | undefined {
-    if (
-      record.queuedStartFailed ||
-      isRecordBusy(record) ||
-      record.archivedAt ||
-      record.reloadPending ||
-      record.reloadInFlight
-    ) {
+    if (record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) return undefined;
+    if (record.reloadPending || record.reloadInFlight) {
+      record.queuedStartRecheck = true;
       return undefined;
     }
     return (
