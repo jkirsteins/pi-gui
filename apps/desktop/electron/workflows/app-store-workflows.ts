@@ -26,6 +26,7 @@ export interface WorkflowOwnerHost {
     title: string;
     startPoint: string;
   }): Promise<{ ref: SessionRef; path: string }>;
+  /** Sends a message and resolves once the thread has it, queued or with its run started; never waits for the run to end. */
   deliver(ref: SessionRef, text: string): Promise<unknown>;
 }
 
@@ -83,6 +84,8 @@ export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, endin
 
 export function createWorkflowOwner(host: WorkflowOwnerHost) {
   let chain: Promise<void> = Promise.resolve();
+  // One message at a time per workflow thread: two sent together lose one.
+  const notices = new Map<string, Promise<void>>();
 
   const find = (id: string) => host.workflows().find((workflow) => workflow.id === id);
   const patch = (id: string, taskId: string, change: Partial<WorkflowNode>) =>
@@ -104,14 +107,19 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     const workflow = find(id);
     const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
     if (!workflow || !node) return;
-    host
-      .deliver(
-        { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId },
-        endingNotice(workflow, node, ending),
-      )
-      .catch((error: unknown) =>
-        console.error("[workflows] could not tell the workflow thread", error),
-      );
+    const to = { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId };
+    const key = `${to.workspaceId}:${to.sessionId}`;
+    const text = endingNotice(workflow, node, ending);
+    notices.set(
+      key,
+      (notices.get(key) ?? Promise.resolve())
+        .then(() => host.deliver(to, text))
+        .then(
+          () => undefined,
+          (error: unknown) =>
+            console.error("[workflows] could not tell the workflow thread", error),
+        ),
+    );
   }
 
   async function briefFailed(

@@ -187,7 +187,7 @@ test("a failed subtask wakes the workflow thread once", async () => {
   const messages: string[] = [];
   const deliver: WorkflowOwnerHost["deliver"] = (to, text) => {
     if (to.sessionId === "wf") messages.push(text);
-    return new Promise(() => undefined);
+    return Promise.resolve();
   };
   const startLead = async () => {
     throw new Error("no worktree");
@@ -213,6 +213,8 @@ test("a failed subtask wakes the workflow thread once", async () => {
   const second = fakeHost(structuredClone(first.state.workflows), project, { deliver, startLead });
   await createWorkflowOwner(second.host).tick();
 
+  await expect.poll(() => messages.length).toBe(3);
+  await new Promise((resolve) => setTimeout(resolve, 50));
   expect(messages).toHaveLength(3);
   const about = (id: string) => messages.find((text) => text.includes(`Subtask ${id} `))!;
   for (const word of [
@@ -396,4 +398,35 @@ test("a change saved during a pass is not overwritten", async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(messages.filter((text) => text.startsWith("Subtask TASK-1.3 "))).toHaveLength(0);
   expect(messages.filter((text) => text.startsWith("Subtask TASK-1.4 "))).toHaveLength(1);
+});
+
+test("messages to the workflow thread go one at a time", async () => {
+  const { project } = makeRepo();
+  const sent: { text: string; release: () => void }[] = [];
+  const fake = fakeHost(
+    [
+      record([
+        started("TASK-1.2", 1, { stage: "done", outcome: "closed" }),
+        started("TASK-1.3", 2, { stage: "done", outcome: "closed" }),
+      ]),
+    ],
+    project,
+    {
+      deliver: (to, text) => {
+        if (to.sessionId !== "wf") return Promise.resolve();
+        return new Promise((resolve) => sent.push({ text, release: () => resolve(undefined) }));
+      },
+    },
+  );
+  await createWorkflowOwner(fake.host).tick();
+  await expect.poll(() => sent.length).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.text).toContain("Subtask TASK-1.2 ");
+  sent[0]!.release();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]!.text).toContain("Subtask TASK-1.3 ");
+  sent[1]!.release();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sent).toHaveLength(2);
 });

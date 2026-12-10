@@ -902,7 +902,7 @@ export class DesktopAppStore {
           title,
           startPoint,
         }),
-      deliver: (ref, text) => this.conversationOwner.deliverBackgroundInstruction(ref, text),
+      deliver: (ref, text) => this.orchestrationOwner.deliverWithoutWaiting(ref, text),
     });
   }
 
