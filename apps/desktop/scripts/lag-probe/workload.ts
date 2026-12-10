@@ -148,6 +148,8 @@ export function runWorkloadSpec(input: RunOnceInput): Promise<void> {
         "-c",
         "apps/desktop/playwright.config.ts",
         "apps/desktop/tests/perf/lag-workload.spec.ts",
+        "--output",
+        join(input.outDir, "playwright"),
       ],
       {
         cwd: desktopDir,

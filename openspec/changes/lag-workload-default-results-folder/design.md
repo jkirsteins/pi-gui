@@ -30,7 +30,7 @@ Add `/apps/desktop/lag-results/` to the root `.gitignore`, next to `test-results
 
 ### D3. Test the default with the real smoke run
 
-Change the existing test "two smoke runs write one report with medians" to drop `--out` and pass `--label lag-cli-<process.pid>-<Date.now()>`. Real Playwright runs clear `apps/desktop/test-results` between the two runs, which is exactly the bug. Before the fix this test fails, because nothing is written to `apps/desktop/lag-results/`. The test finds the folder by listing `apps/desktop/lag-results/` for names ending in `-<label>`, asserts there is exactly one, and asserts the name matches `^\d{4}-\d{2}-\d{2}T[\d-]+Z-<label>$`. It removes only that folder in `t.after` (or a `finally`), with `rm(folder, { recursive: true, force: true })`. It never removes `apps/desktop/lag-results/` itself. The run time does not change: the test already ran two real smoke runs.
+Change the existing test "two smoke runs write one report with medians" to drop `--out` and pass `--label lag-cli-<process.pid>-<Date.now()>`. Before the fix this test fails, because nothing is written to `apps/desktop/lag-results/`. Review fix round 1 adds a canary to this test (D6). The test finds the folder by listing `apps/desktop/lag-results/` for names ending in `-<label>`, asserts there is exactly one, and asserts the name matches `^\d{4}-\d{2}-\d{2}T[\d-]+Z-<label>$`. It removes only that folder in `t.after` (or a `finally`), with `rm(folder, { recursive: true, force: true })`. It never removes `apps/desktop/lag-results/` itself. The run time does not change: the test already ran two real smoke runs.
 
 No fake-based test is added. A fake run that deletes `apps/desktop/test-results` would destroy a developer's Playwright traces during a unit test. The real run already proves the behaviour.
 
@@ -54,6 +54,16 @@ Two small tests in `workload-cli.test.mjs`, run in the repo root (`path.join(des
 
 - "git and prettier ignore the results folder": run `git check-ignore -q apps/desktop/lag-results/x/report.md` and assert exit 0. Run `pnpm exec prettier --file-info apps/desktop/lag-results/x/report.md`, parse stdout as JSON and assert `ignored === true`. The path does not need to exist. A spike with Prettier 3.9.8 showed `--file-info` reports `ignored: true` for a path under a folder in the root `.gitignore`, and `ignored: false` for a folder ignored only by a nested `.gitignore`. On the current tree both checks fail (`git check-ignore` exits 1, Prettier prints `ignored: false`).
 - "the readme names the new default folder": read `apps/desktop/README.md` and assert it contains `apps/desktop/lag-results/<timestamp>-<label>/`. Run `git grep -n "test-results/lag-workload" -- ":!openspec" ":!backlog"` and assert exit code 1 (no match). `openspec/` and `backlog/` are excluded because they describe the bug and the history. On the current tree the only match is `apps/desktop/README.md` line 130.
+
+### D6. The workload's Playwright runs keep their output in the run folder (review fix round 1)
+
+`runWorkloadSpec` passes `--output <run-n folder>/playwright` to Playwright. Without it, every workload run clears `apps/desktop/test-results`, which deletes a developer's e2e traces and screenshots. With it, Playwright clears and fills only `run-<n>/playwright/`. `loadRuns` reads only `*.jsonl` and `workload.json` at the top of a run folder, so the report does not change.
+
+The smoke test proves it with a canary: it creates `apps/desktop/test-results/lag-cli-canary-<label>/trace.zip` before the command and asserts the file still exists afterwards. It removes only that canary folder and the new results folder. It snapshots `apps/desktop/lag-results/` before the command and deletes only folders that were not there.
+
+Spike (Playwright 1.58.2, scratch copy): a run with the desktop config and no `--output` removed `apps/desktop/test-results/prior/trace.zip`. The same run with `--output r/run-1/playwright` kept it and created `r/run-1/playwright/` next to the existing files.
+
+Risk: an unrelated e2e run started in the same checkout during the smoke test can remove the canary and fail the test. That costs a rerun, not data.
 
 ## Risks
 

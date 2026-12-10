@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -49,11 +57,17 @@ test("a busy machine is refused", async () => {
 test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, async (t) => {
   const label = `lag-cli-${process.pid}-${Date.now()}`;
   const resultsDir = path.join(desktopDir, "lag-results");
+  const before = new Set(existsSync(resultsDir) ? readdirSync(resultsDir) : []);
   const listFolders = () =>
     existsSync(resultsDir)
-      ? readdirSync(resultsDir).filter((name) => name.endsWith(`-${label}`))
+      ? readdirSync(resultsDir).filter((name) => name.endsWith(`-${label}`) && !before.has(name))
       : [];
+  const canaryDir = path.join(desktopDir, "test-results", `lag-cli-canary-${label}`);
+  const canary = path.join(canaryDir, "trace.zip");
+  mkdirSync(canaryDir, { recursive: true });
+  writeFileSync(canary, "");
   t.after(async () => {
+    await rm(canaryDir, { recursive: true, force: true });
     for (const name of listFolders()) {
       await rm(path.join(resultsDir, name), { recursive: true, force: true });
     }
@@ -75,6 +89,7 @@ test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, a
     { PI_GUI_LAG_WORKLOAD_LOAD_SAMPLE: undefined },
   );
   assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+  assert.ok(existsSync(canary), "earlier Playwright output survives");
   const folders = listFolders();
   assert.equal(folders.length, 1, `one new folder in lag-results: ${folders}`);
   assert.match(folders[0], new RegExp(`^\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z-${label}$`));
@@ -97,6 +112,16 @@ test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, a
   assert.match(report, /^\| Median of 2 runs \|/m);
 });
 
+function realPathOf(target) {
+  let head = path.resolve(target);
+  const tail = [];
+  while (!existsSync(head)) {
+    tail.unshift(path.basename(head));
+    head = path.dirname(head);
+  }
+  return path.join(realpathSync(head), ...tail);
+}
+
 const repoRoot = path.join(desktopDir, "../..");
 
 test(
@@ -106,7 +131,7 @@ test(
     const listed = await run("git", ["ls-files", "--", "*playwright*.config.*"], { cwd: repoRoot });
     const configs = listed.stdout.split("\n").filter(Boolean);
     assert.ok(configs.length > 0, "found Playwright configs");
-    const defaultFolder = path.join(realpathSync(desktopDir), "lag-results");
+    const defaultFolder = realPathOf(path.join(desktopDir, "lag-results"));
     for (const config of configs) {
       const { stdout } = await run(
         "pnpm",
@@ -116,7 +141,7 @@ test(
       const outputDirs = JSON.parse(stdout).config.projects.map((project) => project.outputDir);
       assert.ok(outputDirs.length > 0, `${config} reports an output folder`);
       for (const outputDir of outputDirs) {
-        const relative = path.relative(outputDir, defaultFolder);
+        const relative = path.relative(realPathOf(outputDir), defaultFolder);
         const inside =
           relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
         assert.ok(!inside, `${defaultFolder} is inside ${outputDir} of ${config}`);

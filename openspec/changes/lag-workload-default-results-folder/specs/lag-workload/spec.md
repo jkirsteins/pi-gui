@@ -2,16 +2,17 @@
 
 ### Requirement: One command runs the workload and writes a report
 
-`pnpm --dir apps/desktop run perf:lag-workload -- [--runs <n>] [--size full|smoke] [--force] [--out <folder>] [--label <text>]` SHALL build the app, run the workload, and write into `--out` (default `apps/desktop/lag-results/<timestamp>-<label>/`) a `run-<n>/` folder per run with its recording and `workload.json`, and one `report.md` made by the report command from all runs. It SHALL exit 0 on success, 2 when it refused to start, and 1 otherwise.
+`pnpm --dir apps/desktop run perf:lag-workload -- [--runs <n>] [--size full|smoke] [--force] [--out <folder>] [--label <text>]` SHALL build the app, run the workload, and write into `--out` (default `apps/desktop/lag-results/<timestamp>-<label>/`) a `run-<n>/` folder per run with its recording, `workload.json` and Playwright output in `playwright/`, and one `report.md` of all runs. It SHALL touch no other Playwright output. It SHALL exit 0 on success, 2 when it refused to start, and 1 otherwise.
 
 #### Scenario: Two smoke runs write one report with medians
 
-- **WHEN** the command is run with `--force --runs 2 --size smoke --label <unique label>` and without `--out`
+- **WHEN** `apps/desktop/test-results/lag-cli-canary-<unique label>/trace.zip` exists and the command is run with `--force --runs 2 --size smoke --label <unique label>` and without `--out`
 - **THEN** it exits 0
 - **AND** `apps/desktop/lag-results/` holds exactly one new folder whose name is a timestamp followed by `-<unique label>`
 - **AND** that folder holds `run-1/` and `run-2/`, each with one recording that starts with a `start` record and ends with an `end` record, and a `workload.json`
 - **AND** `report.md` starts with `# pi-gui lag report`, has a row for each run and a row named `Median of 2 runs`
-- **AND** the test deletes only that new folder afterwards
+- **AND** the canary file still exists
+- **AND** the test deletes only the new results folder and the canary folder afterwards
 - **Verified by:** `node --test --test-name-pattern "two smoke runs write one report with medians" apps/desktop/scripts/lag-probe/workload-cli.test.mjs`
 
 ## ADDED Requirements

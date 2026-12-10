@@ -6,6 +6,7 @@
 
 - The default results folder becomes `apps/desktop/lag-results/<timestamp>-<label>/`. It is outside every Playwright output folder in the repository.
 - The root `.gitignore` ignores `/apps/desktop/lag-results/`, so git and Prettier skip it.
+- Each workload run keeps its Playwright output in `run-<n>/playwright/`, so the workload no longer clears `apps/desktop/test-results`.
 - `--out` and the "folder not empty" refusal stay as they are.
 - `apps/desktop/README.md` names the new default folder.
 - The CLI smoke test runs without `--out`, so the default folder is tested with real Playwright runs.

@@ -127,7 +127,7 @@ For a repeatable measurement, run the scripted workload. It uses a local scripte
 pnpm --dir apps/desktop run perf:lag-workload -- --force --runs 3 --size full --label before-task-147
 ```
 
-`--size smoke` is a short run for checks. The output folder defaults to `apps/desktop/lag-results/<timestamp>-<label>/`; pass `--out <folder>` to choose it.
+`--size smoke` is a short run for checks. The output folder defaults to `apps/desktop/lag-results/<timestamp>-<label>/`; pass `--out <folder>` to choose it. Each run keeps its Playwright output in `run-<n>/playwright/`.
 
 ## Marketing media
 
