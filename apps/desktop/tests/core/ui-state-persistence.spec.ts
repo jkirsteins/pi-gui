@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
@@ -179,6 +179,10 @@ test("drafts, settings and child changes survive a quit right after the change",
     await firstRun.close();
   }
 
+  const childFile = JSON.parse(
+    await readFile(join(userDataDir, "orchestration-children", "child-0.json"), "utf8"),
+  ) as { child: OrchestrationChildThread };
+  expect(childFile.child.title).toBe("Renamed child");
   const saved = await readUiState(userDataDir);
   expect(saved).not.toHaveProperty("orchestrationChildren");
 
@@ -248,6 +252,27 @@ test("children in an older ui-state file move into the child store", async () =>
     join(userDataDir, "orchestration-children", "child-a.json"),
     `${JSON.stringify({ version: 1, child: childOf(0, "Stored goal") })}\n`,
   );
+
+  // A read-only store folder makes the child writes fail: ui-state.json must keep the children.
+  const storeFolder = join(userDataDir, "orchestration-children");
+  await chmod(storeFolder, 0o555);
+  try {
+    const readOnlyRun = await launchSeeded(userDataDir, agentDir, workspacePath);
+    try {
+      const window = await readOnlyRun.firstWindow();
+      await expect(window.getByTestId("startup-diagnostics")).toContainText(
+        "could not be fully migrated",
+      );
+    } finally {
+      await readOnlyRun.close();
+    }
+    expect(await readFile(join(userDataDir, "ui-state.json"), "utf8")).toBe(legacyBytes);
+    expect(
+      (await readdir(userDataDir)).filter((name) => name.startsWith("ui-state.pre-child-store.")),
+    ).toEqual([]);
+  } finally {
+    await chmod(storeFolder, 0o755);
+  }
 
   const firstRun = await launchSeeded(userDataDir, agentDir, workspacePath);
   try {
