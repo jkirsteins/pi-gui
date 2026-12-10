@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { baseFromLifecycle } from "../../../../plugins/lifecycle/src/state";
 
@@ -40,25 +40,30 @@ async function readLifecycleJson(checkoutPath: string): Promise<string | undefin
   }
 }
 
-/** The ref a task's pull request targets: the lifecycle base, as `origin/<base>` when that remote branch exists. */
+/** The branch the primary checkout is on, from Git's own worktree list; the main worktree comes first. */
+async function primaryBranch(checkoutPath: string): Promise<string> {
+  const list = await git(checkoutPath, "worktree", "list", "--porcelain");
+  const block = (list ?? "").split(/\r?\n\r?\n/)[0] ?? "";
+  const match = /^branch refs\/heads\/(.+)$/m.exec(block);
+  return match?.[1] ?? "";
+}
+
+/**
+ * The ref a task's pull request targets: the lifecycle base, as `origin/<base>` when that remote
+ * branch exists. A tag or branch with the same short name would win in Git, so then the full ref is used.
+ */
 export async function taskBaseRef(checkoutPath: string): Promise<string | undefined> {
-  const commonDir = await git(
-    checkoutPath,
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-common-dir",
+  const base = baseFromLifecycle(
+    await readLifecycleJson(checkoutPath),
+    await primaryBranch(checkoutPath),
   );
-  if (!commonDir) return undefined;
-  const primary = dirname(commonDir);
-  const primaryBranch = (await git(primary, "rev-parse", "--abbrev-ref", "HEAD")) ?? "";
-  const base = baseFromLifecycle(await readLifecycleJson(checkoutPath), primaryBranch);
   if (!base) return undefined;
-  const remote = await git(
-    checkoutPath,
-    "rev-parse",
-    "--verify",
-    "--quiet",
-    `refs/remotes/origin/${base}`,
+  const hasRemote = Boolean(
+    await git(checkoutPath, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}`),
   );
-  return remote ? `origin/${base}` : base;
+  const short = hasRemote ? `origin/${base}` : base;
+  const full = hasRemote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
+  if ((await git(checkoutPath, "rev-parse", "--symbolic-full-name", short)) === full) return short;
+  if (await git(checkoutPath, "rev-parse", "--verify", "--quiet", full)) return full;
+  return short;
 }

@@ -78,3 +78,28 @@ test("a lifecycle file that is not a small regular file is ignored", async () =>
   await symlink(elsewhere, join(worktree, "openspec"));
   expect(await taskBaseRef(worktree)).toBe("main");
 });
+
+test("the primary branch is found when the git folder is separate", async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "task-base-")));
+  const primary = join(dir, "primary");
+  const worktree = join(dir, "linked");
+  await mkdir(primary);
+  await mkdir(join(dir, "meta"));
+  await git(primary, "init", "-b", "main", "--separate-git-dir", join(dir, "meta", "db"), primary);
+  await writeFile(join(primary, "README.md"), "x\n");
+  await git(primary, "add", ".");
+  await git(primary, "commit", "-m", "init");
+  await git(primary, "worktree", "add", "-b", "pi/ship-it", worktree);
+  expect(await taskBaseRef(worktree)).toBe("main");
+});
+
+test("a tag with the same name does not replace the remote branch", async () => {
+  const { primary, worktree } = await makeRepo();
+  await mkdir(join(worktree, "openspec"));
+  await writeFile(join(worktree, "openspec", "lifecycle.json"), '{"base":"jk"}\n');
+  await git(worktree, "add", ".");
+  await git(worktree, "commit", "-m", "lifecycle");
+  await git(primary, "update-ref", "refs/remotes/origin/jk", "main");
+  await git(worktree, "tag", "origin/jk");
+  expect(await taskBaseRef(worktree)).toBe("refs/remotes/origin/jk");
+});
