@@ -615,6 +615,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
   let archiveCardOpen = false;
 
+  async function viewPullRequest(root: string): Promise<PullRequest | undefined> {
+    const result = await nodeExec("gh", ["pr", "view", "--json", "number,title,url"], {
+      cwd: root,
+      timeoutMs: 30_000,
+    });
+    return result.code === 0 ? readPullRequest(result.stdout) : undefined;
+  }
+
   // The card is not awaited here: waiting would keep the run going while the user decides.
   pi.on("agent_settled", async (event, ctx) => {
     if (event.aborted || !ctx.hasUI || archiveCardOpen) return;
@@ -633,8 +641,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     archiveCardOpen = true;
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
+    const pr = state.outcome === undefined ? await viewPullRequest(root) : undefined;
+    const body = recapBody(readState(root) ?? state, pr);
     void ctx.ui
-      .select(ARCHIVE_QUESTION, [ARCHIVE_OPTION, KEEP_OPTION])
+      .select(questionTitle(ARCHIVE_QUESTION, body), [ARCHIVE_OPTION, KEEP_OPTION])
       .then((answer) => {
         if (answer === ARCHIVE_OPTION) {
           pi.events.emit("pi-gui:archive-task", { sessionId });

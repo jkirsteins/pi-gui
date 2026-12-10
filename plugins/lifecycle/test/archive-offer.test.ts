@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { ARCHIVE_OPTION, ARCHIVE_QUESTION, KEEP_OPTION } from "../src/archive-offer.ts";
@@ -20,6 +20,9 @@ interface Thread {
   stage?: Stage;
   outcome?: "closed" | "completed";
   hasUI?: boolean;
+  summary?: string;
+  /** What a fake `gh` prints; the fake exits 1 when this is not given. */
+  gh?: string;
 }
 
 function repo(): { primary: string; worktree: string } {
@@ -56,8 +59,17 @@ async function startThread(thread: Thread) {
       stage: thread.stage ?? "done",
       taskName: "Task",
       ...(thread.outcome ? { outcome: thread.outcome } : {}),
+      ...(thread.summary ? { summary: thread.summary } : {}),
     }),
   );
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-offer-gh-")));
+  const ghLog = join(bin, "calls.log");
+  writeFileSync(join(bin, "reply.json"), thread.gh ?? "");
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\necho "$@" >> "${ghLog}"\n${thread.gh === undefined ? "exit 1" : `cat "${join(bin, "reply.json")}"`}\n`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
   const handlers = new Map<string, Handler[]>();
   const emit = async (event: string, payload: unknown, ctx: unknown) => {
     for (const handler of handlers.get(event) ?? []) await handler(payload, ctx);
@@ -105,9 +117,16 @@ async function startThread(thread: Thread) {
     worktree,
     cards,
     emitted,
+    ghCalls: () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim() : ""),
     settle: async (aborted = false) => {
-      await emit("agent_settled", { aborted }, ctx);
-      await new Promise((resolve) => setImmediate(resolve));
+      const oldPath = process.env.PATH;
+      process.env.PATH = `${bin}${delimiter}${oldPath}`;
+      try {
+        await emit("agent_settled", { aborted }, ctx);
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.env.PATH = oldPath;
+      }
     },
   };
 }
@@ -140,7 +159,7 @@ test("only a lead whose task is at Done is offered the archive", async () => {
   const lead = await startThread({ role: "lead" });
   await lead.settle();
   assert.equal(lead.cards.length, 1);
-  assert.equal(lead.cards[0].question, ARCHIVE_QUESTION);
+  assert.equal(lead.cards[0].question.split("\n")[0], ARCHIVE_QUESTION);
   assert.deepEqual(lead.cards[0].options, [ARCHIVE_OPTION, KEEP_OPTION]);
 });
 
@@ -207,4 +226,41 @@ test("a lead whose task was closed without merging is offered the archive", asyn
   await new Promise((resolve) => setImmediate(resolve));
   await lead.settle();
   assert.equal(lead.cards.length, 1);
+});
+
+test("the archive card shows how the task ended, its facts and the summary", async () => {
+  const pr = '{"number":21,"title":"Ship it","url":"https://github.com/o/r/pull/21"}';
+  const bodyOf = (question: string) => question.split("\n").slice(1).join("\n");
+
+  const merged = await startThread({ role: "lead", summary: "Merged it.", gh: pr });
+  await merged.settle();
+  const closed = await startThread({
+    role: "lead",
+    outcome: "closed",
+    summary: "Dropped.",
+    gh: pr,
+  });
+  await closed.settle();
+  const failing = await startThread({ role: "lead", summary: "Merged it." });
+  await failing.settle();
+
+  for (const t of [merged, closed, failing]) {
+    assert.equal(t.cards.length, 1);
+    assert.equal(t.cards[0].question.split("\n")[0], ARCHIVE_QUESTION);
+    assert.deepEqual(t.cards[0].options, ["Archive task", "Keep open"]);
+  }
+  const first = bodyOf(merged.cards[0].question);
+  assert.match(first, /- \*\*Pull request:\*\* \[#21\]\(https:\/\/github\.com\/o\/r\/pull\/21\) Ship it/);
+  assert.match(first, /- \*\*Ended as:\*\* Merged/);
+  assert.match(first, /Merged it\./);
+
+  const second = bodyOf(closed.cards[0].question);
+  assert.match(second, /- \*\*Ended as:\*\* Closed/);
+  assert.match(second, /Dropped\./);
+  assert.doesNotMatch(second, /Pull request/);
+  assert.equal(closed.ghCalls(), "");
+
+  const third = bodyOf(failing.cards[0].question);
+  assert.match(third, /- \*\*Ended as:\*\* Merged/);
+  assert.doesNotMatch(third, /Pull request/);
 });
