@@ -165,3 +165,140 @@ test("a workflow archived while its start is being saved starts no lead", async 
   expect(starts).toBe(0);
   expect(fake.state.workflows[0]!.nodes[0]!.status).toBe("waiting");
 });
+
+function leadWith(state: Record<string, unknown>): { path: string } {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), "workflow-lead-")));
+  mkdirSync(join(path, ".pi", "task"), { recursive: true });
+  writeFileSync(join(path, ".pi", "task", "state.json"), JSON.stringify(state));
+  return { path };
+}
+
+function started(taskId: string, ordinal: number, state: Record<string, unknown>): WorkflowNode {
+  const lead = leadWith(state);
+  return {
+    ...node(taskId, ordinal),
+    status: "running",
+    lead: { workspaceId: "ws", sessionId: `lead-${taskId}`, path: lead.path },
+  };
+}
+
+test("a failed subtask wakes the workflow thread once", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  const deliver: WorkflowOwnerHost["deliver"] = (to, text) => {
+    if (to.sessionId === "wf") messages.push(text);
+    return new Promise(() => undefined);
+  };
+  const startLead = async () => {
+    throw new Error("no worktree");
+  };
+  const first = fakeHost(
+    [
+      record([
+        started("TASK-1.2", 1, { stage: "done", outcome: "closed", reason: "fixed elsewhere" }),
+        { ...node("TASK-1.3", 2), status: "running" },
+        node("TASK-1.4", 3),
+        node("TASK-1.5", 4, ["TASK-1.2"]),
+      ]),
+    ],
+    project,
+    { deliver, startLead },
+  );
+  const owner = createWorkflowOwner(first.host);
+  await owner.tick();
+  const nodes = first.state.workflows[0]!.nodes;
+  expect(nodes.map((entry) => entry.status)).toEqual(["failed", "failed", "failed", "waiting"]);
+  expect(nodes[3]!.lead).toBeUndefined();
+  await owner.tick();
+  const second = fakeHost(structuredClone(first.state.workflows), project, { deliver, startLead });
+  await createWorkflowOwner(second.host).tick();
+
+  expect(messages).toHaveLength(3);
+  const about = (id: string) => messages.find((text) => text.includes(`Subtask ${id} `))!;
+  for (const word of [
+    "without a merge",
+    "closed",
+    "fixed elsewhere",
+    "TASK-1.5",
+    "ask_user",
+    "update_epic_plan",
+  ])
+    expect(about("TASK-1.2")).toContain(word);
+  expect(about("TASK-1.3")).toContain("pi-gui stopped while starting this lead");
+  expect(about("TASK-1.4")).toContain("no worktree");
+});
+
+test("a completed subtask counts as merged, also in a record saved before", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  let leads = 0;
+  const done = started("TASK-1.2", 1, {
+    stage: "done",
+    outcome: "completed",
+    reason: "already on the base",
+  });
+  const savedFailed = {
+    ...started("TASK-1.3", 2, { stage: "done", outcome: "completed" }),
+    status: "failed" as const,
+    error: "old",
+  };
+  const fake = fakeHost(
+    [
+      record([
+        done,
+        savedFailed,
+        node("TASK-1.4", 3, ["TASK-1.2"]),
+        node("TASK-1.5", 4, ["TASK-1.3"]),
+      ]),
+    ],
+    project,
+    {
+      startLead: async () => {
+        leads += 1;
+        return { ref: ref(`new-${leads}`), path: leadWith({ stage: "discuss" }).path };
+      },
+      deliver: async (to, text) => {
+        if (to.sessionId === "wf") messages.push(text);
+      },
+    },
+  );
+  await createWorkflowOwner(fake.host).tick();
+  const nodes = fake.state.workflows[0]!.nodes;
+  expect(nodes.map((entry) => entry.status)).toEqual(["merged", "merged", "running", "running"]);
+  expect(nodes[1]!.error).toBeUndefined();
+  expect(nodes[2]!.lead).toBeDefined();
+  expect(nodes[3]!.lead).toBeDefined();
+  expect(messages).toHaveLength(2);
+  for (const word of ["TASK-1.2", "without a merge", "already on the base", "TASK-1.4"])
+    expect(messages[0]).toContain(word);
+  for (const word of ["TASK-1.3", "without a merge"]) expect(messages[1]).toContain(word);
+  for (const text of messages) expect(text).not.toContain("ask_user");
+});
+
+test("a lead's brief does not hold up the next start", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  let leads = 0;
+  const fake = fakeHost([record([node("TASK-1.2", 1), node("TASK-1.3", 2)], 2)], project, {
+    startLead: async () => {
+      leads += 1;
+      return { ref: ref(`lead-${leads}`), path: leadWith({ stage: "discuss" }).path };
+    },
+    deliver: (to, text) => {
+      if (to.sessionId === "wf") messages.push(text);
+      if (to.sessionId === "lead-1") return new Promise(() => undefined);
+      if (to.sessionId === "lead-2") return Promise.reject(new Error("session closed"));
+      return Promise.resolve();
+    },
+  });
+  await createWorkflowOwner(fake.host).tick();
+  const nodes = fake.state.workflows[0]!.nodes;
+  expect(nodes.every((entry) => entry.lead)).toBe(true);
+  await expect.poll(() => fake.state.workflows[0]!.nodes[1]!.status).toBe("failed");
+  await expect.poll(() => messages.length).toBe(1);
+  const saved = fake.state.workflows[0]!.nodes;
+  expect(saved[0]!.status).toBe("running");
+  expect(saved[1]!.error).toContain("session closed");
+  for (const word of ["TASK-1.3", "could not start", "session closed"])
+    expect(messages[0]).toContain(word);
+});

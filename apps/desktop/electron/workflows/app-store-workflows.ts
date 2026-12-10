@@ -43,6 +43,38 @@ async function baseOf(projectPath: string): Promise<string> {
   return base;
 }
 
+type Ending =
+  | { readonly kind: "completed" | "closed"; readonly reason?: string }
+  | { readonly kind: "not-started"; readonly reason: string };
+
+/** The message that tells the workflow thread a subtask ended without a merge. */
+export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, ending: Ending): string {
+  const how =
+    ending.kind === "completed"
+      ? "its lead completed it with nothing to merge"
+      : ending.kind === "closed"
+        ? "its lead closed it"
+        : "its lead could not start";
+  const dependents =
+    workflow.nodes
+      .filter((entry) => entry.status === "waiting" && entry.waitsOn.includes(node.taskId))
+      .map((entry) => entry.taskId)
+      .join(", ") || "none";
+  const reason = ending.reason?.trim();
+  return [
+    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} ended without a merge: ${how}.`,
+    ...(reason ? [`Reason: ${reason}`] : []),
+    ending.kind === "completed"
+      ? `It counts as merged, so it no longer blocks: ${dependents}. No action is needed.`
+      : `Waiting on it: ${dependents}. They stay blocked until you act.`,
+    ...(ending.kind === "completed"
+      ? []
+      : [
+          "Ask the user with ask_user what to do before you act. Then call update_epic_plan: satisfied counts it as done so the subtasks waiting on it may start, retry starts it again with a new lead, and drop and edges change the rest of the plan.",
+        ]),
+  ].join("\n");
+}
+
 export function createWorkflowOwner(host: WorkflowOwnerHost) {
   let chain: Promise<void> = Promise.resolve();
 
@@ -61,19 +93,56 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       ),
     );
 
+  /** Sends the workflow thread a notice without waiting for its run, which may wait on the user. */
+  function tell(id: string, taskId: string, ending: Ending): void {
+    const workflow = find(id);
+    const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
+    if (!workflow || !node) return;
+    host
+      .deliver(
+        { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId },
+        endingNotice(workflow, node, ending),
+      )
+      .catch((error: unknown) =>
+        console.error("[workflows] could not tell the workflow thread", error),
+      );
+  }
+
+  async function briefFailed(
+    id: string,
+    taskId: string,
+    sessionId: string,
+    error: unknown,
+  ): Promise<void> {
+    try {
+      const node = find(id)?.nodes.find((entry) => entry.taskId === taskId);
+      if (node?.status !== "running" || node.lead?.sessionId !== sessionId) return;
+      const message = error instanceof Error ? error.message : String(error);
+      const text = `The lead thread started but could not get its task: ${message}`;
+      await patch(id, taskId, { status: "failed", error: text });
+      tell(id, taskId, { kind: "not-started", reason: text });
+    } catch (failure) {
+      console.error("[workflows] could not save a failed lead brief", failure);
+    }
+  }
+
   async function refreshResults(id: string): Promise<void> {
     for (const node of find(id)?.nodes ?? []) {
-      if (node.status !== "running") continue;
-      if (!node.lead) {
+      if (node.status === "running" && !node.lead) {
         // Ticks are serial, so a running node with no lead was cut off by a restart.
-        await patch(id, node.taskId, {
-          status: "failed",
-          error: `pi-gui stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`,
-        });
+        const error = `pi-gui stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;
+        await patch(id, node.taskId, { status: "failed", error });
+        tell(id, node.taskId, { kind: "not-started", reason: error });
         continue;
       }
-      const status = subtaskResult(node.status, readState(node.lead.path));
-      if (status !== node.status) await patch(id, node.taskId, { status });
+      if ((node.status !== "running" && node.status !== "failed") || !node.lead) continue;
+      const state = readState(node.lead.path);
+      const status = subtaskResult(node.status, state);
+      if (status === node.status) continue;
+      await patch(id, node.taskId, status === "merged" ? { status, error: undefined } : { status });
+      if (status === "failed") tell(id, node.taskId, { kind: "closed", reason: state?.reason });
+      else if (state?.outcome === "completed")
+        tell(id, node.taskId, { kind: "completed", reason: state.reason });
     }
   }
 
@@ -106,15 +175,16 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           startPoint: `origin/${base}`,
         });
         await patch(id, node.taskId, { lead: { ...lead.ref, path: lead.path } });
-        await host.deliver(
-          lead.ref,
-          `Work on backlog task ${node.taskId}: ${node.title}. It is a subtask of ${workflow.parentTask}, run by the epic workflow in the thread "${host.threadTitle({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId })}". The backlog task is your requirement; read it with task_view. Pass backlog_task ${node.taskId} to set_stage.`,
-        );
+        host
+          .deliver(
+            lead.ref,
+            `Work on backlog task ${node.taskId}: ${node.title}. It is a subtask of ${workflow.parentTask}, run by the epic workflow in the thread "${host.threadTitle({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId })}". The backlog task is your requirement; read it with task_view. Pass backlog_task ${node.taskId} to set_stage.`,
+          )
+          .catch((error: unknown) => briefFailed(id, node.taskId, lead.ref.sessionId, error));
       } catch (error) {
-        await patch(id, node.taskId, {
-          status: "failed",
-          error: error instanceof Error ? error.message : String(error),
-        });
+        const message = error instanceof Error ? error.message : String(error);
+        await patch(id, node.taskId, { status: "failed", error: message });
+        tell(id, node.taskId, { kind: "not-started", reason: message });
       }
     }
   }
