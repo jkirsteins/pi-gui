@@ -83,26 +83,41 @@ function roundTrip(first: DesktopAppState, next: DesktopAppState): DesktopAppSta
   return applyDesktopStateDelta(first, structuredClone(delta!));
 }
 
+interface Changed {
+  readonly workspaces?: readonly string[];
+  readonly threads?: readonly string[];
+  readonly records?: readonly string[];
+}
+
+/** Every workspace, thread and record entry of `base` that is still there and not changed is the same object. */
+function expectKept(base: DesktopAppState, rebuilt: DesktopAppState, changed: Changed = {}): void {
+  for (const workspace of base.workspaces) {
+    const after = rebuilt.workspaces.find((candidate) => candidate.id === workspace.id);
+    if (!after) continue;
+    if (!changed.workspaces?.includes(workspace.id)) {
+      expect(after, `workspace ${workspace.id}`).toBe(workspace);
+    }
+    for (const session of workspace.sessions) {
+      const key = `${workspace.id}:${session.id}`;
+      const kept = after.sessions.find((candidate) => candidate.id === session.id);
+      if (kept && !changed.threads?.includes(key)) {
+        expect(kept, `thread ${key}`).toBe(session);
+      }
+    }
+  }
+  for (const key of DESKTOP_STATE_RECORD_KEYS) {
+    const before = base[key] as Record<string, unknown>;
+    const after = rebuilt[key] as Record<string, unknown>;
+    for (const entry of Object.keys(before)) {
+      if (Object.hasOwn(after, entry) && !changed.records?.includes(`${key}:${entry}`)) {
+        expect(after[entry], `${key}:${entry}`).toBe(before[entry]);
+      }
+    }
+  }
+}
+
 test("a change rebuilds the next state and keeps unchanged objects", () => {
   const first = fixture(20);
-  const unchangedWorkspaces = (rebuilt: DesktopAppState, except: readonly string[]) => {
-    for (const w of first.workspaces) {
-      if (!except.includes(w.id)) {
-        expect(rebuilt.workspaces.find((x) => x.id === w.id)).toBe(w);
-      }
-    }
-  };
-  const unchangedRecordEntries = (rebuilt: DesktopAppState, changed: readonly string[] = []) => {
-    for (const key of DESKTOP_STATE_RECORD_KEYS) {
-      const before = first[key] as Record<string, unknown>;
-      const after = rebuilt[key] as Record<string, unknown>;
-      for (const entry of Object.keys(before)) {
-        if (!changed.includes(`${key}:${entry}`)) {
-          expect(after[entry]).toBe(before[entry]);
-        }
-      }
-    }
-  };
 
   // one thread's preview, status and updatedAt
   {
@@ -115,31 +130,21 @@ test("a change rebuilds the next state and keeps unchanged objects", () => {
     );
     const rebuilt = roundTrip(first, next);
     expect(rebuilt).toEqual(next);
-    unchangedWorkspaces(rebuilt, ["w1"]);
-    const before = first.workspaces[1]!.sessions;
-    rebuilt.workspaces[1]!.sessions.forEach((s, i) => {
-      if (i !== 5) expect(s).toBe(before[i]);
-    });
-    unchangedRecordEntries(rebuilt);
+    expectKept(first, rebuilt, { workspaces: ["w1"], threads: ["w1:s1-5"] });
   }
   // a thread added
   {
-    const added = thread(0, 99);
-    const next = withThread(first, "w0", (sessions) => [added, ...sessions]);
+    const next = withThread(first, "w0", (sessions) => [thread(0, 99), ...sessions]);
     const rebuilt = roundTrip(first, next);
     expect(rebuilt).toEqual(next);
-    unchangedWorkspaces(rebuilt, ["w0"]);
-    rebuilt.workspaces[0]!.sessions.slice(1).forEach((s, i) => {
-      expect(s).toBe(first.workspaces[0]!.sessions[i]);
-    });
+    expectKept(first, rebuilt, { workspaces: ["w0"] });
   }
   // a thread removed
   {
     const next = withThread(first, "w2", (sessions) => sessions.filter((_, i) => i !== 3));
     const rebuilt = roundTrip(first, next);
     expect(rebuilt).toEqual(next);
-    unchangedWorkspaces(rebuilt, ["w2"]);
-    expect(rebuilt.workspaces[2]!.sessions[3]).toBe(first.workspaces[2]!.sessions[4]);
+    expectKept(first, rebuilt, { workspaces: ["w2"] });
   }
   // two workspaces swapped
   {
@@ -147,14 +152,14 @@ test("a change rebuilds the next state and keeps unchanged objects", () => {
     const next = { ...first, revision: 9, workspaces: [b!, a!, c!] };
     const rebuilt = roundTrip(first, next);
     expect(rebuilt).toEqual(next);
-    unchangedWorkspaces(rebuilt, []);
+    expectKept(first, rebuilt);
   }
   // a workspace removed
   {
     const next = { ...first, revision: 9, workspaces: first.workspaces.slice(0, 2) };
     const rebuilt = roundTrip(first, next);
     expect(rebuilt).toEqual(next);
-    unchangedWorkspaces(rebuilt, ["w2"]);
+    expectKept(first, rebuilt);
   }
   // sessionUsageBySession: one entry added, another removed
   {
@@ -165,20 +170,20 @@ test("a change rebuilds the next state and keeps unchanged objects", () => {
     const rebuilt = roundTrip(first, next);
     expect(rebuilt).toEqual(next);
     expect("extra:usage" in rebuilt.sessionUsageBySession).toBe(false);
-    unchangedWorkspaces(rebuilt, []);
-    unchangedRecordEntries(rebuilt, ["sessionUsageBySession:extra:usage"]);
+    expectKept(first, rebuilt);
   }
   // lastError set, then removed again
   {
     const withError = { ...first, revision: 9, lastError: "boom" };
     const rebuiltWith = roundTrip(first, withError);
     expect(rebuiltWith).toEqual(withError);
-    unchangedWorkspaces(rebuiltWith, []);
+    expectKept(first, rebuiltWith);
     const { lastError: _gone, ...without } = withError;
     const next = { ...without, revision: 10 } as DesktopAppState;
     const rebuilt = roundTrip(rebuiltWith, next);
     expect(rebuilt).toEqual(next);
     expect("lastError" in rebuilt).toBe(false);
+    expectKept(rebuiltWith, rebuilt);
   }
   // only the revision raised
   {
@@ -187,8 +192,7 @@ test("a change rebuilds the next state and keeps unchanged objects", () => {
     expect(delta).toEqual({ set: { revision: 77 } });
     const rebuilt = applyDesktopStateDelta(first, structuredClone(delta));
     expect(rebuilt).toEqual(next);
-    unchangedWorkspaces(rebuilt, []);
-    unchangedRecordEntries(rebuilt);
+    expectKept(first, rebuilt);
   }
   // rebuilt but equal objects produce no change
   {
