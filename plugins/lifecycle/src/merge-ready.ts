@@ -1,5 +1,4 @@
 import type { Exec } from "./exec.ts";
-import { readPullRequest, type PullRequest } from "./recap.ts";
 import { sessionName } from "./roles.ts";
 import type { Stage } from "./stages.ts";
 import { readState, writeState } from "./state.ts";
@@ -40,18 +39,28 @@ export function isMergeReady(json: string): boolean {
   return checks.every(checkPassed);
 }
 
+/** Reads the pull request number from `gh pr view --json number,...` output. */
+function prNumber(json: string): number | undefined {
+  try {
+    const value = (JSON.parse(json) as { number?: unknown } | null)?.number;
+    return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface MergeReadiness {
   /** The lead's name for this stage and readiness. */
   name: string;
   /** Checked only in monitor; false in other stages. */
   ready: boolean;
-  /** The pull request, when `gh` was asked and printed its number. */
-  pr?: PullRequest;
+  /** The pull request's number, when `gh` was asked and printed one. */
+  number?: number;
 }
 
 /**
  * Re-checks the task's pull request in the monitor stage, stores the result, and returns the
- * lead's name with the readiness and pull request. Other stages never call `gh`.
+ * lead's name with the readiness and pull request number. Other stages never call `gh`.
  */
 export async function refreshMergeReady(
   root: string,
@@ -66,7 +75,7 @@ export async function refreshMergeReady(
   }
   const result = await exec(
     "gh",
-    ["pr", "view", "--json", "number,title,url,state,isDraft,mergeable,statusCheckRollup"],
+    ["pr", "view", "--json", "number,state,isDraft,mergeable,statusCheckRollup"],
     { cwd: root, timeoutMs: 30_000 },
   );
   const ready = result.code === 0 && isMergeReady(result.stdout);
@@ -85,10 +94,10 @@ export async function refreshMergeReady(
     return { name, ready: false };
   }
   if (latest.mergeReady !== ready) writeState(root, { ...latest, mergeReady: ready });
-  const pr = result.code === 0 ? readPullRequest(result.stdout) : undefined;
+  const number = result.code === 0 ? prNumber(result.stdout) : undefined;
   return {
     name: sessionName("lead", task, stage, latest.backlogTask, ready),
     ready,
-    ...(pr ? { pr } : {}),
+    ...(number === undefined ? {} : { number }),
   };
 }

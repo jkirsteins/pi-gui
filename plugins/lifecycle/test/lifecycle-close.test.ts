@@ -16,10 +16,7 @@ import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { readState, writeState } from "../src/state.ts";
 
-type GhReply =
-  | { state: "OPEN" | "MERGED" | "CLOSED"; number?: number; title?: string; url?: string }
-  | "none"
-  | "auth";
+type GhReply = { state: "OPEN" | "MERGED" | "CLOSED" } | "none" | "auth";
 
 function ghScript(gh: GhReply, log: string, delay = false): string {
   return (
@@ -387,37 +384,6 @@ test("a missing, blank, too long or misplaced summary is refused", async () => {
       taskName: "drop it",
       outcome: "completed",
       summary: "x".repeat(800),
-    });
-  } finally {
-    t.done();
-  }
-});
-
-test("entering done as merged stores the pull request", async () => {
-  const t = await setup({
-    state: "MERGED",
-    number: 7,
-    title: "Ship it",
-    url: "https://github.com/o/r/pull/7",
-  });
-  try {
-    writeState(t.wt, { stage: "monitor", taskName: "drop it" });
-    await t.call({ stage: "done", summary: "Merged." });
-    assert.deepEqual(readState(t.wt), {
-      stage: "done",
-      taskName: "drop it",
-      summary: "Merged.",
-      pullRequest: { number: 7, title: "Ship it", url: "https://github.com/o/r/pull/7" },
-    });
-
-    writeState(t.wt, { stage: "build", taskName: "drop it", pullRequest: { number: 7 } });
-    t.setGh("none");
-    await t.call({ stage: "done", outcome: "completed", reason: "why", summary: "Done." });
-    assert.deepEqual(readState(t.wt), {
-      stage: "done",
-      taskName: "drop it",
-      outcome: "completed",
-      summary: "Done.",
     });
   } finally {
     t.done();

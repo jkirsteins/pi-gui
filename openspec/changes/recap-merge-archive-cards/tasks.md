@@ -6,7 +6,7 @@ Title each test exactly as the quoted name in its scenario's "Verified by" line.
 
 ## Simplification
 
-- [ ] S1 Remove the facts layer and the pull request fields.
+- [x] S1 Remove the facts layer and the pull request fields.
   - Delete `src/recap.ts` and `test/recap.test.ts`.
   - Remove `pullRequest` from `src/state.ts`, `MergedGate` and the extra `--json` fields from `src/gates.ts`, and every `pullRequest`, `recapBody` and `MergedGate` use from `extensions/lifecycle.ts` ("Simplification", Remove).
   - Delete the test "entering done as merged stores the pull request" and the `pullRequest` option of `startThread` in `test/archive-offer.test.ts`.

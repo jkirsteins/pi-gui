@@ -42,9 +42,7 @@ import {
   reviewEntry,
   specFingerprint,
   type GateResult,
-  type MergedGate,
 } from "../src/gates.ts";
-import { RECAP_LIMIT, recapBody, type PullRequest } from "../src/recap.ts";
 import { editAllowed, isChangeSpec } from "../src/guard.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
@@ -123,6 +121,9 @@ export interface LifecycleOptions {
 function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: {} };
 }
+
+/** Longest `summary` set_stage stores, counted after trimming. */
+const SUMMARY_LIMIT = 800;
 
 function gateText(title: string, gate: GateResult): string {
   return gate.ok
@@ -339,12 +340,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
    * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
    * until the card is answered. "Merge" starts a turn with a visible `merge-approved` message.
    */
-  function offerMerge(ctx: ExtensionContext, pr: PullRequest, body: string): void {
-    const { number } = pr;
+  function offerMerge(ctx: ExtensionContext, number: number, body: string): void {
+    const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
     void ctx.ui
-      .select(questionTitle(`PR #${number} is ready. Merge it?`, body), ["Merge", "Not yet"], {
+      .select(body ? questionTitle(heading, body) : heading, ["Merge", "Not yet"], {
         signal: card.signal,
       })
       .then(
@@ -384,16 +385,15 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
     const run = runs;
-    const { name, ready, pr } = await refreshMergeReady(
+    const { name, ready, number } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
       nodeExec,
     );
     if (pi.getSessionName() !== name) pi.setSessionName(name);
-    if (ready && pr && ctx.hasUI && !mergeCard && run === runs) {
-      const latest = readState(place.checkout.root) ?? state;
-      offerMerge(ctx, pr, recapBody(latest, pr));
+    if (ready && number !== undefined && ctx.hasUI && !mergeCard && run === runs) {
+      offerMerge(ctx, number, "");
     }
   });
 
@@ -636,9 +636,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     archiveCardOpen = true;
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
-    const body = recapBody(state, state.pullRequest);
+    const body = "";
     void ctx.ui
-      .select(questionTitle(ARCHIVE_QUESTION, body), [ARCHIVE_OPTION, KEEP_OPTION])
+      .select(body ? questionTitle(ARCHIVE_QUESTION, body) : ARCHIVE_QUESTION, [
+        ARCHIVE_OPTION,
+        KEEP_OPTION,
+      ])
       .then((answer) => {
         if (answer === ARCHIVE_OPTION) {
           pi.events.emit("pi-gui:archive-task", { sessionId });
@@ -785,7 +788,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     p: Place,
     stage: Stage,
     state: TaskState,
-  ): Promise<MergedGate | undefined> {
+  ): Promise<GateResult | undefined> {
     const root = p.checkout.root;
     const needChange = (): GateResult => ({
       ok: false,
@@ -1144,9 +1147,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       return text(
         `Stage "${target}" needs a "summary": a short recap for the ${target === "monitor" ? "merge" : "archive"} card of what the task achieved and every backlog change made. The task state is unchanged.`,
       );
-    if (summary.length > RECAP_LIMIT)
+    if (summary.length > SUMMARY_LIMIT)
       return text(
-        `The summary is ${summary.length} characters long; the limit is ${RECAP_LIMIT}. Keep what the task achieved and the backlog changes, and cut the rest. The task state is unchanged.`,
+        `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. Keep what the task achieved and the backlog changes, and cut the rest. The task state is unchanged.`,
       );
     if (recapStage) next.summary = summary;
 
@@ -1182,10 +1185,6 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (gate) {
         report.push(gateText(`Script gate into ${target}`, gate));
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-      }
-      if (target === "done" && !closing) {
-        if (gate?.pr) next.pullRequest = gate.pr;
-        else delete next.pullRequest;
       }
       if (target === "build" && next.kind === "plan") {
         // The whole plan is the card's message; the card scrolls, so no tabs and no model check.

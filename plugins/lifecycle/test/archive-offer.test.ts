@@ -29,7 +29,6 @@ interface Thread {
   outcome?: "closed" | "completed";
   hasUI?: boolean;
   summary?: string;
-  pullRequest?: { number: number; title?: string; url?: string };
 }
 
 function repo(): { primary: string; worktree: string } {
@@ -67,7 +66,6 @@ async function startThread(thread: Thread) {
       taskName: "Task",
       ...(thread.outcome ? { outcome: thread.outcome } : {}),
       ...(thread.summary ? { summary: thread.summary } : {}),
-      ...(thread.pullRequest ? { pullRequest: thread.pullRequest } : {}),
     }),
   );
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-offer-gh-")));
