@@ -234,6 +234,7 @@ const edge = (task: string, waits_on: string) => ({ task, waits_on });
 test("an approved plan change is saved", async () => {
   const { tool, state, cards, run } = changeSetup();
   expect(tool.description).toContain("ask_user");
+  const before = structuredClone(state.workflows[0]!.nodes);
   const reply = await run({
     satisfied: ["TASK-1.2"],
     retry: ["TASK-1.3"],
@@ -255,8 +256,10 @@ test("an approved plan change is saved", async () => {
   expect(byId("TASK-1.3").error).toBeUndefined();
   expect(byId("TASK-1.4").waitsOn).toEqual(["TASK-1.2"]);
   expect(byId("TASK-1.5").waitsOn).toEqual(["TASK-1.3"]);
-  expect(byId("TASK-1.1").status).toBe("merged");
-  expect(byId("TASK-1.7")).toMatchObject({ status: "running", lead: lead("l7") });
+  expect(byId("TASK-1.4")).toMatchObject({ status: "waiting", waitsOn: ["TASK-1.2"] });
+  expect(byId("TASK-1.5")).toMatchObject({ status: "waiting", waitsOn: ["TASK-1.3"] });
+  expect(byId("TASK-1.1")).toEqual(before[0]);
+  expect(byId("TASK-1.7")).toEqual(before[6]);
 });
 
 test("plan changes that are refused, declined or out of date change nothing", async () => {
@@ -271,10 +274,15 @@ test("plan changes that are refused, declined or out of date change nothing", as
     await run({ edges: [edge("TASK-1.4", "TASK-1.5"), edge("TASK-1.5", "TASK-1.4")] }),
   ];
   expect(replies[0]).toContain("no workflow");
+  const failedOnly = "only a failed subtask can be counted as done or started again";
   expect(replies[1]).toContain("TASK-1.4");
+  expect(replies[1]).toContain(failedOnly);
   expect(replies[2]).toContain("TASK-1.7");
+  expect(replies[2]).toContain(failedOnly);
   expect(replies[3]).toContain("TASK-1.7");
+  expect(replies[3]).toContain("only a waiting subtask can be dropped");
   expect(replies[4]).toContain("TASK-1.7");
+  expect(replies[4]).toContain("has already started");
   expect(replies[5]).toContain("cycle");
   expect(cards).toHaveLength(0);
 

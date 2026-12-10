@@ -273,7 +273,8 @@ test("a completed subtask counts as merged, also in a record saved before", asyn
   expect(messages).toHaveLength(2);
   for (const word of ["TASK-1.2", "without a merge", "already on the base", "TASK-1.4"])
     expect(messages[0]).toContain(word);
-  for (const word of ["TASK-1.3", "without a merge"]) expect(messages[1]).toContain(word);
+  for (const word of ["TASK-1.3", "without a merge", "TASK-1.5"])
+    expect(messages[1]).toContain(word);
   for (const text of messages) expect(text).not.toContain("ask_user");
 });
 
