@@ -271,6 +271,7 @@ test("an approval open when the app quits is asked again once and only a new car
   try {
     const window = await third.firstWindow();
     await selectSession(window, "Reask quit");
+    await expect(window.getByTestId("runtime-status")).toHaveCount(0);
     await sendComposer(window, "say barrier");
     await expect(window.getByText("said: barrier")).toBeVisible();
     const after = (await requests()).slice(before);
