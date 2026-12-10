@@ -41,3 +41,11 @@ The user dropped retry. Read `design.md`, sections "Decisions" and "Review fix r
 - [x] S2 Runner: revert the re-read in `refreshResults`, make `tell` async and awaited with no `notices` map, remove `briefPending`, `briefing`, `brief` and `briefFailed`, and do `startLeads` as design Decision 4. Update `endingNotice` line 4 (Decision 5) and the `deliverWithoutWaiting` doc comment. In `workflow-runner.spec.ts`, remove the four tests the design names, rewrite "a failed subtask wakes the workflow thread once", and write "a lead cut off before it has its first message fails after a restart". See the new test fail on 03eea76f's runner first. Verify both scenarios' commands and "a completed subtask counts as merged, also in a record saved before", then the whole file.
 - [x] S3 Write `apps/desktop/tests/unit/deliver-without-waiting.spec.ts` with "a message to an idle thread returns once its run started" (design "Test details"). Verify its command.
 - [x] S4 Run every "Verified by" command of the change, `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm check`. Report each result.
+
+## Review fix round 2
+
+Read `design.md`, section "Review fix round 2", and Decision 3.
+
+- [ ] T1 (finding 1 and 2): write `apps/desktop/tests/unit/workflow-delivery.spec.ts` with "a workflow message is queued, also on an idle thread" and see case 1 fail (it times out). Add `alwaysQueue` to `deliverBackgroundInstruction`, wire the workflow host's `deliver` to it, fix the `WorkflowOwnerHost.deliver` doc comment, remove `deliverWithoutWaiting` and delete `deliver-without-waiting.spec.ts`. Verify the scenario's command and the whole `workflow-runner.spec.ts`.
+- [ ] T2 (finding 3): in "a failed subtask wakes the workflow thread once", compare TASK-1.5's saved lead with the ref and path the fake start returned. Verify the scenario's command.
+- [ ] T3: run every "Verified by" command of the change, `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm check`. Report each result.

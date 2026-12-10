@@ -10,7 +10,7 @@ Before this change, a lead that ended with any outcome was saved as failed, a fa
 
 1. **A plain send waits for the whole run.** `deliverBackgroundInstruction` on an idle thread calls `driver.sendUserMessage`, which awaits pi's `session.prompt()`, which awaits the whole agent loop. Spike `/tmp/spike-deliver/spike.mjs`: a `PiSdkDriver` session with a fake model that answers after 1500 ms. `await driver.sendUserMessage(...)` resolved after 1541 ms, so at the run's end. On a running thread `deliverBackgroundInstruction` queues a follow-up and returns at once.
 2. **`ask_user` blocks the run until the user answers.** The tool runs `await ctx.ui.select(...)` (`plugins/lifecycle/extensions/lifecycle.ts`). It is offered to every thread that is not a lifecycle worker (`mayAskUser` in `plugins/lifecycle/src/ask.ts`). With 1: awaiting a plain send in the runner would stop every workflow's passes until the user answers a question in the thread it woke.
-3. **The codebase has a send that returns once the thread has the message.** `send_message_to_thread` awaits `deliverBackgroundInstruction` for a running thread (queued), and uses `launchPromptDelivery` for an idle one, which returns once the run has started or answered (`apps/desktop/electron/orchestration/app-store-orchestration.ts`). `launchPromptDelivery` rejects after 10 seconds without a start, on a `runFailed` event, or when the session closes; the send itself goes on.
+3. **A queued message starts an idle thread, and queuing returns at once.** `replaceQueuedMessages` in the supervisor (`packages/pi-sdk-driver/src/session-supervisor.ts`) ends with `startQueuedMessageWhenIdle`, which starts the first queued message on an idle thread without awaiting the run. Spike `/tmp/spike-deliver/spike4.mjs`: an idle `PiSdkDriver` session with a model that answers after 1500 ms. `replaceQueuedMessages(ref, [m1])` resolved after 12 ms and the run started. A second call with `[m1, m2]`, as an out-of-date main copy would send it, resolved after 11 ms; the transcript ended `user:one, assistant, user:two, assistant`, with no repeat of m1 (the supervisor drops IDs it already started). The driver test "a message queued after pi settled, before the app heard, starts the next turn" (`packages/pi-sdk-driver/test/queue-after-settle.test.mts`) covers the same start.
 4. **Two sends at once to one thread lose one.** Running thread: both build the queue from the same main copy, and `replaceQueuedMessages` keeps only the last list (reviewer repro). Idle thread: spike `/tmp/spike-deliver/spike2.mjs` and `spike3.mjs` sent two messages at once to an idle session; the second was refused with "Agent is already processing", also with `deliverAs: "followUp"`. One at a time is safe: `replaceQueuedMessages` resolves only after main's copy of the queue is updated (the runtime's event waits for main's `eventAck`, sent after `updateQueuedComposerMessages`).
 5. **Node patches are safe outside a pass.** `DesktopAppStore.saveWorkflows` sets `this.workflowRecords` synchronously before it writes the file. A patch reads `host.workflows()` and calls `saveWorkflows` in one synchronous step.
 6. **The lead's reason was not saved.** `set_stage` with an outcome kept the reason only in its reply. So the lifecycle must save it for the notice to quote it.
@@ -68,23 +68,13 @@ async function tell(id: string, taskId: string, ending: Ending): Promise<void> {
 
 Every call is awaited. Passes are serial, so the runner sends one message at a time to every thread (Assumption 4). `host.deliver` returns once the thread has the message (Decision 3), so no pass waits for a run (Assumption 2). A message is sent only after a saved change of status, so a later pass or a restart sends nothing again. If the app quits between the save and the send, or the workflow thread is archived, that message is lost; the board still shows the state.
 
-### 3. `host.deliver` returns once the thread has the message
+### 3. `host.deliver` puts the message on the thread's queue
 
-`apps/desktop/electron/orchestration/app-store-orchestration.ts` exports:
+`deliverBackgroundInstruction` in `apps/desktop/electron/conversation/app-store-composer.ts` gets the option `alwaysQueue?: boolean` (in its function signature and in the `ConversationOwner` interface). Its queue branch runs when `session.status === "running" || options.alwaysQueue`. The branch is unchanged: it builds the list from main's queue copy plus the new follow-up, awaits `replaceQueuedMessages`, awaits `refreshState`, and returns.
 
-```ts
-/** Sends a message to a thread and returns once it is queued or its run started, not when the run ends. It rejects when the send fails or the run does not start in time. */
-export async function deliverWithoutWaiting(store: OrchestrationOwnerHost, sessionRef: SessionRef, text: string): Promise<void> {
-  const send = () => store.deliverBackgroundInstruction(sessionRef, text, { rollbackOnError: true, deliverAs: "followUp" });
-  if (store.sessionFromState(sessionRef)?.status === "running") {
-    await send();
-    return;
-  }
-  await launchPromptDelivery(store, sessionRef, text.trim(), "thread", send);
-}
-```
+`DesktopAppStore` wires the workflow host as `deliver: (ref, text) => this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true })`. `WorkflowOwnerHost.deliver`'s doc comment: `/** Puts a message on the thread's queue and resolves once it is queued; an idle thread starts it. Never waits for a run. */`.
 
-`OrchestrationOwner` has `deliverWithoutWaiting(sessionRef, text)`. `DesktopAppStore` wires the workflow host's `deliver` to it. `WorkflowOwnerHost.deliver`'s doc comment: `/** Sends a message and resolves once the thread has it, queued or with its run started; never waits for the run to end. */`. There is no fallback for the 10-second check (see Accepted risks).
+The choice between queue and send is made in one place, after `ensureSessionReady`, and for this caller it is always "queue". So no status read can go stale, and no wait depends on a run starting (Assumption 3). There is no 10-second bound to hit.
 
 ### 4. The lead brief: wait until the lead has it, then save the lead
 
@@ -107,8 +97,8 @@ await patch(id, node.taskId, link);
 
 Why this order:
 
-- The pass waits only until the lead has its brief (Decision 3), so the next lead starts at once.
-- The lead is saved only after it has its brief. A restart before that leaves the node running with no lead, and the existing cut-off rule in `refreshResults` saves it failed and tells the workflow thread. The node never gets a second lead. No extra field or in-memory set is needed.
+- The pass waits only until the brief is queued (Decision 3), so the next lead starts at once.
+- The lead is saved only after its brief is queued. A restart before that leaves the node running with no lead, and the existing cut-off rule in `refreshResults` saves it failed and tells the workflow thread. The node never gets a second lead. No extra field or in-memory set is needed.
 - A failed brief keeps the lead link. If the lead still ends at done and not closed (for example the user typed the task into it), Decision 1 makes the node merged.
 
 ### 5. The message text
@@ -176,12 +166,12 @@ The owner's `changeWorkflow(ref, change)` reads the workflow, refuses with `A su
 
 ## Accepted risks
 
-- **A thread whose run takes more than 10 seconds to start.** `launchPromptDelivery` then rejects while the send goes on. For a brief, the subtask is saved failed and the workflow thread gets a "could not start" message, although the lead works. When that lead ends at done and not closed, Decision 1 makes the subtask merged. For a notice, the error is logged and the message still arrives. A second notice sent while that first send is still starting can be refused and lost. Both need a thread that is very slow to start. The user chose a simpler design over handling this.
+- **A queued message whose run fails to start** (for example a model sign-in error) stays in that thread's queue, and the thread shows the error. For a brief, the subtask stays running until its lead ends; the user sees the queued brief and the error in the lead thread. For a notice, the workflow thread shows it the same way.
 - **A lost notice** when the app quits between saving a result and sending its message, or when the workflow thread is archived. The board still shows the state.
 
 ## Review fix round 1
 
-Review of PR #69 at e1c7bf10, `.pi/task/review-log.md`. After the user dropped retry:
+Review of PR #69 at e1c7bf10, `.pi/task/review-log.md`. After the user dropped retry: (Round 2 below replaces `deliverWithoutWaiting` and its test with always queuing; where they differ, round 2 wins.)
 
 | Finding | Status | Fix | Proof |
 | --- | --- | --- | --- |
@@ -223,3 +213,31 @@ Simplify:
 - `apps/desktop/tests/unit/workflow-runner.spec.ts`: rewrite "a failed subtask wakes the workflow thread once" and add "a lead cut off before it has its first message fails after a restart" (Test details). Add `apps/desktop/tests/unit/deliver-without-waiting.spec.ts`.
 
 Keep as pushed: `seen` and its check (R4, 4f084477), `deliverWithoutWaiting` and its wiring in `app-store.ts` (R2), the R5 assertions that do not use retry, "a completed subtask counts as merged, also in a record saved before".
+
+## Review fix round 2
+
+Review of PR #69 at 67d3ea53, `.pi/task/review-log.md` under "## Fix round 1 at 67d3ea53". All three findings are accepted.
+
+| Finding | Status | Fix | Proof |
+| --- | --- | --- | --- |
+| 1. `deliverWithoutWaiting` reads the status before the composer decides how to send, so a thread that settles during readiness makes a pass wait for a whole turn, and one that starts makes a queued message count as failed | Accepted. Both repros in `/tmp/pi-pr69-review.K3h8CN/round1/delivery-races.cjs` fail at 67d3ea53. | Remove `deliverWithoutWaiting`. Always queue: Decision 3. The composer is the only place that decides, and for workflow messages it never sends a fresh prompt, so there is no turn to wait on and no run start to detect. | "a workflow message is queued, also on an idle thread"; "leads start in their own worktrees and nest under the workflow" (the brief arrives as the lead's first user message through the real queue) |
+| 2. The idle-delivery test cannot tell "resolved once the run started" from "resolved at once" | Accepted. The guarantee it tests is gone with finding 1's fix. | The new, simpler guarantee is "resolves once queued, never sends a fresh prompt". Its test fakes `sendUserMessage` as never resolving and checks it is never called, so a mutant that sends instead of queuing hangs or fails. | "a workflow message is queued, also on an idle thread" |
+| 3. "TASK-1.5 keeps its lead" is checked with `toBeDefined` | Accepted. | Compare the saved lead with the ref and path the fake `startLead` returned. Test-only. | "a failed subtask wakes the workflow thread once" |
+
+### Changes to the code at 67d3ea53
+
+Remove:
+
+- `apps/desktop/electron/orchestration/app-store-orchestration.ts`: `deliverWithoutWaiting` (the function at line 1363 with its doc comment), its line in the `OrchestrationOwner` interface (156) and its line in `createOrchestrationOwner` (211). `launchPromptDelivery` stays: `create_child_thread` and `send_message_to_thread` use it.
+- `apps/desktop/tests/unit/deliver-without-waiting.spec.ts`: delete the file.
+
+Change:
+
+- `apps/desktop/electron/conversation/app-store-composer.ts`: add `readonly alwaysQueue?: boolean` to the options of `deliverBackgroundInstruction` (the `ConversationOwner` interface at line 207 and the function at line 819), and change the branch condition to `if (session.status === "running" || options.alwaysQueue)`.
+- `apps/desktop/electron/application/app-store.ts` line 905: `deliver: (ref, text) => this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true })`.
+- `apps/desktop/electron/workflows/app-store-workflows.ts`: the doc comment of `WorkflowOwnerHost.deliver` as in Decision 3.
+- `apps/desktop/tests/unit/workflow-runner.spec.ts`, "a failed subtask wakes the workflow thread once": keep the path the fake `startLead` returns for TASK-1.5 in a variable `leadPath`, and replace `expect(nodes[3]!.lead).toBeDefined()` with `expect(nodes[3]!.lead).toEqual({ workspaceId: "ws", sessionId: "lead-1.5", path: leadPath })`.
+
+Add:
+
+- `apps/desktop/tests/unit/workflow-delivery.spec.ts`, test "a workflow message is queued, also on an idle thread". Build the conversation owner with `createConversationOwner`, with a fake store in the style of `apps/desktop/tests/unit/archived-thread-delivery.spec.ts`: `ensureSessionReady` resolves; `sessionFromState` returns `{ status: "idle", updatedAt: "t", title: "t" }`; `recordUserMessageRecency` and `refreshState` resolve; `getQueuedComposerMessages` returns `[]`; `driver.sendUserMessage` counts calls and returns a promise that never resolves; `driver.replaceQueuedMessages` records its list and resolves. Cast the fake to the host type. Case 1: `await owner.deliverBackgroundInstruction(ref, "Workflow notice", { alwaysQueue: true })` resolves (give the expect a 2-second timeout); the recorded list's last entry has text "Workflow notice" and mode "followUp"; the `sendUserMessage` count is 0. Case 2: a second owner whose `replaceQueuedMessages` rejects with `new Error("session closed")`; expect the delivery to reject with a message that contains "session closed". Before the fix, case 1 hangs on the never-resolving `sendUserMessage`.

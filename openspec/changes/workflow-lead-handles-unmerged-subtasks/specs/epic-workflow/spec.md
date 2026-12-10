@@ -65,13 +65,14 @@ When the runner saves a subtask as failed, or as merged because its lead ended w
 
 ### Requirement: The runner does not wait for a lead's first run
 
-The runner SHALL wait for a new lead's first message only until the lead has it, queued or with its run started, and never until that run ends. It SHALL save the lead on the subtask only after that wait. When the lead does not get the message, the subtask SHALL be saved failed with its lead, and the workflow thread SHALL be told as for any lead that could not start. A subtask cut off by a restart before its lead was saved SHALL fail as a cut-off start, with no second lead.
+The runner SHALL put each message to a lead or the workflow thread on that thread's queue, also when it is idle, and wait only until it is queued, never for a run; an idle thread starts it. The lead SHALL be saved on the subtask only after its first message is queued. If that fails, the subtask SHALL be saved failed with its lead and the workflow thread told. A subtask cut off by a restart before its lead was saved SHALL fail as a cut-off start, with no second lead.
 
-#### Scenario: A message to an idle thread returns once its run started
+#### Scenario: A workflow message is queued, also on an idle thread
 
-- **WHEN** the workflow host's delivery sends a message to an idle fake thread whose send resolves only when the test lets it, and the thread then shows the message in its transcript and its status as running; and once more to an idle fake thread whose send fails at once with "session closed"
-- **THEN** the first delivery resolves while its send is still pending, and the second rejects with an error that contains "session closed"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/deliver-without-waiting.spec.ts -g "a message to an idle thread returns once its run started"`
+- **WHEN** the conversation owner delivers a message with `alwaysQueue` to an idle fake thread whose `sendUserMessage` never resolves; and once more to an idle fake thread whose `replaceQueuedMessages` fails with "session closed"
+- **THEN** the first delivery resolves, `replaceQueuedMessages` got a list whose last entry has that text and mode followUp, and `sendUserMessage` was never called
+- **AND** the second delivery rejects with an error that contains "session closed"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-delivery.spec.ts -g "a workflow message is queued, also on an idle thread"`
 
 #### Scenario: A lead cut off before it has its first message fails after a restart
 
