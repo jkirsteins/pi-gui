@@ -91,3 +91,15 @@ test("merge readiness is refreshed only in monitor", async () => {
   );
   assert.equal(review.calls.length, 0);
 });
+
+test("the readiness check keeps a summary written while it runs", async () => {
+  const root = taskRoot("monitor");
+  writeState(root, { stage: "monitor", taskName: "ship it", summary: "old" });
+  const exec: Exec = async () => {
+    writeState(root, { ...readState(root)!, summary: "new" });
+    return { code: 0, stdout: pr({ number: 21 }), stderr: "" };
+  };
+  await refreshMergeReady(root, "ship it", "monitor", exec);
+  assert.equal(readState(root)?.summary, "new");
+  assert.equal(readState(root)?.mergeReady, true);
+});

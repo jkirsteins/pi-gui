@@ -70,10 +70,12 @@ export async function refreshMergeReady(
     { cwd: root, timeoutMs: 30_000 },
   );
   const ready = result.code === 0 && isMergeReady(result.stdout);
-  if (state.mergeReady !== ready) writeState(root, { ...state, mergeReady: ready });
+  // Read again: set_stage may have written the state while `gh` ran.
+  const latest = readState(root) ?? state;
+  if (latest.mergeReady !== ready) writeState(root, { ...latest, mergeReady: ready });
   const pr = result.code === 0 ? readPullRequest(result.stdout) : undefined;
   return {
-    name: sessionName("lead", task, stage, state.backlogTask, ready),
+    name: sessionName("lead", task, stage, latest.backlogTask, ready),
     ready,
     ...(pr ? { pr } : {}),
   };
