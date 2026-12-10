@@ -56,6 +56,7 @@ import { lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
+import { RENDER_COUNTS_ARGUMENT } from "../contracts/render-counts";
 import { lagProbeWindowArguments, startLagProbe } from "./diagnostics/lag-probe";
 import { installLagProbeIpc } from "./diagnostics/lag-probe-ipc";
 import {
@@ -237,6 +238,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     standDownTask: async (ctx) => {
       await store.initialize();
       await store.standDownTask(sessionRefFromExtensionContext(ctx));
+    },
+    pullRequests: async (ctx) => {
+      await store.initialize();
+      return store.pullRequestsForSession(sessionRefFromExtensionContext(ctx));
     },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
@@ -548,6 +553,7 @@ function createWindow(): BrowserWindow {
       additionalArguments: [
         ...windowChromeArguments(process.platform),
         ...lagProbeWindowArguments(),
+        ...(process.env.PI_APP_TEST_RENDER_COUNTS === "1" ? [RENDER_COUNTS_ARGUMENT] : []),
       ],
     },
   });
@@ -1167,6 +1173,8 @@ app
         },
         workflowOf: (caller) => store.workflowOf(caller),
         changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        answerQuestion: (caller, input) =>
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>

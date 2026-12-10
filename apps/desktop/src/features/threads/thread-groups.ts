@@ -14,6 +14,7 @@ import {
   type RecencyBucketId,
 } from "../../../contracts/thread-recency";
 import { scriptRunActivityAt, type ScriptRunRecord } from "../../../contracts/project-runs";
+import { threadCards } from "../../../contracts/workflow-cards";
 import { splitStageTitle } from "./stage-title";
 
 export interface ThreadEnvironmentMeta {
@@ -157,6 +158,7 @@ export interface ThreadSidebarModel {
 export function buildThreadSidebarModel(
   state: DesktopAppState,
   nowMs: number = Date.now(),
+  previous?: ThreadSidebarModel,
 ): ThreadSidebarModel {
   const workflowKeys = new Set(
     state.workflows.map((workflow) => `${workflow.workspaceId}:${workflow.sessionId}`),
@@ -179,7 +181,9 @@ export function buildThreadSidebarModel(
   const entries = nestThreads(
     collectThreadEntries(state).map((entry) => {
       const key = `${entry.workspaceId}:${entry.session.id}`;
-      const awaiting = (state.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0) > 0;
+      const awaiting =
+        threadCards(state, { workspaceId: entry.workspaceId, sessionId: entry.session.id }).length >
+        0;
       return {
         ...entry,
         ...(awaiting ? { awaitingAnswer: true } : {}),
@@ -187,6 +191,13 @@ export function buildThreadSidebarModel(
       };
     }),
     [...state.childThreadLinks, ...workflowLinks],
+    previous
+      ? new Map(
+          [...previous.recencyOrder, ...previous.archivedThreads].map(
+            (entry) => [sessionThreadKey(entry), entry] as const,
+          ),
+        )
+      : undefined,
   );
   const pinnedThreads = entries
     .filter((entry) => !entry.session.archivedAt && Boolean(entry.session.pinnedAt))
@@ -269,6 +280,26 @@ export function buildThreadSidebarModel(
   };
 }
 
+function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
+  const aChildren = a.children ?? [];
+  const bChildren = b.children ?? [];
+  return (
+    a.folderId === b.folderId &&
+    a.workspaceId === b.workspaceId &&
+    a.session === b.session &&
+    a.environment.kind === b.environment.kind &&
+    a.environment.label === b.environment.label &&
+    a.environment.branchName === b.environment.branchName &&
+    a.environment.detached === b.environment.detached &&
+    a.contextLabel === b.contextLabel &&
+    a.parentKey === b.parentKey &&
+    a.awaitingAnswer === b.awaitingAnswer &&
+    a.isWorkflow === b.isWorkflow &&
+    aChildren.length === bChildren.length &&
+    aChildren.every((child, index) => child === bChildren[index])
+  );
+}
+
 /**
  * Nests each child thread under its parent's row. A child stays a top-level row when
  * it is pinned or archived, its parent is archived or missing, or the saved
@@ -280,6 +311,7 @@ function nestThreads(
     ChildThreadLink,
     "parentWorkspaceId" | "parentSessionId" | "childWorkspaceId" | "childSessionId"
   >[],
+  previous?: ReadonlyMap<string, ThreadListEntry>,
 ): ThreadListEntry[] {
   const byKey = new Map(entries.map((entry) => [sessionThreadKey(entry), entry]));
   const parentOf = new Map<string, string>();
@@ -323,8 +355,10 @@ function nestThreads(
       ...(parentKey ? { parentKey } : {}),
       ...(children.length ? { children } : {}),
     };
-    built.set(key, next);
-    return next;
+    const reused = previous?.get(key);
+    const result = reused && sameEntry(reused, next) ? reused : next;
+    built.set(key, result);
+    return result;
   };
   return entries.map((entry) => build(sessionThreadKey(entry)));
 }

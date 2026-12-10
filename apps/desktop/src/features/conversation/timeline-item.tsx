@@ -23,6 +23,7 @@ import {
 } from "./annotations/annotation-markers";
 import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
 import { SentAnnotations } from "./annotations/sent-annotations";
+import { QuestionRecord } from "./question-record";
 import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";
 import { McpCardItem, type RunMcpCardAction } from "./mcp-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
@@ -109,6 +110,8 @@ export function TimelineItem({
       return <TimelineSummaryItem item={item} />;
     case "custom":
       return <TimelineCustomMessage item={item} />;
+    case "question":
+      return <QuestionRecord item={item} />;
     case "card":
       return <ExtensionCardItem card={item.card} onAction={onExtensionAction} />;
     case "shell":

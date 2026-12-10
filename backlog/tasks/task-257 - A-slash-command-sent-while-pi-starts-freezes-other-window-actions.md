@@ -1,9 +1,10 @@
 ---
 id: TASK-257
 title: A slash command sent while pi starts freezes other window actions
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-09T09:16:48Z'
+updated_date: '2026-12-10T14:04:55Z'
 labels:
   - desktop
   - runtime
@@ -34,3 +35,9 @@ Likely fix: the command waits for its thread's pi outside the shared action queu
 - [ ] #2 The waiting command still runs exactly once when pi is ready, and its thread shows that pi is starting while it waits
 - [ ] #3 A test with the runtime start gate held sends a slash command in one thread, switches to another thread, checks the switch is immediate, then releases the gate and checks the command ran once
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-10: Building the fix found a second, older freeze. Selecting a thread whose pi is starting loads its history inside the window action queue, so later actions such as opening Settings wait until pi starts. The user chose to keep this task to the slash-command fix and track that freeze in TASK-281.8. The new scenario opens Settings before it clicks the other thread. Acceptance criterion #1 (switching threads and other window actions happen at once while a command waits) is fully met only once TASK-281.8 lands.
+<!-- SECTION:NOTES:END -->

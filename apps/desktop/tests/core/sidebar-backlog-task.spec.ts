@@ -1,13 +1,21 @@
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  createSessionViaIpc,
+  getDesktopState,
   launchDesktop,
+  makeGitWorkspace,
   makeUserDataDir,
   makeWorkspace,
   seedAgentDir,
   seedNamedTextSessionFixture,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+import {
+  createBacklogFixture,
+  launchBacklogFixture,
+  writeBacklogFixture,
+} from "../helpers/backlog-fixtures";
 
 const LINKED_TITLE = "[Build] TASK-77: Fix pnpm check on jk";
 const PLAIN_TITLE = "Plain sibling thread";
@@ -73,6 +81,38 @@ test("a row without a backlog task id has no subtitle", async () => {
     expect(plainBox).not.toBeNull();
     expect(linkedBox).not.toBeNull();
     expect(plainBox!.height).toBeLessThan(linkedBox!.height);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a workspace path with a newline keeps its backlog link and shortcut badge", async () => {
+  test.skip(process.platform === "win32", "Windows folder names cannot hold a newline");
+  test.setTimeout(90_000);
+  const fixture = await createBacklogFixture();
+  const oddPath = await makeGitWorkspace("newline\nworkspace");
+  await writeBacklogFixture(oddPath, "alpha");
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [fixture.alpha, oddPath],
+  });
+  try {
+    await createSessionViaIpc(window, fixture.alpha, "[Build] TASK-2: Control title");
+    await createSessionViaIpc(window, oddPath, "[Build] TASK-2: Odd title");
+    expect((await getDesktopState(window)).selectedWorkspaceId).toBe(oddPath);
+    const control = window.locator(".session-row").filter({ hasText: "Control title" });
+    const odd = window.locator(".session-row").filter({ hasText: "Odd title" });
+    const backlogButton = (row: typeof odd) =>
+      row.getByRole("button", { name: "Open TASK-2 in Backlog" });
+    await expect(backlogButton(control)).toBeVisible();
+    const modifier = process.platform === "darwin" ? "Meta" : "Control";
+    await window.keyboard.down(modifier);
+    try {
+      await expect(control).toHaveAttribute("data-thread-shortcut", /^[0-9]+$/);
+      await expect(odd).toHaveAttribute("data-thread-shortcut", /^[0-9]+$/);
+      await expect(backlogButton(odd)).toHaveCount(1);
+    } finally {
+      await window.keyboard.up(modifier);
+    }
   } finally {
     await harness.close();
   }

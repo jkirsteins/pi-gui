@@ -1,5 +1,6 @@
 ---
 id: TASK-297
+parent_task_id: TASK-305
 title: Re-approval card shows why the approved spec changes and what changed
 status: In Progress
 assignee: []

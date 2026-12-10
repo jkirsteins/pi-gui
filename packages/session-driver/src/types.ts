@@ -3,6 +3,7 @@ import type {
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
   SessionTranscriptPin,
+  SessionTranscriptQuestion,
   SessionTranscriptShell,
 } from "./transcript.js";
 
@@ -234,6 +235,7 @@ export interface TranscriptItemAppendedEvent extends SessionEventBase {
     | SessionTranscriptCustomMessage
     | SessionTranscriptCard
     | SessionTranscriptPin
+    | SessionTranscriptQuestion
     | SessionTranscriptShell;
 }
 
@@ -357,6 +359,8 @@ export type HostUiRequest =
       readonly title: string;
       readonly options: readonly string[];
       readonly allowMultiple?: boolean;
+      /** The lifecycle's ask_user question. */
+      readonly askUser?: boolean;
       readonly timeoutMs?: number;
     }
   | {

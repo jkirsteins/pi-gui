@@ -1,6 +1,6 @@
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { isAppOwnedFlag } from "../../contracts/extension-flags";
+import { isAppOwnedFlag, WORKFLOW_LEAD_FLAG } from "../../contracts/extension-flags";
 
 export interface ResolvedExtensionFlags {
   /** Every registered flag the user set, switched-off booleans included: the workspace's next defaults. */
@@ -27,6 +27,7 @@ export function resolveExtensionFlags(
   const chosen: [string, boolean | string][] = [];
   const applied: [string, boolean | string][] = [];
   for (const [name, value] of Object.entries(requested ?? {})) {
+    if (name === WORKFLOW_LEAD_FLAG) continue;
     if (typeof value !== typeByName.get(name)) continue;
     if (!isAppOwnedFlag(name)) chosen.push([name, value]);
     if (value === true) applied.push([name, true]);
