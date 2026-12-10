@@ -32,7 +32,7 @@ Title each test exactly as the quoted name in its scenario's "Verified by" line.
   - Write `apps/desktop/tests/unit/pull-request-push.spec.ts` with "the orchestration extension pushes the thread's pull requests", and see it fail.
   - Then make the app side changes (Decision 6).
   - Verify its scenario command and `pnpm test:desktop-unit` from the worktree root.
-- [ ] S7 The app's merge card shows the pull request.
+- [x] S7 The app's merge card shows the pull request.
   - Add "the merge card shows the pull request the app tracks" to `apps/desktop/tests/core/merge-card.spec.ts` ("Simplification", Add on the app side).
   - Verify its scenario command and the whole `merge-card.spec.ts`.
 - [ ] S8 Whole checks.
