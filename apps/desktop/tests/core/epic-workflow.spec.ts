@@ -722,31 +722,36 @@ test("a lead thread shows no card and no waiting mark", async () => {
     const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
     await createNamedThread(s.window, "Other thread");
     await setSessionVisibilityOverride(s.harness, "active");
-    await emitTestSessionEvent(s.harness, {
-      type: "hostUiRequest",
-      sessionRef: lead,
-      timestamp: new Date().toISOString(),
-      request: {
-        kind: "confirm",
-        requestId: "d1",
-        title: "Approve design: A",
-        message: "Design A is ready.",
-      },
+    const ask = (request: object) =>
+      emitTestSessionEvent(s.harness, {
+        type: "hostUiRequest",
+        sessionRef: lead,
+        timestamp: new Date().toISOString(),
+        request,
+      } as never);
+    await ask({
+      kind: "confirm",
+      requestId: "d1",
+      title: "Approve design: A",
+      message: "Design A is ready.",
     });
+    await ask({ kind: "input", requestId: "r1", title: "Which region?" });
 
     const entries = async () =>
       (await readOptionalLog(notificationLogPath))
         .split("\n")
         .filter(Boolean)
         .map((line) => JSON.parse(line) as { sessionRef: SessionRef; title: string; body: string });
-    await expect
-      .poll(async () =>
-        (await entries()).filter((entry) => entry.body.includes("Approve design: A")),
-      )
-      .toHaveLength(1);
-    const [notification] = await entries();
-    expect(notification!.sessionRef).toEqual(workflowRef);
-    expect(notification!.title).toBe("Epic workflow");
+    for (const text of ["Approve design: A", "Which region?"])
+      await expect
+        .poll(async () => (await entries()).filter((entry) => entry.body.includes(text)))
+        .toHaveLength(1);
+    for (const entry of (await entries()).filter(
+      (item) => item.body.includes("Approve design: A") || item.body.includes("Which region?"),
+    )) {
+      expect(entry.sessionRef).toEqual(workflowRef);
+      expect(entry.title).toBe("Epic workflow");
+    }
     expect((await entries()).some((entry) => entry.sessionRef.sessionId === lead.sessionId)).toBe(
       false,
     );
@@ -763,10 +768,36 @@ test("a lead thread shows no card and no waiting mark", async () => {
     await expect(leadRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
     await expect(workflowRow).toHaveAttribute("data-sidebar-indicator", "waiting");
 
+    const leadDialogIds = async () => {
+      const state = await getDesktopState(s.window);
+      return (
+        state.sessionExtensionUiBySession[`${lead.workspaceId}:${lead.sessionId}`]
+          ?.pendingDialogs ?? []
+      ).map((dialog) => dialog.requestId);
+    };
+    const composer = s.window.getByTestId("composer");
+    await composer.fill("Just looking.");
+    await composer.press("Enter");
+    await expect
+      .poll(async () =>
+        ((await getSelectedTranscript(s.window))?.transcript ?? []).some(
+          (item) => (item as { text?: string }).text === "Just looking.",
+        ),
+      )
+      .toBe(true);
     await workflowRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
+    expect(await leadDialogIds()).toEqual(["d1", "r1"]);
+
     const card = s.window.locator("[data-question-card]");
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
     await card.getByTestId("extension-dialog-confirm").click();
+    const dialog = s.window.getByRole("dialog", { name: "Which region?" });
+    await dialog.getByRole("textbox").fill("eu");
+    await dialog.getByTestId("extension-dialog-submit").click();
+    await expect.poll(leadDialogIds).toEqual([]);
     await expect(workflowRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
   } finally {
     await s.harness.close();

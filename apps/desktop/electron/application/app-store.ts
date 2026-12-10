@@ -622,12 +622,15 @@ export class DesktopAppStore {
       runtimeForWorkspace: (workspaceId) => this.runtimeByWorkspace.get(workspaceId),
       initialize: () => this.initialize(),
       hasPendingQuestion: (sessionRef) =>
+        !this.isWorkflowLead(sessionRef) &&
         pendingQuestion(
           this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
         ) !== undefined,
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       closePendingQuestions: (sessionRef) =>
-        this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+        this.isWorkflowLead(sessionRef)
+          ? Promise.resolve()
+          : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -4020,11 +4023,19 @@ export class DesktopAppStore {
     this.sessionState.sessionSubscriptions.set(targetKey, unsubscribe);
   }
 
+  private isWorkflowLead(sessionRef: SessionRef): boolean {
+    return workflowLeadOf(this.state.workflows, sessionRef) !== undefined;
+  }
+
   async cancelPendingDialogsForSession(
     sessionRef: SessionRef,
     options: { readonly force?: boolean; readonly questions?: boolean } = {},
   ): Promise<void> {
     if (!options.force && !options.questions && this.shouldKeepSessionDialogs(sessionRef)) {
+      return;
+    }
+    // A lead's prompts are shown in its workflow thread, so leaving the lead's own thread closes none.
+    if (!options.force && !options.questions && this.isWorkflowLead(sessionRef)) {
       return;
     }
     const key = sessionKey(sessionRef);
