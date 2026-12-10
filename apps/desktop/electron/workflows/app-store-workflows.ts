@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
+import {
+  changePlan,
+  type PlanChange,
+  type PlanChangeResult,
+  type WorkflowNode,
+  type WorkflowRecord,
+} from "../../contracts/workflows";
 import { readBase, readState } from "../../../../plugins/lifecycle/src/state";
 import { nextStarts, subtaskResult } from "./workflow-scheduler";
 
@@ -214,5 +220,22 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       return host.saveWorkflows([...host.workflows(), workflow]).then(() => true);
     },
     hasWorkflow,
+    /** Checks and saves the change in one synchronous step, against the workflow as it is now. */
+    changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {
+      const workflow = host
+        .workflows()
+        .find(
+          (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
+        );
+      if (!workflow)
+        return Promise.resolve({ saved: false, reason: "This thread runs no workflow." });
+      const nodes = changePlan(workflow.nodes, change);
+      if (typeof nodes === "string") return Promise.resolve({ saved: false, reason: nodes });
+      return host
+        .saveWorkflows(
+          host.workflows().map((entry) => (entry === workflow ? { ...entry, nodes } : entry)),
+        )
+        .then(() => ({ saved: true as const }));
+    },
   };
 }

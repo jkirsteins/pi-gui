@@ -1165,7 +1165,8 @@ app
           if (!result.ok) throw new Error(result.message);
           return result.value;
         },
-        hasWorkflow: (caller) => store.hasWorkflow(caller),
+        workflowOf: (caller) => store.workflowOf(caller),
+        changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>

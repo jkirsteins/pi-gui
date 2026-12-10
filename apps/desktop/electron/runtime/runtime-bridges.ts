@@ -9,6 +9,7 @@ import {
   type ScheduledTaskRuntimeBridge,
   type ScheduledTaskToolUpdate,
 } from "../scheduled-tasks/scheduled-task-runtime";
+import type { PlanChange } from "../../contracts/workflows";
 import type { WorkflowRuntimeBridge } from "../workflows/workflow-runtime";
 
 /** What a runtime knows about the thread a tool runs in: main resolves the rest. */
@@ -88,8 +89,9 @@ export function createRuntimeWorkflowBridge(callMain: CallMain): WorkflowRuntime
   return {
     loadBacklog: (_caller, ctx) =>
       callMain("workflows.loadBacklog", [callerThreadOf(ctx)]) as never,
-    hasWorkflow: (_caller, ctx) =>
-      callMain("workflows.hasWorkflow", [callerThreadOf(ctx)]) as never,
+    workflowOf: (_caller, ctx) => callMain("workflows.workflowOf", [callerThreadOf(ctx)]) as never,
+    changeWorkflow: (_caller, change, ctx) =>
+      callMain("workflows.change", [callerThreadOf(ctx), change]) as never,
     approve: (_caller, workflow, ctx) =>
       callMain("workflows.approve", [callerThreadOf(ctx), workflow]) as never,
   };
@@ -179,7 +181,11 @@ export function createWorkflowHostHandlers(
   };
   return {
     "workflows.loadBacklog": ([caller]) => bridge.loadBacklog(...resolve(caller)),
-    "workflows.hasWorkflow": ([caller]) => bridge.hasWorkflow(...resolve(caller)),
+    "workflows.workflowOf": ([caller]) => bridge.workflowOf(...resolve(caller)),
+    "workflows.change": ([caller, change]) => {
+      const [ref, ctx] = resolve(caller);
+      return bridge.changeWorkflow(ref, change as PlanChange, ctx);
+    },
     "workflows.approve": ([caller, workflow]) => {
       const [ref, ctx] = resolve(caller);
       return bridge.approve(ref, workflow as never, ctx);
