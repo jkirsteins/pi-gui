@@ -31,6 +31,10 @@ export interface Options {
   plan?: string;
   /** Files written into the worktree, by relative path. */
   files?: Record<string, string>;
+  /** Flag values returned by `getFlag`, on top of the task kind. */
+  flags?: Record<string, unknown>;
+  /** Picks the answer of a `select` card; the first option by default. */
+  select?: (title: string, options: string[]) => string | undefined;
 }
 
 export const PASS = '{"pass":true,"failures":[]}';
@@ -105,7 +109,7 @@ export function harness(options: Options = {}) {
   const handlers = new Map<string, Handler[]>();
   const tools = new Map<string, Tool>();
   const messages: unknown[] = [];
-  const flags: Record<string, unknown> = { "pi-gui-task-kind": options.flag };
+  const flags: Record<string, unknown> = { "pi-gui-task-kind": options.flag, ...options.flags };
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -121,6 +125,8 @@ export function harness(options: Options = {}) {
     unregisterMcpServer: () => {},
   };
   const asked: { title: string; message: string; options: { signal?: unknown; tabs?: unknown } }[] =
+    [];
+  const selected: { title: string; options: string[]; opts: { askUser?: boolean } | undefined }[] =
     [];
   const prompts: string[] = [];
   const role = options.role ?? "lead";
@@ -158,6 +164,10 @@ export function harness(options: Options = {}) {
         asked.push({ title, message, options: opts });
         return (options.confirm ?? (() => true))(title, message);
       },
+      select: async (title: string, choices: string[], opts?: { askUser?: boolean }) => {
+        selected.push({ title, options: choices, opts });
+        return options.select ? options.select(title, choices) : choices[0];
+      },
     },
   };
 
@@ -182,6 +192,7 @@ export function harness(options: Options = {}) {
     root,
     main,
     asked,
+    selected,
     prompts,
     messages,
     write,

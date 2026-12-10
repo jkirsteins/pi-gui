@@ -29,6 +29,8 @@ export interface TaskState {
   archiveOffer?: "kept";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
   mergeReady?: boolean;
+  /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
+  autoMergeSent?: number;
 }
 export interface Checkout {
   /** Top folder of this checkout. */
@@ -78,6 +80,9 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
+      ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0
+        ? { autoMergeSent: raw.autoMergeSent as number }
+        : {}),
     };
   } catch {
     return undefined;
