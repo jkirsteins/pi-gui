@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   DesktopAppState,
   SessionExtensionDialogRecord,
@@ -209,9 +209,22 @@ function WorkflowBoard({
   const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [hoveredTask, setHoveredTask] = useState<string | null>(null);
   const [focusedTask, setFocusedTask] = useState<string | null>(null);
-  const activeTask = hoveredTask ?? focusedTask;
   const { nodes } = workflow;
   const steps = workflowSteps(nodes);
+  const isExpanded = (step: readonly WorkflowNodeView[], number: number) =>
+    toggled.get(number) ?? !step.every((node) => node.status === "merged");
+  const shownTasks = new Set(
+    steps.flatMap((step, index) =>
+      isExpanded(step, index + 1) ? step.map((node) => node.taskId) : [],
+    ),
+  );
+  // A row that unmounts (its step collapsed) gets no blur or mouse leave.
+  const activeTask =
+    [hoveredTask, focusedTask].find((id) => id !== null && shownTasks.has(id)) ?? null;
+  useEffect(() => {
+    if (hoveredTask !== null && !shownTasks.has(hoveredTask)) setHoveredTask(null);
+    if (focusedTask !== null && !shownTasks.has(focusedTask)) setFocusedTask(null);
+  });
   const related = activeTask ? relatedTasks(activeTask, nodes) : null;
   const relationOf = (taskId: string) =>
     !related
@@ -288,7 +301,7 @@ function WorkflowBoard({
           const number = index + 1;
           const done = step.filter((node) => node.status === "merged").length;
           const complete = done === step.length;
-          const expanded = toggled.get(number) ?? !complete;
+          const expanded = isExpanded(step, number);
           const shared = sharedBlockers(step, nodes);
           return (
             <li

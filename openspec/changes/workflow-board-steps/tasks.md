@@ -59,3 +59,34 @@ Scenario text changes for the lead to take to design (the spec is not edited her
 - RF1.2: new scenario "Step toggles belong to one workflow" under the same requirement.
 - RF1.4 and RF1.5: "Board steps" gets more THEN lines.
 - RF1.1 and RF1.6: "Board highlights related rows" gets a new WHEN step and more THEN lines.
+
+## Review fix round 2
+
+Findings from the review of the round 1 fixes at cdb74ba8. Both are accepted. RF2.1 adds a new scenario, "Highlight clears when its row's step collapses" (wording below). Build it only after the lead brings that text back from design. RF2.2 changes only the test, because the scenario already says the hint is "inside its toggle".
+
+- [x] RF2.1 (stale highlight after a row unmounts) A row that unmounts because its step auto-collapsed gets no React blur or mouse leave event, so `hoveredTask` and `focusedTask` keep its ID. Fix in `WorkflowBoard` in `apps/desktop/src/features/workflows/workflow-board.tsx`:
+  - Add `const isExpanded = (step: readonly WorkflowNodeView[], number: number) => toggled.get(number) ?? !step.every((node) => node.status === "merged");` after `const steps = workflowSteps(nodes);`. Use it in the step loop in place of the inline `toggled.get(number) ?? !complete`.
+  - Add `const shownTasks = new Set(steps.flatMap((step, index) => (isExpanded(step, index + 1) ? step.map((node) => node.taskId) : [])));`.
+  - Replace `const activeTask = hoveredTask ?? focusedTask;` with `const activeTask = [hoveredTask, focusedTask].find((id) => id !== null && shownTasks.has(id)) ?? null;`. A row that is not rendered then never highlights, from the first render after it disappears.
+  - Add `useEffect(() => { if (hoveredTask !== null && !shownTasks.has(hoveredTask)) setHoveredTask(null); if (focusedTask !== null && !shownTasks.has(focusedTask)) setFocusedTask(null); });` with no dependency array. This drops a stale ID, so it does not come back when the user expands the step again while the pointer is on the step header.
+
+  Test: new test "highlight clears when its row's step collapses" in `apps/desktop/tests/core/epic-workflow.spec.ts`, with `test.setTimeout(240_000)`, using `setupSteps()`:
+  1. `await stepToggle(w, 2).focus(); await w.keyboard.press("Tab");` then expect `row(w, "TASK-1.2")` to be focused. Hover it, and expect it to have `data-relation="self"`.
+  2. Merge the leads one after another, because concurrency is 1 and `nextStarts` goes by ordinal: `finishLead(s, "TASK-1.2")`, `tickWorkflows(s.harness)`, poll until `leadOf(..., "TASK-1.3")` is set; `finishLead(s, "TASK-1.3")`, tick, poll until `leadOf(..., "TASK-1.4")` is set; `finishLead(s, "TASK-1.4")`, tick.
+  3. Expect `stepToggle(w, 2)` to have `aria-expanded="false"` and `row(w, "TASK-1.2")` to have count 0. Hover the heading "Workflow: TASK-1". Expect `w.locator('[data-testid="workflow-row"][data-relation]')` to have count 0, and `workflow-board` not to have the attribute `data-highlighting`.
+  4. Click `stepToggle(w, 2)`. Expect it to have `aria-expanded="true"` and `row(w, "TASK-1.2")` to have count 1. Expect the same `[data-relation]` locator to have count 0 again.
+
+  Before the fix, step 3 fails, because the stale IDs keep `data-relation` on the remaining rows; this is the reviewer's probe. With only the `shownTasks` filter and no effect, step 4 fails, because the stale hovered ID highlights TASK-1.2 again.
+
+- [x] RF2.2 (hint containment checks only Y) In "board steps" in `epic-workflow.spec.ts`, in the 260 px block:
+  - Take the hint from the toggle: `const hint = toggle(3).locator(".workflow-board__hint")`. Expect it to be visible and `toHaveText("after TASK-1.2")`.
+  - Also read `const boardBox = (await w.getByTestId("workflow-board").boundingBox())!`.
+  - Keep the three Y checks, and add these X checks: `hintBox.x >= toggleBox.x`; `hintBox.x + hintBox.width <= toggleBox.x + toggleBox.width`; `toggleBox.x + toggleBox.width <= boardBox.x + boardBox.width`.
+
+  No product code changes. The reviewer's probe moves the hint to x=356 while the toggle ends at x=228, so the second X check fails against it.
+
+- [x] RF2.3 Run every test in `apps/desktop/tests/core/epic-workflow.spec.ts` and `apps/desktop/tests/unit/workflow-order.spec.ts`, `openspec validate workflow-board-steps --strict` and `pnpm check`, and verify they pass.
+
+Refuted findings: none.
+
+Scenario text change for the lead to take to design (the spec is not edited here): RF2.1 adds the scenario "Highlight clears when its row's step collapses" under "Hover or focus shows a subtask's related rows". RF2.2 changes no scenario text.

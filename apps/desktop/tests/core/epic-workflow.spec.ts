@@ -794,3 +794,40 @@ test("step toggles belong to one workflow", async () => {
     await s.server.close();
   }
 });
+
+test("highlight clears when its row's step collapses", async () => {
+  test.setTimeout(240_000);
+  const s = await setupSteps();
+  const w = s.window;
+  try {
+    await stepToggle(w, 2).focus();
+    await w.keyboard.press("Tab");
+    await expect(row(w, "TASK-1.2")).toBeFocused();
+    await row(w, "TASK-1.2").hover();
+    await expect(row(w, "TASK-1.2")).toHaveAttribute("data-relation", "self");
+
+    await finishLead(s, "TASK-1.2");
+    await tickWorkflows(s.harness);
+    await expect.poll(async () => leadOf(await getDesktopState(w), "TASK-1.3")).toBeTruthy();
+    await finishLead(s, "TASK-1.3");
+    await tickWorkflows(s.harness);
+    await expect.poll(async () => leadOf(await getDesktopState(w), "TASK-1.4")).toBeTruthy();
+    await finishLead(s, "TASK-1.4");
+    await tickWorkflows(s.harness);
+
+    const related = w.locator('[data-testid="workflow-row"][data-relation]');
+    await expect(stepToggle(w, 2)).toHaveAttribute("aria-expanded", "false");
+    await expect(row(w, "TASK-1.2")).toHaveCount(0);
+    await w.getByRole("heading", { name: "Workflow: TASK-1" }).hover();
+    await expect(related).toHaveCount(0);
+    await expect(w.getByTestId("workflow-board")).not.toHaveAttribute("data-highlighting");
+
+    await stepToggle(w, 2).click();
+    await expect(stepToggle(w, 2)).toHaveAttribute("aria-expanded", "true");
+    await expect(row(w, "TASK-1.2")).toHaveCount(1);
+    await expect(related).toHaveCount(0);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
