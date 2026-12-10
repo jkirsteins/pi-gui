@@ -368,6 +368,18 @@ test("a task lead shows its task, stage and pull requests", async () => {
   const { rig, project, lead } = await startTaskRig("task-summary-lead");
   const { window } = rig;
   try {
+    const label = "A different checkout label";
+    await window.evaluate(
+      ([id, name]) => globalThis.window.piApp!.renameWorkspace(id!, name!),
+      [lead.workspaceId, label],
+    );
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces.find((entry) => entry.id === lead.workspaceId)
+            ?.name,
+      )
+      .toBe(label);
     const state = await getDesktopState(window);
     const workspace = state.workspaces.find((entry) => entry.id === lead.workspaceId)!;
     expect(workspace.kind).toBe("worktree");
@@ -376,6 +388,7 @@ test("a task lead shows its task, stage and pull requests", async () => {
     );
     expect(record?.branchName).toMatch(/^pi\/ship-it-/);
     expect(record?.name).toBeTruthy();
+    expect(record?.name).not.toBe(label);
     await expect
       .poll(
         async () =>
