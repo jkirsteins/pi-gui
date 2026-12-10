@@ -1,22 +1,35 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { readState, writeState } from "../src/state.ts";
 
-type GhReply = { state: "OPEN" | "MERGED" | "CLOSED" } | "none" | "auth";
+type GhReply =
+  | { state: "OPEN" | "MERGED" | "CLOSED"; number?: number; title?: string; url?: string }
+  | "none"
+  | "auth";
 
-function ghScript(gh: GhReply, delay = false): string {
+function ghScript(gh: GhReply, log: string, delay = false): string {
   return (
+    `echo "$@" >> "${log}"\n` +
     (delay ? "sleep 1\n" : "") +
     (gh === "none"
       ? `echo 'no pull requests found for branch "pi/drop"' >&2\nexit 1`
       : gh === "auth"
         ? `echo 'gh: To get started with GitHub CLI, please run: gh auth login' >&2\nexit 1`
-        : `echo '{"state":"${gh.state}"}'`)
+        : `echo '${JSON.stringify(gh)}'`)
   );
 }
 
@@ -34,7 +47,8 @@ async function setup(gh: GhReply, taskName = "drop it") {
   writeState(wt, { stage: "build", taskName });
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-gh-")));
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\n${ghScript(gh)}\n`);
+  const ghLog = join(bin, "calls.log");
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\n${ghScript(gh, ghLog)}\n`);
   chmodSync(join(bin, "gh"), 0o755);
 
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
@@ -95,8 +109,11 @@ async function setup(gh: GhReply, taskName = "drop it") {
     call,
     name: () => name,
     setGh: (reply: GhReply, delay = false) => {
-      writeFileSync(join(bin, "gh"), `#!/bin/sh\n${ghScript(reply, delay)}\n`);
+      writeFileSync(join(bin, "gh"), `#!/bin/sh\n${ghScript(reply, ghLog, delay)}\n`);
     },
+    ghCalls: (): string[] =>
+      existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter(Boolean) : [],
+    clearGhCalls: () => rmSync(ghLog, { force: true }),
     done: () => {
       process.env.PATH = oldPath;
     },
@@ -302,10 +319,40 @@ test("a summary is stored at done and replaced at the current stage", async () =
       outcome: "completed",
       summary: "Found the cause.",
     });
+    assert.equal(t.ghCalls().length, 1, "first call");
+
+    t.setGh("auth");
+    t.clearGhCalls();
+    const refresh = await t.call({ stage: "done", outcome: "completed", summary: "Newer." });
+    assert.match(refresh, /Stage is now done/);
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      outcome: "completed",
+      summary: "Newer.",
+    });
+    assert.equal(t.ghCalls().length, 0, "second call");
+
+    await t.call({ stage: "done", outcome: "closed", reason: "why", summary: "Closed." });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      outcome: "completed",
+      summary: "Newer.",
+    });
+    assert.equal(t.ghCalls().length, 1, "third call");
+
+    t.clearGhCalls();
+    writeState(t.wt, { stage: "done", taskName: "drop it", summary: "old" });
+    const merged = await t.call({ stage: "done", summary: "new" });
+    assert.match(merged, /Stage is now done/);
+    assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it", summary: "new" });
+
     writeState(t.wt, { stage: "monitor", taskName: "drop it", summary: "old" });
     const reply = await t.call({ stage: "monitor", summary: "new" });
     assert.match(reply, /Stage is now monitor/);
     assert.deepEqual(readState(t.wt), { stage: "monitor", taskName: "drop it", summary: "new" });
+    assert.equal(t.ghCalls().length, 0, "fourth and fifth calls");
   } finally {
     t.done();
   }
@@ -329,6 +376,7 @@ test("a missing, blank, too long or misplaced summary is refused", async () => {
       const reply = await t.call(c.params);
       for (const re of c.reply) assert.match(reply, re);
       assert.equal(t.emitted.length, 0);
+      assert.deepEqual(t.ghCalls(), []);
       assert.deepEqual(readState(t.wt), { stage: "build", taskName: "drop it" });
     }
     await t.call({ ...base, summary: "x".repeat(800) });

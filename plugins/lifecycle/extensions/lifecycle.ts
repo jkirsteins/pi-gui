@@ -997,12 +997,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         },
         reason: {
           type: "string",
-          description: "Why the task ended without merging. Required with an outcome.",
+          description:
+            "Why the task ended without merging. Required with an outcome, except when the call repeats the task's current outcome at done to refresh the summary.",
         },
         summary: {
           type: "string",
           description:
-            'Short recap for the user, shown under the merge card (stage "monitor") and the archive card (stage "done"): what the task achieved, and every backlog change made or still to come. Markdown, at most 800 characters. Required with stage "monitor" and "done". A call at the current stage replaces it without running a gate.',
+            'Short recap for the user, shown under the merge card (stage "monitor") and the archive card (stage "done"): what the task achieved, and every backlog change made or still to come. Markdown, at most 800 characters. Required with stage "monitor" and "done". To replace it, call set_stage at the current stage; at done, pass the same outcome as before (none for a merged task). Such a call runs no gate and needs no reason.',
         },
       },
       required: ["stage"],
@@ -1163,12 +1164,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (target !== "done")
         return text('An outcome goes only with stage "done". The task state is unchanged.');
       const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-      if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
-      const gate = await closable(root, nodeExec);
-      if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
-      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      // Repeating the stored outcome at done only refreshes the summary.
+      const refresh = current.stage === "done" && current.outcome === input.outcome;
+      if (!refresh) {
+        if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
+        const gate = await closable(root, nodeExec);
+        if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+        if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      }
       next.outcome = input.outcome;
-      endingReason = reason;
+      if (reason) endingReason = reason;
     } else {
       const skip = transitionError(current.stage, target);
       if (skip) return text(skip);
