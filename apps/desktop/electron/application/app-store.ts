@@ -628,6 +628,7 @@ export class DesktopAppStore {
           this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
         ) !== undefined,
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
+      runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
       closePendingQuestions: (sessionRef) =>
         this.isWorkflowLead(sessionRef)
           ? Promise.resolve()
@@ -1567,25 +1568,13 @@ export class DesktopAppStore {
   async submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly draftAtSend?: string },
+    options?: { readonly deliverAs?: "steer" | "followUp" },
   ): Promise<DesktopAppState> {
     return this.conversationOwner.submitComposer(sessionRef, textInput, options);
   }
 
   composerSubmitNeedsSenderView(sessionRef: SessionRef | undefined, textInput: string): boolean {
     return this.conversationOwner.composerSubmitNeedsSenderView(sessionRef, textInput);
-  }
-
-  composerDraftFor(sessionRef: SessionRef): string {
-    return this.conversationOwner.composerDraftFor(sessionRef);
-  }
-
-  waitForComposerCommands(
-    sessionRef: SessionRef | undefined,
-    textInput: string,
-    draftAtSend: string | undefined,
-  ): Promise<void> {
-    return this.conversationOwner.waitForComposerCommands(sessionRef, textInput, draftAtSend);
   }
 
   async runExtensionCommand(sessionRef: SessionRef, command: string): Promise<DesktopAppState> {

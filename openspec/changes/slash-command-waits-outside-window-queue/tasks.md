@@ -1,55 +1,49 @@
-## 1. Test first
+## 1. Revert the wait-outside-the-queue code
 
-- [x] 1.1 In `apps/desktop/tests/core/runtime-process.spec.ts`, after the test "a slash command sent while pi starts runs once it is ready", add the test "window actions work while a slash command waits for pi to start". Copy that test's setup. In the first rig, create threads "Wait B" and then "Wait A" with `createNamedThread`, so "Wait A" is selected at relaunch. Relaunch with `PI_APP_TEST_RUNTIME_START_GATE` held.
-- [x] 1.2 In the test: expect the header to show "Wait A". Fill the composer with `/record-run` and press Enter. Expect `status(rig.window)` to contain "Starting pi...". Press `desktopShortcut(",")` and expect `settings-surface` to be visible with `{ timeout: 5_000 }`. Press Escape to close Settings. Click "Wait B" with `clickSession` (import it from `../helpers/electron-app`) and expect `.chat-header__title` to have the text "Wait B" with `{ timeout: 5_000 }`. Expect `existsSync(startGate)` to be true and `runs()` to be 0. Settings opens before B is selected because selecting B holds the queue until pi starts (TASK-281.8, out of scope).
-- [x] 1.3 Then remove the gate file. `expect.poll(runs).toBe(1)`. Select "Wait A" with `selectSession`, expect `status(rig.window)` to have count 0, and expect `runs()` to be 1.
-- [x] 1.4 Run the new test and confirm it fails at the 5 second header check before the fix.
+- [x] 1.1 Run `git fetch origin` and `git merge origin/jk` (no rebase). Then restore the files this branch changed from `origin/jk`: `git checkout origin/jk -- apps/desktop/electron/application/app-store.ts apps/desktop/electron/conversation/app-store-composer.ts apps/desktop/electron/ipc/register-desktop-ipc.ts apps/desktop/src/features/conversation/hooks/use-session-composer.tsx apps/desktop/tests/core/runtime-process.spec.ts`. This removes `waitForComposerCommands`, `draftAtSend`, `composerDraftFor`, `keepComposerDraft`, the renderer thread guard, the IPC handler change and the 4 extra tests. Check with `git diff origin/jk -- apps/desktop` that only OpenSpec files differ.
 
-## 2. Wait outside the window queue
+## 2. Test first
 
-- [x] 2.1 In `apps/desktop/electron/conversation/app-store-composer.ts`, add `waitForComposerCommands(sessionRef: SessionRef | undefined, textInput: string): Promise<void>` to the owner interface and its implementation, next to `composerSubmitNeedsSenderView`. It awaits `store.ensureSessionReady(sessionRef, { refreshCommands: true })` only when: `sessionRef` is set, `textInput.trim()` starts with "/", `store.sessionFromState(sessionRef)` is set, `store.mcpSendBlock(sessionRef)` returns nothing, and `store.conversationState.sessionCommandsBySession.has(sessionKey(sessionRef))` is false. Otherwise it returns at once.
-- [x] 2.2 In `apps/desktop/electron/application/app-store.ts`, add `waitForComposerCommands` next to `composerSubmitNeedsSenderView`, delegating to `this.conversationOwner`.
-- [x] 2.3 In `apps/desktop/electron/ipc/register-desktop-ipc.ts`, add `"waitForComposerCommands"` to the picked conversation owner methods. In the `submitComposer` handler, after `noteSend`, make the handler async: `await owners.conversation.waitForComposerCommands(target, text);`, then choose `run` or `immediate` with `composerSubmitNeedsSenderView` as today. Update the comment above the dispatch: it waits for the thread's commands outside the queue, so the choice is made with known commands.
-- [x] 2.4 Leave `submitComposerToSession` and `composerSubmitNeedsSenderView` unchanged.
+- [x] 2.1 In `apps/desktop/tests/core/runtime-process.spec.ts`, rename the test "a slash command sent while pi starts runs once it is ready" to "a slash command sent while pi starts is kept until pi is ready". Keep its setup (thread "Command A", relaunch with `PI_APP_TEST_RUNTIME_START_GATE` held).
+- [x] 2.2 Its body, after the header shows "Command A":
+  - Read `const aId = await sessionIdOf(rig.window, "Command A")`.
+  - Fill the composer with `/record-run` and press Enter.
+  - Expect `status(rig.window)` to contain "Starting pi...".
+  - Expect the composer to have the value "/record-run".
+  - Expect `rig.window.getByTestId("composer-error-banner")` to contain "Send the command again".
+  - Press `desktopShortcut(",")` and expect `settings-surface` visible with `{ timeout: 5_000 }`. Press Escape.
+  - Expect `existsSync(startGate)` to be true and `runs()` to be 0.
+  - Remove the gate file. Expect `status(rig.window)` to have count 0.
+  - Focus the composer and press Enter. `expect.poll(runs).toBe(1)`.
+  - Find A's family pid with `(await processes(rig.harness)).find((p) => p.kind === "family" && p.family.endsWith("::" + aId))`. Expect the trimmed content of `command-runs.log` to equal `run <that pid>`.
+  - Expect the composer value "".
+- [x] 2.3 Run it on the restored code and confirm it fails: on `jk` the composer is empty after the first Enter.
 
-## 3. Verify
+## 3. Refuse until pi is ready
 
-- [x] 3.1 Run the new test and confirm it passes: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "window actions work while a slash command waits for pi to start"`.
-- [x] 3.2 Run the existing checks that cover this path and confirm they pass: the tests "a slash command sent while pi starts runs once it is ready", "the window keeps reacting while an extension blocks its family's process" and "another family's thread streams a reply while one family is blocked" in the same spec file, and `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-submit-dispatch.spec.ts`.
-- [x] 3.3 Run the repository baseline checks from `docs/ci-baseline.md` (typecheck and lint) for `apps/desktop`.
+- [x] 3.1 In `apps/desktop/electron/runtime/runtime-families.ts`, add `acceptsCommands(ref: SessionRef): boolean` to `RuntimeRouter`, next to `statusOf`. It returns true only when `this.families.get(this.familyKeyOf(ref))?.state` is `"ready"` or `"busy"`.
+- [x] 3.2 In `apps/desktop/electron/conversation/app-store-composer.ts`, add `runtimeAcceptsCommands(sessionRef: SessionRef): boolean` to the `ComposerStore` interface. In `apps/desktop/electron/application/app-store.ts`, where the composer store object is built (next to `mcpSendBlock`), add `runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef)`.
+- [x] 3.3 In `submitComposer` in `app-store-composer.ts`, right after the MCP-block `if`, add:
+  ```ts
+  // A slash command needs the thread's commands from a ready pi. Refuse it instead of waiting,
+  // so it never holds the window queue; the text stays for the user to send again.
+  if (text.startsWith("/") && !store.runtimeAcceptsCommands(sessionRef)) {
+    store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
+    return store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
+  }
+  ```
+  Define `const SLASH_COMMAND_BEFORE_READY_ERROR = "pi is not ready yet. Send the command again once it is.";` near `SHELL_FROM_AGENT_ERROR`.
+- [x] 3.4 Run the test from 2.1 and confirm it passes.
 
-## Review fix round 1
+## 4. Verify
 
-All new tests go in `apps/desktop/tests/core/runtime-process.spec.ts`, after the test "window actions work while a slash command waits for pi to start". They reuse its setup: a first rig creates "<Name> B" then "<Name> A" with `createNamedThread`, and a second rig relaunches with `PI_APP_TEST_RUNTIME_START_GATE` held (or, for R1.1, starts with the gate file absent). Use the existing helpers `processes`, `sessionIdOf`, `status`, `clickSession`, `selectSession`, `getDesktopState` and `desktopShortcut`. Reference scratch versions of R1.1 to R1.3 are in `/tmp/pi-pr79-review.thrYN9/review.spec.ts`. Write each test first and confirm it fails on head 1eb897f1 for the reason given.
+- [x] 4.1 Rerun in `runtime-process.spec.ts`: "new thread shows Starting pi and starts the thread once pi is ready", "opening a thread shows Starting pi until its runtime is ready", "the window keeps reacting while an extension blocks its family's process", and `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-submit-dispatch.spec.ts apps/desktop/tests/unit/runtime-families.spec.ts`.
+- [x] 4.2 Run typecheck, lint and prettier for `apps/desktop` as in `docs/ci-baseline.md`.
 
-- [x] R1.1 Wait for the thread's runtime on every slash command, not only when its commands are unknown (finding 1: cached commands survive a crash).
-  - In `apps/desktop/electron/conversation/app-store-composer.ts`, `waitForComposerCommands`: remove the condition `store.conversationState.sessionCommandsBySession.has(sessionKey(sessionRef))`. Keep the other conditions. It now always awaits `store.ensureSessionReady(sessionRef, { refreshCommands: true })` for a user "/" submit. `refreshSessionCommands` calls `driver.getSessionCommands`, which needs the live runtime, so the wait ends only when the replacement process is ready. When the runtime is already ready, the cost is one extra command refresh.
-  - Test: "a slash command sent while pi restarts after a crash does not hold the window". Single rig, start gate file absent at launch. Create "Crash B" then "Crash A". Poll `getDesktopState(...).sessionCommandsBySession["<workspaceId>:<A id>"]` until it contains `record-run`. Find A's pid with `processes(rig.harness)` where `kind === "family"` and `family.endsWith("::" + A id)`, and `process.kill(pid, "SIGKILL")`. Expect `status` to contain "pi stopped unexpectedly". Write the gate file. Fill `/record-run`, press Escape, click the `send` test id. Expect `status` to contain "Restarting pi...". Press `desktopShortcut(",")` and expect `settings-surface` visible with `{ timeout: 5_000 }`. Expect the gate file exists and `command-runs.log` has no line. Press Escape, remove the gate, poll until the log has exactly one line.
-  - Fails before the fix: the commands are cached, so the wait is skipped, the extension command enters the window queue and waits for the replacement there; Settings opens only after the gate is removed.
+## Review round 1 findings (PR #79 at 1eb897f1)
 
-- [x] R1.2 A draft saved while the command waits is never cleared or overwritten by that command (finding 2).
-  - Add `composerDraftFor(sessionRef: SessionRef): string` to the composer owner interface and implementation in `app-store-composer.ts`, returning `store.conversationState.composerDraftsBySession.get(sessionKey(sessionRef)) ?? ""`. Delegate it from `apps/desktop/electron/application/app-store.ts` and add `"composerDraftFor"` to the picked owner methods in `register-desktop-ipc.ts`.
-  - In the `submitComposer` IPC handler, right after `noteSend` and before the wait, read `const draftAtSend = target ? owners.conversation.composerDraftFor(target) : undefined;`. Pass it to the submit: `owners.conversation.submitComposer(target, text, { ...options, draftAtSend })`.
-  - Add `readonly draftAtSend?: string` to the options type of `submitComposer` (owner interface, implementation and `app-store.ts` delegate) and of `submitComposerToSession`. `submitComposer` already spreads its options into `submitComposerToSession`.
-  - In `submitComposerToSession`, after `const key = sessionKey(sessionRef);`, add `const ownsDraft = () => options.draftAtSend === undefined || (store.conversationState.composerDraftsBySession.get(key) ?? "") === options.draftAtSend;`. It is true when nobody saved a newer draft for this thread since the send.
-  - Guard every draft write in `submitComposerToSession` with `if (ownsDraft())`: the terminal-only restore (`setComposerDraftForSession(sessionRef, textInput, "command")`), the `composerDraftsBySession.delete(key)` in `queueForRunningTurn`, the extension clear `setComposerDraftForSession(sessionRef, "", "command")`, and both restores in the `catch` block (`setComposerDraftForSession(..., textInput, "command")` and `composerDraftsBySession.set(key, textInput)`). Also guard the MCP-blocked draft write in `submitComposer` the same way (inline the same comparison there).
-  - `sendMessageToSession` deletes the draft too. Add `readonly keepComposerDraft?: boolean` to its options and skip `store.conversationState.composerDraftsBySession.delete(key)` when it is true. In `submitComposerToSession`, pass `keepComposerDraft: !ownsDraft()` in the options of its `sendMessageToSession` call. Other callers do not pass it and keep today's behaviour.
-  - Test: "a draft typed while a slash command waits for pi is kept". Gated relaunch with "Draft A" selected. Send `/record-run` with Enter, expect the composer empty and `status` to contain "Starting pi...". Fill "Keep my unsent draft" and poll `getDesktopState(rig.window).composerDraft` until it equals that text. Remove the gate, poll until `command-runs.log` has one line. Open Settings with the shortcut, close it with Escape, and expect the header "Draft A", the composer value "Keep my unsent draft" and `getDesktopState(...).composerDraft` "Keep my unsent draft".
-  - Fails before the fix: the extension branch clears the draft when the command finally runs, so the composer is empty.
-
-- [ ] R1.3 A failed wait gives the command back to its own thread only (finding 3).
-  - Main: give `waitForComposerCommands` a third parameter `draftAtSend: string | undefined`. Wrap its `await store.ensureSessionReady(...)` in `try/catch`. In the catch, if `(store.conversationState.composerDraftsBySession.get(sessionKey(sessionRef)) ?? "") === (draftAtSend ?? "")`, call `store.setComposerDraftForSession(sessionRef, textInput, "command")`; then rethrow the error. The handler passes `draftAtSend` to it.
-  - Renderer: in `apps/desktop/src/features/conversation/hooks/use-session-composer.tsx`, add `const selectedThreadRef = useRef<string | undefined>(undefined);` and set `selectedThreadRef.current = snapshot ? \`${snapshot.selectedWorkspaceId}:${snapshot.selectedSessionId}\` : undefined;`on every render. In`submitComposerDraft`, capture `const sentThread = selectedThreadRef.current;`before the async block. In the success path, run the`returnedToComposer`/`setComposerDraft`handling only when`selectedThreadRef.current === sentThread`; always call `clearSubmittedAttachmentIds`. In the `.catch`, run `setComposerDraft(previousDraft)`and`sentAnnotations?.undo()`only when`selectedThreadRef.current === sentThread`; always call `clearSubmittedAttachmentIds`.
-  - Test: "a slash command that fails while it waits for pi goes back to its own thread". Gated relaunch with "Reject A" selected. Read A's id with `sessionIdOf`. Send `/record-run`, expect `status` to contain "Starting pi...". Find A's family pid as in R1.1. Click "Reject B" and expect the header "Reject B". `process.kill(pid, "SIGKILL")`. Expect `composer-error-banner` visible and the composer value "". Then `selectSession(rig.window, "Reject A")` and expect the composer value "/record-run". Expect the gate file still exists.
-  - Fails before the fix: the renderer catch writes "/record-run" into B's empty composer.
-
-- [x] R1.4 The scenario check proves the run belongs to thread A (finding 4).
-  - In the test "window actions work while a slash command waits for pi to start", read `const aId = await sessionIdOf(rig.window, "Wait A")` before sending. After `expect.poll(runs).toBe(1)`, find A's family pid with `processes(rig.harness)` (`kind === "family"` and `family.endsWith("::" + aId)`), read `command-runs.log`, and expect its only line to equal `run <that pid>`.
-  - This matches the scenario's last AND: the command runs exactly once, in A's runtime process.
-  - Why it matters: a mutant that re-reads the sender's selection at dispatch runs the command in B, and the current count-only check passes.
-
-- [ ] R1.5 Each test in R1.1 to R1.4 is the check of the scenario with the same name in `specs/runtime-status/spec.md`. Rerun: the four tests above, "a slash command sent while pi starts runs once it is ready", "the window keeps reacting while an extension blocks its family's process", `apps/desktop/tests/unit/composer-submit-dispatch.spec.ts`, and the typecheck and lint baseline for `apps/desktop`.
-
-Refuted:
-
-- Finding 5 (threads created through `createNamedThread`): refuted. Thread creation is setup in a first app run that is closed before the behaviour under test; it is not the visible behaviour this scenario checks. `apps/desktop/tests/AGENTS.md` asks to prefer the shared helpers in `tests/helpers/electron-app.ts`, and `createNamedThread` is that helper, used 56 times in this spec file (including the sibling test "a slash command sent while pi starts runs once it is ready") and in 96 core spec files. The reviewer's own reproduction (`/tmp/pi-pr79-review.thrYN9/review.spec.ts`, `gated()`) sets up the same way. The send, Settings and thread switch under test all go through the UI.
+- Finding 1 (cached commands survive a crash): closed by construction. A crashed family is not `ready`, so the command is refused at once; the next use restarts pi as today.
+- Finding 2 (a newer draft is erased): closed by construction. No submit is in flight after the refusal, so nothing writes the draft later.
+- Finding 3 (a failed wait puts the text in another thread): closed by construction. The refusal returns at once, before the user can switch threads.
+- Finding 4 (the run is not tied to thread A): closed. Task 2.2 checks that the one run was in A's runtime process.
+- Finding 5 (threads created through `createNamedThread`): refuted earlier. Thread creation is setup in a first app run, and `createNamedThread` is the shared helper used across this spec file.

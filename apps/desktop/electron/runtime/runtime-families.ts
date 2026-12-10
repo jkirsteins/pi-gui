@@ -755,6 +755,12 @@ export class RuntimeRouter {
 
   // ----------------------------------------------------------------- status
 
+  /** True when the thread's process can answer for its commands: ready, or busy as today. */
+  acceptsCommands(ref: SessionRef): boolean {
+    const state = this.families.get(this.familyKeyOf(ref))?.state;
+    return state === "ready" || state === "busy";
+  }
+
   statusOf(ref: SessionRef): RuntimeStatus | undefined {
     const family = this.families.get(this.familyKeyOf(ref));
     return family ? this.statusOfFamily(family) : undefined;
