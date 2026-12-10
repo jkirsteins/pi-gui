@@ -72,6 +72,18 @@ export async function refreshMergeReady(
   const ready = result.code === 0 && isMergeReady(result.stdout);
   // Read again: set_stage may have written the state while `gh` ran.
   const latest = readState(root) ?? state;
+  // The task left monitor while `gh` ran: this result no longer applies.
+  if (latest.stage !== "monitor") {
+    const name = sessionName(
+      "lead",
+      task,
+      latest.stage,
+      latest.backlogTask,
+      latest.mergeReady,
+      latest.outcome,
+    );
+    return { name, ready: false };
+  }
   if (latest.mergeReady !== ready) writeState(root, { ...latest, mergeReady: ready });
   const pr = result.code === 0 ? readPullRequest(result.stdout) : undefined;
   return {
