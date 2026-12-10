@@ -497,3 +497,61 @@ Changed requirement texts and scenarios, all in `specs/epic-workflow/spec.md` of
    - **THEN** only the flags for opening the named lead with the lifecycle on hold `pi-gui-workflow-lead`, with the value "wf-1"
    - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-lead-flag.spec.ts -g "only a real workflow lead gets the workflow lead flag"`
    ```
+
+## Review fix round 2
+
+The second pass closed findings 1 to 8, 10 and 11 and withdrew finding 9. It raised 2 new BLOCKING findings (`.pi/task/review-log.md`, lines 19 and 20). Evidence is in `/tmp/pi-pr76-review.5zcuad/round1.XEKBZQ`. Both are accepted.
+
+### G1. One question gets one answer (accepted)
+
+Checked: `electron.log`, test "parallel answers to one question record only the accepted answer". Two `answer_subtask_question` calls for the same question both replied "The answer went to the lead", and both were recorded (Postgres and SQLite). `answerQuestion` finds the card in `host.pendingDialogs`, then awaits `host.respond`. The card stays listed until that await ends (`answerDialog` removes it after the driver call). A second call passes the same check in that time. The driver resolves without error when the request is no longer pending (`session-supervisor.ts`, `respondToHostUiRequest`: `if (!pending) return;`), so the second call also counts as delivered.
+
+Fix: the owner claims the question id before it calls the driver.
+
+- `apps/desktop/electron/workflows/app-store-workflows.ts`, in `createWorkflowOwner`: add `/** Question ids whose answer is on its way to the lead or was taken. */ const answering = new Set<string>();`.
+- In `answerQuestion`, after the `isWorkflowQuestion` check and before `host.respond`, with no `await` between the `pendingDialogs` lookup and `add`:
+
+  ```ts
+  if (answering.has(questionId))
+    return {
+      answered: false,
+      reason: "This question already has an answer on its way to the lead. Nothing was answered.",
+    };
+  answering.add(questionId);
+  ```
+
+- In the existing `catch` around `host.respond`, call `answering.delete(questionId)` before it returns the refusal. A failed answer can then be given again (round 1, F6). On success the id stays in the set.
+- Why this is enough: every `answer_subtask_question` call reaches main through `workflows.answerQuestion`, and main runs them one at a time on its single thread. The lookup and the claim run in one synchronous step, so exactly one call wins. The tool records only when `answered` is true, so only the accepted answer is shown.
+- The scenario "Only the workflow's own lead questions are relayed and answered, once each" gets one more AND line (see "Contract change" below). Its test starts two answers to q1 at the same time over a fake `respond` that resolves later. Before the fix, `respond` is called twice and both answers succeed, so the test fails.
+
+### G2. The task's review log stays out of the pull request (accepted)
+
+Checked: `git show --stat 9859962c` lists `.pi/task/review-log.md` next to the flag fix. `git diff $(git merge-base HEAD origin/jk) HEAD --stat -- .pi/` shows 18 added lines in this pull request. The file is tracked on `jk` (`git ls-tree origin/jk .pi/task/`). The lifecycle ignores `.pi/task/` through `.git/info/exclude` (`git check-ignore -v` names `info/exclude`), but ignore rules do not apply to a tracked file. The pr and monitor gates also require `git status --porcelain` to be empty (`gates.ts`, `pushedState`), so a reviewer's edit to the tracked log can only pass them once it is committed. That is how the log got into the branch.
+
+Fix: one new commit sets the tracked file back to its merge-base content. The local copy keeps the review record and is hidden from git with `skip-worktree`. No history is rewritten.
+
+- Why not delete the file from git in this pull request: `jk` has changed the log since the merge base (`git diff $(git merge-base HEAD origin/jk) origin/jk --stat -- .pi/` shows 94 changed lines). A deletion here would cause a modify/delete conflict when the pull request merges, and it would widen this pull request's scope. Restoring the merge-base content leaves the file out of the pull request's diff, so `jk`'s version is kept with no conflict.
+- Why `skip-worktree`: a plain local edit to the tracked file makes `git status --porcelain` non-empty, which fails the pr and monitor gates, and a later `git commit -a` would commit it again. A spike in a scratch repo (`mktemp -d`) showed that with `skip-worktree`, `git status --porcelain` is empty, `git commit -a` leaves the file out, and the diff against the merge base is empty. The same spike showed the cost: a later `git merge` of a base that changed the file refuses with "Your local changes ... would be overwritten". The steps below handle that case.
+- `.gitignore`: no entry is needed for this fix. `.pi/task/` is already ignored for every worktree of this clone through `.git/info/exclude`. An ignore entry does not affect a file that is tracked, and the tracked file is the cause. Untracking it on `jk` and adding `.pi/task/` to the root `.gitignore` is backlog task TASK-304 ("Untrack .pi/task/review-log.md from the repository"). It needs its own pull request, because in-flight branches that changed the log will conflict.
+
+Steps for the implementer, in the worktree:
+
+1. `git fetch origin jk`
+2. `cp .pi/task/review-log.md /tmp/pr76-review-log.md`
+3. `base=$(git merge-base HEAD origin/jk); git show "$base":.pi/task/review-log.md > .pi/task/review-log.md`
+4. `git add .pi/task/review-log.md && git commit -m "Keep the task review log out of the pull request"`
+5. `cp /tmp/pr76-review-log.md .pi/task/review-log.md && git update-index --skip-worktree .pi/task/review-log.md`
+6. Check: `git diff --exit-code "$base" HEAD -- .pi/task/review-log.md` exits 0, `test -z "$(git status --porcelain)"` passes, and `cmp /tmp/pr76-review-log.md .pi/task/review-log.md` exits 0.
+7. `git push`. No rebase and no force push.
+8. If a later `git merge origin/jk` refuses because of this file: copy it to `/tmp/pr76-review-log.md`, run `git update-index --no-skip-worktree .pi/task/review-log.md` and `git checkout -- .pi/task/review-log.md`, merge, then repeat step 5. After the merge HEAD holds `jk`'s version, so the file stays out of the diff.
+9. From now on, never stage `.pi/task/` in this worktree. Stage files by path.
+
+No scenario covers this. It is a rule about the branch, and step 6 checks it.
+
+### Contract change (the user must approve it before build)
+
+This line is now in `specs/epic-workflow/spec.md` word for word.
+
+Requirement "The workflow agent answers only its own leads' questions", scenario "Only the workflow's own lead questions are relayed and answered, once each". Add this as the last AND line, before the Verified by line, which stays as it is:
+
+- **AND** when two answers to q1, "Postgres" and "SQLite", are started at the same time, exactly one is accepted, the other returns a refusal, L1's card q1 is answered once, and that answer is the accepted one

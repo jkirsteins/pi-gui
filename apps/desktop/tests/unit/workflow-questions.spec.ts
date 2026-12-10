@@ -65,6 +65,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
     X: [ask("q9")],
   };
   let rejectNext = false;
+  let hold: Promise<void> = Promise.resolve();
   const delivered: { ref: SessionRef; text: string }[] = [];
   const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
   const host: WorkflowOwnerHost = {
@@ -88,6 +89,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
         rejectNext = false;
         throw new Error("runtime gone");
       }
+      await hold;
       responded.push({ ref: of, response });
     },
   };
@@ -118,8 +120,15 @@ test("only the workflow's own lead questions are relayed and answered, once each
   expect(responded).toEqual([]);
   expect(dialogs.L1!.map((dialog) => dialog.requestId)).toContain("q1");
 
-  const result = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
+  let release!: () => void;
+  hold = new Promise<void>((resolve) => (release = resolve));
+  const first = owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
+  const second = owner.answerQuestion(ref("wf-1"), "q1", "SQLite");
+  release();
+  const [result, refused] = await Promise.all([first, second]);
   expect(result).toMatchObject({ answered: true, taskId: "TASK-1.2", question: "Which database?" });
+  expect(refused.answered).toBe(false);
+  expect(refused).toMatchObject({ reason: expect.stringContaining("already has an answer") });
   expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "q1", value: "Postgres" } }]);
 });
 

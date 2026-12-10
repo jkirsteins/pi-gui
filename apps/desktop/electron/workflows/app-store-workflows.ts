@@ -150,6 +150,8 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     return next;
   }
   const relayed = new Set<string>();
+  /** Question ids whose answer is on its way to the lead or was taken. */
+  const answering = new Set<string>();
   /** Leads started but not yet saved: they get their link only once the brief is queued. */
   const starting = new Map<string, NonNullable<WorkflowNode["lead"]>>();
   const withStarting = (workflow: WorkflowRecord): WorkflowRecord => ({
@@ -210,9 +212,17 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           reason:
             "This card waits for the user, not for you. The user answers it in this thread. Nothing was answered.",
         };
+      if (answering.has(questionId))
+        return {
+          answered: false,
+          reason:
+            "This question already has an answer on its way to the lead. Nothing was answered.",
+        };
+      answering.add(questionId);
       try {
         await host.respond(lead, { requestId: questionId, value: answer });
       } catch (error) {
+        answering.delete(questionId);
         const message = error instanceof Error ? error.message : String(error);
         return {
           answered: false,
