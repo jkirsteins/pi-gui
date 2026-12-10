@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -63,7 +71,11 @@ async function setUp(
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
   writeFileSync(join(bin, "reply.json"), prJson(draft));
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat "${join(bin, "reply.json")}"\n`);
+  const ghLog = join(bin, "calls.log");
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\necho "$@" >> "${ghLog}"\ncat "${join(bin, "reply.json")}"\n`,
+  );
   chmodSync(join(bin, "gh"), 0o755);
 
   const handlers = new Map<string, Handler[]>();
@@ -115,7 +127,9 @@ async function setUp(
   const restore = () => {
     process.env.PATH = oldPath;
   };
-  return { fire, selects, sent, restore };
+  const ghCalls = () =>
+    existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter(Boolean) : [];
+  return { fire, selects, sent, restore, ghCalls };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -221,6 +235,9 @@ test("the merge card shows the pull request, the task facts and the summary", as
         "Ships it.",
       ].join("\n"),
     );
+    assert.deepEqual(t.ghCalls(), [
+      "pr view --json number,title,url,state,isDraft,mergeable,statusCheckRollup",
+    ]);
   } finally {
     t.restore();
   }
