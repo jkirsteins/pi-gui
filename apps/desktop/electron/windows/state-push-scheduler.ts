@@ -85,6 +85,8 @@ export class StatePushScheduler {
   }
 
   reset(): void {
+    this.cancelTimer();
+    this.pending = undefined;
     this.needsFull = true;
   }
 

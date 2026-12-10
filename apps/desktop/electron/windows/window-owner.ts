@@ -600,6 +600,7 @@ export class WindowOwner {
     window.webContents.on("render-process-gone", () => {
       recovering = true;
       stopPublishing();
+      this.schedulers.get(webContentsId)?.reset();
     });
     window.webContents.on("did-finish-load", () => {
       if (!recovering) {
