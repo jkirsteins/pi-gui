@@ -1,0 +1,77 @@
+import { blockingDependencies, type WorkflowNodeView } from "./workflows";
+
+type Nodes = readonly WorkflowNodeView[];
+
+const compareNodes = (a: WorkflowNodeView, b: WorkflowNodeView) =>
+  a.ordinal - b.ordinal || a.taskId.localeCompare(b.taskId, "en", { numeric: true });
+
+/** Step `i + 1` is index `i`: depth 0 waits on nothing, else 1 + the deepest dependency. */
+export function workflowSteps(nodes: Nodes): WorkflowNodeView[][] {
+  const byId = new Map(nodes.map((node) => [node.taskId, node]));
+  const depths = new Map<string, number>();
+  const depthOf = (node: WorkflowNodeView): number => {
+    const known = depths.get(node.taskId);
+    if (known !== undefined) return known;
+    const depth =
+      node.waitsOn.length === 0
+        ? 0
+        : 1 + Math.max(...node.waitsOn.map((id) => depthOf(byId.get(id)!)));
+    depths.set(node.taskId, depth);
+    return depth;
+  };
+  const steps: WorkflowNodeView[][] = [];
+  for (const node of [...nodes].sort(compareNodes)) (steps[depthOf(node)] ??= []).push(node);
+  return steps;
+}
+
+function transitiveDependencies(taskId: string, nodes: Nodes): Set<string> {
+  const byId = new Map(nodes.map((node) => [node.taskId, node]));
+  const seen = new Set<string>();
+  const visit = (id: string) => {
+    for (const dependency of byId.get(id)?.waitsOn ?? []) {
+      if (seen.has(dependency)) continue;
+      seen.add(dependency);
+      visit(dependency);
+    }
+  };
+  visit(taskId);
+  return seen;
+}
+
+/** Unmerged dependencies, minus those another unmerged dependency already waits on. */
+export function directBlockers(node: WorkflowNodeView, nodes: Nodes): string[] {
+  const blockers = blockingDependencies(node, nodes);
+  return blockers.filter(
+    (id) =>
+      !blockers.some((other) => other !== id && transitiveDependencies(other, nodes).has(id)),
+  );
+}
+
+/** The scheduler's own start condition: waiting with every dependency merged. */
+export function isQueued(node: WorkflowNodeView, nodes: Nodes): boolean {
+  return node.status === "waiting" && blockingDependencies(node, nodes).length === 0;
+}
+
+/** Direct blockers that every blocked row of the step has, when two or more rows are blocked. */
+export function sharedBlockers(step: Nodes, nodes: Nodes): string[] {
+  const blocked = step
+    .filter((node) => node.status === "waiting")
+    .map((node) => directBlockers(node, nodes))
+    .filter((blockers) => blockers.length > 0);
+  if (blocked.length < 2) return [];
+  return blocked[0]!.filter((id) => blocked.every((blockers) => blockers.includes(id)));
+}
+
+export function relatedTasks(
+  taskId: string,
+  nodes: Nodes,
+): { upstream: ReadonlySet<string>; downstream: ReadonlySet<string> } {
+  return {
+    upstream: transitiveDependencies(taskId, nodes),
+    downstream: new Set(
+      nodes
+        .filter((node) => transitiveDependencies(node.taskId, nodes).has(taskId))
+        .map((node) => node.taskId),
+    ),
+  };
+}
