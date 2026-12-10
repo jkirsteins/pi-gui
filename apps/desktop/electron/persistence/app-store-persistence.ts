@@ -152,11 +152,10 @@ export async function writePersistedUiState(
       ...payload,
       version: 19,
     } satisfies PersistedUiState,
-    null,
-    2,
   )}\n`;
   decodePersistedUiState(payload);
   await writeFileAtomicQueued(uiStateFilePath, serialized, decodePersistedUiState, {
+    validateExistingOnce: true,
     preserveExistingAs: (validated) => {
       const existing = validated as LegacyPersistedUiState;
       if (existing.version === 19) return undefined;

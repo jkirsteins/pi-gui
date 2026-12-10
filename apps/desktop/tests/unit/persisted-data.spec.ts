@@ -177,3 +177,17 @@ test("unknown attachment fields survive rejected replacement and pruning", async
   await expect(store.remove("session")).rejects.toThrow(/unsupported field/);
   expect(await readFile(path, "utf8")).toBe(original);
 });
+
+test("ui-state is compact and later writes do not read the saved file", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "ui-state-compact-")), "ui-state.json");
+  await writePersistedUiState(path, { composerDraft: "first" });
+  await writeFile(path, "{ not json");
+  await writeFile(`${path}.bak`, "{ not json");
+  await writePersistedUiState(path, { composerDraft: "second" });
+  const text = await readFile(path, "utf8");
+  expect(text.endsWith("\n")).toBe(true);
+  expect(text.trimEnd()).not.toContain("\n");
+  const parsed = JSON.parse(text) as { version: number; composerDraft: string };
+  expect(parsed.version).toBe(19);
+  expect(parsed.composerDraft).toBe("second");
+});
