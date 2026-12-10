@@ -41,23 +41,22 @@ export class OrchestrationChildStore {
       ),
     );
     const children = await Promise.all(
-      [...primaries]
-        .map(async (name) => {
-          const filePath = join(this.directory, name);
-          const result = await readJsonWithBackup(filePath);
-          if (result.value === undefined) {
-            throw new Error(
-              `Invalid orchestration child file ${filePath}; original data was retained. Repair or restore it before continuing.`,
-            );
-          }
-          const child = decodeChildFile(result.value, filePath);
-          if (fileNameOf(child.id) !== name) {
-            throw new Error(
-              `Orchestration child file ${filePath} holds child ${child.id}; original data was retained.`,
-            );
-          }
-          return child;
-        }),
+      [...primaries].map(async (name) => {
+        const filePath = join(this.directory, name);
+        const result = await readJsonWithBackup(filePath);
+        if (result.value === undefined) {
+          throw new Error(
+            `Invalid orchestration child file ${filePath}; original data was retained. Repair or restore it before continuing.`,
+          );
+        }
+        const child = decodeChildFile(result.value, filePath);
+        if (fileNameOf(child.id) !== name) {
+          throw new Error(
+            `Orchestration child file ${filePath} holds child ${child.id}; original data was retained.`,
+          );
+        }
+        return child;
+      }),
     );
     children.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
     this.savedInput.clear();

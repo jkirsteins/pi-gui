@@ -90,7 +90,11 @@ function countChildSerializations() {
   const original = JSON.stringify;
   const counter = { calls: 0, restore: () => {} };
   JSON.stringify = ((value: unknown, ...rest: unknown[]) => {
-    if (typeof value === "object" && value !== null && ("child" in value || "childSessionId" in value))
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      ("child" in value || "childSessionId" in value)
+    )
       counter.calls += 1;
     return (original as (...args: unknown[]) => string)(value, ...rest);
   }) as typeof JSON.stringify;
