@@ -391,6 +391,7 @@ test("board statuses", async () => {
   try {
     await approveWorkflow(s.window);
     await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    await expect(row(s.window, "TASK-1.1")).toContainText("Done");
     await expect(row(s.window, "TASK-1.2")).toContainText("Running");
     await expect(row(s.window, "TASK-1.3")).toContainText("Waiting on TASK-1.2");
 
