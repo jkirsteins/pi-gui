@@ -15,7 +15,7 @@ import {
 import { useRenderSection } from "../../lib/lag-probe";
 import { useRenderCount } from "../../lib/render-counts";
 import { RelativeTime } from "../../lib/relative-time";
-import { useStableProps } from "../../lib/stable-props";
+import { useStableList, useStableProps } from "../../lib/stable-props";
 import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "./model-mark-logos";
 import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
 import { createPortal } from "react-dom";
@@ -210,6 +210,8 @@ interface ThreadShortcutBadge {
   readonly label: string;
 }
 
+const NO_SHORTCUT_KEYS: readonly string[] = [];
+
 type SessionTarget = { workspaceId: string; sessionId: string };
 
 const ThreadListContext = createContext<
@@ -382,14 +384,16 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     expandedThreadKeys: expandedThreads,
   });
   threadShortcutOrderRef.current = shortcutOrder;
-  const shortcutKeys = commandHeld
-    ? shortcutOrder.slice(0, THREAD_SHORTCUT_SLOT_COUNT).map(sessionThreadKey).join("\n")
-    : "";
+  const shortcutKeys = useStableList(
+    commandHeld
+      ? shortcutOrder.slice(0, THREAD_SHORTCUT_SLOT_COUNT).map(sessionThreadKey)
+      : NO_SHORTCUT_KEYS,
+  );
   const shortcutByKey = useMemo(
     () =>
       commandHeld
         ? new Map(
-            shortcutKeys.split("\n").map((key, index) => {
+            shortcutKeys.map((key, index) => {
               const slot = index + 1;
               return [
                 key,

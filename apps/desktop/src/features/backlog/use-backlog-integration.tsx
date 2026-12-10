@@ -1,3 +1,4 @@
+import { useStableList } from "../../lib/stable-props";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   DesktopAppState,
@@ -48,15 +49,13 @@ export function useBacklogIntegration(
   const withBacklog = new Set(
     repositories.filter((repository) => repository.hasBacklog).map((entry) => entry.id),
   );
-  // Keyed by content, so a push that changes other workspace fields keeps the same Set.
-  const workspaceIdsKey = (snapshot?.workspaces ?? [])
-    .filter((workspace) => withBacklog.has(workspace.rootWorkspaceId ?? workspace.id))
-    .map((workspace) => workspace.id)
-    .join("\n");
-  const workspaceIds = useMemo(
-    () => new Set(workspaceIdsKey ? workspaceIdsKey.split("\n") : []),
-    [workspaceIdsKey],
+  // Same ids keep the same Set, so sidebar rows skip pushes that change other workspace fields.
+  const backlogWorkspaceIds = useStableList(
+    (snapshot?.workspaces ?? [])
+      .filter((workspace) => withBacklog.has(workspace.rootWorkspaceId ?? workspace.id))
+      .map((workspace) => workspace.id),
   );
+  const workspaceIds = useMemo(() => new Set(backlogWorkspaceIds), [backlogWorkspaceIds]);
   const threads = useMemo<readonly BacklogThread[]>(
     () =>
       snapshot?.activeView === "backlog"

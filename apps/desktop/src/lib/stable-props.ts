@@ -41,3 +41,17 @@ export function useStableProps<T extends object>(value: T): T {
   previous.current = next;
   return next as T;
 }
+
+/** The previous array while every element is the same (`Object.is`), so memos keyed on it hold. */
+export function useStableList<T>(values: readonly T[]): readonly T[] {
+  const previous = useRef(values);
+  const before = previous.current;
+  if (
+    before.length === values.length &&
+    before.every((value, index) => Object.is(value, values[index]))
+  ) {
+    return before;
+  }
+  previous.current = values;
+  return values;
+}
