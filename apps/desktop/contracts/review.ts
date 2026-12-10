@@ -103,6 +103,22 @@ export interface TurnChangeSummary {
 export type TurnChangesResult =
   { readonly state: "available"; readonly turns: readonly TurnChangeSummary[] } | ReviewIssue;
 
+export interface TaskChangesInput {
+  readonly target: SessionRef;
+}
+
+export type TaskChangesResult =
+  | {
+      readonly state: "available";
+      readonly baseRef: string;
+      readonly files: number;
+      readonly added: number;
+      readonly removed: number;
+      /** False when the comparison lists only part of the changed files. */
+      readonly complete: boolean;
+    }
+  | ReviewIssue;
+
 export interface ReviewFileInput {
   readonly reviewId: string;
   readonly fileId: string;
@@ -170,6 +186,10 @@ export function decodeGetReviewInput(value: unknown): GetReviewInput {
 }
 
 export function decodeTurnChangesInput(value: unknown): TurnChangesInput {
+  return { target: sessionTarget(record(value, ["target"]).target) };
+}
+
+export function decodeTaskChangesInput(value: unknown): TaskChangesInput {
   return { target: sessionTarget(record(value, ["target"]).target) };
 }
 

@@ -1414,6 +1414,15 @@ app
           checkpoints,
           userDataDir: app.getPath("userData"),
           resolveCheckoutPath: (checkoutId) => store.getWorkspacePath(checkoutId),
+          isTaskCheckout: (checkoutId) =>
+            store
+              .snapshot()
+              .workspaces.some(
+                (workspace) =>
+                  workspace.id === checkoutId &&
+                  workspace.kind === "worktree" &&
+                  workspace.usesOpenSpec,
+              ),
           validateTask: (target) =>
             store
               .snapshot()
