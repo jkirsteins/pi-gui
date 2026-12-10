@@ -45,6 +45,12 @@ import {
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed, isChangeSpec } from "../src/guard.ts";
+import {
+  cardBody,
+  PULL_REQUESTS_EVENT,
+  pushedPullRequests,
+  type PullRequestLink,
+} from "../src/card-body.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
   createDecision,
@@ -123,6 +129,9 @@ export interface LifecycleOptions {
 function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: {} };
 }
+
+/** Longest `summary` set_stage stores, counted after trimming. */
+const SUMMARY_LIMIT = 800;
 
 function gateText(title: string, gate: GateResult): string {
   return gate.ok
@@ -355,11 +364,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
    * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
    * until the card is answered. "Merge" starts a turn with a visible `merge-approved` message.
    */
-  function offerMerge(ctx: ExtensionContext, number: number): void {
+  function offerMerge(ctx: ExtensionContext, number: number, body: string): void {
+    const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
     void ctx.ui
-      .select(`PR #${number} is ready. Merge it?`, ["Merge", "Not yet"], { signal: card.signal })
+      .select(body ? questionTitle(heading, body) : heading, ["Merge", "Not yet"], {
+        signal: card.signal,
+      })
       .then(
         (choice) => {
           if (mergeCard === card) mergeCard = undefined;
@@ -380,7 +392,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       );
   }
 
+  // The app pushes the thread's pull requests; the cards link the task's one.
+  let pushedPrs: PullRequestLink[] = [];
+  let ownSessionId: string | undefined;
+  pi.events.on(PULL_REQUESTS_EVENT, (data) => {
+    const list = ownSessionId ? pushedPullRequests(data, ownSessionId) : undefined;
+    if (list) pushedPrs = list;
+  });
+
   pi.on("session_start", async (_event, ctx) => {
+    ownSessionId = ctx.sessionManager.getSessionId();
     place = await locate(ctx);
     restoreAssignment(ctx);
     firstRunDone = ctx.sessionManager
@@ -424,7 +445,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         );
       }
     } else if (ctx.hasUI && !mergeCard) {
-      offerMerge(ctx, number);
+      offerMerge(ctx, number, cardBody(pushedPrs, (latest ?? state).summary, number));
     }
   });
 
@@ -598,6 +619,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (assignment.kind === "role") add(assignment.role);
       if (workflowLead()) add("workflow-lead");
       add(backlogPrompt);
+      if (place.hasBacklog && assignment.kind === "role" && assignment.role === "lead")
+        add("lead-backlog");
       const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
       sections.push(
         [
@@ -668,8 +691,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     archiveCardOpen = true;
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
+    const body = cardBody(pushedPrs, state.summary);
     void ctx.ui
-      .select(ARCHIVE_QUESTION, [ARCHIVE_OPTION, KEEP_OPTION])
+      .select(body ? questionTitle(ARCHIVE_QUESTION, body) : ARCHIVE_QUESTION, [
+        ARCHIVE_OPTION,
+        KEEP_OPTION,
+      ])
       .then((answer) => {
         if (answer === ARCHIVE_OPTION) {
           pi.events.emit("pi-gui:archive-task", { sessionId });
@@ -1029,6 +1056,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           type: "string",
           description: "Why the task ended without merging. Required with an outcome.",
         },
+        summary: {
+          type: "string",
+          description:
+            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the archive card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
+        },
       },
       required: ["stage"],
     } as never,
@@ -1133,6 +1165,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       backlog_task?: unknown;
       outcome?: unknown;
       reason?: unknown;
+      summary?: unknown;
     };
     if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
     const target = input.stage;
@@ -1162,6 +1195,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       ...(backlogTask ? { backlogTask } : {}),
     };
     if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
+
+    const summary = typeof input.summary === "string" ? input.summary.trim() : "";
+    const entering = (target === "monitor" || target === "done") && target !== current.stage;
+    if (entering && !summary)
+      return text(
+        `Stage "${target}" needs a "summary": what was achieved, the backlog task and the backlog changes. The task state is unchanged.`,
+      );
+    if (summary.length > SUMMARY_LIMIT)
+      return text(
+        `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
+      );
+    if (summary) next.summary = summary;
 
     const closing = input.outcome !== undefined;
     let endingReason: string | undefined;

@@ -91,3 +91,38 @@ test("merge readiness is refreshed only in monitor", async () => {
   );
   assert.equal(review.calls.length, 0);
 });
+
+test("the readiness check keeps a summary written while it runs", async () => {
+  const root = taskRoot("monitor");
+  writeState(root, { stage: "monitor", taskName: "ship it", summary: "old" });
+  const exec: Exec = async () => {
+    writeState(root, { ...readState(root)!, summary: "new" });
+    return { code: 0, stdout: pr({ number: 21 }), stderr: "" };
+  };
+  await refreshMergeReady(root, "ship it", "monitor", exec);
+  assert.equal(readState(root)?.summary, "new");
+  assert.equal(readState(root)?.mergeReady, true);
+});
+
+test("the readiness check drops its result when the task left monitor", async () => {
+  const cases = [
+    {
+      saved: { stage: "done" as const, taskName: "renamed task", summary: "Merged." },
+      name: "[Merged] renamed task",
+    },
+    { saved: { stage: "review" as const, taskName: "ship it" }, name: "[Review] ship it" },
+  ];
+  for (const c of cases) {
+    const root = taskRoot("monitor");
+    let calls = 0;
+    const exec: Exec = async () => {
+      calls += 1;
+      writeState(root, c.saved);
+      return { code: 0, stdout: pr({ number: 21 }), stderr: "" };
+    };
+    const result = await refreshMergeReady(root, "ship it", "monitor", exec);
+    assert.equal(calls, 1);
+    assert.deepEqual(result, { name: c.name, ready: false });
+    assert.deepEqual(readState(root), c.saved);
+  }
+});
