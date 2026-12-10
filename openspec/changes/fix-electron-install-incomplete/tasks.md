@@ -66,3 +66,12 @@ The design, the evidence and the exact diffs are in `design.md`, section "Review
   - Replace `if (probe.error || probe.status !== 0) {` with `if (probe.error || probe.status !== 0 || probe.stdout !== version) {`. The same test fails.
   - Replace `if (electronDir && process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {` with `if (false) {`. The same test fails.
 - [x] R1.4 Run the four scenario "Verified by" commands from `specs/electron-install/spec.md`, then `pnpm format:check`, `pnpm lint` and `pnpm test:guards`. Each exits 0. Commit the `openspec/` edits of this round with the fix, then push.
+
+## Review fix round 2
+
+The design, the evidence and the exact diffs are in `design.md`, section "Review fix round 2". Each diff block applies with `git apply` once you add the two header lines `--- a/<file>` and `+++ b/<file>` above it. No scenario changes, so these tasks need no new approval.
+
+- [x] R2.1 Apply the `scripts/check-electron-install.mjs` diff: in `fail()`, change `if (electronDir && process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {` to `if (process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {`. R2.2's test verifies it.
+- [x] R2.2 Apply the `scripts/electron-install.test.mjs` diff. It adds the no-package case after the skip-flag case in "an incomplete Electron fails the install check and names the cause". Verify: `node --test scripts/electron-install.test.mjs` passes 4 of 4.
+- [x] R2.3 Mutant: put `electronDir && ` back into the condition from R2.1. "an incomplete Electron fails the install check and names the cause" fails on the no-package assertion. Undo the mutant, and check that the test passes again.
+- [x] R2.4 Run the four scenario "Verified by" commands from `specs/electron-install/spec.md`, then `pnpm format:check`, `pnpm lint` and `pnpm test:guards`. Each exits 0. Commit the `openspec/` edits of this round with the fix, then push.

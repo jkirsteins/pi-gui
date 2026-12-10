@@ -570,3 +570,86 @@ All runs used `/tmp/task-310-r1/fix`, a copy of the PR head with the changes bel
    assert.equal(existsSync(marker), false);
  });
 ```
+
+## Review fix round 2
+
+Review of PR #80 at `eab894de`. All four round 1 findings are closed. One new BLOCKING finding was reproduced and is accepted. The checkbox tasks are in `tasks.md`, section "Review fix round 2".
+
+### Finding
+
+| Finding                                                                                                                             | Decision | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `scripts/check-electron-install.mjs:14`: the `electronDir &&` guard drops the skip line when the electron package itself is missing | Accepted | The reviewer's fixture `/tmp/pi-pr80-review.gOGNYp/round1/missing-package` holds a byte-identical copy of the head script and no Electron package. `ELECTRON_SKIP_BINARY_DOWNLOAD=1 node .../scripts/check-electron-install.mjs` exits 1 and prints only `Electron check failed: the electron package is not installed (Cannot find module 'electron/package.json').` The approved requirement says: "If `ELECTRON_SKIP_BINARY_DOWNLOAD` is set, the message SHALL also say to unset it first". It has no exception for a missing package. |
+
+### Decisions
+
+- **Remove the guard:** `fail()` adds the skip line whenever `ELECTRON_SKIP_BINARY_DOWNLOAD` is non-empty, also when it prints no repair line. The line does not need a package path.
+- **Keep one skip line:** the text stays `ELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download and the repair does nothing. Unset it first.` Scenario 3 quotes this exact text. For a missing package the advice still holds: `pnpm install` with the variable set installs the package but skips the binary.
+- **Test placement:** the new case goes into the existing test "an incomplete Electron fails the install check and names the cause". That is scenario 3's Verified-by test, and the case falls under its requirement. The test copies the check script into an empty temp folder as `scripts/check-electron-install.mjs`. From there, no `node_modules` holds an electron package. The test runs it with `ELECTRON_SKIP_BINARY_DOWNLOAD=1` and with `NODE_PATH` removed from the environment, so no global module path can find an Electron. It asserts exit 1, `Electron check failed: the electron package is not installed`, and the full skip line.
+
+### Contract
+
+No scenario changes. The WHEN/THEN text and the Verified-by commands stay as approved. The requirement "The install checks that Electron starts" already requires the skip instruction on every failure when the variable is set. Only the code and one more assertion in scenario 3's existing test change.
+
+### Spike results
+
+All runs used `/tmp/task-310-r2/fix`, a copy of `eab894de` with the diffs below.
+
+| Run                                                                                                  | Result                                                                                                         |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `node --test scripts/electron-install.test.mjs`, macOS Node 26.4.0                                   | 4 of 4 pass                                                                                                    |
+| Same, macOS Node 22.24.0                                                                             | 4 of 4 pass                                                                                                    |
+| Same, Linux container `node:22-bookworm` arm64, pnpm 10.25.0, Electron's runtime libraries installed | `pnpm install --frozen-lockfile` exits 0. 4 of 4 pass.                                                         |
+| Same test with `NODE_PATH` set to the real `node_modules`                                            | passes, because the test removes `NODE_PATH`                                                                   |
+| Mutant: `electronDir &&` guard restored                                                              | "an incomplete Electron fails the install check and names the cause" fails on the no-package assertion         |
+| The reviewer's fixture with the fixed script                                                         | exits 1 and prints the not-installed message and the skip line. Without the variable, the skip line is absent. |
+| ESLint and Prettier (repository config) on both files                                                | clean                                                                                                          |
+
+### Code changes
+
+`scripts/check-electron-install.mjs`:
+
+```diff
+@@ -11,7 +11,7 @@
+   let repair = electronDir
+     ? `\nTo repair: delete ${path.join(electronDir, "dist")}, then run "node install.js" in ${electronDir}.`
+     : "";
+-  if (electronDir && process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {
++  if (process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {
+     repair +=
+       "\nELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download and the repair does nothing. Unset it first.";
+   }
+```
+
+`scripts/electron-install.test.mjs`:
+
+```diff
+@@ -148,7 +148,27 @@
+   assert.ok(
+     skipped.stderr.includes(`${skipNote} and the repair does nothing. Unset it first.`),
+     skipped.stderr,
++  );
++
++  const noPackageRoot = mkdtempSync(path.join(tmpdir(), "pi-gui-electron-no-package-"));
++  mkdirSync(path.join(noPackageRoot, "scripts"));
++  copyFileSync(checkScript, path.join(noPackageRoot, "scripts/check-electron-install.mjs"));
++  const noPackageEnv = { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: "1" };
++  delete noPackageEnv.NODE_PATH;
++  const noPackage = spawnSync(
++    process.execPath,
++    [path.join(noPackageRoot, "scripts/check-electron-install.mjs")],
++    { env: noPackageEnv, encoding: "utf8" },
+   );
++  assert.equal(noPackage.status, 1, noPackage.stdout + noPackage.stderr);
++  assert.ok(
++    noPackage.stderr.includes("Electron check failed: the electron package is not installed"),
++    noPackage.stderr,
++  );
++  assert.ok(
++    noPackage.stderr.includes(`${skipNote} and the repair does nothing. Unset it first.`),
++    noPackage.stderr,
++  );
+
+   const emptyPathFile = electronPackageCopy("pi-gui-electron-empty-path-");
+   writeFileSync(path.join(emptyPathFile, "path.txt"), "");
+```
