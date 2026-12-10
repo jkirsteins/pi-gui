@@ -275,3 +275,102 @@ The Impact list gains:
 - the tests `apps/desktop/tests/unit/review-owner.spec.ts` and `apps/desktop/tests/unit/task-summary-model.spec.ts`.
 
 The proposal has been updated.
+
+## Review fix round 2
+
+Review of PR #70 at `abf3856d` (evidence in `/tmp/pi-pr70-fix1.WPcK1O`). There are 5 open BLOCKING findings, and all 5 are accepted. No scenario text changes. Where a fix replaces part of an earlier decision, this section says so, and this section wins.
+
+### R2.1 Read `openspec/lifecycle.json` from Git, not from the file system (finding 1, accepted)
+
+The R1.1 read guards against symlinks with `lstat` and `O_NOFOLLOW`. This is not enough. The parent folder is checked by a separate `lstat` before `open`, so it can change in between. On Windows, `O_NOFOLLOW` is 0, so a final symlink is followed.
+
+Simpler fix, which closes both holes on every platform: read the file as Git has committed it at the worktree's `HEAD`. Git never follows a symlink inside a commit. A symlink is stored as its own entry with mode `120000`, and a path through a symlinked folder has no entry at all. No file system read is left.
+
+Spike (git 2.x, scratch repository):
+- a committed `openspec/lifecycle.json -> /dev/zero` lists as `120000 blob <oid>`;
+- a committed regular file lists as `100644 blob <oid>`, and `git cat-file -s` and `git cat-file blob` return its size and text;
+- with `openspec` committed as a symlink to a folder that holds `lifecycle.json`, `git ls-tree HEAD -- openspec/lifecycle.json` prints nothing;
+- an uncommitted file also prints nothing.
+
+Fix in `apps/desktop/electron/workbench/task-base.ts`. Replace `readLifecycleJson` with this:
+1. Run `git ls-tree -z HEAD -- openspec/lifecycle.json` in the checkout. Match the output with `/^(100644|100755) blob ([0-9a-f]+)\t/`. On no match or a git failure, return `undefined`.
+2. Run `git cat-file -s <oid>`. Return `undefined` unless the number is at most 4096.
+3. Return the output of `git cat-file blob <oid>`.
+
+Remove the `node:fs`, `node:fs/promises` and `constants` imports. `baseFromLifecycle` and the `isTaskCheckout` gate from R1.1 stay as they are.
+
+Effect: an uncommitted change to `lifecycle.json` is ignored until it is committed. The lifecycle plugin reads the working file. The two differ only while such an edit is uncommitted. This matches scenario 7, which speaks of a committed file. Every task worktree has the committed file from its base, so the card and the lifecycle agree in normal use.
+
+Test: rewrite the body of "a lifecycle file that is not a small regular file is ignored" in `apps/desktop/tests/unit/task-base.spec.ts`. Each case is committed in the linked worktree before the assertion, and removed with `git rm` and a commit after it:
+- a symlink `openspec/lifecycle.json -> /dev/zero`;
+- a symlink to a file outside the repository that holds `{"base":"jk"}`;
+- a regular 5000-byte file that starts with `{"base":"jk"}`;
+- `openspec` as a symlink to a folder outside the repository that holds `lifecycle.json` with `{"base":"jk"}`;
+- last, a regular `openspec/lifecycle.json` with `{"base":"jk"}` that is written but not committed.
+
+In every case `taskBaseRef` returns `main`. Before this fix, the last case returns `jk`, because the file system read takes the uncommitted file.
+
+### R2.2 The lead test gives the workspace a different name (finding 2, accepted)
+
+The reviewer showed that `window.piApp.renameWorkspace(workspaceId, name)` changes `WorkspaceRecord.name` and leaves `WorktreeRecord.name` alone. My round 1 reason for keeping identical names was wrong.
+
+Fix in "a task lead shows its task, stage and pull requests" (`apps/desktop/tests/core/task-summary.spec.ts`):
+- After `startTaskRig`, call `window.evaluate((id) => window.piApp.renameWorkspace(id, "A different checkout label"), lead.workspaceId)` as fixture setup. This is the API the workspace menu's Rename uses.
+- Poll `getDesktopState` until the lead's `WorkspaceRecord.name` is `"A different checkout label"`.
+- Then assert the linked `WorktreeRecord.name` is not that label, and that the card's Worktree row equals `record.name` (R1.9) and is not `"A different checkout label"`.
+
+A renderer that showed the workspace name would now fail.
+
+### R2.3 Only an exact branch is a base (finding 3, accepted)
+
+`git rev-parse --verify <full>` resolves revision expressions, so a base `jk^{commit}` passes. When no branch exists, the short name is returned and then resolves to a tag. The reviewer reproduced both cases: `available, 0 files` for a tag-only `jk`, and acceptance of `jk^{commit}`. Spike: `git show-ref --verify --quiet <ref>` exits 0 only for an existing ref with exactly that name. It rejects `refs/remotes/origin/jk^{commit}` and `refs/heads/main~0`, and it rejects `refs/heads/jk2` when only the tag `jk2` exists.
+
+Fix in `taskBaseRef`, after `base` is known:
+1. If `git show-ref --verify --quiet refs/remotes/origin/<base>` exits 0: `short = "origin/<base>"`, `full = "refs/remotes/origin/<base>"`.
+2. Otherwise, if `git show-ref --verify --quiet refs/heads/<base>` exits 0: `short = "<base>"`, `full = "refs/heads/<base>"`.
+3. Otherwise return `undefined`. The owner already turns that into `missing-base` "No base branch for this task", and the card shows "Unavailable" with no "Open Changes".
+4. Return `short` when `git rev-parse --symbolic-full-name <short>` exits 0 and prints exactly `full`. Otherwise return `full`.
+
+The old fall-through `return short` is gone. The `git` helper must report the exit status for `show-ref`; it returns `undefined` on a non-zero exit, and `show-ref --quiet` prints nothing on success. So use a separate `async function refExists(cwd: string, ref: string): Promise<boolean>`, which is true when the command resolves without an error.
+
+Tests in `task-base.spec.ts`:
+- New test "a base without an exact branch gives no base":
+  - commit `{"base":"jk"}`, create only the tag `jk` in the worktree, and expect `undefined`;
+  - then set `refs/remotes/origin/jk`, commit `{"base":"jk^{commit}"}`, and expect `undefined`.
+  
+  Before the fix these return `jk` and `jk^{commit}`.
+- "the base follows the lifecycle base and prefers the remote branch": before the `jk` assertion, run `git branch jk` in the primary checkout. The scenario's WHEN ("a committed `openspec/lifecycle.json` of `{"base":"jk"}` and no `refs/remotes/origin/jk`") does not say whether a local `jk` branch exists, so its text stays. The result `jk` now needs that branch. The other assertions are unchanged.
+
+### R2.4 and R2.5 The card stays in the topbar's DOM, positioned against the topbar (findings 4 and 5, accepted)
+
+The R1.7 portal causes both new findings:
+- the fixed position is computed only on window resize, so the card stays put when the side panel opens by keyboard (reproduced: the button moved 400 px left and the card did not);
+- the card sits at the end of `body`, so Tab from the button skips it (reproduced: Tab focused `thread-header-menu`).
+
+The clipping that R1.7 fixed came from the card being wider than the space between the button and the left edge of the conversation column. `.main` has `overflow: hidden`, and the topbar spans exactly the conversation column (`.main--with-side-panel > .topbar { grid-column: 1 }`).
+
+Fix, with no portal and no measuring code: the card goes back inside `.task-summary`, right after the button, but is positioned against the topbar. CSS then keeps it inside the conversation column, following every layout change, and DOM order makes it the next Tab stop. This replaces R1.7.
+- `apps/desktop/src/features/task-summary/task-summary.tsx`:
+  - remove `createPortal`, `cardRef`, the `placement` state, the `useLayoutEffect` that places the card, the `resize` listener, and `CARD_WIDTH`;
+  - render the card as the last child of the `.task-summary` root;
+  - the outside-pointer check goes back to `rootRef.current?.contains(target)` only.
+- `apps/desktop/src/styles/task-summary.css`:
+  - `.task-summary` drops `position: relative`;
+  - `.task-summary__card` becomes `position: absolute; top: calc(100% + 8px); right: 8px; width: min(300px, calc(100% - 16px)); max-height: calc(100vh - 80px); z-index: 40; -webkit-app-region: no-drag;` and keeps `overflow-y: auto` and its look.
+- `apps/desktop/src/styles/topbar.css`: `.topbar` gains `position: relative`. This is safe. The only absolute children of the topbar are the shortcut tooltips, inside `.shortcut-tooltip-wrap { position: relative }`, and `.open-in-editor__menu`, inside the relative `.open-in-editor`. The sidebar toggle and the header action errors are outside the topbar.
+- `apps/desktop/src/app/App.tsx`: move `<TaskSummary ... />` from the first to the last child of `<Topbar>`, after the `ChatHeaderActions` block. This replaces the placement in Decision 7. The button is then left of the open-in-editor control and the side-panel toggle, so it sits well within 300 px of the topbar's right edge, and the right-aligned card stays under it.
+
+Tests in `task-summary.spec.ts`:
+- Rename "the card stays inside the window with the side panel open" to "the card stays under its button inside the conversation column" and change its steps:
+  1. Set the content size to 1000x700 and open the card with the side panel closed.
+  2. Press the side-panel shortcut: `Meta+Alt+b` on macOS, `Control+Alt+b` elsewhere (`contracts/ipc.ts`, `toggleSidePanel`). Wait for `.main--with-side-panel`.
+  3. Read the boxes of the card, the button and `[data-testid="topbar"]`.
+  4. Assert: `card.left >= topbar.left`, `card.right <= topbar.right`, `card.top >= topbar.bottom`, and the button's horizontal center between `card.left` and `card.right`. `document.elementFromPoint(card.left + 4, card.top + 20)` must be inside the card.
+  
+  Before the fix, the card keeps its old position over the side panel and the first right-edge assertion fails.
+- In "files changed match the changes tool", before the existing mouse steps:
+  1. Focus the button and press Enter.
+  2. Wait for "Open Changes" and press Tab. "Open Changes" must be focused.
+  3. Press Escape. The card must be closed and the button focused.
+  
+  Before the fix, Tab focuses the thread actions menu.
