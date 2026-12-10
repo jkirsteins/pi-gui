@@ -821,6 +821,11 @@ test("a lead thread shows no card and no waiting mark", async () => {
     await dialog.getByTestId("extension-dialog-submit").click();
     await expect.poll(leadDialogIds).toEqual([]);
     await expect(workflowRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
 
 async function startWorkflowFromSurface(window: Page): Promise<SessionRef> {
   await startThreadFromSurface(window, {
@@ -1041,6 +1046,11 @@ test("finished leads are archived with their workers, closed ones are not", asyn
     await expect(row(s.window, "TASK-1.2")).toContainText("Done");
     await expect(row(s.window, "TASK-1.3")).toContainText("Done");
     await expect(row(s.window, "TASK-1.4")).toContainText("Failed");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
 
 test("board summary and attention banner", async () => {
   test.setTimeout(180_000);
