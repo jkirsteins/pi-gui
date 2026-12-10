@@ -56,9 +56,9 @@ Did not rerun the full baseline or gate. Only the review log changed; no push.
 
 ## Simplified PR at cfee3766
 
-- [ ] BLOCKING: packages/pi-sdk-driver/test/question-records.test.mts:229 The recorded/reopened scenario tests only the projected question for missing tabs. The projector drops tabs even if the writer saves them, so the check does not prove the requirement that tabs are not kept in the session record. Ran the Node scenario in scratch with the writer putting the request's tabs back into the asked entry: exit 0. Added an assertion against the raw JSONL in scratch and reran: exit 1, `tabs were saved in the raw session file`. The current writer does omit tabs; the gap is in the check.
-- [ ] BLOCKING: apps/desktop/tests/core/question-records.spec.ts:194 The relaunch scenario never checks that the third record is absent while Dismiss is still visible, or that its body is hidden after Dismiss. After relaunch it checks `aria-expanded` but not whether the body is drawn. Ran the Electron scenario in scratch with the body rendered unconditionally for `closed` outcomes even when collapsed: exit 0. The skipped live-card count is reasoned from the assertions; that part was not mutated.
-- [ ] NOTE: openspec/changes/keep-answered-cards-in-transcript/design.md:97 The known limit about detecting a new request kind cites spike 6 (the write-failure repro). The typecheck experiment is now spike 5.
+- [x] BLOCKING: packages/pi-sdk-driver/test/question-records.test.mts:229 The recorded/reopened scenario tests only the projected question for missing tabs. The projector drops tabs even if the writer saves them, so the check does not prove the requirement that tabs are not kept in the session record. Ran the Node scenario in scratch with the writer putting the request's tabs back into the asked entry: exit 0. Added an assertion against the raw JSONL in scratch and reran: exit 1, `tabs were saved in the raw session file`. The current writer does omit tabs; the gap is in the check. -- Fixed at d3d4e369: the scenario now checks the two raw JSONL entries before projection. Reran the original writer mutation against the checked-in test: exit 1, `tabs were saved in the raw session file`.
+- [x] BLOCKING: apps/desktop/tests/core/question-records.spec.ts:194 The relaunch scenario never checks that the third record is absent while Dismiss is still visible, or that its body is hidden after Dismiss. After relaunch it checks `aria-expanded` but not whether the body is drawn. Ran the Electron scenario in scratch with the body rendered unconditionally for `closed` outcomes even when collapsed: exit 0. The skipped live-card count is reasoned from the assertions; that part was not mutated. -- Fixed at d3d4e369: the closed-body mutation now fails at line 205 (1 body instead of 0), and a mutation that draws only the third record while open fails at line 195 (3 records instead of 2). The relaunch check at line 229 now checks for zero bodies, not just collapsed toggle state.
+- [x] NOTE: openspec/changes/keep-answered-cards-in-transcript/design.md:97 The known limit about detecting a new request kind cites spike 6 (the write-failure repro). The typecheck experiment is now spike 5. -- Fixed at d3d4e369: design.md now cites spike 5.
 
 Scope audit: no production `PendingDialogs` class, static guard checks, close-reason contract, recorded tabs, or question text in `read_thread` remain. The live tab renderer is unchanged. The Cancel payload survives existing IPC validation and reaches the same `confirm` parser as before; Cancel still resolves to boolean `false`, and `ask_user`'s choice/Dismiss path and tool result text are unchanged. The scratch Electron fixture verified that the two live tabs work and that the extension sees `false` after the Cancel click. The legacy projection probe loaded two-entry records with `dismissed`, `reply`, `stopped`, and picked `Cancel` outcomes plus valid/malformed tabs; all projected safely, with the old close reasons mapped to `closed` and all tabs omitted.
 
@@ -71,6 +71,16 @@ Commands and results (model `openai-codex/gpt-6.2-sol`, `scratch=/tmp/pi-pr63-si
 - Same Playwright command with `--output "$scratch/third-body-results"` and the checked-in question-records test copied into scratch, filtered to `an answered question is kept in the thread, collapsed, and survives relaunch`: exit 0 with the always-visible unanswered body mutation.
 
 Did not rerun the full baseline or PR gate. Only the review log changed; no push.
+
+## Fix round 3 at d3d4e369
+
+Both simplified PR blockers and the spike-reference note are closed. No new findings on the changed lines. Model: `openai-codex/gpt-6.2-sol`.
+
+- `gh pr view 63 --json headRefOid,baseRefName`, `git rev-parse HEAD`, `git diff cfee3766..d3d4e369`, `git diff --check cfee3766..d3d4e369`, and `git status --short`: confirmed `d3d4e369c6d17bdef2b2c782cfd55954cbb9f712`, reviewed the fix-only diff, and found no whitespace errors or initial local changes. No product files changed.
+- `scratch=/tmp/pi-pr63-r3-repros.Uvy3jM`; `node --test --test-name-pattern 'a question is recorded where it was asked and kept on reopen' "$scratch/tabs/driver/test/question-records.test.mts"`: the writer mutation failed on the new disk assertion, exit 1.
+- `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c "$dest/playwright.config.ts" --output "$scratch/$case-results" "$dest/tests/core/question-records.spec.ts" -g 'an answered question is kept in the thread, collapsed, and survives relaunch'`, with `dest="$scratch/$case/apps/desktop"`: `third-body` exited 1 at line 205; `third-open` exited 1 at line 195 without removing any earlier checks. The latter mutation drew an open record only after the two earlier records had outcomes.
+
+Did not rerun the baseline or PR gate. Only the review log changed; no commit or push.
 
 ## Previous review: PR #61 at c0a82f676ccc8fe626f2c2095bd0b89141c79f64
 
