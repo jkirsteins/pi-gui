@@ -26,19 +26,27 @@ interface Sent {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function prJson(isDraft: boolean): string {
+function prJson(isDraft: boolean, checks: unknown[] = []): string {
   return JSON.stringify({
     number: 21,
     state: "OPEN",
     isDraft,
     mergeable: "MERGEABLE",
-    statusCheckRollup: [],
+    statusCheckRollup: checks,
   });
 }
 
 /** A task worktree in `stage`, a fake `gh` first on PATH and the lifecycle extension loaded. */
 async function setUp(
-  options: { stage?: Stage; role?: string; hasUI?: boolean; draft?: boolean } = {},
+  options: {
+    stage?: Stage;
+    role?: string;
+    hasUI?: boolean;
+    draft?: boolean;
+    flags?: Record<string, unknown>;
+    checks?: unknown[];
+    reviewLog?: string;
+  } = {},
 ) {
   const { stage = "monitor", role = "lead", hasUI = true, draft = false } = options;
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-")));
@@ -52,9 +60,11 @@ async function setUp(
   mkdirSync(join(wt, "openspec"), { recursive: true });
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
   writeState(wt, { stage, taskName: "ship it" });
+  if (options.reviewLog !== undefined)
+    writeFileSync(join(wt, ".pi", "task", "review-log.md"), options.reviewLog);
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
-  writeFileSync(join(bin, "reply.json"), prJson(draft));
+  writeFileSync(join(bin, "reply.json"), prJson(draft, options.checks));
   writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat "${join(bin, "reply.json")}"\n`);
   chmodSync(join(bin, "gh"), 0o755);
 
@@ -79,7 +89,7 @@ async function setUp(
     appendEntry: () => {},
     registerTool: () => {},
     registerFlag: () => {},
-    getFlag: () => undefined,
+    getFlag: (name: string) => options.flags?.[name],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
@@ -190,5 +200,52 @@ test("one merge card at a time, and a new run closes it", async () => {
     assert.equal(t.selects[1]?.signal?.aborted, false);
   } finally {
     t.restore();
+  }
+});
+
+test("a workflow lead's ready, green pull request is merged with no card, and a blocked one is not", async () => {
+  const flags = { "pi-gui-workflow-lead": "wf-1" };
+  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
+  const closed = "- [x] BLOCKING: fixed\n";
+
+  const ready = await setUp({ flags, checks: [passed], reviewLog: closed });
+  try {
+    await ready.fire("agent_settled");
+    await ready.fire("agent_settled");
+    assert.equal(ready.sent.length, 1);
+    const [only] = ready.sent;
+    assert.equal(only?.message.customType, "merge-approved");
+    assert.equal(only?.message.display, true);
+    assert.match(String(only?.message.content), /PR #21/);
+    assert.equal(only?.options?.triggerTurn, true);
+    assert.equal(ready.selects.length, 0);
+  } finally {
+    ready.restore();
+  }
+
+  const blocked = [
+    { checks: [{ status: "COMPLETED", conclusion: "FAILURE" }], reviewLog: closed },
+    { checks: [{ status: "IN_PROGRESS", conclusion: "" }], reviewLog: closed },
+    { checks: [passed], reviewLog: "- [ ] BLOCKING: broken\n" },
+  ];
+  for (const options of blocked) {
+    const t = await setUp({ flags, ...options });
+    try {
+      await t.fire("agent_settled");
+      assert.equal(t.sent.length, 0, JSON.stringify(options));
+      assert.equal(t.selects.length, 0, JSON.stringify(options));
+    } finally {
+      t.restore();
+    }
+  }
+
+  const plain = await setUp({ checks: [passed], reviewLog: closed });
+  try {
+    await plain.fire("agent_settled");
+    assert.equal(plain.selects.length, 1);
+    assert.equal(plain.selects[0]?.title, TITLE);
+    assert.equal(plain.sent.length, 0);
+  } finally {
+    plain.restore();
   }
 });
