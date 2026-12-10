@@ -487,7 +487,7 @@ export function createOrchestrationRuntimeExtension(
     };
     pi.on("session_start", (_event, ctx) => {
       threadContext = ctx;
-      void pushPullRequests(ctx);
+      pushPullRequests(ctx).catch(() => undefined);
     });
     // pi awaits this before `agent_settled`, so the cards raised then see the latest list.
     pi.on("agent_end", (_event, ctx) => pushPullRequests(ctx));
