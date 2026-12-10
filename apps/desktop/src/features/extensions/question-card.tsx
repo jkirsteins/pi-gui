@@ -104,8 +104,13 @@ export function QuestionCard({
           className="button button--ghost question-card__dismiss"
           data-testid="extension-dialog-cancel"
           type="button"
+          // Cancel is the "no" answer, which the record shows as "Cancel".
           onClick={() =>
-            onRespond({ requestId: dialog.requestId, cancelled: true, reason: "dismissed" })
+            onRespond(
+              dialog.kind === "confirm"
+                ? { requestId: dialog.requestId, confirmed: false }
+                : { requestId: dialog.requestId, cancelled: true },
+            )
           }
         >
           {dialog.kind === "confirm" ? "Cancel" : "Dismiss"}
@@ -116,7 +121,7 @@ export function QuestionCard({
   );
 }
 
-export function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
+function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
   const baseId = useId();
   const [selected, setSelected] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);

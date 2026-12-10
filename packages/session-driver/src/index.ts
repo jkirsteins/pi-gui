@@ -10,7 +10,6 @@ export type {
   ForkSessionResult,
   ExtensionCompatibilityIssue,
   ExtensionCompatibilityIssueEvent,
-  HostUiCloseReason,
   HostUiResponse,
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,

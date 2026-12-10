@@ -573,8 +573,8 @@ export class DesktopAppStore {
           this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
         ) !== undefined,
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
-      closePendingQuestions: (sessionRef, reason) =>
-        this.cancelPendingDialogsForSession(sessionRef, { questions: true, reason }),
+      closePendingQuestions: (sessionRef) =>
+        this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -3801,11 +3801,7 @@ export class DesktopAppStore {
 
   async cancelPendingDialogsForSession(
     sessionRef: SessionRef,
-    options: {
-      readonly force?: boolean;
-      readonly questions?: boolean;
-      readonly reason?: "reply" | "stopped";
-    } = {},
+    options: { readonly force?: boolean; readonly questions?: boolean } = {},
   ): Promise<void> {
     if (!options.force && !options.questions && this.shouldKeepSessionDialogs(sessionRef)) {
       return;
@@ -3840,7 +3836,6 @@ export class DesktopAppStore {
         this.driver.respondToHostUiRequest(sessionRef, {
           requestId: dialog.requestId,
           cancelled: true,
-          ...(options.reason ? { reason: options.reason } : {}),
         } satisfies HostUiResponse),
       ),
     );

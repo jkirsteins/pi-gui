@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SessionSupervisor } from "../dist/session-supervisor.js";
-import { PendingDialogs } from "../dist/host-dialogs.js";
 
 /**
  * Guards the call site, not the predicate: these drive the real
@@ -47,7 +46,7 @@ function makeRecord() {
     ]),
     eventQueue: Promise.resolve(),
     unsubscribeAgent: undefined,
-    dialogs: new PendingDialogs(),
+    pendingHostUiRequests: new Map(),
     extensionUiState: { dialogs: [], notices: [] },
     bindingExtensions: false,
     sessionCommands: [],

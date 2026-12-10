@@ -289,8 +289,6 @@ export interface RunFailedEvent extends SessionEventBase {
   readonly error: SessionErrorInfo;
 }
 
-export type HostUiCloseReason = "dismissed" | "reply" | "stopped";
-
 export type HostUiResponse =
   | {
       readonly requestId: string;
@@ -303,8 +301,6 @@ export type HostUiResponse =
   | {
       readonly requestId: string;
       readonly cancelled: true;
-      /** No reason means the question was closed without an answer. */
-      readonly reason?: HostUiCloseReason;
     };
 
 export interface HostUiTab {

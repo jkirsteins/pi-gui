@@ -451,9 +451,7 @@ export function expectHostUiResponse(value: unknown): HostUiResponse {
   if (typeof record.confirmed === "boolean") {
     return { requestId, confirmed: record.confirmed };
   }
-  return record.reason === "dismissed"
-    ? { requestId, cancelled: true, reason: "dismissed" }
-    : { requestId, cancelled: true };
+  return { requestId, cancelled: true };
 }
 
 export function expectNavigateSessionTreeOptions(value: unknown): NavigateSessionTreeOptions {

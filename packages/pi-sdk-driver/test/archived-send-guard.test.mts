@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { sessionKey } from "@pi-gui/session-driver";
 import { SessionSupervisor } from "../dist/session-supervisor.js";
-import { PendingDialogs } from "../dist/host-dialogs.js";
 
 function fixture() {
   const writes: unknown[] = [];
@@ -28,7 +27,7 @@ function fixture() {
     reloadPending: false,
     queuedMessages: [] as unknown[],
     startingQueuedMessage: undefined as unknown,
-    dialogs: new PendingDialogs(),
+    pendingHostUiRequests: new Map(),
     closed: false,
     listeners: new Set([
       (event: { type: string }) => {

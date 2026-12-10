@@ -57,6 +57,7 @@ import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import {
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
+  questionOf,
   SESSION_BUSY_ERROR_CODE,
   sessionKey,
 } from "@pi-gui/session-driver";
@@ -118,6 +119,7 @@ import {
   messageText,
   nowIso,
   persistedToolOutput,
+  questionOutcome,
   previewFromSessionInfo,
   shouldPersistSnapshotForAgentEvent,
   shouldTailFromDisk,
@@ -138,7 +140,6 @@ import {
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { confirmTabs } from "./confirm-tabs.js";
-import { PendingDialogs, type DialogRecorder } from "./host-dialogs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
 import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
@@ -315,7 +316,13 @@ interface ManagedSessionRecord {
   listeners: Set<SessionEventListener>;
   eventQueue: Promise<void>;
   unsubscribeAgent: (() => void) | undefined;
-  readonly dialogs: PendingDialogs;
+  pendingHostUiRequests: Map<
+    string,
+    {
+      resolve: (response: HostUiResponse) => void;
+      reject: (error: Error) => void;
+    }
+  >;
   extensionUiState: ExtensionUiState;
   /**
    * Notices reported before anyone subscribed, such as load diagnostics and the warning pi's MCP
@@ -774,7 +781,10 @@ export class SessionSupervisor {
       if (tail) {
         record.transcriptDiskMtimeMs = diskMtimeMs;
         return [
-          ...(await this.readTranscriptFromDisk(sessionRef, new Set(record.dialogs.ids()))),
+          ...(await this.readTranscriptFromDisk(
+            sessionRef,
+            new Set(record.pendingHostUiRequests.keys()),
+          )),
           ...liveShellItems(record),
         ];
       }
@@ -782,7 +792,7 @@ export class SessionSupervisor {
         ...transcriptFromSession(
           record.session.sessionManager,
           record.updatedAt,
-          new Set(record.dialogs.ids()),
+          new Set(record.pendingHostUiRequests.keys()),
         ),
         ...liveShellItems(record),
       ];
@@ -858,7 +868,13 @@ export class SessionSupervisor {
 
   async respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
-    record.dialogs.respond(response);
+    const pending = record.pendingHostUiRequests.get(response.requestId);
+    if (!pending) {
+      return;
+    }
+
+    record.pendingHostUiRequests.delete(response.requestId);
+    pending.resolve(response);
   }
 
   async createSession(
@@ -1152,7 +1168,7 @@ export class SessionSupervisor {
       record.queueStepsPending > 0 ||
       session.pendingMessageCount > 0 ||
       record.startingQueuedMessage ||
-      record.dialogs.size > 0
+      record.pendingHostUiRequests.size > 0
     ) {
       throw new Error(
         "The thread is running, waiting, or has queued messages; it was not archived.",
@@ -2316,7 +2332,7 @@ export class SessionSupervisor {
       listeners: new Set<SessionEventListener>(),
       eventQueue: Promise.resolve(),
       unsubscribeAgent: undefined,
-      dialogs: new PendingDialogs(),
+      pendingHostUiRequests: new Map(),
       extensionUiState: createEmptyExtensionUiState(),
       undeliveredNotices: [],
       bindingExtensions: false,
@@ -2682,14 +2698,52 @@ export class SessionSupervisor {
         return Promise.resolve(defaultValue);
       }
 
-      return record.dialogs.ask({
-        request: createRequest(crypto.randomUUID()),
-        defaultValue,
-        parse: parseResponse,
-        signal: opts?.signal,
-        timeoutMs: opts?.timeout,
-        emit: (request) => this.emitHostUiRequest(record, request),
-        recorder: this.questionRecorder(record),
+      const requestId = crypto.randomUUID();
+      const request = createRequest(requestId);
+      const question = questionOf(request);
+      const recorder = question ? this.questionRecorder(record, requestId, question) : undefined;
+      return new Promise((resolve, reject) => {
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+        const cleanup = () => {
+          if (timeoutId) {
+            clearTimeout(timeoutId);
+          }
+          opts?.signal?.removeEventListener("abort", onAbort);
+          record.pendingHostUiRequests.delete(requestId);
+        };
+
+        const onAbort = () => {
+          cleanup();
+          resolve(defaultValue);
+          // pi closed the dialog itself (MCP sign-in aborts its "paste the URL" input once the
+          // browser callback arrives), so the host has to take it down too.
+          this.emitHostUiRequest(record, { kind: "dismiss", requestId });
+          recorder?.closed({ type: "closed" });
+        };
+
+        opts?.signal?.addEventListener("abort", onAbort, { once: true });
+
+        const timeoutMs = opts?.timeout;
+        if (timeoutMs !== undefined) {
+          timeoutId = setTimeout(() => {
+            cleanup();
+            resolve(defaultValue);
+            recorder?.closed({ type: "closed" });
+          }, timeoutMs);
+        }
+
+        record.pendingHostUiRequests.set(requestId, {
+          resolve: (response) => {
+            cleanup();
+            resolve(parseResponse(response));
+            recorder?.closed(questionOutcome(response));
+          },
+          reject,
+        });
+
+        this.emitHostUiRequest(record, request);
+        recorder?.asked();
       });
     };
 
@@ -2910,16 +2964,36 @@ export class SessionSupervisor {
     await emitModelSelect.call(session, model, previousModel, "set");
   }
 
-  private questionRecorder(record: ManagedSessionRecord): DialogRecorder {
+  /**
+   * Writes a question's record: the answer always settles first, and a failed write is only
+   * logged, so it can never block the answer.
+   */
+  private questionRecorder(
+    record: ManagedSessionRecord,
+    requestId: string,
+    question: QuestionRecordQuestion,
+  ): { asked(): void; closed(outcome: QuestionRecordOutcome): void } {
     const manager = this.requireSession(record).sessionManager;
     let askedAt = nowIso();
+    let recorded = false;
     return {
-      asked: (requestId, question) => {
-        askedAt =
-          this.recordQuestion(record, manager, requestId, question, askedAt, undefined) ?? askedAt;
+      asked: () => {
+        try {
+          askedAt =
+            this.recordQuestion(record, manager, requestId, question, askedAt, undefined) ??
+            askedAt;
+          recorded = true;
+        } catch (error) {
+          console.warn("[pi-sdk-driver] question record failed:", error);
+        }
       },
-      closed: (requestId, question, outcome) => {
-        this.recordQuestion(record, manager, requestId, question, askedAt, outcome);
+      closed: (outcome) => {
+        if (!recorded) return;
+        try {
+          this.recordQuestion(record, manager, requestId, question, askedAt, outcome);
+        } catch (error) {
+          console.warn("[pi-sdk-driver] question record failed:", error);
+        }
       },
     };
   }
@@ -3062,7 +3136,10 @@ export class SessionSupervisor {
   }
 
   private cancelPendingHostUiRequests(record: ManagedSessionRecord): void {
-    record.dialogs.cancelAll();
+    for (const [requestId, pending] of [...record.pendingHostUiRequests.entries()]) {
+      record.pendingHostUiRequests.delete(requestId);
+      pending.resolve({ requestId, cancelled: true });
+    }
   }
 
   private replayExtensionUiState(

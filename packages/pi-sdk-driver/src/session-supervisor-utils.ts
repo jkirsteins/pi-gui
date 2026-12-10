@@ -36,7 +36,6 @@ import {
   QUESTION_RECORD_CUSTOM_TYPE,
   parseExtensionAction,
 } from "@pi-gui/session-driver";
-import { confirmTabs } from "./confirm-tabs.js";
 import type { SessionQueuedMessage } from "@pi-gui/session-driver/types";
 
 const FILE_ATTACHMENT_BLOCK_START = "<pi-gui-file-attachments>";
@@ -357,24 +356,13 @@ type DisplaySource =
     }
   | { readonly kind: "question"; readonly entry: CustomEntry };
 
-/** How a question ended, from the response the host sent. See design.md decision 3. */
-export function questionOutcome(
-  kind: "select" | "confirm",
-  response: HostUiResponse,
-): QuestionRecordOutcome {
+/** How a question ended, from the response the host sent. */
+export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome {
   if ("value" in response) return { type: "picked", option: response.value };
-  if ("confirmed" in response)
+  if ("confirmed" in response) {
     return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
-  switch (response.reason) {
-    case "dismissed":
-      return kind === "confirm" ? { type: "picked", option: "Cancel" } : { type: "dismissed" };
-    case "reply":
-      return { type: "reply" };
-    case "stopped":
-      return { type: "stopped" };
-    default:
-      return { type: "closed" };
   }
+  return { type: "closed" };
 }
 
 export function isQuestionRecordEntry(entry: { readonly type: string }): entry is CustomEntry {
@@ -384,7 +372,7 @@ export function isQuestionRecordEntry(entry: { readonly type: string }): entry i
   );
 }
 
-/** Rebuilds a saved question from its known fields; malformed tabs are dropped like a live card's. */
+/** Rebuilds a saved question from its known fields only. */
 function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | undefined {
   if (!isRecord(value) || typeof value.title !== "string") return undefined;
   if (value.kind === "select") {
@@ -394,13 +382,7 @@ function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | u
       : undefined;
   }
   if (value.kind === "confirm" && typeof value.message === "string") {
-    const tabs = confirmTabs({ tabs: value.tabs });
-    return {
-      kind: "confirm",
-      title: value.title,
-      message: value.message,
-      ...(tabs ? { tabs } : {}),
-    };
+    return { kind: "confirm", title: value.title, message: value.message };
   }
   return undefined;
 }
@@ -410,12 +392,7 @@ function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | und
   if (value.type === "picked") {
     return typeof value.option === "string" ? { type: "picked", option: value.option } : undefined;
   }
-  return value.type === "dismissed" ||
-    value.type === "reply" ||
-    value.type === "stopped" ||
-    value.type === "closed"
-    ? { type: value.type }
-    : undefined;
+  return value.type === "closed" ? { type: "closed" } : undefined;
 }
 
 export function transcriptFromMessages(

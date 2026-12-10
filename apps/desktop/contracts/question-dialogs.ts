@@ -20,25 +20,9 @@ export function splitQuestionTitle(title: string): {
   return { heading: heading.trim(), context: rest.join("\n").trim() };
 }
 
-/** One line of text: every run of whitespace, newlines included, becomes one space. */
-export function oneLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
-/** How a recorded question ended, as the timeline and `read_thread` word it. */
+/** How a recorded question ended, as the timeline words it. */
 export function questionOutcomeLabel(outcome: QuestionRecordOutcome): string {
-  switch (outcome.type) {
-    case "picked":
-      return outcome.option;
-    case "dismissed":
-      return "Dismissed";
-    case "reply":
-      return "Answered by typed reply";
-    case "stopped":
-      return "Closed because the run stopped";
-    case "closed":
-      return "Closed without an answer";
-  }
+  return outcome.type === "picked" ? outcome.option : "Not answered";
 }
 
 /** The request ids of the open question cards, which the timeline leaves out of its records. */

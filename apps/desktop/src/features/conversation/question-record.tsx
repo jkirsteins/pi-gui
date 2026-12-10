@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { SessionTranscriptQuestion } from "@pi-gui/session-driver";
 import { questionOutcomeLabel, splitQuestionTitle } from "../../../contracts/question-dialogs";
-import { QuestionTabs } from "../extensions/question-card";
 import { MessageMarkdown } from "./message-markdown";
 
 /**
@@ -15,8 +14,7 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
     return null;
   }
   const { heading, context } = splitQuestionTitle(question.title);
-  const tabs = question.kind === "confirm" && question.tabs?.length ? question.tabs : undefined;
-  const body = [context, question.kind === "confirm" && !tabs ? question.message.trim() : ""]
+  const body = [context, question.kind === "confirm" ? question.message.trim() : ""]
     .filter(Boolean)
     .join("\n\n");
   const options = question.kind === "confirm" ? ["Confirm", "Cancel"] : question.options;
@@ -44,7 +42,6 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
       </button>
       {expanded ? (
         <div className="question-record__body" data-testid="question-record-body">
-          {tabs ? <QuestionTabs tabs={tabs} /> : null}
           {body ? <MessageMarkdown text={body} /> : null}
           <ul className="question-record__options" data-testid="question-record-options">
             {options.map((option) => (

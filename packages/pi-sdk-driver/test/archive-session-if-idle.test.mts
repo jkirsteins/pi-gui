@@ -6,7 +6,6 @@ import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import assert from "node:assert/strict";
 import { sessionKey } from "@pi-gui/session-driver";
 import { SessionSupervisor } from "../dist/session-supervisor.js";
-import { PendingDialogs } from "../dist/host-dialogs.js";
 import { sessionRunOutcome } from "../dist/session-supervisor-utils.js";
 
 function fixture() {
@@ -33,7 +32,7 @@ function fixture() {
     reloadPending: false,
     queuedMessages: [] as unknown[],
     startingQueuedMessage: undefined as unknown,
-    dialogs: new PendingDialogs(),
+    pendingHostUiRequests: new Map(),
     closed: false,
     listeners: new Set([
       (event: { type: string }) => {
@@ -121,15 +120,7 @@ const busyCases: Record<string, (record: ReturnType<typeof fixture>["record"]) =
     Object.assign(r, { runAwaitingSettle: true });
   },
   "pending dialog": (r) => {
-    r.dialogs
-      .ask({
-        request: { kind: "input", requestId: "permission", title: "Permission" },
-        defaultValue: undefined,
-        parse: () => undefined,
-        emit: () => {},
-        recorder: { asked: () => {}, closed: () => {} },
-      })
-      .catch(() => {});
+    r.pendingHostUiRequests.set("permission", {});
   },
 };
 for (const [name, mutate] of Object.entries(busyCases)) {

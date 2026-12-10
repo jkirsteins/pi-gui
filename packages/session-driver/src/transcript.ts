@@ -1,5 +1,5 @@
 import type { ExtensionAction } from "./extension-actions.js";
-import type { HostUiRequest, HostUiTab } from "./types.js";
+import type { HostUiRequest } from "./types.js";
 
 export interface SessionTranscriptImageAttachment {
   readonly kind: "image";
@@ -146,16 +146,11 @@ export const QUESTION_RECORD_CUSTOM_TYPE = "pi-gui.question";
 
 export type QuestionRecordQuestion =
   | { readonly kind: "select"; readonly title: string; readonly options: readonly string[] }
-  | {
-      readonly kind: "confirm";
-      readonly title: string;
-      readonly message: string;
-      readonly tabs?: readonly HostUiTab[];
-    };
+  | { readonly kind: "confirm"; readonly title: string; readonly message: string };
 
 export type QuestionRecordOutcome =
   | { readonly type: "picked"; readonly option: string }
-  | { readonly type: "dismissed" | "reply" | "stopped" | "closed" };
+  | { readonly type: "closed" };
 
 /** A question card kept in the transcript. It has no outcome while the card is still open. */
 export interface SessionTranscriptQuestion {
@@ -172,12 +167,7 @@ export interface SessionTranscriptQuestion {
 export function questionOf(request: HostUiRequest): QuestionRecordQuestion | undefined {
   switch (request.kind) {
     case "confirm":
-      return {
-        kind: "confirm",
-        title: request.title,
-        message: request.message,
-        ...(request.tabs ? { tabs: request.tabs } : {}),
-      };
+      return { kind: "confirm", title: request.title, message: request.message };
     case "select":
       return { kind: "select", title: request.title, options: [...request.options] };
     case "input":
