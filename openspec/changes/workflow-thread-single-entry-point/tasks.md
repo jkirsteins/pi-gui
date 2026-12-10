@@ -53,5 +53,5 @@ Read design.md, section "Review fix round 1". Start only after the user has appr
 Read design.md, section "Review fix round 2". Start S1 only after the user has approved the contract change listed there and the spec holds it.
 
 - [x] S1 (G1) In `apps/desktop/tests/unit/workflow-questions.spec.ts`, extend "only the workflow's own lead questions are relayed and answered, once each" with the parallel case. Give the fake `respond` a deferred promise for this case. Start `owner.answerQuestion(wf1, "q1", "Postgres")` and `owner.answerQuestion(wf1, "q1", "SQLite")` without awaiting, then resolve the deferred promise. Expect exactly one `answered: true` result, one refusal that contains "already has an answer", and one `respond` call, whose value is the accepted answer. See it fail. Implement design G1. Verify the scenario's command passes, then the whole file.
-- [ ] S2 (G2) Do steps 1 to 9 of design G2 exactly. Report the output of the three checks in step 6.
+- [x] S2 (G2) Do steps 1 to 9 of design G2 exactly. Report the output of the three checks in step 6.
 - [ ] S3 Run `pnpm check` and every "Verified by" command of the change, and report each result. Then check `git diff --exit-code $(git merge-base HEAD origin/jk) HEAD -- .pi/` once more.
