@@ -3,9 +3,10 @@ id: TASK-310
 title: >-
   Electron install is incomplete in new worktrees under Node 26 (zip unpack
   stops early)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-10T14:25:17Z'
+updated_date: '2026-12-10T14:32:14Z'
 labels:
   - desktop
   - tooling
@@ -38,3 +39,9 @@ Fix direction: find whether Node 26 broke the extract library Electron uses (ext
 - [ ] #2 The repository states and enforces a Node version on which Electron installs correctly, or the install repairs itself
 - [ ] #3 A check detects an incomplete Electron (missing Frameworks or path.txt) before tests run
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: fix-electron-install-incomplete. Lead scan 2026-12-10: 77 of 83 task worktrees have a complete Electron, 6 are broken (stopped after 9-23 of ~256 files), so the failure is intermittent under Node 26.4.0. Root-cause spike running in the designer thread first, at the user's request.
+<!-- SECTION:NOTES:END -->
