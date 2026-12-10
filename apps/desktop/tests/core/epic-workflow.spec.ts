@@ -641,14 +641,19 @@ test("board steps", async () => {
     await w.getByTestId("workflow-board").evaluate((el) => {
       el.style.width = "260px";
     });
-    const hint = stepEl(w, 3).locator(".workflow-board__hint");
+    const hint = toggle(3).locator(".workflow-board__hint");
     await expect(hint).toBeVisible();
+    await expect(hint).toHaveText("after TASK-1.2");
     const hintBox = (await hint.boundingBox())!;
     const toggleBox = (await toggle(3).boundingBox())!;
     const rowBox = (await row(w, "TASK-1.3").boundingBox())!;
+    const boardBox = (await w.getByTestId("workflow-board").boundingBox())!;
     expect(hintBox.y + hintBox.height).toBeLessThanOrEqual(toggleBox.y + toggleBox.height);
     expect(hintBox.y).toBeGreaterThanOrEqual(toggleBox.y);
     expect(toggleBox.y + toggleBox.height).toBeLessThanOrEqual(rowBox.y);
+    expect(hintBox.x).toBeGreaterThanOrEqual(toggleBox.x);
+    expect(hintBox.x + hintBox.width).toBeLessThanOrEqual(toggleBox.x + toggleBox.width);
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(boardBox.x + boardBox.width);
   } finally {
     await s.harness.close();
     await s.server.close();
