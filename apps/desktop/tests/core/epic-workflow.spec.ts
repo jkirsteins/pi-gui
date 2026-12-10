@@ -1074,7 +1074,12 @@ test("board summary and attention banner", async () => {
       type: "hostUiRequest",
       sessionRef: lead,
       timestamp: new Date().toISOString(),
-      request: { kind: "input", requestId: "q1", title: "Which one?" },
+      request: {
+        kind: "select",
+        requestId: "q1",
+        title: "Which one?",
+        options: ["The first", "The second"],
+      },
     });
     await expect(summary).toContainText("1 needs you");
     await expect(summary).not.toContainText("running");
@@ -1088,10 +1093,10 @@ test("board summary and attention banner", async () => {
     await expect
       .poll(async () => (await getDesktopState(w)).selectedSessionId)
       .toBe(lead.sessionId);
-    const dialog = w.getByRole("dialog", { name: "Which one?" });
-    await dialog.getByRole("textbox").fill("The first");
-    await dialog.getByTestId("extension-dialog-submit").click();
     await w.locator(`[data-session-id="${s.workflowRef.sessionId}"]`).click();
+    const card = w.locator("[data-question-card]");
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await card.getByRole("button", { name: "The first", exact: true }).click();
 
     await finishLead(s, "TASK-1.2", "closed");
     await tickWorkflows(s.harness);
