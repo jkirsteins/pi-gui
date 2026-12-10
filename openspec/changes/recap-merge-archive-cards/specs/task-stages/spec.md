@@ -30,3 +30,14 @@ When a lead's turn settles in monitor with a UI and a ready pull request, the sy
 - **AND** clicking "Merge" shows the `merge-approved` message in the thread and the model receives it as the next user message
 - **AND** in a second run, typing a message while the card is open closes the card before the model replies, and after that reply exactly one merge card is open
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-card.spec.ts`
+
+### Requirement: Ending without merging is refused where it does not apply
+
+The system SHALL refuse `set_stage` with an outcome and leave the task unchanged when the outcome is neither completed nor closed, when the reason is missing or blank, when `outcome` is given with a stage other than done, when the task's pull request is open or merged, or when its state cannot be read for a reason other than the branch having no pull request. A call at done that repeats the stored outcome only refreshes the summary, so these refusals do not apply to it.
+
+#### Scenario: Ending is refused when it does not apply
+
+- **WHEN** `set_stage` is called with `stage: "done"` and, for each of the outcomes completed and closed, starting from the build stage each time: the fake `gh` reports an OPEN pull request; it reports a MERGED pull request; it exits non-zero with an authentication error; the reason is missing; the reason is only spaces; the stage is review instead of done; and once more with `outcome: "abandoned"` and a reason
+- **THEN** each call is refused, no `confirm` call is made, no task-done signal is emitted, and the saved task state still has stage build and no outcome
+- **AND** the reply for the open pull request says it must be closed first, the reply for the merged pull request says to use done without an outcome, and the reply for "abandoned" names both "completed" and "closed"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "ending without merging is refused when it does not apply"`
