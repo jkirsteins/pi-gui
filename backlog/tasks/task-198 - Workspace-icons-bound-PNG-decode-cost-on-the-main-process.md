@@ -8,6 +8,7 @@ updated_date: '2026-12-07T13:58:01Z'
 labels:
   - workspace-icon
 dependencies: []
+parent_task_id: TASK-281
 priority: medium
 type: enhancement
 ordinal: 195000

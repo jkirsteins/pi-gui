@@ -14,7 +14,7 @@ dependencies:
 references:
   - apps/desktop/src/app/use-desktop-commands.ts
   - apps/desktop/src/app/App.tsx
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: medium
 type: feature
 ordinal: 206000

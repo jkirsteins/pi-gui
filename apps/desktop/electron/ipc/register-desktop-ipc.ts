@@ -147,6 +147,17 @@ type OrchestrationOwner = Pick<
   "sendChildThreadFollowUp" | "setChildSupervisionLoop"
 >;
 
+type ScriptRunsOwner = Pick<
+  DesktopAppStore,
+  | "listProjectScripts"
+  | "startScriptRun"
+  | "stopScriptRun"
+  | "setScriptRunArchived"
+  | "selectScriptRun"
+  | "setProjectScriptPinned"
+  | "getScriptRunOutput"
+>;
+
 type ScheduledTaskOwner = Pick<
   DesktopAppStore,
   | "createScheduledTask"
@@ -198,6 +209,7 @@ export interface DesktopIpcOwners {
   readonly conversation: ConversationOwner;
   readonly orchestration: OrchestrationOwner;
   readonly scheduledTasks: ScheduledTaskOwner;
+  readonly scriptRuns: ScriptRunsOwner;
   readonly settings: SettingsOwner;
   readonly mcp: McpOwner;
   readonly mcpCards: McpCardOwner;
@@ -469,6 +481,51 @@ export function registerDesktopIpc({
     const pinned = expectBoolean(rawPinned, "pinned");
     // Pin metadata has an explicit target and must not wait for an active prompt to finish.
     return immediate(event, () => owners.conversation.setSessionPinned(target, pinned));
+  });
+  ipcMain.handle(desktopIpc.listProjectScripts, (event, rawWorkspaceId: unknown) => {
+    windows.windowForSender(event.sender);
+    return owners.scriptRuns.listProjectScripts(
+      expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+    );
+  });
+  ipcMain.handle(
+    desktopIpc.startScriptRun,
+    (event, rawWorkspaceId: unknown, rawScriptId: unknown) => {
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const scriptId = expectNonEmptyString(rawScriptId, "scriptId");
+      return immediate(event, () => owners.scriptRuns.startScriptRun(workspaceId, scriptId));
+    },
+  );
+  ipcMain.handle(desktopIpc.stopScriptRun, (event, rawRunId: unknown) => {
+    const runId = expectNonEmptyString(rawRunId, "runId");
+    return immediate(event, () => owners.scriptRuns.stopScriptRun(runId));
+  });
+  ipcMain.handle(
+    desktopIpc.setScriptRunArchived,
+    (event, rawRunId: unknown, rawArchived: unknown) => {
+      const runId = expectNonEmptyString(rawRunId, "runId");
+      const archived = expectBoolean(rawArchived, "archived");
+      return immediate(event, () => owners.scriptRuns.setScriptRunArchived(runId, archived));
+    },
+  );
+  ipcMain.handle(desktopIpc.selectScriptRun, (event, rawRunId: unknown) => {
+    const runId = expectNonEmptyString(rawRunId, "runId");
+    return run(event, () => owners.scriptRuns.selectScriptRun(runId));
+  });
+  ipcMain.handle(
+    desktopIpc.setProjectScriptPinned,
+    (event, rawWorkspaceId: unknown, rawScriptId: unknown, rawPinned: unknown) => {
+      windows.windowForSender(event.sender);
+      return owners.scriptRuns.setProjectScriptPinned(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectNonEmptyString(rawScriptId, "scriptId"),
+        expectBoolean(rawPinned, "pinned"),
+      );
+    },
+  );
+  ipcMain.handle(desktopIpc.getScriptRunOutput, (event, rawRunId: unknown) => {
+    windows.windowForSender(event.sender);
+    return owners.scriptRuns.getScriptRunOutput(expectNonEmptyString(rawRunId, "runId"));
   });
   ipcMain.handle(desktopIpc.setActiveView, (event, rawView: unknown) => {
     const view = expectAppView(rawView);

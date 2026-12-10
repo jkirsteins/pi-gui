@@ -12,7 +12,7 @@ dependencies:
   - TASK-204.2
 references:
   - apps/desktop/src/features/conversation/hooks/use-session-composer.tsx
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: high
 type: enhancement
 ordinal: 207000

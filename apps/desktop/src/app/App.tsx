@@ -35,6 +35,7 @@ import { useExtensionViews } from "../features/extensions/use-extension-views";
 import { useExtensionCardActions } from "../features/extensions/use-extension-card-actions";
 import { useMcpCardActions } from "../features/mcp/use-mcp-card-actions";
 import { useSchemaSkewNotice } from "../features/conversation/use-schema-skew-notice";
+import { SchemaSkewNotice } from "../features/conversation/schema-skew-notice";
 import { useExtensionHostActions } from "../features/extensions/use-extension-host-actions";
 import { useExtensionToolLabels } from "../features/extensions/extension-tool-labels";
 import { useSidePanelTabHintsVisible } from "../features/workbench/side-panel-tab-hints";
@@ -55,6 +56,7 @@ import {
   type ThreadListEntry,
 } from "../features/threads/thread-groups";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
+import { ScriptRunSurface } from "../features/project-runs/run-view";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
 import {
   loadThreadSwitcherOrder,
@@ -995,6 +997,8 @@ export default function App() {
       {!snapshot.sidebarCollapsed ? (
         <Sidebar
           activeView={snapshot.activeView}
+          selectedRunId={snapshot.selectedRunId}
+          scriptRuns={snapshot.scriptRuns}
           selectedWorkspace={selectedWorkspace}
           selectedSession={selectedSession}
           visibleWorkspaces={visibleWorkspaces}
@@ -1094,6 +1098,8 @@ export default function App() {
         <>
           {snapshot.activeView === "backlog" ? (
             backlog.view
+          ) : snapshot.activeView === "run" ? (
+            <ScriptRunSurface snapshot={snapshot} api={api} runStateAction={runStateAction} />
           ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}
@@ -1170,24 +1176,7 @@ export default function App() {
               <section className="canvas canvas--thread">
                 <div className="conversation conversation--thread">
                   {schemaSkew.visible ? (
-                    <div
-                      className="schema-skew-notice"
-                      role="status"
-                      data-testid="schema-skew-notice"
-                    >
-                      <span className="schema-skew-notice__text">
-                        This session was written by a newer version of pi — some content may not
-                        display. Update pi-gui (or open it with the pi CLI) to see everything.
-                      </span>
-                      <button
-                        type="button"
-                        className="schema-skew-notice__dismiss"
-                        aria-label="Dismiss notice"
-                        onClick={() => schemaSkew.dismiss(selectedSessionKey)}
-                      >
-                        Dismiss
-                      </button>
-                    </div>
+                    <SchemaSkewNotice onDismiss={() => schemaSkew.dismiss(selectedSessionKey)} />
                   ) : null}
                   <WorkflowPane snapshot={snapshot} onOpen={handleSelectSession} />
                   <ConversationTimeline

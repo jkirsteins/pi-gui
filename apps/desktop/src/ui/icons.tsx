@@ -184,6 +184,17 @@ export function PiLogoMark() {
   );
 }
 
+export function PlayIcon() {
+  return (
+    <Icon>
+      <path
+        d="M6.4 4.6v10.8a.6.6 0 0 0 .92.5l8.4-5.4a.6.6 0 0 0 0-1L7.32 4.1a.6.6 0 0 0-.92.5Z"
+        fill="currentColor"
+      />
+    </Icon>
+  );
+}
+
 export function StopSquareIcon() {
   return (
     <Icon>
