@@ -133,7 +133,11 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
   }
 
   async function refreshResults(id: string): Promise<void> {
-    for (const node of find(id)?.nodes ?? []) {
+    for (const taskId of (find(id)?.nodes ?? []).map((entry) => entry.taskId)) {
+      // Read again: the saves below are awaits, and a retry or a failed brief may have changed this node since.
+      // From this read to the save there is no await, so the check and the write are one step.
+      const node = find(id)?.nodes.find((entry) => entry.taskId === taskId);
+      if (!node) continue;
       if (node.status === "running" && !node.lead) {
         // Ticks are serial, so a running node with no lead was cut off by a restart.
         const error = `pi-gui stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;

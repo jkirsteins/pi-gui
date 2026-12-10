@@ -302,3 +302,98 @@ test("a lead's brief does not hold up the next start", async () => {
   for (const word of ["TASK-1.3", "could not start", "session closed"])
     expect(messages[0]).toContain(word);
 });
+
+function writeLeadState(path: string, state: Record<string, unknown>): void {
+  writeFileSync(join(path, ".pi", "task", "state.json"), JSON.stringify(state));
+}
+
+test("a change saved during a pass is not overwritten", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  const a = leadWith({ stage: "build" });
+  const b = leadWith({ stage: "build" });
+  const newLeads: { path: string }[] = [];
+  let rejectFirstBrief: (error: Error) => void = () => undefined;
+  const fake = fakeHost(
+    [
+      record([
+        {
+          ...node("TASK-1.2", 1),
+          status: "running",
+          lead: { workspaceId: "ws", sessionId: "lead-a", path: a.path },
+        },
+        {
+          ...node("TASK-1.3", 2),
+          status: "failed",
+          error: "old",
+          lead: { workspaceId: "ws", sessionId: "lead-b", path: b.path },
+        },
+        node("TASK-1.4", 3),
+      ]),
+    ],
+    project,
+    {
+      startLead: async () => {
+        const lead = leadWith({ stage: "discuss" });
+        newLeads.push(lead);
+        return { ref: ref(`lead-${newLeads.length}`), path: lead.path };
+      },
+      deliver: (to, text) => {
+        if (to.sessionId === "wf") messages.push(text);
+        if (to.sessionId === "lead-1")
+          return new Promise((_resolve, reject) => {
+            rejectFirstBrief = reject;
+          });
+        return Promise.resolve();
+      },
+    },
+  );
+  const owner = createWorkflowOwner(fake.host);
+  await owner.tick();
+  const status = (taskId: string) =>
+    fake.state.workflows[0]!.nodes.find((entry) => entry.taskId === taskId)!;
+  expect(status("TASK-1.4")).toMatchObject({ status: "running", lead: { sessionId: "lead-1" } });
+
+  writeLeadState(a.path, { stage: "done", outcome: "closed" });
+  writeLeadState(newLeads[0]!.path, { stage: "done", outcome: "closed" });
+  writeLeadState(b.path, { stage: "done", outcome: "completed" });
+  const originalSave = fake.host.saveWorkflows;
+  let held: () => void = () => undefined;
+  let release: () => void = () => undefined;
+  const heldPromise = new Promise<void>((resolve) => (held = resolve));
+  const releasePromise = new Promise<void>((resolve) => (release = resolve));
+  let saves = 0;
+  fake.host.saveWorkflows = async (next) => {
+    saves += 1;
+    const first = saves === 1;
+    await originalSave(next);
+    if (!first) return;
+    held();
+    await releasePromise;
+  };
+  const pass = owner.tick();
+  await heldPromise;
+  const seen = Object.fromEntries(
+    fake.state.workflows[0]!.nodes.map((entry) => [entry.taskId, entry.status]),
+  );
+  expect(
+    await owner.changeWorkflow(ref("wf"), { satisfied: [], retry: ["TASK-1.3"], drop: [], seen }),
+  ).toEqual({ saved: true });
+  rejectFirstBrief(new Error("runtime disconnected"));
+  await expect.poll(() => status("TASK-1.4").status).toBe("failed");
+  release();
+  await pass;
+
+  expect(status("TASK-1.3")).toMatchObject({ status: "running", lead: { sessionId: "lead-2" } });
+  expect(status("TASK-1.4").error).toContain("runtime disconnected");
+  await expect
+    .poll(() => messages.filter((text) => text.startsWith("Subtask TASK-1.4 ")))
+    .toHaveLength(1);
+  const about14 = messages.filter((text) => text.startsWith("Subtask TASK-1.4 "));
+  expect(about14[0]).toContain("could not start");
+  await owner.tick();
+  expect(status("TASK-1.3")).toMatchObject({ status: "running", lead: { sessionId: "lead-2" } });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(messages.filter((text) => text.startsWith("Subtask TASK-1.3 "))).toHaveLength(0);
+  expect(messages.filter((text) => text.startsWith("Subtask TASK-1.4 "))).toHaveLength(1);
+});
