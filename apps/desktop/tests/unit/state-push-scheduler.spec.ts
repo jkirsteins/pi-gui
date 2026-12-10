@@ -105,3 +105,23 @@ test("an older state does not replace a newer waiting push", () => {
   advanceTo(200);
   expect(sent).toHaveLength(2);
 });
+
+test("push spacing ignores a wall clock set back", async () => {
+  const sent: PiDesktopStatePush[] = [];
+  const realNow = Date.now.bind(Date);
+  let offset = 0;
+  // Installed before the scheduler exists, so a default clock read from Date.now sees it.
+  Date.now = () => realNow() + offset;
+  const scheduler = new StatePushScheduler({ send: (push) => sent.push(push) });
+  try {
+    scheduler.update(state({ revision: 1 }));
+    expect(sent).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    offset = -60_000;
+    scheduler.update(state({ revision: 2 }));
+    expect(sent).toHaveLength(2);
+  } finally {
+    Date.now = realNow;
+    scheduler.dispose();
+  }
+});

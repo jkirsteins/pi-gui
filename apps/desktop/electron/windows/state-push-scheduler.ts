@@ -31,7 +31,8 @@ export class StatePushScheduler {
   constructor(options: StatePushSchedulerOptions) {
     this.send = options.send;
     this.intervalMs = options.intervalMs ?? STATE_PUSH_INTERVAL_MS;
-    this.now = options.now ?? Date.now;
+    // Monotonic: a wall clock set back would hold pushes until it catches up.
+    this.now = options.now ?? (() => performance.now());
     this.setTimer = options.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
     this.clearTimer = options.clearTimer ?? ((handle) => clearTimeout(handle as NodeJS.Timeout));
   }
