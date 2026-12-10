@@ -17,11 +17,11 @@ All spikes ran outside the worktree in `/tmp/t275/` with the repository's Electr
 
 1. **Where the per-push renderer time goes.** A synthetic state shaped like the user's (60 workspaces, 400 threads, 25 open sessions with 40 commands each, keyed records, 150 child links) is 586 KB of JSON. A sandboxed, context-isolated window got 60 pushes. The preload wrapped `ipcRenderer.emit` the way the lag probe does (`ipc:` span), the page timed its own handler and a `flushSync` React render of 400 rows.
 
-   | Mode | `emit` span (copy + page handler) | page handler | React render | rows rendered per push | main `send` |
-   |---|---|---|---|---|---|
-   | full push, plain rows | 5.67 ms | 0.00 ms | 0.66 ms | 407 | 1.25 ms |
-   | full push, `memo` rows | 5.76 ms | 0.00 ms | 0.72 ms | 407 | 1.25 ms |
-   | change, merged, `memo` rows | 0.38 ms | 0.03 ms | 0.30 ms | 1 (plus 400 once for the first full push) | 0.14 ms |
+   | Mode                        | `emit` span (copy + page handler) | page handler | React render | rows rendered per push                    | main `send` |
+   | --------------------------- | --------------------------------- | ------------ | ------------ | ----------------------------------------- | ----------- |
+   | full push, plain rows       | 5.67 ms                           | 0.00 ms      | 0.66 ms      | 407                                       | 1.25 ms     |
+   | full push, `memo` rows      | 5.76 ms                           | 0.00 ms      | 0.72 ms      | 407                                       | 1.25 ms     |
+   | change, merged, `memo` rows | 0.38 ms                           | 0.03 ms      | 0.30 ms      | 1 (plus 400 once for the first full push) | 0.14 ms     |
 
    Result: the probe's `ipc:pi-gui:state-changed` time is almost all the `contextBridge` copy of the payload. The reducer is negligible. Changes cut the copy about 15 times and the main-side send about 9 times. `memo` does nothing with full pushes, because every push brings new objects. With merged changes `memo` skips every unchanged row. The recorded 14 ms per push is this copy on a machine with load about 35.
 
@@ -72,10 +72,16 @@ export type PiDesktopStatePush =
 
 ```ts
 export const DESKTOP_STATE_RECORD_KEYS = [
-  "worktreesByWorkspace", "runtimeByWorkspace", "sessionCommandsBySession",
-  "sessionUsageBySession", "sessionExtensionUiBySession",
-  "extensionCommandCompatibilityByWorkspace", "extensionFlagsByWorkspace",
-  "extensionFlagsBySession", "lastViewedAtBySession", "lastInteractedAtBySession",
+  "worktreesByWorkspace",
+  "runtimeByWorkspace",
+  "sessionCommandsBySession",
+  "sessionUsageBySession",
+  "sessionExtensionUiBySession",
+  "extensionCommandCompatibilityByWorkspace",
+  "extensionFlagsByWorkspace",
+  "extensionFlagsBySession",
+  "lastViewedAtBySession",
+  "lastInteractedAtBySession",
   "pinnedAtBySession",
 ] as const;
 export type DesktopStateRecordKey = (typeof DESKTOP_STATE_RECORD_KEYS)[number];
@@ -96,13 +102,22 @@ export interface DesktopStateDelta {
   /** Optional top-level keys that are gone. */
   readonly unset?: readonly (keyof DesktopAppState)[];
   readonly records?: Partial<
-    Record<DesktopStateRecordKey, { readonly set: Readonly<Record<string, unknown>>; readonly remove: readonly string[] }>
+    Record<
+      DesktopStateRecordKey,
+      { readonly set: Readonly<Record<string, unknown>>; readonly remove: readonly string[] }
+    >
   >;
   /** `ids` is present when the order or the set of workspaces changed. */
-  readonly workspaces?: { readonly ids?: readonly string[]; readonly changed: readonly WorkspaceDelta[] };
+  readonly workspaces?: {
+    readonly ids?: readonly string[];
+    readonly changed: readonly WorkspaceDelta[];
+  };
 }
 
-export function applyDesktopStateDelta(base: DesktopAppState, delta: DesktopStateDelta): DesktopAppState;
+export function applyDesktopStateDelta(
+  base: DesktopAppState,
+  delta: DesktopStateDelta,
+): DesktopAppState;
 ```
 
 `applyDesktopStateDelta` copies `base` shallowly, assigns `set`, deletes `unset`, copies each named record and sets or removes its entries, and rebuilds `workspaces` from `ids` (or the base order). A workspace not in `changed` is the base object. A changed workspace is `{ ...(header ?? baseHeader), sessions }`, where `sessions` follows `sessionIds` (or the base order) and takes each thread from `sessions` or else from the base. Nothing else is copied, so every unnamed object keeps its identity.
@@ -125,10 +140,10 @@ export interface StatePushSchedulerOptions {
   readonly clearTimer?: (handle: unknown) => void;
 }
 export class StatePushScheduler {
-  update(state: DesktopAppState): void;           // newest projected state for this window
+  update(state: DesktopAppState): void; // newest projected state for this window
   foldExtensionUi(update: SessionExtensionUiUpdate): void;
   requestFull(afterSeq: number): void;
-  reset(): void;                                   // next push is full
+  reset(): void; // next push is full
   dispose(): void;
 }
 ```
@@ -183,25 +198,27 @@ Keys: `sidebar` in the sidebar body, `timeline` in the timeline body, `composer`
 
 When a render-scope scenario fails, find the prop whose identity changed (compare each prop with `Object.is` in the wrapper while debugging) and make it stable where it is made, for example with `useMemo` in the hook that returns it.
 
+Ancestor rows re-render too. A changed child gives its parent a new entry (the `children` check in entry reuse), so every row it is nested under re-renders. This is required: the parent's status mark rolls up from its children (spec `sidebar-child-activity`). Review finding 4 of PR #78 called it a defect and was refuted for this reason. The render-scope requirement now names these rows, to match the roll-up spec.
+
 ### 8a. Hooks that depend on a function prop (audit)
 
 A forwarder never changes identity. A hook that lists a wrapped function in its dependencies would stop re-running when that function changes, and a ref callback would not be called again. All hooks and ref callbacks under the two wrappers were read for this design. Function props that pass through `useStableProps` reach these places:
 
-| Where | Hook or ref | Depends on | Effect of the forwarder |
-|---|---|---|---|
-| `sidebar.tsx`, `Sidebar` body | `useEffect` clearing `threadShortcutOrderRef` | `[threadShortcutOrderRef]` (a ref object, passed through) | none |
-| `sidebar.tsx`, `Sidebar` body | rename-reveal `useEffect` | `[renameSessionId]` (data); calls `setFolderCollapsed`, a local closure over `api`, `setSnapshot` and `updateSnapshot` | none: it reads the latest functions when it runs, and it runs once per rename on purpose |
-| `sidebar.tsx`, `Sidebar` body | ancestor-reveal `useEffect` | `[selectedWorkspace?.id, selectedSession?.id, renameSessionId, threadSidebarModel.recencyOrder]` (data); calls `setExpandedThreads`, a React state setter | none |
-| `sidebar.tsx`, `ThreadGroupingControl` | four effects | `[open]`, `[]`, `[open]`, `[submenuOpen]` (local state) | none; `onChange` is only an event handler |
-| `run-menu.tsx`, `RunMenuButton` and its menu | effects | `[api, workspace.id]` and `[anchorRef, onClose]` (`api` is an object, passed through; `onClose` is local) | none |
-| `pane-resize-handle.tsx` | `useEffect` | `[]` | none |
-| `sidebar.tsx`, rows and folders | `ref={threadMenu.menuWrapRef}`, `threadMenu.renamePanelRef`, `wsMenu.workspaceMenuWrapRef`, `wsMenu.workspaceRenamePanelRef`, `wsMenu.workspaceRenameInputRef` | `RefObject`s made by `useRef`, not functions | passed through unchanged |
-| `conversation-timeline.tsx` | `ref={viewport.attachPane}` | ref callback, `useCallback([paneRef])` in `use-timeline-viewport.ts`, already stable for the life of the hook | none: React never saw it change before either |
-| `conversation-timeline.tsx`, `MeasuredTimelineItem` | measuring `useLayoutEffect` | `[item, onHeightChange, generation]`; `onHeightChange` is `viewport.measureRow`, `useCallback([schedule])`, already stable | none |
-| `conversation-timeline.tsx` | `toggleToolCall`, `markersByMessage`, tool-id cleanup | local state, `annotations.list`, `transcript` (data) | none |
-| `annotation-selection.tsx` (`useAnnotationSelection`) | effects | `[annotations, paneRef, snapEditorToMarker]`, `[addSelection, platform, selection]`, local values | none: `annotations` is a `useMemo` object (`use-transcript-annotations.ts`) and is passed through, not wrapped |
-| `thread-search.tsx`, `ThreadSearchBar` | no hooks with dependencies | - | none |
-| `message-markdown.tsx`, `MessageMarkdown` | two `useMemo`s | `[onOpenWorkspaceFileLine]` and `[onOpenWorkspaceFileLine, workspacePath]` | they rebuild only when the callback is added or removed, not when App makes a new one. The built components call the forwarder, so they still reach App's latest handler. This is the intended gain, and the function-or-`undefined` rule above keeps the add and remove cases |
+| Where                                                 | Hook or ref                                                                                                                                                    | Depends on                                                                                                                                                | Effect of the forwarder                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sidebar.tsx`, `Sidebar` body                         | `useEffect` clearing `threadShortcutOrderRef`                                                                                                                  | `[threadShortcutOrderRef]` (a ref object, passed through)                                                                                                 | none                                                                                                                                                                                                                                                                           |
+| `sidebar.tsx`, `Sidebar` body                         | rename-reveal `useEffect`                                                                                                                                      | `[renameSessionId]` (data); calls `setFolderCollapsed`, a local closure over `api`, `setSnapshot` and `updateSnapshot`                                    | none: it reads the latest functions when it runs, and it runs once per rename on purpose                                                                                                                                                                                       |
+| `sidebar.tsx`, `Sidebar` body                         | ancestor-reveal `useEffect`                                                                                                                                    | `[selectedWorkspace?.id, selectedSession?.id, renameSessionId, threadSidebarModel.recencyOrder]` (data); calls `setExpandedThreads`, a React state setter | none                                                                                                                                                                                                                                                                           |
+| `sidebar.tsx`, `ThreadGroupingControl`                | four effects                                                                                                                                                   | `[open]`, `[]`, `[open]`, `[submenuOpen]` (local state)                                                                                                   | none; `onChange` is only an event handler                                                                                                                                                                                                                                      |
+| `run-menu.tsx`, `RunMenuButton` and its menu          | effects                                                                                                                                                        | `[api, workspace.id]` and `[anchorRef, onClose]` (`api` is an object, passed through; `onClose` is local)                                                 | none                                                                                                                                                                                                                                                                           |
+| `pane-resize-handle.tsx`                              | `useEffect`                                                                                                                                                    | `[]`                                                                                                                                                      | none                                                                                                                                                                                                                                                                           |
+| `sidebar.tsx`, rows and folders                       | `ref={threadMenu.menuWrapRef}`, `threadMenu.renamePanelRef`, `wsMenu.workspaceMenuWrapRef`, `wsMenu.workspaceRenamePanelRef`, `wsMenu.workspaceRenameInputRef` | `RefObject`s made by `useRef`, not functions                                                                                                              | passed through unchanged                                                                                                                                                                                                                                                       |
+| `conversation-timeline.tsx`                           | `ref={viewport.attachPane}`                                                                                                                                    | ref callback, `useCallback([paneRef])` in `use-timeline-viewport.ts`, already stable for the life of the hook                                             | none: React never saw it change before either                                                                                                                                                                                                                                  |
+| `conversation-timeline.tsx`, `MeasuredTimelineItem`   | measuring `useLayoutEffect`                                                                                                                                    | `[item, onHeightChange, generation]`; `onHeightChange` is `viewport.measureRow`, `useCallback([schedule])`, already stable                                | none                                                                                                                                                                                                                                                                           |
+| `conversation-timeline.tsx`                           | `toggleToolCall`, `markersByMessage`, tool-id cleanup                                                                                                          | local state, `annotations.list`, `transcript` (data)                                                                                                      | none                                                                                                                                                                                                                                                                           |
+| `annotation-selection.tsx` (`useAnnotationSelection`) | effects                                                                                                                                                        | `[annotations, paneRef, snapEditorToMarker]`, `[addSelection, platform, selection]`, local values                                                         | none: `annotations` is a `useMemo` object (`use-transcript-annotations.ts`) and is passed through, not wrapped                                                                                                                                                                 |
+| `thread-search.tsx`, `ThreadSearchBar`                | no hooks with dependencies                                                                                                                                     | -                                                                                                                                                         | none                                                                                                                                                                                                                                                                           |
+| `message-markdown.tsx`, `MessageMarkdown`             | two `useMemo`s                                                                                                                                                 | `[onOpenWorkspaceFileLine]` and `[onOpenWorkspaceFileLine, workspacePath]`                                                                                | they rebuild only when the callback is added or removed, not when App makes a new one. The built components call the forwarder, so they still reach App's latest handler. This is the intended gain, and the function-or-`undefined` rule above keeps the add and remove cases |
 
 No hook needs a change. The search covered `src/features/conversation`, `src/features/extensions` and `src/features/mcp` for dependency lists naming any timeline callback prop, and every hook in `sidebar.tsx` and the files it imports. A new hook that lists a wrapped function prop must instead list the data that should make it re-run.
 

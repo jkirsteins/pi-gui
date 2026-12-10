@@ -2,9 +2,9 @@
 
 ### Requirement: A push re-renders only the changed thread's row
 
-When a state push changes one thread that is not selected, the window SHALL re-render that thread's sidebar row. It SHALL NOT re-render the sidebar rows of other threads or the conversation timeline.
+When a state push changes one thread that is not selected, the window SHALL re-render that thread's sidebar row and the rows of the threads it is nested under, whose status marks roll up from it. It SHALL NOT re-render the sidebar rows of other threads or the conversation timeline.
 
-In these scenarios, "render counting is on" means `PI_APP_TEST_RENDER_COUNTS=1`: the page counts committed renders in `__piRenderCounts` under `sidebar`, `timeline`, `composer` and `row:<workspaceId>:<sessionId>`. Resetting sets it to `{}`.
+"Render counting is on" means `PI_APP_TEST_RENDER_COUNTS=1`: the page counts committed renders in `__piRenderCounts` under `sidebar`, `timeline`, `composer` and `row:<workspaceId>:<sessionId>`. Reset: set it to `{}`.
 
 #### Scenario: A push for one thread re-renders only that thread's row
 

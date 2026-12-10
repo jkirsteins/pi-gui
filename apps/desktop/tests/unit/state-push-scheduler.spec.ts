@@ -79,3 +79,29 @@ test("a waiting push keeps the draft sync source and a newer extension UI update
     "Spinner",
   );
 });
+
+test("an older state does not replace a newer waiting push", () => {
+  const { scheduler, sent, advanceTo } = harness();
+  scheduler.update(state({ revision: 9 }));
+  advanceTo(10);
+  scheduler.update(state({ revision: 10, composerDraft: "new draft" }));
+  advanceTo(15);
+  scheduler.foldExtensionUi({ sessionKey: "w:s", revision: 11, ui: { title: "Spinner" } as never });
+  advanceTo(20);
+  scheduler.update(state({ revision: 10, composerDraft: "new draft" }));
+  advanceTo(50);
+  expect(sent).toHaveLength(2);
+  const first = sent[0]!.push;
+  const second = sent[1]!.push;
+  if (first.kind !== "full" || second.kind !== "delta") throw new Error("unexpected kinds");
+  const rebuilt = applyDesktopStateDelta(first.state, second.delta);
+  expect(rebuilt.revision).toBe(11);
+  expect(rebuilt.composerDraft).toBe("new draft");
+  expect((rebuilt.sessionExtensionUiBySession["w:s"] as unknown as { title: string }).title).toBe(
+    "Spinner",
+  );
+  advanceTo(60);
+  scheduler.update(state({ revision: 10, composerDraft: "new draft" }));
+  advanceTo(200);
+  expect(sent).toHaveLength(2);
+});

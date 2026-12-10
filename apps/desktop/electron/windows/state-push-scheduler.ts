@@ -24,6 +24,7 @@ export class StatePushScheduler {
   private seq = 0;
   private lastFullSeq = 0;
   private needsFull = true;
+  private uiRevision = Number.NEGATIVE_INFINITY;
   private timer: unknown;
   private timerActive = false;
 
@@ -36,6 +37,15 @@ export class StatePushScheduler {
   }
 
   update(state: DesktopAppState): void {
+    const newest = Math.max(
+      this.pending?.revision ?? Number.NEGATIVE_INFINITY,
+      this.lastSent?.revision ?? Number.NEGATIVE_INFINITY,
+      this.uiRevision,
+    );
+    // A late action completion can carry an older state; the window would drop it.
+    if (state.revision < newest) {
+      return;
+    }
     const pending = this.pending;
     // The window acts once on a new nonce, reading the source of the first push that carries it.
     if (
@@ -52,6 +62,7 @@ export class StatePushScheduler {
   }
 
   foldExtensionUi(update: SessionExtensionUiUpdate): void {
+    this.uiRevision = Math.max(this.uiRevision, update.revision);
     const pending = this.pending;
     if (!pending) {
       return;
