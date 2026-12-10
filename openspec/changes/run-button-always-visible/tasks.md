@@ -26,3 +26,20 @@ All fixes are in `RunMenuButton` in `apps/desktop/src/features/project-runs/run-
 - [x] R1.5 Run the three scenario tests from the spec and the full `apps/desktop/tests/core/project-runs.spec.ts`. Also run the reviewer's repro once: `cd "<worktree>" && NODE_PATH="$PWD/node_modules" node --test /tmp/pi-pr72-review.Uji7QD/repro.cjs`. The first three tests and "the scenario assertions pass without a focus catalog request" must now behave as fixed.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+The remaining finding is accepted. Today the test counts every `listProjectScripts` call on the channel. The other open project (`runs-project`) has scripts. A focus check that reads that project's catalog also passes (mutant C). The test must wait for a call that asks for the empty project's workspace ID. It must release the held reply only after that call. No scenario text changes.
+
+- [x] R2.1 In `wrapMainIpcChannels` in `apps/desktop/tests/helpers/electron-app.ts`, add the field `invokeArgs: unknown[][]` to the `Control` type and set it to `[]` in the `created` object. In the wrapped handler (`ipcMain.handle(name, async (...args) => {`), right after `created.invokeCount += 1;`, add `created.invokeArgs.push(args.slice(1));` (`args[0]` is the IPC event, so leave it out).
+- [x] R2.2 Next to `readMainIpcCalls` in the same file, add and export `readMainIpcCallArgs(harness: DesktopHarness, channel: string): Promise<unknown[][]>`. It reads `__PI_TEST_IPC_INVOKE_CONTROL__[channel]?.invokeArgs` in `harness.electronApp.evaluate` and returns a copy, or `[]` when there is no control.
+- [x] R2.3 In the test "a project without scripts has a disabled run button until a script appears" in `apps/desktop/tests/core/project-runs.spec.ts`:
+  - Take `const emptyWorkspace = await waitForWorkspaceByPath(window, emptyPath)` (the helper already returns the record).
+  - After `slowMainIpc(... hold: true)`, replace the count baseline with `const before = (await readMainIpcCallArgs(rig.harness, desktopIpc.listProjectScripts)).length`.
+  - After the write and `focusWindow`, replace `waitForMainIpcCalls(... before + 1)` with `await expect.poll(async () => (await readMainIpcCallArgs(rig.harness, desktopIpc.listProjectScripts)).slice(before).some((args) => args[0] === emptyWorkspace.id)).toBe(true)`.
+  - Keep the check that the button is still disabled while the reply is held. Keep the release, then `toBeEnabled()` and opacity `"1"`.
+  - Remove the `waitForMainIpcCalls` and `readMainIpcCalls` imports if nothing else in the file uses them.
+  - Why it fails on the mutants: mutant A sends no request, so the poll times out. Mutant B enables the button before the reply, so the held-reply check fails. Mutant C requests only `runs-project`, so no new call has the empty project's ID and the poll times out.
+- [x] R2.4 Run the test on the real code; it passes. Then rerun it against each mutant with the reviewer's hook in `/tmp/pi-pr72-r1.qhFqw4/` (`mutate.cjs`, as used for `mutant-A.log`, `mutant-B.log` and `mutant-C-target.log`), once each with `PR72_MUTANT=A`, `PR72_MUTANT=B` and `PR72_MUTANT=C`. Each run must exit non-zero. Then run all of `apps/desktop/tests/core/project-runs.spec.ts` and `apps/desktop/tests/core/hydrate-recovery.spec.ts` (the other user of these IPC controls); all pass.
+
+Refuted findings: none.

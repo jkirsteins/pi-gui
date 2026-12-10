@@ -13,6 +13,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcCallArgs,
   readMainIpcCalls,
   releaseMainIpc,
   slowMainIpc,
@@ -412,7 +413,7 @@ test("a project without scripts has a disabled run button until a script appears
   const rig = await setUp([emptyPath]);
   try {
     const { window } = rig;
-    await waitForWorkspaceByPath(window, emptyPath);
+    const emptyWorkspace = await waitForWorkspaceByPath(window, emptyPath);
     const name = basename(emptyPath);
     await window.getByTestId("composer").hover();
     await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -426,10 +427,16 @@ test("a project without scripts has a disabled run button until a script appears
 
     const channel = desktopIpc.listProjectScripts;
     await slowMainIpc(rig.harness, { channels: [channel], hold: true });
-    const before = await readMainIpcCalls(rig.harness, channel);
+    const before = (await readMainIpcCallArgs(rig.harness, channel)).length;
     await writeFile(join(emptyPath, "package.json"), '{"scripts":{"hello":"echo hello"}}');
     await focusWindow(rig.harness);
-    await waitForMainIpcCalls(rig.harness, channel, before + 1);
+    await expect
+      .poll(async () =>
+        (await readMainIpcCallArgs(rig.harness, channel))
+          .slice(before)
+          .some((args) => args[0] === emptyWorkspace.id),
+      )
+      .toBe(true);
     await expect(runButton).toBeDisabled();
     await releaseMainIpc(rig.harness, channel);
     await expect(runButton).toBeEnabled();
