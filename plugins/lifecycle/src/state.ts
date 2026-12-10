@@ -87,13 +87,27 @@ export function readState(root: string): TaskState | undefined {
  * primary checkout gives no base, never the word "HEAD".
  */
 export function readBase(root: string, primaryBranch: string): string | undefined {
+  let raw: string | undefined;
   try {
-    const raw = JSON.parse(readFileSync(join(root, "openspec", "lifecycle.json"), "utf8")) as {
-      base?: unknown;
-    };
-    if (typeof raw.base === "string" && raw.base.trim()) return raw.base.trim();
+    raw = readFileSync(join(root, "openspec", "lifecycle.json"), "utf8");
   } catch {
     // No lifecycle file, or an unreadable one: fall back to the primary checkout's branch.
+  }
+  return baseFromLifecycle(raw, primaryBranch);
+}
+
+/** The pure part of {@link readBase}: `raw` is the text of `openspec/lifecycle.json`, if any. */
+export function baseFromLifecycle(
+  raw: string | undefined,
+  primaryBranch: string,
+): string | undefined {
+  if (raw !== undefined) {
+    try {
+      const parsed = JSON.parse(raw) as { base?: unknown } | null;
+      if (typeof parsed?.base === "string" && parsed.base.trim()) return parsed.base.trim();
+    } catch {
+      // An unparsable file: fall back to the primary checkout's branch.
+    }
   }
   const branch = primaryBranch.trim();
   return branch && branch !== "HEAD" ? branch : undefined;
