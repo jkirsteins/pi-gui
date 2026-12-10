@@ -424,11 +424,18 @@ test("a project without scripts has a disabled run button until a script appears
     );
     expect(await opacityOf(runButton)).toBe("0.45");
 
+    const channel = desktopIpc.listProjectScripts;
+    await slowMainIpc(rig.harness, { channels: [channel], hold: true });
+    const before = await readMainIpcCalls(rig.harness, channel);
     await writeFile(join(emptyPath, "package.json"), '{"scripts":{"hello":"echo hello"}}');
     await focusWindow(rig.harness);
+    await waitForMainIpcCalls(rig.harness, channel, before + 1);
+    await expect(runButton).toBeDisabled();
+    await releaseMainIpc(rig.harness, channel);
     await expect(runButton).toBeEnabled();
     expect(await opacityOf(runButton)).toBe("1");
   } finally {
+    await releaseMainIpc(rig.harness).catch(() => undefined);
     await closeAnsweringQuit(rig.harness);
   }
 });

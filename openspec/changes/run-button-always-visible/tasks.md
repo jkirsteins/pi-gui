@@ -14,3 +14,15 @@
 ## 3. Check
 
 - [x] 3.1 Run all tests in `apps/desktop/tests/core/project-runs.spec.ts`; all pass.
+
+## Review fix round 1
+
+All fixes are in `RunMenuButton` in `apps/desktop/src/features/project-runs/run-menu.tsx`, plus one test. No scenario text changes. Task 2.1 said "Ignore errors (leave the state as it is)". That wording was wrong, and the tasks below replace it. `design.md` (enabled when the call fails) is the rule.
+
+- [x] R1.1 Only the latest check may update the button (finding: an older empty reply undoes a newer one). Inside the existing `useEffect`, replace `let cancelled = false` with `let latest = 0` and `let disposed = false`. In `check`, set `const id = ++latest`. In both `.then` and `.catch`, return early unless `!disposed && id === latest`. In the effect cleanup, set `disposed = true`.
+- [x] R1.2 A failed latest check enables the button (finding: a failed refresh keeps Run disabled). In `.catch`, after the guard from R1.1, call `setHasScripts(undefined)`.
+- [x] R1.3 Disabling the button closes the menu (finding: the menu reopens by itself when scripts return). In `.then`, after the guard, compute `const found = catalog.groups.some((group) => group.scripts.length > 0)`. Call `setHasScripts(found)`. If `!found`, call `setOpen(false)`. Then delete `menuOpen`. Use `open` for `aria-expanded` and for rendering `RunMenu`.
+- [x] R1.4 The focus test must prove a new check ran and set the state (finding: the test passes without any request after focus). In "a project without scripts has a disabled run button until a script appears" in `apps/desktop/tests/core/project-runs.spec.ts`, after the disabled checks and before the write, call `await slowMainIpc(rig.harness, { channels: [desktopIpc.listProjectScripts], hold: true })`. Then read `const before = await readMainIpcCalls(rig.harness, desktopIpc.listProjectScripts)` (import it from `../helpers/electron-app`). Write `package.json` and call `focusWindow`. Then `await waitForMainIpcCalls(rig.harness, desktopIpc.listProjectScripts, before + 1)` and assert the button is still disabled while the reply is held. Then `await releaseMainIpc(rig.harness, desktopIpc.listProjectScripts)`, and assert `toBeEnabled()` and opacity `"1"`. In `finally`, call `await releaseMainIpc(rig.harness).catch(() => undefined)` before `closeAnsweringQuit`, as "a reopened run menu lists its scripts after a dismissed load" does. Why it fails before the fix: a focus handler that does not call `listProjectScripts` never reaches `before + 1`. A handler that enables the button without a reply fails the "still disabled while held" check.
+- [x] R1.5 Run the three scenario tests from the spec and the full `apps/desktop/tests/core/project-runs.spec.ts`. Also run the reviewer's repro once: `cd "<worktree>" && NODE_PATH="$PWD/node_modules" node --test /tmp/pi-pr72-review.Uji7QD/repro.cjs`. The first three tests and "the scenario assertions pass without a focus catalog request" must now behave as fixed.
+
+Refuted findings: none.
