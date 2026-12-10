@@ -61,7 +61,13 @@ async function thread(cwd: string, role: string, sessionId: string) {
   const setStage = async (stage: string) => {
     const result = (await tools
       .get("set_stage")!
-      .execute("call", { stage }, undefined, undefined, ctx)) as {
+      .execute(
+        "call",
+        stage === "monitor" || stage === "done" ? { stage, summary: "Merged." } : { stage },
+        undefined,
+        undefined,
+        ctx,
+      )) as {
       content: { text: string }[];
     };
     return result.content[0]?.text ?? "";

@@ -103,8 +103,18 @@ async function setup(gh: GhReply, taskName = "drop it") {
   };
 }
 
-const complete = { stage: "done", outcome: "completed", reason: "root cause found" };
-const close = { stage: "done", outcome: "closed", reason: "fixed elsewhere" };
+const complete = {
+  stage: "done",
+  outcome: "completed",
+  reason: "root cause found",
+  summary: "Found the cause.",
+};
+const close = {
+  stage: "done",
+  outcome: "closed",
+  reason: "fixed elsewhere",
+  summary: "Dropped.",
+};
 
 test("completing a task without merging moves it to done without a card", async () => {
   const t = await setup("none", "look into it");
@@ -115,6 +125,7 @@ test("completing a task without merging moves it to done without a card", async 
       stage: "done",
       taskName: "look into it",
       outcome: "completed",
+      summary: "Found the cause.",
     });
     assert.equal(t.name(), "[Done] look into it");
     assert.match(reply, /root cause found/);
@@ -155,7 +166,12 @@ test("closing a task without merging moves it to done without a card", async () 
   try {
     const reply = await t.call(close);
     assert.equal(t.asked.length, 0);
-    assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it", outcome: "closed" });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      outcome: "closed",
+      summary: "Dropped.",
+    });
     assert.equal(t.name(), "[Closed] drop it");
     assert.match(reply, /fixed elsewhere/);
     assert.deepEqual(t.emitted, [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }]);
@@ -182,13 +198,13 @@ test("a task whose pull request is closed can be completed or closed", async () 
 
 test("ending without merging is refused when it does not apply", async () => {
   for (const outcome of ["completed", "closed"]) {
-    const params = { stage: "done", outcome, reason: "why" };
+    const params = { stage: "done", outcome, reason: "why", summary: "s" };
     const cases: { label: string; gh: GhReply; params: Record<string, unknown>; reply?: RegExp }[] =
       [
         { label: "open", gh: { state: "OPEN" }, params, reply: /must be closed first/ },
         { label: "merged", gh: { state: "MERGED" }, params, reply: /done without an outcome/ },
         { label: "auth", gh: "auth", params },
-        { label: "no reason", gh: "none", params: { stage: "done", outcome } },
+        { label: "no reason", gh: "none", params: { stage: "done", outcome, summary: "s" } },
         { label: "blank reason", gh: "none", params: { ...params, reason: "   " } },
         { label: "wrong stage", gh: "none", params: { ...params, stage: "review" } },
       ];
@@ -220,7 +236,11 @@ test("moving a finished task back clears the outcome", async () => {
     try {
       await t.call(params);
       await t.call({ stage: "design" });
-      assert.deepEqual(readState(t.wt), { stage: "design", taskName: "drop it" });
+      assert.deepEqual(readState(t.wt), {
+        stage: "design",
+        taskName: "drop it",
+        summary: params.summary,
+      });
       assert.equal(t.name(), "[Design] drop it");
     } finally {
       t.done();
@@ -241,24 +261,83 @@ test("the lead can switch a finished task between endings", async () => {
     assert.equal(readState(t.wt)?.outcome, "completed");
     assert.equal(t.name(), "[Done] drop it");
 
-    const refused = await t.call({ stage: "done" });
+    const refused = await t.call({ stage: "done", summary: "Merged." });
     assert.match(refused, /not merged/);
     assert.deepEqual(t.emitted, signalled);
     assert.equal(readState(t.wt)?.outcome, "completed");
     assert.equal(t.name(), "[Done] drop it");
 
     t.setGh({ state: "MERGED" });
-    await t.call({ stage: "done" });
-    assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it" });
+    await t.call({ stage: "done", summary: "Merged." });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      summary: "Merged.",
+    });
     assert.equal(t.name(), "[Merged] drop it");
     assert.deepEqual(t.emitted, signalled);
 
     const blocked = await t.call(close);
     assert.match(blocked, /done without an outcome/);
-    assert.deepEqual(readState(t.wt), { stage: "done", taskName: "drop it" });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      summary: "Merged.",
+    });
     assert.equal(t.name(), "[Merged] drop it");
 
     assert.deepEqual(t.emitted, [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }]);
+  } finally {
+    t.done();
+  }
+});
+
+test("a summary is stored at done and replaced at the current stage", async () => {
+  const t = await setup("none");
+  try {
+    await t.call({ ...complete, summary: "  Found the cause.  " });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      outcome: "completed",
+      summary: "Found the cause.",
+    });
+    writeState(t.wt, { stage: "monitor", taskName: "drop it", summary: "old" });
+    const reply = await t.call({ stage: "monitor", summary: "new" });
+    assert.match(reply, /Stage is now monitor/);
+    assert.deepEqual(readState(t.wt), { stage: "monitor", taskName: "drop it", summary: "new" });
+  } finally {
+    t.done();
+  }
+});
+
+test("a missing, blank, too long or misplaced summary is refused", async () => {
+  const base = { stage: "done", outcome: "completed", reason: "why" };
+  const cases: { params: Record<string, unknown>; reply: RegExp[] }[] = [
+    { params: base, reply: [/needs a "summary"/] },
+    { params: { ...base, summary: "   " }, reply: [/needs a "summary"/] },
+    { params: { ...base, summary: "x".repeat(801) }, reply: [/801/, /800/] },
+    {
+      params: { stage: "design", summary: "x" },
+      reply: [/goes only with stage "monitor" or "done"/],
+    },
+  ];
+  const t = await setup("none");
+  try {
+    for (const c of cases) {
+      writeState(t.wt, { stage: "build", taskName: "drop it" });
+      const reply = await t.call(c.params);
+      for (const re of c.reply) assert.match(reply, re);
+      assert.equal(t.emitted.length, 0);
+      assert.deepEqual(readState(t.wt), { stage: "build", taskName: "drop it" });
+    }
+    await t.call({ ...base, summary: "x".repeat(800) });
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "drop it",
+      outcome: "completed",
+      summary: "x".repeat(800),
+    });
   } finally {
     t.done();
   }

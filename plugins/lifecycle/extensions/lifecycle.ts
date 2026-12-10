@@ -43,6 +43,7 @@ import {
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
+import { RECAP_LIMIT } from "../src/recap.ts";
 import { editAllowed, isChangeSpec } from "../src/guard.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
@@ -984,6 +985,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           type: "string",
           description: "Why the task ended without merging. Required with an outcome.",
         },
+        summary: {
+          type: "string",
+          description:
+            'Short recap for the user, shown under the merge card (stage "monitor") and the archive card (stage "done"): what the task achieved, and every backlog change made or still to come. Markdown, at most 800 characters. Required with stage "monitor" and "done". A call at the current stage replaces it without running a gate.',
+        },
       },
       required: ["stage"],
     } as never,
@@ -1088,6 +1094,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       backlog_task?: unknown;
       outcome?: unknown;
       reason?: unknown;
+      summary?: unknown;
     };
     if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
     const target = input.stage;
@@ -1117,6 +1124,22 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       ...(backlogTask ? { backlogTask } : {}),
     };
     if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
+
+    const summary = typeof input.summary === "string" ? input.summary.trim() : "";
+    const recapStage = target === "monitor" || target === "done";
+    if (input.summary !== undefined && !recapStage)
+      return text(
+        'A "summary" goes only with stage "monitor" or "done". The task state is unchanged.',
+      );
+    if (recapStage && !summary)
+      return text(
+        `Stage "${target}" needs a "summary": a short recap for the ${target === "monitor" ? "merge" : "archive"} card of what the task achieved and every backlog change made. The task state is unchanged.`,
+      );
+    if (summary.length > RECAP_LIMIT)
+      return text(
+        `The summary is ${summary.length} characters long; the limit is ${RECAP_LIMIT}. Keep what the task achieved and the backlog changes, and cut the rest. The task state is unchanged.`,
+      );
+    if (recapStage) next.summary = summary;
 
     const closing = input.outcome !== undefined;
     let endingReason: string | undefined;
