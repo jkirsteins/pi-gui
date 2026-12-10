@@ -43,7 +43,7 @@ import {
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
-import { RECAP_LIMIT } from "../src/recap.ts";
+import { RECAP_LIMIT, readPullRequest, recapBody, type PullRequest } from "../src/recap.ts";
 import { editAllowed, isChangeSpec } from "../src/guard.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
@@ -338,11 +338,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
    * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
    * until the card is answered. "Merge" starts a turn with a visible `merge-approved` message.
    */
-  function offerMerge(ctx: ExtensionContext, number: number): void {
+  function offerMerge(ctx: ExtensionContext, pr: PullRequest, body: string): void {
+    const { number } = pr;
     const card = new AbortController();
     mergeCard = card;
     void ctx.ui
-      .select(`PR #${number} is ready. Merge it?`, ["Merge", "Not yet"], { signal: card.signal })
+      .select(questionTitle(`PR #${number} is ready. Merge it?`, body), ["Merge", "Not yet"], {
+        signal: card.signal,
+      })
       .then(
         (choice) => {
           if (mergeCard === card) mergeCard = undefined;
@@ -380,15 +383,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
     const run = runs;
-    const { name, ready, number } = await refreshMergeReady(
+    const { name, ready, pr } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
       nodeExec,
     );
     if (pi.getSessionName() !== name) pi.setSessionName(name);
-    if (ready && number !== undefined && ctx.hasUI && !mergeCard && run === runs) {
-      offerMerge(ctx, number);
+    if (ready && pr && ctx.hasUI && !mergeCard && run === runs) {
+      const latest = readState(place.checkout.root) ?? state;
+      offerMerge(ctx, pr, recapBody(latest, pr));
     }
   });
 

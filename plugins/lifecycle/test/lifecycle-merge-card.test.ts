@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
-import { writeState } from "../src/state.ts";
+import { writeState, type TaskState } from "../src/state.ts";
 
 const TITLE = "PR #21 is ready. Merge it?";
 
@@ -29,6 +29,8 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 function prJson(isDraft: boolean): string {
   return JSON.stringify({
     number: 21,
+    title: "Ship it",
+    url: "https://github.com/o/r/pull/21",
     state: "OPEN",
     isDraft,
     mergeable: "MERGEABLE",
@@ -38,9 +40,15 @@ function prJson(isDraft: boolean): string {
 
 /** A task worktree in `stage`, a fake `gh` first on PATH and the lifecycle extension loaded. */
 async function setUp(
-  options: { stage?: Stage; role?: string; hasUI?: boolean; draft?: boolean } = {},
+  options: {
+    stage?: Stage;
+    role?: string;
+    hasUI?: boolean;
+    draft?: boolean;
+    state?: Partial<TaskState>;
+  } = {},
 ) {
-  const { stage = "monitor", role = "lead", hasUI = true, draft = false } = options;
+  const { stage = "monitor", role = "lead", hasUI = true, draft = false, state = {} } = options;
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(main, "init", "-q", "-b", "main");
@@ -51,7 +59,7 @@ async function setUp(
   git(main, "worktree", "add", "-q", wt, "-b", "pi/ship");
   mkdirSync(join(wt, "openspec"), { recursive: true });
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
-  writeState(wt, { stage, taskName: "ship it" });
+  writeState(wt, { stage, taskName: "ship it", ...state });
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
   writeFileSync(join(bin, "reply.json"), prJson(draft));
@@ -116,7 +124,7 @@ test("a ready monitor lead is offered the merge card without waiting for the ans
     // The fake select never answers; the handler must return anyway.
     await t.fire("agent_settled");
     assert.equal(t.selects.length, 1);
-    assert.equal(t.selects[0]?.title, TITLE);
+    assert.equal(t.selects[0]?.title.split("\n")[0], TITLE);
     assert.deepEqual(t.selects[0]?.options, ["Merge", "Not yet"]);
     assert.equal(t.sent.length, 0);
   } finally {
@@ -188,6 +196,31 @@ test("one merge card at a time, and a new run closes it", async () => {
     await t.fire("agent_settled");
     assert.equal(t.selects.length, 2);
     assert.equal(t.selects[1]?.signal?.aborted, false);
+  } finally {
+    t.restore();
+  }
+});
+
+test("the merge card shows the pull request, the task facts and the summary", async () => {
+  const t = await setUp({
+    state: { backlogTask: "TASK-77", change: "ship-it", summary: "Ships it." },
+  });
+  try {
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 1);
+    const [first, ...rest] = (t.selects[0]?.title ?? "").split("\n");
+    assert.equal(first, TITLE);
+    assert.equal(
+      rest.join("\n").trim(),
+      [
+        "- **Task:** ship it",
+        "- **Pull request:** [#21](https://github.com/o/r/pull/21) Ship it",
+        "- **Backlog task:** TASK-77",
+        "- **Contract:** OpenSpec change `ship-it`",
+        "",
+        "Ships it.",
+      ].join("\n"),
+    );
   } finally {
     t.restore();
   }
