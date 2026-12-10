@@ -25,7 +25,7 @@ test("the workflow agent instructions load only in workflow threads", async () =
     concurrency: 3,
     nodes: [],
   } as WorkflowView;
-  createWorkflowRuntimeExtension({
+  await createWorkflowRuntimeExtension({
     callerOf: () => ({ workspaceId: "ws", sessionId: "wf" }),
     workflowOf: () => (calls++ === 0 ? workflow : null),
     loadBacklog: async () => {
