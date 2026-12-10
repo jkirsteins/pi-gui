@@ -34,4 +34,5 @@ None.
 
 - `apps/desktop/contracts/workflow-order.ts` (new), `apps/desktop/src/features/workflows/workflow-board.tsx`, `apps/desktop/src/styles/workflows.css`.
 - Tests: `apps/desktop/tests/unit/workflow-order.spec.ts` (new), `apps/desktop/tests/core/epic-workflow.spec.ts`. The new end-to-end tests start the workflow thread from New thread, not through IPC.
+- `.pi/task/review-log.md`: records the review findings for this PR (the file is tracked on jk).
 - No change to main process code, IPC, stored data or the scheduler.
