@@ -71,6 +71,7 @@ import { SidebarToggleButton } from "../features/threads/sidebar-toggle-button";
 import { OpenInEditorButton } from "../features/threads/open-in-editor-button";
 import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
+import { TurnWaitChip } from "../features/threads/turn-wait-chip";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
@@ -1056,6 +1057,19 @@ export default function App() {
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
+          {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
+            <TurnWaitChip
+              session={selectedSession}
+              target={{ workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }}
+              onResume={(target) => {
+                void updateSnapshot(setSnapshot, () => api.resumeThreadTurn(target)).catch(
+                  (error: unknown) => {
+                    console.error("[renderer] resumeThreadTurn failed", error);
+                  },
+                );
+              }}
+            />
+          ) : null}
           {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions

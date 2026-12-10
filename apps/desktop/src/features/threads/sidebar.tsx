@@ -1890,6 +1890,7 @@ const ThreadSessionRow = memo(
     ref,
   ) {
     useRenderCount(overlay ? "row-overlay" : `row:${thread.workspaceId}:${thread.session.id}`);
+    const { t } = useTranslation();
     const indicatorVariant = threadIndicator(thread);
     const tree = useContext(ThreadListContext);
     const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
@@ -1990,6 +1991,18 @@ const ThreadSessionRow = memo(
               ) : null}
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
+              ) : null}
+              {indicatorVariant === "slot" ? (
+                <span
+                  className="session-row__status session-row__status--slot"
+                  title={t("turnSlots.waitingForSlot")}
+                />
+              ) : null}
+              {indicatorVariant === "paused" ? (
+                <span
+                  className="session-row__status session-row__status--paused"
+                  title={t("turnSlots.pausedHighLoad")}
+                />
               ) : null}
               {indicatorVariant === "ready" ? (
                 <span

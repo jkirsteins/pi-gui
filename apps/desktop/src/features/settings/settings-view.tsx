@@ -7,6 +7,7 @@ import type {
   ModelSettingsScopeMode,
   NotificationPreferences,
   ThemePresetId,
+  TurnSlotSettings,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
 import type {
@@ -22,6 +23,7 @@ import { SettingsExperimentalSection } from "./settings-experimental-section";
 import { SettingsNotificationsSection } from "./settings-notifications-section";
 import { SettingsProvidersSection } from "./settings-providers-section";
 import { type SettingsSection, settingsSectionDefinition } from "./settings-sections";
+import { SettingsTurnsSection } from "./settings-turns-section";
 import { SettingsShortcutsSection } from "./settings-shortcuts-section";
 
 export type { SettingsSection } from "./settings-sections";
@@ -35,6 +37,8 @@ interface SettingsViewProps {
   readonly headerAccessory?: ReactNode;
   readonly onSelectSection: (section: SettingsSection) => void;
   readonly notificationPreferences: NotificationPreferences;
+  readonly turnSlotSettings: TurnSlotSettings;
+  readonly onSetTurnSlotSettings: (settings: TurnSlotSettings) => void;
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
   readonly notificationPermissionPending: boolean;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
@@ -73,6 +77,8 @@ export function SettingsView({
   headerAccessory,
   onSelectSection,
   notificationPreferences,
+  turnSlotSettings,
+  onSetTurnSlotSettings,
   notificationPermissionStatus,
   notificationPermissionPending,
   modelSettingsScopeMode,
@@ -193,6 +199,13 @@ export function SettingsView({
           ) : null}
 
           {section === "experimental" ? <SettingsExperimentalSection /> : null}
+
+          {section === "turns" ? (
+            <SettingsTurnsSection
+              settings={turnSlotSettings}
+              onSetTurnSlotSettings={onSetTurnSlotSettings}
+            />
+          ) : null}
 
           {section === "notifications" ? (
             <SettingsNotificationsSection

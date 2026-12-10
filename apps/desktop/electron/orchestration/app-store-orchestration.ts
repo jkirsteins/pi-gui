@@ -70,6 +70,8 @@ const MAX_EVIDENCE_RECORDS_PER_CHILD = 80;
 const DEFAULT_SUPERVISION_INTERVAL_MS = 60_000;
 const MIN_SUPERVISION_INTERVAL_MS = 250;
 const CHILD_START_TIMEOUT_MS = 10_000;
+const TURN_WAIT_NOTE =
+  "The thread waits for a free turn slot or for the machine load to drop. It starts on its own; do not wait for it in this turn.";
 const CHILD_RUNNING_FAILURE_GRACE_MS = 1_000;
 const pendingCreateChildThreadToolCalls = new Set<string>();
 const launchingChildren = new Set<string>();
@@ -141,13 +143,23 @@ interface OrchestrationOwnerHost {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly import("../../contracts/desktop-state").ComposerAttachment[],
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly allowCommands?: boolean },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly allowCommands?: boolean;
+      readonly onHeld?: () => void;
+    },
   ): Promise<DesktopAppState>;
+  /** True while an agent start for the thread waits at the turn gate. */
+  turnStartPending(sessionRef: SessionRef): boolean;
   /** Sends or queues text without touching the receiving thread's draft or queue edit. */
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
     text: string,
-    options: { readonly rollbackOnError: true; readonly deliverAs?: "steer" | "followUp" },
+    options: {
+      readonly rollbackOnError: true;
+      readonly deliverAs?: "steer" | "followUp";
+      readonly onHeld?: () => void;
+    },
   ): Promise<string | undefined>;
 }
 
@@ -377,10 +389,11 @@ async function createChildThreadRecord(
     setNoticeDue(store, child.id, { requestedAt: new Date().toISOString(), runSeen: false });
     let deliveryStatus: CreatedChildThreadResult["deliveryStatus"];
     try {
-      deliveryStatus = await launchPromptDelivery(store, childRef, prompt, "child thread", () =>
+      deliveryStatus = await launchPromptDelivery(store, childRef, prompt, "child thread", (onHeld) =>
         store.submitComposerToSession(childRef, prompt, [], {
           deliverAs: "followUp",
           allowCommands: false,
+          onHeld,
         }),
       );
     } catch (error) {
@@ -985,23 +998,34 @@ async function sendMessageToThreadToolResult(
   // calls finish, before the next model call. For an idle recipient it makes no difference.
   const deliverAs = input.urgent ? "steer" : "followUp";
   // A thread outside the caller's worktree may be mid-edit by the user; leave its composer alone.
-  const deliver = () =>
+  const deliver = (onHeld: () => void) =>
     outsideListing
       ? store.deliverBackgroundInstruction(target.sessionRef, delivered, {
           rollbackOnError: true,
           deliverAs,
+          onHeld,
         })
       : store.submitComposerToSession(target.sessionRef, input.message, [], {
           deliverAs,
           allowCommands: false,
+          onHeld,
         });
+  let waiting = false;
   try {
     if (store.sessionFromState(target.sessionRef)?.status === "running") {
       // Queued at once; nothing waits on the running turn.
-      await deliver();
+      await deliver(() => undefined);
     } else {
-      // An idle recipient's prompt resolves only when its turn ends, so return once it starts.
-      await launchPromptDelivery(store, target.sessionRef, delivered.trim(), "thread", deliver);
+      // An idle recipient's prompt resolves only when its turn ends, so return once it starts,
+      // or at once when the turn gate holds the start.
+      waiting =
+        (await launchPromptDelivery(
+          store,
+          target.sessionRef,
+          delivered.trim(),
+          "thread",
+          deliver,
+        )) === "waiting";
     }
   } catch (error) {
     setNoticeDue(store, target.child?.id, priorNoticeDue);
@@ -1027,7 +1051,7 @@ async function sendMessageToThreadToolResult(
   }
 
   const queuedMessages = store.getQueuedComposerMessages(target.sessionRef);
-  const status = queuedMessages.length > 0 ? "queued" : "sent";
+  const status = waiting ? "waiting" : queuedMessages.length > 0 ? "queued" : "sent";
   const details: SendMessageToThreadToolDetails = {
     action: sendMessageToThreadAction,
     threadId: input.threadId,
@@ -1264,7 +1288,11 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
   const ref = childSessionRef(child);
   const session = store.sessionFromState(ref);
   if (!session) return;
-  if (session.status === "running" || store.getQueuedComposerMessages(ref).length > 0) {
+  if (
+    session.status === "running" ||
+    store.getQueuedComposerMessages(ref).length > 0 ||
+    store.turnStartPending(ref)
+  ) {
     if (!due.runSeen) setNoticeDue(store, child.id, { ...due, runSeen: true });
     return;
   }
@@ -1358,10 +1386,11 @@ async function launchPromptDelivery(
   childRef: SessionRef,
   prompt: string,
   subject: string,
-  deliver: () => Promise<unknown>,
+  deliver: (onHeld: () => void) => Promise<unknown>,
 ): Promise<CreatedChildThreadResult["deliveryStatus"]> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    let waitingFinished = false;
     let runningTimer: ReturnType<typeof setTimeout> | undefined;
     const timeout = setTimeout(() => {
       finish(
@@ -1398,6 +1427,7 @@ async function launchPromptDelivery(
         return;
       }
       settled = true;
+      waitingFinished = result === "waiting";
       cleanup();
       if (result instanceof Error) {
         reject(result);
@@ -1423,7 +1453,7 @@ async function launchPromptDelivery(
     }
 
     // Observed only here, so a late failure can never become an unhandled rejection.
-    const submission = (async () => deliver())();
+    const submission = (async () => deliver(() => finish("waiting")))();
     void submission.then(
       () => {
         if (settled) {
@@ -1438,7 +1468,14 @@ async function launchPromptDelivery(
           );
         }
       },
-      (error) => finish(error instanceof Error ? error : new Error(errorMessage(error))),
+      (error) => {
+        if (settled && waitingFinished) {
+          // The tool call is over; the failure shows in the thread that never started.
+          store.setSessionError(childRef, errorMessage(error));
+          return;
+        }
+        finish(error instanceof Error ? error : new Error(errorMessage(error)));
+      },
     );
   });
 }
@@ -1451,6 +1488,9 @@ function requireInitialPromptRun(
   const status = initialPromptDeliveryStatus(store, childRef, prompt);
   if (status) {
     return status;
+  }
+  if (store.turnStartPending(childRef)) {
+    return "waiting";
   }
   throw new Error(
     "Child thread has no evidence that its initial prompt started a run or produced a response.",
@@ -2274,11 +2314,19 @@ function formatCreateChildThreadResult(result: CreateChildThreadToolDetails): st
     `childThreadId: ${result.childThreadId ?? ""}\n` +
     `childWorkspaceId: ${result.childWorkspaceId ?? ""}\n` +
     `childSessionId: ${result.childSessionId ?? ""}` +
-    (result.deliveryStatus ? `\ninitialPrompt: ${result.deliveryStatus}` : "")
+    (result.deliveryStatus ? `\ninitialPrompt: ${result.deliveryStatus}` : "") +
+    (result.deliveryStatus === "waiting" ? `\n${TURN_WAIT_NOTE}` : "")
   );
 }
 
 function formatSendMessageToThreadResult(result: SendMessageToThreadToolDetails): string {
+  if (result.status === "waiting") {
+    return (
+      `Waiting to send message to thread ${result.threadId}` +
+      (result.project ? ` in project ${result.project}` : "") +
+      `.\n${TURN_WAIT_NOTE}`
+    );
+  }
   const verb = result.status === "queued" ? "Queued" : "Sent";
   return (
     `${verb} message to thread ${result.threadId}` +
@@ -2678,7 +2726,7 @@ function toOrchestrationStatus(
   sessionRef: SessionRef,
   store: OrchestrationOwnerHost,
 ): OrchestrationChildThreadStatus {
-  if (store.getQueuedComposerMessages(sessionRef).length > 0) {
+  if (store.getQueuedComposerMessages(sessionRef).length > 0 || store.turnStartPending(sessionRef)) {
     return "waiting";
   }
   if (status === "failed") {

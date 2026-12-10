@@ -750,6 +750,18 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-warning) 28%, transparent);
 }
 
+.session-row__status--slot,
+.session-row__status--paused {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--muted-strong);
+}
+
+.session-row__status--paused {
+  border-style: dashed;
+}
+
 .session-row__status--failed {
   width: 8px;
   height: 8px;

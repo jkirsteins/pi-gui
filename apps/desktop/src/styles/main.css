@@ -2458,6 +2458,19 @@
   font: inherit;
 }
 
+.settings-row__field {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+
+.settings-row__error {
+  max-width: 240px;
+  color: var(--status-error);
+  font-size: 12px;
+  text-align: right;
+}
+
 .settings-row .settings-text-input {
   width: 240px;
   min-height: 30px;

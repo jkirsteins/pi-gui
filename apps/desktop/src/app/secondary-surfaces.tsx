@@ -335,6 +335,14 @@ export function SecondarySurfaces({
     );
   };
 
+  const handleSetTurnSlotSettings = (settings: DesktopAppState["turnSlotSettings"]) => {
+    void updateSnapshot(setSnapshot, () => api.setTurnSlotSettings(settings)).catch(
+      (error: unknown) => {
+        console.error("[renderer] setTurnSlotSettings failed", error);
+      },
+    );
+  };
+
   const handleSetIntegratedTerminalShell = (shellPath: string) => {
     void updateSnapshot(setSnapshot, () => api.setIntegratedTerminalShell(shellPath)).catch(
       (error: unknown) => {
@@ -468,6 +476,8 @@ export function SecondarySurfaces({
           }
           section={settingsSection}
           notificationPreferences={snapshot.notificationPreferences}
+          turnSlotSettings={snapshot.turnSlotSettings}
+          onSetTurnSlotSettings={handleSetTurnSlotSettings}
           notificationPermissionStatus={notificationPermissionStatus}
           notificationPermissionPending={notificationPermissionPending}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
