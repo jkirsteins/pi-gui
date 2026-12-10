@@ -22,7 +22,7 @@ The lead's instructions SHALL tell the lead to pass a `summary` to `set_stage` w
 - **WHEN** the lead's instructions are read and the lifecycle extension is loaded with a fake `pi` that records registered tools
 - **THEN** the Review section's call with `stage: "monitor"` mentions a `summary`
 - **AND** the Monitor section contains "already shows the pull request", "one or two sentences", "the backlog task", "No backlog changes.", "800 characters" and "another `set_stage` call", and a call with `stage: "done"` that mentions a `summary`
-- **AND** the Monitor section does not contain "The card already shows"
+- **AND** the Monitor section does not contain "The card already shows the task name"
 - **AND** the Ending without merging section mentions a `summary` for both `outcome: "completed"` and `outcome: "closed"`
 - **AND** the `set_stage` tool has a `summary` property whose description contains "monitor", "done" and "800"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead passes a short summary at monitor and done"`
