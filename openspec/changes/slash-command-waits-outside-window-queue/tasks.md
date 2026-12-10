@@ -56,14 +56,18 @@
   - Fails before the fix: `ref("made")` is only in `homes`, so `acceptsCommands` returns false.
   - Run: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts`.
 
-- [ ] R2.2 The scenario check proves the resend caused the run (finding 2).
+- [x] R2.2 The scenario check proves the resend caused the run (finding 2).
   - In the test "a slash command sent while pi starts is kept until pi is ready", after `await expect(status(rig.window)).toHaveCount(0);` and before the second Enter, add:
     - poll `getDesktopState(rig.window)` until `sessionCommandsBySession["<A's workspace id>:" + aId]` contains a command named `record-run` (pi is ready and its commands are loaded);
     - `await rig.window.waitForTimeout(1_000);`
     - `expect(await runs()).toBe(0);`
+    - focus the composer and expect the `slash-menu` test id to be visible: A's commands are loaded, so the slash menu opens for "/record-run";
+    - press Enter, then expect `slash-menu` to be gone and the composer value to be "/record-run " (Enter on an open menu, in `use-slash-menu.tsx`, only applies the selection);
+    - press Enter again, then `expect.poll(runs).toBe(1)` as before.
+  - The menu makes the resend deterministic. Before, the first Enter either sent the command or only picked it from the menu, depending on whether A's commands had reached the renderer yet. Waiting for the commands first means the menu is always open, so the steps above always take two Enters. Do not change `use-slash-menu.tsx`.
   - Read the workspace id from `getDesktopState(rig.window).selectedWorkspaceId` while A is selected.
   - Fails before the fix only against the reviewer's mutant (`/tmp/pi-pr79-r1.zvHS3O/mutation.config.ts`), which runs the command on readiness: the new check sees 1 run. Rerun that mutation config after the change and confirm it now exits non-zero.
 
-- [ ] R2.3 Rerun the scenario check, `apps/desktop/tests/unit/runtime-families.spec.ts`, and typecheck, lint and prettier for `apps/desktop`.
+- [x] R2.3 Rerun the scenario check, `apps/desktop/tests/unit/runtime-families.spec.ts`, and typecheck, lint and prettier for `apps/desktop`.
 
 No scenario text changes. Finding 1 is already covered by "while a thread's runtime is neither ready nor busy": the fix makes the code match that wording. Finding 2 only makes the existing check enforce the existing AND, "sending the command again with Enter makes it run".
