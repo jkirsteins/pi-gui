@@ -35,7 +35,7 @@ Title each test exactly as the quoted name in its scenario's "Verified by" line.
 - [x] S7 The app's merge card shows the pull request.
   - Add "the merge card shows the pull request the app tracks" to `apps/desktop/tests/core/merge-card.spec.ts` ("Simplification", Add on the app side).
   - Verify its scenario command and the whole `merge-card.spec.ts`.
-- [ ] S8 Whole checks.
+- [x] S8 Whole checks.
   - Run `node --test "test/**/*.test.ts"` in `plugins/lifecycle`, and `pnpm typecheck` and `pnpm lint` from the worktree root.
   - Run `grep -rnE 'recap\.ts|pullRequest([^s]|$)|readPullRequest|toPullRequest|MergedGate' plugins/lifecycle --include=*.ts`, and confirm it prints nothing (it prints 32 lines on the branch today).
   - Run every "Verified by" command in the change's specs, then `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-card.spec.ts apps/desktop/tests/core/archive-finished-task.spec.ts apps/desktop/tests/core/task-done-stand-down.spec.ts`.
