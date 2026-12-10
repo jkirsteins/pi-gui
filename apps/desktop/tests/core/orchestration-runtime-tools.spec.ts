@@ -83,16 +83,20 @@ test("create_child_thread returns after a slow worker starts, before its turn co
     // Record what state pushes carry: child links, and never child transcripts.
     await window.evaluate(() => {
       const record = globalThis as typeof globalThis & {
-        pushes?: { transcriptRows: number; linkedChildIds: string[] }[];
+        pushes?: { transcriptRows: number; linkedChildIds?: string[] }[];
       };
       record.pushes = [];
-      globalThis.window.piApp?.onStateChanged((state) => {
+      globalThis.window.piApp?.onStateChanged((push) => {
+        // A full push holds the whole state; a change holds only what changed.
+        const source = push.kind === "full" ? push.state : push.delta.set;
         record.pushes?.push({
-          transcriptRows: state.orchestrationChildren.reduce(
+          transcriptRows: (source?.orchestrationChildren ?? []).reduce(
             (rows, child) => rows + child.transcript.length + (child.latestTranscript ? 1 : 0),
             0,
           ),
-          linkedChildIds: state.childThreadLinks.map((link) => link.childSessionId),
+          ...(source?.childThreadLinks
+            ? { linkedChildIds: source.childThreadLinks.map((link) => link.childSessionId) }
+            : {}),
         });
       });
     });
@@ -162,7 +166,7 @@ test("create_child_thread returns after a slow worker starts, before its turn co
         () =>
           (
             globalThis as typeof globalThis & {
-              pushes?: { transcriptRows: number; linkedChildIds: string[] }[];
+              pushes?: { transcriptRows: number; linkedChildIds?: string[] }[];
             }
           ).pushes ?? [],
       );
@@ -181,7 +185,9 @@ test("create_child_thread returns after a slow worker starts, before its turn co
     await expect(nestedChildRow).toBeVisible();
     const pushed = await pushes();
     expect(pushed.every((push) => push.transcriptRows === 0)).toBe(true);
-    expect(pushed.at(-1)?.linkedChildIds).toContain(child?.childSessionId);
+    expect(pushed.filter((push) => push.linkedChildIds).at(-1)?.linkedChildIds).toContain(
+      child?.childSessionId,
+    );
     if (proofDir) {
       await window.screenshot({
         path: join(proofDir, "orchestration-child-running.png"),

@@ -1,3 +1,4 @@
+import { questionOf, type QuestionRecordOutcome } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "./desktop-state";
 
 type Dialogs = readonly SessionExtensionDialogRecord[] | undefined;
@@ -7,7 +8,7 @@ type Dialogs = readonly SessionExtensionDialogRecord[] | undefined;
  * it stays open until it is answered: leaving the thread does not close it.
  */
 export function isQuestionDialog(dialog: SessionExtensionDialogRecord): boolean {
-  return dialog.kind === "confirm" || dialog.kind === "select";
+  return questionOf(dialog) !== undefined;
 }
 
 /** Pi reports a dialog by its title's first line; the lines after it are the question's context. */
@@ -17,6 +18,16 @@ export function splitQuestionTitle(title: string): {
 } {
   const [heading = "", ...rest] = title.trim().split("\n");
   return { heading: heading.trim(), context: rest.join("\n").trim() };
+}
+
+/** How a recorded question ended, as the timeline words it. */
+export function questionOutcomeLabel(outcome: QuestionRecordOutcome): string {
+  return outcome.type === "picked" ? outcome.option : "Not answered";
+}
+
+/** The request ids of the open question cards, which the timeline leaves out of its records. */
+export function questionRequestIds(dialogs: Dialogs): ReadonlySet<string> {
+  return new Set((dialogs ?? []).filter(isQuestionDialog).map((dialog) => dialog.requestId));
 }
 
 export function pendingQuestion(dialogs: Dialogs): SessionExtensionDialogRecord | undefined {
