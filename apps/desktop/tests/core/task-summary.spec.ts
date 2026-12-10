@@ -365,6 +365,11 @@ test("a task lead shows its task, stage and pull requests", async () => {
     const state = await getDesktopState(window);
     const workspace = state.workspaces.find((entry) => entry.id === lead.workspaceId)!;
     expect(workspace.kind).toBe("worktree");
+    const record = state.worktreesByWorkspace[workspace.rootWorkspaceId!]?.find(
+      (entry) => entry.linkedWorkspaceId === lead.workspaceId,
+    );
+    expect(record?.branchName).toMatch(/^pi\/ship-it-/);
+    expect(record?.name).toBeTruthy();
     await expect
       .poll(
         async () =>
@@ -381,8 +386,8 @@ test("a task lead shows its task, stage and pull requests", async () => {
       await expectRows(window, {
         environment: "Worktree",
         repository: basename(project),
-        branch: workspace.branchName ?? "",
-        worktree: workspace.name,
+        branch: record!.branchName!,
+        worktree: record!.name,
       });
       await expectTaskCard(window);
       await screenshot(window, `task-thread-${variant}.png`);
