@@ -30,12 +30,15 @@ test("the base follows the lifecycle base and prefers the remote branch", async 
 
   await mkdir(join(worktree, "openspec"));
   await writeFile(join(worktree, "openspec", "lifecycle.json"), '{"base":"jk"}\n');
+  await git(worktree, "add", ".");
+  await git(worktree, "commit", "-m", "lifecycle");
   expect(await taskBaseRef(worktree)).toBe("jk");
 
   await git(primary, "update-ref", "refs/remotes/origin/jk", "HEAD");
   expect(await taskBaseRef(worktree)).toBe("origin/jk");
 
-  await run("rm", [join(worktree, "openspec", "lifecycle.json")]);
+  await git(worktree, "rm", "openspec/lifecycle.json");
+  await git(worktree, "commit", "-m", "drop lifecycle");
   await git(primary, "checkout", "--detach");
   expect(await taskBaseRef(worktree)).toBeUndefined();
 });
