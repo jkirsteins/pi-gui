@@ -1051,15 +1051,6 @@ export default function App() {
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
-          <TaskSummary
-            snapshot={snapshot}
-            selectedWorkspace={selectedWorkspace}
-            selectedWorktree={selectedWorktree}
-            session={selectedSession}
-            transcript={activeTranscript}
-            api={api}
-            workbench={workbench}
-          />
           {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions
@@ -1070,6 +1061,15 @@ export default function App() {
               threadMenu={threadMenu}
             />
           ) : null}
+          <TaskSummary
+            snapshot={snapshot}
+            selectedWorkspace={selectedWorkspace}
+            selectedWorktree={selectedWorktree}
+            session={selectedSession}
+            transcript={activeTranscript}
+            api={api}
+            workbench={workbench}
+          />
         </Topbar>
         {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
           <ChatHeaderActionError

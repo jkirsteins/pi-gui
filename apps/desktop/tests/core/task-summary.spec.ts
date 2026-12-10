@@ -236,7 +236,7 @@ test("a Local thread in a sub-folder of a checkout shows its branch", async () =
   }
 });
 
-test("the card stays inside the window with the side panel open", async () => {
+test("the card stays under its button inside the conversation column", async () => {
   test.setTimeout(180_000);
   const project = await makeProject("task-summary-clip", false);
   const rig = await startRig(project);
@@ -248,13 +248,19 @@ test("the card stays inside the window with the side panel open", async () => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1000, 700);
     });
     await expect.poll(() => window.evaluate(() => globalThis.window.innerWidth)).toBe(1000);
-    await window.getByTestId("toggle-side-panel").click();
-    await expect(window.locator("#task-workbench")).toBeVisible();
     await openCard(window);
+    await window.keyboard.press(desktopShortcut("Alt+b"));
+    await expect(window.locator(".main--with-side-panel")).toBeVisible();
+    await expect(card(window)).toBeVisible();
     const box = (await card(window).boundingBox())!;
-    const width = await window.evaluate(() => globalThis.window.innerWidth);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    const topbar = (await window.getByTestId("topbar").boundingBox())!;
+    const anchor = (await button(window).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(topbar.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(topbar.x + topbar.width);
+    expect(box.y).toBeGreaterThanOrEqual(topbar.y + topbar.height);
+    const center = anchor.x + anchor.width / 2;
+    expect(center).toBeGreaterThan(box.x);
+    expect(center).toBeLessThan(box.x + box.width);
     const covered = await window.evaluate(
       ([x, y]) =>
         document.elementFromPoint(x!, y!)?.closest('[data-testid="task-summary"]') !== null,
@@ -546,6 +552,17 @@ test("files changed match the changes tool", async () => {
     await run("git", ["add", "a.txt", "README.md"], { cwd: workspace.path });
     await run("git", ["commit", "-m", "Work"], { cwd: workspace.path });
     await writeFile(join(workspace.path, "scratch.txt"), "scratch\n");
+
+    await button(window).focus();
+    await window.keyboard.press("Enter");
+    await expect(card(window)).toBeVisible();
+    const openChanges = card(window).getByRole("button", { name: "Open Changes" });
+    await expect(openChanges).toBeVisible();
+    await window.keyboard.press("Tab");
+    await expect(openChanges).toBeFocused();
+    await window.keyboard.press("Escape");
+    await expectClosed(window);
+    await expect(button(window)).toBeFocused();
 
     await openCard(window);
     await expect(row(window, "files")).toHaveText("2 files +4 -1 vs main");

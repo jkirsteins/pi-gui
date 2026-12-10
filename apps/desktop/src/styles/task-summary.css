@@ -1,19 +1,22 @@
 .task-summary {
-  position: relative;
   display: inline-flex;
   align-items: center;
   -webkit-app-region: no-drag;
 }
 
 .task-summary__card {
-  position: fixed;
-  width: 300px;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 8px;
+  width: min(300px, calc(100% - 16px));
+  max-height: calc(100vh - 80px);
   overflow-y: auto;
   padding: 12px 14px;
   background: var(--surface);
   border-radius: var(--radius-2xl);
   box-shadow: var(--elevation-popover);
-  z-index: 90;
+  z-index: 40;
+  -webkit-app-region: no-drag;
   color: var(--text-strong);
   font-size: 12px;
   line-height: 1.45;
