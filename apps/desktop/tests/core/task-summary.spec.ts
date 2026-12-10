@@ -481,13 +481,20 @@ test("unknown and none look different", async () => {
     const none = await startWorktreeThread(window, "No PR task");
     await sendMessage(window, "Again.");
     await waitForReplies(window, 2);
-    // A task folder is tracked from the next state refresh after its state file appears; selecting
-    // a thread runs one.
+    for (const branch of ["unknown-pr-task", "no-pr-task"]) {
+      await expect
+        .poll(() => readFile(log, "utf8").catch(() => ""), { timeout: 60_000 })
+        .toMatch(new RegExp(`pr list --head pi/${branch}-\\S+ --state all`));
+    }
     await expect
-      .poll(() => readFile(log, "utf8").catch(() => ""), { timeout: 60_000 })
-      .toMatch(
-        /--head pi\/unknown-pr-task-[\s\S]*--head pi\/no-pr-task-|--head pi\/no-pr-task-[\s\S]*--head pi\/unknown-pr-task-/,
-      );
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((entry) => entry.sessions)
+            .find((session) => session.id === none.sessionId)?.pullRequests,
+        { timeout: 60_000 },
+      )
+      .toEqual([]);
 
     await selectThread(window, none);
     await openCard(window);
