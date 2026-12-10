@@ -22,6 +22,7 @@ import { buildDisplayTimelineItems } from "../features/conversation/timeline-tur
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel, RuntimeStatusLine } from "../features/conversation/composer-panel";
+import { TaskSummary } from "../features/task-summary/task-summary";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
@@ -548,18 +549,9 @@ export default function App() {
     updateSnapshot,
     runStateAction,
   });
-  const openSelectedWorkspaceFolder = useCallback(() => {
-    if (!api || !selectedWorkspace) {
-      return;
-    }
-    void api.openWorkspaceInFinder(selectedWorkspace.id).catch((error: unknown) => {
-      console.error("[renderer] openWorkspaceInFinder failed", error);
-    });
-  }, [api, selectedWorkspace]);
   const openInEditor = useOpenInEditor({
     api,
     workspaceId: selectedWorkspace?.id,
-    onOpenFolder: openSelectedWorkspaceFolder,
   });
   const threadMenu = useThreadActions({
     api,
@@ -1048,15 +1040,22 @@ export default function App() {
           panelAvailable={sidePanelAvailable}
           panelVisible={sidePanelVisible}
           editorControl={
-            selectedWorkspace ? (
-              <OpenInEditorButton state={openInEditor} onOpenFolder={openSelectedWorkspaceFolder} />
-            ) : undefined
+            selectedWorkspace ? <OpenInEditorButton state={openInEditor} /> : undefined
           }
           onTogglePanel={commands.toggleSidePanel}
           sessionTitle={
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
+          <TaskSummary
+            snapshot={snapshot}
+            selectedWorkspace={selectedWorkspace}
+            selectedWorktree={selectedWorktree}
+            session={selectedSession}
+            transcript={activeTranscript}
+            api={api}
+            workbench={workbench}
+          />
           {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions
