@@ -92,3 +92,16 @@ The archive card's title SHALL keep "Task done. Archive this thread?" as its fir
 - **AND** in the third, the rest of the title contains `- **Ended as:** Closed` and "Dropped." and no "Pull request" line
 - **AND** the fake `gh` was never called in any of the three threads
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/archive-offer.test.ts "the archive card shows how the task ended, its facts and the summary"`
+
+### Requirement: The readiness check drops its result once the task left monitor
+
+When the task leaves monitor while the merge readiness check waits for `gh`, the check SHALL write nothing to the task state and SHALL report not ready, so no merge card is shown. It SHALL return the lead's name for the task's new stage and ending.
+
+#### Scenario: The readiness check drops its result when the task left monitor
+
+- **WHEN** `refreshMergeReady` runs for the task "ship it" in monitor, and the fake exec, while it runs, saves the task state as stage done, task name "ship it" and summary "Merged." and then prints a ready pull request numbered 21
+- **AND** the same is done in a fresh task with the state saved as stage review and task name "ship it"
+- **THEN** in both, the fake exec was called once and the check returns not ready with no pull request
+- **AND** the first returns the name "[Merged] ship it" and the second "[Review] ship it"
+- **AND** in both, the saved task state is exactly the state the fake exec saved, with no `mergeReady`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "the readiness check drops its result when the task left monitor"`

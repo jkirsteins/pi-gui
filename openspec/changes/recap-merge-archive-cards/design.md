@@ -364,3 +364,92 @@ These change approved scenario text, so the user approves them in design before 
 - `task-stages`: MODIFIED "Ending without merging is refused where it does not apply" adds one sentence: a call at done that repeats the stored outcome only refreshes the summary, so these refusals do not apply to it. Its scenario is unchanged.
 - `role-instructions`, "The lead keeps the backlog in step with the task": the upkeep moves to `prompts/lead-backlog.md`, which only a lead in a project with a backlog gets. The closed ending acts on what the user already said, with no new question. The scenario checks the file, three built system prompts, and that the closed-ending line does not contain "ask".
 - `role-instructions`, "The lead passes a short summary ...": the scenario adds "the same `outcome`" in the Monitor section.
+
+## Review fix round 2
+
+The reviewer's second pass at `f2d4e0c0` closed all 9 round 1 findings and logged 2 new BLOCKING findings (`.pi/task/review-log.md` lines 17 and 18). Both are accepted. Finding 1 adds one requirement and one scenario, so the user approves that before it is built. Finding 2 changes only a test fixture, and the scenario text already describes the fixed fixture.
+
+### Spikes for this round
+
+Both spikes ran in a scratch copy of `plugins/lifecycle` at `/tmp/recap-spike/round2/`, outside the worktree.
+
+- **Finding 1.** The new test "the readiness check drops its result when the task left monitor" (exact code below) failed on the current `refreshMergeReady` and passed after the fix below. The reviewer's own repro, "the monitor settle does not offer a merge after set_stage has completed the task" from `/tmp/pi-pr73-review.5qUVm2/round1/plugins/lifecycle/test/review-stage.ts`, passed after the fix. `merge-ready.test.ts`, `lifecycle-merge-ready.test.ts`, `lifecycle-merge-card.test.ts` and `lifecycle-close.test.ts` passed: 21 tests, 0 failed.
+- **Finding 2.** With the wrong-stage case changed as below, "ending without merging is refused when it does not apply" passed on the current code. With the `if (target !== "done")` guard deleted from `setStage`, it failed: the wrong-stage case saved `outcome: 'completed'`.
+
+### Findings
+
+| # | Finding | Verdict | Why |
+| --- | --- | --- | --- |
+| 1 | The readiness check stores readiness and returns ready after the task left monitor | Accepted | Round 1's Fix 1 reads the latest state but does not check its stage. When `set_stage` moves the task to done while `gh` runs, the check writes `mergeReady` into the done state and returns ready, and the settle handler offers Merge with the done recap. Reproduced by the reviewer in node and Electron, and by the spike above. |
+| 2 | The ending-refusal check does not exercise the outcome stage guard | Accepted | The wrong-stage case passes `summary: "s"` with stage review, so the summary guard refuses it before the outcome guard runs. A broken outcome guard still passes. Shown by the reviewer's mutation and by the spike above. |
+
+### Fix 1: the readiness check drops a result once the task left monitor
+
+In `plugins/lifecycle/src/merge-ready.ts`, `refreshMergeReady`, right after `const latest = readState(root) ?? state;` and before the `writeState` line, add:
+
+```ts
+// The task left monitor while `gh` ran: this result no longer applies.
+if (latest.stage !== "monitor") {
+  const name = sessionName(
+    "lead",
+    task,
+    latest.stage,
+    latest.backlogTask,
+    latest.mergeReady,
+    latest.outcome,
+  );
+  return { name, ready: false };
+}
+```
+
+Nothing else changes. The monitor `agent_settled` handler in `extensions/lifecycle.ts` offers the card only when `ready` is true, and it sets the returned name, which is now the name for the new stage, for example "[Merged] ship it". No code awaits between this read and the return, so no write can fall between them.
+
+Test: add to `plugins/lifecycle/test/merge-ready.test.ts`, after "the readiness check keeps a summary written while it runs":
+
+```ts
+test("the readiness check drops its result when the task left monitor", async () => {
+  const cases = [
+    {
+      saved: { stage: "done" as const, taskName: "ship it", summary: "Merged." },
+      name: "[Merged] ship it",
+    },
+    { saved: { stage: "review" as const, taskName: "ship it" }, name: "[Review] ship it" },
+  ];
+  for (const c of cases) {
+    const root = taskRoot("monitor");
+    let calls = 0;
+    const exec: Exec = async () => {
+      calls += 1;
+      writeState(root, c.saved);
+      return { code: 0, stdout: pr({ number: 21 }), stderr: "" };
+    };
+    const result = await refreshMergeReady(root, "ship it", "monitor", exec);
+    assert.equal(calls, 1);
+    assert.deepEqual(result, { name: c.name, ready: false });
+    assert.deepEqual(readState(root), c.saved);
+  }
+});
+```
+
+Before the fix it fails: the check returns `ready: true` with the pull request, and the saved state gains `mergeReady: true`.
+
+### Fix 2: the wrong-stage case carries no summary
+
+In `plugins/lifecycle/test/lifecycle-close.test.ts`, test "ending without merging is refused when it does not apply", replace the case
+
+```ts
+{ label: "wrong stage", gh: "none", params: { ...params, stage: "review" } },
+```
+
+with
+
+```ts
+{ label: "wrong stage", gh: "none", params: { stage: "review", outcome, reason: "why" } },
+```
+
+Leave every other case as it is. Each of them is at stage done with a valid `summary`, so the guard the case is about refuses it, not the summary guard. No product code changes. The scenario says "the stage is review instead of done" and names no summary, so the fixed fixture matches its text, and the scenario does not change.
+
+### Contract changes
+
+- `task-recap`: new requirement "The readiness check drops its result once the task left monitor" with the scenario "The readiness check drops its result when the task left monitor" (`merge-ready.test.ts`). No other scenario text changes.
+- The new requirement and scenario are at the end of `specs/task-recap/spec.md`.

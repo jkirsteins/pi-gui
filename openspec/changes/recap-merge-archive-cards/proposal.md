@@ -5,7 +5,7 @@ At the end of a task the lifecycle plugin shows the user two cards. The merge ca
 ## What Changes
 
 - `set_stage` gets a `summary` field: a short markdown recap written by the lead. It is required with stage `monitor` and stage `done` (merged, completed and closed). It is at most 800 characters after trimming. A missing, blank or too long summary, or a summary with another stage, is refused without running a gate, and the task state stays unchanged. A call at the current stage that keeps the ending replaces the summary without running a gate and without a reason. At done, that means the same outcome again, or no outcome for a merged task.
-- The task state stores the summary in `.pi/task/state.json` as `summary`. The monitor stage's merge readiness check keeps a summary that is stored while it runs.
+- The task state stores the summary in `.pi/task/state.json` as `summary`. The monitor stage's merge readiness check keeps a summary that is stored while it runs. If the task leaves monitor while the check waits for `gh`, the check writes nothing, reports not ready and shows no merge card.
 - When `set_stage` moves a task to done after a merge, it stores the pull request's number, title and link in the task state as `pullRequest`. The merged gate reads them in the `gh pr view` call it already makes. Ending as completed or closed removes a stored pull request.
 - Both cards keep their first line as the heading. Below it, the plugin adds a recap body: a short list of facts it builds itself, then the lead's summary. The facts are the task name, the pull request (its number and title as the text of a link to it), the backlog task ID, the contract (the OpenSpec change name, or "Plan"), and on the archive card how the task ended (Merged, Completed or Closed). A fact the plugin cannot know is left out. Markdown in a fact value shows as literal text. A pull request link is kept only when it starts with `https://` and has no space, parenthesis, angle bracket or backslash. Without a link, the line shows only the number.
 - The merge card reads the pull request title and link in the same `gh pr view` call that already checks merge readiness.
@@ -32,7 +32,7 @@ Out of scope: when the cards appear, the merge flow itself, other cards, and sta
 
 - `plugins/lifecycle/extensions/lifecycle.ts`: `set_stage` schema and validation, the stored pull request, `offerMerge`, the archive card handler, and adding `lead-backlog` to a lead's prompt.
 - `plugins/lifecycle/src/state.ts`: `summary` and `pullRequest` in `TaskState` and `readState`.
-- `plugins/lifecycle/src/merge-ready.ts`: `title` and `url` in the `gh pr view` fields and in `MergeReadiness`. The state is read again before it is written.
+- `plugins/lifecycle/src/merge-ready.ts`: `title` and `url` in the `gh pr view` fields and in `MergeReadiness`. The state is read again before it is written, and the result is dropped when the task is no longer in monitor.
 - `plugins/lifecycle/src/gates.ts`: the merged gate also reads the pull request's number, title and link.
 - New `plugins/lifecycle/src/recap.ts`: `recapBody`, `readPullRequest` and `toPullRequest`.
 - `plugins/lifecycle/prompts/lead.md`: `summary` guidance.
