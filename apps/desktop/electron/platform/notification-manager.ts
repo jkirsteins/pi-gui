@@ -1,12 +1,13 @@
 import { Notification, type BrowserWindow } from "electron";
 import { appendFile, mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "./notification-permission";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { getSelectedSession } from "../../contracts/desktop-state";
+import { formatRunDuration, type ScriptRunRecord } from "../../contracts/project-runs";
 import { splitQuestionTitle } from "../../contracts/question-dialogs";
 import { isSessionActivelyViewed } from "../conversation/session-visibility";
 
@@ -22,6 +23,7 @@ export class NotificationManager {
   private lastActivelyViewedSession: SessionRef | undefined;
   private backgroundCandidateSessions: SessionRef[] = [];
   private permissionRequestPending = false;
+  private readonly scriptRunNotifications = new Set<Promise<void>>();
 
   constructor(
     private readonly store: DesktopAppStore,
@@ -71,9 +73,21 @@ export class NotificationManager {
         console.error("[notification-manager] handleEvent failed", error);
       });
     });
+    const stopRunEnds = this.store.subscribeToScriptRunEnds((run) => {
+      const projectName =
+        this.latestState?.workspaces.find((workspace) => workspace.id === run.workspaceId)?.name ??
+        basename(run.folderPath);
+      const pending = this.notifyScriptRunEnded(run, projectName)
+        .catch((error: unknown) => {
+          console.error("[notification-manager] notifyScriptRunEnded failed", error);
+        })
+        .finally(() => this.scriptRunNotifications.delete(pending));
+      this.scriptRunNotifications.add(pending);
+    });
     return () => {
       stopState();
       stopEvents();
+      stopRunEnds();
       this.trackWindow(null);
     };
   }
@@ -314,11 +328,35 @@ export class NotificationManager {
     notification.show();
   }
 
+  /** Resolves once every script run notification still being written is done. */
+  async scriptRunNotificationsSettled(): Promise<void> {
+    await Promise.all([...this.scriptRunNotifications]);
+  }
+
+  /** A script run that ended by itself: always shown, whatever the thread notification switches say. */
+  async notifyScriptRunEnded(run: ScriptRunRecord, projectName: string): Promise<void> {
+    const body =
+      run.state === "succeeded"
+        ? `${run.scriptName} succeeded in ${formatRunDuration(
+            Date.parse(run.endedAt ?? run.startedAt) - Date.parse(run.startedAt),
+          )}`
+        : `${run.scriptName} failed (${run.signal ? run.signal : `exit ${run.exitCode ?? 1}`})`;
+    await this.writeLogLine({ runId: run.id, title: projectName, body });
+    if (process.env.PI_APP_TEST_MODE || !Notification.isSupported()) {
+      return;
+    }
+    new Notification({ title: projectName, body, silent: false }).show();
+  }
+
   private async logNotification(
     sessionRef: SessionRef,
     title: string,
     body: string,
   ): Promise<void> {
+    await this.writeLogLine({ sessionRef, title, body });
+  }
+
+  private async writeLogLine(entry: object): Promise<void> {
     const logPath = process.env.PI_APP_NOTIFICATION_LOG_PATH?.trim();
     if (!logPath) {
       return;
@@ -327,7 +365,7 @@ export class NotificationManager {
     await mkdir(dirname(logPath), { recursive: true });
     await appendFile(
       logPath,
-      `${JSON.stringify({ sessionRef, title, body, timestamp: new Date().toISOString() })}\n`,
+      `${JSON.stringify({ ...entry, timestamp: new Date().toISOString() })}\n`,
       "utf8",
     );
   }
