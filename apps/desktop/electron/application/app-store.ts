@@ -125,6 +125,7 @@ import {
   writePersistedUiState,
 } from "../persistence/app-store-persistence";
 import { AttachmentStore } from "../persistence/attachment-store";
+import { OrchestrationChildStore } from "../persistence/orchestration-child-store";
 import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
 import { PullRequestOwner } from "../pull-requests/pull-request-owner";
 import { readBranchLabel } from "../project-runs/branch-label";
@@ -357,6 +358,7 @@ export class DesktopAppStore {
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
+  private readonly orchestrationChildStore: OrchestrationChildStore;
   private readonly workspaceIcons: WorkspaceIconOwner;
   private readonly pullRequests: PullRequestOwner;
   private readonly scriptRuns: ScriptRunOwner;
@@ -384,6 +386,8 @@ export class DesktopAppStore {
   private composerDraftSyncTarget: SessionRef | undefined;
   private composerDraftProjectionNonce = 0;
   private persistUiStateTimer: NodeJS.Timeout | undefined;
+  private persistUiStateBurstStartedAt: number | undefined;
+  private savedOrchestrationChildren: readonly OrchestrationChildThread[] | undefined;
   private persistenceReadiness: "pending" | "ready" | "blocked" = "pending";
   private orchestrationSupervisionTimer: NodeJS.Timeout | undefined;
   private scheduledOrchestrationSupervisionRunAt: string | undefined;
@@ -541,6 +545,7 @@ export class DesktopAppStore {
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
+    this.orchestrationChildStore = new OrchestrationChildStore(options.userDataDir);
     this.workspaceIcons = new WorkspaceIconOwner({
       userDataDir: options.userDataDir,
       pick: (workspace, request, signal) =>
@@ -809,6 +814,7 @@ export class DesktopAppStore {
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
+      schedulePersistUiState: () => this.schedulePersistUiState(),
       persistUiState: () => this.persistUiState(),
       workspaceRefFromState: (workspaceId) => this.workspaceRefFromState(workspaceId),
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
@@ -1126,11 +1132,6 @@ export class DesktopAppStore {
   async flushPersistence(): Promise<void> {
     this.streamingUiPublisher.clear();
     await this.initialize();
-    if (this.persistUiStateTimer) {
-      clearTimeout(this.persistUiStateTimer);
-      this.persistUiStateTimer = undefined;
-    }
-
     await this.persistUiState();
     await this.persistScheduledTasks();
     await this.scriptRuns.flush();
@@ -1229,7 +1230,7 @@ export class DesktopAppStore {
     await this.initialize();
     const result = this.orchestrationOwner.reconcileDueSupervisionLoops();
     if (result.changed) {
-      await this.persistUiState();
+      this.schedulePersistUiState();
       this.emit();
     }
     this.scheduleOrchestrationSupervision();
@@ -1349,7 +1350,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -1366,7 +1367,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -1432,7 +1433,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -1499,7 +1500,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -1984,7 +1985,7 @@ export class DesktopAppStore {
     if (activeView === "threads") {
       this.markSelectedSessionViewedIfVisible();
     }
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -1999,7 +2000,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -2014,7 +2015,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -2032,7 +2033,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -2049,7 +2050,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -2065,7 +2066,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -2080,7 +2081,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -2098,7 +2099,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -2116,7 +2117,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -2136,7 +2137,7 @@ export class DesktopAppStore {
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.refreshState({ clearLastError: true });
   }
 
@@ -2900,8 +2901,10 @@ export class DesktopAppStore {
   private async initializeInternal(): Promise<void> {
     const startupDiagnostics: StartupDiagnostic[] = [];
     let persisted: LegacyPersistedUiState;
+    let storedChildren: OrchestrationChildThread[];
     try {
       persisted = await this.readUiState();
+      storedChildren = await this.orchestrationChildStore.load();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[app-store] persisted UI state is invalid; startup stopped", error);
@@ -2920,7 +2923,13 @@ export class DesktopAppStore {
       return;
     }
     try {
-      this.restorePersistedUiState(persisted);
+      this.restorePersistedUiState({
+        ...persisted,
+        orchestrationChildren: mergeOrchestrationChildren(
+          storedChildren,
+          persisted.orchestrationChildren,
+        ),
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[app-store] persisted UI state restoration failed; startup stopped", error);
@@ -2965,6 +2974,14 @@ export class DesktopAppStore {
     }
     try {
       const skippedLegacyAttachments = await this.migrateLegacyPersistence(persisted);
+      if (persisted.orchestrationChildren !== undefined) {
+        // The children are durable in their own files before ui-state.json loses them.
+        await this.orchestrationChildStore.save(
+          orchestration.toPersistedOrchestrationChildren(this.state.orchestrationChildren) ?? [],
+        );
+        await writePersistedUiState(this.uiStateFilePath, this.uiStatePayload());
+        this.savedOrchestrationChildren = this.state.orchestrationChildren;
+      }
       if (skippedLegacyAttachments > 0) {
         startupDiagnostics.push({
           scope: "application",
@@ -3570,7 +3587,7 @@ export class DesktopAppStore {
       }
 
       if (options.persistState ?? true) {
-        await this.persistUiState();
+        this.schedulePersistUiState();
       }
       const snapshot = options.emitState === false ? structuredClone(this.state) : this.emit();
       if (
@@ -4577,13 +4594,7 @@ export class DesktopAppStore {
           this.startSelectedSessionHydration(event.sessionRef);
         }
       }
-      if (
-        event.type === "runCompleted" ||
-        event.type === "runFailed" ||
-        event.type === "sessionClosed"
-      ) {
-        await this.persistUiState();
-      } else if (event.type !== "hostUiRequest") {
+      if (event.type !== "hostUiRequest") {
         this.schedulePersistUiState();
       }
     } catch (error) {
@@ -5096,15 +5107,8 @@ export class DesktopAppStore {
     return readPersistedUiState(this.uiStateFilePath);
   }
 
-  async persistUiState(): Promise<void> {
-    if (this.persistUiStateTimer) {
-      clearTimeout(this.persistUiStateTimer);
-      this.persistUiStateTimer = undefined;
-    }
-    if (this.persistenceReadiness !== "ready") {
-      return;
-    }
-    const payload: PersistedUiState = {
+  private uiStatePayload(): PersistedUiState {
+    return {
       taskWorkbenchTemplatesBySession: Object.fromEntries(this.taskWorkbenchTemplatesBySession),
       selectedWorkspaceId: this.state.selectedWorkspaceId || undefined,
       selectedSessionId: this.state.selectedSessionId || undefined,
@@ -5146,12 +5150,29 @@ export class DesktopAppStore {
       collapsedWorkspaceIds:
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
-      orchestrationChildren: orchestration.toPersistedOrchestrationChildren(
-        this.state.orchestrationChildren,
-      ),
     };
+  }
 
-    await writePersistedUiState(this.uiStateFilePath, payload);
+  /** Saves now and resolves when the files are durable. All CPU work runs before the first await. */
+  async persistUiState(): Promise<void> {
+    this.clearPersistUiStateSchedule();
+    if (this.persistenceReadiness !== "ready") {
+      return;
+    }
+    const children = this.state.orchestrationChildren;
+    const childrenChanged = children !== this.savedOrchestrationChildren;
+    const uiStateWrite = writePersistedUiState(this.uiStateFilePath, this.uiStatePayload());
+    this.savedOrchestrationChildren = children;
+    const childWrite = childrenChanged
+      ? this.orchestrationChildStore.save(
+          orchestration.toPersistedOrchestrationChildren(children) ?? [],
+        )
+      : Promise.resolve([]);
+    const results = await Promise.allSettled([uiStateWrite, childWrite]);
+    if (results[1].status === "rejected") this.savedOrchestrationChildren = undefined;
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+    }
   }
 
   async persistComposerAttachments(
@@ -5159,31 +5180,39 @@ export class DesktopAppStore {
     attachments: readonly ComposerAttachment[],
   ): Promise<void> {
     await this.attachmentStore.write(key, cloneComposerAttachments(attachments));
-    await this.persistUiState();
+    this.schedulePersistUiState();
   }
 
+  /** Saves 250 ms after the last request, and at most 1 s after the first request of a burst. */
   schedulePersistUiState(): void {
     if (this.persistenceReadiness !== "ready") {
       return;
     }
+    const now = Date.now();
+    this.persistUiStateBurstStartedAt ??= now;
     if (this.persistUiStateTimer) {
       clearTimeout(this.persistUiStateTimer);
     }
-
+    const delay = Math.max(0, Math.min(250, this.persistUiStateBurstStartedAt + 1_000 - now));
     this.persistUiStateTimer = setTimeout(() => {
-      this.persistUiStateTimer = undefined;
+      this.clearPersistUiStateSchedule();
       void this.persistUiState().catch((error: unknown) => {
         console.error("[app-store] persistUiState failed", error);
       });
-    }, 250);
+    }, delay);
+  }
+
+  private clearPersistUiStateSchedule(): void {
+    if (this.persistUiStateTimer) {
+      clearTimeout(this.persistUiStateTimer);
+      this.persistUiStateTimer = undefined;
+    }
+    this.persistUiStateBurstStartedAt = undefined;
   }
 
   private blockPersistence(): void {
     this.persistenceReadiness = "blocked";
-    if (this.persistUiStateTimer) {
-      clearTimeout(this.persistUiStateTimer);
-      this.persistUiStateTimer = undefined;
-    }
+    this.clearPersistUiStateSchedule();
   }
 
   private currentSelectedSessionKey(): string {
@@ -5500,7 +5529,7 @@ export class DesktopAppStore {
       lastError: message,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -5513,7 +5542,7 @@ export class DesktopAppStore {
       lastError: this.isSelectedSession(sessionRef) ? message : this.state.lastError,
       revision: this.state.revision + 1,
     };
-    await this.persistUiState();
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -6279,4 +6308,15 @@ function resolveSelectedWorkspaceIdFromCatalog(
     return preferredWorkspaceId;
   }
   return workspaces[0]?.workspaceId ?? "";
+}
+
+/** The child store wins for an id found in both places. Newest first by `createdAt`, then `id`. */
+function mergeOrchestrationChildren(
+  stored: readonly OrchestrationChildThread[],
+  legacy: readonly OrchestrationChildThread[] | undefined,
+): OrchestrationChildThread[] {
+  const storedIds = new Set(stored.map((child) => child.id));
+  return [...stored, ...(legacy ?? []).filter((child) => !storedIds.has(child.id))].sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
+  );
 }

@@ -44,6 +44,7 @@ function fixture() {
     refreshState: forbiddenAsync,
     emit: forbidden,
     withError: forbiddenAsync,
+    schedulePersistUiState: forbidden,
     persistUiState: forbiddenAsync,
     workspaceRefFromState: forbidden,
     sessionFromState: (ref) => ({ title: ref.sessionId, status: "running", updatedAt: timestamp }),
