@@ -77,16 +77,13 @@ export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, endin
     ...(ending.kind === "completed"
       ? []
       : [
-          "Ask the user with ask_user what to do before you act. Then call update_epic_plan: satisfied counts it as done so the subtasks waiting on it may start, retry starts it again with a new lead, and drop and edges change the rest of the plan.",
+          "Ask the user with ask_user what to do before you act. Then call update_epic_plan: satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.",
         ]),
   ].join("\n");
 }
 
 export function createWorkflowOwner(host: WorkflowOwnerHost) {
   let chain: Promise<void> = Promise.resolve();
-  // One message at a time per workflow thread: two sent together lose one.
-  const notices = new Map<string, Promise<void>>();
-
   const find = (id: string) => host.workflows().find((workflow) => workflow.id === id);
   const patch = (id: string, taskId: string, change: Partial<WorkflowNode>) =>
     host.saveWorkflows(
@@ -102,45 +99,20 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       ),
     );
 
-  /** Sends the workflow thread a notice without waiting for its run, which may wait on the user. */
-  function tell(id: string, taskId: string, ending: Ending): void {
+  /** Sends the workflow thread a notice and returns once the thread has it, not when its run ends. */
+  async function tell(id: string, taskId: string, ending: Ending): Promise<void> {
     const workflow = find(id);
     const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
     if (!workflow || !node) return;
-    const to = { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId };
-    const key = `${to.workspaceId}:${to.sessionId}`;
-    const text = endingNotice(workflow, node, ending);
-    notices.set(
-      key,
-      (notices.get(key) ?? Promise.resolve())
-        .then(() => host.deliver(to, text))
-        .then(
-          () => undefined,
-          (error: unknown) =>
-            console.error("[workflows] could not tell the workflow thread", error),
-        ),
-    );
-  }
-
-  async function briefFailed(
-    id: string,
-    taskId: string,
-    sessionId: string,
-    error: unknown,
-  ): Promise<void> {
     try {
-      const node = find(id)?.nodes.find((entry) => entry.taskId === taskId);
-      if (node?.status !== "running" || node.lead?.sessionId !== sessionId) return;
-      const message = error instanceof Error ? error.message : String(error);
-      const text = `The lead thread started but could not get its task: ${message}`;
-      await patch(id, taskId, { status: "failed", error: text });
-      tell(id, taskId, { kind: "not-started", reason: text });
-    } catch (failure) {
-      console.error("[workflows] could not save a failed lead brief", failure);
+      await host.deliver(
+        { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId },
+        endingNotice(workflow, node, ending),
+      );
+    } catch (error) {
+      console.error("[workflows] could not tell the workflow thread", error);
     }
   }
-
-  const briefing = new Set<string>();
 
   function briefText(workflow: WorkflowRecord, node: WorkflowNode): string {
     const title = host.threadTitle({
@@ -150,70 +122,24 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     return `Work on backlog task ${node.taskId}: ${node.title}. It is a subtask of ${workflow.parentTask}, run by the epic workflow in the thread "${title}". The backlog task is your requirement; read it with task_view. Pass backlog_task ${node.taskId} to set_stage.`;
   }
 
-  /** Sends the lead its first message without waiting for its run, and saves that it has it. */
-  function brief(id: string, taskId: string): void {
-    const workflow = find(id);
-    const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
-    if (!workflow || !node || node.status !== "running" || !node.lead) return;
-    const lead = node.lead;
-    briefing.add(lead.sessionId);
-    host.deliver(lead, briefText(workflow, node)).then(
-      async () => {
-        try {
-          const current = find(id)?.nodes.find((entry) => entry.taskId === taskId);
-          if (current?.status === "running" && current.lead?.sessionId === lead.sessionId)
-            await patch(id, taskId, {
-              lead: { workspaceId: lead.workspaceId, sessionId: lead.sessionId, path: lead.path },
-            });
-        } catch (failure) {
-          console.error("[workflows] could not save that a lead got its brief", failure);
-        } finally {
-          briefing.delete(lead.sessionId);
-        }
-      },
-      async (error: unknown) => {
-        try {
-          await briefFailed(id, taskId, lead.sessionId, error);
-        } finally {
-          briefing.delete(lead.sessionId);
-        }
-      },
-    );
-  }
-
   async function refreshResults(id: string): Promise<void> {
-    for (const taskId of (find(id)?.nodes ?? []).map((entry) => entry.taskId)) {
-      // Read again: the saves below are awaits, and a retry or a failed brief may have changed this node since.
-      // From this read to the save there is no await, so the check and the write are one step.
-      const node = find(id)?.nodes.find((entry) => entry.taskId === taskId);
-      if (!node) continue;
+    for (const node of find(id)?.nodes ?? []) {
       if (node.status === "running" && !node.lead) {
         // Ticks are serial, so a running node with no lead was cut off by a restart.
         const error = `pi-gui stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;
         await patch(id, node.taskId, { status: "failed", error });
-        tell(id, node.taskId, { kind: "not-started", reason: error });
+        await tell(id, node.taskId, { kind: "not-started", reason: error });
         continue;
       }
       if ((node.status !== "running" && node.status !== "failed") || !node.lead) continue;
       const state = readState(node.lead.path);
       const status = subtaskResult(node.status, state);
-      if (status !== node.status) {
-        await patch(
-          id,
-          node.taskId,
-          status === "merged" ? { status, error: undefined } : { status },
-        );
-        if (status === "failed") tell(id, node.taskId, { kind: "closed", reason: state?.reason });
-        else if (state?.outcome === "completed")
-          tell(id, node.taskId, { kind: "completed", reason: state.reason });
-      }
-      const current = find(id)?.nodes.find((entry) => entry.taskId === taskId);
-      if (
-        current?.status === "running" &&
-        current.lead?.briefPending &&
-        !briefing.has(current.lead.sessionId)
-      )
-        brief(id, taskId);
+      if (status === node.status) continue;
+      await patch(id, node.taskId, status === "merged" ? { status, error: undefined } : { status });
+      if (status === "failed")
+        await tell(id, node.taskId, { kind: "closed", reason: state?.reason });
+      else if (state?.outcome === "completed")
+        await tell(id, node.taskId, { kind: "completed", reason: state.reason });
     }
   }
 
@@ -245,14 +171,20 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           title: `${node.taskId} ${node.title}`,
           startPoint: `origin/${base}`,
         });
-        await patch(id, node.taskId, {
-          lead: { ...lead.ref, path: lead.path, briefPending: true },
-        });
-        brief(id, node.taskId);
+        const link = { lead: { ...lead.ref, path: lead.path } };
+        try {
+          await host.deliver(lead.ref, briefText(workflow, node));
+        } catch (error) {
+          const reason = `The lead thread started but could not get its task: ${error instanceof Error ? error.message : String(error)}`;
+          await patch(id, node.taskId, { ...link, status: "failed", error: reason });
+          await tell(id, node.taskId, { kind: "not-started", reason });
+          continue;
+        }
+        await patch(id, node.taskId, link);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await patch(id, node.taskId, { status: "failed", error: message });
-        tell(id, node.taskId, { kind: "not-started", reason: message });
+        await tell(id, node.taskId, { kind: "not-started", reason: message });
       }
     }
   }

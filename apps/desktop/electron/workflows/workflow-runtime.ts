@@ -203,7 +203,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
     name: updateEpicPlanToolName,
     label: "Update epic plan",
     description:
-      "Change the epic workflow this thread runs: count failed subtasks as done, start failed subtasks again, drop waiting subtasks, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state.",
+      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state.",
     promptSnippet:
       "update_epic_plan: change this thread's epic workflow after the user decided how.",
     parameters: {
@@ -214,11 +214,6 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           items: { type: "string" },
           description:
             "Failed subtasks to count as done, so the subtasks waiting on them may start.",
-        },
-        retry: {
-          type: "array",
-          items: { type: "string" },
-          description: "Failed subtasks to start again with a new lead.",
         },
         drop: {
           type: "array",
@@ -250,8 +245,6 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       const input = (params ?? {}) as Record<string, unknown>;
       const satisfied = parseIds(input.satisfied, "satisfied");
       if (typeof satisfied === "string") return reply(satisfied);
-      const retry = parseIds(input.retry, "retry");
-      if (typeof retry === "string") return reply(retry);
       const drop = parseIds(input.drop, "drop");
       if (typeof drop === "string") return reply(drop);
       let edges: PlanEdge[] | undefined;
@@ -261,7 +254,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
         edges = parsed;
       }
       const seen = Object.fromEntries(workflow.nodes.map((node) => [node.taskId, node.status]));
-      const change: PlanChange = { satisfied, retry, drop, seen, ...(edges ? { edges } : {}) };
+      const change: PlanChange = { satisfied, drop, seen, ...(edges ? { edges } : {}) };
       const nodes = changePlan(workflow.nodes, change);
       if (typeof nodes === "string") return reply(`${nodes} Nothing was changed.`);
       const list = (ids: readonly string[]) => ids.join(", ") || "-";
@@ -271,7 +264,6 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           cardMessage(workflow.concurrency, nodes),
           "",
           `Count as done: ${list(satisfied)}.`,
-          `Start again: ${list(retry)}.`,
           `Drop: ${list(drop)}.`,
         ].join("\n"),
         { signal },

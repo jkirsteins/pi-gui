@@ -1358,7 +1358,7 @@ function childSessionRef(child: OrchestrationChildThread): SessionRef {
 
 /**
  * Sends a message to a thread and returns once it is queued or its run started, not when the run ends.
- * It rejects only when the send itself failed.
+ * It rejects when the send fails or the run does not start in time.
  */
 export async function deliverWithoutWaiting(
   store: OrchestrationOwnerHost,

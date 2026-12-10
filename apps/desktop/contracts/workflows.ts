@@ -18,8 +18,6 @@ export interface WorkflowNode extends WorkflowNodeView {
     readonly workspaceId: string;
     readonly sessionId: string;
     readonly path: string;
-    /** Saved until the lead has its first message. */
-    readonly briefPending?: true;
   };
 }
 
@@ -81,8 +79,6 @@ export function hasCycle(ids: readonly string[], edges: readonly PlanEdge[]): bo
 export interface PlanChange {
   /** Failed subtasks to count as done. */
   readonly satisfied: readonly string[];
-  /** Failed subtasks to start again with a new lead. */
-  readonly retry: readonly string[];
   /** Waiting subtasks to remove. */
   readonly drop: readonly string[];
   /** The full new edges of the subtasks that have not started; undefined keeps the current ones. */
@@ -103,19 +99,16 @@ export function changePlan<N extends WorkflowNodeView>(
   const edges = change.edges ?? [];
   for (const id of [
     ...change.satisfied,
-    ...change.retry,
     ...change.drop,
     ...edges.flatMap((edge) => [edge.task, edge.waitsOn]),
   ])
     if (!byId.has(id)) return `${id} is not a subtask of this workflow.`;
-  const named = [...change.satisfied, ...change.retry, ...change.drop];
-  for (const id of named)
-    if (named.indexOf(id) !== named.lastIndexOf(id))
-      return `${id} is named in more than one of satisfied, retry and drop.`;
-  for (const id of [...change.satisfied, ...change.retry]) {
+  for (const id of change.satisfied)
+    if (change.drop.includes(id)) return `${id} is named in both satisfied and drop.`;
+  for (const id of change.satisfied) {
     const status = byId.get(id)!.status;
     if (status !== "failed")
-      return `${id} is ${status}; only a failed subtask can be counted as done or started again.`;
+      return `${id} is ${status}; only a failed subtask can be counted as done.`;
   }
   for (const id of change.drop) {
     const status = byId.get(id)!.status;
@@ -125,8 +118,8 @@ export function changePlan<N extends WorkflowNodeView>(
     if (change.drop.includes(edge.task) || change.drop.includes(edge.waitsOn))
       return `The edge ${edge.task} waits on ${edge.waitsOn} names a dropped subtask.`;
   for (const edge of edges) {
-    const waiting = byId.get(edge.task)!.status === "waiting" || change.retry.includes(edge.task);
-    if (!waiting) return `${edge.task} has already started, so it cannot wait on another subtask.`;
+    if (byId.get(edge.task)!.status !== "waiting")
+      return `${edge.task} has already started, so it cannot wait on another subtask.`;
   }
 
   const result = nodes
@@ -136,9 +129,6 @@ export function changePlan<N extends WorkflowNodeView>(
       if (change.satisfied.includes(node.taskId)) {
         const { error: _error, ...rest } = node;
         next = { ...rest, status: "merged" } as N;
-      } else if (change.retry.includes(node.taskId)) {
-        const { error: _error, lead: _lead, ...rest } = node;
-        next = { ...rest, status: "waiting" } as N;
       }
       const waitsOn =
         change.edges && next.status === "waiting"

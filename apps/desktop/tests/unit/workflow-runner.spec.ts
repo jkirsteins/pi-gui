@@ -185,12 +185,20 @@ function started(taskId: string, ordinal: number, state: Record<string, unknown>
 test("a failed subtask wakes the workflow thread once", async () => {
   const { project } = makeRepo();
   const messages: string[] = [];
-  const deliver: WorkflowOwnerHost["deliver"] = (to, text) => {
-    if (to.sessionId === "wf") messages.push(text);
-    return Promise.resolve();
+  let taking = false;
+  let overlap = false;
+  const deliver: WorkflowOwnerHost["deliver"] = async (to, text) => {
+    if (to.sessionId === "lead-1.5") throw new Error("session closed");
+    if (to.sessionId !== "wf") return;
+    if (taking) overlap = true;
+    taking = true;
+    messages.push(text);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    taking = false;
   };
-  const startLead = async () => {
-    throw new Error("no worktree");
+  const startLead: WorkflowOwnerHost["startLead"] = async ({ title }) => {
+    if (title.startsWith("TASK-1.4")) throw new Error("no worktree");
+    return { ref: ref("lead-1.5"), path: leadWith({ stage: "discuss" }).path };
   };
   const first = fakeHost(
     [
@@ -198,7 +206,8 @@ test("a failed subtask wakes the workflow thread once", async () => {
         started("TASK-1.2", 1, { stage: "done", outcome: "closed", reason: "fixed elsewhere" }),
         { ...node("TASK-1.3", 2), status: "running" },
         node("TASK-1.4", 3),
-        node("TASK-1.5", 4, ["TASK-1.2"]),
+        node("TASK-1.5", 4),
+        node("TASK-1.6", 5, ["TASK-1.2"]),
       ]),
     ],
     project,
@@ -207,27 +216,35 @@ test("a failed subtask wakes the workflow thread once", async () => {
   const owner = createWorkflowOwner(first.host);
   await owner.tick();
   const nodes = first.state.workflows[0]!.nodes;
-  expect(nodes.map((entry) => entry.status)).toEqual(["failed", "failed", "failed", "waiting"]);
-  expect(nodes[3]!.lead).toBeUndefined();
+  expect(nodes.map((entry) => entry.status)).toEqual([
+    "failed",
+    "failed",
+    "failed",
+    "failed",
+    "waiting",
+  ]);
+  expect(nodes[3]!.lead).toBeDefined();
+  expect(nodes[4]!.lead).toBeUndefined();
   await owner.tick();
   const second = fakeHost(structuredClone(first.state.workflows), project, { deliver, startLead });
   await createWorkflowOwner(second.host).tick();
 
-  await expect.poll(() => messages.length).toBe(3);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(messages).toHaveLength(3);
+  expect(messages).toHaveLength(4);
+  expect(overlap).toBe(false);
   const about = (id: string) => messages.find((text) => text.includes(`Subtask ${id} `))!;
   for (const word of [
     "without a merge",
     "closed",
     "fixed elsewhere",
-    "TASK-1.5",
+    "TASK-1.6",
     "ask_user",
     "update_epic_plan",
   ])
     expect(about("TASK-1.2")).toContain(word);
   expect(about("TASK-1.3")).toContain("pi-gui stopped while starting this lead");
   expect(about("TASK-1.4")).toContain("no worktree");
+  for (const word of ["could not start", "session closed"])
+    expect(about("TASK-1.5")).toContain(word);
 });
 
 test("a completed subtask counts as merged, also in a record saved before", async () => {
@@ -278,191 +295,40 @@ test("a completed subtask counts as merged, also in a record saved before", asyn
   for (const text of messages) expect(text).not.toContain("ask_user");
 });
 
-test("a lead's brief does not hold up the next start", async () => {
+test("a lead cut off before it has its first message fails after a restart", async () => {
   const { project } = makeRepo();
-  const messages: string[] = [];
-  let leads = 0;
-  const fake = fakeHost([record([node("TASK-1.2", 1), node("TASK-1.3", 2)], 2)], project, {
-    startLead: async () => {
-      leads += 1;
-      return { ref: ref(`lead-${leads}`), path: leadWith({ stage: "discuss" }).path };
-    },
-    deliver: (to, text) => {
-      if (to.sessionId === "wf") messages.push(text);
-      if (to.sessionId === "lead-1") return new Promise(() => undefined);
-      if (to.sessionId === "lead-2") return Promise.reject(new Error("session closed"));
-      return Promise.resolve();
-    },
-  });
-  await createWorkflowOwner(fake.host).tick();
-  const nodes = fake.state.workflows[0]!.nodes;
-  expect(nodes.every((entry) => entry.lead)).toBe(true);
-  await expect.poll(() => fake.state.workflows[0]!.nodes[1]!.status).toBe("failed");
-  await expect.poll(() => messages.length).toBe(1);
-  const saved = fake.state.workflows[0]!.nodes;
-  expect(saved[0]!.status).toBe("running");
-  expect(saved[1]!.error).toContain("session closed");
-  for (const word of ["TASK-1.3", "could not start", "session closed"])
-    expect(messages[0]).toContain(word);
-});
-
-function writeLeadState(path: string, state: Record<string, unknown>): void {
-  writeFileSync(join(path, ".pi", "task", "state.json"), JSON.stringify(state));
-}
-
-test("a change saved during a pass is not overwritten", async () => {
-  const { project } = makeRepo();
-  const messages: string[] = [];
-  const a = leadWith({ stage: "build" });
-  const b = leadWith({ stage: "build" });
-  const newLeads: { path: string }[] = [];
-  let rejectFirstBrief: (error: Error) => void = () => undefined;
-  const fake = fakeHost(
-    [
-      record([
-        {
-          ...node("TASK-1.2", 1),
-          status: "running",
-          lead: { workspaceId: "ws", sessionId: "lead-a", path: a.path },
-        },
-        {
-          ...node("TASK-1.3", 2),
-          status: "failed",
-          error: "old",
-          lead: { workspaceId: "ws", sessionId: "lead-b", path: b.path },
-        },
-        node("TASK-1.4", 3),
-      ]),
-    ],
-    project,
-    {
-      startLead: async () => {
-        const lead = leadWith({ stage: "discuss" });
-        newLeads.push(lead);
-        return { ref: ref(`lead-${newLeads.length}`), path: lead.path };
-      },
-      deliver: (to, text) => {
-        if (to.sessionId === "wf") messages.push(text);
-        if (to.sessionId === "lead-1")
-          return new Promise((_resolve, reject) => {
-            rejectFirstBrief = reject;
-          });
-        return Promise.resolve();
-      },
-    },
-  );
-  const owner = createWorkflowOwner(fake.host);
-  await owner.tick();
-  const status = (taskId: string) =>
-    fake.state.workflows[0]!.nodes.find((entry) => entry.taskId === taskId)!;
-  expect(status("TASK-1.4")).toMatchObject({ status: "running", lead: { sessionId: "lead-1" } });
-
-  writeLeadState(a.path, { stage: "done", outcome: "closed" });
-  writeLeadState(newLeads[0]!.path, { stage: "done", outcome: "closed" });
-  writeLeadState(b.path, { stage: "done", outcome: "completed" });
-  const originalSave = fake.host.saveWorkflows;
-  let held: () => void = () => undefined;
-  let release: () => void = () => undefined;
-  const heldPromise = new Promise<void>((resolve) => (held = resolve));
-  const releasePromise = new Promise<void>((resolve) => (release = resolve));
-  let saves = 0;
-  fake.host.saveWorkflows = async (next) => {
-    saves += 1;
-    const first = saves === 1;
-    await originalSave(next);
-    if (!first) return;
-    held();
-    await releasePromise;
-  };
-  const pass = owner.tick();
-  await heldPromise;
-  const seen = Object.fromEntries(
-    fake.state.workflows[0]!.nodes.map((entry) => [entry.taskId, entry.status]),
-  );
-  expect(
-    await owner.changeWorkflow(ref("wf"), { satisfied: [], retry: ["TASK-1.3"], drop: [], seen }),
-  ).toEqual({ saved: true });
-  rejectFirstBrief(new Error("runtime disconnected"));
-  await expect.poll(() => status("TASK-1.4").status).toBe("failed");
-  release();
-  await pass;
-
-  expect(status("TASK-1.3")).toMatchObject({ status: "running", lead: { sessionId: "lead-2" } });
-  expect(status("TASK-1.4").error).toContain("runtime disconnected");
-  await expect
-    .poll(() => messages.filter((text) => text.startsWith("Subtask TASK-1.4 ")))
-    .toHaveLength(1);
-  const about14 = messages.filter((text) => text.startsWith("Subtask TASK-1.4 "));
-  expect(about14[0]).toContain("could not start");
-  await owner.tick();
-  expect(status("TASK-1.3")).toMatchObject({ status: "running", lead: { sessionId: "lead-2" } });
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(messages.filter((text) => text.startsWith("Subtask TASK-1.3 "))).toHaveLength(0);
-  expect(messages.filter((text) => text.startsWith("Subtask TASK-1.4 "))).toHaveLength(1);
-});
-
-test("messages to the workflow thread go one at a time", async () => {
-  const { project } = makeRepo();
-  const sent: { text: string; release: () => void }[] = [];
-  const fake = fakeHost(
-    [
-      record([
-        started("TASK-1.2", 1, { stage: "done", outcome: "closed" }),
-        started("TASK-1.3", 2, { stage: "done", outcome: "closed" }),
-      ]),
-    ],
-    project,
-    {
-      deliver: (to, text) => {
-        if (to.sessionId !== "wf") return Promise.resolve();
-        return new Promise((resolve) => sent.push({ text, release: () => resolve(undefined) }));
-      },
-    },
-  );
-  await createWorkflowOwner(fake.host).tick();
-  await expect.poll(() => sent.length).toBe(1);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(sent).toHaveLength(1);
-  expect(sent[0]!.text).toContain("Subtask TASK-1.2 ");
-  sent[0]!.release();
-  await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1]!.text).toContain("Subtask TASK-1.3 ");
-  sent[1]!.release();
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(sent).toHaveLength(2);
-});
-
-test("a lead cut off before its first message gets it after a restart", async () => {
-  const { project } = makeRepo();
-  const briefs: string[] = [];
-  const toWorkflow: string[] = [];
+  let starts = 0;
+  let briefed = false;
   const first = fakeHost([record([node("TASK-1.2", 1)])], project, {
-    startLead: async () => ({ ref: ref("lead-1"), path: leadWith({ stage: "discuss" }).path }),
+    startLead: async () => {
+      starts += 1;
+      return { ref: ref("lead-1"), path: leadWith({ stage: "discuss" }).path };
+    },
     deliver: (to) => {
-      if (to.sessionId === "lead-1") briefs.push("first");
+      if (to.sessionId === "lead-1") briefed = true;
       return new Promise(() => undefined);
     },
   });
-  const firstOwner = createWorkflowOwner(first.host);
-  await firstOwner.tick();
-  await firstOwner.tick();
-  expect(briefs).toHaveLength(1);
-  expect(first.state.workflows[0]!.nodes[0]!.lead).toMatchObject({ briefPending: true });
+  void createWorkflowOwner(first.host).tick();
+  await expect.poll(() => briefed).toBe(true);
+  expect(first.state.workflows[0]!.nodes[0]).toMatchObject({ status: "running" });
+  expect(first.state.workflows[0]!.nodes[0]!.lead).toBeUndefined();
 
+  const messages: string[] = [];
   const second = fakeHost(structuredClone(first.state.workflows), project, {
-    deliver: async (to) => {
-      if (to.sessionId === "lead-1") briefs.push("second");
-      if (to.sessionId === "wf") toWorkflow.push("notice");
+    startLead: async () => {
+      starts += 1;
+      throw new Error("a second lead is not expected");
+    },
+    deliver: async (to, text) => {
+      if (to.sessionId === "wf") messages.push(text);
     },
   });
-  const secondOwner = createWorkflowOwner(second.host);
-  await secondOwner.tick();
-  await expect.poll(() => second.state.workflows[0]!.nodes[0]!.lead?.briefPending).toBeUndefined();
-  await secondOwner.tick();
-  expect(briefs).toEqual(["first", "second"]);
-  expect(second.state.workflows[0]!.nodes[0]).toMatchObject({
-    status: "running",
-    lead: { sessionId: "lead-1" },
-  });
-  expect(toWorkflow).toHaveLength(0);
+  await createWorkflowOwner(second.host).tick();
+  const saved = second.state.workflows[0]!.nodes[0]!;
+  expect(saved.status).toBe("failed");
+  expect(saved.error).toContain("pi-gui stopped while starting this lead");
+  expect(starts).toBe(1);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toMatch(/^Subtask TASK-1\.2 /);
 });

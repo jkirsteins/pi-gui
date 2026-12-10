@@ -237,13 +237,12 @@ test("an approved plan change is saved", async () => {
   const before = structuredClone(state.workflows[0]!.nodes);
   const reply = await run({
     satisfied: ["TASK-1.2"],
-    retry: ["TASK-1.3"],
     drop: ["TASK-1.6"],
     edges: [edge("TASK-1.4", "TASK-1.2"), edge("TASK-1.5", "TASK-1.3")],
   });
   expect(cards).toHaveLength(1);
   expect(cards[0]?.title).toBe("Change the TASK-1 workflow?");
-  for (const text of ["Count as done: TASK-1.2", "Start again: TASK-1.3", "Drop: TASK-1.6"])
+  for (const text of ["Count as done: TASK-1.2", "Drop: TASK-1.6"])
     expect(cards[0]?.message).toContain(text);
   expect(reply).toContain("approved the change");
   const nodes = state.workflows[0]!.nodes;
@@ -251,14 +250,10 @@ test("an approved plan change is saved", async () => {
   const byId = (id: string) => nodes.find((entry) => entry.taskId === id)!;
   expect(byId("TASK-1.2")).toMatchObject({ status: "merged", lead: lead("l2") });
   expect(byId("TASK-1.2").error).toBeUndefined();
-  expect(byId("TASK-1.3")).toMatchObject({ status: "waiting", waitsOn: [] });
-  expect(byId("TASK-1.3").lead).toBeUndefined();
-  expect(byId("TASK-1.3").error).toBeUndefined();
-  expect(byId("TASK-1.4").waitsOn).toEqual(["TASK-1.2"]);
-  expect(byId("TASK-1.5").waitsOn).toEqual(["TASK-1.3"]);
   expect(byId("TASK-1.4")).toMatchObject({ status: "waiting", waitsOn: ["TASK-1.2"] });
   expect(byId("TASK-1.5")).toMatchObject({ status: "waiting", waitsOn: ["TASK-1.3"] });
   expect(byId("TASK-1.1")).toEqual(before[0]);
+  expect(byId("TASK-1.3")).toEqual(before[2]);
   expect(byId("TASK-1.7")).toEqual(before[6]);
 });
 
@@ -268,27 +263,22 @@ test("plan changes that are refused, declined or out of date change nothing", as
   const replies = [
     await run({ drop: ["TASK-1.6"] }, "other"),
     await run({ satisfied: ["TASK-1.4"] }),
-    await run({ retry: ["TASK-1.7"] }),
     await run({ drop: ["TASK-1.7"] }),
     await run({ edges: [edge("TASK-1.7", "TASK-1.4")] }),
     await run({ edges: [edge("TASK-1.4", "TASK-1.5"), edge("TASK-1.5", "TASK-1.4")] }),
   ];
   expect(replies[0]).toContain("no workflow");
-  const failedOnly = "only a failed subtask can be counted as done or started again";
   expect(replies[1]).toContain("TASK-1.4");
-  expect(replies[1]).toContain(failedOnly);
+  expect(replies[1]).toContain("only a failed subtask can be counted as done");
   expect(replies[2]).toContain("TASK-1.7");
-  expect(replies[2]).toContain(failedOnly);
+  expect(replies[2]).toContain("only a waiting subtask can be dropped");
   expect(replies[3]).toContain("TASK-1.7");
-  expect(replies[3]).toContain("only a waiting subtask can be dropped");
-  expect(replies[4]).toContain("TASK-1.7");
-  expect(replies[4]).toContain("has already started");
-  expect(replies[5]).toContain("cycle");
+  expect(replies[3]).toContain("has already started");
+  expect(replies[4]).toContain("cycle");
   expect(cards).toHaveLength(0);
 
   setAnswer(() => false);
-  const valid = { retry: ["TASK-1.3"], edges: [edge("TASK-1.5", "TASK-1.3")] };
-  expect(await run(valid)).toContain("did not approve");
+  expect(await run({ satisfied: ["TASK-1.2"] })).toContain("did not approve");
   expect(cards).toHaveLength(1);
   expect(state.workflows).toEqual(before);
 
