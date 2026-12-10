@@ -29,3 +29,4 @@ None.
 - `apps/desktop/scripts/lag-probe/workload.ts` (default folder).
 - `apps/desktop/scripts/lag-probe/workload-cli.test.mjs` (changed smoke test, new output folder test).
 - `.gitignore`, `apps/desktop/README.md`.
+- `.pi/task/review-log.md`: this change's review record (the reviewer's findings for PR #75). It is not product code.
