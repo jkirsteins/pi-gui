@@ -77,8 +77,12 @@ export function TaskSummary({
 function TaskSummaryCard(props: TaskSummaryCardProps) {
   const { api, workbench, selectedWorkspace, session } = props;
   const sessionKey = `${selectedWorkspace.id}:${session.id}`;
-  const [openKey, setOpenKey] = useState<string | null>(null);
-  const open = openKey === sessionKey;
+  const [open, setOpen] = useState(false);
+  const [openFor, setOpenFor] = useState(sessionKey);
+  if (openFor !== sessionKey) {
+    setOpenFor(sessionKey);
+    setOpen(false);
+  }
   const rootRef = useRef<HTMLDivElement | null>(null);
   const summary = deriveTaskSummary(props);
   const isTask = Boolean(summary.task);
@@ -87,12 +91,12 @@ function TaskSummaryCard(props: TaskSummaryCardProps) {
   useEffect(() => {
     if (!open) return;
     const closeOutside = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpenKey(null);
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
-      setOpenKey(null);
+      setOpen(false);
       rootRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
     };
     document.addEventListener("pointerdown", closeOutside, true);
@@ -138,7 +142,7 @@ function TaskSummaryCard(props: TaskSummaryCardProps) {
           aria-expanded={open}
           data-testid="topbar-task-summary"
           className={`icon-button topbar__icon${open ? " icon-button--active" : ""}`}
-          onClick={() => setOpenKey(open ? null : sessionKey)}
+          onClick={() => setOpen((value) => !value)}
         >
           <TaskSummaryIcon />
         </button>
@@ -233,7 +237,7 @@ function TaskSummaryCard(props: TaskSummaryCardProps) {
                         scope: { kind: "branch", baseRef: changes.baseRef },
                       });
                       workbench.openTool({ kind: "changes" });
-                      setOpenKey(null);
+                      setOpen(false);
                     }}
                   >
                     Open Changes
