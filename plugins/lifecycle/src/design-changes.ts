@@ -1,0 +1,258 @@
+import { cpSync, existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import {
+  designSummary,
+  specOutline,
+  type BadgeTone,
+  type DesignOutline,
+  type DesignTab,
+} from "./ask.ts";
+import { changeDir } from "./gates.ts";
+import { taskDir } from "./state.ts";
+
+type Kind = "Added" | "Removed" | "Changed";
+
+interface Change {
+  kind: Kind;
+  title: string;
+  oldText?: string;
+  newText?: string;
+  scenarios: Change[];
+}
+
+type Compared = { title: string; items: Change[] }[];
+type Item = DesignOutline["groups"][number]["items"][number];
+type Detail = Item["details"][number];
+type Part = { title: string; markdown: string };
+
+const TONES: Record<Kind, BadgeTone> = { Added: "added", Removed: "removed", Changed: "changed" };
+const NOTHING = "No requirement or scenario changed since you approved it.";
+
+export function approvedCopyDir(root: string, change: string): string {
+  return join(taskDir(root), "approved", change);
+}
+
+export function saveApprovedCopy(root: string, change: string): void {
+  rmSync(join(taskDir(root), "approved"), { recursive: true, force: true });
+  cpSync(join(changeDir(root, change), "specs"), join(approvedCopyDir(root, change), "specs"), {
+    recursive: true,
+  });
+}
+
+const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+const same = (a: string, b: string) => squash(a) === squash(b);
+
+function diffBlock(oldText: string, newText: string, indent = ""): string {
+  const a = oldText.split("\n");
+  const b = newText.split("\n");
+  const longest = Math.max(
+    2,
+    ...[...`${oldText}\n${newText}`.matchAll(/`+/g)].map((run) => run[0].length),
+  );
+  const fence = "`".repeat(longest + 1);
+  const lcs: number[][] = Array.from({ length: a.length + 1 }, () =>
+    new Array<number>(b.length + 1).fill(0),
+  );
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      lcs[i]![j] = same(a[i]!, b[j]!)
+        ? lcs[i + 1]![j + 1]! + 1
+        : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+  const body: string[] = [];
+  let i = 0;
+  let j = 0;
+  let removed: string[] = [];
+  let added: string[] = [];
+  const flush = () => {
+    body.push(...removed, ...added);
+    removed = [];
+    added = [];
+  };
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && same(a[i]!, b[j]!)) {
+      flush();
+      body.push(` ${b[j]}`);
+      i++;
+      j++;
+    } else if (j < b.length && (i === a.length || lcs[i]![j + 1]! >= lcs[i + 1]![j]!)) {
+      added.push(`+${b[j]}`);
+      j++;
+    } else {
+      removed.push(`-${a[i]}`);
+      i++;
+    }
+  }
+  flush();
+  return [`${fence}diff`, ...body, fence].map((line) => `${indent}${line}`).join("\n");
+}
+
+function byTitle<T extends { title: string }>(current: T[], approved: T[]) {
+  const seen = new Set(current.map((x) => x.title));
+  const gone = approved.filter((x) => !seen.has(x.title));
+  const old = new Map(approved.map((x) => [x.title, x]));
+  return { current: current.map((x) => [x, old.get(x.title)] as const), gone };
+}
+
+function compare(approvedDir: string, current: string): Compared {
+  const before = specOutline(approvedDir).groups;
+  const after = specOutline(current).groups;
+  const groups = byTitle(after, before);
+  const out: Compared = [];
+  const emit = (title: string, items: Change[]) => {
+    if (items.length) out.push({ title, items });
+  };
+  for (const [group, old] of groups.current) {
+    const items = byTitle(group.items, old?.items ?? []);
+    const found: Change[] = [];
+    for (const [req, prior] of items.current) {
+      if (!prior) {
+        found.push({
+          kind: "Added",
+          title: req.title,
+          newText: req.markdown,
+          scenarios: req.details.map(whole("Added")),
+        });
+        continue;
+      }
+      const scenarios = byTitle(req.details, prior.details);
+      const changed: Change[] = [];
+      for (const [scenario, was] of scenarios.current) {
+        if (!was) changed.push(whole("Added")(scenario));
+        else if (!same(was.markdown, scenario.markdown))
+          changed.push({
+            kind: "Changed",
+            title: scenario.title,
+            oldText: was.markdown,
+            newText: scenario.markdown,
+            scenarios: [],
+          });
+      }
+      changed.push(...scenarios.gone.map(whole("Removed")));
+      const textChanged = !same(prior.markdown, req.markdown);
+      if (textChanged || changed.length)
+        found.push({
+          kind: "Changed",
+          title: req.title,
+          oldText: prior.markdown,
+          newText: req.markdown,
+          scenarios: changed,
+        });
+    }
+    found.push(
+      ...items.gone.map((req) => ({
+        kind: "Removed" as const,
+        title: req.title,
+        oldText: req.markdown,
+        scenarios: req.details.map(whole("Removed")),
+      })),
+    );
+    emit(group.title, found);
+  }
+  for (const group of groups.gone)
+    emit(
+      group.title,
+      group.items.map((req) => ({
+        kind: "Removed" as const,
+        title: req.title,
+        oldText: req.markdown,
+        scenarios: req.details.map(whole("Removed")),
+      })),
+    );
+  return out;
+}
+
+function whole(kind: "Added" | "Removed") {
+  return (d: { title: string; markdown: string }): Change => ({
+    kind,
+    title: d.title,
+    ...(kind === "Added" ? { newText: d.markdown } : { oldText: d.markdown }),
+    scenarios: [],
+  });
+}
+
+function textDiff(c: Change): string {
+  return diffBlock(c.oldText ?? "", c.newText ?? "");
+}
+
+function toGroups(compared: Compared): DesignOutline["groups"] {
+  const detail = (s: Change): Detail => ({
+    title: s.title,
+    badge: s.kind,
+    badgeTone: TONES[s.kind],
+    markdown: s.kind === "Changed" ? textDiff(s) : (s.newText ?? s.oldText ?? ""),
+  });
+  const item = (r: Change): Item => ({
+    title: r.title,
+    badge: r.kind,
+    badgeTone: TONES[r.kind],
+    markdown:
+      r.kind === "Changed"
+        ? same(r.oldText ?? "", r.newText ?? "")
+          ? ""
+          : textDiff(r)
+        : (r.newText ?? r.oldText ?? ""),
+    details: r.scenarios.map(detail),
+  });
+  return compared.map((g) => ({ title: g.title, markdown: "", items: g.items.map(item) }));
+}
+
+function toMarkdown(compared: Compared): string {
+  if (!compared.length) return NOTHING;
+  const parts: string[] = [];
+  for (const group of compared) {
+    parts.push(`**${group.title}**`);
+    for (const req of group.items) {
+      parts.push(`- ${req.kind} requirement: ${req.title}`);
+      if (req.kind !== "Changed") continue;
+      if (!same(req.oldText ?? "", req.newText ?? "")) {
+        const block = diffBlock(req.oldText ?? "", req.newText ?? "", "  ");
+        parts.push(block);
+      }
+      for (const scenario of req.scenarios) {
+        parts.push(`  - ${scenario.kind} scenario: ${scenario.title}`);
+        if (scenario.kind === "Changed")
+          parts.push(diffBlock(scenario.oldText ?? "", scenario.newText ?? "", "    "));
+      }
+    }
+  }
+  return parts.join("\n\n");
+}
+
+export function specChanges(approvedDir: string, current: string): DesignOutline["groups"] {
+  return toGroups(compare(approvedDir, current));
+}
+
+export function changesMarkdown(approvedDir: string, current: string): string {
+  return toMarkdown(compare(approvedDir, current));
+}
+
+/** The reason and the changes since the user's last approval, or undefined when no copy exists. */
+export function designChanges(
+  root: string,
+  change: string,
+  reason: string | undefined,
+): { message: string; tab: DesignTab } | undefined {
+  const approved = approvedCopyDir(root, change);
+  if (!existsSync(join(approved, "specs"))) return undefined;
+  const dir = changeDir(root, change);
+  const compared = compare(approved, dir);
+  const head = [
+    ...(reason ? ["**Why it changes**", reason] : []),
+    "**What changed since you approved it**",
+    toMarkdown(compared),
+  ].join("\n\n");
+  const groups: DesignOutline["groups"] = [
+    ...(reason ? [{ title: "Why it changes", markdown: reason, items: [] as Item[] }] : []),
+    ...(compared.length
+      ? toGroups(compared)
+      : [{ title: "What changed", markdown: NOTHING, items: [] as Item[] }]),
+  ];
+  return {
+    message: `${head}\n\n${designSummary(dir, change)}`,
+    tab: {
+      label: "Changes",
+      markdown: head,
+      outline: { detailNoun: { one: "scenario", other: "scenarios" }, groups },
+    },
+  };
+}

@@ -71,6 +71,8 @@ function section(markdown: string, heading: string): string {
   return (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
 }
 
+export type BadgeTone = "added" | "removed" | "changed";
+
 export interface DesignOutline {
   detailNoun: { one: string; other: string };
   groups: {
@@ -79,8 +81,9 @@ export interface DesignOutline {
     items: {
       title: string;
       badge?: string;
+      badgeTone?: BadgeTone;
       markdown: string;
-      details: { title: string; markdown: string }[];
+      details: { title: string; markdown: string; badge?: string; badgeTone?: BadgeTone }[];
     }[];
   }[];
 }
