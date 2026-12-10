@@ -210,7 +210,15 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           reason:
             "This card waits for the user, not for you. The user answers it in this thread. Nothing was answered.",
         };
-      await host.respond(lead, { requestId: questionId, value: answer });
+      try {
+        await host.respond(lead, { requestId: questionId, value: answer });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          answered: false,
+          reason: `The lead did not take the answer: ${message}. Nothing was answered. Try again.`,
+        };
+      }
       return {
         answered: true,
         taskId: node.taskId,

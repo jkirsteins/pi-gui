@@ -64,6 +64,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
     L3: [ask("q3")],
     X: [ask("q9")],
   };
+  let rejectNext = false;
   const delivered: { ref: SessionRef; text: string }[] = [];
   const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
   const host: WorkflowOwnerHost = {
@@ -83,6 +84,10 @@ test("only the workflow's own lead questions are relayed and answered, once each
     },
     pendingDialogs: (of) => dialogs[of.sessionId] ?? [],
     respond: async (of, response) => {
+      if (rejectNext) {
+        rejectNext = false;
+        throw new Error("runtime gone");
+      }
       responded.push({ ref: of, response });
     },
   };
@@ -105,6 +110,13 @@ test("only the workflow's own lead questions are relayed and answered, once each
     expect(result.answered, id).toBe(false);
   }
   expect(responded).toEqual([]);
+
+  rejectNext = true;
+  const rejected = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
+  expect(rejected.answered).toBe(false);
+  expect(rejected).toMatchObject({ reason: expect.stringContaining("runtime gone") });
+  expect(responded).toEqual([]);
+  expect(dialogs.L1!.map((dialog) => dialog.requestId)).toContain("q1");
 
   const result = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
   expect(result).toMatchObject({ answered: true, taskId: "TASK-1.2", question: "Which database?" });

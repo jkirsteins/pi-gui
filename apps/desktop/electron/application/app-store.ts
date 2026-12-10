@@ -908,7 +908,7 @@ export class DesktopAppStore {
       },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
-      respond: (ref, response) => this.respondToHostUiRequest(ref, response).then(() => undefined),
+      respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
         const appFlags = workflowLeadFlag(
           workflowSessionId,
@@ -4093,6 +4093,13 @@ export class DesktopAppStore {
         this.cancelPendingDialogsForSession(sessionRef, { force: true }),
       ),
     );
+  }
+
+  /** Answers an open card for the workflow owner. A rejected runtime call reaches the caller and the card stays open. */
+  private async answerDialog(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
+    await this.driver.respondToHostUiRequest(sessionRef, response);
+    this.clearExtensionDialogTimeout(sessionRef, response.requestId);
+    this.removePendingExtensionDialog(sessionRef, response.requestId);
   }
 
   async respondToHostUiRequest(
