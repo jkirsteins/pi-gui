@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, readdir, realpath } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type {
   CatalogStorage,
@@ -489,6 +489,10 @@ async function listGitWorktrees(
   const workspacePath = await canonicalPath(workspace.path);
   if (!discovered.has(workspacePath)) {
     const primaryPath = workspacePath;
+    // A folder inside a checkout has the checkout's branch: the longest containing entry gives it.
+    const containing = [...discovered.values()]
+      .filter((entry) => primaryPath.startsWith(entry.path + sep))
+      .sort((left, right) => right.path.length - left.path.length)[0];
     discovered.set(
       primaryPath,
       mergeWorktreeEntry(
@@ -499,6 +503,8 @@ async function listGitWorktrees(
           displayName: workspace.displayName?.trim() || basename(primaryPath) || primaryPath,
           kind: "primary",
           status: "ready",
+          ...(containing?.branchName ? { branchName: containing.branchName } : {}),
+          ...(containing?.headSha ? { headSha: containing.headSha } : {}),
           createdAt: nowIso(),
           updatedAt: nowIso(),
         },

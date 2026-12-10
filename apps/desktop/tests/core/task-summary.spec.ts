@@ -208,6 +208,26 @@ test("a plain thread shows its environment and chat only", async () => {
   }
 });
 
+test("a Local thread in a sub-folder of a checkout shows its branch", async () => {
+  test.setTimeout(180_000);
+  const repo = await makeProject("task-summary-subfolder", false);
+  const sub = join(repo, "packages");
+  await mkdir(sub);
+  await writeFile(join(sub, "index.txt"), "x\n");
+  await run("git", ["add", "."], { cwd: repo });
+  await run("git", ["commit", "-m", "Add a package"], { cwd: repo });
+  const rig = await startRig(sub);
+  const { window } = rig;
+  try {
+    await startThreadFromSurface(window, { prompt: "Hello" });
+    await waitForReplies(window, 1);
+    await openCard(window);
+    await expectRows(window, { environment: "Local", branch: "main" });
+  } finally {
+    await rig.close();
+  }
+});
+
 test("cost, subscription and turns", async () => {
   test.setTimeout(180_000);
   const project = await makeProject("task-summary-cost", false);
