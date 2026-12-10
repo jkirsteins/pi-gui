@@ -223,7 +223,7 @@ test("ending without merging is refused when it does not apply", async () => {
         { label: "auth", gh: "auth", params },
         { label: "no reason", gh: "none", params: { stage: "done", outcome, summary: "s" } },
         { label: "blank reason", gh: "none", params: { ...params, reason: "   " } },
-        { label: "wrong stage", gh: "none", params: { ...params, stage: "review" } },
+        { label: "wrong stage", gh: "none", params: { stage: "review", outcome, reason: "why" } },
       ];
     if (outcome === "closed")
       cases.push({
