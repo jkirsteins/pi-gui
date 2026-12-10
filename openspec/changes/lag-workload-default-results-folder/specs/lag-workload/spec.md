@@ -9,10 +9,9 @@
 - **WHEN** `apps/desktop/test-results/lag-cli-canary-<unique label>/trace.zip` exists and the command is run with `--force --runs 2 --size smoke --label <unique label>` and without `--out`
 - **THEN** it exits 0
 - **AND** `apps/desktop/lag-results/` holds exactly one new folder whose name is a timestamp followed by `-<unique label>`
-- **AND** that folder holds `run-1/` and `run-2/`, each with one recording that starts with a `start` record and ends with an `end` record, and a `workload.json`
+- **AND** that folder holds `run-1/` and `run-2/`, each with one recording that starts with a `start` record and ends with an `end` record, a `workload.json`, and a `playwright/.last-run.json` with status `passed`
 - **AND** `report.md` starts with `# pi-gui lag report`, has a row for each run and a row named `Median of 2 runs`
 - **AND** the canary file still exists
-- **AND** the test deletes only the new results folder and the canary folder afterwards
 - **Verified by:** `node --test --test-name-pattern "two smoke runs write one report with medians" apps/desktop/scripts/lag-probe/workload-cli.test.mjs`
 
 ## ADDED Requirements

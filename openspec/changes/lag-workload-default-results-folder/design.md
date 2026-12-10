@@ -59,9 +59,11 @@ Two small tests in `workload-cli.test.mjs`, run in the repo root (`path.join(des
 
 `runWorkloadSpec` passes `--output <run-n folder>/playwright` to Playwright. Without it, every workload run clears `apps/desktop/test-results`, which deletes a developer's e2e traces and screenshots. With it, Playwright clears and fills only `run-<n>/playwright/`. `loadRuns` reads only `*.jsonl` and `workload.json` at the top of a run folder, so the report does not change.
 
-The smoke test proves it with a canary: it creates `apps/desktop/test-results/lag-cli-canary-<label>/trace.zip` before the command and asserts the file still exists afterwards. It removes only that canary folder and the new results folder. It snapshots `apps/desktop/lag-results/` before the command and deletes only folders that were not there.
+A passing run leaves only `.last-run.json` in `run-<n>/playwright/`. Traces, screenshots and videos are kept only on failure. Playwright's last-run reporter writes that file into the output folder at the end of every run except `--list`. The smoke test reads it in both run folders and asserts status `passed`, so a wrong `--output` fails the test (review fix round 2).
 
-Spike (Playwright 1.58.2, scratch copy): a run with the desktop config and no `--output` removed `apps/desktop/test-results/prior/trace.zip`. The same run with `--output r/run-1/playwright` kept it and created `r/run-1/playwright/` next to the existing files.
+The smoke test also proves it with a canary: it creates `apps/desktop/test-results/lag-cli-canary-<label>/trace.zip` before the command and asserts the file still exists afterwards. It creates the canary folder exclusively (it fails if the folder exists) and removes it only when it created it. It removes no other folder except the new results folder, which it finds by comparing `apps/desktop/lag-results/` with a listing taken before the command. This cleanup rule is a test-safety rule from the root `AGENTS.md` Safety section (never delete screenshots or temp artifacts without approval), not product behaviour, so it lives here and in tasks R1.2 and R2.1, not in the scenario. It snapshots `apps/desktop/lag-results/` before the command and deletes only folders that were not there.
+
+Spike (Playwright 1.58.2, scratch copy): a run with the desktop config and no `--output` removed `apps/desktop/test-results/prior/trace.zip`. The same run with `--output r/run-1/playwright` kept it and created `r/run-1/playwright/.last-run.json` with `"status": "passed"` next to the existing files.
 
 Risk: an unrelated e2e run started in the same checkout during the smoke test can remove the canary and fail the test. That costs a rerun, not data.
 
