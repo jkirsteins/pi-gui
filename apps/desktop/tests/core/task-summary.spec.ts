@@ -535,16 +535,17 @@ test("files changed match the changes tool", async () => {
     await writeFile(join(workspace.path, "scratch.txt"), "scratch\n");
 
     await openCard(window);
-    const files = row(window, "files");
-    await expect(files).toContainText("2 files");
-    await expect(files).toContainText("+4");
-    await expect(files).toContainText("-1");
-    await expect(files).toContainText("main");
+    await expect(row(window, "files")).toHaveText("2 files +4 -1 vs main");
     await card(window).getByRole("button", { name: "Open Changes" }).click();
     await expectClosed(window);
 
     await expect(window.getByTestId("review-line-totals")).toHaveText("+4-1");
     await expect(window.getByLabel("Base branch")).toHaveValue("main");
+    const listed = window.locator('[data-testid^="diff-panel-reviewed-"]');
+    await expect(listed).toHaveCount(2);
+    await expect(window.getByTestId("diff-panel-reviewed-a.txt")).toHaveCount(1);
+    await expect(window.getByTestId("diff-panel-reviewed-README.md")).toHaveCount(1);
+    await expect(window.getByTestId("diff-panel-reviewed-scratch.txt")).toHaveCount(0);
   } finally {
     await rig.close();
   }
