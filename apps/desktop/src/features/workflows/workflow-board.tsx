@@ -4,7 +4,11 @@ import type {
   SessionExtensionDialogRecord,
   SessionExtensionUiStateRecord,
 } from "../../../contracts/desktop-state";
-import { type WorkflowNodeView, type WorkflowView } from "../../../contracts/workflows";
+import {
+  blockingDependencies,
+  type WorkflowNodeView,
+  type WorkflowView,
+} from "../../../contracts/workflows";
 import {
   directBlockers,
   isQueued,
@@ -52,6 +56,11 @@ export function nodeState(
       ? { kind: "needs-you", label: "Needs you" }
       : { kind: "running", label: "Running" };
   if (isQueued(node, workflow.nodes)) return { kind: "queued", label: "Ready - queued" };
+  const ended = blockingDependencies(node, workflow.nodes).filter(
+    (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",
+  );
+  if (ended.length > 0)
+    return { kind: "waiting", label: `Blocked: ${ended.join(", ")} ended without a merge` };
   const blockers = directBlockers(node, workflow.nodes).filter((id) => !hidden.includes(id));
   return {
     kind: "waiting",

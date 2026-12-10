@@ -212,7 +212,13 @@ import {
   withoutTasksOfArchivedThreads,
   type ScheduledTaskOwner,
 } from "../scheduled-tasks/app-store-scheduled-tasks";
-import { workflowView, type WorkflowRecord } from "../../contracts/workflows";
+import {
+  workflowView,
+  type PlanChange,
+  type PlanChangeResult,
+  type WorkflowRecord,
+  type WorkflowView,
+} from "../../contracts/workflows";
 import { createWorkflowOwner } from "../workflows/app-store-workflows";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
@@ -896,7 +902,8 @@ export class DesktopAppStore {
           title,
           startPoint,
         }),
-      deliver: (ref, text) => this.conversationOwner.deliverBackgroundInstruction(ref, text),
+      deliver: (ref, text) =>
+        this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true }),
     });
   }
 
@@ -1770,8 +1777,19 @@ export class DesktopAppStore {
     return this.scheduledTaskOwner.beginScheduledTaskInterview();
   }
 
-  hasWorkflow(ref: SessionRef): boolean {
-    return this.workflowOwner.hasWorkflow(ref);
+  workflowOf(ref: SessionRef): WorkflowView | null {
+    return (
+      this.state.workflows.find(
+        (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
+      ) ?? null
+    );
+  }
+
+  async changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {
+    await this.initialize();
+    const result = await this.workflowOwner.changeWorkflow(ref, change);
+    if (result.saved) this.tickWorkflowsInBackground();
+    return result;
   }
 
   /** The project a thread's workspace belongs to: a worktree maps to its primary checkout. */

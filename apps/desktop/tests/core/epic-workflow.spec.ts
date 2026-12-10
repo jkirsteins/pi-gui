@@ -346,7 +346,9 @@ test("board statuses", async () => {
     await finishLead(s, "TASK-1.2", "closed");
     await tickWorkflows(s.harness);
     await expect(row(s.window, "TASK-1.2")).toContainText("Failed");
-    await expect(row(s.window, "TASK-1.3")).toContainText("Waiting on TASK-1.2");
+    await expect(row(s.window, "TASK-1.3")).toContainText(
+      "Blocked: TASK-1.2 ended without a merge",
+    );
     expect(leadOf(await getDesktopState(s.window), "TASK-1.3")).toBeUndefined();
 
     await row(s.window, "TASK-1.2").click();

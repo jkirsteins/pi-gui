@@ -23,6 +23,8 @@ export interface TaskState {
   kind?: "plan";
   /** Set at done when the task ended without a merged pull request. */
   outcome?: "closed" | "completed";
+  /** Why the task ended without a merged pull request; set together with outcome. */
+  reason?: string;
   /** The user chose "Keep open" on the archive card; the card is not shown again. */
   archiveOffer?: "kept";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
@@ -73,6 +75,7 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
       ...(raw.kind === "plan" ? { kind: "plan" as const } : {}),
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
+      ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
     };
@@ -87,13 +90,27 @@ export function readState(root: string): TaskState | undefined {
  * primary checkout gives no base, never the word "HEAD".
  */
 export function readBase(root: string, primaryBranch: string): string | undefined {
+  let raw: string | undefined;
   try {
-    const raw = JSON.parse(readFileSync(join(root, "openspec", "lifecycle.json"), "utf8")) as {
-      base?: unknown;
-    };
-    if (typeof raw.base === "string" && raw.base.trim()) return raw.base.trim();
+    raw = readFileSync(join(root, "openspec", "lifecycle.json"), "utf8");
   } catch {
     // No lifecycle file, or an unreadable one: fall back to the primary checkout's branch.
+  }
+  return baseFromLifecycle(raw, primaryBranch);
+}
+
+/** The pure part of {@link readBase}: `raw` is the text of `openspec/lifecycle.json`, if any. */
+export function baseFromLifecycle(
+  raw: string | undefined,
+  primaryBranch: string,
+): string | undefined {
+  if (raw !== undefined) {
+    try {
+      const parsed = JSON.parse(raw) as { base?: unknown } | null;
+      if (typeof parsed?.base === "string" && parsed.base.trim()) return parsed.base.trim();
+    } catch {
+      // An unparsable file: fall back to the primary checkout's branch.
+    }
   }
   const branch = primaryBranch.trim();
   return branch && branch !== "HEAD" ? branch : undefined;
