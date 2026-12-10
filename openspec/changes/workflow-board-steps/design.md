@@ -24,7 +24,7 @@ A new browser-safe module next to `workflows.ts`. It imports only types and `blo
 
 Why reduce the unmerged set, not `waitsOn` first: a dependency marked Done in Backlog.md at approval is merged even when its own dependencies are not. Reducing `waitsOn` first could then hide the real unmerged blocker and show "Ready - queued" for a task the scheduler will not start. Reducing the unmerged set gives the same result in every normal case (spike below) and never hides a blocker.
 
-The plan tool already refuses cycles and edges to unknown tasks, so the functions do not guard against them.
+The plan tool refuses cycles and edges to unknown tasks, but the store does not check stored edges. So `workflowSteps` must not throw on an invalid stored graph. While it computes a node's depth it keeps a `visiting` set. A dependency that is unknown, or that is already being visited (it closes a cycle), adds nothing to the depth. The other functions already cope: `blockingDependencies` treats an unknown ID as unmerged, and `transitiveDependencies` stops at IDs it has seen. So such a row reads "Waiting on <ID>" and is never "Ready - queued". An invalid graph never looks runnable. The store stays as it is: the scheduler never starts these subtasks, and rejecting the file would disable every workflow. Spike: `/tmp/wfb-spike/safe.mjs` gives [[TASK-1, TASK-3], [TASK-2]] for the scenario's nodes and does not throw.
 
 ### 2. Row states and text
 
@@ -65,7 +65,9 @@ section.workflow-board [data-testid=workflow-board] [data-highlighting]
   div [data-testid=workflow-designs]          (unchanged)
 ```
 
-A step is complete when every node in it is merged. Collapse state: a `Map<number, boolean>` of user toggles in component state, keyed by step number. Without a toggle, a step is collapsed exactly when it is complete. The vertical line is a real element, `span[data-testid=workflow-step-line]`, not a pseudo-element, so tests can see it. Every step except the last has one. It is absolutely positioned from below the marker to the next step, has `data-complete` equal to the step's, and is tinted with `--success` when the step is complete.
+A step is complete when every node in it is merged. Collapse state: a `Map<number, boolean>` of user toggles in component state, keyed by step number. Without a toggle, a step is collapsed exactly when it is complete. `WorkflowPane` renders `WorkflowBoard` with `key={workflow.id}`, so toggles and the highlight belong to one workflow: switching to another workflow thread mounts a fresh board. Toggles reset when the user leaves the board, as before.
+
+The step header (`.workflow-board__step-toggle`) has `min-height: 28px` and `padding-block: 4px`, not a fixed height. The hint has `flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere`, and the "K of M done" text has `flex: none; white-space: nowrap`. The header grows when the hint wraps, so no blocker ID is hidden and the header never overlaps the rows. The vertical line is a real element, `span[data-testid=workflow-step-line]`, not a pseudo-element, so tests can see it. Every step except the last has one. It is absolutely positioned from below the marker to the next step, has `data-complete` equal to the step's, and is tinted with `--success` when the step is complete.
 
 ### 5. Summary and banner
 
@@ -75,7 +77,7 @@ Banner: one button per failed node, then one per needs-you node, each in ordinal
 
 ### 6. Related rows
 
-Component state holds the hovered or focused task ID. `onMouseEnter` and `onFocus` set it. `onMouseLeave` and `onBlur` clear it. While it is set, the section gets `data-highlighting="true"` and every rendered row gets `data-relation`: `self`, `upstream`, `downstream` or `other`, from `relatedTasks`. Without it, rows have no `data-relation`. CSS dims `other` rows with `opacity: 0.4` (with at most a short opacity transition) and leaves `self`, `upstream` and `downstream` at opacity 1. The test reads the computed opacity with `expect.poll` over `getComputedStyle(row).opacity`, so a transition only delays the check. CSS tints `upstream` with `--accent` and `downstream` with `--merged`.
+Component state holds the hovered task ID and the focused task ID apart. `onMouseEnter` and `onMouseLeave` set and clear the hovered one; `onFocus` and `onBlur` set and clear the focused one. The active task is the hovered one, else the focused one. So a focused row stays highlighted after the pointer leaves another row. While an active task is set, the section gets `data-highlighting="true"` and every rendered row gets `data-relation`: `self`, `upstream`, `downstream` or `other`, from `relatedTasks`. Without it, rows have no `data-relation`. CSS dims `other` rows with `opacity: 0.4` (with at most a short opacity transition) and leaves `self`, `upstream` and `downstream` at opacity 1. The test reads the computed opacity with `expect.poll` over `getComputedStyle(row).opacity`, so a transition only delays the check. CSS tints `upstream` with `--accent` and `downstream` with `--merged`.
 
 ### 7. Colors
 
@@ -92,7 +94,7 @@ Only theme tokens from `apps/desktop/contracts/theme.ts`: `--success`, `--succes
 
 ## End-to-end fixture
 
-`setup()` in `apps/desktop/tests/core/epic-workflow.spec.ts` gets an option `steps: true`. It then writes subtasks TASK-1.1 "First" (Done), TASK-1.2 "Second", TASK-1.3 "Third", TASK-1.4 "Fourth", TASK-1.5 "Fifth", TASK-1.6 "Sixth", with ordinals in that order, and the plan uses concurrency 1 and these edges:
+`setup()` in `apps/desktop/tests/core/epic-workflow.spec.ts` gets an option `steps: true`. It then writes subtasks TASK-1.1 "First" (Done), TASK-1.2 "Second", TASK-1.3 "Third", TASK-1.4 "Fourth", TASK-1.5 "Fifth", TASK-1.6 "Sixth", with ordinals in that order, and the plan uses concurrency 1 and these edges. The new tests start the workflow thread from New thread with `startThreadFromSurface` and the prompt "Run TASK-1 as a workflow", not through IPC (`apps/desktop/tests/AGENTS.md`). They return to the workflow thread by its `data-session-id` sidebar row, because the thread gets an auto title. Edges:
 
 - TASK-1.2 waits on TASK-1.1
 - TASK-1.4 waits on TASK-1.1

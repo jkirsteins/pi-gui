@@ -10,7 +10,10 @@ The workflow board shows an epic's subtasks as flat text rows sorted by backlog 
 - Each row shows a status icon next to its status text. A waiting subtask whose dependencies are all merged now reads "Ready - queued" instead of "Waiting".
 - "Waiting on" names only direct, unmerged blockers. A blocker is dropped when another unmerged blocker of the same subtask already depends on it, directly or transitively.
 - A banner at the top lists every failed or needs-you subtask. Clicking an entry opens its lead, like a row.
-- Hover or keyboard focus on a row marks its upstream and downstream subtasks and dims the rest.
+- Hover or keyboard focus on a row marks its upstream and downstream subtasks and dims the rest. Hover and focus are tracked apart, so the focused row stays highlighted after the pointer leaves another row.
+- Step toggles and the highlight belong to one workflow. Switching to another workflow thread shows that workflow's board in its default state.
+- The step header grows when its "after <IDs>" hint wraps, so every blocker ID stays visible.
+- A stored graph with an unknown dependency or a cycle does not crash the board. Such rows read "Waiting on <ID>" and are never "Ready - queued".
 - The pure order logic lives in a new browser-safe module, `apps/desktop/contracts/workflow-order.ts`, with unit tests.
 
 Kept as today: rows are buttons that open the lead (disabled without a lead), `node.error` is shown, the "Designs ready for approval" section is unchanged, the panel keeps its max height and scrolling, and the test ids `workflow-board`, `workflow-row` (with `data-task-id`) and `workflow-designs` stay.
@@ -30,5 +33,5 @@ None.
 ## Impact
 
 - `apps/desktop/contracts/workflow-order.ts` (new), `apps/desktop/src/features/workflows/workflow-board.tsx`, `apps/desktop/src/styles/workflows.css`.
-- Tests: `apps/desktop/tests/unit/workflow-order.spec.ts` (new), `apps/desktop/tests/core/epic-workflow.spec.ts`.
+- Tests: `apps/desktop/tests/unit/workflow-order.spec.ts` (new), `apps/desktop/tests/core/epic-workflow.spec.ts`. The new end-to-end tests start the workflow thread from New thread, not through IPC.
 - No change to main process code, IPC, stored data or the scheduler.

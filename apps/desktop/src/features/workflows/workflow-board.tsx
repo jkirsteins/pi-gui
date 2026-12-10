@@ -207,7 +207,9 @@ function WorkflowBoard({
 }) {
   const approvals = designApprovals(workflow, sessionExtensionUiBySession);
   const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
-  const [activeTask, setActiveTask] = useState<string | null>(null);
+  const [hoveredTask, setHoveredTask] = useState<string | null>(null);
+  const [focusedTask, setFocusedTask] = useState<string | null>(null);
+  const activeTask = hoveredTask ?? focusedTask;
   const { nodes } = workflow;
   const steps = workflowSteps(nodes);
   const related = activeTask ? relatedTasks(activeTask, nodes) : null;
@@ -338,10 +340,10 @@ function WorkflowBoard({
                           data-relation={relationOf(node.taskId)}
                           aria-disabled={!node.lead}
                           onClick={() => node.lead && onOpenLead(node.lead)}
-                          onMouseEnter={() => setActiveTask(node.taskId)}
-                          onMouseLeave={() => setActiveTask(null)}
-                          onFocus={() => setActiveTask(node.taskId)}
-                          onBlur={() => setActiveTask(null)}
+                          onMouseEnter={() => setHoveredTask(node.taskId)}
+                          onMouseLeave={() => setHoveredTask(null)}
+                          onFocus={() => setFocusedTask(node.taskId)}
+                          onBlur={() => setFocusedTask(null)}
                         >
                           <StatusIcon kind={state.kind} />
                           <span className="workflow-board__id">{node.taskId}</span>
@@ -398,6 +400,7 @@ export function WorkflowPane({
   if (!workflow) return null;
   return (
     <WorkflowBoard
+      key={workflow.id}
       workflow={workflow}
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
       onOpenLead={onOpen}
