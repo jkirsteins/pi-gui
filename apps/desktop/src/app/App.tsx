@@ -88,6 +88,7 @@ import { useMcpOpenCard } from "../features/conversation/hooks/use-mcp-open-card
 import { useThreadSearch } from "../features/conversation/hooks/use-thread-search";
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
+import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
 import {
@@ -285,7 +286,7 @@ export default function App() {
       selectedSession.id,
       pins.timeline,
     );
-  }, [pins.timeline, selectedSession, selectedWorkspace, snapshot]);
+  }, [pins.timeline, selectedSession?.id, selectedWorkspace?.id, snapshot?.scheduledTasks]);
   const scheduledBinding = selectedSession
     ? nonCompletedBindingForSession(snapshot?.scheduledTasks ?? [], selectedSession.id)
     : undefined;
@@ -365,10 +366,7 @@ export default function App() {
   const isSelectedExtensionDockExpanded =
     selectedExtensionUiInstance !== undefined &&
     dockExpandedBySession[selectedSessionKey] === selectedExtensionUiInstance;
-  const threadSidebarModel = useMemo(
-    () => (snapshot ? buildThreadSidebarModel(snapshot) : undefined),
-    [snapshot],
-  );
+  const threadSidebarModel = useThreadSidebarModel(snapshot);
   const threadSidebarModelRef = useRef(threadSidebarModel);
   threadSidebarModelRef.current = threadSidebarModel;
   const threadOnScreenKey = snapshot?.activeView === "threads" ? selectedSessionKey : "";
