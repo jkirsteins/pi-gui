@@ -49,3 +49,20 @@ Do not run `pnpm store prune`. Do not edit `~/Library/pnpm/store` or `~/Library/
 - [ ] 5.2 After the first push, confirm that the CI job `check` (Linux, runs the new tests) and the Windows job (runs the root `postinstall`) pass. Linux was measured in a container during design. Windows was not. If either job fails in the new check or tests, report it to the lead with the CI log lines. Do not loosen the tests.
 
   Not confirmed: jkirsteins/pi-gui is a fork where GitHub Actions has never run (0 workflows, 0 runs), so PR #80 has no checks. Linux was measured in design (Docker node:22-bookworm). Windows is not verified. Left unticked.
+
+## Review fix round 1
+
+The design, the evidence and the exact diffs are in `design.md`, section "Review fix round 1". Apply the diffs as written. Each diff block applies with `git apply` once you add the two header lines `--- a/<file>` and `+++ b/<file>` above it. This was checked, and the result is byte-identical to the tested files. Do not start these tasks until the lead confirms that the user re-approved the changed scenarios.
+
+- [x] R1.1 Apply the `scripts/check-electron-install.mjs` diff from `design.md` "Review fix round 1 / Code changes". It adds the empty-`path.txt` failure and splits the probe into a `could not start` branch and a version-mismatch branch. When `ELECTRON_SKIP_BINARY_DOWNLOAD` is set, `fail()` also prints the skip line. Verify:
+  - `node scripts/check-electron-install.mjs /tmp/pi-pr80-review.gOGNYp/empty-path` exits 1 and prints `... path.txt is empty, so Electron's install step did not finish.` and the `To repair:` line.
+  - `node scripts/check-electron-install.mjs /tmp/pi-pr80-review.gOGNYp/wrong-version` exits 1 and prints `starts but reports Electron "37.10.3", while the electron package is 37.10.2`.
+  - `ELECTRON_SKIP_BINARY_DOWNLOAD=1 node scripts/check-electron-install.mjs /tmp/pi-pr80-review.gOGNYp/no-path` exits 1 and prints the skip line.
+  - If `/tmp/pi-pr80-review.gOGNYp` is gone, skip these three commands. R1.3 covers the same cases.
+- [x] R1.2 Apply the `scripts/electron-install.test.mjs` diff from the same section. It adds `skipNote`, `electronPackageCopy()` and `runCheck()`. It adds the skip, empty-`path.txt` and version-mismatch cases to "an incomplete Electron fails the install check and names the cause". It makes "desktop tests stop before any test runs when Electron is incomplete" read Playwright's JSON report. Verify: `node --test scripts/electron-install.test.mjs` passes 4 of 4.
+- [x] R1.3 Prove each new assertion catches its bug, and undo each change after its run:
+  - In `apps/desktop/tests/helpers/electron-app.ts`, import `test as pwTest` from `@playwright/test`. Wrap the `if (electronCheck.status !== 0) { throw ... }` block in `pwTest.beforeAll(() => { ... })`. "desktop tests stop before any test runs when Electron is incomplete" fails.
+  - In `scripts/check-electron-install.mjs`, replace `if (readFileSync(pathFile, "utf8").trim() === "") {` with `if (false) {`. "an incomplete Electron fails the install check and names the cause" fails.
+  - Replace `if (probe.error || probe.status !== 0) {` with `if (probe.error || probe.status !== 0 || probe.stdout !== version) {`. The same test fails.
+  - Replace `if (electronDir && process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {` with `if (false) {`. The same test fails.
+- [x] R1.4 Run the four scenario "Verified by" commands from `specs/electron-install/spec.md`, then `pnpm format:check`, `pnpm lint` and `pnpm test:guards`. Each exits 0. Commit the `openspec/` edits of this round with the fix, then push.

@@ -42,7 +42,7 @@ All runs used scratch folders under `/tmp`. The real pnpm store and `~/Library/C
 - **Broken-binary fixture.** The tests copy only the Electron binary into an empty temp folder, at the same relative path as in `path.txt`, and point `ELECTRON_OVERRIDE_DIST_PATH` at it. On macOS the 50 KB launcher then cannot load `Electron Framework`. On Linux the binary exits with code 127 and `error while loading shared libraries: libffmpeg.so` (measured, see below). The copy uses `COPYFILE_FICLONE`, so it is instant on APFS and a plain copy elsewhere.
 - **Hook point for tests.** Every desktop spec reaches Electron through `apps/desktop/tests/helpers/electron-app.ts`, which already calls `require("electron")` when it loads. The check runs right before that line, once per Playwright worker. A Playwright `globalSetup` would also run for unit tests that never touch Electron.
 - **The failure message names both possible causes.** A binary that cannot start means either Electron's files are incomplete or a system library it needs is missing. The Linux run on a bare image showed the second case (`libnspr4.so`). So the message reads `<binary> could not start (<exit code and first error line>). Its files are incomplete, or a system library it needs is missing.` The error line from the loader names the exact missing file.
-- **No guard for `ELECTRON_SKIP_BINARY_DOWNLOAD`.** No workflow or script in the repository sets it. If someone sets it, the check fails, which is correct because there is no Electron to test with.
+- **`ELECTRON_SKIP_BINARY_DOWNLOAD` still fails the check.** No workflow or script in the repository sets it. If someone sets it, the check fails, which is correct because there is no Electron to test with. Since review fix round 1, the message also says to unset the variable before the repair, because `install.js` does nothing while it is set.
 
 ## CI and platforms
 
@@ -76,6 +76,8 @@ The root `postinstall` also runs in the `windows-latest` job. The test file does
 - Branches without this change still get the broken Electron from this machine's store on Node 26. Removing that store entry is out of scope.
 
 ## Reference code (tested in the spike)
+
+Review fix round 1 changes `scripts/check-electron-install.mjs` and `scripts/electron-install.test.mjs`. Apply the diffs in "Review fix round 1 / Code changes" on top of the code below.
 
 `scripts/check-electron-install.mjs`:
 
@@ -339,4 +341,232 @@ Hook in `apps/desktop/tests/helpers/electron-app.ts`:
  const electronExecutablePath = require("electron") as string;
  const REAL_AUTH_ENV_VAR = "PI_APP_REAL_AUTH";
  // Quit is bounded at a few seconds in main; past this the app is stuck, not slow.
+```
+
+## Review fix round 1
+
+Review of PR #80 at `ac19c995`. All four BLOCKING findings were reproduced and are accepted. The exact code changes are at the end of this section. The checkbox tasks are in `tasks.md`, section "Review fix round 1".
+
+### Findings
+
+| #   | Finding                                                                                       | Decision | Evidence                                                                                                                                                                                                                                                                                                                                                                                          |
+| --- | --------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | An empty `path.txt` passes the existence check, then Electron's `index.js` throws a raw stack | Accepted | `node scripts/check-electron-install.mjs /tmp/pi-pr80-review.gOGNYp/empty-path` (0-byte `path.txt`): exit 1, raw `Error: Electron failed to install correctly` stack from `index.js:17`, no `Electron check failed:` and no `To repair:`. `index.js` treats an empty `path.txt` as missing and throws.                                                                                            |
+| 2   | A version mismatch is reported as a launch failure with an empty cause                        | Accepted | `.../wrong-version` (package 37.10.2, real 37.10.3 binary): exit 1, `could not start (exit code 0, signal null: )`. The binary started and printed `37.10.3`. The message names the wrong cause.                                                                                                                                                                                                  |
+| 3   | With `ELECTRON_SKIP_BINARY_DOWNLOAD` set, the repair line does nothing                        | Accepted | `ELECTRON_SKIP_BINARY_DOWNLOAD=1 node scripts/check-electron-install.mjs .../no-path`: exit 1 with only the usual repair line. `install.js` lines 13 to 15 exit 0 without doing anything when the variable is set, so the repair cannot work. This supersedes the earlier decision "No guard for `ELECTRON_SKIP_BINARY_DOWNLOAD`": the check still fails, but the message now names the variable. |
+| 4   | The Playwright test proves only that the test body did not run, not that no test started      | Accepted | In `/tmp/task-310-r1/late-gate`, I moved the helper's throw into `test.beforeAll`. The test "desktop tests stop before any test runs when Electron is incomplete" still passed. The reviewer's JSON reports show 1 failed test result for that mutant and 0 for the PR head, where Playwright reports the error as a load error and then `No tests found`.                                        |
+
+### Decisions
+
+- **Empty `path.txt`:** the check reads `path.txt` and fails with `<path.txt> is empty, so Electron's install step did not finish.` when its trimmed content is empty. This runs before `index.js` is loaded, so `index.js` can no longer throw for this case.
+- **Version mismatch:** the probe has two failure branches. A spawn error or a non-zero exit keeps the `could not start` message. A clean start that prints another version fails with `<binary> starts but reports Electron "<printed>", while the electron package is <version>. The unpacked files belong to another Electron version.`
+- **Skipped download:** `fail()` adds the line `ELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download and the repair does nothing. Unset it first.` whenever it prints a repair line and the variable is non-empty. It uses the same truthiness test as `install.js`. The failure and the repair line stay as approved.
+- **Test isolation:** the scenario 3 test runs the check through a `runCheck(dir, env)` helper. The helper removes `ELECTRON_SKIP_BINARY_DOWNLOAD` and `ELECTRON_OVERRIDE_DIST_PATH` from the inherited environment, so a variable set on the developer's machine or in CI cannot change the result.
+- **Version fixture without symlinks:** the mismatch case copies `package.json` (version changed to `0.0.0-mismatch`), `index.js` and `path.txt`, and points `ELECTRON_OVERRIDE_DIST_PATH` at the installed `dist`. That starts the real binary with no symlink, so it works on every OS.
+- **Zero test results:** the scenario 4 test runs Playwright with `--reporter=json` and `PLAYWRIGHT_JSON_OUTPUT_NAME=<fixture>/report.json`. It asserts that `stats.expected`, `unexpected`, `flaky` and `skipped` are all 0. It also asserts that one of the report's top-level `errors` contains `<binary> could not start`, and that the body marker does not exist. This replaces the stdout check, because the JSON reporter writes the error into the report.
+
+### Contract change (applied to the spec)
+
+The Verified-by commands and test names stay the same. `specs/electron-install/spec.md` now holds these wording changes:
+
+- **Requirement "The install checks that Electron starts":**
+  - "`path.txt` exists" becomes "`path.txt` is non-empty".
+  - New last sentence: "If `ELECTRON_SKIP_BINARY_DOWNLOAD` is set, the message SHALL also say to unset it first, since the download is skipped."
+  - The rest is shortened with the same meaning, because `openspec validate --strict` rejects requirement text over 500 characters.
+- **Scenario "An incomplete Electron fails the check and names the cause":** the two existing WHEN/THEN pairs stay. Three pairs are added:
+  - **WHEN** the check runs on a copy of the electron package whose `path.txt` is empty **THEN** it exits 1, its error output contains `Electron check failed: <path.txt path> is empty`, and it contains the repair line for that copy's folder.
+  - **WHEN** the check runs on a copy of the electron package whose `package.json` version is `0.0.0-mismatch`, with `ELECTRON_OVERRIDE_DIST_PATH` set to the installed Electron's `dist` **THEN** it exits 1, its error output contains `starts but reports Electron "<installed version>", while the electron package is 0.0.0-mismatch`, and it contains the repair line for that copy's folder.
+  - **WHEN** the check runs on the copy that has no `path.txt`, with `ELECTRON_SKIP_BINARY_DOWNLOAD=1` **THEN** it exits 1, and its error output contains the repair line and `ELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download and the repair does nothing. Unset it first.`. Without the variable, that line is absent.
+- **Scenario "A Playwright run stops before its first test":** the THEN becomes: "Playwright exits non-zero. Its JSON report counts no test results (0 expected, 0 unexpected, 0 flaky, 0 skipped). One of the report's errors contains `<binary path> could not start`. The spec's test body never runs."
+
+### Spike results
+
+All runs used `/tmp/task-310-r1/fix`, a copy of the PR head with the changes below, and the repository's Prettier config.
+
+| Run                                                                                                              | Result                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `node --test scripts/electron-install.test.mjs`, macOS Node 26.4.0                                               | 4 of 4 pass                                                                                                                  |
+| Same, macOS Node 22.24.0                                                                                         | 4 of 4 pass                                                                                                                  |
+| Same, Linux container `node:22-bookworm` arm64, pnpm 10.25.0, Electron's runtime libraries installed, no display | `pnpm install --frozen-lockfile` exits 0. 4 of 4 pass.                                                                       |
+| Mutant: check moved to `test.beforeAll`                                                                          | "desktop tests stop before any test runs when Electron is incomplete" fails                                                  |
+| Mutant: empty-`path.txt` check removed                                                                           | "an incomplete Electron fails the install check and names the cause" fails                                                   |
+| Mutant: old combined condition `probe.status !== 0 \|\| probe.stdout !== version`                                | same test fails                                                                                                              |
+| Mutant: skip note removed                                                                                        | same test fails                                                                                                              |
+| The reviewer's three fixtures with the fixed script                                                              | Each exits 1 with `Electron check failed:`, the named cause and the repair line. The skip fixture also prints the skip line. |
+| ESLint and Prettier (repository config) on both files                                                            | clean                                                                                                                        |
+
+### Code changes
+
+`scripts/check-electron-install.mjs`:
+
+```diff
+@@ -8,9 +8,13 @@
+ const root = fileURLToPath(new URL("../", import.meta.url));
+
+ function fail(message, electronDir) {
+-  const repair = electronDir
++  let repair = electronDir
+     ? `\nTo repair: delete ${path.join(electronDir, "dist")}, then run "node install.js" in ${electronDir}.`
+     : "";
++  if (electronDir && process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {
++    repair +=
++      "\nELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download and the repair does nothing. Unset it first.";
++  }
+   console.error(`Electron check failed: ${message}${repair}`);
+   process.exit(1);
+ }
+@@ -30,6 +34,10 @@
+   fail(`${pathFile} is missing, so Electron's download or unzip did not finish.`, electronDir);
+ }
+
++if (readFileSync(pathFile, "utf8").trim() === "") {
++  fail(`${pathFile} is empty, so Electron's install step did not finish.`, electronDir);
++}
++
+ const { version } = JSON.parse(readFileSync(path.join(electronDir, "package.json"), "utf8"));
+ const binary = createRequire(path.join(electronDir, "package.json"))(electronDir);
+ const probe = spawnSync(binary, ["-e", "process.stdout.write(process.versions.electron)"], {
+@@ -37,7 +45,7 @@
+   encoding: "utf8",
+   timeout: 60_000,
+ });
+-if (probe.status !== 0 || probe.stdout !== version) {
++if (probe.error || probe.status !== 0) {
+   const reason = probe.error
+     ? probe.error.message
+     : `exit code ${probe.status}, signal ${probe.signal}: ${(probe.stderr || "").trim().split("\n")[0]}`;
+@@ -46,4 +54,10 @@
+     electronDir,
+   );
+ }
++if (probe.stdout !== version) {
++  fail(
++    `${binary} starts but reports Electron "${probe.stdout}", while the electron package is ${version}. The unpacked files belong to another Electron version.`,
++    electronDir,
++  );
++}
+ console.log(`Electron ${version} is installed and starts: ${binary}`);
+```
+
+`scripts/electron-install.test.mjs`:
+
+```diff
+@@ -115,15 +115,72 @@
+   );
+ });
+
++const skipNote = "ELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download";
++
++function electronPackageCopy(prefix) {
++  const dir = mkdtempSync(path.join(tmpdir(), prefix));
++  copyFileSync(path.join(electronDir, "package.json"), path.join(dir, "package.json"));
++  copyFileSync(path.join(electronDir, "index.js"), path.join(dir, "index.js"));
++  return dir;
++}
++
++function runCheck(dir, env = {}) {
++  const base = { ...process.env };
++  delete base.ELECTRON_SKIP_BINARY_DOWNLOAD;
++  delete base.ELECTRON_OVERRIDE_DIST_PATH;
++  return spawnSync(process.execPath, [checkScript, dir], {
++    env: { ...base, ...env },
++    encoding: "utf8",
++  });
++}
++
+ test("an incomplete Electron fails the install check and names the cause", () => {
+-  const noPathFile = mkdtempSync(path.join(tmpdir(), "pi-gui-electron-no-path-"));
+-  copyFileSync(path.join(electronDir, "package.json"), path.join(noPathFile, "package.json"));
+-  copyFileSync(path.join(electronDir, "index.js"), path.join(noPathFile, "index.js"));
+-  const missing = spawnSync(process.execPath, [checkScript, noPathFile], { encoding: "utf8" });
++  const noPathFile = electronPackageCopy("pi-gui-electron-no-path-");
++  const missing = runCheck(noPathFile);
+   assert.equal(missing.status, 1, missing.stdout + missing.stderr);
+   assert.match(missing.stderr, /Electron check failed: .*path\.txt is missing/);
+   assert.ok(missing.stderr.includes(repairHint(noPathFile)), missing.stderr);
++  assert.ok(!missing.stderr.includes(skipNote), missing.stderr);
+
++  const skipped = runCheck(noPathFile, { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" });
++  assert.equal(skipped.status, 1, skipped.stdout + skipped.stderr);
++  assert.ok(skipped.stderr.includes(repairHint(noPathFile)), skipped.stderr);
++  assert.ok(
++    skipped.stderr.includes(`${skipNote} and the repair does nothing. Unset it first.`),
++    skipped.stderr,
++  );
++
++  const emptyPathFile = electronPackageCopy("pi-gui-electron-empty-path-");
++  writeFileSync(path.join(emptyPathFile, "path.txt"), "");
++  const empty = runCheck(emptyPathFile);
++  assert.equal(empty.status, 1, empty.stdout + empty.stderr);
++  assert.ok(
++    empty.stderr.includes(
++      `Electron check failed: ${path.join(emptyPathFile, "path.txt")} is empty`,
++    ),
++    empty.stderr,
++  );
++  assert.ok(empty.stderr.includes(repairHint(emptyPathFile)), empty.stderr);
++
++  const otherVersion = electronPackageCopy("pi-gui-electron-other-version-");
++  const manifest = JSON.parse(readFileSync(path.join(otherVersion, "package.json"), "utf8"));
++  writeFileSync(
++    path.join(otherVersion, "package.json"),
++    JSON.stringify({ ...manifest, version: "0.0.0-mismatch" }),
++  );
++  copyFileSync(path.join(electronDir, "path.txt"), path.join(otherVersion, "path.txt"));
++  const mismatch = runCheck(otherVersion, {
++    ELECTRON_OVERRIDE_DIST_PATH: path.join(electronDir, "dist"),
++  });
++  assert.equal(mismatch.status, 1, mismatch.stdout + mismatch.stderr);
++  assert.ok(
++    mismatch.stderr.includes(
++      `starts but reports Electron "${electronVersion}", while the electron package is 0.0.0-mismatch`,
++    ),
++    mismatch.stderr,
++  );
++  assert.ok(mismatch.stderr.includes(repairHint(otherVersion)), mismatch.stderr);
++
+   const { dist, binary } = brokenDist();
+   const cannotStart = spawnSync("pnpm", ["run", "--silent", "postinstall"], {
+     cwd: root,
+@@ -155,6 +212,7 @@
+     ].join("\n"),
+   );
+   const { dist, binary } = brokenDist();
++  const reportPath = path.join(fixtureDir, "report.json");
+   const result = spawnSync(
+     process.execPath,
+     [
+@@ -162,18 +220,29 @@
+       "test",
+       "--config",
+       path.join(fixtureDir, "playwright.config.ts"),
++      "--reporter=json",
+     ],
+     {
+       cwd: root,
+-      env: { ...process.env, ELECTRON_OVERRIDE_DIST_PATH: dist },
++      env: {
++        ...process.env,
++        ELECTRON_OVERRIDE_DIST_PATH: dist,
++        PLAYWRIGHT_JSON_OUTPUT_NAME: reportPath,
++      },
+       encoding: "utf8",
+       timeout: 120_000,
+     },
+   );
+   assert.notEqual(result.status, 0, result.stdout + result.stderr);
++  const report = JSON.parse(readFileSync(reportPath, "utf8"));
++  const { expected, unexpected, flaky, skipped } = report.stats;
++  assert.deepEqual(
++    { expected, unexpected, flaky, skipped },
++    { expected: 0, unexpected: 0, flaky: 0, skipped: 0 },
++  );
+   assert.ok(
+-    (result.stdout + result.stderr).includes(`${binary} could not start`),
+-    result.stdout + result.stderr,
++    report.errors.some((error) => error.message.includes(`${binary} could not start`)),
++    JSON.stringify(report.errors),
+   );
+   assert.equal(existsSync(marker), false);
+ });
 ```
