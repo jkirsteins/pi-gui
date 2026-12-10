@@ -260,7 +260,7 @@ test("the archive card shows how the task ended, its facts and the summary", asy
   const first = bodyOf(merged.cards[0].question);
   assert.match(
     first,
-    /- \*\*Pull request:\*\* \[#21\]\(https:\/\/github\.com\/o\/r\/pull\/21\) Ship it/,
+    /- \*\*Pull request:\*\* \[#21 Ship it\]\(https:\/\/github\.com\/o\/r\/pull\/21\)/,
   );
   assert.match(first, /- \*\*Ended as:\*\* Merged/);
   assert.match(first, /Merged it\./);

@@ -214,7 +214,7 @@ test("the merge card shows the pull request, the task facts and the summary", as
       rest.join("\n").trim(),
       [
         "- **Task:** ship it",
-        "- **Pull request:** [#21](https://github.com/o/r/pull/21) Ship it",
+        "- **Pull request:** [#21 Ship it](https://github.com/o/r/pull/21)",
         "- **Backlog task:** TASK-77",
         "- **Contract:** OpenSpec change `ship-it`",
         "",
