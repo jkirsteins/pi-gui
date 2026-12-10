@@ -195,6 +195,7 @@ import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
 import { descendantThreads } from "../workspace/archive-family";
+import { WORKFLOW_LEAD_FLAG } from "../../contracts/extension-flags";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -901,11 +902,12 @@ export class DesktopAppStore {
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
       respond: (ref, response) => this.respondToHostUiRequest(ref, response).then(() => undefined),
-      startLead: ({ projectWorkspaceId, title, startPoint }) =>
+      startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) =>
         this.workspaceOwner.startWorktreeThread({
           rootWorkspaceId: projectWorkspaceId,
           title,
           startPoint,
+          appFlags: { [WORKFLOW_LEAD_FLAG]: workflowSessionId },
         }),
       deliver: (ref, text) =>
         this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true }),

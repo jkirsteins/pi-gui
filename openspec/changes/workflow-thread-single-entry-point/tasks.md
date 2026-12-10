@@ -23,7 +23,7 @@ Title each test exactly as the `-g` text or the quoted test name of its scenario
 
 ## 4. Desktop flows
 
-- [ ] 4.1 Implement D7 (the desktop part: `WORKFLOW_LEAD_FLAG`, `appFlags`, `startLead`'s `workflowSessionId`). Write the e2e test "a lead's question is answered through the workflow thread" (design "Test details"). See it fail, then make it pass. Verify the scenario's command passes.
+- [x] 4.1 Implement D7 (the desktop part: `WORKFLOW_LEAD_FLAG`, `appFlags`, `startLead`'s `workflowSessionId`). Write the e2e test "a lead's question is answered through the workflow thread" (design "Test details"). See it fail, then make it pass. Verify the scenario's command passes.
 - [ ] 4.2 Write the e2e test "a lead's cards are answered in the workflow thread". See it fail. Implement D2 and the board part of D3. Verify the scenario's command passes.
 - [ ] 4.3 Write the e2e test "a lead thread shows no card and no waiting mark". See it fail. Implement the notification part of D3. Verify the scenario's command passes.
 - [ ] 4.4 Write the e2e test "finished leads are archived with their workers, closed ones are not". See it fail. Implement D13. Verify the scenario's command passes.

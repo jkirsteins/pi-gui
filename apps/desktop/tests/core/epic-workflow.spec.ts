@@ -77,6 +77,8 @@ async function setup(
     readonly noEdges?: boolean;
     readonly askCards?: boolean;
     readonly twice?: boolean;
+    /** TASK-1.2's lead asks a question; the workflow agent answers it once this resolves. */
+    readonly questionGate?: Promise<void>;
   } = {},
 ) {
   const fixture = await createBacklogFixture();
@@ -116,12 +118,39 @@ async function setup(
   const originHead = await git(ahead, "rev-parse", "HEAD");
 
   const edges = options.noEdges ? [] : [{ task: "TASK-1.3", waits_on: "TASK-1.2" }];
-  const server = await startScriptedOpenAiServer((request) => {
+  const server = await startScriptedOpenAiServer(async (request) => {
     const last = [...request.messages]
       .reverse()
       // A worktree thread under the lifecycle gets a "Lifecycle: ..." note after the user's message.
       .find((m) => m.role === "tool" || (m.role === "user" && !m.content.startsWith("Lifecycle:")));
     if (!request.toolNames.includes("propose_epic_plan")) return { text: "Thread title" };
+    if (options.questionGate) {
+      if (
+        last?.role === "user" &&
+        last.content.includes("Work on backlog task TASK-1.2") &&
+        request.messages.every((m) => m.role !== "tool")
+      )
+        return {
+          tool: "ask_user",
+          args: {
+            question: "Which database?",
+            context: "Both work.",
+            options: ["Postgres", "SQLite"],
+          },
+        };
+      if (last?.role === "user" && last.content.includes("Question id:")) {
+        await options.questionGate;
+        return {
+          tool: "answer_subtask_question",
+          args: {
+            question_id: /Question id: (\S+)/.exec(last.content)![1],
+            answer: "Postgres",
+            decided_by: "workflow",
+            reason: "The epic names Postgres.",
+          },
+        };
+      }
+    }
     if (last?.role === "user" && last.content.includes("as a workflow") && options.twice) {
       const call = {
         tool: "propose_epic_plan",
@@ -494,6 +523,95 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     expect(dirname(lead.path)).toBe(dirname(caller.path));
     expect(await git(lead.path, "rev-parse", "HEAD")).toBe(s.originHead);
   } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a lead's question is answered through the workflow thread", async () => {
+  test.setTimeout(180_000);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const s = await setup({ questionGate: gate });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    const workflowRow = s.window
+      .locator(".session-row")
+      .filter({ hasText: "Epic workflow" })
+      .first();
+    const transcriptOf = async () =>
+      ((await getSelectedTranscript(s.window))?.transcript ?? []) as {
+        role?: string;
+        customType?: string;
+        text?: string;
+      }[];
+    await expect
+      .poll(async () =>
+        (await transcriptOf()).some((m) => m.role === "user" && m.text?.includes("Question id:")),
+      )
+      .toBe(true);
+
+    // The question is open: the lead shows nothing to answer, and the board says Running.
+    const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
+    await expect(row(s.window, "TASK-1.2")).toContainText("Running");
+    await expandWorkflow(s.window);
+    const leadRow = s.window.locator(`[data-session-id="${lead.sessionId}"]`);
+    await expect(leadRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+    await leadRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await expect(s.window.locator("[data-question-card]")).toHaveCount(0);
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
+    await expect(leadRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+
+    await workflowRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
+    const asked = (await transcriptOf()).find(
+      (m) => m.role === "user" && m.text?.includes("Question id:"),
+    )!;
+    for (const text of [
+      "TASK-1.2",
+      "Second",
+      "Which database?",
+      "Both work.",
+      "Postgres",
+      "SQLite",
+      "answer_subtask_question",
+    ])
+      expect(asked.text).toContain(text);
+
+    release();
+    await expect
+      .poll(
+        async () =>
+          (await transcriptOf()).find((m) => m.customType === "workflow-answer")?.text ?? "",
+      )
+      .toContain("The epic names Postgres.");
+    const record = (await transcriptOf()).find((m) => m.customType === "workflow-answer")!;
+    for (const text of ["TASK-1.2", "Second", "Which database?", "Postgres", "the workflow agent"])
+      expect(record.text).toContain(text);
+
+    await expect
+      .poll(() =>
+        s.server.requests
+          .flatMap((request) => request.messages)
+          .filter((message) => message.role === "tool")
+          .map((message) => message.content)
+          .find((text) => text.includes("The workflow thread answered")),
+      )
+      .toContain('The workflow thread answered "Which database?" with: Postgres');
+    const result = s.server.requests
+      .flatMap((request) => request.messages)
+      .find(
+        (message) =>
+          message.role === "tool" && message.content.includes("The workflow thread answered"),
+      )!;
+    expect(result.content).toContain("counts as the user's answer");
+  } finally {
+    release();
     await s.harness.close();
     await s.server.close();
   }

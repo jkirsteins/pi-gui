@@ -3,7 +3,7 @@ import { realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import { parseShellCommand } from "@pi-gui/session-driver";
-import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+import type { ExtensionFlagValues, SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 import type {
   CreateWorktreeInput,
   DesktopAppState,
@@ -127,6 +127,8 @@ interface ThreadSessionInput extends Omit<StartThreadInput, "attachments"> {
   readonly startPoint?: string;
   /** Replaces the placeholder title. */
   readonly sessionTitle?: string;
+  /** Flags the app sets itself. They reach pi and the saved session flags, never the project's remembered choices. */
+  readonly appFlags?: ExtensionFlagValues;
 }
 
 /** Creates the thread's worktree (for the Worktree environment) and its pi session. Selection is untouched. */
@@ -141,6 +143,10 @@ async function createThreadSession(
     input.rootWorkspaceId,
     input.extensionFlags,
   );
+  const app = input.appFlags
+    ? await store.resolveExtensionFlags(input.rootWorkspaceId, input.appFlags)
+    : undefined;
+  const appliedFlags = { ...extensionFlags.applied, ...app?.applied };
   let targetWorkspace = rootWorkspace;
   let rollbackWorktree: (() => Promise<void>) | undefined;
   if (input.environment === "worktree") {
@@ -179,7 +185,7 @@ async function createThreadSession(
       title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
       ...(initialModel ? { initialModel } : {}),
       ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
-      extensionFlagValues: extensionFlags.applied,
+      extensionFlagValues: appliedFlags,
     });
   } catch (error) {
     if (rollbackWorktree) {
@@ -191,7 +197,7 @@ async function createThreadSession(
   // Only a start that chose flags (New thread) replaces the workspace's defaults.
   store.recordExtensionFlags(
     session.ref,
-    extensionFlags.applied,
+    appliedFlags,
     input.extensionFlags === undefined
       ? undefined
       : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
@@ -202,7 +208,12 @@ async function createThreadSession(
 /** Starts a thread in a new worktree branched from `startPoint`, without selecting it. */
 export async function startWorktreeThread(
   store: WorkspaceOwnerHost,
-  input: { readonly rootWorkspaceId: string; readonly title: string; readonly startPoint: string },
+  input: {
+    readonly rootWorkspaceId: string;
+    readonly title: string;
+    readonly startPoint: string;
+    readonly appFlags?: ExtensionFlagValues;
+  },
 ): Promise<{ readonly ref: SessionRef; readonly path: string }> {
   await store.initialize();
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
@@ -213,6 +224,7 @@ export async function startWorktreeThread(
     prompt: input.title,
     startPoint: input.startPoint,
     sessionTitle: input.title,
+    ...(input.appFlags ? { appFlags: input.appFlags } : {}),
   });
   await store.refreshState({ refreshWorktrees: true });
   return { ref: session.ref, path: targetWorkspace.path };

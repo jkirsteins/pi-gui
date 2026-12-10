@@ -8,6 +8,7 @@ import {
   type WorkflowNodeView,
   type WorkflowView,
 } from "../../../contracts/workflows";
+import { isWorkflowQuestion } from "../../../contracts/workflow-cards";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../../../plugins/lifecycle/src/approval-title";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
@@ -36,7 +37,9 @@ export function nodeStatusLabel(
   if (node.status === "merged") return "Done";
   if (node.status === "failed") return "Failed";
   if (node.status === "running")
-    return node.lead && leadUi(ui, node.lead).length > 0 ? "Needs you" : "Running";
+    return node.lead && leadUi(ui, node.lead).some((dialog) => !isWorkflowQuestion(dialog))
+      ? "Needs you"
+      : "Running";
   const blockers = blockingDependencies(node, workflow.nodes);
   const ended = blockers.filter(
     (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",

@@ -32,6 +32,8 @@ export interface WorkflowOwnerHost {
     projectWorkspaceId: string;
     title: string;
     startPoint: string;
+    /** The workflow thread's session id, for the lead's workflow flag. */
+    workflowSessionId: string;
   }): Promise<{ ref: SessionRef; path: string }>;
   /** Puts a message on the thread's queue and resolves once it is queued; an idle thread starts it. Never waits for a run. */
   deliver(ref: SessionRef, text: string): Promise<unknown>;
@@ -276,6 +278,7 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           projectWorkspaceId: workflow.projectWorkspaceId,
           title: `${node.taskId} ${node.title}`,
           startPoint: `origin/${base}`,
+          workflowSessionId: workflow.sessionId,
         });
         const link = { lead: { ...lead.ref, path: lead.path } };
         try {
