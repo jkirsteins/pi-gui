@@ -47,3 +47,23 @@
 - Finding 3 (a failed wait puts the text in another thread): closed by construction. The refusal returns at once, before the user can switch threads.
 - Finding 4 (the run is not tied to thread A): closed. Task 2.2 checks that the one run was in A's runtime process.
 - Finding 5 (threads created through `createNamedThread`): refuted earlier. Thread creation is setup in a first app run, and `createNamedThread` is the shared helper used across this spec file.
+
+## Review fix round 2 (PR #79 at 9947e3c8)
+
+- [x] R2.1 Readiness uses the same existing-family lookup as request routing (finding 1).
+  - In `apps/desktop/electron/runtime/runtime-families.ts`, change `RuntimeRouter.acceptsCommands` to read the family as `familyFor` does, without creating one: `const key = this.familyKeyOf(ref); const state = (this.families.get(key) ?? this.homes.get(key))?.state;`. Keep `return state === "ready" || state === "busy";`. Do not change `statusOf`.
+  - Test, written first, in `apps/desktop/tests/unit/runtime-families.spec.ts`: "a thread an extension created in a ready process accepts commands". Build a `World` and router. Set `world.onRequest` so that when the request method is `"openSession"` for `ref("lead")`, it calls `world.call(process, "views.changed", [{ target: ref("made"), generation: "g" }])`, as the fork test does. Await `router.request(ref("lead"), "openSession", [ref("lead")])`. Expect `router.acceptsCommands(ref("lead"))` to be true and `router.acceptsCommands(ref("made"))` to be true. Also expect `router.acceptsCommands(ref("elsewhere"))` to be false.
+  - Fails before the fix: `ref("made")` is only in `homes`, so `acceptsCommands` returns false.
+  - Run: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts`.
+
+- [ ] R2.2 The scenario check proves the resend caused the run (finding 2).
+  - In the test "a slash command sent while pi starts is kept until pi is ready", after `await expect(status(rig.window)).toHaveCount(0);` and before the second Enter, add:
+    - poll `getDesktopState(rig.window)` until `sessionCommandsBySession["<A's workspace id>:" + aId]` contains a command named `record-run` (pi is ready and its commands are loaded);
+    - `await rig.window.waitForTimeout(1_000);`
+    - `expect(await runs()).toBe(0);`
+  - Read the workspace id from `getDesktopState(rig.window).selectedWorkspaceId` while A is selected.
+  - Fails before the fix only against the reviewer's mutant (`/tmp/pi-pr79-r1.zvHS3O/mutation.config.ts`), which runs the command on readiness: the new check sees 1 run. Rerun that mutation config after the change and confirm it now exits non-zero.
+
+- [ ] R2.3 Rerun the scenario check, `apps/desktop/tests/unit/runtime-families.spec.ts`, and typecheck, lint and prettier for `apps/desktop`.
+
+No scenario text changes. Finding 1 is already covered by "while a thread's runtime is neither ready nor busy": the fix makes the code match that wording. Finding 2 only makes the existing check enforce the existing AND, "sending the command again with Enter makes it run".
