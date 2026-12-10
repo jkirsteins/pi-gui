@@ -9,7 +9,9 @@ import { taskBaseRef } from "../../electron/workbench/task-base";
 const run = promisify(execFile);
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await run("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
+  const { stdout } = await run("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+    cwd,
+  });
   return stdout.trim();
 }
 

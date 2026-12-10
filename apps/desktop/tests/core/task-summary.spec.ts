@@ -6,13 +6,13 @@ import { promisify } from "node:util";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
+  desktopShortcut,
   emitTestSessionEvent,
   getDesktopState,
   makeGitWorkspace,
   startThreadFromSurface,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
-import { desktopShortcut } from "../helpers/native-input";
 import {
   childOf,
   childRef,

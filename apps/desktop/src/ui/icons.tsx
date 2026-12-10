@@ -748,7 +748,15 @@ export function MinusIcon() {
 export function TaskSummaryIcon() {
   return (
     <Icon>
-      <rect x="3.5" y="3.5" width="13" height="13" rx="3.2" stroke="currentColor" strokeWidth="1.5" />
+      <rect
+        x="3.5"
+        y="3.5"
+        width="13"
+        height="13"
+        rx="3.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
       <path
         d="M7 8h6M7 10.5h6M7 13h3.5"
         stroke="currentColor"
