@@ -10,6 +10,8 @@ export interface ArchiveOfferInput {
   active: boolean;
   assignment: Assignment;
   state: TaskState;
+  /** The lead runs a subtask of an epic workflow. */
+  workflowLead: boolean;
   /** This plugin instance already has the archive card open. */
   cardOpen: boolean;
 }
@@ -26,6 +28,7 @@ export function shouldOfferArchive(input: ArchiveOfferInput): boolean {
     input.hasUI &&
     input.active &&
     !input.cardOpen &&
+    !input.workflowLead &&
     assignment.kind === "role" &&
     assignment.role === "lead" &&
     state.stage === "done" &&

@@ -1,5 +1,6 @@
 ---
 id: TASK-27
+parent_task_id: TASK-305
 title: Enforce the review round cap in code
 status: To Do
 assignee: []

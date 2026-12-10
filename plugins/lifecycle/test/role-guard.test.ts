@@ -36,7 +36,7 @@ function load(cwd: string) {
       },
       getSessionName: () => session.name,
       setModel: async () => true,
-      events: { emit: () => true },
+      events: { on: () => () => {}, emit: () => true },
     },
     { get: (target, prop) => (prop in target ? (target as never)[prop] : () => undefined) },
   );

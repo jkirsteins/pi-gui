@@ -1,5 +1,6 @@
 ---
 id: TASK-172
+parent_task_id: TASK-305
 title: >-
   Lifecycle: require the smallest viable change - no embellishment, no
   future-proofing, no redundant scenarios

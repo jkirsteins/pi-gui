@@ -9,6 +9,7 @@ import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { getSelectedSession } from "../../contracts/desktop-state";
 import { formatRunDuration, type ScriptRunRecord } from "../../contracts/project-runs";
 import { splitQuestionTitle } from "../../contracts/question-dialogs";
+import { notificationTarget } from "../../contracts/workflow-cards";
 import { isSessionActivelyViewed } from "../conversation/session-visibility";
 
 // An extension that throws on a frequent event repeats the same error notice; notify once per window.
@@ -148,7 +149,15 @@ export class NotificationManager {
     if (!Notification.isSupported()) {
       return;
     }
-    if (this.isMuted(event.sessionRef.sessionId) || !this.shouldNotify(event)) {
+    // A workflow lead's card is drawn in its workflow thread, so that thread is the one named and opened.
+    const target =
+      event.type === "hostUiRequest" && this.latestState
+        ? notificationTarget(this.latestState, event.sessionRef, event.request)
+        : event.sessionRef;
+    if (!target) {
+      return;
+    }
+    if (this.isMuted(target.sessionId) || !this.shouldNotify(event, target)) {
       return;
     }
 
@@ -165,11 +174,7 @@ export class NotificationManager {
       if (!this.claimNoticeNotification(event)) {
         return;
       }
-      await this.showNotification(
-        event.sessionRef,
-        this.titleForSession(event.sessionRef),
-        hostUiBody(event),
-      );
+      await this.showNotification(target, this.titleForSession(target), hostUiBody(event));
     }
   }
 
@@ -194,7 +199,7 @@ export class NotificationManager {
     return true;
   }
 
-  private shouldNotify(event: SessionDriverEvent): boolean {
+  private shouldNotify(event: SessionDriverEvent, target: SessionRef = event.sessionRef): boolean {
     if (event.type !== "runFailed" && event.type !== "hostUiRequest") {
       return false;
     }
@@ -212,7 +217,7 @@ export class NotificationManager {
       return true;
     }
 
-    return !isSessionActivelyViewed(this.latestState, event.sessionRef, window);
+    return !isSessionActivelyViewed(this.latestState, target, window);
   }
 
   private async reevaluateOnboardingState(syncWindow = true): Promise<void> {
