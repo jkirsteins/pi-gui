@@ -20,13 +20,13 @@ The live workflow file `~/Library/Application Support/pi/workflows.json` holds T
 
 - A lead that ends with outcome `completed` counts as merged. Its dependents start with no question.
 - A subtask saved as failed becomes merged on the next pass when its lead's task state is at done with outcome `completed` or no outcome. This recovers TASK-274 in the live TASK-281 workflow with no user action.
-- When a subtask ends without a merge, the runner sends the workflow thread one message. For `completed` it is a short note that needs no action. For `closed` and for a lead that could not start, the message says that the waiting subtasks stay blocked, tells the agent to ask the user with `ask_user` first, and names `update_epic_plan`. The runner does not wait for the workflow thread's run.
-- The runner sends each new lead its first message without waiting for the lead's run. Today it waits, so leads start one at a time, each after the user answers the previous lead's first question. A brief that cannot be sent fails the subtask and tells the workflow thread.
+- When a subtask ends without a merge, the runner sends the workflow thread one message. For `completed` it is a short note that needs no action. For `closed` and for a lead that could not start, the message says that the waiting subtasks stay blocked, tells the agent to ask the user with `ask_user` first, and names `update_epic_plan`. Messages go one at a time, and the runner does not wait for the workflow thread's run.
+- The runner waits for each new lead's first message only until the lead has it, not until the lead's run ends. Today it waits for the run, so leads start one at a time, each after the user answers the previous lead's first question. A brief the lead does not get fails the subtask and tells the workflow thread. The lead is saved only after it has its brief, so a restart in between fails the subtask instead of leaving it running.
 - The lifecycle saves the lead's ending reason in its task state, so the message can quote it.
-- A new tool `update_epic_plan` lets the workflow thread change its plan after the user approves a card: count failed subtasks as done, start failed subtasks again, drop waiting subtasks, and replace the edges of subtasks that have not started. `propose_epic_plan` in a workflow thread now points to it.
+- A new tool `update_epic_plan` lets the workflow thread change its plan after the user approves a card: count failed subtasks as done, drop waiting subtasks, and replace the edges of subtasks that have not started. `propose_epic_plan` in a workflow thread now points to it.
 - The board shows "Blocked: <IDs> ended without a merge" for a waiting subtask with a failed dependency.
 
-Out of scope: the sidebar activity dot, other card kinds on the board, and changing the concurrency.
+Out of scope: starting a failed subtask again (the user dropped retry), the sidebar activity dot, other card kinds on the board, and changing the concurrency.
 
 ## Capabilities
 
