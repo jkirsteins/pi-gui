@@ -68,6 +68,21 @@ export default function askCards(pi) {
 }
 `;
 
+// A confirm card in TASK-1.2's lead and a pick card in TASK-1.3's lead; each answer is logged.
+const mixedCardsSource = (logPath: string) => `
+import { appendFileSync } from "node:fs";
+const log = (entry) => appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(entry) + "\\n");
+export default function mixedCards(pi) {
+  pi.on("before_agent_start", async (event, ctx) => {
+    const prompt = event.prompt ?? "";
+    if (prompt.includes("Work on backlog task TASK-1.2"))
+      void ctx.ui.confirm("Approve design: A", "Design A is ready.").then((answer) => log({ title: "Approve design: A", answer }));
+    if (prompt.includes("Work on backlog task TASK-1.3"))
+      void ctx.ui.select("Which store?", ["Disk", "Memory"]).then((answer) => log({ title: "Which store?", answer }));
+  });
+}
+`;
+
 /**
  * A git project with OpenSpec, a bare `origin` and a backlog with the epic TASK-1, and a model
  * that calls `propose_epic_plan` when asked to run the epic as a workflow.
@@ -75,7 +90,7 @@ export default function askCards(pi) {
 async function setup(
   options: {
     readonly noEdges?: boolean;
-    readonly askCards?: boolean;
+    readonly askCards?: boolean | "mixed";
     readonly twice?: boolean;
     /** TASK-1.2's lead asks a question; the workflow agent answers it once this resolves. */
     readonly questionGate?: Promise<void>;
@@ -102,7 +117,11 @@ async function setup(
   await git(project, "config", "lifecycle.setup", "declined");
   const cardLog = join(fixture.emptyBinDir, "..", "card-answers.log");
   if (options.askCards)
-    await writeProjectExtension(project, "ask-cards.ts", askCardsSource(cardLog));
+    await writeProjectExtension(
+      project,
+      "ask-cards.ts",
+      options.askCards === "mixed" ? mixedCardsSource(cardLog) : askCardsSource(cardLog),
+    );
   await git(project, "add", "-A");
   await git(project, "commit", "-q", "-m", "epic project");
   await git(project, "push", "-q", "origin", "main");
@@ -612,6 +631,49 @@ test("a lead's question is answered through the workflow thread", async () => {
     expect(result.content).toContain("counts as the user's answer");
   } finally {
     release();
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a lead's cards are answered in the workflow thread", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ noEdges: true, askCards: "mixed" });
+  try {
+    await approveWorkflow(s.window);
+    const openCards = async (taskId: string) => {
+      const state = await getDesktopState(s.window);
+      const lead = leadOf(state, taskId);
+      return lead
+        ? (state.sessionExtensionUiBySession[`${lead.workspaceId}:${lead.sessionId}`]
+            ?.pendingDialogs.length ?? 0)
+        : 0;
+    };
+    await expect.poll(() => openCards("TASK-1.2")).toBe(1);
+    await expect.poll(() => openCards("TASK-1.3")).toBe(1);
+
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    const card = s.window.locator("[data-question-card]");
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await expect(card).toContainText("Approve design: A");
+    await card.getByTestId("extension-dialog-confirm").click();
+
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.3 Third");
+    await expect(card).toContainText("Which store?");
+    await card.getByRole("button", { name: "Disk", exact: true }).click();
+
+    const answers = async () =>
+      (await readFile(s.cardLog, "utf8").catch(() => ""))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { title: string; answer: unknown })
+        .sort((a, b) => a.title.localeCompare(b.title));
+    await expect.poll(answers).toEqual([
+      { title: "Approve design: A", answer: true },
+      { title: "Which store?", answer: "Disk" },
+    ]);
+    await expect(card).toHaveCount(0);
+  } finally {
     await s.harness.close();
     await s.server.close();
   }
