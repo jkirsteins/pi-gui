@@ -15,7 +15,7 @@ Title each test exactly as the quoted name in its scenario's "Verified by" line.
   - In `test/lifecycle-close.test.ts`, rewrite and rename the two summary tests to "a summary is stored when entering done and replaced by a later call" and "a missing, blank or too long summary is refused when entering monitor or done".
   - Then change `setStage` and the `summary` and `reason` descriptions as Decision 1 and "Simplification" say. Remove the refresh block and the "goes only with stage" refusal.
   - Verify both scenario commands and `node --test test/lifecycle-close.test.ts test/task-done.test.ts`.
-- [ ] S3 Cards show the pushed pull request and the summary.
+- [x] S3 Cards show the pushed pull request and the summary.
   - Add `events.on` to the plugin test fakes that lack it ("Simplification", Change).
   - Replace the old recap tests with "the merge card shows the pull request link and the summary" in `test/lifecycle-merge-card.test.ts` and "the archive card shows the pull request link and the summary" in `test/archive-offer.test.ts`.
   - Then add `src/card-body.ts` and the listener, and change `offerMerge`, the monitor handler and the archive handler (Decision 3).

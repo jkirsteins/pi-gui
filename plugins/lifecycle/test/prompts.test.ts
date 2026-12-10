@@ -221,7 +221,10 @@ test("the lead picks one of three endings and moves to done without asking", asy
   assert.match(lead, /never to get past a failing gate/);
   const tools = new Map<string, { description: string; parameters: any }>();
   const fakePi = new Proxy(
-    { registerTool: (tool: any) => tools.set(tool.name, tool) },
+    {
+      registerTool: (tool: any) => tools.set(tool.name, tool),
+      events: { on: () => () => {}, emit: () => {} },
+    },
     { get: (target, key) => (key in target ? (target as any)[key] : () => undefined) },
   );
   const { default: lifecycle } = await import("../extensions/lifecycle.ts");
@@ -556,7 +559,10 @@ test("the lead passes a short summary at monitor and done", async () => {
   assert.match(ending, /outcome: "closed"[^\n]*a `summary`/);
   const tools = new Map<string, { parameters: any }>();
   const fakePi = new Proxy(
-    { registerTool: (tool: any) => tools.set(tool.name, tool) },
+    {
+      registerTool: (tool: any) => tools.set(tool.name, tool),
+      events: { on: () => () => {}, emit: () => {} },
+    },
     { get: (target, key) => (key in target ? (target as any)[key] : () => undefined) },
   );
   const { default: lifecycle } = await import("../extensions/lifecycle.ts");

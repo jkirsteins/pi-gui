@@ -44,6 +44,12 @@ import {
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed, isChangeSpec } from "../src/guard.ts";
+import {
+  cardBody,
+  PULL_REQUESTS_EVENT,
+  pushedPullRequests,
+  type PullRequestLink,
+} from "../src/card-body.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
   createDecision,
@@ -368,7 +374,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       );
   }
 
+  // The app pushes the thread's pull requests; the cards link the task's one.
+  let pushedPrs: PullRequestLink[] = [];
+  let ownSessionId: string | undefined;
+  pi.events.on(PULL_REQUESTS_EVENT, (data) => {
+    const list = ownSessionId ? pushedPullRequests(data, ownSessionId) : undefined;
+    if (list) pushedPrs = list;
+  });
+
   pi.on("session_start", async (_event, ctx) => {
+    ownSessionId = ctx.sessionManager.getSessionId();
     place = await locate(ctx);
     restoreAssignment(ctx);
     firstRunDone = ctx.sessionManager
@@ -393,7 +408,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     );
     if (pi.getSessionName() !== name) pi.setSessionName(name);
     if (ready && number !== undefined && ctx.hasUI && !mergeCard && run === runs) {
-      offerMerge(ctx, number, "");
+      const latest = readState(place.checkout.root) ?? state;
+      offerMerge(ctx, number, cardBody(pushedPrs, latest.summary, number));
     }
   });
 
@@ -636,7 +652,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     archiveCardOpen = true;
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
-    const body = "";
+    const body = cardBody(pushedPrs, state.summary);
     void ctx.ui
       .select(body ? questionTitle(ARCHIVE_QUESTION, body) : ARCHIVE_QUESTION, [
         ARCHIVE_OPTION,

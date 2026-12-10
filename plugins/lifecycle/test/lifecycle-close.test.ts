@@ -68,7 +68,10 @@ async function setup(gh: GhReply, taskName = "drop it") {
     unregisterMcpServer: () => {},
     registerFlag: () => {},
     getFlag: () => undefined,
-    events: { emit: (channel: string, data: unknown) => emitted.push({ channel, data }) },
+    events: {
+      on: () => () => {},
+      emit: (channel: string, data: unknown) => emitted.push({ channel, data }),
+    },
   };
   const ctx = {
     cwd: wt,

@@ -43,6 +43,7 @@ async function thread(cwd: string, role: string, sessionId: string) {
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     events: {
+      on: () => () => {},
       emit: (event: string, data: unknown) => {
         if (event === TASK_DONE_EVENT) emitted.push({ event, data });
       },

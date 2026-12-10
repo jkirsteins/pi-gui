@@ -80,6 +80,7 @@ async function startThread(thread: Thread) {
     for (const handler of handlers.get(event) ?? []) await handler(payload, ctx);
   };
   const emitted: { channel: string; data: unknown }[] = [];
+  const bus = new Map<string, ((data: unknown) => void)[]>();
   const pi = {
     on: (name: string, handler: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
@@ -91,7 +92,16 @@ async function startThread(thread: Thread) {
     appendEntry: () => undefined,
     getSessionName: () => undefined,
     setSessionName: () => undefined,
-    events: { emit: (channel: string, data: unknown) => emitted.push({ channel, data }) },
+    events: {
+      on: (channel: string, listener: (data: unknown) => void) => {
+        bus.set(channel, [...(bus.get(channel) ?? []), listener]);
+        return () => {};
+      },
+      emit: (channel: string, data: unknown) => {
+        emitted.push({ channel, data });
+        for (const listener of bus.get(channel) ?? []) listener(data);
+      },
+    },
   };
   const cards: { question: string; options: string[]; answer: (value: Answer) => void }[] = [];
   const saved =
@@ -122,6 +132,7 @@ async function startThread(thread: Thread) {
     worktree,
     cards,
     emitted,
+    push: (data: unknown) => pi.events.emit("pi-gui:pull-requests", data),
     ghCalls: () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim() : ""),
     settle: async (aborted = false) => {
       const oldPath = process.env.PATH;
@@ -233,38 +244,32 @@ test("a lead whose task was closed without merging is offered the archive", asyn
   assert.equal(lead.cards.length, 1);
 });
 
-test("the archive card shows how the task ended, its facts and the summary", async () => {
-  const bodyOf = (question: string) => question.split("\n").slice(1).join("\n");
-  const merged = await startThread({
-    role: "lead",
-    summary: "Merged it.",
-    pullRequest: { number: 21, title: "Ship it", url: "https://github.com/o/r/pull/21" },
+test("the archive card shows the pull request link and the summary", async () => {
+  const rest = (title: string) => title.split("\n").slice(1).join("\n").trim();
+  const merged = await startThread({ role: "lead", summary: "Merged it." });
+  merged.push({
+    sessionId: "lead-session",
+    pullRequests: [
+      { number: 9, url: "https://github.com/o/r/pull/9" },
+      { number: 21, url: "https://github.com/o/r/pull/21" },
+    ],
   });
-  const completed = await startThread({ role: "lead", outcome: "completed", summary: "Found it." });
   const closed = await startThread({ role: "lead", outcome: "closed", summary: "Dropped." });
-  for (const t of [merged, completed, closed]) await t.settle();
+  closed.push({
+    sessionId: "lead-session",
+    pullRequests: [{ number: 21, url: "javascript:alert(1)" }],
+  });
+  const bare = await startThread({ role: "lead" });
+  for (const t of [merged, closed, bare]) await t.settle();
 
-  for (const t of [merged, completed, closed]) {
+  for (const t of [merged, closed, bare]) {
     assert.equal(t.cards.length, 1);
-    assert.equal(t.cards[0].question.split("\n")[0], "Task done. Archive this thread?");
     assert.deepEqual(t.cards[0].options, ["Archive task", "Keep open"]);
     assert.equal(t.ghCalls(), "");
   }
-  const first = bodyOf(merged.cards[0].question);
-  assert.ok(
-    first.includes("- **Pull request:** [#21 Ship it](https://github.com/o/r/pull/21)"),
-    first,
-  );
-  assert.ok(first.includes("- **Ended as:** Merged"), first);
-  assert.ok(first.includes("Merged it."), first);
-
-  const second = bodyOf(completed.cards[0].question);
-  assert.ok(second.includes("- **Ended as:** Completed"), second);
-  assert.ok(second.includes("Found it."), second);
-  assert.doesNotMatch(second, /Pull request/);
-
-  const third = bodyOf(closed.cards[0].question);
-  assert.ok(third.includes("- **Ended as:** Closed"), third);
-  assert.ok(third.includes("Dropped."), third);
-  assert.doesNotMatch(third, /Pull request/);
+  const first = merged.cards[0].question;
+  assert.equal(first.split("\n")[0], "Task done. Archive this thread?");
+  assert.equal(rest(first), "[#21](https://github.com/o/r/pull/21)\n\nMerged it.");
+  assert.equal(rest(closed.cards[0].question), "Dropped.");
+  assert.equal(bare.cards[0].question, "Task done. Archive this thread?");
 });

@@ -109,7 +109,7 @@ export function harness(options: Options = {}) {
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { emit: () => true, on: () => {} },
+    events: { emit: () => true, on: () => () => {} },
     getSessionName: () => undefined,
     setSessionName: () => {},
     appendEntry: () => {},

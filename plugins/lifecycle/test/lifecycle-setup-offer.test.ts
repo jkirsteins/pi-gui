@@ -117,7 +117,7 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
     appendEntry: (customType: string, data: unknown) => entries.push({ customType, data }),
     getSessionName: () => undefined,
     setSessionName: () => undefined,
-    events: { emit: () => undefined },
+    events: { on: () => () => {}, emit: () => undefined },
   };
   sessions += 1;
   const sessionId = `session-${sessions}`;

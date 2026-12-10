@@ -37,8 +37,6 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 function prJson(isDraft: boolean): string {
   return JSON.stringify({
     number: 21,
-    title: "Ship it",
-    url: "https://github.com/o/r/pull/21",
     state: "OPEN",
     isDraft,
     mergeable: "MERGEABLE",
@@ -85,10 +83,19 @@ async function setUp(
   const entries = [
     { type: "custom", customType: "lifecycle-role", data: { kind: "role", role, task: "ship it" } },
   ];
+  const bus = new Map<string, ((data: unknown) => void)[]>();
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { emit: () => true },
+    events: {
+      on: (channel: string, listener: (data: unknown) => void) => {
+        bus.set(channel, [...(bus.get(channel) ?? []), listener]);
+        return () => {};
+      },
+      emit: (channel: string, data: unknown) => {
+        for (const listener of bus.get(channel) ?? []) listener(data);
+      },
+    },
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;
@@ -129,7 +136,8 @@ async function setUp(
   };
   const ghCalls = () =>
     existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter(Boolean) : [];
-  return { fire, selects, sent, restore, ghCalls };
+  const emit = (channel: string, data: unknown) => fakePi.events.emit(channel, data);
+  return { fire, selects, sent, restore, ghCalls, emit };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -215,30 +223,40 @@ test("one merge card at a time, and a new run closes it", async () => {
   }
 });
 
-test("the merge card shows the pull request, the task facts and the summary", async () => {
-  const t = await setUp({
-    state: { backlogTask: "TASK-77", change: "ship-it", summary: "Ships it." },
-  });
+test("the merge card shows the pull request link and the summary", async () => {
+  const pullRequests = [
+    { number: 9, url: "https://github.com/o/r/pull/9" },
+    { number: 21, url: "https://github.com/o/r/pull/21" },
+  ];
+  const rest = (title: string) => title.split("\n").slice(1).join("\n").trim();
+
+  const pushed = await setUp({ state: { summary: "Ships it." } });
   try {
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 1);
-    const [first, ...rest] = (t.selects[0]?.title ?? "").split("\n");
-    assert.equal(first, TITLE);
-    assert.equal(
-      rest.join("\n").trim(),
-      [
-        "- **Task:** ship it",
-        "- **Pull request:** [#21 Ship it](https://github.com/o/r/pull/21)",
-        "- **Backlog task:** TASK-77",
-        "- **Contract:** OpenSpec change `ship-it`",
-        "",
-        "Ships it.",
-      ].join("\n"),
-    );
-    assert.deepEqual(t.ghCalls(), [
-      "pr view --json number,title,url,state,isDraft,mergeable,statusCheckRollup",
-    ]);
+    pushed.emit("pi-gui:pull-requests", { sessionId: "s", pullRequests });
+    await pushed.fire("agent_settled");
+    assert.equal(pushed.selects.length, 1);
+    const title = pushed.selects[0]?.title ?? "";
+    assert.equal(title.split("\n")[0], TITLE);
+    assert.equal(rest(title), "[#21](https://github.com/o/r/pull/21)\n\nShips it.");
+    assert.equal(pushed.ghCalls().length, 1);
   } finally {
-    t.restore();
+    pushed.restore();
+  }
+
+  const bare = await setUp();
+  try {
+    await bare.fire("agent_settled");
+    assert.equal(bare.selects[0]?.title, TITLE);
+  } finally {
+    bare.restore();
+  }
+
+  const other = await setUp({ state: { summary: "Ships it." } });
+  try {
+    other.emit("pi-gui:pull-requests", { sessionId: "other", pullRequests });
+    await other.fire("agent_settled");
+    assert.equal(rest(other.selects[0]?.title ?? ""), "Ships it.");
+  } finally {
+    other.restore();
   }
 });
