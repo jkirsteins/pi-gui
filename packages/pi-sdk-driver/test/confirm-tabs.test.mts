@@ -157,3 +157,32 @@ await test("an outline on a tab reaches the question and a malformed outline is 
     );
   }
 });
+
+test("a badge tone reaches the question and an unknown tone is dropped alone", async (t) => {
+  const { ask } = await setup(t);
+  const detail = { title: "Scenario", markdown: "", badge: "Added", badgeTone: "added" };
+  const item = {
+    title: "Requirement",
+    markdown: "",
+    badge: "Changed",
+    badgeTone: "changed",
+    details: [detail],
+  };
+  const tabOf = (i: unknown) => [
+    {
+      label: "Changes",
+      markdown: "x",
+      outline: {
+        detailNoun: { one: "scenario", other: "scenarios" },
+        groups: [{ title: "g", markdown: "", items: [i] }],
+      },
+    },
+  ];
+  assert.deepEqual((await ask(tabOf(item))).tabs, tabOf(item));
+
+  const request = await ask(tabOf({ ...item, badgeTone: "purple" }));
+  const got = request.tabs?.[0]?.outline?.groups[0]?.items[0];
+  const { badgeTone: _tone, ...rest } = item;
+  assert.deepEqual(got, rest);
+  assert.equal("badgeTone" in (got ?? {}), false);
+});

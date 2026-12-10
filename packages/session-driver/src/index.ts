@@ -15,6 +15,7 @@ export type {
   NavigateSessionTreeResult,
   HostUiRequest,
   HostUiTab,
+  HostUiBadgeTone,
   HostUiOutline,
   HostUiOutlineGroup,
   HostUiOutlineItem,
