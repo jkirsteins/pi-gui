@@ -376,3 +376,82 @@ New scenario "Only the listed places save at once". Test "only the listed places
 
 - This fixes two names the implementer must use. `uiStateSaveScheduler` (R1.5) is a class property with an initializer, not a field assigned in the constructor. `persistUiStateFile` (R1.3) is a method.
 - Spike (`/tmp/spike-279r/guard-lib.ts`, `guard.spec.ts`): a copy of the sources changed to the planned shape passes. The same copy with one `await this.persistUiState()` put back in `setSidebarCollapsed` fails. On `ebee2041` the list differs only in the entries that R1.3 and R1.5 change.
+
+## Review fix round 2
+
+Review of PR #77 at `81142680`. The reviewer closed findings 1, 2, 3, 5, 6, 8, 9 and 10 of round 1 and withdrew finding 4. Three BLOCKING findings stay open: the quit check (old finding 7), the order part of "a save waits for child writes still in flight", and the call-site guard. The designer re-ran the reviewer's mutants in `/tmp/pr77-r1-review.XNpX4O/` and tried every fix below in `/tmp/spike-279q/` (outside the worktree). Each planned check failed on the reviewer's mutant in every run and passed on the planned code in every run.
+
+| # | Finding | Result |
+| --- | --- | --- |
+| 1 | The quit scenario passes when `flushPersistence` does not save: the scheduled save writes the changes before the quit | Accepted. The `no-quit` mutant passes because the 250 ms timer writes first. |
+| 2 | The order part releases the held write right after it starts the newer save, so a newer save whose setup runs outside the write queue may still land first | Accepted. On the `old-order` mutant (`mkdir` before the queue again) the order part passed 4 of 5 runs. |
+| 3 | The call-site guard misses `this["persistUiStateFile"]()` and other ways to reach a save method | Accepted. The `aliased-call` mutant passes the guard; `extra-call` fails it. |
+
+### R2.1 The quit check holds the scheduled saves (finding 1)
+
+No existing hook or variable can stop the scheduled save: the 250 ms and 1 s limits are constants in `save-scheduler.ts`, and patching `setTimeout` in main from the test cannot target only this timer. So the fix adds a test hook. This is new app code, test-only:
+
+- It follows the existing hold hooks in the `__PI_APP_TEST_HOOKS` object of `apps/desktop/electron/main.ts` (`holdSessionEvents`, `holdHubRestarts`). That object exists only when `PI_APP_TEST_MODE` is set, so a normal app run cannot turn the hook on.
+- Cost: one field, one method and one `if` in the scheduler callback of `DesktopAppStore`. The alternative, an environment variable read at start, needs the same code plus a parsed value. The hook is the smaller change and matches the existing pattern.
+
+Changes:
+
+- `apps/desktop/electron/application/app-store.ts`: add the field `private scheduledUiStateSavesHeld = false` and the method `holdScheduledUiStateSavesForTest(): void { this.scheduledUiStateSavesHeld = true; }`. In the `uiStateSaveScheduler` callback, return before `persistUiState()` when the field is true. A held scheduled save is dropped, not delayed. Every save writes the whole current state, so the quit flush writes everything. `flushPersistence` and the other immediate saves do not look at the field.
+- `apps/desktop/electron/main.ts`: add `holdScheduledUiStateSaves: () => store.holdScheduledUiStateSavesForTest()` to `__PI_APP_TEST_HOOKS`.
+- `apps/desktop/tests/core/ui-state-persistence.spec.ts`, test "drafts, settings and child changes survive a quit right after the change":
+  - Right after `firstRun.firstWindow()`, call the hook through `firstRun.electronApp.evaluate`.
+  - After the sidebar is collapsed, also poll until `getDesktopState(window).composerDraft` is "draft survives restart".
+  - Then wait 1,500 ms, which is longer than the scheduler's 1 s limit, and check that the files do not hold the changes yet: `ui-state.json` has no `sidebarCollapsed`, its text does not contain "draft survives restart", and `child-0.json` still has the title "Child thread". This proves the hold works, so only the quit can write the changes. The wait is a negative check; on correct code its result does not depend on timing.
+  - The rest of the test is unchanged.
+- The guard of R2.3 is not affected: the hook does not call or name a save method.
+- Spike: the built bundle of `/tmp/pr77-r1-review.XNpX4O/no-quit` was patched with the hook, once as the mutant and once with `await this.persistUiState()` put back in `flushPersistence`. `--repeat-each=5`: the mutant failed 5 of 5 (`Expected: "Renamed child"`, `Received: "Child thread"`), and the planned code passed 5 of 5.
+
+### R2.2 The order part lets the newer save's setup finish first (finding 2)
+
+In `apps/desktop/tests/unit/orchestration-child-store.spec.ts`, replace the order part's use of `holdFirstMkdir` with a new helper `gateMkdir(folder)`:
+
+- While armed, it holds every `mkdir` whose path equals `folder`. Each call is recorded as `{ release(): void; done: Promise<unknown> }`, where `done` settles when the real `mkdir` has run after the release. The helper also returns `first` (resolves when the first call is recorded), `calls`, `disarm()` (later calls run at once) and `restore()`. It patches the default export of `node:fs/promises` and calls `syncBuiltinESMExports()`, as `holdFirstMkdir` does.
+- Helper `flushCallbacks()`: `new Promise<void>((resolve) => setImmediate(resolve))`.
+
+The order part becomes:
+
+1. `older = store.save([{ ...base, title: "older" }])`, then `await gate.first`.
+2. `newer = store.save([{ ...base, title: "newer" }])`, then `await flushCallbacks()`.
+3. For each recorded call after the first, in order and while new ones appear: `release()`, `await done`, `await flushCallbacks()`. This lets any setup the newer save started outside the write queue finish before the older write may go on.
+4. `gate.disarm()`, then release the first call.
+5. `await Promise.all([older, newer])`. The child file's title is "newer".
+
+On the planned store the newer save makes no `mkdir` call before the queue, so step 3 releases nothing. On the `old-order` mutant step 3 lets the newer write enter the queue first, so "older" lands last. Spike, `--repeat-each=10`: the mutant failed 10 of 10 (`Received: "older"`), and the store at `81142680` passed 10 of 10.
+
+`holdFirstMkdir` stays for the join and failure parts.
+
+### R2.3 The guard finds every reference, not only direct calls (finding 3)
+
+In `apps/desktop/tests/unit/ui-state-save-callers.spec.ts`, replace `calleeName` with a walk that records every reference to a protected name:
+
+- Protected method names: `persistUiState`, `persistUiStateFile`, `writePersistedUiState`. Protected store: `orchestrationChildStore`.
+- Member name of a node: `a.b` gives `b`. `a["b"]` and ``a[`b`]`` give `b` when the key is a string literal or a template without substitutions.
+- A member access whose member name is a protected method name is a reference to that name.
+- An identifier with a protected method name is a reference, except when it is the member part of `a.b`, or the name of a method, method signature, function, property, property signature or property assignment declaration, or an import or export specifier. So a shorthand `{ persistUiState }` counts.
+- A member access whose member name is `orchestrationChildStore`:
+  - when its parent is a member access named `save`, that parent is a reference to `orchestrationChildStore.save`;
+  - when its parent is a member access named `load`, or the left side of an `=` assignment, it is ignored;
+  - in every other case it is a reference to `orchestrationChildStore`.
+- A string literal or template without substitutions whose text is a protected name, and that is not the key of an element access, is recorded as `<path> <container> -> "<text>" (string)`.
+- A reference that is the callee of a call expression is recorded as `<path> <container> -> <name>`. Any other reference is recorded as `<path> <container> -> <name> (reference)`.
+- The expected list stays the same 13 entries. So an alias, a `bind`, a `call`, a computed key, a stored string name or a copy of the store fails the test.
+
+Spike (`/tmp/spike-279q/unit/guard2-lib.ts`, five runs each): the sources at `81142680` pass. These fail every time: the reviewer's `aliased-call` and `extra-call`, and four more mutants in `setSidebarCollapsed`: `await this.persistUiStateFile.bind(this)()`, `const key = "persistUiState" as const; await this[key]()`, ``await this[`persistUiState`]()`` and `const children = this.orchestrationChildStore; await children.save([])`.
+
+### Scenario wording changed in review fix round 2
+
+These changes are applied to `specs/ui-state-persistence/spec.md`. Test names and every "Verified by" command stay the same. No requirement text changed.
+
+- Scenario "Drafts, settings and child changes survive a quit right after the change" (R2.1):
+  - WHEN becomes: "the user data holds a parent thread, a child thread and a child-store file that links the child to the parent, a test hook keeps every scheduled save from running, and the user renames the child thread from the sidebar, types "draft survives restart" into the parent's composer, collapses the sidebar, and the app quits"
+  - New first THEN line: "more than 1 s after the last change and before the quit, neither `ui-state.json` nor the child's file holds the changes"
+  - The existing THEN lines follow as AND lines.
+- Scenario "Only the listed places save at once" (R2.3):
+  - WHEN becomes: "the TypeScript files under `apps/desktop/electron/` are parsed, and every call of, and every other reference to, `persistUiState`, `persistUiStateFile`, `writePersistedUiState` and `orchestrationChildStore.save` is listed with the name of the method, function or class field that contains it. A reference written as `x["name"]`, an alias of the child store, and the name in a string count too"
+  - The last THEN line becomes: "**AND** there is no other call of or reference to these four"
+- Scenario "A save waits for child writes still in flight" (R2.2): no change. The scenario already says that a newer save started while the older write is held leaves the newer value. The test now covers the case where the newer save's own setup finishes first.

@@ -26,11 +26,11 @@ Every request to save UI state SHALL go through one scheduler. A save SHALL run 
 
 #### Scenario: Only the listed places save at once
 
-- **WHEN** the TypeScript files under `apps/desktop/electron/` are parsed, and every call of `persistUiState`, `persistUiStateFile`, `writePersistedUiState` and `orchestrationChildStore.save` is listed with the name of the method, function or class field that contains it
+- **WHEN** the TypeScript files under `apps/desktop/electron/` are parsed, and every call of, and every other reference to, `persistUiState`, `persistUiStateFile`, `writePersistedUiState` and `orchestrationChildStore.save` is listed with the name of the method, function or class field that contains it. A reference written as `x["name"]`, an alias of the child store, and the name in a string count too
 - **THEN** `persistUiState` is called exactly once each in `flushPersistence`, the `uiStateSaveScheduler` field, the `DesktopAppStore` constructor (the orchestration owner's host), `sendMessageToThreadToolResult` and `sendChildNotice`
 - **AND** `persistUiStateFile` is called exactly once each in `saveTaskWorkbenchTemplate`, `setBuiltinExtensionEnabled` and `setBundledMcpServerEnabled`
 - **AND** `writePersistedUiState` is called exactly once each in `persistUiState`, `persistUiStateFile` and `initializeInternal`, and `orchestrationChildStore.save` exactly once each in `persistUiState` and `initializeInternal`
-- **AND** there is no other call of these four
+- **AND** there is no other call of or reference to these four
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ui-state-save-callers.spec.ts -g "only the listed places save ui state at once"`
 
 #### Scenario: A save waits for child writes still in flight
@@ -43,8 +43,9 @@ Every request to save UI state SHALL go through one scheduler. A save SHALL run 
 
 #### Scenario: Drafts, settings and child changes survive a quit right after the change
 
-- **WHEN** the user data holds a parent thread, a child thread and a child-store file that links the child to the parent, and the user renames the child thread from the sidebar, types "draft survives restart" into the parent's composer, collapses the sidebar, and the app quits at once without waiting
-- **THEN** after a restart the parent's composer shows "draft survives restart", the sidebar is collapsed, and `orchestrationChildren` in the app state has the child with its new title
+- **WHEN** the user data holds a parent thread, a child thread and a child-store file that links the child to the parent, a test hook keeps every scheduled save from running, and the user renames the child thread from the sidebar, types "draft survives restart" into the parent's composer, collapses the sidebar, and the app quits
+- **THEN** more than 1 s after the last change and before the quit, neither `ui-state.json` nor the child's file holds the changes
+- **AND** after a restart the parent's composer shows "draft survives restart", the sidebar is collapsed, and `orchestrationChildren` in the app state has the child with its new title
 - **AND** after the quit and before the restart, the child's file in the child store holds the title "Renamed child"
 - **AND** `ui-state.json` has no `orchestrationChildren` field
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "drafts, settings and child changes survive a quit right after the change"`

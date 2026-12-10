@@ -13,8 +13,9 @@ Each bullet names the scenario that checks it.
 - Orchestration children move out of `ui-state.json` into their own store: one compact JSON file per child under `<userData>/orchestration-children/`. A save writes and serializes only the children whose saved form changed since the last save or load ("A save writes only the children that changed").
 - On the first start after the update, each child found in `ui-state.json` and not yet in the child store is written to the store. Only then is `ui-state.json` written without the children. An exact copy of the old file is kept as `ui-state.pre-child-store.<id>.json`. When a child is in both places, the store wins. `ui-state.json` keeps version 19 ("Children in an older ui-state file move into the child store").
 - One save scheduler: a save runs 250 ms after the last request, and at most 1 s after the first request of a burst ("A burst saves at least once per second and spaced requests save 250 ms after each", "Typing 50 characters saves UI state at most twice").
-- Only six places save at once, each for a stated reason (design D4 and R1.3): quit, three settings saves that roll back on failure (they write only `ui-state.json`), and two child-notice saves. Every other caller uses the scheduler ("Only the listed places save at once").
+- Only six places save at once, each for a stated reason (design D4 and R1.3): quit, three settings saves that roll back on failure (they write only `ui-state.json`), and two child-notice saves. Every other caller uses the scheduler. A source check lists every call of and reference to the save functions, so an alias or a computed name cannot add an immediate save unseen ("Only the listed places save at once").
 - A save waits for child writes still in flight, and reports their failure. So quit writes every pending change ("A save waits for child writes still in flight", "Drafts, settings and child changes survive a quit right after the change").
+- A test hook `holdScheduledUiStateSaves` stops scheduled saves from running, so a test can prove that the quit itself writes the pending changes. It is added to the existing `__PI_APP_TEST_HOOKS` object in `main.ts`, which is built only in test mode, as today ("Drafts, settings and child changes survive a quit right after the change": its first THEN line fails when the hook does not hold the saves, and its later lines fail when the quit does not write).
 - A child file that cannot be parsed, or that is missing while its `.bak` exists, is read from its `.bak`. A child file that parses but is not a valid child, or that has no usable backup, makes loading fail and is left unchanged, as for `ui-state.json` ("A damaged child file is recovered from its backup or left unchanged").
 - After the first write of `ui-state.json` or of a child file in a process, later writes of that file do not read it again ("ui-state is compact and later writes do not read the saved file", "A save writes only the children that changed").
 - `ui-state.json` and the child files are compact JSON, not pretty-printed ("ui-state is compact and later writes do not read the saved file", "A save writes only the children that changed").
@@ -42,7 +43,8 @@ None.
 
 ## Impact
 
-- `apps/desktop/electron/application/app-store.ts`: save scheduler, callers, startup load and migration.
+- `apps/desktop/electron/application/app-store.ts`: save scheduler, callers, startup load and migration, and the method behind the test hook.
+- `apps/desktop/electron/main.ts`: the test hook `holdScheduledUiStateSaves`.
 - `apps/desktop/electron/orchestration/app-store-orchestration.ts`: orchestration callers use the scheduler, except two notice-ordering saves.
 - `apps/desktop/electron/persistence/app-store-persistence.ts`: compact JSON, child decoder export, migration copy.
 - `apps/desktop/electron/persistence/atomic-file-write.ts`: option to validate the existing file only once per process.
