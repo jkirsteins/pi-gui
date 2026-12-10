@@ -6,11 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T06:37:28Z'
+updated_date: '2026-12-10T06:41:21Z'
 labels:
   - orchestration
   - openspec
-dependencies:
-  - TASK-290
+dependencies: []
 references:
   - openspec/specs/epic-workflow/spec.md
 priority: low
@@ -33,3 +33,9 @@ Fix: reword the rule so it still forbids duplicate leads that pi-gui starts on i
 - [ ] #1 openspec/specs/epic-workflow/spec.md no longer says a subtask never gets a second lead without exception
 - [ ] #2 The spec still forbids a second lead that pi-gui starts on its own, and allows a retry the user approved through update_epic_plan
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Not a separate task: at the user's request this is fixed inside TASK-290 (PR #69, change workflow-lead-handles-unmerged-subtasks, review fix round 1). Archive this task.
+<!-- SECTION:NOTES:END -->
