@@ -42,8 +42,7 @@ function transitiveDependencies(taskId: string, nodes: Nodes): Set<string> {
 export function directBlockers(node: WorkflowNodeView, nodes: Nodes): string[] {
   const blockers = blockingDependencies(node, nodes);
   return blockers.filter(
-    (id) =>
-      !blockers.some((other) => other !== id && transitiveDependencies(other, nodes).has(id)),
+    (id) => !blockers.some((other) => other !== id && transitiveDependencies(other, nodes).has(id)),
   );
 }
 
