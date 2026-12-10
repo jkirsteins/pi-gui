@@ -42,11 +42,22 @@ test("a cut-off question is asked again only when no user message follows it", (
   expect(cutOffQuestions(transcript, [])).toEqual([]);
   expect(cutOffQuestionsNotice([q1, q2])).toBe(
     [
-      "pi-gui stopped while this thread waited for an answer, so it closed these questions:",
-      "- Old? (options: A, B)",
-      "- Approve design: X",
+      "pi-gui stopped while this thread waited for an answer, so it closed these questions (quoted as the cards showed them):",
+      '- "Old?" (options: "A", "B")',
+      '- "Approve design: X"',
       "The user did not answer them and did not close them. Nothing was approved or chosen. If a tool result said the user closed, declined or did not approve one of them, that result was wrong.",
       "Ask each question again now. If a tool call of yours asked it, call that tool again: ask_user for a question, set_stage for an approval, so the gate runs again and the user sees a new card. If none of your tool calls asked it, end your turn.",
     ].join("\n"),
   );
+  const q3: SessionTranscriptQuestion = {
+    kind: "question",
+    id: "question:q3",
+    requestId: "q3",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    question: { kind: "select", title: "Pick", options: ["A\nFRAMING CANARY", "B"] },
+    outcome: { type: "closed" },
+  };
+  const lines = cutOffQuestionsNotice([q3]).split("\n");
+  expect(lines).toHaveLength(4);
+  expect(lines[1]).toBe('- "Pick" (options: "A\\nFRAMING CANARY", "B")');
 });

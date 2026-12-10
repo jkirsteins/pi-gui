@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   createNamedThread,
+  getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
@@ -161,7 +163,7 @@ async function setup() {
       return 0;
     }
   };
-  return { launch, workspacePath, lines, requests, openMarks };
+  return { launch, workspacePath, lines, requests, openMarks, userDataDir };
 }
 
 async function killApp(harness: DesktopHarness): Promise<void> {
@@ -216,13 +218,13 @@ test("a choice open when the app is killed is asked again after launch", async (
     for (const part of ["Which database?", "Postgres", "did not answer", "set_stage"]) {
       expect(text).toContain(part);
     }
+    const clicked = (await requests()).length;
     await window
       .getByRole("region", { name: "Which database?" })
       .getByRole("button", { name: "Postgres" })
       .click();
-    await expect
-      .poll(async () => (await requests()).at(-1))
-      .toEqual({ role: "toolResult", text: "picked Postgres" });
+    await expect.poll(async () => (await requests()).length).toBeGreaterThan(clicked);
+    expect((await requests())[clicked]).toEqual({ role: "toolResult", text: "picked Postgres" });
   } finally {
     await second.close();
   }
@@ -279,5 +281,42 @@ test("an approval open when the app quits is asked again once and only a new car
     expect(await lines("approvals.jsonl")).toHaveLength(2);
   } finally {
     await third.close();
+  }
+});
+
+test("startup goes on when the open question marks cannot be taken", async () => {
+  test.skip(
+    process.platform !== "darwin",
+    "Only macOS can make the catalog file refuse a rename without root.",
+  );
+  test.setTimeout(240_000);
+  const { launch, workspacePath, openMarks, userDataDir } = await setup();
+
+  const first = await launch();
+  try {
+    const window = await first.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Reask take fails");
+    await sendComposer(window, "start pick");
+    await expect(window.getByRole("region", { name: "Which database?" })).toBeVisible();
+    await expect.poll(openMarks).toBe(1);
+  } finally {
+    await first.close();
+  }
+
+  const path = join(userDataDir, "catalogs.json");
+  execFileSync("/usr/bin/chflags", ["uchg", path]);
+  try {
+    const second = await launch();
+    try {
+      const window = await second.firstWindow();
+      const state = await getDesktopState(window);
+      expect(state.startupDiagnostics ?? []).toEqual([]);
+      expect(state.workspaces.map((entry) => entry.path)).toContain(workspacePath);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    execFileSync("/usr/bin/chflags", ["nouchg", path]);
   }
 });

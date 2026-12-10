@@ -3104,7 +3104,12 @@ export class DesktopAppStore {
           .filter((entry) => entry.status === "running")
           .map((entry) => entry.sessionRef),
       );
-      const cutOff = await this.catalogStore.sessions.takeOpenQuestions();
+      const cutOff = await this.catalogStore.sessions
+        .takeOpenQuestions()
+        .catch((error: unknown) => {
+          console.error("[app-store] taking the open question marks failed", error);
+          return [];
+        });
 
       await this.refreshState({
         selectedWorkspaceId: persisted.selectedWorkspaceId,
@@ -3680,7 +3685,14 @@ export class DesktopAppStore {
           await this.conversationOwner.deliverBackgroundInstruction(
             sessionRef,
             cutOffQuestionsNotice(picked),
-            { alwaysQueue: true },
+            {
+              alwaysQueue: true,
+              stillWanted: () =>
+                cutOffQuestions(
+                  this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
+                  requestIds,
+                ).length > 0,
+            },
           );
         } catch (error) {
           console.error("[app-store] asking cut-off questions again failed", error);
