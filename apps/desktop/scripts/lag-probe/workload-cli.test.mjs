@@ -64,14 +64,17 @@ test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, a
       : [];
   const canaryDir = path.join(desktopDir, "test-results", `lag-cli-canary-${label}`);
   const canary = path.join(canaryDir, "trace.zip");
-  mkdirSync(canaryDir, { recursive: true });
-  writeFileSync(canary, "");
+  let canaryCreated = false;
   t.after(async () => {
-    await rm(canaryDir, { recursive: true, force: true });
+    if (canaryCreated) await rm(canaryDir, { recursive: true, force: true });
     for (const name of listFolders()) {
       await rm(path.join(resultsDir, name), { recursive: true, force: true });
     }
   });
+  mkdirSync(path.join(desktopDir, "test-results"), { recursive: true });
+  mkdirSync(canaryDir);
+  canaryCreated = true;
+  writeFileSync(canary, "", { flag: "wx" });
   const result = await command(
     "pnpm",
     [
@@ -95,6 +98,10 @@ test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, a
   assert.match(folders[0], new RegExp(`^\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z-${label}$`));
   const out = path.join(resultsDir, folders[0]);
   for (const folder of ["run-1", "run-2"]) {
+    const lastRun = JSON.parse(
+      readFileSync(path.join(out, folder, "playwright", ".last-run.json"), "utf8"),
+    );
+    assert.equal(lastRun.status, "passed", `${folder} has its Playwright output`);
     const files = readdirSync(path.join(out, folder));
     const recordings = files.filter((name) => name.endsWith(".jsonl"));
     assert.equal(recordings.length, 1, `${folder} has one recording`);
