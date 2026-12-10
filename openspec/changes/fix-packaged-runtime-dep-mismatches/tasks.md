@@ -20,4 +20,4 @@ Run every command from the worktree root. Commit and push after each group whose
 
 ## 3. Integration check
 
-- [ ] 3.1 Run the scenario "The packaged app starts a thread and loads the Claude bridge" with its "Verified by" command. It must exit 0. Commit and push if anything changed.
+- [x] 3.1 Run the scenario "The packaged app starts a thread and loads the Claude bridge" with its "Verified by" command. It must exit 0. Commit and push if anything changed.
