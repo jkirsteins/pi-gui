@@ -31,4 +31,4 @@ Title each test exactly as the `-g` text or the quoted test name of its scenario
 
 ## 5. Checks
 
-- [ ] 5.1 Run `pnpm check` and fix what fails. Run the e2e tests that use question cards, notifications and the archive offer: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts apps/desktop/tests/core/notifications.spec.ts apps/desktop/tests/core/archive-finished-task.spec.ts apps/desktop/tests/core/merge-card.spec.ts`. Run every "Verified by" command of the change once more and report each result.
+- [x] 5.1 Run `pnpm check` and fix what fails. Run the e2e tests that use question cards, notifications and the archive offer: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts apps/desktop/tests/core/notifications.spec.ts apps/desktop/tests/core/archive-finished-task.spec.ts apps/desktop/tests/core/merge-card.spec.ts`. Run every "Verified by" command of the change once more and report each result.
