@@ -1,12 +1,17 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { SessionRef } from "@pi-gui/session-driver";
+import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
+import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
+import { splitQuestionTitle } from "../../contracts/question-dialogs";
+import { isWorkflowQuestion } from "../../contracts/workflow-cards";
 import {
   changePlan,
   type PlanChange,
   type PlanChangeResult,
   type WorkflowNode,
   type WorkflowRecord,
+  type WorkflowView,
+  workflowView,
 } from "../../contracts/workflows";
 import { readBase, readState } from "../../../../plugins/lifecycle/src/state";
 import { nextStarts, subtaskResult } from "./workflow-scheduler";
@@ -19,15 +24,53 @@ export interface WorkflowOwnerHost {
   saveWorkflows(workflows: readonly WorkflowRecord[]): Promise<void>;
   workspacePath(workspaceId: string): string | undefined;
   isArchived(ref: SessionRef): boolean;
+  /** The session's status is "running". */
+  isRunning(ref: SessionRef): boolean;
+  /** Archives the thread and every thread it started, as the sidebar's Archive does. */
+  archiveLead(ref: SessionRef): Promise<void>;
   threadTitle(ref: SessionRef): string;
   /** Starts a thread in a new worktree of the project, branched from `startPoint`. */
   startLead(input: {
     projectWorkspaceId: string;
     title: string;
     startPoint: string;
+    /** The workflow thread's session id, for the lead's workflow flag. */
+    workflowSessionId: string;
   }): Promise<{ ref: SessionRef; path: string }>;
   /** Puts a message on the thread's queue and resolves once it is queued; an idle thread starts it. Never waits for a run. */
   deliver(ref: SessionRef, text: string): Promise<unknown>;
+  /** Publishes the board state again, without saving. */
+  publishWorkflows(): void;
+  /** A thread's open cards, oldest first. */
+  pendingDialogs(ref: SessionRef): readonly SessionExtensionDialogRecord[];
+  /** Answers a thread's open card, as the user's click does. */
+  respond(ref: SessionRef, response: HostUiResponse): Promise<void>;
+}
+
+export type AnswerResult =
+  | {
+      readonly answered: true;
+      readonly taskId: string;
+      readonly title: string;
+      readonly question: string;
+    }
+  | { readonly answered: false; readonly reason: string };
+
+/** The message that sends a lead's ask_user question to the workflow thread. */
+export function questionNotice(
+  workflow: WorkflowRecord,
+  node: WorkflowNode,
+  dialog: Extract<SessionExtensionDialogRecord, { kind: "select" }>,
+): string {
+  const { heading, context } = splitQuestionTitle(dialog.title);
+  return [
+    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} asks a question with ask_user. Its lead waits for the answer.`,
+    `Question: ${heading}`,
+    ...(context ? ["Context:", context] : []),
+    `Options: ${dialog.options.join(" | ")}`,
+    `Question id: ${dialog.requestId}`,
+    "Answer it with answer_subtask_question when the epic and what you know make the answer clear. Otherwise ask the user with ask_user first, then pass on their answer with answer_subtask_question. The answer can be one of the options or your own text.",
+  ].join("\n");
 }
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
@@ -99,16 +142,113 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       ),
     );
 
+  let sends: Promise<void> = Promise.resolve();
+  /** Every message to a workflow thread goes one at a time. */
+  function send(ref: SessionRef, text: string): Promise<void> {
+    const next = sends.then(() => host.deliver(ref, text).then(() => undefined));
+    sends = next.catch(() => undefined);
+    return next;
+  }
+  const relayed = new Set<string>();
+  /** Question ids whose answer is on its way to the lead or was taken. */
+  const answering = new Set<string>();
+  /** Leads started but not yet saved: they get their link only once the brief is queued. */
+  const starting = new Map<string, NonNullable<WorkflowNode["lead"]>>();
+  const withStarting = (workflow: WorkflowRecord): WorkflowRecord => ({
+    ...workflow,
+    nodes: workflow.nodes.map((node) => {
+      const lead = node.lead ?? starting.get(`${workflow.id}:${node.taskId}`);
+      return lead ? { ...node, lead } : node;
+    }),
+  });
+  const leadRef = (node: WorkflowNode): SessionRef | undefined =>
+    node.lead && { workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId };
+  const threadOf = (workflow: WorkflowRecord): SessionRef => ({
+    workspaceId: workflow.workspaceId,
+    sessionId: workflow.sessionId,
+  });
+
+  /** Sends each open ask_user question of a lead to its workflow thread, once. */
+  async function relayQuestions(): Promise<void> {
+    for (const saved of host.workflows()) {
+      const workflow = withStarting(saved);
+      for (const node of workflow.nodes) {
+        const lead = leadRef(node);
+        if (!lead) continue;
+        for (const dialog of host.pendingDialogs(lead)) {
+          if (!isWorkflowQuestion(dialog) || dialog.kind !== "select") continue;
+          if (relayed.has(dialog.requestId)) continue;
+          relayed.add(dialog.requestId);
+          try {
+            await send(threadOf(workflow), questionNotice(workflow, node, dialog));
+          } catch (error) {
+            relayed.delete(dialog.requestId);
+            console.error("[workflows] could not relay a lead's question", error);
+          }
+        }
+      }
+    }
+  }
+
+  async function answerQuestion(
+    caller: SessionRef,
+    questionId: string,
+    answer: string,
+  ): Promise<AnswerResult> {
+    const saved = host
+      .workflows()
+      .find(
+        (entry) => entry.workspaceId === caller.workspaceId && entry.sessionId === caller.sessionId,
+      );
+    if (!saved) return { answered: false, reason: "This thread runs no workflow." };
+    for (const node of withStarting(saved).nodes) {
+      const lead = leadRef(node);
+      if (!lead) continue;
+      const dialog = host.pendingDialogs(lead).find((entry) => entry.requestId === questionId);
+      if (!dialog) continue;
+      if (!isWorkflowQuestion(dialog))
+        return {
+          answered: false,
+          reason:
+            "This card waits for the user, not for you. The user answers it in this thread. Nothing was answered.",
+        };
+      if (answering.has(questionId))
+        return {
+          answered: false,
+          reason:
+            "This question already has an answer on its way to the lead. Nothing was answered.",
+        };
+      answering.add(questionId);
+      try {
+        await host.respond(lead, { requestId: questionId, value: answer });
+      } catch (error) {
+        answering.delete(questionId);
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          answered: false,
+          reason: `The lead did not take the answer: ${message}. Nothing was answered. Try again.`,
+        };
+      }
+      return {
+        answered: true,
+        taskId: node.taskId,
+        title: node.title,
+        question: splitQuestionTitle(dialog.title).heading,
+      };
+    }
+    return {
+      answered: false,
+      reason: `No open question of a lead of this workflow has the id ${questionId}. Use the question id from the workflow's message.`,
+    };
+  }
+
   /** Sends the workflow thread a notice and returns once the thread has it, not when its run ends. */
   async function tell(id: string, taskId: string, ending: Ending): Promise<void> {
     const workflow = find(id);
     const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
     if (!workflow || !node) return;
     try {
-      await host.deliver(
-        { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId },
-        endingNotice(workflow, node, ending),
-      );
+      await send(threadOf(workflow), endingNotice(workflow, node, ending));
     } catch (error) {
       console.error("[workflows] could not tell the workflow thread", error);
     }
@@ -143,6 +283,23 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
     }
   }
 
+  /** Archives the lead of a subtask that ended merged or completed, with its workers, once it is idle. */
+  async function archiveFinishedLeads(id: string): Promise<void> {
+    for (const node of find(id)?.nodes ?? []) {
+      if (node.status !== "merged" || !node.lead || node.leadArchived) continue;
+      const state = readState(node.lead.path);
+      if (state?.stage !== "done" || state.outcome === "closed") continue;
+      const lead = leadRef(node)!;
+      if (host.isRunning(lead)) continue;
+      try {
+        if (!host.isArchived(lead)) await host.archiveLead(lead);
+        await patch(id, node.taskId, { leadArchived: true });
+      } catch (error) {
+        console.error("[workflows] could not archive a finished lead", error);
+      }
+    }
+  }
+
   async function startLeads(id: string): Promise<void> {
     // One start per pass of the loop, so each start sees the results and the archive state left by the one before.
     for (;;) {
@@ -170,17 +327,26 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
           projectWorkspaceId: workflow.projectWorkspaceId,
           title: `${node.taskId} ${node.title}`,
           startPoint: `origin/${base}`,
+          workflowSessionId: workflow.sessionId,
         });
         const link = { lead: { ...lead.ref, path: lead.path } };
+        const key = `${id}:${node.taskId}`;
+        starting.set(key, link.lead);
+        host.publishWorkflows();
         try {
-          await host.deliver(lead.ref, briefText(workflow, node));
-        } catch (error) {
-          const reason = `The lead thread started but could not get its task: ${error instanceof Error ? error.message : String(error)}`;
-          await patch(id, node.taskId, { ...link, status: "failed", error: reason });
-          await tell(id, node.taskId, { kind: "not-started", reason });
-          continue;
+          try {
+            await host.deliver(lead.ref, briefText(workflow, node));
+          } catch (error) {
+            const reason = `The lead thread started but could not get its task: ${error instanceof Error ? error.message : String(error)}`;
+            await patch(id, node.taskId, { ...link, status: "failed", error: reason });
+            await tell(id, node.taskId, { kind: "not-started", reason });
+            continue;
+          }
+          await patch(id, node.taskId, link);
+        } finally {
+          starting.delete(key);
+          host.publishWorkflows();
         }
-        await patch(id, node.taskId, link);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await patch(id, node.taskId, { status: "failed", error: message });
@@ -192,8 +358,10 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
   async function tickOnce(): Promise<void> {
     for (const { id } of host.workflows()) {
       await refreshResults(id);
+      await archiveFinishedLeads(id);
       await startLeads(id);
     }
+    await relayQuestions();
   }
 
   const hasWorkflow = (ref: SessionRef) =>
@@ -202,6 +370,9 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       .some((entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId);
 
   return {
+    /** The workflows as the window sees them, with the leads that are still starting. */
+    views: (): WorkflowView[] =>
+      host.workflows().map((workflow) => workflowView(withStarting(workflow))),
     /** Runs one pass over every workflow; passes never overlap. */
     tick(): Promise<void> {
       const pass = chain.then(tickOnce);
@@ -214,6 +385,8 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       return host.saveWorkflows([...host.workflows(), workflow]).then(() => true);
     },
     hasWorkflow,
+    relayQuestions,
+    answerQuestion,
     /** Checks and saves the change in one synchronous step, against the workflow as it is now. */
     changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {
       const workflow = host

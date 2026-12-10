@@ -34,13 +34,13 @@ interface Sent {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function prJson(isDraft: boolean): string {
+function prJson(isDraft: boolean, checks: unknown[] = []): string {
   return JSON.stringify({
     number: 21,
     state: "OPEN",
     isDraft,
     mergeable: "MERGEABLE",
-    statusCheckRollup: [],
+    statusCheckRollup: checks,
   });
 }
 
@@ -52,6 +52,9 @@ async function setUp(
     hasUI?: boolean;
     draft?: boolean;
     state?: Partial<TaskState>;
+    flags?: Record<string, unknown>;
+    checks?: unknown[];
+    reviewLog?: string;
   } = {},
 ) {
   const { stage = "monitor", role = "lead", hasUI = true, draft = false, state = {} } = options;
@@ -66,9 +69,11 @@ async function setUp(
   mkdirSync(join(wt, "openspec"), { recursive: true });
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
   writeState(wt, { stage, taskName: "ship it", ...state });
+  if (options.reviewLog !== undefined)
+    writeFileSync(join(wt, ".pi", "task", "review-log.md"), options.reviewLog);
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
-  writeFileSync(join(bin, "reply.json"), prJson(draft));
+  writeFileSync(join(bin, "reply.json"), prJson(draft, options.checks));
   const ghLog = join(bin, "calls.log");
   writeFileSync(
     join(bin, "gh"),
@@ -106,7 +111,7 @@ async function setUp(
     appendEntry: () => {},
     registerTool: () => {},
     registerFlag: () => {},
-    getFlag: () => undefined,
+    getFlag: (name: string) => options.flags?.[name],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
@@ -137,7 +142,13 @@ async function setUp(
   const ghCalls = () =>
     existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter(Boolean) : [];
   const emit = (channel: string, data: unknown) => fakePi.events.emit(channel, data);
-  return { fire, selects, sent, restore, ghCalls, emit };
+  /** The same task and session opened again: a new extension instance, as after a restart. */
+  const reopen = async () => {
+    handlers.clear();
+    lifecycle(fakePi as never);
+    await fire("session_start");
+  };
+  return { fire, selects, sent, restore, ghCalls, emit, reopen };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -258,5 +269,56 @@ test("the merge card shows the pull request link and the summary", async () => {
     assert.equal(rest(other.selects[0]?.title ?? ""), "Ships it.");
   } finally {
     other.restore();
+  }
+});
+
+test("a workflow lead's ready, green pull request is merged with no card, and a blocked one is not", async () => {
+  const flags = { "pi-gui-workflow-lead": "wf-1" };
+  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
+  const closed = "- [x] BLOCKING: fixed\n";
+
+  const ready = await setUp({ flags, checks: [passed], reviewLog: closed });
+  try {
+    await ready.fire("agent_settled");
+    await ready.fire("agent_settled");
+    assert.equal(ready.sent.length, 1);
+    await ready.reopen();
+    await ready.fire("agent_start");
+    await ready.fire("agent_settled");
+    assert.equal(ready.sent.length, 1, "no second message after the session is reopened");
+    const [only] = ready.sent;
+    assert.equal(only?.message.customType, "merge-approved");
+    assert.equal(only?.message.display, true);
+    assert.match(String(only?.message.content), /PR #21/);
+    assert.equal(only?.options?.triggerTurn, true);
+    assert.equal(ready.selects.length, 0);
+  } finally {
+    ready.restore();
+  }
+
+  const blocked = [
+    { checks: [{ status: "COMPLETED", conclusion: "FAILURE" }], reviewLog: closed },
+    { checks: [{ status: "IN_PROGRESS", conclusion: "" }], reviewLog: closed },
+    { checks: [passed], reviewLog: "- [ ] BLOCKING: broken\n" },
+  ];
+  for (const options of blocked) {
+    const t = await setUp({ flags, ...options });
+    try {
+      await t.fire("agent_settled");
+      assert.equal(t.sent.length, 0, JSON.stringify(options));
+      assert.equal(t.selects.length, 0, JSON.stringify(options));
+    } finally {
+      t.restore();
+    }
+  }
+
+  const plain = await setUp({ checks: [passed], reviewLog: closed });
+  try {
+    await plain.fire("agent_settled");
+    assert.equal(plain.selects.length, 1);
+    assert.equal(plain.selects[0]?.title, TITLE);
+    assert.equal(plain.sent.length, 0);
+  } finally {
+    plain.restore();
   }
 });

@@ -1171,6 +1171,8 @@ app
         },
         workflowOf: (caller) => store.workflowOf(caller),
         changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        answerQuestion: (caller, input) =>
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>

@@ -49,6 +49,7 @@ test("plans that are refused or declined store nothing", async () => {
         ? ({ nodes: [] } as unknown as WorkflowView)
         : null,
     changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+    answerQuestion: async () => ({ answered: false, reason: "not expected" }),
     approve: async (caller, workflow) => {
       saved.push({ caller, workflow: workflow as Omit<WorkflowRecord, "nodes"> });
       return true;
@@ -117,6 +118,7 @@ test("a title cannot change the card's table or list", async () => {
     }),
     workflowOf: () => null,
     changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+    answerQuestion: async () => ({ answered: false, reason: "not expected" }),
     approve: async () => true,
   });
   const ctx = {
@@ -189,6 +191,11 @@ function changeSetup() {
     },
     workspacePath: () => undefined,
     isArchived: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    pendingDialogs: () => [],
+    respond: async () => undefined,
     threadTitle: () => "t",
     startLead: async () => {
       throw new Error("not expected");
@@ -205,6 +212,7 @@ function changeSetup() {
       return found ? workflowView(found) : null;
     },
     changeWorkflow: (caller, change) => owner.changeWorkflow(caller, change),
+    answerQuestion: async () => ({ answered: false, reason: "not expected" }),
     approve: async () => true,
   });
   const run = async (params: unknown, sessionId = "wf") => {

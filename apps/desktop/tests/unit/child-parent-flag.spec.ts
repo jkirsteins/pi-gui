@@ -47,11 +47,15 @@ test("reopened sessions get the parent flag only when they are children and the 
   const off = () => false;
   const kid = { workspaceId: "ws", sessionId: "kid" };
   const other = { workspaceId: "ws", sessionId: "task" };
-  expect(flagsForOpening(kid, { plan: true }, children, on)).toEqual({
+  expect(flagsForOpening(kid, { plan: true }, children, on, () => undefined)).toEqual({
     plan: true,
     "pi-gui-parent-session": "mom",
   });
-  expect(flagsForOpening(other, { plan: true }, children, on)).toEqual({ plan: true });
-  expect(flagsForOpening(other, undefined, children, on)).toBeUndefined();
-  expect(flagsForOpening(kid, { plan: true }, children, off)).toEqual({ plan: true });
+  expect(flagsForOpening(other, { plan: true }, children, on, () => undefined)).toEqual({
+    plan: true,
+  });
+  expect(flagsForOpening(other, undefined, children, on, () => undefined)).toBeUndefined();
+  expect(flagsForOpening(kid, { plan: true }, children, off, () => undefined)).toEqual({
+    plan: true,
+  });
 });

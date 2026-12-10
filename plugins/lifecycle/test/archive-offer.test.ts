@@ -29,6 +29,8 @@ interface Thread {
   outcome?: "closed" | "completed";
   hasUI?: boolean;
   summary?: string;
+  /** The lead runs a subtask of an epic workflow. */
+  workflowLead?: boolean;
 }
 
 function repo(): { primary: string; worktree: string } {
@@ -86,7 +88,8 @@ async function startThread(thread: Thread) {
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: () => undefined,
     registerFlag: () => {},
-    getFlag: () => undefined,
+    getFlag: (name: string) =>
+      thread.workflowLead && name === "pi-gui-workflow-lead" ? "wf-1" : undefined,
     registerMcpServer: () => undefined,
     unregisterMcpServer: () => undefined,
     appendEntry: () => undefined,
@@ -171,6 +174,11 @@ test("only a lead whose task is at Done is offered the archive", async () => {
     await offersAfterSettling({ role: "lead", place: "primary" }),
     false,
     "outside a task worktree",
+  );
+  assert.equal(
+    await offersAfterSettling({ role: "lead", workflowLead: true }),
+    false,
+    "a workflow lead at Done",
   );
   const lead = await startThread({ role: "lead" });
   await lead.settle();
