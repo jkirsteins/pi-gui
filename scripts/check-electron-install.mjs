@@ -11,7 +11,7 @@ function fail(message, electronDir) {
   let repair = electronDir
     ? `\nTo repair: delete ${path.join(electronDir, "dist")}, then run "node install.js" in ${electronDir}.`
     : "";
-  if (electronDir && process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {
+  if (process.env.ELECTRON_SKIP_BINARY_DOWNLOAD) {
     repair +=
       "\nELECTRON_SKIP_BINARY_DOWNLOAD is set, so install.js skips the download and the repair does nothing. Unset it first.";
   }

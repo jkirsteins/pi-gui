@@ -150,6 +150,26 @@ test("an incomplete Electron fails the install check and names the cause", () =>
     skipped.stderr,
   );
 
+  const noPackageRoot = mkdtempSync(path.join(tmpdir(), "pi-gui-electron-no-package-"));
+  mkdirSync(path.join(noPackageRoot, "scripts"));
+  copyFileSync(checkScript, path.join(noPackageRoot, "scripts/check-electron-install.mjs"));
+  const noPackageEnv = { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: "1" };
+  delete noPackageEnv.NODE_PATH;
+  const noPackage = spawnSync(
+    process.execPath,
+    [path.join(noPackageRoot, "scripts/check-electron-install.mjs")],
+    { env: noPackageEnv, encoding: "utf8" },
+  );
+  assert.equal(noPackage.status, 1, noPackage.stdout + noPackage.stderr);
+  assert.ok(
+    noPackage.stderr.includes("Electron check failed: the electron package is not installed"),
+    noPackage.stderr,
+  );
+  assert.ok(
+    noPackage.stderr.includes(`${skipNote} and the repair does nothing. Unset it first.`),
+    noPackage.stderr,
+  );
+
   const emptyPathFile = electronPackageCopy("pi-gui-electron-empty-path-");
   writeFileSync(path.join(emptyPathFile, "path.txt"), "");
   const empty = runCheck(emptyPathFile);
