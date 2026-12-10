@@ -214,14 +214,15 @@ contextBridge.exposeInMainWorld("piApp", {
       input,
     ) as Promise<ChangeReviewFileStageResult>,
   onStateChanged: (listener: PiDesktopStateListener) => {
-    const handle = (_event: Electron.IpcRendererEvent, state: PiDesktopStatePush) => {
-      listener(state);
+    const handle = (_event: Electron.IpcRendererEvent, push: PiDesktopStatePush) => {
+      listener(push);
     };
     ipcRenderer.on(desktopIpc.stateChanged, handle);
     return () => {
       ipcRenderer.removeListener(desktopIpc.stateChanged, handle);
     };
   },
+  resendState: (afterSeq: number) => ipcRenderer.send(desktopIpc.stateResend, afterSeq),
   getSelectedTranscript: () =>
     ipcRenderer.invoke(
       desktopIpc.selectedTranscriptRequest,

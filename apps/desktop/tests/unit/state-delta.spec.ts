@@ -43,9 +43,17 @@ function fixture(threadsPerWorkspace: number, catalogBytes = 100): DesktopAppSta
     }
     return record;
   };
-  const state: Record<string, unknown> = { ...createEmptyDesktopAppState(), workspaces, revision: 1 };
+  const state: Record<string, unknown> = {
+    ...createEmptyDesktopAppState(),
+    workspaces,
+    revision: 1,
+  };
   for (const key of DESKTOP_STATE_RECORD_KEYS) {
-    state[key] = keyed((id) => ({ id, key, pad: key === "runtimeByWorkspace" ? "x".repeat(catalogBytes) : "" }));
+    state[key] = keyed((id) => ({
+      id,
+      key,
+      pad: key === "runtimeByWorkspace" ? "x".repeat(catalogBytes) : "",
+    }));
   }
   state.sessionUsageBySession = {
     ...(state.sessionUsageBySession as object),
@@ -84,10 +92,7 @@ test("a change rebuilds the next state and keeps unchanged objects", () => {
       }
     }
   };
-  const unchangedRecordEntries = (
-    rebuilt: DesktopAppState,
-    changed: readonly string[] = [],
-  ) => {
+  const unchangedRecordEntries = (rebuilt: DesktopAppState, changed: readonly string[] = []) => {
     for (const key of DESKTOP_STATE_RECORD_KEYS) {
       const before = first[key] as Record<string, unknown>;
       const after = rebuilt[key] as Record<string, unknown>;
@@ -103,7 +108,9 @@ test("a change rebuilds the next state and keeps unchanged objects", () => {
   {
     const next = withThread(first, "w1", (sessions) =>
       sessions.map((s, i) =>
-        i === 5 ? { ...s, preview: "new", status: "running", updatedAt: "2026-01-02T00:00:00.000Z" } : s,
+        i === 5
+          ? { ...s, preview: "new", status: "running", updatedAt: "2026-01-02T00:00:00.000Z" }
+          : s,
       ),
     );
     const rebuilt = roundTrip(first, next);
@@ -207,7 +214,11 @@ test("a change for one thread is small and leaves the model catalog out", () => 
   expect(JSON.stringify(threadDelta).length).toBeLessThan(JSON.stringify(first).length / 100);
 
   const catalog = { ...first.runtimeByWorkspace, w2: { id: "w2", key: "changed", pad: "y" } };
-  const catalogNext = { ...first, revision: first.revision + 1, runtimeByWorkspace: catalog as never };
+  const catalogNext = {
+    ...first,
+    revision: first.revision + 1,
+    runtimeByWorkspace: catalog as never,
+  };
   const catalogDelta = diffDesktopState(first, catalogNext)!;
   expect(Object.keys(catalogDelta.set ?? {})).toEqual(["revision"]);
   expect(Object.keys(catalogDelta.records ?? {})).toEqual(["runtimeByWorkspace"]);

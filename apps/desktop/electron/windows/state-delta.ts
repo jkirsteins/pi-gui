@@ -5,7 +5,11 @@ import {
   type DesktopStateRecordKey,
   type WorkspaceDelta,
 } from "../../contracts/desktop-state-delta";
-import type { DesktopAppState, SessionRecord, WorkspaceRecord } from "../../contracts/desktop-state";
+import type {
+  DesktopAppState,
+  SessionRecord,
+  WorkspaceRecord,
+} from "../../contracts/desktop-state";
 
 const RECORD_KEYS: ReadonlySet<string> = new Set(DESKTOP_STATE_RECORD_KEYS);
 
@@ -17,7 +21,10 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
-function diffWorkspace(previous: WorkspaceRecord | undefined, next: WorkspaceRecord): WorkspaceDelta | undefined {
+function diffWorkspace(
+  previous: WorkspaceRecord | undefined,
+  next: WorkspaceRecord,
+): WorkspaceDelta | undefined {
   const { sessions: nextSessions, ...nextHeader } = next;
   if (!previous) {
     return {
