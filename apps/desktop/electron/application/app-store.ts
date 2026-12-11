@@ -689,6 +689,7 @@ export class DesktopAppStore {
       workspaceState: () => ({
         selectedWorkspaceId: this.state.selectedWorkspaceId,
         selectedSessionId: this.state.selectedSessionId,
+        activeView: this.state.activeView,
         workspaces: structuredClone(this.state.workspaces),
         childThreadLinks: structuredClone(this.state.childThreadLinks),
       }),

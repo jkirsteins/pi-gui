@@ -17,11 +17,11 @@ Read `design.md` first. It names every file, function, name and command. Run `pn
 
 ## 4. The sidebar row
 
-- [ ] 4.1 Create `apps/desktop/tests/core/sidebar-quick-answers.spec.ts` with the shared launcher of design Decision 7 and the test "merge from the sidebar sends merge-approved and closes the card". See it fail. Then add `quickAnswer` to `ThreadListEntry` and `buildThreadSidebarModel` (design Decision 3), the `QuickAnswer` component and the row wiring in `sidebar.tsx` (design Decision 4), and the styles (design Decision 5). Verify the scenario's command passes.
-- [ ] 4.2 Write the test "archive task from the sidebar archives the lead". Verify the scenario's command passes.
-- [ ] 4.3 Write the test "the quick answer is hidden for the open thread and in a collapsed folder". Make it pass with the `hideQuickAnswer` prop and the `activeView` check of design Decision 4. Verify the scenario's command passes.
-- [ ] 4.4 Write the test "with the switch off a pending merge card stays out of the sidebar". Verify the scenario's command passes.
+- [x] 4.1 Create `apps/desktop/tests/core/sidebar-quick-answers.spec.ts` with the shared launcher of design Decision 7 and the test "merge from the sidebar sends merge-approved and closes the card". See it fail. Then add `quickAnswer` to `ThreadListEntry` and `buildThreadSidebarModel` (design Decision 3), the `QuickAnswer` component and the row wiring in `sidebar.tsx` (design Decision 4), and the styles (design Decision 5). Verify the scenario's command passes.
+- [x] 4.2 Write the test "archive task from the sidebar archives the lead". Verify the scenario's command passes.
+- [x] 4.3 Write the test "the quick answer is hidden for the open thread and in a collapsed folder". Make it pass with the `hideQuickAnswer` prop and the `activeView` check of design Decision 4. Verify the scenario's command passes.
+- [x] 4.4 Write the test "with the switch off a pending merge card stays out of the sidebar". Verify the scenario's command passes.
 
 ## 5. Close out
 
-- [ ] 5.1 Run `pnpm --filter @pi-gui/desktop run typecheck`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts apps/desktop/tests/unit/question-dialogs.spec.ts`, and the core e2e files `apps/desktop/tests/core/merge-card.spec.ts`, `apps/desktop/tests/core/archive-finished-task.spec.ts`, `apps/desktop/tests/core/sidebar-quick-answers.spec.ts` with the runner command the scenarios use. All must pass.
+- [x] 5.1 Run `pnpm --filter @pi-gui/desktop run typecheck`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts apps/desktop/tests/unit/question-dialogs.spec.ts`, and the core e2e files `apps/desktop/tests/core/merge-card.spec.ts`, `apps/desktop/tests/core/archive-finished-task.spec.ts`, `apps/desktop/tests/core/sidebar-quick-answers.spec.ts` with the runner command the scenarios use. All must pass.

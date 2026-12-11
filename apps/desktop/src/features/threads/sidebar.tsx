@@ -91,6 +91,8 @@ import {
   type WorkspaceThreadGroup,
 } from "./thread-groups";
 import { useFolderActivity } from "./folder-activity-preference";
+import { useQuickAnswers } from "./quick-answers-preference";
+import { splitQuestionTitle, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
 import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
@@ -1198,6 +1200,7 @@ function WorkspaceFolderContent(
               <HistoryThreadRow
                 key={`${thread.workspaceId}:${thread.session.id}`}
                 thread={thread}
+                hideQuickAnswer={collapsed}
                 selectedWorkspace={selectedWorkspace}
                 selectedSession={selectedSession}
                 threadMenu={threadMenu}
@@ -1281,6 +1284,7 @@ function RecencyThreadSectionView({
 function HistoryThreadRow({
   thread,
   showContext = false,
+  hideQuickAnswer = false,
   selectedWorkspace,
   selectedSession,
   threadMenu,
@@ -1290,6 +1294,7 @@ function HistoryThreadRow({
 }: {
   readonly thread: ThreadListEntry;
   readonly showContext?: boolean;
+  readonly hideQuickAnswer?: boolean;
   readonly selectedWorkspace: WorkspaceRecord | undefined;
   readonly selectedSession: SessionRecord | undefined;
   readonly threadMenu: ThreadMenuState | undefined;
@@ -1306,6 +1311,7 @@ function HistoryThreadRow({
     <ThreadSessionRow
       active={active}
       showContext={showContext}
+      hideQuickAnswer={hideQuickAnswer}
       thread={thread}
       threadMenu={threadMenu}
       onAction={() =>
@@ -1762,6 +1768,7 @@ interface ThreadSessionRowProps {
   readonly active: boolean;
   readonly archived?: boolean;
   readonly showContext?: boolean;
+  readonly hideQuickAnswer?: boolean;
   readonly overlay?: boolean;
   readonly dragging?: boolean;
   readonly style?: CSSProperties;
@@ -1780,6 +1787,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
       active,
       archived = false,
       showContext = false,
+      hideQuickAnswer = false,
       overlay = false,
       dragging = false,
       style,
@@ -1804,6 +1812,15 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
     const tree = useContext(ThreadListContext);
+    const quickAnswersOn = useQuickAnswers();
+    const quickAnswer =
+      quickAnswersOn &&
+      !overlay &&
+      !archived &&
+      !hideQuickAnswer &&
+      !(tree?.props.activeView === "threads" && active)
+        ? thread.quickAnswer
+        : undefined;
     const backlogLinked = Boolean(tree?.props.backlog.workspaceIds.has(thread.workspaceId));
     const backlogAnchorStyle = {
       "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
@@ -2027,6 +2044,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             ) : null}
           </span>
         </div>
+        {quickAnswer ? <QuickAnswer thread={thread} dialog={quickAnswer} /> : null}
         {threadMenu?.renameSessionId === thread.session.id ? (
           <form
             className="workspace-rename session-rename"
@@ -2082,6 +2100,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 key={sessionThreadKey(child)}
                 thread={child}
                 showContext={showContext}
+                hideQuickAnswer={hideQuickAnswer}
                 selectedWorkspace={tree.props.selectedWorkspace}
                 selectedSession={tree.props.selectedSession}
                 threadMenu={tree.props.threadMenu}
@@ -2096,6 +2115,48 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     );
   },
 );
+
+function QuickAnswer({
+  thread,
+  dialog,
+}: {
+  readonly thread: ThreadListEntry;
+  readonly dialog: QuickAnswerDialog;
+}) {
+  const tree = useContext(ThreadListContext);
+  const { heading } = splitQuestionTitle(dialog.title);
+  return (
+    <div className="session-row__quick-answer" role="group" aria-label={heading}>
+      <span className="session-row__quick-answer-question" title={dialog.title}>
+        {heading}
+      </span>
+      <span className="session-row__quick-answer-options">
+        {dialog.options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="button button--secondary session-row__quick-answer-option"
+            onClick={(event) => {
+              event.stopPropagation();
+              if (!tree) return;
+              const { api, setSnapshot, updateSnapshot } = tree.props;
+              void updateSnapshot(setSnapshot, () =>
+                api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
+                  requestId: dialog.requestId,
+                  value: option,
+                }),
+              ).catch((error: unknown) => {
+                console.error("[renderer] quick answer failed", error);
+              });
+            }}
+          >
+            {option}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
 
 /** A lead thread's `[Stage]` tag drawn as a badge. */
 export function StageBadge({ stage }: { readonly stage: ThreadStage }) {
