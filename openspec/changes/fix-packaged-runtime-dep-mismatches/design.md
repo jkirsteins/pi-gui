@@ -95,19 +95,62 @@ Both builds ran on this Mac with `--config.npmRebuild=false`, so native modules 
 
 ## Coverage of the removed patch
 
-The deleted `patches/app-builder-lib@26.8.1.patch` fixed two bugs. Two new test files check that both fixes are in the `app-builder-lib` that electron-builder loads: `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`. Each file holds one test, and each scenario runs its file with plain `node --test <file>`. A name filter (`--test-name-pattern`) is not used: when it matches no test, `node --test` runs 0 tests and exits 0, so a renamed test would pass the scenario. With one file per scenario, a missing file makes `node --test` exit 1 ("Could not find ..."). Each test resolves `electron-builder` from `apps/desktop`, then `app-builder-lib` from electron-builder's own folder. So it checks the copy that packaging uses, not the old 26.8.1 copy nested under `electron-builder-squirrel-windows`.
+The deleted `patches/app-builder-lib@26.8.1.patch` fixed two bugs. Two test files check that both fixes are in the `app-builder-lib` that electron-builder loads: `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`. Each file holds one test. Each test resolves `electron-builder` from `apps/desktop`, then `app-builder-lib` from electron-builder's own folder. So it checks the copy that packaging uses, not the old 26.8.1 copy nested under `electron-builder-squirrel-windows`.
 
-- **macOS keychain: behavioural check.** The test calls the real `createKeychain` from `out/codeSign/macCodeSign.js`. It replaces `exec` of the `builder-util` that `app-builder-lib` loads with a recorder, so every `security` call is recorded and none runs. It sets `ELECTRON_BUILDER_CACHE` to a scratch folder, because `createKeychain` copies a root-certificate keychain there. Then it checks that `set-key-partition-list -k` gets the same password as `create-keychain -p`. A real run with `security` was rejected: `createKeychain` and its root-certificate step rewrite the user's keychain search list (`security list-keychains -d user -s ...`), which a test must not do on a developer machine. The capture runs the real argument logic, which is exactly what the patch changed. After the spikes, `security list-keychains -d user` still lists only `login.keychain-db`.
-- **Windows NSIS: source check.** The bug only shows when the installer runs on Windows. Two things went wrong: `System::Store L` restored `$0` and threw the known-folder path away, and `*$2(&w${NSIS_MAX_STRLEN} .s)` read a fixed-size buffer past the shell's string. This Mac has no `wine` and no `makensis`. Even a `makensis` build would only compile the script, not run it. So the test reads the per-user block of `templates/nsis/multiUser.nsh` and checks for the fixed code. Upstream 26.18.1 is not byte-identical to our patch: it also sets `$2` to 0 first and frees the string when the call fails. So the test checks the four lines that matter, not the whole block.
+- **macOS keychain: behavioural check.** The test calls the real `createKeychain` from `out/codeSign/macCodeSign.js`. It replaces `exec` of the `builder-util` that `app-builder-lib` loads with a recorder, so every `security` call is recorded and none runs. It sets `ELECTRON_BUILDER_CACHE` to a scratch folder, because `createKeychain` copies a root-certificate keychain there. A helper `flagValue(args, flag)` requires a flag exactly once, followed by a non-empty value that does not start with `-`. The test requires one `create-keychain` call and one `set-key-partition-list` call (one certificate is imported). It requires the `-k` value to equal the `-p` value, and the partition list to target the keychain file that `create-keychain` made. A real run with `security` was rejected: `createKeychain` and its root-certificate step rewrite the user's keychain search list (`security list-keychains -d user -s ...`), which a test must not do on a developer machine. The recorder runs the real argument logic, which is exactly what the patch changed. After all spikes, `security list-keychains -d user` still lists only `login.keychain-db`.
+- **Windows NSIS: source check.** The bug only shows when the installer runs on Windows. Two things went wrong in 26.8.1: `System::Store L` restored `$0` and threw the known-folder path away, and `*$2(&w${NSIS_MAX_STRLEN} .s)` read a fixed-size buffer past the shell's string. This Mac has no `wine` and no `makensis`, and a `makensis` build would only compile the script, not run it. So the test reads `templates/nsis/multiUser.nsh` and removes its comments the way NSIS does: `/* */` blocks, and `;` or `#` where a word starts outside quotes, up to the end of the line. A comment that ends with `\` continues on the next line. Continued lines are joined and spaces collapsed. The per-user block, from `ReadRegStr $perUserInstallationFolder` to `StrCpy $INSTDIR "$0\${APP_FILENAME}"`, must then equal the 18 active instructions of app-builder-lib 26.18.1 exactly. A changed comment still passes. An exact list is used because rules about single lines (call present, no `System::Store`) still let a changed guard or an overwrite of `$0` through. electron-builder is pinned to exactly 26.18.1, so an upgrade must update the list, and that is the point at which the block should be read again. Upstream's block is not identical to our old patch (it also sets `$2` to 0 first and frees the string when the call fails), so 26.8.1 with the old patch fails this test. That setup no longer exists after this change.
 
-Spike 5. The two test files ran in clones outside the worktree. Each command takes about 0.2 s. Each cell gives the exit code of `node --test <file>`.
+### How the scenario commands read the results
 
-| Setup | Keychain test | NSIS test |
-| --- | --- | --- |
-| Test file absent (fixed clone) | exit 1: "Could not find 'apps/desktop/scripts/electron-builder-keychain-fix.test.mjs'" | exit 1: "Could not find 'apps/desktop/scripts/electron-builder-nsis-fix.test.mjs'" |
-| 26.18.1 (fixed clone) | exit 0, 1 test passed | exit 0, 1 test passed |
-| 26.8.1 with our patch (unchanged clone), and again after re-applying it | exit 0, 1 test passed | exit 0, 1 test passed |
-| 26.8.1 without our patch (patch reversed in the clone's `node_modules`) | exit 1: `actual: 'certificate-password'`, expected the random keychain password | exit 1: "per-user block restores $0 with System::Store" |
+`node --test <file>` exits 0 when its test is `test.skip`, `test.todo`, not registered, or excluded by a name filter. So exit code 0 alone does not prove the test ran. Every patch-fix scenario command therefore reads the test runner's TAP output and requires the exact line `ok <N> - <test name>`:
+
+- A skipped test reports `ok N - <name> # SKIP`, and a todo test reports `not ok N - <name> # TODO`. Neither matches the exact line.
+- A file that registers no test reports only `ok 1 - <file name>`.
+- `--test-reporter=tap` must come before the file names. `node --test <files> --test-reporter=tap` ignores the flag and prints the spec report.
+- `pnpm test:release-helpers` appends extra arguments after the file names, so its scenario sets the reporter with `NODE_OPTIONS=--test-reporter=tap`. If the script ever forces another reporter, the TAP lines are missing and the scenario fails.
+- The release-helper scenario also fails when any line reads `not ok`, so a failing test hidden by `|| true` in the script still fails it.
+
+### Evidence
+
+Spike 5 (round 1 layout) and the round 2 mutation spikes ran in clones outside the worktree. The fixed clone has app-builder-lib 26.18.1; the unchanged clone has 26.8.1. Each mutation was applied to the clone's `node_modules/app-builder-lib`, its test files or its root `package.json`, and then restored, and `cmp` confirmed each restore. Every result below uses the scenario commands as written in the spec: each was extracted from `spec.md` and is byte-identical to the spiked command.
+
+| Setup | Keychain | NSIS | Release helpers |
+| --- | --- | --- | --- |
+| Real 26.18.1, both files in `test:release-helpers` | exit 0 | exit 0 | exit 0 (29 tests, 0 fail) |
+| Plain 26.8.1 (patch reversed) | exit 1 | exit 1 | - |
+| Test file absent, `test.skip`, `test.todo`, or no test registered | exit 1 | exit 1 | exit 1 (skip, todo) |
+
+Mutations that the round 1 checks passed and the current checks fail (exit 1):
+
+- **Keychain:**
+  - `-p` and `-k` last, with no values (the reviewer's mutant).
+  - An empty keychain password.
+  - `-k` given twice.
+  - A second `set-key-partition-list` call with the certificate password.
+  - A partition list on another keychain file.
+- **NSIS:**
+  - Both calls commented with `#` (the reviewer's mutant) or with `;`.
+  - The copy call in a one-line or multi-line `/* */` block.
+  - The copy call after `;` or `#` on the `${If}` line.
+  - The copy call swallowed by a comment that ends with `\`.
+  - The copy call inside `!if 0` ... `!endif`.
+  - The guard changed to `${If} $1 == 1`.
+  - `$0` overwritten after the copy.
+  - The free call commented out.
+  - The end line `StrCpy $INSTDIR ...` commented out.
+  - A comment-only change still passes.
+- **Release helpers:**
+  - Both names in a trailing `#` comment (the reviewer's mutant).
+  - `--test-name-pattern` or `--test-skip-pattern` excluding the patch tests.
+  - The names only echoed, with the files not listed.
+  - A forced spec reporter.
+  - A patch test skipped or marked todo.
+  - Another failing test, or the keychain bug, hidden by `|| true`.
+
+### Limits
+
+- The NSIS check reads source. It cannot see a change outside the per-user block, such as a redefined `NSIS_MAX_STRLEN`, and it does not run the installer. Running the installer needs Windows.
+- A different test file that registers a passing test under the same name would satisfy the TAP line. That needs a change to the test files themselves. The tasks fix both files by exact content.
 
 ## Scenario coverage
 
@@ -116,11 +159,11 @@ Each change in the proposal maps to the scenarios that fail when it is wrong:
 | Change | Scenarios |
 | --- | --- |
 | `electron-builder` 26.18.1 and the lockfile | "A freshly packaged macOS app passes the dependency check". With 26.8.1 the packaging log has "dependency not found on disk" and the check finds the 5 mismatches. |
-| Delete the `app-builder-lib` patch and its `pnpm-workspace.yaml` entry | "The macOS signing keychain is unlocked with its own password" and "The NSIS per-user install keeps the known folder path". Both fail on 26.8.1 without the patch (spike 5). |
+| Delete the `app-builder-lib` patch and its `pnpm-workspace.yaml` entry | "The macOS signing keychain is unlocked with its own password" and "The NSIS per-user install keeps the known folder path". Both fail on 26.8.1 without the patch. |
 | Remove the `proper-lockfile` `retry` copy and the `token-providers` copy | "A freshly packaged macOS app passes the dependency check". The check walks `proper-lockfile`, `credential-provider-sso` and `client-bedrock-runtime`, and the log grep fails on any dropped version. |
 | Remove the MCP SDK and `ajv-formats` copies | "A freshly packaged macOS app passes the dependency check", through the log grep: the old collector drops `ajv@8.18.0` and `json-schema-traverse@1.0.0`. Also "The packaged app starts a thread and loads the Claude bridge", see below. |
-| The two new test files | Their own two scenarios. A missing file exits 1. |
-| `test:release-helpers` in the root `package.json` | "The release helper tests run both patch-fix tests". It exits 1 on today's `package.json` and when only one file is named, and exits 0 with both. |
+| The two test files | Their own two scenarios. They fail when the file is missing or its test is skipped, todo or not registered. |
+| `test:release-helpers` in the root `package.json` | "The release helper tests run both patch-fix tests". It fails unless the suite's output reports both patch tests as passed, and when any test fails. |
 
 The check does not walk the Claude bridge, so it cannot see the MCP SDK's dependencies. The Claude bridge test covers them. `pi-claude-bridge/src/index.ts` statically imports `./mcp-server.js`. That file imports `@modelcontextprotocol/sdk/server/mcp.js`, which imports `server/index.js`, and that imports `validation/ajv-provider.js`, which imports `ajv` and `ajv-formats`. So loading the bridge loads both. In a copy of the fixed app tree with `ajv` removed, as the old collector leaves it, importing `server/mcp.js` fails with "Cannot find package 'ajv'". The bridge extension would then not load, and the test's `claude-bridge` model check would fail.
 
@@ -128,11 +171,13 @@ The check does not walk the Claude bridge, so it cannot see the MCP SDK's depend
 
 The check script reads `PI_APP_TEST_RELEASE_DIR` and `PI_APP_PACKAGE_PLATFORM`, and the packaged tests read `PI_APP_TEST_RELEASE_DIR`, to choose which bundle to open. If the caller's environment sets them, the check and the tests open another bundle than the one `package:dir` just built, and can pass on it (review fix round 1). So each "Verified by" command sets them on the step that reads them: `PI_APP_TEST_RELEASE_DIR=release PI_APP_PACKAGE_PLATFORM=darwin` on the check, and `PI_APP_TEST_RELEASE_DIR=release` on the Playwright tests. A relative `release` resolves to `apps/desktop/release` in the check script, in `tests/helpers/electron-app.ts` and in `packaged-smoke.spec.ts`. `package:dir` writes there (`directories.output: release`). The package step reads no `PI_APP_*` variable.
 
+The patch-fix scenarios read TAP output instead of trusting the exit code alone. See "How the scenario commands read the results" above (review fix round 2).
+
 ## Timing
 
 - `package:dir`: about 2 min 10 s.
 - `verify:packaged-runtime-deps` after packaging: about 10 s.
 - Packaged smoke test plus packaged Claude bridge test after packaging: about 10 s.
 - The two packaged-app scenario commands package first, so each takes about 2.5 min.
-- The keychain and NSIS scenario commands take about 0.2 s each.
-- The release helper scenario command takes about 1 s (29 tests).
+- The keychain and NSIS scenario commands take about 0.2-0.4 s each.
+- The release helper scenario command takes about 0.5-0.9 s (29 tests).

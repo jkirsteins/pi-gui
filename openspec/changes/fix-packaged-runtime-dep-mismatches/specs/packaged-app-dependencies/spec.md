@@ -24,22 +24,24 @@ The `app-builder-lib` that electron-builder loads SHALL carry the two fixes of t
 #### Scenario: The macOS signing keychain is unlocked with its own password
 
 - **WHEN** electron-builder's `createKeychain` runs with a certificate file and a certificate password, and every `security` call is recorded instead of run
-- **THEN** the `-k` argument of `security set-key-partition-list` equals the `-p` argument of `security create-keychain`
-- **Verified by:** `node --test apps/desktop/scripts/electron-builder-keychain-fix.test.mjs`
+- **THEN** `security create-keychain` and `security set-key-partition-list` are each called once, and each passes its password flag (`-p`, `-k`) exactly once, followed by a non-empty value that is not a flag
+- **AND** the `-k` value equals the `-p` value, and `set-key-partition-list` targets the keychain file that `create-keychain` made
+- **AND** the test runner reports the test as passed, not skipped and not todo
+- **Verified by:** `node --test --test-reporter=tap apps/desktop/scripts/electron-builder-keychain-fix.test.mjs > /tmp/pi-gui-keychain-fix.tap && grep -Eqx "ok [0-9]+ - electron-builder sets the key partition list with the signing keychain password" /tmp/pi-gui-keychain-fix.tap`
 
 #### Scenario: The NSIS per-user install keeps the known folder path
 
-- **WHEN** the test reads the per-user install block of `templates/nsis/multiUser.nsh` in the `app-builder-lib` that electron-builder loads
-- **THEN** the block does not use `System::Store` and does not read a fixed-size `&w${NSIS_MAX_STRLEN}` buffer
-- **AND** it copies the path into `$0` with `KERNEL32::lstrcpynW(w .r0, p r2, i ${NSIS_MAX_STRLEN})` and frees the shell's string with `OLE32::CoTaskMemFree(p r2)`
-- **Verified by:** `node --test apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`
+- **WHEN** the test reads `templates/nsis/multiUser.nsh` in the `app-builder-lib` that electron-builder loads, and removes its comments
+- **THEN** the active instructions of the per-user install block equal those of app-builder-lib 26.18.1: they copy the known folder path into `$0` with `KERNEL32::lstrcpynW(w .r0, p r2, i ${NSIS_MAX_STRLEN})`, free the shell's string with `OLE32::CoTaskMemFree(p r2)`, and use no `System::Store` and no fixed-size `&w${NSIS_MAX_STRLEN}` read
+- **AND** the test runner reports the test as passed, not skipped and not todo
+- **Verified by:** `node --test --test-reporter=tap apps/desktop/scripts/electron-builder-nsis-fix.test.mjs > /tmp/pi-gui-nsis-fix.tap && grep -Eqx "ok [0-9]+ - the nsis per-user install keeps the known folder path" /tmp/pi-gui-nsis-fix.tap`
 
 #### Scenario: The release helper tests run both patch-fix tests
 
-- **WHEN** `pnpm test:release-helpers` runs at the root of the repository
-- **THEN** its script in the root `package.json` names both `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`
-- **AND** every test it runs passes
-- **Verified by:** `node -e 'const s=require("./package.json").scripts["test:release-helpers"].split(/\s+/); for (const f of ["apps/desktop/scripts/electron-builder-keychain-fix.test.mjs", "apps/desktop/scripts/electron-builder-nsis-fix.test.mjs"]) if (!s.includes(f)) { console.error("test:release-helpers does not run " + f); process.exit(1); }' && pnpm test:release-helpers`
+- **WHEN** `pnpm test:release-helpers` runs at the root of the repository with TAP output
+- **THEN** the output reports "electron-builder sets the key partition list with the signing keychain password" and "the nsis per-user install keeps the known folder path" as passed, not skipped and not todo
+- **AND** no test in the output fails, and the command exits 0
+- **Verified by:** `NODE_OPTIONS=--test-reporter=tap pnpm test:release-helpers > /tmp/pi-gui-release-helpers.tap && grep -Eqx "ok [0-9]+ - electron-builder sets the key partition list with the signing keychain password" /tmp/pi-gui-release-helpers.tap && grep -Eqx "ok [0-9]+ - the nsis per-user install keeps the known folder path" /tmp/pi-gui-release-helpers.tap && ! grep -Eq "^ *not ok " /tmp/pi-gui-release-helpers.tap`
 
 ### Requirement: The packaged app still starts after the packaging change
 
