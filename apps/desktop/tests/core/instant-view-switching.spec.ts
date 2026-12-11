@@ -10,6 +10,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcCallArgs,
   readMainIpcCalls,
   releaseMainIpc,
   selectSession,
@@ -84,6 +85,15 @@ test("views open at once and stay while main is held", async () => {
     await expectMainView(window, "new-thread");
     await expect(window.getByTestId("new-thread-logo")).toBeVisible();
     expect(await readMainIpcCalls(harness, VIEW_CHANNEL)).toBe(7);
+    expect((await readMainIpcCallArgs(harness, VIEW_CHANNEL)).map((args) => args[0])).toEqual([
+      "settings",
+      "skills",
+      "extensions",
+      "threads",
+      "scheduled",
+      "backlog",
+      "new-thread",
+    ]);
   } finally {
     await harness.close();
   }

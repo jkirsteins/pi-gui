@@ -67,6 +67,7 @@ function harness() {
     push: (state: DesktopAppState) =>
       apply({ type: "state-pushed", push: { kind: "full", seq: pushSeq++, state } }),
     flush: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+    overlays: () => model.optimistic.length,
     pending: () => tracker.status(ACTIVE_VIEW_KEY).phase === "pending",
   };
 }
@@ -90,6 +91,7 @@ test("rapid view switches end on the newest view", async () => {
     expect(h.shown()).toBe("scheduled");
   }
   expect(h.pending()).toBe(false);
+  expect(h.overlays()).toBe(0);
   expect(h.tracker.status(ACTIVE_VIEW_KEY).phase).toBe("idle");
   expect(h.live()).toBe("scheduled");
 });
