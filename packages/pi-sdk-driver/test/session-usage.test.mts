@@ -8,7 +8,7 @@ import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
-import { parsePlanLimitHeaders, recordPlanReading } from "../dist/session-usage.js";
+import { createPlanLimitsExtension, parsePlanLimitHeaders } from "../dist/session-usage.js";
 
 type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
 
@@ -221,25 +221,82 @@ await test("a rejected status marks the claimed window as reached", () => {
   });
 });
 
-await test("a rejected status without a claim gives no reading", () => {
+await test("a rejected claim without a usable unified reset uses the window's own reset", () => {
+  const base = {
+    "anthropic-ratelimit-unified-status": "rejected",
+    "anthropic-ratelimit-unified-representative-claim": "five_hour",
+    "anthropic-ratelimit-unified-5h-reset": "1790500000",
+  };
+  const expected = [
+    { windowMinutes: 300, usedPercent: 100, resetsAt: new Date(1790500000 * 1000).toISOString() },
+  ];
+  assert.deepEqual(parsePlanLimitHeaders(base), expected);
   assert.deepEqual(
-    parsePlanLimitHeaders({ "anthropic-ratelimit-unified-status": "rejected" }),
-    [],
+    parsePlanLimitHeaders({
+      ...base,
+      "anthropic-ratelimit-unified-reset": "1e20",
+      "anthropic-ratelimit-unified-5h-utilization": "0.99",
+    }),
+    expected,
   );
 });
 
-await test("each limit carries the oldest reading of the last hour", () => {
-  const at = (minutesAgo: number) => new Date(Date.parse("2026-09-24T13:00:00.000Z") - minutesAgo * 60_000).toISOString();
-  const weekly = (usedPercent: number) => ({ windowMinutes: 10080, usedPercent });
-  let history: ReturnType<typeof recordPlanReading>["history"] = [];
-  for (const [ago, pct] of [[70, 90], [50, 96], [10, 98]] as const) {
-    history = recordPlanReading(history, { provider: "anthropic", limits: [weekly(pct)], reportedAt: at(ago) }).history;
-  }
-  const { latest } = recordPlanReading(history, {
-    provider: "anthropic",
-    limits: [{ windowMinutes: 300, usedPercent: 10 }, weekly(99)],
-    reportedAt: at(0),
+async function driveExtension() {
+  const readings = new Map<string, import("@pi-gui/session-driver").SessionPlanLimits[]>();
+  const published: import("@pi-gui/session-driver").SessionPlanLimits[] = [];
+  let nowMs = 0;
+  let respond: (event: unknown, context: unknown) => void = () => {};
+  await createPlanLimitsExtension({
+    readings,
+    onPlanLimits: (limits) => published.push(limits),
+    now: () => nowMs,
+  })({ on: (_event: string, handler: typeof respond) => (respond = handler) } as never);
+  return {
+    readings,
+    published,
+    send(at: number, status: number, headers: Record<string, string>) {
+      nowMs = at;
+      respond(
+        { type: "after_provider_response", status, headers },
+        { model: { provider: "anthropic" } },
+      );
+    },
+  };
+}
+
+await test("a rejected status without a claim gives no reading", async () => {
+  assert.deepEqual(parsePlanLimitHeaders({ "anthropic-ratelimit-unified-status": "rejected" }), []);
+  const driver = await driveExtension();
+  driver.send(Date.parse("2026-09-24T13:00:00.000Z"), 200, {
+    "anthropic-ratelimit-unified-7d-utilization": "0.4",
   });
-  assert.equal(latest.limits[0]?.earlier, undefined);
-  assert.deepEqual(latest.limits[1]?.earlier, { usedPercent: 96, reportedAt: at(50) });
+  driver.send(Date.parse("2026-09-24T13:01:00.000Z"), 429, {
+    "anthropic-ratelimit-unified-status": "rejected",
+  });
+  assert.equal(driver.published.length, 1);
+  assert.equal(driver.readings.get("anthropic")?.length, 1);
+});
+
+await test("each limit carries the oldest reading of the last hour", async () => {
+  const base = Date.parse("2026-09-24T13:00:00.000Z");
+  const driver = await driveExtension();
+  for (const [minutesAgo, utilization] of [
+    [70, "0.90"],
+    [50, "0.96"],
+    [10, "0.98"],
+  ] as const) {
+    driver.send(base - minutesAgo * 60_000, 200, {
+      "anthropic-ratelimit-unified-7d-utilization": utilization,
+    });
+  }
+  driver.send(base, 200, {
+    "anthropic-ratelimit-unified-5h-utilization": "0.10",
+    "anthropic-ratelimit-unified-7d-utilization": "0.99",
+  });
+  const latest = driver.published.at(-1);
+  const five = latest?.limits.find((limit) => limit.windowMinutes === 300);
+  const week = latest?.limits.find((limit) => limit.windowMinutes === 10080);
+  assert.equal(five?.earlier, undefined);
+  assert.equal(week?.earlier?.reportedAt, new Date(base - 50 * 60_000).toISOString());
+  assert.ok(Math.abs((week?.earlier?.usedPercent ?? 0) - 96) < 1e-9);
 });

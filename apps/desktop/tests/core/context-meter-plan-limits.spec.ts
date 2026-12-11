@@ -213,7 +213,10 @@ test("a refused request shows its plan limit as reached", async () => {
     await startThreadFromSurface(window, { prompt: "first request" });
     await expect(window.locator(".timeline-item--assistant")).toHaveCount(1, { timeout: 60_000 });
     await window.locator(".context-meter__ring").hover();
-    await expect(window.locator(".context-meter__card")).toContainText("40% of weekly limit");
+    const weeklyRow = window
+      .locator(".context-meter__card")
+      .locator(".context-meter__row", { hasText: "of weekly limit" });
+    await expect(weeklyRow.locator("span").first()).toHaveText("40% of weekly limit");
 
     await window.getByTestId("composer").click();
     await window.keyboard.type("second request");
@@ -222,9 +225,14 @@ test("a refused request shows its plan limit as reached", async () => {
     const card = window.locator(".context-meter__card");
     await expect(async () => {
       await window.locator(".context-meter__ring").hover();
-      await expect(card).toContainText("100% of weekly limit", { timeout: 1_000 });
+      await expect(weeklyRow.locator("span").first()).toHaveText("100% of weekly limit", {
+        timeout: 1_000,
+      });
     }).toPass({ timeout: 60_000 });
-    await expect(card).toContainText(/resets in (2 hr 59|3 hr 0) min/);
+    await expect(weeklyRow).toHaveCount(1);
+    await expect(weeklyRow.locator(".context-meter__value")).toHaveText(
+      /^resets in (2 hr 59|3 hr 0) min$/,
+    );
     await expect(card.locator(".context-meter__note", { hasText: "Limit reached" })).toBeVisible();
     await expect(card).not.toContainText("At this pace");
   } finally {

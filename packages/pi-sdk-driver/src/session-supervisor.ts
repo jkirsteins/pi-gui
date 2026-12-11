@@ -142,7 +142,7 @@ import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
-import { createPlanLimitsExtension, readSessionUsage, recordPlanReading } from "./session-usage.js";
+import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
 import {
   createDesktopExtensionBridge,
   type PiDesktopExtensionObserver,
@@ -509,14 +509,8 @@ export class SessionSupervisor {
             name: "pi-gui-plan-limits",
             hidden: true,
             factory: createPlanLimitsExtension({
-              onPlanLimits: (reading) => {
-                const { history, latest } = recordPlanReading(
-                  this.planReadingsByProvider.get(reading.provider) ?? [],
-                  reading,
-                );
-                this.planReadingsByProvider.set(reading.provider, history);
-                this.planLimitsByProvider.set(reading.provider, latest);
-              },
+              readings: this.planReadingsByProvider,
+              onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
             }),
           },
           {
