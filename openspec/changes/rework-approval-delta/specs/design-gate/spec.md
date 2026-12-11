@@ -14,7 +14,7 @@ When the lead moves a task back to discuss or design while the task holds the fi
 
 ### Requirement: Each approval keeps a copy of the approved specs
 
-When the user approves a design, the system SHALL copy the change's `specs` folder to `.pi/task/approved/<change>/specs/`, keeping the folder layout. The copy SHALL replace every earlier copy under `.pi/task/approved/`.
+When the user approves a design, the system SHALL copy the change's `specs` folder to `.pi/task/approved/<change>/specs/`, keeping the folder layout. The copy SHALL replace every earlier copy under `.pi/task/approved/`. The copy SHALL hold, as plain files, the texts of the spec files that the request showed. When a spec file changed while the request was open, or the copy cannot be saved, the system SHALL keep the task in its stage, keep the earlier copy, and say why.
 
 #### Scenario: A second approval replaces the copy
 
@@ -22,6 +22,19 @@ When the user approves a design, the system SHALL copy the change's `specs` fold
 - **THEN** after the first approval `.pi/task/approved/<change>/specs/` holds both spec files with the same text as the change
 - **AND** after the second approval it holds only the edited "greeting" spec, with the same text as the change, and no "farewell" folder
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "each approval saves a copy of the approved specs and replaces the last one"`
+
+#### Scenario: The copy holds the text the card showed
+
+- **WHEN** a capability's spec.md is a symbolic link and the user approves, and later the lead reopens the task, a capability with only REMOVED entries is added, and its reason is edited while the approval card is open
+- **THEN** after the first approval the copy is a plain file with the text that was shown, and stays so after the link's target is edited
+- **AND** the second call is refused with "The specs changed while the design was being approved", the task stays in design with its reason, and the copy is unchanged
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "the approved copy holds the text the card showed"`
+
+#### Scenario: A failed save changes nothing
+
+- **WHEN** the user approves a reopened design but the new copy cannot be written
+- **THEN** the reply says "The approved copy of the specs could not be saved", the task stays in design with its reason, and the copy from the earlier approval is still there
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "a failed save of the approved copy keeps the task in design with its previous copy"`
 
 ### Requirement: A re-approval request shows why and what changed
 
@@ -58,6 +71,7 @@ The system SHALL compare the approved copy with the current specs, matching requ
 - **AND** "Dropped" is marked "Removed" with the tone `removed`, and its text starts with "New under REMOVED: this change now deletes it."
 - **AND** "Kept" is marked "Changed" with the tone `changed`, its text is exactly "No longer under REMOVED: this change no longer deletes it.", and it has no details
 - **AND** the markdown has each of these notes as an indented line under its requirement's line, for example "- Removed requirement: Dropped" followed by "  New under REMOVED: this change now deletes it."
+- **AND** in a second capability, "Wave" moved from ADDED to a section headed `## Removed Requirements` is marked "Changed" with "Moved from ADDED to REMOVED.", and a new bulleted removal line ``- `### Requirement: Legacy` `` is marked "Removed" with "New under REMOVED: this change now deletes it."
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/design-changes.test.ts "a requirement's delta section counts in the comparison"`
 
 #### Scenario: Nothing changed in the requirements

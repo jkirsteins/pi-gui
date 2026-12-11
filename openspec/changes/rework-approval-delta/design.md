@@ -57,8 +57,8 @@ The workflow board finds approval cards by `dialog.title.startsWith(DESIGN_APPRO
 
 - New module `plugins/lifecycle/src/design-changes.ts`.
 - `approvedCopyDir(root: string, change: string): string` returns `join(taskDir(root), "approved", change)`. The copy's spec files are in its `specs` subfolder, so `specOutline(approvedCopyDir(root, change))` reads them.
-- `saveApprovedCopy(root: string, change: string): void` removes `join(taskDir(root), "approved")` with `rmSync(..., { recursive: true, force: true })`, then copies `join(changeDir(root, change), "specs")` to `join(approvedCopyDir(root, change), "specs")` with `cpSync(..., { recursive: true })`.
-- `setStage()` calls `saveApprovedCopy(root, next.change)` right after `writeState()`, only when this call approved a design. Use a local `let approvedChange: string | undefined`, set where `next.approvedSpec = fingerprint` is set. Writing after the state means a refused write (the "task changed while this call was running" check) leaves the old copy alone.
+- (Replaced by decision 10, review fix round 1.) The first version: `saveApprovedCopy(root: string, change: string): void` removed `join(taskDir(root), "approved")` with `rmSync(..., { recursive: true, force: true })`, then copies `join(changeDir(root, change), "specs")` to `join(approvedCopyDir(root, change), "specs")` with `cpSync(..., { recursive: true })`.
+- (Replaced by decision 10.) The first version: `setStage()` called `saveApprovedCopy(root, next.change)` right after `writeState()`, only when this call approved a design. Use a local `let approvedChange: string | undefined`, set where `next.approvedSpec = fingerprint` is set. Writing after the state means a refused write (the "task changed while this call was running" check) leaves the old copy alone.
 - On approval, also `delete next.reworkReason`.
 - The copy lives in `.pi/task/`, which `keepOutOfGit()` already excludes. It is never committed.
 
@@ -206,6 +206,24 @@ Example markdown:
 
   No longer under REMOVED: this change no longer deletes it.
 ````
+
+### 10. Review fix round 1: removal syntax, a faithful copy, a safe save
+
+The reviewer found four problems. Each was checked:
+
+- `specOutline()` accepts only `## REMOVED Requirements` in upper case and `### Requirement:` headings. OpenSpec's own parser (`requirement-blocks.js` in `@fission-ai/openspec`) matches the section headings in any case, and under REMOVED it also accepts a bullet line ``- `### Requirement: X` ``. Both pass `openspec validate --strict`. So a `## Removed Requirements` entry counted as ADDED, and a bulleted removal was not seen at all.
+- `specFingerprint()` hashes only files that hold a non-REMOVED requirement. An edit to a REMOVED-only file while the card was open went unnoticed, and the copy saved after the card held text the user never saw.
+- The copy was saved after `writeState()`, and `rmSync` of the old copy ran first. A failed save left the task in build without a reason and without any copy. Spike: `rmSync` with `recursive` and `force` on a folder that holds a `0o500` subfolder with a file throws `ENOTEMPTY` on macOS.
+- `cpSync` keeps a symbolic link as a link. Spike: `cpSync` of a link gave a link; `writeFileSync(dest, readFileSync(link, "utf8"))` gave a plain file. So the "approved" copy followed later edits of the link's target.
+
+Rules:
+
+- `specOutline()` in `plugins/lifecycle/src/ask.ts` matches section headings with `/^##\s+(ADDED|MODIFIED|REMOVED)\s+Requirements(?:[ \t]+#+)?\s*$/i` (section in upper case) and requirement headings with `/^###\s*Requirement:\s*(.*?)\s*$/i`. Under REMOVED, a line matching ``/^\s*[-*+]\s*`?###\s*Requirement:\s*(.+?)`?\s*$/i`` outside a code fence is a requirement with the badge "Removed", no text and no details. The comparison reads sections from these badges, so it needs no change.
+- New export `readSpecTexts(root: string, change: string): Map<string, string>` in `design-changes.ts`: every `spec.md` under the change's `specs` folder, sorted, keyed by its path relative to that folder, with its text read through any link.
+- `saveApprovedCopy(root: string, change: string, texts: Map<string, string> = readSpecTexts(root, change)): void` writes each text as a plain file into `.pi/task/approved-next/<change>/specs/<key>`, after removing any old `approved-next`. Only when every write succeeded does it remove `.pi/task/approved/` and rename `approved-next` to `approved`. The final path does not change.
+- `setStage()` reads `readSpecTexts()` right after the fingerprint, before the card. After the card it reads them again. When they differ, it refuses with the existing text "The specs changed while the design was being approved. Stage stays <stage>. Call set_stage again." The fingerprint check is replaced by this check, because the texts cover every spec file. `approvedSpec` is still the fingerprint.
+- `setStage()` calls `saveApprovedCopy(root, change, shownTexts)` after the "task changed while this call was running" check and before `writeState()`. When it throws, the call writes nothing and returns "The approved copy of the specs could not be saved: <error message>. Nothing was written. Stage stays <stage>. Fix the cause and call set_stage again; the user is asked again."
+- No export is renamed. `saveApprovedCopy` only gains an optional parameter. "Faster review fix rounds" (TASK-305.1) uses these names.
 
 ## Risks / Trade-offs
 
