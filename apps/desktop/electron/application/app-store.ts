@@ -277,6 +277,7 @@ export class DesktopAppStore {
   private readonly listeners = new Set<StateListener>();
   /** Monotonic publish counter; emit() stamps every published state with it. */
   private publishRevision = 1;
+  private publishHeld = false;
   /** Serialize full-state refreshes so stale async builders cannot publish over newer state. */
   private refreshStateQueue: Promise<void> = Promise.resolve();
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
@@ -1198,6 +1199,17 @@ export class DesktopAppStore {
   async emitTestSessionEvent(event: SessionDriverEvent): Promise<void> {
     await this.initialize();
     await this.handleSessionEvent(event);
+  }
+
+  async emitTestSessionEvents(events: readonly SessionDriverEvent[]): Promise<void> {
+    await this.initialize();
+    this.publishHeld = true;
+    try {
+      for (const event of events) await this.handleSessionEvent(event);
+    } finally {
+      this.publishHeld = false;
+    }
+    this.emit();
   }
 
   subscribe(listener: StateListener): () => void {
@@ -5095,6 +5107,8 @@ export class DesktopAppStore {
   }
 
   emit(): DesktopAppState {
+    // A test batch publishes once, at its end.
+    if (this.publishHeld) return this.state;
     // Revision must be monotonic across publishes: mutation sites bump it from
     // whatever state they captured, and long async builders (refreshState and
     // friends) can capture before concurrent session events bump it further —

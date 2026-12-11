@@ -1294,6 +1294,8 @@ app
           },
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
+          emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
+            store.emitTestSessionEvents(events),
           runtimeProcesses: () => store.runtimeProcesses(),
           sessionEventsReceived: (sessionRef: SessionRef) =>
             store.sessionEventsReceivedForTest(sessionRef),

@@ -8,7 +8,7 @@ import { desktopIpc } from "../../contracts/ipc";
 import {
   chooseThreadGrouping,
   desktopShortcut,
-  emitTestSessionEvents,
+  emitTestSessionEventsInOnePublish,
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
@@ -218,6 +218,7 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
   try {
     await openNewThread(window);
     await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toBeVisible();
     await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
     await expect(groupUnderRow).toContainText(MERGE_QUESTION);
     await expect(groupUnderRow.getByRole("button")).toHaveText(["Merge", "Not yet"]);
@@ -280,7 +281,7 @@ test("a press on a quick answer does not answer the card that replaces it", asyn
     await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await window.mouse.down();
     const timestamp = new Date().toISOString();
-    await emitTestSessionEvents(harness, [
+    await emitTestSessionEventsInOnePublish(harness, [
       {
         type: "hostUiRequest",
         sessionRef: lead,
@@ -324,6 +325,7 @@ test("archive task from the sidebar archives the lead", async () => {
   try {
     await openNewThread(window);
     await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toBeVisible();
     await expect(groupUnderRow).toHaveAccessibleName(ARCHIVE_QUESTION);
     await expect(groupUnderRow.getByRole("button")).toHaveText(["Archive task", "Keep open"]);
 
@@ -365,6 +367,7 @@ test("the quick answer is hidden for the open thread and in a collapsed folder",
 
     await openNewThread(window);
     await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toBeVisible();
     await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
 
     await row.hover();
@@ -403,6 +406,7 @@ test("the quick answer is hidden for the open thread and in a collapsed folder",
     await folder.click();
     await expect(folder).toHaveAttribute("aria-expanded", "true");
     await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toBeVisible();
     await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
 
     await row.locator(".session-row__select").click();
@@ -444,6 +448,7 @@ test("with the switch off a pending merge card stays out of the sidebar", async 
     // Closing Settings reopens the lead thread, whose own card shows instead.
     await openNewThread(window);
     await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toBeVisible();
     await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
   } finally {
     await harness.close();
