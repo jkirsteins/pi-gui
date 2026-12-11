@@ -1148,6 +1148,37 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         report.push(gateText(`Script gate into ${target}`, gate));
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
+      if (
+        current.stage === "discuss" &&
+        target === "design" &&
+        !next.backlogTask &&
+        current.backlogOffer !== "declined" &&
+        hasBacklog(place.checkout.primary)
+      ) {
+        const answer = await ctx.ui.select(
+          `File a backlog task for "${next.taskName}"?\n\nThis work has no backlog task. If you file one, the lead creates it with the context from the conversation and links it to related tasks.`,
+          [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION],
+          { signal },
+        );
+        if (answer === undefined)
+          return text(
+            `${report.join("\n")}\nThe user closed the backlog task card without an answer. Stage stays ${current.stage}. If a reply from them follows as a message, act on that reply. If none follows, end your turn and wait for them.`,
+          );
+        if (answer === BACKLOG_FILE_OPTION)
+          return text(
+            [
+              ...report,
+              `The user wants a backlog task for this work. Stage stays ${current.stage}. Nothing was written.`,
+              "1. Search the backlog for related tasks with `task_search` / `task_list`.",
+              "2. Create the task with `task_create`, with the full context from the conversation: what, why, the decisions made, and the scope.",
+              "3. Link it. If this work unblocks a task X, add the new task's ID to X's `dependencies` with `task_edit` (keep X's existing dependencies). Name every other related task in a `Related tasks:` line in the new task's description.",
+              "4. Tell the user the new task's ID and its links.",
+              `5. Call set_stage again with stage "design" and \`backlog_task\` set to the new ID.`,
+            ].join("\n"),
+          );
+        next.backlogOffer = "declined";
+        report.push("The user continued without a backlog task.");
+      }
       if (target === "build" && next.kind === "plan") {
         // The whole plan is the card's message; the card scrolls, so no tabs and no model check.
         const approved = await ctx.ui.confirm(
@@ -1235,6 +1266,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     return text(report.join("\n"));
   }
 }
+
+const BACKLOG_FILE_OPTION = "File a backlog task";
+const BACKLOG_SKIP_OPTION = "Continue without one";
 
 /** Creates the lifecycle extension reading its prompts and roles table from `root`. */
 export function createLifecycle(root: string, options: LifecycleOptions = {}) {

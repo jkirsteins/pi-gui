@@ -25,6 +25,8 @@ export interface TaskState {
   outcome?: "closed" | "completed";
   /** The user chose "Keep open" on the archive card; the card is not shown again. */
   archiveOffer?: "kept";
+  /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
+  backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
   mergeReady?: boolean;
 }
@@ -74,6 +76,7 @@ export function readState(root: string): TaskState | undefined {
       ...(raw.kind === "plan" ? { kind: "plan" as const } : {}),
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
+      ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
     };
   } catch {
