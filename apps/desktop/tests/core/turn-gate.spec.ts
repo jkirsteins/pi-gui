@@ -10,6 +10,8 @@ import {
   makeWorkspace,
   runOrchestrationRuntimeTool,
   runScheduledTaskRuntimeTool,
+  clearSlowMainIpc,
+  slowMainIpc,
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -259,12 +261,25 @@ test("a child started over the limit waits visibly and starts when a slot frees"
     await expect
       .poll(
         async () => (await messagesOf(rig, a, "user")).filter((t) => t.startsWith(NOTICE)).length,
-        {
-          timeout: 30_000,
-        },
+        { timeout: 30_000 },
       )
       .toBe(1);
-    await rig.window.waitForTimeout(2_000);
+    // A notice is sent only while the child's marker is set, so none can follow once it is clear
+    // and A has finished the turn the notice started.
+    await expect
+      .poll(
+        async () => {
+          const state = await getDesktopState(rig.window);
+          const record = state.orchestrationChildren.find((entry) => entry.id === child.id);
+          return {
+            marker: record?.noticeDue !== undefined,
+            status: await statusOf(rig, a),
+            wait: await turnWaitOf(rig, a),
+          };
+        },
+        { timeout: 30_000 },
+      )
+      .toEqual({ marker: false, status: "idle", wait: undefined });
     expect(
       (await messagesOf(rig, a, "user")).filter((text) => text.startsWith(NOTICE)),
     ).toHaveLength(1);
@@ -550,6 +565,225 @@ test("the agent turns settings default, refuse a bad value and survive a restart
     await expect(field(surface, "Pause when the machine is busy")).toBeChecked();
     await expect(field(surface, "Resume below")).toHaveValue("1.5");
   } finally {
+    await rig.close();
+  }
+});
+
+test("a model's send_message_to_thread that waits is delivered once", async () => {
+  test.setTimeout(120_000);
+  const releaseC = deferred();
+  const message = "One agent message";
+  let b!: SessionRef;
+  const rig = await startRig(
+    (request) => {
+      const first = firstUser(request);
+      if (first === "Ask A") {
+        if (request.messages.some((entry) => entry.role === "tool")) {
+          return { text: "A finished one tool call" };
+        }
+        return { tool: "send_message_to_thread", args: { thread_id: threadIdOf(b), message } };
+      }
+      if (first === "Ask C") return held(releaseC.promise, "Reply C");
+      if (first === message) return { text: "B reply" };
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    b = await newThread(rig, "Thread B");
+    const c = await newThread(rig, "Thread C");
+    await userSend(rig, c, "Ask C");
+    await expect.poll(() => statusOf(rig, c)).toBe("running");
+    await userSend(rig, a, "Ask A");
+    await expect
+      .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("A finished one tool call");
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+    expect(await turnWaitOf(rig, b)).toBe("slot");
+    releaseC.resolve();
+    await expect
+      .poll(async () => (await messagesOf(rig, b, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("B reply");
+    await expect.poll(() => statusOf(rig, b)).toBe("idle");
+    expect(await messagesOf(rig, b, "user")).toEqual([message]);
+  } finally {
+    releaseC.resolve();
+    await rig.close();
+  }
+});
+
+test("follow-ups held at the gate all arrive in order", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const releaseChild = deferred();
+  const brief = "Burst child brief";
+  const rig = await startRig(
+    (request) => {
+      if (firstUser(request) === "Ask A") {
+        if (lastUser(request).startsWith(NOTICE)) return { text: "Noted." };
+        return held(releaseA.promise, "Reply A");
+      }
+      if (firstUser(request) === brief) return held(releaseChild.promise, "Reply child");
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const created = await tool(rig, "create_child_thread", a, { prompt: brief });
+    expect(created.details?.deliveryStatus).toBe("waiting");
+    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const ref = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
+    const followUps = [
+      "Burst one",
+      "Burst two",
+      "Burst three",
+      "Burst four",
+      "Burst five",
+      "Burst six",
+    ];
+    for (const message of followUps) {
+      const sent = await tool(rig, "send_message_to_thread", a, { thread_id: child.id, message });
+      expect(sent.details?.status).toBe("waiting");
+    }
+    await select(rig, ref);
+    releaseA.resolve();
+    await expect.poll(() => statusOf(rig, ref)).toBe("running");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).queuedComposerMessages.at(-1)?.text)
+      .toBe(followUps.at(-1));
+    releaseChild.resolve();
+    await expect.poll(() => statusOf(rig, ref)).toBe("idle");
+    expect(await messagesOf(rig, ref, "user")).toEqual([brief, ...followUps]);
+  } finally {
+    releaseA.resolve();
+    releaseChild.resolve();
+    await rig.close();
+  }
+});
+
+test("a child follow-up from the window starts at once over the limit", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const brief = "Follow-up target with held brief";
+  const message = "User follow-up";
+  const rig = await startRig(
+    (request) => {
+      if (firstUser(request) === "Ask A") return held(releaseA.promise, "Reply A");
+      if (firstUser(request) === message) return { text: "User follow-up reply" };
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const created = await tool(rig, "create_child_thread", a, { prompt: brief });
+    expect(created.details?.deliveryStatus).toBe("waiting");
+    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const ref = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
+    await rig.window.evaluate(
+      async (input) => {
+        await globalThis.window.piApp!.sendChildThreadFollowUp(input);
+      },
+      { childThreadId: child.id, text: message },
+    );
+    expect(await statusOf(rig, a)).toBe("running");
+    await expect
+      .poll(async () => (await messagesOf(rig, ref, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("User follow-up reply");
+    expect(await statusOf(rig, a)).toBe("running");
+  } finally {
+    releaseA.resolve();
+    await rig.close();
+  }
+});
+
+test("stop_child_thread drops a brief waiting at the gate", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const brief = "A brief that must not run";
+  const rig = await startRig(
+    (request) => {
+      const first = firstUser(request);
+      if (first === "Ask A") return held(releaseA.promise, "Reply A");
+      if (lastUser(request) === "After stop") return { text: "After stop reply" };
+      if (first === brief) return { text: "Unexpected run" };
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const created = await tool(rig, "create_child_thread", a, { prompt: brief });
+    expect(created.details?.deliveryStatus).toBe("waiting");
+    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const ref = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
+    const stop = await tool(rig, "stop_child_thread", a, {
+      thread_id: child.id,
+      reason: "Cancel pending work",
+    });
+    expect(stop.details?.stopped).toBe(true);
+    expect(await turnWaitOf(rig, ref)).toBeUndefined();
+
+    releaseA.resolve();
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+    await userSend(rig, ref, "After stop");
+    await expect
+      .poll(async () => (await messagesOf(rig, ref, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("After stop reply");
+    await expect.poll(() => statusOf(rig, ref)).toBe("idle");
+    expect(await messagesOf(rig, ref, "user")).toEqual(["After stop"]);
+  } finally {
+    releaseA.resolve();
+    await rig.close();
+  }
+});
+
+test("a failed turn action shows its error inline", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const rig = await startRig(
+    (request) => (firstUser(request) === "Ask A" ? held(releaseA.promise, "Reply A") : undefined),
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const sent = await tool(rig, "send_message_to_thread", a, {
+      thread_id: threadIdOf(b),
+      message: "Hello B",
+    });
+    expect(sent.details?.status).toBe("waiting");
+    await expect.poll(() => turnWaitOf(rig, b)).toBe("slot");
+
+    await slowMainIpc(rig.harness, {
+      channels: ["pi-gui:resume-thread-turn", "pi-gui:set-turn-slot-settings"],
+      failWith: "forced turn failure",
+    });
+    await select(rig, b);
+    await rig.window.getByTestId("turn-wait-resume").click();
+    await expect(rig.window.getByTestId("topbar").getByRole("alert")).toContainText(
+      "forced turn failure",
+    );
+
+    await rig.window.getByRole("button", { name: "Settings", exact: true }).click();
+    await rig.window.getByRole("button", { name: "Agent turns", exact: true }).click();
+    const surface = rig.window.getByTestId("settings-surface");
+    await surface.getByLabel("Turns at once", { exact: true }).fill("4");
+    await surface.getByLabel("Turns at once", { exact: true }).press("Enter");
+    await expect(surface.getByRole("alert")).toContainText("forced turn failure");
+  } finally {
+    releaseA.resolve();
+    await clearSlowMainIpc(rig.harness).catch(() => undefined);
     await rig.close();
   }
 });

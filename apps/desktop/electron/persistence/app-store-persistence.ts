@@ -335,6 +335,11 @@ function validateUiState(value: unknown): Record<string, unknown> {
           : (v) => typeof v === "number" && Number.isFinite(v),
         `turnSlots.${key}`,
       );
+    const problem = validateTurnSlotSettings({
+      ...DEFAULT_TURN_SLOT_SETTINGS,
+      ...(turnSlots as Partial<TurnSlotSettings>),
+    });
+    if (problem) fail(`turnSlots: ${problem}`);
   }
   if (root.appGlobalModelSettings !== undefined) {
     const settings = objectRecord(root.appGlobalModelSettings) ?? fail("appGlobalModelSettings");
@@ -862,7 +867,7 @@ function toTurnSlotSettings(value: unknown): TurnSlotSettings | undefined {
   write("pauseAbove", typeof candidate.pauseAbove === "number");
   write("resumeBelow", typeof candidate.resumeBelow === "number");
   write("resumeAfterSeconds", typeof candidate.resumeAfterSeconds === "number");
-  return validateTurnSlotSettings(settings) === undefined ? settings : undefined;
+  return settings;
 }
 
 function toNotificationPreferences(value: unknown): Partial<NotificationPreferences> | undefined {

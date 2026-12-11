@@ -9,6 +9,8 @@ import {
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { AppView, DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
 import { updateSnapshot } from "./desktop-app-state";
+import { TURN_SLOT_SETTINGS_KEY } from "./actions/action-keys";
+import { logUnexpectedActionError, type RunStateAction } from "./actions/use-desktop-actions";
 import { getEffectiveModelRuntime } from "../features/settings/model-settings";
 import {
   type CustomProviderConfig,
@@ -30,6 +32,7 @@ interface SecondarySurfacesProps {
   readonly api: NonNullable<typeof window.piApp>;
   readonly snapshot: DesktopAppState;
   readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
+  readonly runStateAction: RunStateAction;
   readonly activeView: Extract<AppView, "settings" | "skills" | "extensions">;
   readonly rootWorkspaceOptions: readonly WorkspaceRecord[];
   readonly settingsSection: SettingsSection;
@@ -50,6 +53,7 @@ export function SecondarySurfaces({
   api,
   snapshot,
   setSnapshot,
+  runStateAction,
   activeView,
   rootWorkspaceOptions,
   settingsSection,
@@ -336,11 +340,11 @@ export function SecondarySurfaces({
   };
 
   const handleSetTurnSlotSettings = (settings: DesktopAppState["turnSlotSettings"]) => {
-    void updateSnapshot(setSnapshot, () => api.setTurnSlotSettings(settings)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setTurnSlotSettings failed", error);
-      },
-    );
+    void runStateAction({
+      key: TURN_SLOT_SETTINGS_KEY,
+      label: "Save agent turn settings",
+      run: () => api.setTurnSlotSettings(settings),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleSetIntegratedTerminalShell = (shellPath: string) => {

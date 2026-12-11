@@ -968,7 +968,7 @@ export default function App() {
         <SecondarySurfaces
           api={api}
           snapshot={snapshot}
-          setSnapshot={setSnapshot}
+          {...{ setSnapshot, runStateAction }}
           activeView={secondarySurfaceView}
           rootWorkspaceOptions={rootWorkspaceOptions}
           settingsSection={settingsSection}
@@ -1060,7 +1060,7 @@ export default function App() {
           <TurnWaitChip
             session={snapshot.activeView === "threads" ? selectedSession : undefined}
             workspaceId={selectedWorkspace?.id}
-            {...{ api, setSnapshot }}
+            {...{ api, runStateAction }}
           />
           {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (

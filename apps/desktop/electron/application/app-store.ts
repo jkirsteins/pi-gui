@@ -1673,12 +1673,14 @@ export class DesktopAppStore {
     if (options.dropNotice) {
       await this.orchestrationOwner.dropChildNotice(sessionRef);
     }
+    // A start still waiting at the turn gate is dropped, so it never reaches the thread.
+    const withdrew = this.turnGate.withdraw(sessionKey(sessionRef));
     const session = this.sessionFromState(sessionRef);
     if (
       !session ||
       (session.status !== "running" && this.getQueuedComposerMessages(sessionRef).length === 0)
     ) {
-      return false;
+      return withdrew;
     }
     await this.conversationOwner.cancelCurrentRun(sessionRef);
     return true;

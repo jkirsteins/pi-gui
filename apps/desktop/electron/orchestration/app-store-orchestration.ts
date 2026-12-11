@@ -146,6 +146,7 @@ interface OrchestrationOwnerHost {
     options?: {
       readonly deliverAs?: "steer" | "followUp";
       readonly allowCommands?: boolean;
+      readonly startedBy?: "user";
       readonly onHeld?: () => void;
     },
   ): Promise<DesktopAppState>;
@@ -551,9 +552,11 @@ async function sendChildThreadFollowUp(
     return store.withError("Child thread session is no longer available.");
   }
 
+  // The person's own follow-up: it does not wait at the turn gate, but it is not a composer submit.
   await store.submitComposerToSession(childRef, text, [], {
     deliverAs: "followUp",
     allowCommands: false,
+    startedBy: "user",
   });
   updateChildSupervisionLoop(
     store,
@@ -1950,7 +1953,7 @@ function isFinalThreadToolDetails(details: Record<string, unknown>): boolean {
     return Array.isArray(details.messages);
   }
   if (details.action === sendMessageToThreadAction) {
-    return details.status === "queued" || details.status === "sent";
+    return details.status === "queued" || details.status === "sent" || details.status === "waiting";
   }
   return false;
 }

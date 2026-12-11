@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { validateTurnSlotSettings, type TurnSlotSettings } from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
+import { formatLoadMark } from "./load-mark";
+import { TURN_SLOT_SETTINGS_KEY } from "../../app/actions/action-keys";
+import { ActionErrorAlert } from "../../app/actions/action-feedback";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
@@ -14,8 +18,8 @@ type NumberField = "cap" | "pauseAbove" | "resumeBelow" | "resumeAfterSeconds";
 function draftsOf(settings: TurnSlotSettings): Record<NumberField, string> {
   return {
     cap: String(settings.cap),
-    pauseAbove: settings.pauseAbove.toFixed(1),
-    resumeBelow: settings.resumeBelow.toFixed(1),
+    pauseAbove: formatLoadMark(settings.pauseAbove),
+    resumeBelow: formatLoadMark(settings.resumeBelow),
     resumeAfterSeconds: String(settings.resumeAfterSeconds),
   };
 }
@@ -25,6 +29,7 @@ export function SettingsTurnsSection({
   onSetTurnSlotSettings,
 }: SettingsTurnsSectionProps) {
   const { t } = useTranslation();
+  const saveStatuses = useActionStatuses([TURN_SLOT_SETTINGS_KEY]);
   const [drafts, setDrafts] = useState(() => draftsOf(settings));
   const [error, setError] = useState<{ field: NumberField; message: string } | undefined>();
 
@@ -86,6 +91,7 @@ export function SettingsTurnsSection({
   return (
     <>
       <SettingsGroup title={t("settings.turns.groupLimit")}>
+        <ActionErrorAlert statuses={saveStatuses} />
         <SettingsRow
           title={t("settings.turns.cap.title")}
           description={t("settings.turns.cap.description")}
