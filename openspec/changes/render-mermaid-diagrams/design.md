@@ -32,12 +32,7 @@
 
 ### 3. Only closed fences render
 
-A remark plugin, `remarkMermaidFences`, runs after remark-gfm. For each mdast `code` node with `lang === "mermaid"`, it takes the node's raw source from the file (`String(file.value).slice(start.offset, end.offset)`). The fence is closed when:
-
-- the raw text has more than one line, and
-- its last line, after removing leading spaces and `>` characters (blockquotes), is made only of the opening fence character (backtick or tilde), at least as many as the opening run.
-
-The opening run is the first match of `/^ {0,3}(`{3,}|~{3,})/` on the raw text. The plugin then sets `node.data.hProperties.dataMermaid` to `"closed"` or `"open"`. mdast-util-to-hast puts `hProperties` on the `<code>` element (spike 3).
+A remark plugin, `remarkMermaidFences` (in `mermaid-fences.ts`), runs after remark-gfm. It asks the parser whether a fence was closed, instead of re-reading the raw text. It adds a mdast-util-from-markdown extension with an `exit` handler for the micromark token `codeFencedFenceSequence`. The handler runs for the opening and the closing fence sequence. `this.data.flowCodeInside` is `true` only for the closing one. The handler then records the `code` node on top of `this.stack` as closed. So the result follows micromark's own rules for containers, indents, tabs and newlines. (Review fix round 1 replaced a text-based check, which got 5 of the reviewer's 12 cases wrong. See spike 8.) For each mdast `code` node with `lang === "mermaid"`, the plugin then sets `node.data.hProperties.dataMermaid` to `"closed"` or `"open"`. mdast-util-to-hast puts `hProperties` on the `<code>` element (spike 3).
 
 `markdownComponents()` gets a `pre` override. When the hast `pre` node's first child is a `code` element whose `properties.dataMermaid` is `"closed"`, it renders `<MermaidBlock source={...} />` with the code text without its trailing newline. Otherwise it renders `<pre>{children}</pre>` as today.
 
@@ -57,8 +52,9 @@ In an effect on `[source, theme]` (`theme` is `"dark"` when `useActiveTheme().va
 
 1. Load mermaid (decision 2).
 2. Call `mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme, ...NO_MAX_WIDTH })`. `NO_MAX_WIDTH` sets `{ useMaxWidth: false }` for `flowchart`, `sequence`, `state`, `class`, `er`, `gantt`, `journey`, `pie`, `mindmap`, `gitGraph`, `timeline`, `requirement`, `c4`, `quadrantChart`, `xyChart`, `sankey`, `block`, `packet` and `architecture`.
-3. `await mermaid.parse(source)`. On error, set `error` with the first line of the error message and stop. Parsing first matters: a failed `render` leaves a stray element in `document.body` (spike 4).
-4. `const { svg } = await mermaid.render(id, source)`. `id` is `"mermaid-" + useId()` with every character outside `[A-Za-z0-9_-]` removed, plus a counter so a re-render gets a fresh id. On error, set `error` as in step 3.
+   It also passes `secure` with mermaid's six default secure keys plus `theme`, `themeVariables`, `themeCSS`, `darkMode`, `useMaxWidth` and `dompurifyConfig`. Mermaid removes secure keys from frontmatter and `%%{init}%%` config at every nesting level, so a diagram cannot change the theme, the size or the sanitizer (spike 8).
+3. `await mermaid.parse(source)`. On error, set `error` with the first line of the error message and stop. Parsing first avoids render work for sources that cannot draw.
+4. `const { svg } = await mermaid.render(id, source)`, inside `try ... finally`. The `finally` removes `#d<id>`, the temporary element mermaid leaves in `document.body` when a render fails after a successful parse (spike 4, spike 8). `id` is `"mermaid-" + useId()` with every character outside `[A-Za-z0-9_-]` removed, plus a counter so a re-render gets a fresh id. On error, set `error` as in step 3.
 5. Set `diagram`. Ignore the result when the effect was cleaned up meanwhile.
 
 `mermaid.initialize` is global, but mermaid queues renders, and all blocks use the same theme at a time, so blocks do not fight.
@@ -117,6 +113,10 @@ All spikes ran outside the worktree in `/tmp/mermaid-spike`.
 4. **Invalid source.** `mermaid.render` on `flowchart TD\n A-->` rejected with "Parse error on line 3: ..." and left an element `#d<id>` in `document.body`. Calling `mermaid.parse` first rejected with the same error and left nothing. A partial source (`flowchart TD\n A[Sta`) also fails to parse, which is why only closed fences render.
 5. **Size and theme.** Default config: `width="100%"` and `style="max-width: 5928px"` for a 30-node left-to-right chain. With `useMaxWidth: false`: fixed `width` and `height` for flowchart, sequence, state, class and ER. Node fill is `#ECECFF` with `theme: "default"` and `#1f2020` with `theme: "dark"`.
 6. **Prompt rule.** With pi-coding-agent 1.8.0, `normalizeBuildSystemPromptOptions` on the base options, a push to `promptGuidelines`, then `buildSystemPrompt`: the rule appears as the first item of `<rules>`, and the base options stay unchanged.
+
+7. **Fence detection from parser tokens (review fix round 1).** `/tmp/mermaid-fix-spike/fences2.mjs`: the `codeFencedFenceSequence` exit handler gave the expected open or closed result for 16 cases. These cover CR, CRLF, quotes, nested quotes with tabs, lists with tabs, an over-indented fence, longer and shorter fences, two blocks, and a quote that ends early. The old text check failed 5 of the reviewer's 12.
+8. **Config overrides and render failure (review fix round 1).** `/tmp/mermaid-spike/run7.cjs` in Electron 37, dark theme. With mermaid's default `secure` list, frontmatter `theme: default` gave fill `#ECECFF`, an init `theme: forest` gave `#cde498`, and `useMaxWidth: true` in frontmatter or init gave `width="100%"`. With the extended list, both fills were `#1f2020`, and the widths were fixed (5928 for the flowchart, 450 for the sequence diagram). A flowchart with `classDef 1 fill:red` passed `parse`, failed in `render`, and left `#dm10` in the body.
+9. **Remote images (review finding 2, refuted).** `/tmp/mermaid-spike/run6.cjs`: a node `A@{ img: "http://127.0.0.1:4791/..." }` made a request, and a `themeCSS` `@import` did not. Markdown images in the same transcript already load remote URLs on open (react-markdown renders `![x](https://...)` as `<img>`, and main has no `webRequest` filter). So diagrams add no new exposure. A transcript-wide remote-load policy belongs in the backlog.
 
 ## Risks / Trade-offs
 

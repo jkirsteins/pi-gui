@@ -2,49 +2,12 @@ import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MermaidBlock } from "./mermaid-block";
+import { remarkMermaidFences } from "./mermaid-fences";
 import {
   remarkWorkspaceFileLines,
   workspaceFileLineFromAnchorProps,
   type WorkspaceFileLine,
 } from "./workspace-file-line";
-
-interface MermaidNode {
-  type: string;
-  lang?: string | null;
-  children?: MermaidNode[];
-  position?: { start: { offset?: number }; end: { offset?: number } };
-  data?: { hProperties?: Record<string, string> };
-}
-
-function isClosedFence(raw: string): boolean {
-  const opening = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
-  const lines = raw.split("\n");
-  if (!opening || lines.length < 2) return false;
-  const last = (lines[lines.length - 1] ?? "").replace(/^[ >]+/, "").trimEnd();
-  return last.length >= opening.length && last === opening[0]!.repeat(last.length);
-}
-
-// Marks each mermaid fence closed or open, so a streaming message only renders a
-// diagram once its closing fence arrived.
-function remarkMermaidFences() {
-  return (tree: MermaidNode, file: { value?: unknown }) => {
-    const source = String(file.value ?? "");
-    const visit = (node: MermaidNode): void => {
-      if (node.type === "code" && node.lang === "mermaid") {
-        const start = node.position?.start.offset;
-        const end = node.position?.end.offset;
-        const closed =
-          start !== undefined && end !== undefined && isClosedFence(source.slice(start, end));
-        node.data = {
-          ...node.data,
-          hProperties: { ...node.data?.hProperties, dataMermaid: closed ? "closed" : "open" },
-        };
-      }
-      node.children?.forEach(visit);
-    };
-    visit(tree);
-  };
-}
 
 const REMARK_PLUGINS = [remarkGfm, remarkMermaidFences];
 

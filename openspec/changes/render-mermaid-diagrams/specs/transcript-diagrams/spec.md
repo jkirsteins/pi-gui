@@ -40,12 +40,12 @@ The system SHALL render a fenced code block with the language `mermaid` as an SV
 
 ### Requirement: Invalid and incomplete mermaid source shows as source
 
-The system SHALL show a mermaid block whose source does not parse as its source plus one short error line, and SHALL render the rest of the message as usual. While a mermaid block's closing fence is missing, as during streaming, the system SHALL show the block as an ordinary code block with no error, and SHALL render the diagram once the closing fence arrives.
+The system SHALL show a mermaid block whose source does not parse, or parses but fails to render, as its source plus one short error line, and SHALL render the rest of the message as usual. While a mermaid block's closing fence is missing, as during streaming, the system SHALL show the block as an ordinary code block with no error, and SHALL render the diagram once the closing fence arrives.
 
 #### Scenario: Invalid mermaid shows its source and a short error
 
-- **WHEN** a thread holds an assistant message with a closed `mermaid` block `flowchart TD` / `A-->`, followed by a paragraph "After the diagram"
-- **THEN** the block has `data-state="error"`, shows its source in `pre > code`, and shows one line that starts with "Diagram could not be rendered:"
+- **WHEN** a thread holds an assistant message with two closed `mermaid` blocks, followed by a paragraph "After the diagram": the first is `flowchart TD` / `A-->`, which does not parse; the second is `flowchart TD` / `A[Start] --> B[Done]` / `classDef 1 fill:red` / `class A 1`, which parses but fails to render
+- **THEN** each block has `data-state="error"`, shows its whole source as the exact text of its `pre > code`, and shows one visible error element whose text is a single line that starts with "Diagram could not be rendered: " followed by a non-empty message
 - **AND** the paragraph "After the diagram" shows, and the page has no element whose id starts with `dmermaid-`
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/mermaid-diagrams.spec.ts -g "invalid mermaid shows its source and a short error"`
 
@@ -85,7 +85,20 @@ The system SHALL render diagrams with Mermaid's `default` theme when the app the
 - **WHEN** a thread holds an assistant message with a closed `mermaid` block `flowchart LR` that chains 30 nodes labelled "Node number 0" to "Node number 30"
 - **THEN** the `svg` is wider than the message content, and the `.message__mermaid-diagram` element's right edge is inside the message content
 - **AND** that element has `scrollWidth` greater than `clientWidth`, and the transcript has `scrollWidth` no greater than `clientWidth`
+- **AND** a horizontal mouse wheel over that element moves its `scrollLeft` above 0
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/mermaid-diagrams.spec.ts -g "a wide diagram scrolls inside the message column"`
+
+### Requirement: Diagram source cannot override the theme or the size
+
+Configuration inside the diagram source (YAML frontmatter or a `%%{init}%%` directive) SHALL NOT change the theme, the theme's colours or the size.
+
+#### Scenario: Diagram config cannot change the theme or the size
+
+- **WHEN** the app theme is dark, and a thread holds an assistant message with three closed `mermaid` blocks: a plain flowchart `A[Start] --> B[Done]`; the same flowchart with frontmatter `config: { theme: default, themeVariables: { primaryColor: "#ff0000" } }`; and the 30-node `flowchart LR` chain from the wide diagram scenario with frontmatter `config: { flowchart: { useMaxWidth: true } }`
+- **THEN** all three blocks have `data-state="diagram"` and `data-theme="dark"`
+- **AND** the computed `fill` of the first node shape is the same in the first and second blocks
+- **AND** the third block's `svg` has a numeric `width` attribute and is wider than the message content
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/mermaid-diagrams.spec.ts -g "diagram config cannot change the theme or the size"`
 
 ### Requirement: The model is told to draw diagrams in mermaid
 
