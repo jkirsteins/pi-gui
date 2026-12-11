@@ -123,7 +123,7 @@ Tasks R1.3, R1.4 and R1.5 implement scenario wording that changed in this round:
 
 - [x] R1.10 (finding 11) In "the system prompt tells the model to draw diagrams in mermaid", replace the `toContain` check. Split `rules` on `\n`, then trim each line and drop empty lines. Assert that the resulting array contains the exact element `` `- ${MERMAID_DIAGRAM_GUIDELINE}` `` with `expect(lines).toContain(...)`, which compares array elements with `===`. Then assert that no other line contains `MERMAID_DIAGRAM_GUIDELINE` as a substring: `lines.filter((line) => line.includes(MERMAID_DIAGRAM_GUIDELINE))` has length 1.
 
-- [ ] R1.11 Run `pnpm check`, the unit test from R1.1, and the whole `apps/desktop/tests/core/mermaid-diagrams.spec.ts` and `apps/desktop/tests/core/message-markdown.spec.ts`. Commit and push.
+- [x] R1.11 Run `pnpm check`, the unit test from R1.1, and the whole `apps/desktop/tests/core/mermaid-diagrams.spec.ts` and `apps/desktop/tests/core/message-markdown.spec.ts`. Commit and push.
 
 Refuted:
 
