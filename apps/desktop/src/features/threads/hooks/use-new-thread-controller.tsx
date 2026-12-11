@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type Dispatch,
   type DragEvent,
   type KeyboardEvent,
   type SetStateAction,
@@ -22,6 +21,14 @@ import {
 } from "../../../../contracts/desktop-state";
 import { acceptComposerAttachments } from "../../../../contracts/composer-attachments";
 import { updateSnapshot } from "../../../app/desktop-app-state";
+import { newThreadStartKey } from "../../../app/actions/action-keys";
+import {
+  dismissAction,
+  logUnexpectedActionError,
+  usePendingKeys,
+  useStateActionRunner,
+  type StateActionDeps,
+} from "../../../app/actions/use-desktop-actions";
 import type { SwitchView } from "../../../app/actions/view-switch";
 import {
   extractFilesFromDataTransfer,
@@ -42,7 +49,8 @@ import { showsTaskKindChoice, type TaskKind } from "../task-kind-choice";
 interface UseNewThreadControllerParams {
   readonly api: PiDesktopApi | undefined;
   readonly snapshot: DesktopAppState | null;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
+  /** The app's state and optimistic updates, for the start action's runner. */
+  readonly desktop: StateActionDeps;
   readonly rootWorkspace: WorkspaceRecord | undefined;
   readonly rootWorkspaceOptions: readonly WorkspaceRecord[];
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
@@ -56,7 +64,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const {
     api,
     snapshot,
-    setSnapshot,
+    desktop,
     rootWorkspace,
     rootWorkspaceOptions,
     visibleWorkspaces,
@@ -65,6 +73,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     switchView,
     flushComposerDraft,
   } = params;
+  const setSnapshot = desktop.setSnapshot;
+  const runStateAction = useStateActionRunner(desktop);
 
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState("");
   const [rootWorkspaceId, setRootWorkspaceId] = useState("");
@@ -183,7 +193,6 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   // Each fresh New thread surface gets a generation, so a start still in flight from an
   // earlier surface neither blocks nor clears what the user types into this one.
   const surfaceGenerationRef = useRef(0);
-  const startingGenerationRef = useRef<number | undefined>(undefined);
   const resetSurface = useCallback(
     (workspaceId?: string) => {
       surfaceGenerationRef.current += 1;
@@ -306,9 +315,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     // The prompt clears only once the thread exists, so a second Enter or click before
     // then would otherwise start the same thread again (a worktree start takes seconds).
     const generation = surfaceGenerationRef.current;
-    if (!api || startingGenerationRef.current === generation) {
-      return;
-    }
+    if (!api) return;
     if (!rootWorkspaceId || (!prompt.trim() && attachments.length === 0)) {
       return;
     }
@@ -342,12 +349,17 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       thinkingLevel: resolvedThinkingLevel,
       ...(Object.keys(flags).length > 0 ? { extensionFlags: flags } : {}),
     };
-    startingGenerationRef.current = generation;
-    void updateSnapshot(setSnapshot, () => api.startThread(input))
-      .then(() => {
-        if (surfaceGenerationRef.current !== generation) {
+    const key = newThreadStartKey(generation);
+    void runStateAction({ key, label: "Starting thread...", run: () => api.startThread(input) })
+      .then((outcome) => {
+        if (outcome.kind === "skipped") return;
+        if (outcome.kind === "failed") {
+          // The thread did not open: keep what the user typed and show why next to it.
+          dismissAction(key);
+          setComposerError(outcome.error);
           return;
         }
+        if (surfaceGenerationRef.current !== generation) return;
         setPrompt("");
         setAttachments([]);
         setProvider(undefined);
@@ -357,14 +369,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         setTaskKind("spec");
         setEnvironment("worktree");
       })
-      .catch((error: unknown) => {
-        setComposerError(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        if (startingGenerationRef.current === generation) {
-          startingGenerationRef.current = undefined;
-        }
-      });
+      .catch(logUnexpectedActionError);
   }, [
     api,
     attachments,
@@ -376,7 +381,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     resolvedProvider,
     resolvedThinkingLevel,
     rootWorkspaceId,
-    setSnapshot,
+    runStateAction,
     taskKind,
     taskKindChoiceShown,
   ]);
@@ -489,9 +494,17 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     previousActiveViewRef.current = snapshot.activeView;
   }, [selectedWorkspace?.id, snapshot]);
 
+  const startKey = newThreadStartKey(surfaceGenerationRef.current);
+  const starting = usePendingKeys([startKey]).has(startKey);
+  const submitControls = useMemo(
+    () => ({ onSubmit: startThread, starting }),
+    [startThread, starting],
+  );
+
   return useMemo(
     () => ({
       composerRef,
+      submitControls,
       workspace,
       runtime,
       rootWorkspaceId,
@@ -526,6 +539,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setComposerError,
     }),
     [
+      submitControls,
       workspace,
       runtime,
       rootWorkspaceId,

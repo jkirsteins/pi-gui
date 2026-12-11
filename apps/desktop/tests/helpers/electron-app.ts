@@ -59,7 +59,7 @@ const APP_EXIT_TIMEOUT_MS = 30_000;
 // is left. On a heavily loaded machine that alone was measured at up to about 40 s (exit code 0),
 // so it gets this much longer before the app counts as stuck.
 const APP_TEARDOWN_GRACE_MS = 90_000;
-const WILL_QUIT_MARKER = "[test quit] will-quit";
+export const WILL_QUIT_MARKER = "[test quit] will-quit";
 const APP_OUTPUT_TAIL_LINES = 40;
 const REAL_AUTH_SOURCE_DIR_ENV_VAR = "PI_APP_REAL_AUTH_SOURCE_DIR";
 const REQUIRED_REAL_AUTH_FILES = ["auth.json"] as const;
@@ -2126,8 +2126,29 @@ export async function startThreadFromSurface(
   }
   await expect(startButton).toBeEnabled({ timeout: 15_000 });
   await startButton.click();
-  await expect(window.getByTestId("composer")).toBeVisible({ timeout: 15_000 });
-  await expect(window.getByTestId("composer")).toBeFocused({ timeout: 15_000 });
+  const pending = window.getByRole("button", { name: "Starting thread...", exact: true });
+  const composer = window.getByTestId("composer");
+  const startError = window.getByTestId("composer-error-banner");
+  // A registered click shows the start as pending, opens the thread, or shows why it failed.
+  await expect(
+    pending.or(composer).or(startError),
+    "The Start thread click did not register: the button never showed the start as pending",
+  ).toBeVisible();
+  try {
+    await expect(composer.or(startError)).toBeVisible({ timeout: 15_000 });
+  } catch (error) {
+    if (await pending.isVisible()) {
+      throw new Error(
+        "The thread start is still in progress 15 s after clicking Start thread (the button still reads Starting thread...)",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+  if (!(await composer.isVisible())) {
+    throw new Error(`The thread start failed: ${(await startError.innerText()).trim()}`);
+  }
+  await expect(composer).toBeFocused({ timeout: 15_000 });
 }
 
 export async function startThreadViaIpc(
