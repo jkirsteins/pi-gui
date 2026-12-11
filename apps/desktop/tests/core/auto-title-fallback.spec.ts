@@ -96,10 +96,9 @@ async function launchWithExtensionProvider(options: { readonly fallbackHasCreden
     stderr,
     titleServer,
     close: async () => {
-      // Servers first: with open connections to them the app does not finish quitting.
+      await harness.close();
       await threadServer.close();
       await titleServer.close();
-      await harness.close();
     },
   };
 }
