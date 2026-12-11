@@ -34,6 +34,7 @@
 Source: the reviewer's 3 BLOCKING findings on PR #90 at `183f972f`. All 3 are accepted. No scenario's WHEN or THEN text changes, and no `Verified by` command changes. Only the tests and helpers that prove the scenarios change.
 
 Spike record. The spike ran in a throwaway worktree `/tmp/spike-204-1r` at `183f972f` with the helpers below. It ran on macOS and on Linux (Docker `node:22-bookworm`, Xvfb and openbox, as CI runs). Temporary mutants in main were turned on by environment variables. Results were the same on both systems:
+
 - Correct code: the new image tests saw 1 send from main, 0 key presses reaching the page, 0 DOM paste events and 1 chip. The new text test saw 0 image sends and 1 key press reaching the page. The tests passed 6 of 6 on macOS and 9 of 9 on Linux.
 - Mutant "dup-late" (main sends a second attachment 1.2 s after the key): both image tests failed with 2 sends and 2 chips. Today's tests pass this mutant.
 - Mutant "text-cancel" (main cancels Cmd/Ctrl+V when the clipboard has no image): the text test failed with "Expected: 1, Received: 0" key presses reaching the page. Today's test passes this mutant.
@@ -117,17 +118,26 @@ Electron test apps on one machine (macOS) or one display (Linux Xvfb) share one 
       globalThis.addEventListener(
         "keydown",
         (event) => {
-          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") probe.keyDowns += 1;
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v")
+            probe.keyDowns += 1;
         },
         true,
       );
-      globalThis.addEventListener("paste", () => { probe.pastes += 1; }, true);
+      globalThis.addEventListener(
+        "paste",
+        () => {
+          probe.pastes += 1;
+        },
+        true,
+      );
     });
   }
 
   async function readRendererPasteProbe(page: Page): Promise<{ keyDowns: number; pastes: number }> {
     return page.evaluate(
-      () => (globalThis as unknown as { __piPasteProbe: { keyDowns: number; pastes: number } }).__piPasteProbe,
+      () =>
+        (globalThis as unknown as { __piPasteProbe: { keyDowns: number; pastes: number } })
+          .__piPasteProbe,
     );
   }
 
@@ -149,7 +159,8 @@ Electron test apps on one machine (macOS) or one display (Linux Xvfb) share one 
         };
         if ("image" in content) {
           const image = nativeImage.createFromDataURL(`data:image/png;base64,${content.image}`);
-          if (image.isEmpty()) throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
+          if (image.isEmpty())
+            throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
           clipboard.writeImage(image);
         } else {
           clipboard.writeText(content.text);
@@ -181,7 +192,9 @@ Electron test apps on one machine (macOS) or one display (Linux Xvfb) share one 
   await installRendererPasteProbe(window);
   return withDesktopClipboard(async () => {
     await writeClipboardAndSendPasteShortcut(harness, { image: TINY_PNG_BASE64 });
-    await expect(window.getByRole("button", { name: "View pasted-image.png" }).first()).toBeVisible();
+    await expect(
+      window.getByRole("button", { name: "View pasted-image.png" }).first(),
+    ).toBeVisible();
     await window.waitForTimeout(PASTE_SETTLE_MS);
     const renderer = await readRendererPasteProbe(window);
     return {
@@ -238,9 +251,9 @@ Electron test apps on one machine (macOS) or one display (Linux Xvfb) share one 
   - `transcript-annotations.spec.ts`: from `clipboard.writeText("")` (line 330) through the `clipboard.readText()` poll `toBe("official admission record")`, and from `clipboard.writeText("")` (line 510) through `const copied = ... readText()`. Declare `copied` outside the lock (`let copied = ""`).
   - `thread-menu.spec.ts`: from the "Copy session ID" click through the `navigator.clipboard.readText()` poll.
 
-- [ ] R1.8 Prove that each new check fails on a broken build, then revert each mutant. Commit no mutant.
+- [x] R1.8 Prove that each new check fails on a broken build, then revert each mutant. Commit no mutant.
   - In `before-input-event` (`apps/desktop/electron/main.ts`), after `window.webContents.send(desktopIpc.clipboardImagePasted, clipboardImage);`, temporarily add `if (clipboardImage.ok) setTimeout(() => window.webContents.send(desktopIpc.clipboardImagePasted, { ...clipboardImage, attachment: { ...clipboardImage.attachment, id: randomUUID() } }), 1200);`. Both "paste shortcut attaches ..." `Verified by` commands must fail with `mainImageSends: 2`.
   - Temporarily add, just before the existing `if (platformModifier && !input.shift && lowerKey === "v")` block, `if (platformModifier && !input.shift && lowerKey === "v" && !readClipboardImageAttachment().ok) { event.preventDefault(); return; }`. The text scenario's `Verified by` command must fail at the `keyDowns` poll.
   - Revert both mutants and rerun all 6 `clipboard-image-paste` `Verified by` commands. All pass.
 
-- [ ] R1.9 Run `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/integrated-terminal.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/thread-menu.spec.ts --workers=3` with `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background`. All pass. Then run `pnpm check`; it passes. Report both results, then commit and push.
+- [x] R1.9 Run `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/integrated-terminal.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/thread-menu.spec.ts --workers=3` with `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background`. All pass. Then run `pnpm check`; it passes. Report both results, then commit and push.
