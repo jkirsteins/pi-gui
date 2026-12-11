@@ -124,11 +124,11 @@ test("in a Plan task the designer may edit the plan file and nothing else in the
   assert.equal(editAllowed("design", "/repo/wt/src/a.ts", root, "designer", "plan"), false);
 });
 
-test("after approval the designer may not edit the change's specs but may write a fix plan", () => {
+test("after approval the designer may edit the change's specs only in review, and may always write a fix plan", () => {
   const spec = "/repo/wt/openspec/changes/x/specs/a/spec.md";
   const stages = ["discuss", "design", "build", "pr", "review", "monitor", "done"] as const;
   for (const stage of stages) {
-    const frozen = stage !== "discuss" && stage !== "design";
+    const frozen = !["discuss", "design", "review"].includes(stage);
     assert.equal(editAllowed(stage, spec, root, "designer"), !frozen, stage);
     if (!frozen) continue;
     assert.equal(
@@ -157,5 +157,18 @@ test("after approval the designer may not edit the change's specs but may write 
   }
   for (const role of ["implementer", "reviewer", "babysitter", undefined] as const) {
     assert.equal(editAllowed("review", spec, root, role), true, String(role));
+  }
+});
+
+test("the check ledger can never be edited directly, at any stage", () => {
+  const stages = ["discuss", "design", "build", "pr", "review", "monitor", "done"] as const;
+  for (const stage of stages) {
+    for (const role of ALL_ROLES) {
+      assert.equal(
+        editAllowed(stage, "/repo/wt/.pi/task/checks.json", root, role),
+        false,
+        `${stage} ${String(role)}`,
+      );
+    }
   }
 });
