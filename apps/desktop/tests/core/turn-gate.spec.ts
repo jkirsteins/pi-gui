@@ -944,3 +944,62 @@ test("stopping a parent drops its child's start waiting at the gate", async () =
     await rig.close();
   }
 });
+
+test("two refused settings keep their own errors across an unrelated save", async () => {
+  test.setTimeout(120_000);
+  const rig = await startRig(() => undefined);
+  try {
+    await rig.window.getByRole("button", { name: "Settings", exact: true }).click();
+    await rig.window.getByRole("button", { name: "Agent turns", exact: true }).click();
+    const surface = rig.window.getByTestId("settings-surface");
+    const row = (label: string) =>
+      surface.locator(".settings-row__field", {
+        has: rig.window.getByLabel(label, { exact: true }),
+      });
+    const input = (label: string) => surface.getByLabel(label, { exact: true });
+    const mark = "Resume below must be lower than Pause above";
+    const cap = "Turns at once must be a whole number from 1 to 50";
+
+    await input("Resume below").fill("2.87");
+    await input("Resume below").press("Enter");
+    await expect(row("Resume below").getByRole("alert")).toHaveText(mark);
+
+    await input("Turns at once").fill("0");
+    await input("Turns at once").press("Enter");
+    await expect(row("Turns at once").getByRole("alert")).toHaveText(cap);
+    await expect(row("Resume below").getByRole("alert")).toHaveText(mark);
+
+    await input("Resume after").fill("30");
+    await input("Resume after").press("Enter");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).turnSlotSettings.resumeAfterSeconds)
+      .toBe(30);
+
+    // Only the refresh effect can uncheck this switch, so the refresh has reached the page.
+    await rig.window.evaluate(async () => {
+      await globalThis.window.piApp?.setTurnSlotSettings({ capEnabled: false });
+    });
+    await expect(surface.getByRole("switch", { name: "Limit turns at once" })).not.toBeChecked();
+
+    await expect(input("Resume below")).toHaveValue("2.87");
+    await expect(row("Resume below").getByRole("alert")).toHaveText(mark);
+    await expect(input("Turns at once")).toHaveValue("0");
+    await expect(row("Turns at once").getByRole("alert")).toHaveText(cap);
+    await expect(input("Resume after")).toHaveValue("30");
+    await expect(row("Resume after").getByRole("alert")).toHaveCount(0);
+    const settings = (await getDesktopState(rig.window)).turnSlotSettings;
+    expect(settings.resumeBelow).toBe(1.5);
+    expect(settings.cap).toBe(5);
+
+    await input("Resume below").fill("1.2");
+    await input("Resume below").press("Enter");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).turnSlotSettings.resumeBelow)
+      .toBe(1.2);
+    await expect(row("Resume below").getByRole("alert")).toHaveCount(0);
+    await expect(row("Turns at once").getByRole("alert")).toHaveText(cap);
+    await expect(input("Turns at once")).toHaveValue("0");
+  } finally {
+    await rig.close();
+  }
+});

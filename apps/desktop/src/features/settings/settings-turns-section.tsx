@@ -24,21 +24,31 @@ function draftsOf(settings: TurnSlotSettings): Record<NumberField, string> {
   };
 }
 
+const NUMBER_FIELDS = ["cap", "pauseAbove", "resumeBelow", "resumeAfterSeconds"] as const;
+
+// Each field's text and its refusal live together, so a kept refused value always shows why.
+interface FieldState {
+  readonly draft: string;
+  readonly edited: boolean;
+  readonly error?: string;
+}
+
+function fieldsOf(settings: TurnSlotSettings): Record<NumberField, FieldState> {
+  const drafts = draftsOf(settings);
+  return Object.fromEntries(
+    NUMBER_FIELDS.map((field) => [field, { draft: drafts[field], edited: false }]),
+  ) as Record<NumberField, FieldState>;
+}
+
 export function SettingsTurnsSection({
   settings,
   onSetTurnSlotSettings,
 }: SettingsTurnsSectionProps) {
   const { t } = useTranslation();
   const saveStatuses = useActionStatuses([TURN_SLOT_SETTINGS_KEY]);
-  const [drafts, setDrafts] = useState(() => draftsOf(settings));
-  const [error, setErrorState] = useState<{ field: NumberField; message: string } | undefined>();
-  const errorField = useRef<NumberField | undefined>(undefined);
-  // Fields whose text the user changed and has not saved; a refresh keeps their text.
-  const edited = useRef(new Set<NumberField>());
-  const setError = (next: { field: NumberField; message: string } | undefined) => {
-    errorField.current = next?.field;
-    setErrorState(next);
-  };
+  const [fields, setFields] = useState<Record<NumberField, FieldState>>(() => fieldsOf(settings));
+  const setField = (field: NumberField, next: FieldState) =>
+    setFields((current) => ({ ...current, [field]: next }));
 
   // The settings with this page's own changes, for checking an edit against the other fields.
   // Each change is sent alone and main merges it, so an older answer cannot undo another change.
@@ -50,11 +60,11 @@ export function SettingsTurnsSection({
     // A state answered while a save is still on its way may be older than what was sent.
     if (saving) return;
     latest.current = settings;
-    // An answer must not erase text being typed or a refused value (its message stays until the
-    // field changes).
-    setDrafts((current) => {
-      const next = draftsOf(settings);
-      for (const field of edited.current) next[field] = current[field];
+    // An answer must not erase text being typed or a refused value: a kept field keeps its text
+    // and its message as one object.
+    setFields((current) => {
+      const next = fieldsOf(settings);
+      for (const field of NUMBER_FIELDS) if (current[field].edited) next[field] = current[field];
       return next;
     });
   }, [settingsValue, saving]);
@@ -68,18 +78,15 @@ export function SettingsTurnsSection({
   const commit = (field: NumberField, raw: string) => {
     const candidate = { ...latest.current, [field]: Number(raw) } as TurnSlotSettings;
     if (candidate[field] === latest.current[field]) {
-      edited.current.delete(field);
-      setDrafts(draftsOf(latest.current));
-      setError(undefined);
+      setField(field, { draft: fieldsOf(latest.current)[field].draft, edited: false });
       return;
     }
     const problem = validateTurnSlotSettings(candidate);
     if (problem) {
-      setError({ field, message: problem });
+      setField(field, { draft: raw, edited: true, error: problem });
       return;
     }
-    setError(undefined);
-    edited.current.delete(field);
+    setField(field, { draft: raw, edited: false });
     send({ [field]: candidate[field] });
   };
 
@@ -91,12 +98,10 @@ export function SettingsTurnsSection({
         inputMode="decimal"
         spellCheck={false}
         type="text"
-        value={drafts[field]}
+        value={fields[field].draft}
         onBlur={(event) => commit(field, event.currentTarget.value)}
         onChange={(event) => {
-          edited.current.add(field);
-          if (errorField.current === field) setError(undefined);
-          setDrafts((current) => ({ ...current, [field]: event.target.value }));
+          setField(field, { draft: event.target.value, edited: true });
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
@@ -106,9 +111,9 @@ export function SettingsTurnsSection({
           }
         }}
       />
-      {error?.field === field ? (
+      {fields[field].error ? (
         <div className="settings-row__error" role="alert">
-          {error.message}
+          {fields[field].error}
         </div>
       ) : null}
     </div>
