@@ -49,7 +49,7 @@ const APP_EXIT_TIMEOUT_MS = 30_000;
 // is left. On a heavily loaded machine that alone was measured at up to about 40 s (exit code 0),
 // so it gets this much longer before the app counts as stuck.
 const APP_TEARDOWN_GRACE_MS = 90_000;
-const WILL_QUIT_MARKER = "[test quit] will-quit";
+export const WILL_QUIT_MARKER = "[test quit] will-quit";
 const APP_OUTPUT_TAIL_LINES = 40;
 const REAL_AUTH_SOURCE_DIR_ENV_VAR = "PI_APP_REAL_AUTH_SOURCE_DIR";
 const REQUIRED_REAL_AUTH_FILES = ["auth.json"] as const;

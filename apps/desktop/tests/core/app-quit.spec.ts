@@ -2,13 +2,30 @@ import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  WILL_QUIT_MARKER,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
   seedAgentDir,
   startThreadViaIpc,
+  type DesktopHarness,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
+
+/** Records the app's output and exit, so a test can tell a normal quit from a kill. */
+function watchQuit(harness: DesktopHarness): () => void {
+  // The process handle is gone once the harness has closed, so keep it now.
+  const appProcess = harness.electronApp.process();
+  const output: string[] = [];
+  appProcess.stderr?.on("data", (chunk: Buffer) => output.push(chunk.toString("utf8")));
+  return () => {
+    expect(output.join("")).toContain(WILL_QUIT_MARKER);
+    expect({ exitCode: appProcess.exitCode, signal: appProcess.signalCode }).toEqual({
+      exitCode: 0,
+      signal: null,
+    });
+  };
+}
 
 test("quitting with an open provider connection exits within 5 s", async () => {
   test.setTimeout(120_000);
@@ -48,6 +65,7 @@ test("quitting with an open provider connection exits within 5 s", async () => {
     scrubProviderEnv: true,
     testMode: "background",
   });
+  const expectNormalQuit = watchQuit(harness);
   let closed = false;
   try {
     const window = await harness.firstWindow();
@@ -62,6 +80,7 @@ test("quitting with an open provider connection exits within 5 s", async () => {
     closed = true;
     await harness.close();
     expect(Date.now() - started).toBeLessThan(5_000);
+    expectNormalQuit();
   } finally {
     if (!closed) await harness.close();
     await server.close();
@@ -76,6 +95,7 @@ test("quitting leaves no DIPS bounce-tracking database", async () => {
     initialWorkspaces: [workspace],
     testMode: "background",
   });
+  const expectNormalQuit = watchQuit(harness);
   let closed = false;
   try {
     await harness.firstWindow();
@@ -84,5 +104,6 @@ test("quitting leaves no DIPS bounce-tracking database", async () => {
   } finally {
     if (!closed) await harness.close();
   }
+  expectNormalQuit();
   expect((await readdir(userDataDir)).filter((name) => name.startsWith("DIPS"))).toEqual([]);
 });

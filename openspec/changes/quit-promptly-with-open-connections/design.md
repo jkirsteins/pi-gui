@@ -60,7 +60,8 @@ The harness keeps its 30 s limit up to `will-quit` and its 90 s grace after it. 
 ### Tests
 
 - New spec `apps/desktop/tests/core/app-quit.spec.ts` with two tests, one per scenario.
-- "quitting with an open provider connection exits within 5 s" proves the acceptance criterion directly: it checks that the scripted server has an open connection from the app, closes the app first, and requires exit within 5 s. It runs with `--repeat-each 8` on the default worker count. At normal load it passes on today's code too (S2), because the slowness needs heavy load. It guards against a future cause, such as a quit flush that waits on a provider request.
+- Both tests require a normal quit: the app emitted `will-quit`, the exit code is 0 and there is no exit signal. Without this, a process killed with SIGKILL passed both tests (review of PR #85). The `will-quit` check is needed as well as the exit code: a `process.exit(0)` before `will-quit` exits with code 0 (designer spike in `/tmp/task62-r1`).
+- "quitting with an open provider connection exits within 5 s" proves the acceptance criterion directly: it starts its thread from the New thread surface, checks that the scripted server has an open connection from the app, closes the app first, and requires a normal quit within 5 s. It runs with `--repeat-each 8` on the default worker count. At normal load it passes on today's code too (S2), because the slowness needs heavy load. It guards against a future cause, such as a quit flush that waits on a provider request.
 - "quitting leaves no DIPS bounce-tracking database" is the test that fails before the fix and does not depend on machine load.
 - The scripted server gets `openConnectionCount()`, so the first test can prove its precondition.
 - `auto-title-fallback.spec.ts` closes the app before its servers again. The workaround's reason (open connections hold up quit) is refuted by S3 and S4.
@@ -69,3 +70,67 @@ The harness keeps its 30 s limit up to `will-quit` and its 90 s grace after it. 
 
 - The 5 s bound can fail when many apps quit at once on a saturated machine. S8 run 1 shows DIPS-off quits up to 8.9 s with 16 apps quitting at load about 150. The spec runs at the default worker count (1 on macOS, 3 on local Linux, 2 per shard in CI), where quits took under 0.2 s (S2).
 - A user profile from an older version keeps its `DIPS` file. Chromium no longer opens it. It is a few KB and harmless.
+
+## Review fix round 1: the New thread start shows its progress
+
+### Why
+
+Review fix round 1 moved `app-quit.spec.ts` from `startThreadViaIpc` to `startThreadFromSurface`. In the designer's spikes, that helper failed 2 times in 40 runs. Each time, Playwright accepted the click on Start thread, but 15 s later the composer had not appeared. The prompt was still in place, no error showed, and the model chip had loaded. The user chose to fix this in TASK-62.
+
+### Spikes
+
+All spikes ran on a throwaway copy of the branch (`d8b761bd`) with extra logging:
+
+- every early return in the renderer's `startThread` (`use-new-thread-controller.tsx`);
+- in main, when the `startThread` IPC arrives, when its window queue lets it run, and when it is done;
+- every window state action that waits or runs over 1 s;
+- the spawn and ready time of every runtime process;
+- a 5 ms DOM probe of the Start thread button (enabled or disabled), the prompt, the model chip and the composer, plus every pointerdown and click.
+
+| #   | What ran                                                                                                                                 | Result                                                                                                                                                                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | 40 starts, 6 workers                                                                                                                     | 0 lost. All opened within 2.5 s.                                                                                                                                                                                        |
+| T2  | 2 x 48 starts, 12 workers (load about 150)                                                                                               | 0 lost. All opened within 3.8 s.                                                                                                                                                                                        |
+| T3  | 20 starts, 10 workers                                                                                                                    | 0 lost. All opened within 2.7 s.                                                                                                                                                                                        |
+| T4  | 40 starts, 1 worker, with 14 CPU burners and 3 `dd ... conv=fsync` writers                                                               | 0 lost. All opened within 2.9 s.                                                                                                                                                                                        |
+| T5  | 40 starts, 4 workers, with the DOM probe                                                                                                 | The button never turned disabled after the prompt was filled. Every click reached the button and called `startThread`.                                                                                                  |
+| T6  | Every runtime held at `PI_APP_TEST_RUNTIME_START_GATE`, click while the surface shows "Starting pi...", gate released 4 s later (3 runs) | The click is not lost. Main holds the start until pi is ready, then the thread opens. Until then the button stays enabled, has no `aria-busy`, and the prompt stays. Nothing on the surface shows the start is pending. |
+
+A normal start: main receives the IPC at once (queue wait 2 ms), spawns a new family runtime process (ready after about 0.5 s), and is done in about 0.65 s. The 0.9 s, 1.9 s and 2.9 s steps in the measured times come from Playwright's `toBeVisible` polling (0, 100, 250, 500, 1000 ms), not from the app.
+
+### Ruled out
+
+- **Early returns in `startThread`.** None of them can run while the button is enabled and the prompt has text. The `!rootWorkspaceId` return cannot run, because an effect sets `rootWorkspaceId` as soon as a project exists.
+- **A click while pi starts (T6).** Main holds the start and finishes it. Nothing is lost.
+- **The button turning disabled between Playwright's enabled check and the click.** This is the only way the DOM drops a click silently. It never happened (T5).
+
+### Likely cause
+
+Both failures came within 3 minutes of each other, and the runs right after them were clean. So the trigger was something on the machine at that time. The failure screenshot matches a start still in progress in main: the renderer clears the prompt only when main answers, and shows nothing until then. The likeliest slow step is spawning the new family runtime process, because the workspace runtime had already loaded the model chip. This could not be proven: the Electron trace has no page snapshots, and the macOS log for that window shows nothing useful.
+
+The product gap this exposes is real and deterministic (T6). A start in progress shows nothing, and a second click or Enter is ignored without a sign. On a slow start this looks exactly like a lost click.
+
+### Fix
+
+- **Use the shared action helper (TASK-204.2).** The start runs through `runStateAction` from `useStateActionRunner`, which `App.tsx` already creates. The helper fits:
+  - it gives a pending status per key;
+  - a second start of a pending key runs nothing (`skipped`), which replaces the one-off `startingGenerationRef`;
+  - the controller reads the pending status with `usePendingKeys`.
+- **One key per surface generation.** The key is `new-thread-start:<generation>`. A start still in flight from an earlier surface then neither blocks nor marks the new surface, which is what `startingGenerationRef` did before.
+- **The button.** While the key is pending, the Start thread button is disabled, has `aria-busy="true"`, and has the accessible name and title "Starting thread...". It shows the helper's spinner (`action-indicator__spinner`) in place of the arrow icon.
+  - The state shows from the click, not after the helper's 150 ms indicator delay. The button changes in place, so there is no flicker to avoid, and the test needs a state it can see at once.
+  - The helper's separate `ActionPendingIndicator` is not used: the button itself is the indicator.
+- **Errors.** Errors keep today's place, the New thread composer error.
+  - A rejected start sets `composerError` and keeps the prompt, as today.
+  - A start whose state carries `actionError` clears the surface, as today's resolved path did.
+  - In both cases the helper's failed status is dismissed, so no second error shows.
+  - One difference: today a rejection also set the snapshot's `lastError`. The helper does not, so the error shows only next to the control, as `action-feedback` asks.
+- **The test helper.** This is test infrastructure: how the tests use the new pending state. It is not product behaviour, so no scenario covers it. Tasks R1.3 steps 6 and 8 build and exercise it. After the click, `startThreadFromSurface` waits, with Playwright's default expect timeout, for either the "Starting thread..." button or the composer:
+  - If neither appears, it fails with "the Start thread click did not register".
+  - It then waits 15 s for the composer, as today. If the composer is not there and the button still reads "Starting thread...", it fails with "the thread start is still in progress".
+  - There are no fixed waits, retries or raised timeouts.
+  - The pending button is the right signal, because it is what a user sees after a click that registered.
+
+### Also found (out of scope)
+
+In T6, a thread started while pi was still starting showed its first prompt in the transcript only about 30 s after the thread opened. The reply came right after. This happened in 4 of 4 runs. It is a separate bug in sending the first message of a thread started before pi was ready. It is reported to the lead and is not part of this change.
