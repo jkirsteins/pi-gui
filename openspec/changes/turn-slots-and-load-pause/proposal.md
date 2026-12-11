@@ -41,6 +41,7 @@ Out of scope: memory pressure as a signal, suspending running processes, changes
 ### Modified Capabilities
 
 - `user-questions`: a text prompt keeps what the user typed across state updates.
+- `scheduled-tasks`: a scheduled run whose start is withdrawn before its turn begins records nothing.
 
 ## Impact
 
