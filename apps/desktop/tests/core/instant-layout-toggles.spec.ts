@@ -182,6 +182,7 @@ test("the side panel toggles at once while main is held", async () => {
       desktopIpc.getTaskWorkbenchTemplate,
       desktopIpc.saveTaskWorkbenchTemplate,
     ]);
+    const savesBefore = await readMainIpcCalls(harness, desktopIpc.saveTaskWorkbenchTemplate);
 
     await window.reload();
     await expect(window.locator(".chat-header__title")).toHaveText("Panel thread");
@@ -196,9 +197,11 @@ test("the side panel toggles at once while main is held", async () => {
     await expect(panel).toBeVisible(INSTANT);
 
     await releaseMainIpc(harness, desktopIpc.getTaskWorkbenchTemplate);
+    await waitForMainIpcCalls(harness, desktopIpc.saveTaskWorkbenchTemplate, savesBefore + 1);
     await expect(panel).toBeVisible();
     await panelToggle.click();
     await expect(panel).toHaveCount(0, INSTANT);
+    await waitForMainIpcCalls(harness, desktopIpc.saveTaskWorkbenchTemplate, savesBefore + 2);
 
     await releaseMainIpc(harness, desktopIpc.saveTaskWorkbenchTemplate);
     await expect
