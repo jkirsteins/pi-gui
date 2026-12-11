@@ -391,6 +391,32 @@ test("a message reaches a thread in a sibling worktree and keeps its draft", asy
   }
 });
 
+test("a message within the caller's own worktree keeps the receiver's draft", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { caller } = await threadsInWorktrees(s);
+    const receiver = await s.thread(s.worktreeA.id, "Same worktree receiver");
+    await s.select("Same worktree receiver");
+    await s.window.getByTestId("composer").fill("Half-typed note 3L");
+    const target = listed(await tool(s.harness, caller, "list_threads", {})).find(
+      (t) => t.title === "Same worktree receiver",
+    )!;
+    expect(target.relationship).toBe("workspace");
+    const result = await tool(s.harness, caller, "send_message_to_thread", {
+      thread_id: target.threadId,
+      message: "Same worktree hello 3M",
+    });
+    expect(result.details?.error).toBeUndefined();
+    await expect
+      .poll(() => receivedInSession(s.server, receiver.sessionId, "Same worktree hello 3M"))
+      .toBeDefined();
+    await expect(s.window.getByTestId("composer")).toHaveValue("Half-typed note 3L");
+  } finally {
+    await s.close();
+  }
+});
+
 test("a message to a running sibling leaves its queued edit alone", async () => {
   test.setTimeout(120_000);
   const s = await setup();
