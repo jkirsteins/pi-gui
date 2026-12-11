@@ -1,10 +1,10 @@
 ---
 id: TASK-204.5
 title: 'Responsive UI: instant sidebar and panel toggles'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T11:15:22Z'
-updated_date: '2026-12-11T21:05:31Z'
+updated_date: '2026-12-11T23:16:42Z'
 labels:
   - desktop
   - renderer
@@ -40,3 +40,9 @@ Sidebar collapse (setSidebarCollapsed, use-desktop-commands.ts:184), folder-grou
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: instant-sidebar-toggles
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #101: https://github.com/jkirsteins/pi-gui/pull/101
+<!-- SECTION:FINAL_SUMMARY:END -->
