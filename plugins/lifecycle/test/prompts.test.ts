@@ -73,6 +73,14 @@ test("the lead is told to record the backlog task id with set_stage", () => {
   assert.match(read("backlog.md"), /`set_stage`/);
 });
 
+test("the lead is told how to answer the backlog task offer", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  for (const text of [discuss, read("backlog.md")]) {
+    for (const word of ["File a backlog task", "task_create", "dependencies", "Related tasks:"])
+      assert.ok(text.includes(word), word);
+  }
+});
+
 test("the lead starts a designer and never edits files itself", () => {
   const lead = read("lead.md");
   assert.match(lead, /never change files, not with the edit tools, and not through bash/i);

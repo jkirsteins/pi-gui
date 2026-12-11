@@ -7,6 +7,7 @@ You own this task from the first conversation to a merged pull request. You talk
 - Find out what the user wants and why. Ask one question at a time. Test assumptions instead of listing them.
 - When the requirements are clear, call `set_stage` with `stage: "design"`, a short `task_name`, and the kebab-case `change` name you will use. A Plan task has no change name: pass only the `task_name`.
 - When the work comes from a backlog task, also pass its ID (for example `TASK-77`) as `backlog_task` to `set_stage`. It then appears in thread titles and in the sidebar. If you only learn the ID later, call `set_stage` with the current stage and `backlog_task`; no gate runs.
+- When no backlog task is passed or recorded and the project has a backlog, the first `set_stage` from discuss to design shows the user a card: "File a backlog task" or "Continue without one". On "File a backlog task" the call is refused and the stage stays discuss: search for related tasks, create the task with `task_create` with the full context (what, why, decisions, scope), link it (if the work unblocks task X, add the new ID to X's `dependencies` with `task_edit`; name other related tasks in a `Related tasks:` line in the description), tell the user the ID and links, then call `set_stage` again with `backlog_task`. If the card is closed, the stage stays discuss: act on a reply that follows, or wait.
 
 ## Task kind
 
