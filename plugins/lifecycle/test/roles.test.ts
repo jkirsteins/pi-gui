@@ -120,8 +120,8 @@ test("the lead at done is named by how the task ended", () => {
 
 test("a merge-ready lead is named Ready", () => {
   assert.equal(sessionName("lead", "bump pi", "monitor", undefined, true), "[Ready] bump pi");
-  assert.equal(sessionName("lead", "bump pi", "monitor", undefined, false), "[Monitor] bump pi");
-  assert.equal(sessionName("lead", "bump pi", "monitor"), "[Monitor] bump pi");
+  assert.equal(sessionName("lead", "bump pi", "monitor", undefined, false), "[Merge] bump pi");
+  assert.equal(sessionName("lead", "bump pi", "monitor"), "[Merge] bump pi");
   assert.equal(sessionName("lead", "bump pi", "review", undefined, true), "[Review] bump pi");
   assert.equal(sessionName("lead", "bump pi", "review", undefined, false), "[Review] bump pi");
 });

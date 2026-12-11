@@ -1,4 +1,5 @@
 import { useTranslation } from "../../i18n";
+import { useBaseSyncChip, writeBaseSyncChip } from "../../app/base-sync-preference";
 import { useSpecLayout, writeSpecLayout } from "../extensions/spec-layout-preference";
 import { useFolderActivity, writeFolderActivity } from "../threads/folder-activity-preference";
 import { useQuickAnswers, writeQuickAnswers } from "../threads/quick-answers-preference";
@@ -10,6 +11,7 @@ export function SettingsExperimentalSection() {
   const layout = useSpecLayout();
   const folderActivity = useFolderActivity();
   const quickAnswers = useQuickAnswers();
+  const baseSync = useBaseSyncChip();
   return (
     <SettingsGroup>
       <SettingsRow
@@ -44,6 +46,16 @@ export function SettingsExperimentalSection() {
           label={t("settings.experimental.quickAnswers.label")}
           checked={quickAnswers}
           onChange={writeQuickAnswers}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title={t("settings.experimental.baseSync.title")}
+        description={t("settings.experimental.baseSync.description")}
+      >
+        <SettingsSwitch
+          label={t("settings.experimental.baseSync.label")}
+          checked={baseSync}
+          onChange={writeBaseSyncChip}
         />
       </SettingsRow>
     </SettingsGroup>

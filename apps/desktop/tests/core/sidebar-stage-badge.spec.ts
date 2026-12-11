@@ -197,6 +197,49 @@ test("done badge has the same pill shape as other stages", async () => {
   }
 });
 
+test("merge badge reads merge for new and old titles", async () => {
+  test.setTimeout(180_000);
+  const userDataDir = await makeUserDataDir("pi-stage-badge-");
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace("stage-badge-merge");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: "[Merge] Land the fix",
+    userText: "Synthetic merge thread",
+    assistantText: "Merge reply",
+  });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: "[Monitor] Old watch",
+    userText: "Synthetic old monitor thread",
+    assistantText: "Old monitor reply",
+  });
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+    scrubProviderEnv: true,
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await showAllThreads(window);
+    await expect(window.locator(".session-row__stage--monitor")).toHaveCount(0);
+    for (const text of ["Land the fix", "Old watch"]) {
+      const row = window.locator(".session-row", { hasText: text });
+      await expect(row).toHaveCount(1);
+      const badge = row.locator(".session-row__stage--merge");
+      await expect(badge).toHaveCount(1);
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveText("Merge");
+      await expect(badge).toHaveAttribute("title", "Stage: Merge");
+      await expect(badge).toHaveAttribute("aria-label", "Stage: Merge");
+      expect(await row.textContent()).not.toMatch(/\[(Monitor|Merge)\]/);
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
 test("closed badge reads closed with the same pill shape", async () => {
   await expectBadgeShape("closed", "Closed");
 });

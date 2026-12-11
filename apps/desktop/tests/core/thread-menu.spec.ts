@@ -8,6 +8,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   persistedSessionDataPaths,
+  withDesktopClipboard,
 } from "../helpers/electron-app";
 import { appendMessagesToSessionFile, sessionFilePathFromCatalog } from "../helpers/session-file";
 
@@ -94,10 +95,12 @@ test("right-click thread menu supports rename, archive/restore, mark read, and c
     ]);
     await captureProof(window, "01-open-menu.png");
 
-    await menu.getByRole("button", { name: "Copy session ID" }).click();
-    await expect
-      .poll(() => window.evaluate(() => navigator.clipboard.readText()))
-      .toBe(target!.sessionId);
+    await withDesktopClipboard(async () => {
+      await menu.getByRole("button", { name: "Copy session ID" }).click();
+      await expect
+        .poll(() => window.evaluate(() => navigator.clipboard.readText()))
+        .toBe(target!.sessionId);
+    });
 
     await row.click({ button: "right" });
     await row.getByRole("menu").getByRole("button", { name: "Mark as read" }).click();

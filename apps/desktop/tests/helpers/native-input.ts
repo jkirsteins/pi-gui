@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
 import { basename, extname } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import type { DesktopHarness } from "./electron-app";
@@ -12,7 +13,212 @@ export function desktopShortcut(keyChord: string): string {
   return `${desktopModifierKey}+${keyChord}`;
 }
 
+// Test apps on one machine or display share one clipboard. Only one process can listen on
+// this port, and the OS frees it when the process dies, so a crashed worker leaves no lock.
+// The lock serves no clients, so it drops every connection at once; an open one would hold `close()`.
+const CLIPBOARD_LOCK_PORT = 47_823;
+
+function tryListenOnLockPort(): Promise<Server | undefined> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.on("connection", (socket) => socket.destroy());
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "EADDRINUSE") resolve(undefined);
+      else reject(error);
+    });
+    server.listen({ host: "127.0.0.1", port: CLIPBOARD_LOCK_PORT, exclusive: true }, () =>
+      resolve(server),
+    );
+  });
+}
+
+export async function withDesktopClipboard<T>(run: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + 60_000;
+  let server = await tryListenOnLockPort();
+  while (!server) {
+    if (Date.now() > deadline) {
+      throw new Error(`Clipboard lock port ${CLIPBOARD_LOCK_PORT} was held for 60 s`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    server = await tryListenOnLockPort();
+  }
+  const held = server;
+  try {
+    return await run();
+  } finally {
+    await new Promise<void>((resolve) => held.close(() => resolve()));
+  }
+}
+
+export interface PasteShortcutObservation {
+  readonly keyHandled: { readonly sends: number; readonly canceled: boolean } | undefined;
+  readonly mainImageSends: number;
+  readonly composerAttachmentsInMain: number;
+  readonly chips: number;
+  readonly rendererKeyDowns: number;
+  readonly rendererPastes: number;
+}
+
+async function installRendererPasteProbe(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const probe = { keyDowns: 0, pastes: 0 };
+    (globalThis as { __piPasteProbe?: typeof probe }).__piPasteProbe = probe;
+    globalThis.addEventListener(
+      "keydown",
+      (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
+          probe.keyDowns += 1;
+        }
+      },
+      true,
+    );
+    globalThis.addEventListener(
+      "paste",
+      () => {
+        probe.pastes += 1;
+      },
+      true,
+    );
+  });
+}
+
+async function readRendererPasteProbe(page: Page): Promise<{ keyDowns: number; pastes: number }> {
+  return page.evaluate(
+    () =>
+      (globalThis as unknown as { __piPasteProbe: { keyDowns: number; pastes: number } })
+        .__piPasteProbe,
+  );
+}
+
+async function writeClipboardAndSendPasteShortcut(
+  harness: DesktopHarness,
+  content: { readonly image: string } | { readonly text: string },
+): Promise<void> {
+  await harness.electronApp.evaluate(
+    ({ BrowserWindow, clipboard, nativeImage }, { platform, content }) => {
+      const webContents = BrowserWindow.getAllWindows()[0].webContents;
+      const counter = globalThis as { __piClipboardImageSends?: number };
+      counter.__piClipboardImageSends = 0;
+      const send = webContents.send.bind(webContents);
+      const keyProbe = globalThis as { __piPasteKeyHandled?: { sends: number; canceled: boolean } };
+      keyProbe.__piPasteKeyHandled = undefined;
+      // Added after main's own listener, so it runs once main's handler for this key has returned.
+      webContents.once("before-input-event", (event) => {
+        keyProbe.__piPasteKeyHandled = {
+          sends: counter.__piClipboardImageSends ?? 0,
+          canceled: event.defaultPrevented,
+        };
+      });
+      webContents.send = (channel: string, ...args: unknown[]) => {
+        if (channel === "pi-gui:clipboard-image-pasted") {
+          counter.__piClipboardImageSends = (counter.__piClipboardImageSends ?? 0) + 1;
+        }
+        send(channel, ...args);
+      };
+      if ("image" in content) {
+        const image = nativeImage.createFromDataURL(`data:image/png;base64,${content.image}`);
+        if (image.isEmpty()) {
+          throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
+        }
+        clipboard.writeImage(image);
+      } else {
+        clipboard.writeText(content.text);
+      }
+      const modifier = platform === "darwin" ? "meta" : "control";
+      webContents.sendInputEvent({ type: "keyDown", keyCode: "V", modifiers: [modifier] });
+      webContents.sendInputEvent({ type: "keyUp", keyCode: "V", modifiers: [modifier] });
+    },
+    { platform: process.platform, content },
+  );
+}
+
+async function readMainState(page: Page): Promise<{ composerAttachments: readonly unknown[] }> {
+  return page.evaluate(() => {
+    const app = globalThis.window.piApp;
+    if (!app) throw new Error("piApp IPC bridge is unavailable");
+    return app.getState();
+  });
+}
+
+async function readKeyHandled(
+  harness: DesktopHarness,
+): Promise<{ sends: number; canceled: boolean } | undefined> {
+  return harness.electronApp.evaluate(
+    () =>
+      (globalThis as { __piPasteKeyHandled?: { sends: number; canceled: boolean } })
+        .__piPasteKeyHandled,
+  );
+}
+
+async function takeMainImageSends(harness: DesktopHarness): Promise<number> {
+  return harness.electronApp.evaluate(({ BrowserWindow }) => {
+    Reflect.deleteProperty(BrowserWindow.getAllWindows()[0].webContents, "send");
+    return (globalThis as { __piClipboardImageSends?: number }).__piClipboardImageSends ?? 0;
+  });
+}
+
 export async function pasteTinyPngViaClipboard(
+  harness: DesktopHarness,
+  window: Page,
+  composerTestId = "composer",
+): Promise<PasteShortcutObservation> {
+  const composer = window.getByTestId(composerTestId);
+  await composer.click();
+  await expect(composer).toBeFocused();
+  await installRendererPasteProbe(window);
+  return withDesktopClipboard(async () => {
+    await writeClipboardAndSendPasteShortcut(harness, { image: TINY_PNG_BASE64 });
+    await expect(
+      window.getByRole("button", { name: "View pasted-image.png" }).first(),
+    ).toBeVisible();
+    // Round trip renderer -> main -> renderer: main answers after the IPC this renderer sent
+    // earlier, and the answer arrives after every message main sent earlier.
+    const state = await readMainState(window);
+    const keyHandled = await readKeyHandled(harness);
+    const renderer = await readRendererPasteProbe(window);
+    return {
+      keyHandled,
+      mainImageSends: await takeMainImageSends(harness),
+      composerAttachmentsInMain: state.composerAttachments.length,
+      chips: await window.locator(".composer-attachment").count(),
+      rendererKeyDowns: renderer.keyDowns,
+      rendererPastes: renderer.pastes,
+    };
+  });
+}
+
+export async function sendTextPasteShortcut(
+  harness: DesktopHarness,
+  window: Page,
+  text: string,
+  composerTestId = "composer",
+): Promise<PasteShortcutObservation> {
+  const composer = window.getByTestId(composerTestId);
+  await composer.click();
+  await expect(composer).toBeFocused();
+  await installRendererPasteProbe(window);
+  return withDesktopClipboard(async () => {
+    await writeClipboardAndSendPasteShortcut(harness, { text });
+    await expect.poll(async () => (await readRendererPasteProbe(window)).keyDowns).toBe(1);
+    const renderer = await readRendererPasteProbe(window);
+    const keyHandled = await readKeyHandled(harness);
+    const mainImageSends = await takeMainImageSends(harness);
+    // On Linux the native Ctrl+V also pastes; on macOS the Edit menu owns Cmd+V.
+    await composer.fill("");
+    await composer.press(desktopShortcut("V"));
+    await expect(composer).toHaveValue(text);
+    return {
+      keyHandled,
+      mainImageSends,
+      composerAttachmentsInMain: 0,
+      chips: await window.locator(".composer-attachment").count(),
+      rendererKeyDowns: renderer.keyDowns,
+      rendererPastes: renderer.pastes,
+    };
+  });
+}
+
+export async function pasteTinyPngViaEditPaste(
   harness: DesktopHarness,
   window: Page,
   composerTestId = "composer",
@@ -20,15 +226,17 @@ export async function pasteTinyPngViaClipboard(
   const composer = window.getByTestId(composerTestId);
   await composer.click();
   await expect(composer).toBeFocused();
-  await harness.electronApp.evaluate(({ clipboard, nativeImage }, pngBase64) => {
-    const image = nativeImage.createFromDataURL(`data:image/png;base64,${pngBase64}`);
-    if (image.isEmpty()) {
-      throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
-    }
-    clipboard.writeImage(image);
-  }, TINY_PNG_BASE64);
-  await composer.press(desktopShortcut("V"));
-  await expect(window.locator(".composer-attachment")).toBeVisible();
+  await withDesktopClipboard(async () => {
+    await harness.electronApp.evaluate(({ BrowserWindow, clipboard, nativeImage }, pngBase64) => {
+      const image = nativeImage.createFromDataURL(`data:image/png;base64,${pngBase64}`);
+      if (image.isEmpty()) {
+        throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
+      }
+      clipboard.writeImage(image);
+      BrowserWindow.getAllWindows()[0].webContents.paste();
+    }, TINY_PNG_BASE64);
+    await expect(window.locator(".composer-attachment").first()).toBeVisible();
+  });
 }
 
 export async function pasteTinyPngFromClipboardFiles(

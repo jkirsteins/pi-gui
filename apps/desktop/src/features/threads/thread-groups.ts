@@ -307,6 +307,7 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.contextLabel === b.contextLabel &&
     a.parentKey === b.parentKey &&
     a.awaitingAnswer === b.awaitingAnswer &&
+    a.quickAnswer === b.quickAnswer &&
     a.isWorkflow === b.isWorkflow &&
     aChildren.length === bChildren.length &&
     aChildren.every((child, index) => child === bChildren[index])

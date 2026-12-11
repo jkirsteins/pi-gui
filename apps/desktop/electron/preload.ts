@@ -49,6 +49,7 @@ import {
   type PiDesktopStateListener,
   type PiDesktopStatePush,
   type PiDesktopSelectedTranscriptListener,
+  type BaseSyncStatus,
   type TerminalDataEvent,
   type TerminalErrorEvent,
   type TerminalExitEvent,
@@ -674,8 +675,6 @@ contextBridge.exposeInMainWorld("piApp", {
   },
   pickComposerAttachments: () =>
     ipcRenderer.invoke(desktopIpc.pickComposerAttachments) as Promise<DesktopAppState>,
-  readClipboardImage: () =>
-    ipcRenderer.sendSync(desktopIpc.readClipboardImage) as ClipboardImageRead,
   addComposerAttachments: (attachments: readonly ComposerAttachment[]) =>
     ipcRenderer.invoke(desktopIpc.addComposerAttachments, attachments) as Promise<DesktopAppState>,
   removeComposerAttachment: (attachmentId: string) =>
@@ -734,6 +733,8 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly state: DesktopAppState;
       readonly result: NavigateSessionTreeResult;
     }>,
+  getBaseSync: (workspaceId: string, fetch: boolean) =>
+    ipcRenderer.invoke(desktopIpc.getBaseSync, workspaceId, fetch) as Promise<BaseSyncStatus | null>,
   listWorkspaceFiles: (workspaceId: string, options?: { readonly force?: boolean }) =>
     ipcRenderer.invoke(desktopIpc.listWorkspaceFiles, workspaceId, options) as Promise<string[]>,
   readWorkspaceFile: (workspaceId: string, filePath: string) =>

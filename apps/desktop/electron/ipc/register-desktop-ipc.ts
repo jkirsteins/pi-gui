@@ -8,12 +8,10 @@ import type {
   DesktopAppState,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
-import {
-  ComposerAttachmentLimitError,
-  type ClipboardImageRead,
-} from "../../contracts/composer-attachments";
+import { ComposerAttachmentLimitError } from "../../contracts/composer-attachments";
 import {
   desktopIpc,
+  type BaseSyncStatus,
   type ChangedFilesResult,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
@@ -227,6 +225,7 @@ export interface DesktopIpcCapabilities {
   readonly theme: ThemeManager;
   readonly editors: EditorService;
   readonly openExternal: (url: string) => Promise<void>;
+  readonly getBaseSync: (workspacePath: string, fetch: boolean) => Promise<BaseSyncStatus | null>;
   readonly pickWorkspace: (window: BrowserWindow) => Promise<DesktopAppState>;
   readonly createLoginCallbacks: (
     window: BrowserWindow,
@@ -244,7 +243,6 @@ export interface DesktopIpcCapabilities {
     window: BrowserWindow,
     existing?: readonly ComposerAttachment[],
   ) => Promise<readonly ComposerAttachment[] | undefined>;
-  readonly readClipboardImage: () => ClipboardImageRead;
   readonly validateComposerAttachments: (
     attachments: readonly ComposerAttachment[],
   ) => readonly ComposerAttachment[];
@@ -454,6 +452,13 @@ export function registerDesktopIpc({
       return capabilities.editors.open(workspacePath, editorId);
     },
   );
+  ipcMain.handle(desktopIpc.getBaseSync, async (event, rawWorkspaceId: unknown, rawFetch: unknown) => {
+    windows.windowForSender(event.sender);
+    const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+    const fetch = expectBoolean(rawFetch, "fetch");
+    const workspacePath = owners.workspace.getWorkspacePath(workspaceId);
+    return workspacePath ? capabilities.getBaseSync(workspacePath, fetch) : null;
+  });
   ipcMain.handle(desktopIpc.createWorktree, (event, rawInput: unknown) =>
     run(event, () => owners.workspace.createWorktree(expectCreateWorktreeInput(rawInput))),
   );
@@ -981,10 +986,6 @@ export function registerDesktopIpc({
       );
     }),
   );
-  ipcMain.on(desktopIpc.readClipboardImage, (event) => {
-    windows.windowForSender(event.sender);
-    event.returnValue = capabilities.readClipboardImage();
-  });
   ipcMain.handle(desktopIpc.addComposerAttachments, (event, rawAttachments: unknown) =>
     runCatchingLimits(event, () => {
       const target = windows.targetForSender(event.sender);

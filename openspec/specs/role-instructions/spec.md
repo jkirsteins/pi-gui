@@ -180,21 +180,21 @@ The babysitter's instructions SHALL tell it to create its wake-up with `session_
 
 ### Requirement: The lead stops the babysitter before merging
 
-The lead's Monitor instructions SHALL tell it, before running the merge, to stop the PR Babysitter with `stop_child_thread` unless it is idle.
+The lead's Merge instructions SHALL tell it, before running the merge, to stop the PR Babysitter with `stop_child_thread` unless it is idle.
 
 #### Scenario: Merge steps
 
-- **WHEN** the lead's Monitor instructions are read
+- **WHEN** the lead's Merge instructions are read
 - **THEN** a merge step that comes before `gh pr merge` says to stop the PR Babysitter with `stop_child_thread` unless it is idle
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead stops the babysitter before merging"`
 
 ### Requirement: The merge card is the user's go-ahead
 
-The lead's Monitor instructions SHALL say that the app shows a merge card when the pull request is ready, that a `merge-approved` message counts as the user telling the lead to merge, and that the lead does not ask in prose whether to merge. The rule that the lead merges only on the user's word SHALL stay.
+The lead's Merge instructions SHALL say that the app shows a merge card when the pull request is ready, that a `merge-approved` message counts as the user telling the lead to merge, and that the lead does not ask in prose whether to merge. The rule that the lead merges only on the user's word SHALL stay.
 
 #### Scenario: Lead Monitor instructions
 
-- **WHEN** the Monitor section of `plugins/lifecycle/prompts/lead.md` is read
+- **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
 - **THEN** it mentions `merge-approved` as the user telling the lead to merge, tells the lead not to ask in prose whether to merge, and still says to merge only when the user says so
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead treats the merge card as the go-ahead and does not ask in prose"`
 
@@ -428,6 +428,41 @@ The designer's instructions SHALL tell it to write the minimum viable contract: 
 - **AND** that line says never to use em dashes and to use only characters you can type on a standard keyboard, and the file contains no em dash character
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer writes a minimum viable contract in simplified technical English"`
 
+### Requirement: The designer cuts scope to the MVP and reports every cut
+
+The designer's instructions SHALL limit scope to the user's explicit words and the backlog task's acceptance criteria. They SHALL tell the designer to leave out everything else without asking and to list every cut in its report. Above the size threshold, they SHALL ask for a `## Size` section in `design.md` with vertical epic slices.
+
+#### Scenario: Scope, cuts and size in the designer's instructions
+
+- **WHEN** `plugins/lifecycle/prompts/designer.md` is read
+- **THEN** one line says binding scope is the user's explicit words in the brief plus the backlog task's acceptance criteria, and that a backlog task's description is context, not requirements
+- **AND** the same line says to leave out, without asking, polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for and the designer's own ideas, and to keep and flag a binding item that looks non-MVP
+- **AND** one line says that above `SIZE_NOTE_THRESHOLD` scenarios (the constant in `plugins/lifecycle/src/gates.ts`) `design.md` gets a `## Size` section that justifies one change or proposes epic slices as backlog subtasks, that each slice ships something usable on its own and is not one layer, and that the user decides
+- **AND** the report line says to list everything left out, one line each with the reason
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer cuts scope to the MVP, reports every cut and writes a size note above the size threshold"`
+
+### Requirement: The lead shows the cuts and the size note before approval
+
+The lead's Design instructions SHALL tell it to show the user the designer's left-out list and any size note together with the scenarios before it calls `set_stage` with `stage: "build"`. They SHALL say that nothing comes back into scope, and no backlog task is filed for a cut, unless the user says so, and that for an epic the user picks, the lead files a backlog parent task with the slices as subtasks and asks the user how to go on.
+
+#### Scenario: Left-out list, size note and user-confirmed expansion in the lead's instructions
+
+- **WHEN** the Design section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** the line before `set_stage` with `stage: "build"` says to show the left-out list and any size note with the scenarios
+- **AND** one line says the lead may suggest backlog tasks for cuts, and nothing comes back into scope and no backlog task is filed unless the user says so
+- **AND** one line says that if the user picks an epic, the lead files a backlog parent task with the slices as subtasks, then asks the user how to go on and keeps this task open until they say
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead shows the cuts and size note before approval and adds scope only on the user's word"`
+
+### Requirement: A new backlog task holds only the MVP
+
+The backlog instructions SHALL say that a new backlog task's acceptance criteria hold only the MVP of what the user asked, and that extras are offered to the user as separate tasks and filed only when the user says so.
+
+#### Scenario: MVP rule in the backlog instructions
+
+- **WHEN** `plugins/lifecycle/prompts/backlog.md` is read
+- **THEN** one line says a new task's acceptance criteria hold only the MVP of what the user asked, and extras are mentioned to the user as possible separate tasks and filed only if the user says so
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a new backlog task holds only the MVP and extras are filed only on the user's word"`
+
 ### Requirement: The lead gives a reason when it reopens an approved spec
 
 The lead's instructions SHALL tell the lead to pass a `reason` whenever it calls `set_stage` with stage "design" to change an approved contract: in the Build section when the PR gate says the specs changed after approval, and in the Review section when `amend_contract` says the approved copy cannot be trusted. The reason SHALL be written for the user, because the user sees it on the next approval card.
@@ -460,8 +495,8 @@ The lead's instructions SHALL tell the lead to pass a `summary` to `set_stage` w
 
 - **WHEN** the lead's instructions are read and the lifecycle extension is loaded with a fake `pi` that records registered tools
 - **THEN** the Review section's call with `stage: "monitor"` mentions a `summary`
-- **AND** the Monitor section contains "already shows the pull request", "one or two sentences", "the backlog task", "No backlog changes.", "800 characters" and "another `set_stage` call", and a call with `stage: "done"` that mentions a `summary`
-- **AND** the Monitor section does not contain "The card already shows the task name"
+- **AND** the Merge section contains "already shows the pull request", "one or two sentences", "the backlog task", "No backlog changes.", "800 characters" and "another `set_stage` call", and a call with `stage: "done"` that mentions a `summary`
+- **AND** the Merge section does not contain "The card already shows the task name"
 - **AND** the Ending without merging section mentions a `summary` for both `outcome: "completed"` and `outcome: "closed"`
 - **AND** the `set_stage` tool has a `summary` property whose description contains "monitor", "done" and "800"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead passes a short summary at monitor and done"`
@@ -480,3 +515,15 @@ The designer's instructions SHALL say that fixing tests or code so a check passe
 - **AND** the PR section of the lead's instructions says the `set_stage` call with `stage: "pr"` runs every check and that a check that already passed on the same code is not run again, and no longer says it "re-runs every check"
 - **AND** neither file contains "Send the implementer the fixes only after the user approves the changed contract" or "The lead takes the task back to design"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "review fixes are amended in review and re-checked at monitor"`
+
+### Requirement: The lead's prompts call the stage Merge
+
+The lead's instructions SHALL name the section for the stage `monitor` "Merge" and SHALL say that its `set_stage` id stays `monitor`. The workflow lead's instructions SHALL refer to that section as the Merge section. No prompt SHALL have a "Monitor" section or refer to one.
+
+#### Scenario: Merge section with the monitor id
+
+- **WHEN** `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
+- **THEN** `lead.md` has a `## Merge` section and no `## Monitor` section
+- **AND** the Merge section has a line that says the stage is called Merge and that its `set_stage` id stays `monitor`
+- **AND** `workflow-lead.md` contains "Merge section" and does not contain "Monitor section"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's prompts call the monitor stage Merge"`
