@@ -44,3 +44,36 @@ export const projectScriptKey = (workspaceId: string, scriptId: string) =>
   `project-script:${workspaceId}:${scriptId}`;
 
 export const ACTIVE_VIEW_KEY = "active-view";
+
+export const composerSendKey = (workspaceId: string, sessionId: string) =>
+  `composer-send:${workspaceId}:${sessionId}`;
+export const composerStopKey = (workspaceId: string, sessionId: string) =>
+  `composer-stop:${workspaceId}:${sessionId}`;
+export const composerPickAttachmentsKey = (workspaceId: string, sessionId: string) =>
+  `composer-pick-attachments:${workspaceId}:${sessionId}`;
+export const composerAddAttachmentsKey = (workspaceId: string, sessionId: string) =>
+  `composer-add-attachments:${workspaceId}:${sessionId}`;
+export const composerRemoveAttachmentKey = (
+  workspaceId: string,
+  sessionId: string,
+  attachmentId: string,
+) => `composer-remove-attachment:${workspaceId}:${sessionId}:${attachmentId}`;
+
+export const queuedMessageEditKey = (workspaceId: string, sessionId: string, messageId: string) =>
+  `queued-edit:${workspaceId}:${sessionId}:${messageId}`;
+export const queuedMessageDeleteKey = (workspaceId: string, sessionId: string, messageId: string) =>
+  `queued-delete:${workspaceId}:${sessionId}:${messageId}`;
+export const queuedMessageSteerKey = (workspaceId: string, sessionId: string, messageId: string) =>
+  `queued-steer:${workspaceId}:${sessionId}:${messageId}`;
+export const queuedEditCancelKey = (workspaceId: string, sessionId: string) =>
+  `queued-edit-cancel:${workspaceId}:${sessionId}`;
+
+export const queuedMessageActionKeys = (
+  workspaceId: string,
+  sessionId: string,
+  messageId: string,
+): readonly string[] => [
+  queuedMessageEditKey(workspaceId, sessionId, messageId),
+  queuedMessageDeleteKey(workspaceId, sessionId, messageId),
+  queuedMessageSteerKey(workspaceId, sessionId, messageId),
+];
