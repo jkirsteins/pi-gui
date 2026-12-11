@@ -15,11 +15,13 @@ export function desktopShortcut(keyChord: string): string {
 
 // Test apps on one machine or display share one clipboard. Only one process can listen on
 // this port, and the OS frees it when the process dies, so a crashed worker leaves no lock.
+// The lock serves no clients, so it drops every connection at once; an open one would hold `close()`.
 const CLIPBOARD_LOCK_PORT = 47_823;
 
 function tryListenOnLockPort(): Promise<Server | undefined> {
   return new Promise((resolve, reject) => {
     const server = createServer();
+    server.on("connection", (socket) => socket.destroy());
     server.once("error", (error: NodeJS.ErrnoException) => {
       if (error.code === "EADDRINUSE") resolve(undefined);
       else reject(error);

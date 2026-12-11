@@ -407,3 +407,23 @@ Two contenders can both read the same dead pid, and the slower one then removes 
 - [x] R2.6 Prove the lock in a throwaway folder outside the worktree, not in the repository. Run two Node processes that use `withDesktopClipboard`. Kill the holder with SIGKILL while it is inside, and show that the waiter then enters. Run 6 processes x 25 entries, and show that an exclusive-create marker file never collides. Report the output in the PR description.
 
 - [x] R2.7 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/integrated-terminal.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/thread-menu.spec.ts --workers=3`. All pass. Then run `pnpm check`; it passes. Commit and push.
+
+## Review fix round 3
+
+Source: the reviewer's one BLOCKING finding on PR #90 at `f3caa6e4`, accepted. The user decided the fix. No product code changes. No scenario's WHEN or THEN text and no `Verified by` command changes.
+
+Finding (accepted): the lock's server accepts TCP connections but never closes them. `server.close()` calls back only when every open connection has ended. So an idle local client on port 47823 keeps the worker in `await held.close(...)` after its clipboard work is done, and the 60 s acquisition timeout does not apply there.
+
+Spike record: in a scratch folder I ran the reviewer's `port-repro.test.mjs` and `port-worker.mjs` (from `/tmp/pi-pr90-r2.TgdBgO`) against a copy of `native-input.ts` at `f3caa6e4`. "an idle local TCP client cannot stall lock release past the callback" failed ("first helper still blocked ..."). "two waiters recover from SIGKILL without overlapping" passed. With the one-line fix below, both tests passed in 3 of 3 runs.
+
+- [x] R3.1 In `apps/desktop/tests/helpers/native-input.ts`, in `tryListenOnLockPort`, add `server.on("connection", (socket) => socket.destroy());` right after `const server = createServer();`. Extend the comment above `CLIPBOARD_LOCK_PORT` with: "The lock serves no clients, so it drops every connection at once; an open one would hold `close()`."
+- [x] R3.2 Prove the fix in a scratch folder outside the worktree, not in the repository. Copy `port-repro.test.mjs` and `port-worker.mjs` from `/tmp/pi-pr90-r2.TgdBgO`. Use a copy of the changed `native-input.ts` at the path the worker imports (`apps/desktop/tests/helpers/native-input.ts`), with a `node_modules` that resolves `@playwright/test`. Run `node --test --test-timeout=60000 port-repro.test.mjs`. Both tests ("two waiters recover from SIGKILL without overlapping" and "an idle local TCP client cannot stall lock release past the callback") must pass. Then run it against the unfixed helper, and show that the idle-client test fails. Report both outputs in the PR description.
+- [x] R3.3 Run the six `Verified by` commands of this change. All pass:
+  - `node --test --test-name-pattern="renderer and preload make no synchronous IPC calls" scripts/renderer-sync-ipc.test.mjs`
+  - `pnpm --filter @pi-gui/desktop run test:core:clipboard-paste --grep "paste shortcut attaches a clipboard image once in the thread composer"`
+  - `pnpm --filter @pi-gui/desktop run test:core:clipboard-paste --grep "paste shortcut attaches a clipboard image once in the new-thread composer"`
+  - `pnpm --filter @pi-gui/desktop run test:core:clipboard-paste --grep "edit paste attaches a clipboard image once in the thread composer" --repeat-each=5`
+  - `pnpm --filter @pi-gui/desktop run test:core:clipboard-paste --grep "edit paste attaches a clipboard image once in the new-thread composer" --repeat-each=5`
+  - `pnpm --filter @pi-gui/desktop run test:core:clipboard-paste --grep "paste shortcut pastes clipboard text in the thread composer"`
+
+  Then run `pnpm check`; it passes. Commit and push.
