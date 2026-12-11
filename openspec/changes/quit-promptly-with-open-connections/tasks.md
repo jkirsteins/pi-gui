@@ -165,6 +165,7 @@ R1.3 adds the requirement "Starting a thread shows its progress until the thread
 Both BLOCKING findings from the second review pass of PR #85 at `6c941c01` are accepted. No scenario text and no Verified-by command changes. The new tests are regression tests for the approved requirement "Starting a thread shows its progress until the thread opens" (`specs/action-feedback/spec.md`) and for the shared test helper.
 
 Designer spike: a throwaway worktree at `6c941c01` ran the tests and fixes below exactly as written.
+
 - Without the fixes, both new tests failed. The failed-start test got `""` for the prompt. The helper test got "The Start thread click did not register".
 - With the fixes, all 3 tests in `new-thread-start.spec.ts` passed in 9 of 9 runs (`--repeat-each 3 --workers 3`).
 - `new-thread-project-picker.spec.ts` and `app-quit.spec.ts` passed (11 of 11).
