@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { basename, join, resolve } from "node:path";
+import { basename, delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -23,6 +23,7 @@ import {
   type ScriptedOpenAiServer,
   type ScriptedReply,
 } from "../helpers/scripted-openai-server";
+import { makeRealBacklog } from "../helpers/backlog-fixtures";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 
 const execFileAsync = promisify(execFile);
@@ -116,6 +117,9 @@ interface SetUpOptions {
   /** The global `mcp.json` servers; no `mcp.json` is written when omitted. */
   readonly mcpJson?: Record<string, unknown>;
   readonly workspaces?: readonly string[];
+  readonly envOverrides?: Record<string, string>;
+  /** Answers the model's requests in place of the plans. */
+  readonly reply?: (request: ScriptedChatRequest) => ScriptedReply;
 }
 
 interface Fixture {
@@ -128,7 +132,7 @@ interface Fixture {
 async function setUp(
   options: SetUpOptions & { readonly plans: Readonly<Record<string, readonly Step[]>> },
 ): Promise<Fixture> {
-  const model = await startScriptedOpenAiServer(scripted(options.plans));
+  const model = await startScriptedOpenAiServer(options.reply ?? scripted(options.plans));
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   await seedAgentDir(agentDir);
@@ -168,6 +172,7 @@ async function setUp(
         testMode: "background",
         envOverrides: {
           PI_APP_TEST_BUNDLED_MCP_SERVERS: JSON.stringify(options.bundled),
+          ...options.envOverrides,
         },
       }),
   };
@@ -822,5 +827,53 @@ test("an mcp.json server with the name of a shared server replaces its hub regis
   } finally {
     await harness.close();
     await Promise.all([fixture.model.close(), configured.close()]);
+  }
+});
+
+test("a thread's backlog tools run the bundled backlog", async () => {
+  test.setTimeout(300_000);
+  const repo = await makeGitWorkspace("shared-mcp-backlog");
+  await makeRealBacklog(repo, "Bundled task");
+  const scratch = await makeUserDataDir();
+  const standIns = join(scratch, "stand-ins");
+  const log = join(scratch, "stand-in.log");
+  await mkdir(standIns, { recursive: true });
+  await writeFile(join(standIns, "backlog"), `#!/bin/sh\necho "$@" >> '${log}'\nexit 1\n`);
+  await chmod(join(standIns, "backlog"), 0o755);
+
+  const marker = "list the backlog";
+  const fixture = await setUp({
+    bundled: {},
+    workspaces: [repo],
+    plans: {},
+    envOverrides: {
+      PATH: [standIns, process.env.PATH ?? ""].join(delimiter),
+      PI_APP_TEST_EXACT_PATH: "1",
+      PI_APP_TEST_BUNDLED_TOOLS: "1",
+    },
+    reply: (request) => {
+      if (request.toolNames.length === 0) return { text: "Thread title" };
+      const asked = lastUserIndex(request);
+      if (request.messages[asked]?.content !== marker) return { text: "Nothing to do" };
+      const results = request.messages.slice(asked).filter((message) => message.role === "tool");
+      if (results.length > 0) return { text: `Tool answered: ${results.at(-1)?.content}` };
+      const tool = request.toolNames.find((name) => /task_list$/.test(name));
+      return tool ? { tool, args: {} } : { text: `No task_list tool in ${request.toolNames}` };
+    },
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Backlog thread", { workspaceName: basename(repo) });
+    await send(window, marker);
+    await expect
+      .poll(() => toolResult(fixture.model, marker, [{ tool: "task_list", args: {} }]), {
+        timeout: 120_000,
+      })
+      .toContain("Bundled task");
+    expect(await readFile(log, "utf8").catch(() => "")).toBe("");
+  } finally {
+    await harness.close();
+    await fixture.model.close();
   }
 });
