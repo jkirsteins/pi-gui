@@ -219,11 +219,11 @@ queuedStartGate: {
 ### 10. Contracts, IPC, UI and persistence
 
 - `apps/desktop/contracts/desktop-state.ts`: `SessionRecord.turnWait?: "slot" | "load"`. `TurnSlotSettings { capEnabled: boolean; cap: number; loadPauseEnabled: boolean; pauseAbove: number; resumeBelow: number; resumeAfterSeconds: number }`, `DEFAULT_TURN_SLOT_SETTINGS` (`true`, 5, `false`, 2.0, 1.5, 60), `validateTurnSlotSettings(value): string | undefined` (returns the message, for example "Resume below must be lower than Pause above"; ranges: `cap` a whole number from 1 to 50, `pauseAbove` and `resumeBelow` from 0.1 to 100, `resumeBelow < pauseAbove`, `resumeAfterSeconds` a whole number from 0 to 3600), and `DesktopAppState.turnSlotSettings`.
-- IPC (`contracts/ipc.ts`, preload, `register-desktop-ipc.ts`, `request-validation.ts`): `setTurnSlotSettings(settings): Promise<DesktopAppState>` (main validates with `validateTurnSlotSettings` and refuses invalid input) and `resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState>`.
+- IPC (`contracts/ipc.ts`, preload, `register-desktop-ipc.ts`, `request-validation.ts`): `setTurnSlotSettings(settings: Partial<TurnSlotSettings>): Promise<DesktopAppState>`. `expectTurnSlotSettings` in `request-validation.ts` accepts any subset of the six fields, refuses a field of the wrong type, and ignores other fields. Main merges the given fields onto its own current settings, validates the result with `validateTurnSlotSettings`, and refuses it as a whole when invalid. Sending only the changed fields means an older copy of the settings in the window can never undo another change; a full object still works and `resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState>`.
 - Persistence: `ui-state.json` gets an optional `turnSlots` object with the six fields, decoded strictly in `app-store-persistence.ts` like `notificationPreferences`. The UI-state version stays 19, because the field is optional.
 - Sidebar (`thread-groups.ts`, `sidebar.tsx`): `ThreadIndicator` gains `"slot"` and `"paused"`. Order: waiting for the user, nested waiting, running, then `turnWait` (`"slot"`, or `"paused"` for `"load"`), then ready, nested running, failed, unseen. The mark is a `session-row__status--slot` or `session-row__status--paused` span with `title` "Waiting for a free slot" or "Paused - high load".
 - Thread header: a `TurnWaitChip` rendered first among the `Topbar` children in `App.tsx` for the selected thread when its `turnWait` is set: `data-testid="turn-wait"`, `data-reason` `"slot"` or `"load"`, the text, and a button "Resume anyway" (`data-testid="turn-wait-resume"`) that calls `resumeThreadTurn`.
-- Settings: a page `turns` ("Agent turns") in the app group of `SETTINGS_SECTIONS`, with the rows from the spec. Number fields save on blur and on Enter. An invalid value shows the message from `validateTurnSlotSettings` under the field and is not sent.
+- Settings: a page `turns` ("Agent turns") in the app group of `SETTINGS_SECTIONS`, with the rows from the spec. Number fields save on blur and on Enter. Each save sends only the field that changed, and the page sends its saves one after another, each after the previous one has been answered. A state push does not reset the field the user is typing in. An invalid value shows the message from `validateTurnSlotSettings` under the field and is not sent.
 - Strings go into `apps/desktop/src/i18n/messages/en.ts` under `turnSlots.*` and `settings.turns.*`.
 
 ## Deadlock check
@@ -253,3 +253,30 @@ The risk: a turn holds a slot while it waits inside the turn for another thread 
 - A turn whose question closes can take `used` above the limit for a while. Nothing new starts until `used` drops below it again.
 - A held thread selected by the user stays held (Decision 7). The header's "Resume anyway" is the way out.
 - A user's send to a thread whose agent start waits at the gate starts at once. The waiting agent message then passes under rule 1 and arrives after the user's message.
+
+## Epic-workflow card answer under load
+
+Added to this change at the user's request. Under load, the core test "a lead's cards are answered in the workflow thread" (`apps/desktop/tests/core/epic-workflow.spec.ts`) logs the answer "" for TASK-1.4's text prompt "Which region?" instead of the typed "eu". It fails the same way on base commit `65795a10`, so this change did not cause it.
+
+### Cause: a product bug in the text prompt
+
+`ExtensionDialog` (`apps/desktop/src/features/extensions/extension-session-ui.tsx`) keeps the typed text in `draft` and resets it in `useEffect(() => setDraft(dialog.initialValue ?? ""), [dialog])`. The effect runs whenever the `dialog` prop is a new object, not only when a new prompt opens. The window gets new but equal dialog objects all the time:
+
+- An extension UI update for the prompt's thread (a status, a title) replaces that thread's whole `sessionExtensionUiBySession` record, and with it the `pendingDialogs` objects.
+- The reply to answering another card (`handleRespondToExtensionDialog` in `App.tsx` -> `updateSnapshot` -> `applySnapshotIfNewer`) replaces the whole snapshot when its revision is not older, so every dialog object is new.
+
+`ModalPrompt` (`apps/desktop/src/features/extensions/question-card.tsx`) renders `ExtensionDialog` without a `key`, so the same instance stays and the effect wipes the draft. In the epic test the three leads keep running after they open their cards (`void ctx.ui.input(...)`), so their status and title updates, and the late reply to the "Disk" click, land between `fill("eu")` and the Submit click when the machine is slow. A user who types into a text prompt while threads run loses the text the same way, so the fix belongs in the product, not in the test.
+
+### Evidence
+
+1. Spike `/tmp/turn-slots-spike/e2e/prompt-reset.spec.ts`, against the app built from this worktree: a thread gets the text prompt "Which region?" through the test hook, the test types "eu", then sends a `status` update for the same thread and waits until the extension status line shows it. The text box then held `""` in every run whose window opened; 1 of 3 runs timed out at 60 s under the load before the prompt opened. No wall-clock wait: the barrier is the visible status.
+2. The same spike against a copy of the built app (`/tmp/turn-slots-spike/desk-copy/`) with the fix below patched into the renderer bundle: `"eu"` in 3 of 3 runs. A second variant that only changed the effect's dependency to `dialog.requestId` also kept "eu" in 3 of 3.
+3. The epic test itself, through the copy, 5 runs each, machine load average 9 to 51 on 10 cores: unpatched 2 of 5 failed, each with `{ title: "Which region?", answer: "" }`; patched 5 of 5 passed.
+
+### Fix
+
+- `ModalPrompt` gives `ExtensionDialog` the key `${card.owner.workspaceId}:${card.owner.sessionId}:${card.dialog.requestId}`. A request id alone is not enough: the workflow thread shows prompts of several leads, and request ids are unique only per thread.
+- `ExtensionDialog` sets the first draft in `useState`, from `initialValue` for `input` and `editor` and `""` otherwise, and drops the reset effect. Its focus effect depends on `[dialog.kind, dialog.requestId]`, so a state update no longer moves focus either.
+- With one instance per request, an update of the same request keeps the draft, and the next prompt mounts a new instance with its own initial value.
+
+The epic-workflow scenario keeps its text; its check stops failing. The new behaviour gets its own requirement in `user-questions`, whose check fails before the fix in every run, with no wall-clock wait.

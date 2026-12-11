@@ -26,6 +26,7 @@ The change adds one layer, a **turn gate**, in front of every agent-started turn
   - A start requested while its thread is open in a visible window is never held by the load. A thread that was already held when the user opens it stays held.
 - **Resume anyway.** The thread header of a waiting or paused thread has a "Resume anyway" button. It opens the gate for that thread at once. The turn counts toward the limit.
 - **Settings.** A new Settings page "Agent turns" has: the limit on or off and its value, the load pause on or off, "Pause above", "Resume below" and "Resume after". The values survive a restart.
+- **A text prompt keeps what the user typed.** Today the text typed into an open text prompt is wiped whenever a state update hands the window a new copy of the same prompt, for example a status update of the prompt's thread or the reply to answering another card. Under load this makes the epic-workflow check "a lead's cards are answered in the workflow thread" fail with an empty answer. The prompt now keeps its text until it is submitted or cancelled, and each new prompt starts from its own initial value.
 - **Test control.** In test mode, tests feed load readings with their own timestamps through the existing main-process test hooks, so no check depends on the real machine load or the wall clock.
 
 Out of scope: memory pressure as a signal, suspending running processes, changes to the runtime process model, and pausing in the middle of a turn. A turn that a pi extension starts by itself (for example the lifecycle plugin's `merge-approved` message) starts at once and counts toward the limit: pi starts such turns internally, and pi-gui cannot hold them without forking pi.
@@ -39,11 +40,12 @@ Out of scope: memory pressure as a signal, suspending running processes, changes
 
 ### Modified Capabilities
 
-None.
+- `user-questions`: a text prompt keeps what the user typed across state updates.
 
 ## Impact
 
 - Main: new `apps/desktop/electron/turn-gate/` (the gate and the load monitor), `apps/desktop/electron/application/app-store.ts` (wiring, the `turnWait` projection, settings), `apps/desktop/electron/conversation/app-store-composer.ts` (agent starts to an idle thread pass the gate first), `apps/desktop/electron/orchestration/app-store-orchestration.ts` and `orchestration-runtime.ts` (the `waiting` delivery status; a start waiting at the gate counts as pending work), the scheduled-task binding in `app-store.ts`, `apps/desktop/electron/runtime/main-host-handlers.ts` and `runtime-entry.ts` (the driver's gate request), `apps/desktop/electron/persistence/app-store-persistence.ts`, `apps/desktop/electron/ipc/`, `apps/desktop/electron/windows/window-owner.ts` and `apps/desktop/electron/main.ts` (viewed threads, load readings, test hook).
 - Driver: `packages/pi-sdk-driver/src/session-supervisor.ts` asks the gate before a queued message starts a turn.
 - Contracts and renderer: `apps/desktop/contracts/desktop-state.ts` and `ipc.ts`, the preload, the sidebar row mark, the thread header, a new Settings page and its strings.
+- Renderer text prompt: `apps/desktop/src/features/extensions/question-card.tsx` and `extension-session-ui.tsx`, with a new test in `apps/desktop/tests/core/question-cards.spec.ts`.
 - Tests: new `apps/desktop/tests/unit/turn-gate.spec.ts`, `apps/desktop/tests/core/turn-gate.spec.ts`, `packages/pi-sdk-driver/test/queued-start-gate.test.mts`. The parallel-children benchmark turns the limit off.
