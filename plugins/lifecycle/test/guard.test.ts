@@ -130,7 +130,7 @@ test("after approval the designer may edit the change's specs only in review, an
   for (const stage of stages) {
     const frozen = !["discuss", "design", "review"].includes(stage);
     assert.equal(editAllowed(stage, spec, root, "designer"), !frozen, stage);
-    if (!frozen) continue;
+    if (stage === "discuss" || stage === "design") continue;
     assert.equal(
       editAllowed(stage, "/repo/wt/openspec/changes/x/tasks.md", root, "designer"),
       true,
@@ -149,11 +149,13 @@ test("after approval the designer may edit the change's specs only in review, an
       true,
     );
     assert.equal(editAllowed(stage, planPath(root), root, "designer", "plan"), true);
-    assert.equal(
-      editAllowed(stage, "/repo/wt/openspec/CHANGES/x/SPECS/a/spec.md", root, "designer"),
-      false,
-      stage,
-    );
+    if (frozen) {
+      assert.equal(
+        editAllowed(stage, "/repo/wt/openspec/CHANGES/x/SPECS/a/spec.md", root, "designer"),
+        false,
+        stage,
+      );
+    }
   }
   for (const role of ["implementer", "reviewer", "babysitter", undefined] as const) {
     assert.equal(editAllowed("review", spec, root, role), true, String(role));

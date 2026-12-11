@@ -533,7 +533,9 @@ test("the lead gives a reason when it takes an approved spec back to design", ()
   assert.equal(build.length, 1);
   assert.equal(review.length, 1);
   assert.ok(build[0]!.includes("specs changed after the design was approved"));
-  assert.ok(review[0]!.includes("amend_contract"));
+  assert.ok(
+    review[0]!.startsWith("- If `amend_contract` says the approved copy cannot be trusted,"),
+  );
 });
 
 test("the lead keeps the backlog in step with the task", async () => {

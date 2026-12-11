@@ -76,8 +76,15 @@ test("set_stage monitor refuses specs that differ from the approved ones, also a
   assert.match(gone, /was not found/);
   assert.equal(h.state()!.stage, "review");
 
+  const archived = "openspec/changes/archive/2026-01-01-x/specs/a/spec.md";
   put("openspec/changes/archive/2026-01-01-x/proposal.md", proposal);
-  put("openspec/changes/archive/2026-01-01-x/specs/a/spec.md", SPEC);
+  put(archived, SPEC.replace("says hello", "says goodbye"));
+  publish("archived with a change");
+  const archivedChanged = await h.call("set_stage", { stage: "monitor", summary: "Done." });
+  assert.match(archivedChanged, /amend_contract/);
+  assert.equal(h.state()!.stage, "review");
+
+  put(archived, SPEC);
   publish("archived");
   await h.call("set_stage", { stage: "monitor", summary: "Done." });
   assert.equal(h.state()!.stage, "monitor");

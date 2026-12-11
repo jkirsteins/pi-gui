@@ -224,7 +224,7 @@ Fix one finding at a time. Write its test change first, run it, and see it fail 
 
 - [x] R1.5 (finding 5). In "an amendment is refused for another role, another stage, or a missing or edited approved copy", after `assert.equal(designer.asked.length, 0);`, add `assert.equal(designer.prompts.length, 0);`. Test only. Check: the reviewer's mutation `designer-model-call` makes the test fail.
 
-- [ ] R1.6 (finding 6: a changed archived spec must be refused). In `plugins/lifecycle/test/lifecycle-monitor.test.ts`, replace the last block (from `put("openspec/changes/archive/2026-01-01-x/proposal.md", proposal);` to the end of the test) with:
+- [x] R1.6 (finding 6: a changed archived spec must be refused). In `plugins/lifecycle/test/lifecycle-monitor.test.ts`, replace the last block (from `put("openspec/changes/archive/2026-01-01-x/proposal.md", proposal);` to the end of the test) with:
 
   ```ts
   const archived = "openspec/changes/archive/2026-01-01-x/specs/a/spec.md";
@@ -243,13 +243,13 @@ Fix one finding at a time. Write its test change first, run it, and see it fail 
 
   Test only. Check: the reviewer's mutation `archived-fingerprint` makes the test fail.
 
-- [ ] R1.7 (finding 7). In "after approval the designer may edit the change's specs only in review, and may always write a fix plan" in `plugins/lifecycle/test/guard.test.ts`:
+- [x] R1.7 (finding 7). In "after approval the designer may edit the change's specs only in review, and may always write a fix plan" in `plugins/lifecycle/test/guard.test.ts`:
   - Replace `if (!frozen) continue;` with `if (stage === "discuss" || stage === "design") continue;`, so the four allowed paths are checked at every stage from build to done, review included.
   - Wrap the following assertion in `if (frozen)`, because in review the designer may edit a change spec under any letter case: the assertion on `"/repo/wt/openspec/CHANGES/x/SPECS/a/spec.md"`.
 
   Test only. Check: the reviewer's mutation `review-plan-write` makes the test fail.
 
-- [ ] R1.8 (finding 8). In "the lead gives a reason when it takes an approved spec back to design" in `plugins/lifecycle/test/prompts.test.ts`, replace the line `assert.ok(review[0]!.includes("amend_contract"));` with:
+- [x] R1.8 (finding 8). In "the lead gives a reason when it takes an approved spec back to design" in `plugins/lifecycle/test/prompts.test.ts`, replace the line `assert.ok(review[0]!.includes("amend_contract"));` with:
 
   ```ts
   assert.ok(
@@ -259,6 +259,6 @@ Fix one finding at a time. Write its test change first, run it, and see it fail 
 
   `lead.md` already has this line; do not change it. Test only. Check: the reviewer's mutation `inverted-fallback-condition` makes the test fail.
 
-- [ ] R1.9 Run `node --test "plugins/lifecycle/test/**/*.test.ts"`, every scenario command of this change, and `pnpm check`. Push. Report to the lead that the fixes are pushed, so it can record the scenario changes with `amend_contract`.
+- [x] R1.9 Run `node --test "plugins/lifecycle/test/**/*.test.ts"`, every scenario command of this change, and `pnpm check`. Push. Report to the lead that the fixes are pushed, so it can record the scenario changes with `amend_contract`.
 
 Refuted findings: none.
