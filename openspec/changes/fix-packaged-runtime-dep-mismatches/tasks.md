@@ -152,7 +152,7 @@ Findings:
 
 - [x] R2.1 Replace `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` with exactly the content below. Then run the scenario "The macOS signing keychain is unlocked with its own password" with its "Verified by" command. It must exit 0. Commit and push.
 - [x] R2.2 Replace `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs` with exactly the content below. Then run the scenario "The NSIS per-user install keeps the known folder path" with its "Verified by" command. It must exit 0. Commit and push.
-- [ ] R2.3 Do not change the root `package.json`. Run the scenario "The release helper tests run both patch-fix tests" with its "Verified by" command. It must exit 0. Commit and push if anything changed.
+- [x] R2.3 Do not change the root `package.json`. Run the scenario "The release helper tests run both patch-fix tests" with its "Verified by" command. It must exit 0. Commit and push if anything changed.
 
 `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` (round 2):
 
