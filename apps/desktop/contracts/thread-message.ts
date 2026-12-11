@@ -48,7 +48,10 @@ export interface ThreadMessageSummary {
 }
 
 export function summarizeThreadMessage(message: ThreadMessage): ThreadMessageSummary {
-  const sender = message.title !== undefined ? `From thread ${message.title}` : `From project ${message.project}`;
+  const sender =
+    message.title !== undefined
+      ? `From thread ${message.title}`
+      : `From project ${message.project}`;
   if (message.body.startsWith(WORKER_RUN_ENDED_PREFIX)) {
     const status = /^Status: (\S+)$/m.exec(message.body)?.[1];
     return { sender, preview: status === undefined ? "Run ended" : `Run ended: ${status}` };

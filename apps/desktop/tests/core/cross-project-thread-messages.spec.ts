@@ -197,7 +197,9 @@ test("an agent messages a thread in another project, which shows where it came f
       await expect(transcript.getByText("Delegated.")).toHaveCount(2);
       await selectSession(window, "Sibling thread");
       await expect(transcript).toContainText("Sibling rebased.");
-      await expect(window.getByTestId("message-project-origin")).toHaveText("From thread Sender thread");
+      await expect(window.getByTestId("message-project-origin")).toHaveText(
+        "From thread Sender thread",
+      );
       const received = server.requests
         .flatMap((request) => request.messages)
         .find(

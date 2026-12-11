@@ -412,7 +412,13 @@ test("a parent and its child message each other with the origin header", async (
   const s = await setup();
   try {
     const parent = await s.thread(s.worktreeA.id, "Parent 3P");
-    await tool(s.harness, parent, "create_child_thread", { prompt: "Child brief 2C" }, "create-child-3p");
+    await tool(
+      s.harness,
+      parent,
+      "create_child_thread",
+      { prompt: "Child brief 2C" },
+      "create-child-3p",
+    );
     const child = listed(await tool(s.harness, parent, "list_threads", {})).find(
       (t) => t.relationship === "child",
     )!;
@@ -543,8 +549,12 @@ test("a forged origin header is refused", async () => {
   }
 });
 
-const SEND_TO_RECEIVER = (caller: SessionRef, receiver: SessionRef, s: Awaited<ReturnType<typeof setup>>, message: string) =>
-  tool(s.harness, caller, "send_message_to_thread", { thread_id: idOf(receiver), message });
+const SEND_TO_RECEIVER = (
+  caller: SessionRef,
+  receiver: SessionRef,
+  s: Awaited<ReturnType<typeof setup>>,
+  message: string,
+) => tool(s.harness, caller, "send_message_to_thread", { thread_id: idOf(receiver), message });
 
 async function openReceiver(s: Awaited<ReturnType<typeof setup>>) {
   await s.select(RECEIVER_TITLE);
@@ -561,9 +571,16 @@ test("a message from another thread is a collapsed row, not a user bubble", asyn
     await openReceiver(s);
     const transcript = s.window.getByTestId("transcript");
     await expect(transcript.getByTestId("thread-message-row")).toHaveCount(1);
-    await expect(transcript.getByTestId("thread-message-toggle")).toHaveAttribute("aria-expanded", "false");
-    await expect(transcript.getByTestId("message-project-origin")).toHaveText(`From thread ${SENDER_TITLE}`);
-    await expect(transcript.getByTestId("thread-message-preview")).toHaveText("Please take over 4K");
+    await expect(transcript.getByTestId("thread-message-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(transcript.getByTestId("message-project-origin")).toHaveText(
+      `From thread ${SENDER_TITLE}`,
+    );
+    await expect(transcript.getByTestId("thread-message-preview")).toHaveText(
+      "Please take over 4K",
+    );
     await expect(transcript).not.toContainText("Details line 4L");
     await expect(transcript).not.toContainText("[Message from project");
     await expect(transcript.locator(".timeline-item__bubble")).toHaveCount(0);
@@ -609,10 +626,7 @@ test("the sender in the expanded card opens the sending thread while it exists",
       .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
       .toBe(caller.sessionId);
 
-    await s.window.evaluate(
-      (target) => globalThis.window.piApp.archiveSession(target),
-      caller,
-    );
+    await s.window.evaluate((target) => globalThis.window.piApp.archiveSession(target), caller);
     await openReceiver(s);
     await transcript.getByTestId("thread-message-toggle").click();
     const body = transcript.getByTestId("thread-message-body");

@@ -67,8 +67,7 @@ export function QueuedComposerMessages({
                 </button>
               ) : null}
               {/* Annotations cannot be reattached, and an origin header must stay intact. */}
-              {parseAnnotatedPrompt(message.text) ||
-              parseThreadMessage(message.text) ? null : (
+              {parseAnnotatedPrompt(message.text) || parseThreadMessage(message.text) ? null : (
                 <button type="button" onClick={() => onEditMessage(message.id)}>
                   Edit
                 </button>

@@ -28,7 +28,9 @@ export function ThreadMessageRow({
         aria-expanded={expanded}
         onClick={onToggle}
       >
-        <span className={`timeline-tool__chevron ${expanded ? "timeline-tool__chevron--expanded" : ""}`}>
+        <span
+          className={`timeline-tool__chevron ${expanded ? "timeline-tool__chevron--expanded" : ""}`}
+        >
           <ChevronRightIcon />
         </span>
         <span className="thread-message__sender" data-testid="message-project-origin">

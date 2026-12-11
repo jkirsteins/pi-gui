@@ -29,10 +29,7 @@ import type {
   TimelineToolCall,
   TranscriptMessage,
 } from "../../contracts/desktop-state";
-import {
-  formatThreadMessage,
-  parseThreadMessage,
-} from "../../contracts/thread-message";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import { buildChildCompletionNotice, type ChildRunStatus } from "./child-completion-notice";
@@ -1338,7 +1335,11 @@ async function sendChildNotice(
     const childRef = childSessionRef(child);
     const project = projectOf(store.orchestrationState().workspaces, childRef.workspaceId);
     const text = formatThreadMessage(
-      { project: project?.name ?? childRef.workspaceId, threadId: sessionKey(childRef), title: child.title },
+      {
+        project: project?.name ?? childRef.workspaceId,
+        threadId: sessionKey(childRef),
+        title: child.title,
+      },
       buildChildCompletionNotice({
         title: child.title,
         childThreadId: child.id,

@@ -604,7 +604,9 @@ test("an archived parent gets no notice", async () => {
     await rig.window.waitForTimeout(5_000);
     expect(await archivedAt()).toBeTruthy();
     expect(
-      server.requests.some((request) => userMessages(request).some((m) => bodyOf(m).startsWith(NOTICE))),
+      server.requests.some((request) =>
+        userMessages(request).some((m) => bodyOf(m).startsWith(NOTICE)),
+      ),
     ).toBe(false);
     await rig.window.evaluate(async (target) => {
       await globalThis.window.piApp?.unarchiveSession(target);
@@ -675,7 +677,9 @@ test("the notice starts with the worker's origin header", async () => {
         server.requests
           .filter((request) => firstUser(request).startsWith(CHILD) === false)
           .map((request) => lastUser(request))
-          .some((text) => text.startsWith(`${header}${NOTICE}`) && text.includes("Header reply 6H")),
+          .some(
+            (text) => text.startsWith(`${header}${NOTICE}`) && text.includes("Header reply 6H"),
+          ),
       )
       .toBe(true);
   } finally {

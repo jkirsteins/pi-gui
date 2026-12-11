@@ -18,9 +18,7 @@ test("reads back the project and thread a cross-project message came from", () =
 test("ordinary messages carry no project origin", () => {
   expect(parseThreadMessage("Run the checks.")).toBeNull();
   expect(parseThreadMessage('[Message from project "x"]\n\nhello')).toBeNull();
-  expect(
-    parseThreadMessage('Quote: [Message from project "a" in thread "b"]\n\nhi'),
-  ).toBeNull();
+  expect(parseThreadMessage('Quote: [Message from project "a" in thread "b"]\n\nhi')).toBeNull();
 });
 
 test("origin header round-trips with and without a title", () => {
@@ -60,7 +58,9 @@ test("the row summary names the sender and the first line", () => {
     status: "failed",
     finalReply: "Done.\nStatus: completed",
   });
-  expect(summarizeThreadMessage({ project: "p", threadId: "c:1", title: "Worker 2", body: notice })).toEqual({
+  expect(
+    summarizeThreadMessage({ project: "p", threadId: "c:1", title: "Worker 2", body: notice }),
+  ).toEqual({
     sender: "From thread Worker 2",
     preview: "Run ended: failed",
   });
