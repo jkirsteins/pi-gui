@@ -141,7 +141,7 @@ R1.1, R1.3 and R1.6 change what three scenarios say. The designer writes those s
 
 Fix one finding at a time. Write its test change first, run it, and see it fail before you change the product code. Commit `tasks.md` with each fix. Push after each finding.
 
-- [ ] R1.1 (finding 1: the approved copy is read once). `amend_contract` checks the live copy against `approvedSpec`, but `amendmentChanges`, `amendmentFiles` and `designChanges` later read the live copy again.
+- [x] R1.1 (finding 1: the approved copy is read once). `amend_contract` checks the live copy against `approvedSpec`, but `amendmentChanges`, `amendmentFiles` and `designChanges` later read the live copy again.
   - Test, in `plugins/lifecycle/test/lifecycle-amend.test.ts`:
     - In the helper `approved()`, widen the options type to `Options & { answers?: boolean[]; amendment?: string; onAmendmentCheck?: () => void }`. Replace its `gate` option with a function that returns `PASS` when the prompt does not contain "for the amendment of one change". Otherwise it calls `options.onAmendmentCheck?.()` and then returns `options.amendment ?? PASS`.
     - In "an amendment runs only the checks of added and changed scenarios and asks with the changes", move the `calls` helper and the `edited` constant to the top of the test, before `approved()` is called. Add `const checkSeen: number[] = [];` and `let tamper = false;` there too. Pass `onAmendmentCheck: () => { checkSeen.push(calls(h.openspecCalls()).length); if (tamper) writeFileSync(join(approvedCopyDir(h.root, "greeting"), "specs/greeting/spec.md"), edited); }` next to `answers: [false, true]`.
@@ -211,7 +211,7 @@ Fix one finding at a time. Write its test change first, run it, and see it fail 
     - No rollback is needed. A failed `writeState` leaves the task in design without a copy, and nothing reads the copy before review. A failed save leaves the task in build without a copy, and `amend_contract` then refuses and names `set_stage` design.
   - Check: run the test above, the whole of `lifecycle-amend.test.ts` and `lifecycle-plan-approval.test.ts`. The reviewer's repro "stale Plan approval" asserts the faulty outcome, so it must now fail.
 
-- [ ] R1.4 (finding 4: the first call must also validate, before the model check). In "an amendment runs only the checks of added and changed scenarios and asks with the changes":
+- [x] R1.4 (finding 4: the first call must also validate, before the model check). In "an amendment runs only the checks of added and changed scenarios and asks with the changes":
   - Right before the first `amend_contract` call, add `const validatedFirst = calls(h.openspecCalls()).length;` and `const promptsFirst = h.prompts.length;`.
   - Right after the call, add:
     - `assert.equal(calls(h.openspecCalls()).length - validatedFirst, 1);`
@@ -222,7 +222,7 @@ Fix one finding at a time. Write its test change first, run it, and see it fail 
 
   - Test only. Check: the test passes now. With the reviewer's `mutations2.py` change applied in a scratch copy (script gate moved after `runChecks`) it fails, and with the script gate moved after the model check it fails too.
 
-- [ ] R1.5 (finding 5). In "an amendment is refused for another role, another stage, or a missing or edited approved copy", after `assert.equal(designer.asked.length, 0);`, add `assert.equal(designer.prompts.length, 0);`. Test only. Check: the reviewer's mutation `designer-model-call` makes the test fail.
+- [x] R1.5 (finding 5). In "an amendment is refused for another role, another stage, or a missing or edited approved copy", after `assert.equal(designer.asked.length, 0);`, add `assert.equal(designer.prompts.length, 0);`. Test only. Check: the reviewer's mutation `designer-model-call` makes the test fail.
 
 - [ ] R1.6 (finding 6: a changed archived spec must be refused). In `plugins/lifecycle/test/lifecycle-monitor.test.ts`, replace the last block (from `put("openspec/changes/archive/2026-01-01-x/proposal.md", proposal);` to the end of the test) with:
 

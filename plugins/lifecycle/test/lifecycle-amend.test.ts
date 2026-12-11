@@ -28,7 +28,11 @@ const FAIL_AMENDMENT = JSON.stringify({
 /** A Spec task approved through set_stage and then moved to review. */
 async function approved(
   scenarios: string[],
-  options: Options & { answers?: boolean[]; amendment?: string } = {},
+  options: Options & {
+    answers?: boolean[];
+    amendment?: string;
+    onAmendmentCheck?: () => void;
+  } = {},
 ) {
   const answers = [true, ...(options.answers ?? [])];
   const h = harness({
@@ -42,8 +46,11 @@ async function approved(
       const next = answers.shift() ?? true;
       return options.confirm ? options.confirm(title, message) && next : next;
     },
-    gate: (prompt) =>
-      prompt.includes("for the amendment of one change") ? (options.amendment ?? PASS) : PASS,
+    gate: (prompt) => {
+      if (!prompt.includes("for the amendment of one change")) return PASS;
+      options.onAmendmentCheck?.();
+      return options.amendment ?? PASS;
+    },
   });
   assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
   writeState(h.root, { ...h.state()!, stage: "review" });
@@ -60,26 +67,44 @@ const git = (cwd: string, ...args: string[]) =>
 const copyFp = (root: string) => folderFingerprint(approvedCopyDir(root, "greeting"));
 
 test("an amendment runs only the checks of added and changed scenarios and asks with the changes", async () => {
+  const calls = (log: string) => log.split("\n").filter((l) => l === "validate greeting --strict");
+  const edited = spec(
+    scenario("Hello on arrival", "a guest arrives", "test -f reworded"),
+    scenario("Nod on entry", "a guest enters", "exit 1"),
+    scenario("Wave on return", "a guest returns", "test -f added"),
+  );
+  const checkSeen: number[] = [];
+  let tamper = false;
   const h = await approved(
     [
       scenario("Hello on arrival", "a guest arrives", "true"),
       scenario("Goodbye on leaving", "a guest leaves", "true"),
       scenario("Nod on entry", "a guest enters", "exit 1"),
     ],
-    { answers: [false, true] },
+    {
+      answers: [false, true],
+      onAmendmentCheck: () => {
+        checkSeen.push(calls(h.openspecCalls()).length);
+        if (tamper)
+          writeFileSync(
+            join(approvedCopyDir(h.root, "greeting"), "specs/greeting/spec.md"),
+            edited,
+          );
+      },
+    },
   );
   const reason = "The greeting changed after review";
   const before = h.state()!;
   const copyBefore = copyFp(h.root);
-  const edited = spec(
-    scenario("Hello on arrival", "a guest arrives", "test -f reworded"),
-    scenario("Nod on entry", "a guest enters", "exit 1"),
-    scenario("Wave on return", "a guest returns", "test -f added"),
-  );
   h.write(SPEC_PATH, edited);
   const expected = designChanges(h.root, "greeting", reason)!.tab;
   const askedBefore = h.asked.length;
+  const validatedFirst = calls(h.openspecCalls()).length;
+  const promptsFirst = h.prompts.length;
   const first = await h.call("amend_contract", { reason });
+  assert.equal(calls(h.openspecCalls()).length - validatedFirst, 1);
+  assert.equal(h.prompts.length - promptsFirst, 1);
+  assert.deepEqual(checkSeen, [validatedFirst + 1]);
   assert.match(first, /test -f reworded/);
   assert.match(first, /test -f added/);
   assert.equal(h.asked.length, askedBefore);
@@ -91,13 +116,13 @@ test("an amendment runs only the checks of added and changed scenarios and asks 
   h.write("added", "");
   git(h.root, "add", "-A");
   git(h.root, "commit", "-q", "-m", "amend");
-  const calls = (log: string) => log.split("\n").filter((l) => l === "validate greeting --strict");
   const validated = calls(h.openspecCalls()).length;
   const declined = await h.call("amend_contract", { reason });
   assert.doesNotMatch(declined, /Nod on entry/);
   assert.match(declined, /did not approve/);
   assert.deepEqual(h.state(), before);
   assert.equal(copyFp(h.root), copyBefore);
+  tamper = true;
   const confirmed = await h.call("amend_contract", { reason });
   assert.doesNotMatch(confirmed, /Nod on entry/);
 
@@ -197,6 +222,7 @@ test("an amendment is refused for another role, another stage, or a missing or e
   assert.match(await designer.call("amend_contract", { reason: "r" }), /lead/i);
   assert.deepEqual(designer.state(), designerBefore);
   assert.equal(designer.asked.length, 0);
+  assert.equal(designer.prompts.length, 0);
 
   const h = await approved(scenarios);
   h.write(SPEC_PATH, spec(...scenarios, scenario("Wave on return", "a guest returns", "true")));

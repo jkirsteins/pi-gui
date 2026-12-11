@@ -30,6 +30,7 @@ import {
   amendmentFiles,
   approvedPlanPath,
   planDiff,
+  snapshotApprovedCopy,
   saveApprovedPlan,
   withoutFixRounds,
 } from "../src/amend.ts";
@@ -1198,12 +1199,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const change = state.change;
     if (!change || state.approvedSpec === undefined)
       return text(`The task has no approved design to amend. ${fallback} Nothing changed.`);
-    if (folderFingerprint(approvedCopyDir(root, change)) !== state.approvedSpec)
-      return text(
-        `The saved copy of the approved specs is missing or does not match what the user approved, so the changes cannot be trusted. ${fallback} Nothing changed.`,
-      );
     const snapshot = snapshotChange(root, change);
     try {
+      snapshotApprovedCopy(root, change, snapshot);
+      if (folderFingerprint(approvedCopyDir(snapshot, change)) !== state.approvedSpec)
+        return text(
+          `The saved copy of the approved specs is missing or does not match what the user approved, so the changes cannot be trusted. ${fallback} Nothing changed.`,
+        );
       const shownDir = changeDir(snapshot, change);
       const shown = readSpecTexts(snapshot, change);
       const fingerprint = specFingerprint(snapshot, change);
@@ -1213,18 +1215,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       const script = await designToBuild(snapshot, change, nodeExec);
       report.push(gateText("Script gate", script));
       if (!script.ok) return text(`${report.join("\n")}\nNothing changed.`);
-      const amendment = amendmentChanges(root, change, shownDir);
+      const amendment = amendmentChanges(snapshot, change, shownDir);
       const verdict = await gateAgent(
         ctx,
         "amendment",
-        amendmentFiles(root, change, shownDir, amendment.gateText),
+        amendmentFiles(snapshot, change, shownDir, amendment.gateText),
       );
       report.push(verdictText("Independent amendment check", verdict));
       if (!verdict.pass) return text(`${report.join("\n")}\nNothing changed.`);
       const failures = await runChecks(root, amendment.checked, nodeExec);
       if (failures.length)
         return text(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
-      const changes = designChanges(root, change, reason, shownDir);
+      const changes = designChanges(snapshot, change, reason, shownDir);
       if (!changes)
         return text(
           `The saved copy of the approved specs cannot be read. ${fallback} Nothing changed.`,

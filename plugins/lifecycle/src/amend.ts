@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import type { DesignOutline } from "./ask.ts";
@@ -67,6 +67,18 @@ export function amendmentFiles(
       })),
     { path: "changes.md", content: gateText },
   ];
+}
+
+/** Copies the saved approved specs, as plain files, to approvedCopyDir(snapshot, change). */
+export function snapshotApprovedCopy(root: string, change: string, snapshot: string): void {
+  const from = join(approvedCopyDir(root, change), "specs");
+  const into = join(approvedCopyDir(snapshot, change), "specs");
+  mkdirSync(into, { recursive: true });
+  for (const path of specFiles(from)) {
+    const out = join(into, relative(from, path));
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, readFileSync(path, "utf8"));
+  }
 }
 
 export function approvedPlanPath(root: string): string {
