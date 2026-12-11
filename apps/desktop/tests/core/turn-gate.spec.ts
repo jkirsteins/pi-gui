@@ -675,7 +675,10 @@ test("follow-ups held at the gate all arrive in order", async () => {
     releaseA.resolve();
     await expect.poll(() => statusOf(rig, ref)).toBe("running");
     await expect
-      .poll(async () => (await getDesktopState(rig.window)).queuedComposerMessages.at(-1)?.text)
+      .poll(async () => {
+        const text = (await getDesktopState(rig.window)).queuedComposerMessages.at(-1)?.text;
+        return text === undefined ? undefined : (parseThreadMessage(text)?.body ?? text);
+      })
       .toBe(followUps.at(-1));
     releaseChild.resolve();
     await expect.poll(() => statusOf(rig, ref)).toBe("idle");
