@@ -542,7 +542,7 @@ const isTurnStartWithdrawn = (error: unknown): boolean =>
 
 const queueWrites = new WeakMap<ComposerStore, Map<string, Promise<unknown>>>();
 
-// Each write builds the queue from main's mirror; two at once would drop one message.
+// Each write builds the queue from main's mirror; two at once would drop one message. The driver keeps the mirror current (see emit in session-supervisor.ts).
 function serializeQueueWrite<T>(
   store: ComposerStore,
   sessionRef: SessionRef,

@@ -112,11 +112,18 @@ async function setUp(t: TestContext, queuedStartGate: QueuedStartGate) {
   });
   const events: SessionDriverEvent[] = [];
   let lastSnapshot: Extract<SessionDriverEvent, { type: "sessionUpdated" }>["snapshot"] | undefined;
+  let markCompletionHeldSeen!: () => void;
+  const completionHeldSeen = new Promise<void>((resolve) => {
+    markCompletionHeldSeen = resolve;
+  });
   const runWaiters: Array<{ runs: number; resolve: () => void }> = [];
   const unsubscribe = driver.subscribe(ref, async (event) => {
     events.push(event);
     if (event.type === "sessionUpdated") lastSnapshot = event.snapshot;
-    if (holdCompletion && event.type === "runCompleted") await completionHeld;
+    if (holdCompletion && event.type === "runCompleted") {
+      markCompletionHeldSeen();
+      await completionHeld;
+    }
     if (event.type === "runCompleted") {
       const seen = events.filter((entry) => entry.type === "runCompleted").length;
       for (const waiter of runWaiters.filter((entry) => entry.runs <= seen)) waiter.resolve();
@@ -163,6 +170,7 @@ async function setUp(t: TestContext, queuedStartGate: QueuedStartGate) {
       }
       await firstRuntime.session.waitForIdle();
     },
+    completionHeldSeen,
     queuedIds: () => lastSnapshot?.queuedMessages?.map((message) => message.id) ?? [],
     async newSession() {
       const created = await driver.createSession(
@@ -364,4 +372,20 @@ await test("a closed session asks the gate no more", async (t) => {
   await control.asked(2);
   assert.equal(control.requests[1]?.messageId, "Barrier#0");
   assert.equal(control.requests[1]?.sessionKey, keyOf(other.ref));
+});
+
+await test("an older event snapshot does not undo a queue write", async (t) => {
+  const control = controlledGate();
+  const app = await setUp(t, control.gate);
+
+  app.holdCompletion();
+  const started = app.driver.sendUserMessage(app.ref, { text: "Start" });
+  await app.completionHeldSeen;
+  // The sessionUpdated built with the held runCompleted waits behind it with an empty queue.
+  await app.queue("one");
+  app.releaseCompletion();
+  await started;
+  // The gate is asked only after the event queue has drained.
+  await control.asked(1);
+  assert.deepEqual(app.queuedIds(), ["one#0"]);
 });

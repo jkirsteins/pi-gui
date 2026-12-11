@@ -555,6 +555,10 @@ test("the agent turns settings default, refuse a bad value and survive a restart
     await field(surface, "Turns at once").press("Enter");
     await field(surface, "Pause when the machine is busy").click();
     await expect(field(surface, "Pause when the machine is busy")).toBeChecked();
+    // Both saves have reached main before the next edit, so their answers cannot clear its error.
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).turnSlotSettings)
+      .toMatchObject({ cap: 3, loadPauseEnabled: true });
     await field(surface, "Resume below").fill("2.5");
     await field(surface, "Resume below").press("Enter");
     await expect(surface).toContainText("Resume below must be lower than Pause above");

@@ -99,6 +99,7 @@ import {
 import { normalizeRuntimeCommandName, skillCommandName } from "./runtime-command-utils.js";
 import {
   buildSnapshot,
+  snapshotQueuedMessages,
   chainRecoveringEventQueue,
   createWorkspaceRef,
   deriveSessionConfig,
@@ -3633,7 +3634,7 @@ export class SessionSupervisor {
     }
     for (const listener of [...record.listeners]) {
       try {
-        await listener(event);
+        await listener(withCurrentQueue(record, event));
       } catch (error) {
         // Isolate listeners: one throwing must not skip the remaining ones or
         // reject the caller (which would poison the event queue).
@@ -4520,6 +4521,26 @@ function findCustomMessageEntryId(
     }
   }
   return undefined;
+}
+
+// The queue is read when the event is sent, not when it was built: a snapshot waiting in the
+// event queue must not undo a queue change sent after it.
+function withCurrentQueue(
+  record: ManagedSessionRecord,
+  event: SessionDriverEvent,
+): SessionDriverEvent {
+  if (
+    event.type !== "sessionUpdated" &&
+    event.type !== "runCompleted" &&
+    event.type !== "sessionOpened"
+  ) {
+    return event;
+  }
+  const { queuedMessages: _built, ...rest } = event.snapshot;
+  return {
+    ...event,
+    snapshot: { ...rest, ...snapshotQueuedMessages(record.queuedMessages) },
+  };
 }
 
 function sessionUpdatedEvent(record: ManagedSessionRecord): SessionDriverEvent {
