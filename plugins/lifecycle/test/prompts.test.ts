@@ -2,10 +2,19 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { marked } from "marked";
 import { SIZE_NOTE_THRESHOLD } from "../src/gates.ts";
 
 const dir = new URL("../prompts/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
+
+function headings(text: string): { depth: number; text: string }[] {
+  const found: { depth: number; text: string }[] = [];
+  marked.walkTokens(marked.lexer(text), (token) => {
+    if (token.type === "heading") found.push({ depth: token.depth, text: token.text.trim() });
+  });
+  return found;
+}
 
 function section(text: string, heading: string): string {
   const start = text.indexOf(`## ${heading}\n`);
@@ -127,7 +136,7 @@ test("the shared rules say the lead edits no files and the designer edits only t
 });
 
 test("the lead treats the merge card as the go-ahead and does not ask in prose", () => {
-  const monitor = section(read("lead.md"), "Monitor");
+  const monitor = section(read("lead.md"), "Merge");
   assert.match(monitor, /merge card/i);
   assert.match(monitor, /`merge-approved` message is the user telling you to merge/);
   assert.match(monitor, /do not ask in prose whether to merge/i);
@@ -211,7 +220,7 @@ test("the babysitter creates its wake-up with session_id current", () => {
 });
 
 test("the lead stops the babysitter before merging", () => {
-  const monitor = section(read("lead.md"), "Monitor");
+  const monitor = section(read("lead.md"), "Merge");
   const stop = monitor.search(
     /^ {2}\d+\. Stop the PR Babysitter with `stop_child_thread` \(reason: merging\) unless it is idle\./m,
   );
@@ -616,7 +625,7 @@ test("the lead keeps the backlog in step with the task", async () => {
 test("the lead passes a short summary at monitor and done", async () => {
   const lead = read("lead.md");
   assert.match(section(lead, "Review"), /`stage: "monitor"` and a `summary`/);
-  const monitor = section(lead, "Monitor");
+  const monitor = section(lead, "Merge");
   for (const word of [
     "already shows the pull request",
     "one or two sentences",
@@ -625,7 +634,7 @@ test("the lead passes a short summary at monitor and done", async () => {
     "800 characters",
     "another `set_stage` call",
   ])
-    assert.ok(monitor.includes(word), `Monitor lacks ${word}`);
+    assert.ok(monitor.includes(word), `Merge lacks ${word}`);
   assert.doesNotMatch(monitor, /The card already shows the task name/);
   assert.match(monitor, /`stage: "done"`[^\n]*a `summary`/);
   const ending = section(lead, "Ending without merging");
@@ -644,4 +653,18 @@ test("the lead passes a short summary at monitor and done", async () => {
   const description = tools.get("set_stage")?.parameters.properties.summary?.description ?? "";
   for (const word of ["monitor", "done", "800"])
     assert.ok(description.includes(word), `summary description lacks ${word}`);
+});
+
+test("the lead's prompts call the monitor stage Merge", () => {
+  const lead = read("lead.md");
+  const leadHeadings = headings(lead);
+  assert.equal(leadHeadings.filter((h) => h.depth === 2 && h.text === "Merge").length, 1);
+  assert.deepEqual(leadHeadings.filter((h) => h.text === "Merge" && h.depth !== 2), []);
+  assert.deepEqual(leadHeadings.filter((h) => /^Monitor\b/.test(h.text)), []);
+  const merge = section(lead, "Merge");
+  assert.match(merge, /called Merge/);
+  assert.match(merge, /`set_stage` id stays `monitor`/);
+  const workflow = read("workflow-lead.md");
+  assert.ok(workflow.includes("Merge section"));
+  assert.ok(!workflow.includes("Monitor section"));
 });
