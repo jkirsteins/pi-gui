@@ -38,7 +38,7 @@ interface SettingsViewProps {
   readonly onSelectSection: (section: SettingsSection) => void;
   readonly notificationPreferences: NotificationPreferences;
   readonly turnSlotSettings: TurnSlotSettings;
-  readonly onSetTurnSlotSettings: (settings: TurnSlotSettings) => void;
+  readonly onSetTurnSlotSettings: (settings: Partial<TurnSlotSettings>) => void;
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
   readonly notificationPermissionPending: boolean;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;

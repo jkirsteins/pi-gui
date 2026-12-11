@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -69,6 +70,7 @@ export function SecondarySurfaces({
   onTrySkill,
 }: SecondarySurfacesProps) {
   const { t } = useTranslation();
+  const turnSettingsSaves = useRef<Promise<void>>(Promise.resolve());
   // Rebuilt only when the locale changes, so the nav list keeps a stable identity.
   const navItems = useMemo(() => settingsNavItems(t), [t]);
   const [notificationPermissionStatus, setNotificationPermissionStatus] =
@@ -339,12 +341,16 @@ export function SecondarySurfaces({
     );
   };
 
-  const handleSetTurnSlotSettings = (settings: DesktopAppState["turnSlotSettings"]) => {
-    void runStateAction({
-      key: TURN_SLOT_SETTINGS_KEY,
-      label: "Save agent turn settings",
-      run: () => api.setTurnSlotSettings(settings),
-    }).catch(logUnexpectedActionError);
+  const handleSetTurnSlotSettings = (settings: Partial<DesktopAppState["turnSlotSettings"]>) => {
+    // One save after another: the action key allows a single save at a time, and a second one
+    // started meanwhile would be dropped.
+    turnSettingsSaves.current = turnSettingsSaves.current.then(() =>
+      runStateAction({
+        key: TURN_SLOT_SETTINGS_KEY,
+        label: "Save agent turn settings",
+        run: () => api.setTurnSlotSettings(settings),
+      }).then(() => undefined, logUnexpectedActionError),
+    );
   };
 
   const handleSetIntegratedTerminalShell = (shellPath: string) => {

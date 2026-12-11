@@ -2157,15 +2157,17 @@ export class DesktopAppStore {
     this.loadMonitor.feed(perCore, atMs);
   }
 
-  async setTurnSlotSettings(settings: TurnSlotSettings): Promise<DesktopAppState> {
+  /** Merges the given fields onto the current settings, so concurrent edits of other fields survive. */
+  async setTurnSlotSettings(patch: Partial<TurnSlotSettings>): Promise<DesktopAppState> {
+    await this.initialize();
+    const settings = { ...this.state.turnSlotSettings, ...patch };
     const problem = validateTurnSlotSettings(settings);
     if (problem) {
       throw new Error(problem);
     }
-    await this.initialize();
     this.state = {
       ...this.state,
-      turnSlotSettings: { ...settings },
+      turnSlotSettings: settings,
       lastError: undefined,
       revision: this.state.revision + 1,
     };

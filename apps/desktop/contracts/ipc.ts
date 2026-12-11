@@ -1029,7 +1029,8 @@ export interface PiDesktopApi {
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState>;
-  setTurnSlotSettings(settings: TurnSlotSettings): Promise<DesktopAppState>;
+  /** Changes the fields given; main merges them onto its own settings and validates the result. */
+  setTurnSlotSettings(settings: Partial<TurnSlotSettings>): Promise<DesktopAppState>;
   resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;

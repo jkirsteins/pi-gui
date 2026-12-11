@@ -577,7 +577,7 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.setNotificationPreferences,
       preferences,
     ) as Promise<DesktopAppState>,
-  setTurnSlotSettings: (settings: TurnSlotSettings) =>
+  setTurnSlotSettings: (settings: Partial<TurnSlotSettings>) =>
     ipcRenderer.invoke(desktopIpc.setTurnSlotSettings, settings) as Promise<DesktopAppState>,
   resumeThreadTurn: (target: WorkspaceSessionTarget) =>
     ipcRenderer.invoke(desktopIpc.resumeThreadTurn, target) as Promise<DesktopAppState>,

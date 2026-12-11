@@ -10,7 +10,7 @@ import { SettingsGroup, SettingsRow } from "./settings-utils";
 
 interface SettingsTurnsSectionProps {
   readonly settings: TurnSlotSettings;
-  readonly onSetTurnSlotSettings: (settings: TurnSlotSettings) => void;
+  readonly onSetTurnSlotSettings: (settings: Partial<TurnSlotSettings>) => void;
 }
 
 type NumberField = "cap" | "pauseAbove" | "resumeBelow" | "resumeAfterSeconds";
@@ -31,24 +31,39 @@ export function SettingsTurnsSection({
   const { t } = useTranslation();
   const saveStatuses = useActionStatuses([TURN_SLOT_SETTINGS_KEY]);
   const [drafts, setDrafts] = useState(() => draftsOf(settings));
-  const [error, setError] = useState<{ field: NumberField; message: string } | undefined>();
-
-  // The newest settings this page sent, so a second change made before the first one comes back
-  // does not undo it.
-  const latest = useRef(settings);
-  useEffect(() => {
-    latest.current = settings;
-    setDrafts(draftsOf(settings));
-    setError(undefined);
-  }, [settings]);
-
-  const send = (next: TurnSlotSettings) => {
-    latest.current = next;
-    onSetTurnSlotSettings(next);
+  const [error, setErrorState] = useState<{ field: NumberField; message: string } | undefined>();
+  const errorField = useRef<NumberField | undefined>(undefined);
+  const setError = (next: { field: NumberField; message: string } | undefined) => {
+    errorField.current = next?.field;
+    setErrorState(next);
   };
 
-  const commit = (field: NumberField) => {
-    const candidate = { ...latest.current, [field]: Number(drafts[field]) } as TurnSlotSettings;
+  // The settings with this page's own changes, for checking an edit against the other fields.
+  // Each change is sent alone and main merges it, so an older answer cannot undo another change.
+  const latest = useRef(settings);
+  const saving = saveStatuses.some((status) => status.phase === "pending");
+  // By value: every state push brings a new settings object, and a reset would erase what is typed.
+  const settingsValue = JSON.stringify(settings);
+  useEffect(() => {
+    // A state answered while a save is still on its way may be older than what was sent.
+    if (saving) return;
+    latest.current = settings;
+    // An answer must not erase a value that was refused: its message stays until the field changes.
+    setDrafts((current) => {
+      const next = draftsOf(settings);
+      const refused = errorField.current;
+      return refused ? { ...next, [refused]: current[refused] } : next;
+    });
+  }, [settingsValue, saving]);
+
+  const send = (patch: Partial<TurnSlotSettings>) => {
+    latest.current = { ...latest.current, ...patch };
+    onSetTurnSlotSettings(patch);
+  };
+
+  // `raw` is read from the input itself: the draft state may not have rendered yet.
+  const commit = (field: NumberField, raw: string) => {
+    const candidate = { ...latest.current, [field]: Number(raw) } as TurnSlotSettings;
     if (candidate[field] === latest.current[field]) {
       setDrafts(draftsOf(latest.current));
       setError(undefined);
@@ -60,7 +75,7 @@ export function SettingsTurnsSection({
       return;
     }
     setError(undefined);
-    send(candidate);
+    send({ [field]: candidate[field] });
   };
 
   const numberInput = (field: NumberField, label: string) => (
@@ -72,10 +87,15 @@ export function SettingsTurnsSection({
         spellCheck={false}
         type="text"
         value={drafts[field]}
-        onBlur={() => commit(field)}
-        onChange={(event) => setDrafts((current) => ({ ...current, [field]: event.target.value }))}
+        onBlur={(event) => commit(field, event.currentTarget.value)}
+        onChange={(event) => {
+          if (errorField.current === field) setError(undefined);
+          setDrafts((current) => ({ ...current, [field]: event.target.value }));
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
+            // Not left to the blur: whether a blur follows depends on the window's focus.
+            commit(field, event.currentTarget.value);
             event.currentTarget.blur();
           }
         }}
@@ -99,7 +119,7 @@ export function SettingsTurnsSection({
           <SettingsSwitch
             checked={settings.capEnabled}
             label={t("settings.turns.cap.label")}
-            onChange={(checked) => send({ ...latest.current, capEnabled: checked })}
+            onChange={(checked) => send({ capEnabled: checked })}
           />
         </SettingsRow>
         <SettingsRow
@@ -117,7 +137,7 @@ export function SettingsTurnsSection({
           <SettingsSwitch
             checked={settings.loadPauseEnabled}
             label={t("settings.turns.loadPause.label")}
-            onChange={(checked) => send({ ...latest.current, loadPauseEnabled: checked })}
+            onChange={(checked) => send({ loadPauseEnabled: checked })}
           />
         </SettingsRow>
         <SettingsRow

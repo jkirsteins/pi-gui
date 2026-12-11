@@ -335,7 +335,7 @@ export function expectNotificationPreferences(value: unknown): Partial<Notificat
   return preferences;
 }
 
-export function expectTurnSlotSettings(value: unknown): TurnSlotSettings {
+export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings> {
   const record = expectRecord(value, "settings");
   const number = (key: string): number => {
     const field = record[key];
@@ -344,14 +344,14 @@ export function expectTurnSlotSettings(value: unknown): TurnSlotSettings {
     }
     return field;
   };
-  return {
-    capEnabled: expectBoolean(record.capEnabled, "settings.capEnabled"),
-    cap: number("cap"),
-    loadPauseEnabled: expectBoolean(record.loadPauseEnabled, "settings.loadPauseEnabled"),
-    pauseAbove: number("pauseAbove"),
-    resumeBelow: number("resumeBelow"),
-    resumeAfterSeconds: number("resumeAfterSeconds"),
-  };
+  const settings: Partial<Record<keyof TurnSlotSettings, boolean | number>> = {};
+  for (const key of ["capEnabled", "loadPauseEnabled"] as const) {
+    if (Object.hasOwn(record, key)) settings[key] = expectBoolean(record[key], `settings.${key}`);
+  }
+  for (const key of ["cap", "pauseAbove", "resumeBelow", "resumeAfterSeconds"] as const) {
+    if (Object.hasOwn(record, key)) settings[key] = number(key);
+  }
+  return settings as Partial<TurnSlotSettings>;
 }
 
 export function expectCustomProviderConfig(value: unknown): CustomProviderConfig {

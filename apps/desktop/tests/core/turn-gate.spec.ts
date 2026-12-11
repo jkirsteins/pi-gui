@@ -136,6 +136,9 @@ async function select(rig: Rig, ref: SessionRef): Promise<void> {
 /** The user's own message from the composer of `ref`. */
 async function userSend(rig: Rig, ref: SessionRef, text: string): Promise<void> {
   await select(rig, ref);
+  // The composer belongs to the thread the window shows, which can lag the selection.
+  const title = (await sessionOf(rig, ref))?.title ?? "";
+  await expect(rig.window.locator(".chat-header__title")).toHaveText(title);
   await rig.window.getByTestId("composer").fill(text);
   await rig.window.getByTestId("composer").press("Enter");
 }
