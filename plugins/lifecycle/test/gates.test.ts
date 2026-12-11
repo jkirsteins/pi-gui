@@ -407,6 +407,7 @@ test("a check that passed on the same tree is not run again by the pr or monitor
 
 test("check runs are recorded with their tree only when the worktree is clean", async () => {
   const t = gitTask();
+  gitIn(t.root, "config", "status.showUntrackedFiles", "no");
   t.write("openspec/changes/x/specs/a/spec.md", oneScenario("true", "exit 3"));
   t.commit("spec");
   const scenarios = parseChange(join(t.root, "openspec/changes/x")).requirements.flatMap(

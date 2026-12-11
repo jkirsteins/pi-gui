@@ -167,7 +167,7 @@ Fix one finding at a time. Write its test change first, run it, and see it fail 
     - Import `snapshotApprovedCopy` from `../src/amend.ts`.
   - Check: run the test above, the whole of `lifecycle-amend.test.ts`, and `node --test --test-name-pattern 'approved baseline changed' /tmp/pi-pr88-review.4zU9OJ/repro.mts` with the reviewer's `repro.mts` copied next to the fixed plugin. That repro asserts the faulty outcome, so it must now fail.
 
-- [ ] R1.2 (finding 2: untracked files hidden by git configuration).
+- [x] R1.2 (finding 2: untracked files hidden by git configuration).
   - Test: in `plugins/lifecycle/test/gates.test.ts`, in "check runs are recorded with their tree only when the worktree is clean", add `gitIn(t.root, "config", "status.showUntrackedFiles", "no");` right after `const t = gitTask();`. On eabff7c0 the untracked `junk.txt` is hidden, so `true` is skipped and `t.runs` is `["true", "exit 3"]`, not `["true", "exit 3", "true"]`.
   - Fix: in `codeState()` in `plugins/lifecycle/src/ledger.ts`, change the status call to `exec("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: root })`. Do not change `pushedState()` in `gates.ts`.
   - Check: run the test above and the whole of `gates.test.ts`.

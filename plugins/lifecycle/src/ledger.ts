@@ -35,7 +35,9 @@ export function recordRun(root: string, run: CheckRun): void {
 
 /** The tree of HEAD when the worktree is clean, else undefined: unknown code is never recorded or skipped. */
 export async function codeState(root: string, exec: Exec): Promise<{ tree: string } | undefined> {
-  const status = await exec("git", ["status", "--porcelain"], { cwd: root });
+  const status = await exec("git", ["status", "--porcelain", "--untracked-files=all"], {
+    cwd: root,
+  });
   if (status.code !== 0 || status.stdout.trim() !== "") return undefined;
   const tree = await exec("git", ["rev-parse", "HEAD^{tree}"], { cwd: root });
   const sha = tree.stdout.trim();
