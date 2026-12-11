@@ -870,7 +870,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       case "review":
         return reviewEntry(root, nodeExec);
       case "monitor":
-        return monitorEntry(root, nodeExec);
+        return monitorEntry(
+          root,
+          nodeExec,
+          state.kind !== "plan" && state.change
+            ? { change: state.change, approvedSpec: state.approvedSpec }
+            : undefined,
+        );
       case "done":
         return merged(root, nodeExec);
       default:
