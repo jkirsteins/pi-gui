@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
-import { basename, extname } from "node:path";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, extname, join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import type { DesktopHarness } from "./electron-app";
 
@@ -12,28 +13,171 @@ export function desktopShortcut(keyChord: string): string {
   return `${desktopModifierKey}+${keyChord}`;
 }
 
+const CLIPBOARD_LOCK = join(tmpdir(), "pi-gui-test-clipboard.lock");
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+// Test apps on one machine or display share one clipboard, so every write-then-use
+// section takes this lock across Playwright workers.
+export async function withDesktopClipboard<T>(run: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    try {
+      await mkdir(CLIPBOARD_LOCK);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const owner = Number(await readFile(join(CLIPBOARD_LOCK, "pid"), "utf8").catch(() => ""));
+      if (owner > 0 && !processIsAlive(owner)) {
+        await rm(CLIPBOARD_LOCK, { recursive: true, force: true });
+        continue;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`Clipboard lock ${CLIPBOARD_LOCK} was held for 60 s`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  await writeFile(join(CLIPBOARD_LOCK, "pid"), String(process.pid));
+  try {
+    return await run();
+  } finally {
+    await rm(CLIPBOARD_LOCK, { recursive: true, force: true });
+  }
+}
+
+export interface PasteShortcutObservation {
+  readonly mainImageSends: number;
+  readonly rendererKeyDowns: number;
+  readonly rendererPastes: number;
+}
+
+// A late second attachment shows up within this window; a correct build never fails it.
+const PASTE_SETTLE_MS = 2_000;
+
+async function installRendererPasteProbe(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const probe = { keyDowns: 0, pastes: 0 };
+    (globalThis as { __piPasteProbe?: typeof probe }).__piPasteProbe = probe;
+    globalThis.addEventListener(
+      "keydown",
+      (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
+          probe.keyDowns += 1;
+        }
+      },
+      true,
+    );
+    globalThis.addEventListener(
+      "paste",
+      () => {
+        probe.pastes += 1;
+      },
+      true,
+    );
+  });
+}
+
+async function readRendererPasteProbe(page: Page): Promise<{ keyDowns: number; pastes: number }> {
+  return page.evaluate(
+    () =>
+      (globalThis as unknown as { __piPasteProbe: { keyDowns: number; pastes: number } })
+        .__piPasteProbe,
+  );
+}
+
+async function writeClipboardAndSendPasteShortcut(
+  harness: DesktopHarness,
+  content: { readonly image: string } | { readonly text: string },
+): Promise<void> {
+  await harness.electronApp.evaluate(
+    ({ BrowserWindow, clipboard, nativeImage }, { platform, content }) => {
+      const webContents = BrowserWindow.getAllWindows()[0].webContents;
+      const counter = globalThis as { __piClipboardImageSends?: number };
+      counter.__piClipboardImageSends = 0;
+      const send = webContents.send.bind(webContents);
+      webContents.send = (channel: string, ...args: unknown[]) => {
+        if (channel === "pi-gui:clipboard-image-pasted") {
+          counter.__piClipboardImageSends = (counter.__piClipboardImageSends ?? 0) + 1;
+        }
+        send(channel, ...args);
+      };
+      if ("image" in content) {
+        const image = nativeImage.createFromDataURL(`data:image/png;base64,${content.image}`);
+        if (image.isEmpty()) {
+          throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
+        }
+        clipboard.writeImage(image);
+      } else {
+        clipboard.writeText(content.text);
+      }
+      const modifier = platform === "darwin" ? "meta" : "control";
+      webContents.sendInputEvent({ type: "keyDown", keyCode: "V", modifiers: [modifier] });
+      webContents.sendInputEvent({ type: "keyUp", keyCode: "V", modifiers: [modifier] });
+    },
+    { platform: process.platform, content },
+  );
+}
+
+async function takeMainImageSends(harness: DesktopHarness): Promise<number> {
+  return harness.electronApp.evaluate(({ BrowserWindow }) => {
+    Reflect.deleteProperty(BrowserWindow.getAllWindows()[0].webContents, "send");
+    return (globalThis as { __piClipboardImageSends?: number }).__piClipboardImageSends ?? 0;
+  });
+}
+
 export async function pasteTinyPngViaClipboard(
   harness: DesktopHarness,
   window: Page,
   composerTestId = "composer",
-): Promise<void> {
+): Promise<PasteShortcutObservation> {
   const composer = window.getByTestId(composerTestId);
   await composer.click();
   await expect(composer).toBeFocused();
-  await harness.electronApp.evaluate(({ clipboard, nativeImage }, pngBase64) => {
-    const image = nativeImage.createFromDataURL(`data:image/png;base64,${pngBase64}`);
-    if (image.isEmpty()) {
-      throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
-    }
-    clipboard.writeImage(image);
-  }, TINY_PNG_BASE64);
-  await harness.electronApp.evaluate(({ BrowserWindow }, platform) => {
-    const modifier = platform === "darwin" ? "meta" : "control";
-    const window = BrowserWindow.getAllWindows()[0];
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "V", modifiers: [modifier] });
-    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "V", modifiers: [modifier] });
-  }, process.platform);
-  await expect(window.getByRole("button", { name: "View pasted-image.png" })).toBeVisible();
+  await installRendererPasteProbe(window);
+  return withDesktopClipboard(async () => {
+    await writeClipboardAndSendPasteShortcut(harness, { image: TINY_PNG_BASE64 });
+    await expect(
+      window.getByRole("button", { name: "View pasted-image.png" }).first(),
+    ).toBeVisible();
+    await window.waitForTimeout(PASTE_SETTLE_MS);
+    const renderer = await readRendererPasteProbe(window);
+    return {
+      mainImageSends: await takeMainImageSends(harness),
+      rendererKeyDowns: renderer.keyDowns,
+      rendererPastes: renderer.pastes,
+    };
+  });
+}
+
+export async function sendTextPasteShortcut(
+  harness: DesktopHarness,
+  window: Page,
+  text: string,
+  composerTestId = "composer",
+): Promise<PasteShortcutObservation> {
+  const composer = window.getByTestId(composerTestId);
+  await composer.click();
+  await expect(composer).toBeFocused();
+  await installRendererPasteProbe(window);
+  return withDesktopClipboard(async () => {
+    await writeClipboardAndSendPasteShortcut(harness, { text });
+    await expect.poll(async () => (await readRendererPasteProbe(window)).keyDowns).toBe(1);
+    const renderer = await readRendererPasteProbe(window);
+    const mainImageSends = await takeMainImageSends(harness);
+    // On Linux the native Ctrl+V also pastes; on macOS the Edit menu owns Cmd+V.
+    await composer.fill("");
+    await composer.press(desktopShortcut("V"));
+    await expect(composer).toHaveValue(text);
+    return { mainImageSends, rendererKeyDowns: renderer.keyDowns, rendererPastes: renderer.pastes };
+  });
 }
 
 export async function pasteTinyPngViaEditPaste(
@@ -44,14 +188,17 @@ export async function pasteTinyPngViaEditPaste(
   const composer = window.getByTestId(composerTestId);
   await composer.click();
   await expect(composer).toBeFocused();
-  await harness.electronApp.evaluate(({ BrowserWindow, clipboard, nativeImage }, pngBase64) => {
-    const image = nativeImage.createFromDataURL(`data:image/png;base64,${pngBase64}`);
-    if (image.isEmpty()) {
-      throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
-    }
-    clipboard.writeImage(image);
-    BrowserWindow.getAllWindows()[0].webContents.paste();
-  }, TINY_PNG_BASE64);
+  await withDesktopClipboard(async () => {
+    await harness.electronApp.evaluate(({ BrowserWindow, clipboard, nativeImage }, pngBase64) => {
+      const image = nativeImage.createFromDataURL(`data:image/png;base64,${pngBase64}`);
+      if (image.isEmpty()) {
+        throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
+      }
+      clipboard.writeImage(image);
+      BrowserWindow.getAllWindows()[0].webContents.paste();
+    }, TINY_PNG_BASE64);
+    await expect(window.locator(".composer-attachment").first()).toBeVisible();
+  });
 }
 
 export async function pasteTinyPngFromClipboardFiles(

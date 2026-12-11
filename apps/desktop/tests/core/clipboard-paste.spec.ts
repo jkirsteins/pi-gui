@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 import {
   createNamedThread,
-  desktopShortcut,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
   openNewThread,
   pasteTinyPngViaClipboard,
   pasteTinyPngViaEditPaste,
+  sendTextPasteShortcut,
 } from "../helpers/electron-app";
 
 async function launchWithWorkspace(name: string) {
@@ -20,14 +20,15 @@ async function launchWithWorkspace(name: string) {
 }
 
 test("paste shortcut attaches a clipboard image once in the thread composer", async () => {
-  test.setTimeout(30_000);
+  test.setTimeout(60_000);
   const harness = await launchWithWorkspace("clipboard-paste-thread-workspace");
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Clipboard paste session");
 
-    await pasteTinyPngViaClipboard(harness, window);
-    await expect(window.locator(".composer-attachment")).toHaveCount(1);
+    const observed = await pasteTinyPngViaClipboard(harness, window);
+    expect(observed).toEqual({ mainImageSends: 1, rendererKeyDowns: 0, rendererPastes: 0 });
+    expect(await window.locator(".composer-attachment").count()).toBe(1);
     await expect(window.getByRole("button", { name: "View pasted-image.png" })).toBeVisible();
     await expect(window.getByTestId("composer")).toHaveValue("");
   } finally {
@@ -36,14 +37,15 @@ test("paste shortcut attaches a clipboard image once in the thread composer", as
 });
 
 test("paste shortcut attaches a clipboard image once in the new-thread composer", async () => {
-  test.setTimeout(30_000);
+  test.setTimeout(60_000);
   const harness = await launchWithWorkspace("clipboard-paste-new-thread-workspace");
   try {
     const window = await harness.firstWindow();
     await openNewThread(window);
 
-    await pasteTinyPngViaClipboard(harness, window, "new-thread-composer");
-    await expect(window.locator(".composer-attachment")).toHaveCount(1);
+    const observed = await pasteTinyPngViaClipboard(harness, window, "new-thread-composer");
+    expect(observed).toEqual({ mainImageSends: 1, rendererKeyDowns: 0, rendererPastes: 0 });
+    expect(await window.locator(".composer-attachment").count()).toBe(1);
     await expect(window.getByRole("button", { name: "View pasted-image.png" })).toBeVisible();
     await expect(window.getByTestId("new-thread-composer")).toHaveValue("");
   } finally {
@@ -92,15 +94,9 @@ test("paste shortcut pastes clipboard text in the thread composer", async () => 
     const window = await harness.firstWindow();
     await createNamedThread(window, "Clipboard text paste session");
 
-    await harness.electronApp.evaluate(({ clipboard }, text) => {
-      clipboard.writeText(text);
-    }, "pasted clipboard text");
-    const composer = window.getByTestId("composer");
-    await composer.click();
-    await expect(composer).toBeFocused();
-    await composer.press(desktopShortcut("V"));
-
-    await expect(composer).toHaveValue("pasted clipboard text");
+    const observed = await sendTextPasteShortcut(harness, window, "pasted clipboard text");
+    expect(observed.mainImageSends).toBe(0);
+    expect(observed.rendererKeyDowns).toBe(1);
     await expect(window.locator(".composer-attachment")).toHaveCount(0);
   } finally {
     await harness.close();

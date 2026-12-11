@@ -28,3 +28,219 @@
 ## 5. Repository checks
 
 - [x] 5.1 Run `pnpm check`; it passes.
+
+## Review fix round 1
+
+Source: the reviewer's 3 BLOCKING findings on PR #90 at `183f972f`. All 3 are accepted. No scenario's WHEN or THEN text changes, and no `Verified by` command changes. Only the tests and helpers that prove the scenarios change.
+
+Spike record. The spike ran in a throwaway worktree `/tmp/spike-204-1r` at `183f972f` with the helpers below. It ran on macOS and on Linux (Docker `node:22-bookworm`, Xvfb and openbox, as CI runs). Temporary mutants in main were turned on by environment variables. Results were the same on both systems:
+- Correct code: the new image tests saw 1 send from main, 0 key presses reaching the page, 0 DOM paste events and 1 chip. The new text test saw 0 image sends and 1 key press reaching the page. The tests passed 6 of 6 on macOS and 9 of 9 on Linux.
+- Mutant "dup-late" (main sends a second attachment 1.2 s after the key): both image tests failed with 2 sends and 2 chips. Today's tests pass this mutant.
+- Mutant "text-cancel" (main cancels Cmd/Ctrl+V when the clipboard has no image): the text test failed with "Expected: 1, Received: 0" key presses reaching the page. Today's test passes this mutant.
+- Clipboard contention: a second test wrote `PI_TERMINAL_PASTE_ONCE` to the clipboard every 20 ms, with 2 workers and each test run twice. Without the lock, the text test failed 2 of 2 on each system with `Received: "PI_TERMINAL_PASTE_ONCE"`. With the lock, all 8 tests passed on each system.
+- On Linux, the native Ctrl+V from `sendInputEvent` also pastes text into the page. On macOS it does not, because there the Edit menu handles Cmd+V. The text helper clears the composer before its Playwright paste, so it works on both systems.
+
+### Finding 1 (accepted): the text test does not go through main's key handler
+
+The test pastes with Playwright `press`, which never reaches main's `before-input-event` (design.md spike 2). So the test passes even when main cancels every text paste shortcut. Fix: the test also sends the shortcut as native input through main, and checks that the page receives the key.
+
+### Finding 2 (accepted): the image shortcut tests stop at the first chip
+
+`toHaveCount(1)` passes as soon as the first chip shows. A second attachment that arrives later is never seen. Fix: count main's sends for the key, check that the key never reaches the page and no DOM paste fires, then wait a fixed 2 s and count the chips again. The wait can only make a broken build pass; it cannot make a correct build fail. This follows the rule in `apps/desktop/tests/AGENTS.md`.
+
+### Finding 3 (accepted): another test can overwrite the clipboard between the write and the paste
+
+Electron test apps on one machine (macOS) or one display (Linux Xvfb) share one clipboard. The writers in core are `clipboard-paste.spec.ts`, `integrated-terminal.spec.ts`, `transcript-annotations.spec.ts` and `thread-menu.spec.ts`. Fix: a lock across worker processes, held by every test section that writes the clipboard and then uses its content. Merging the write and the key into one main call alone is not enough: main reads the clipboard later, in `before-input-event`.
+
+### Tasks
+
+- [x] R1.1 In `apps/desktop/tests/helpers/native-input.ts`, change the first import to `import { mkdir, readFile, rm, writeFile } from "node:fs/promises";`. Add `import { tmpdir } from "node:os";` and add `join` to the `node:path` import. Then add this lock and export it (`electron-app.ts` already re-exports the file with `export *`):
+
+  ```ts
+  const CLIPBOARD_LOCK = join(tmpdir(), "pi-gui-test-clipboard.lock");
+
+  function processIsAlive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "EPERM";
+    }
+  }
+
+  // Test apps on one machine or display share one clipboard, so every write-then-use
+  // section takes this lock across Playwright workers.
+  export async function withDesktopClipboard<T>(run: () => Promise<T>): Promise<T> {
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      try {
+        await mkdir(CLIPBOARD_LOCK);
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        const owner = Number(await readFile(join(CLIPBOARD_LOCK, "pid"), "utf8").catch(() => ""));
+        if (owner > 0 && !processIsAlive(owner)) {
+          await rm(CLIPBOARD_LOCK, { recursive: true, force: true });
+          continue;
+        }
+        if (Date.now() > deadline) {
+          throw new Error(`Clipboard lock ${CLIPBOARD_LOCK} was held for 60 s`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    await writeFile(join(CLIPBOARD_LOCK, "pid"), String(process.pid));
+    try {
+      return await run();
+    } finally {
+      await rm(CLIPBOARD_LOCK, { recursive: true, force: true });
+    }
+  }
+  ```
+
+- [x] R1.2 In the same file, add the probes and one main call that writes the clipboard and sends the key:
+
+  ```ts
+  export interface PasteShortcutObservation {
+    readonly mainImageSends: number;
+    readonly rendererKeyDowns: number;
+    readonly rendererPastes: number;
+  }
+
+  // A late second attachment shows up within this window; a correct build never fails it.
+  const PASTE_SETTLE_MS = 2_000;
+
+  async function installRendererPasteProbe(page: Page): Promise<void> {
+    await page.evaluate(() => {
+      const probe = { keyDowns: 0, pastes: 0 };
+      (globalThis as { __piPasteProbe?: typeof probe }).__piPasteProbe = probe;
+      globalThis.addEventListener(
+        "keydown",
+        (event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") probe.keyDowns += 1;
+        },
+        true,
+      );
+      globalThis.addEventListener("paste", () => { probe.pastes += 1; }, true);
+    });
+  }
+
+  async function readRendererPasteProbe(page: Page): Promise<{ keyDowns: number; pastes: number }> {
+    return page.evaluate(
+      () => (globalThis as unknown as { __piPasteProbe: { keyDowns: number; pastes: number } }).__piPasteProbe,
+    );
+  }
+
+  async function writeClipboardAndSendPasteShortcut(
+    harness: DesktopHarness,
+    content: { readonly image: string } | { readonly text: string },
+  ): Promise<void> {
+    await harness.electronApp.evaluate(
+      ({ BrowserWindow, clipboard, nativeImage }, { platform, content }) => {
+        const webContents = BrowserWindow.getAllWindows()[0].webContents;
+        const counter = globalThis as { __piClipboardImageSends?: number };
+        counter.__piClipboardImageSends = 0;
+        const send = webContents.send.bind(webContents);
+        webContents.send = (channel: string, ...args: unknown[]) => {
+          if (channel === "pi-gui:clipboard-image-pasted") {
+            counter.__piClipboardImageSends = (counter.__piClipboardImageSends ?? 0) + 1;
+          }
+          send(channel, ...args);
+        };
+        if ("image" in content) {
+          const image = nativeImage.createFromDataURL(`data:image/png;base64,${content.image}`);
+          if (image.isEmpty()) throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
+          clipboard.writeImage(image);
+        } else {
+          clipboard.writeText(content.text);
+        }
+        const modifier = platform === "darwin" ? "meta" : "control";
+        webContents.sendInputEvent({ type: "keyDown", keyCode: "V", modifiers: [modifier] });
+        webContents.sendInputEvent({ type: "keyUp", keyCode: "V", modifiers: [modifier] });
+      },
+      { platform: process.platform, content },
+    );
+  }
+
+  async function takeMainImageSends(harness: DesktopHarness): Promise<number> {
+    return harness.electronApp.evaluate(({ BrowserWindow }) => {
+      Reflect.deleteProperty(BrowserWindow.getAllWindows()[0].webContents, "send");
+      return (globalThis as { __piClipboardImageSends?: number }).__piClipboardImageSends ?? 0;
+    });
+  }
+  ```
+
+  Use the literal channel string `"pi-gui:clipboard-image-pasted"`: the callback runs in main and cannot use test imports. Fix any non-null type errors with a local `const`, not with `!`. `Reflect.deleteProperty` removes the instance wrapper, so the prototype `send` is used again.
+
+- [x] R1.3 Replace `pasteTinyPngViaClipboard`. Keep its parameters, but make it return `Promise<PasteShortcutObservation>`:
+
+  ```ts
+  const composer = window.getByTestId(composerTestId);
+  await composer.click();
+  await expect(composer).toBeFocused();
+  await installRendererPasteProbe(window);
+  return withDesktopClipboard(async () => {
+    await writeClipboardAndSendPasteShortcut(harness, { image: TINY_PNG_BASE64 });
+    await expect(window.getByRole("button", { name: "View pasted-image.png" }).first()).toBeVisible();
+    await window.waitForTimeout(PASTE_SETTLE_MS);
+    const renderer = await readRendererPasteProbe(window);
+    return {
+      mainImageSends: await takeMainImageSends(harness),
+      rendererKeyDowns: renderer.keyDowns,
+      rendererPastes: renderer.pastes,
+    };
+  });
+  ```
+
+- [x] R1.4 Add `export async function sendTextPasteShortcut(harness: DesktopHarness, window: Page, text: string, composerTestId = "composer"): Promise<PasteShortcutObservation>`:
+
+  ```ts
+  const composer = window.getByTestId(composerTestId);
+  await composer.click();
+  await expect(composer).toBeFocused();
+  await installRendererPasteProbe(window);
+  return withDesktopClipboard(async () => {
+    await writeClipboardAndSendPasteShortcut(harness, { text });
+    await expect.poll(async () => (await readRendererPasteProbe(window)).keyDowns).toBe(1);
+    const renderer = await readRendererPasteProbe(window);
+    const mainImageSends = await takeMainImageSends(harness);
+    // On Linux the native Ctrl+V also pastes; on macOS the Edit menu owns Cmd+V.
+    await composer.fill("");
+    await composer.press(desktopShortcut("V"));
+    await expect(composer).toHaveValue(text);
+    return { mainImageSends, rendererKeyDowns: renderer.keyDowns, rendererPastes: renderer.pastes };
+  });
+  ```
+
+- [x] R1.5 In `pasteTinyPngViaEditPaste`, wrap the existing `harness.electronApp.evaluate(...)` (write and `paste()`) together with a new `await expect(window.locator(".composer-attachment").first()).toBeVisible();` in `withDesktopClipboard`. Keep the click and focus check before the lock. Do not change the edit paste tests.
+
+- [x] R1.6 In `apps/desktop/tests/core/clipboard-paste.spec.ts`:
+  - In both "paste shortcut attaches a clipboard image once in the ..." tests, replace the helper call and the `toHaveCount(1)` line with:
+    ```ts
+    const observed = await pasteTinyPngViaClipboard(harness, window /* , "new-thread-composer" */);
+    expect(observed).toEqual({ mainImageSends: 1, rendererKeyDowns: 0, rendererPastes: 0 });
+    expect(await window.locator(".composer-attachment").count()).toBe(1);
+    ```
+    Keep the `View pasted-image.png` and empty value checks. Raise `test.setTimeout` to `60_000` in these two tests, because the lock wait plus the 2 s settle can exceed 30 s on a busy machine.
+  - In "paste shortcut pastes clipboard text in the thread composer", replace the body after `createNamedThread` with:
+    ```ts
+    const observed = await sendTextPasteShortcut(harness, window, "pasted clipboard text");
+    expect(observed.mainImageSends).toBe(0);
+    expect(observed.rendererKeyDowns).toBe(1);
+    await expect(window.locator(".composer-attachment")).toHaveCount(0);
+    ```
+    Import `sendTextPasteShortcut` from `../helpers/electron-app`. Remove `desktopShortcut` from the imports if it is no longer used.
+
+- [x] R1.7 Wrap the other clipboard sections in core in `withDesktopClipboard` (import it from `../helpers/electron-app`). Each wrapped section starts at the clipboard write and ends at the first check that the content was used:
+  - `integrated-terminal.spec.ts` "opens task terminals ...": from `clipboard.writeImage` through the `composerAttachments.length` poll `toBe(0)`.
+  - `integrated-terminal.spec.ts` "pastes clipboard text into the integrated terminal once": from `clipboard.writeText("PI_TERMINAL_PASTE_ONCE")` through the `countOccurrences ... toBe(1)` poll.
+  - `integrated-terminal.spec.ts` "writes an oversized terminal paste in chunks ...": from `clipboard.writeText(text)` through a new poll `await expect.poll(() => readFile(payloadPath, "utf8").catch(() => "")).not.toBe("")`. Once the receiver has data, xterm has already read the clipboard. Move the `payloadPath` const above the lock. Keep the existing `ENDMARKER` poll after the lock.
+  - `transcript-annotations.spec.ts`: from `clipboard.writeText("")` (line 330) through the `clipboard.readText()` poll `toBe("official admission record")`, and from `clipboard.writeText("")` (line 510) through `const copied = ... readText()`. Declare `copied` outside the lock (`let copied = ""`).
+  - `thread-menu.spec.ts`: from the "Copy session ID" click through the `navigator.clipboard.readText()` poll.
+
+- [ ] R1.8 Prove that each new check fails on a broken build, then revert each mutant. Commit no mutant.
+  - In `before-input-event` (`apps/desktop/electron/main.ts`), after `window.webContents.send(desktopIpc.clipboardImagePasted, clipboardImage);`, temporarily add `if (clipboardImage.ok) setTimeout(() => window.webContents.send(desktopIpc.clipboardImagePasted, { ...clipboardImage, attachment: { ...clipboardImage.attachment, id: randomUUID() } }), 1200);`. Both "paste shortcut attaches ..." `Verified by` commands must fail with `mainImageSends: 2`.
+  - Temporarily add, just before the existing `if (platformModifier && !input.shift && lowerKey === "v")` block, `if (platformModifier && !input.shift && lowerKey === "v" && !readClipboardImageAttachment().ok) { event.preventDefault(); return; }`. The text scenario's `Verified by` command must fail at the `keyDowns` poll.
+  - Revert both mutants and rerun all 6 `clipboard-image-paste` `Verified by` commands. All pass.
+
+- [ ] R1.9 Run `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/integrated-terminal.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/thread-menu.spec.ts --workers=3` with `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background`. All pass. Then run `pnpm check`; it passes. Report both results, then commit and push.
