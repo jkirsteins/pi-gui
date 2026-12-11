@@ -203,6 +203,9 @@ Existing tests that change:
 
 ## Risks / Trade-offs
 
+- [Side effect of custom messages: extension `input` hook] -> pi does not run an extension's `input` hook for a custom message, so extensions no longer see thread messages there. They still see the turn start (`agent_start`). `child-parent-flag.spec.ts` now waits for `agent_start` instead of `input`. No product feature uses the `input` hook for thread messages.
+- [Side effect of custom messages: missing credentials] -> A receiver that cannot start its turn may report "Unknown provider" in the `send_message_to_thread` error. pi's `prompt()` checks the API key before it starts a run, but `sendCustomMessage` does not, so the failure comes from pi's model runtime. The tool still returns an error and does not report the message as sent. `thread-message-delivery.spec.ts` also accepts "Unknown provider", so the scenario "Recipient without provider credentials" is reworded to name it (MODIFIED in the thread-messages delta).
+
 - [The sender's title is the title at send time] -> A thread renamed later still shows its old title on old messages. The id in the header stays right, so the open button still works.
 - [Collapsed text is not found by thread search] -> Accepted, as for collapsed tool calls (spike 6).
 - [A brand new thread whose first message comes from another thread] -> Its auto title is made from a text that starts with the header, as already happens today for messages from other worktrees. Not changed here.

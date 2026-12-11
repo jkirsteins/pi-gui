@@ -66,4 +66,18 @@ The queued message list SHALL show a queued thread message as one muted line: th
 
 - **WHEN** the receiver in worktree B is running a turn whose model never answers, and a thread titled "[Build] TASK-147: Parser rework" in worktree A sends it "Queued hand-over 9T", a blank line, and "Second paragraph 9U"
 - **THEN** the receiver's single `queued-composer-message` row has the class `queued-composer-message--thread`, its text starts with "From thread [Build] TASK-147: Parser rework", contains "Queued hand-over 9T", and contains neither "Second paragraph 9U" nor "[Message from project"
+- **AND** the row has no Edit button
+- **AND** after the user clicks Steer on that row, while the model still has not answered, the queued message list has no row, and the transcript holds no user message and no `.timeline-item__bubble` that contains "Queued hand-over 9T"
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a queued message from another thread shows one muted line"`
+
+### Requirement: A thread message starts its own turn
+
+For the "Worked for" markers, a thread message SHALL start a new turn, as a user message does. Work that follows it SHALL count toward its turn, not the turn before it.
+
+Why: a worker's report starts a new run in the lead, and that run must get its own marker.
+
+#### Scenario: A message from another thread starts its own Worked for turn
+
+- **WHEN** the unit test builds the timeline for a user message at 0 s, an assistant reply at 5 s, a thread message at 20 s, a tool call at 23 s and an assistant reply at 30 s
+- **THEN** the items are, in order: the user message, the user message's turn marker, the first reply, the thread message, the tool call, the thread message's turn marker, the second reply
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/timeline-turns.spec.ts -g "a message from another thread starts its own Worked for turn"`
