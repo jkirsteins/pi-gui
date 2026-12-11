@@ -2027,8 +2027,25 @@ export async function startThreadFromSurface(
   }
   await expect(startButton).toBeEnabled({ timeout: 15_000 });
   await startButton.click();
-  await expect(window.getByTestId("composer")).toBeVisible({ timeout: 15_000 });
-  await expect(window.getByTestId("composer")).toBeFocused({ timeout: 15_000 });
+  const pending = window.getByRole("button", { name: "Starting thread...", exact: true });
+  const composer = window.getByTestId("composer");
+  // A registered click shows the start as pending at once, or the thread has already opened.
+  await expect(
+    pending.or(composer),
+    "The Start thread click did not register: the button never showed the start as pending",
+  ).toBeVisible();
+  try {
+    await expect(composer).toBeVisible({ timeout: 15_000 });
+  } catch (error) {
+    if (await pending.isVisible()) {
+      throw new Error(
+        "The thread start is still in progress 15 s after clicking Start thread (the button still reads Starting thread...)",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+  await expect(composer).toBeFocused({ timeout: 15_000 });
 }
 
 export async function startThreadViaIpc(

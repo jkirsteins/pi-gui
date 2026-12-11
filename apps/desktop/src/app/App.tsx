@@ -565,6 +565,7 @@ export default function App() {
     api,
     snapshot,
     setSnapshot,
+    runStateAction,
     rootWorkspace,
     rootWorkspaceOptions,
     visibleWorkspaces,
@@ -1170,6 +1171,7 @@ export default function App() {
                 onAddAttachments={newThread.addAttachments}
                 onRemoveAttachment={newThread.removeAttachment}
                 onSubmit={newThread.startThread}
+                starting={newThread.starting}
               />
             ) : (
               <NewThreadNoProjects onAddFolder={commands.addFolder} />
