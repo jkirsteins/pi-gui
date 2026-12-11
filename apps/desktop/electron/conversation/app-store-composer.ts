@@ -556,14 +556,17 @@ function serializeQueueWrite<T>(
   const key = sessionKey(sessionRef);
   const previous = chains.get(key) ?? Promise.resolve();
   const result = previous.then(run, run);
-  const settled = result.then(
+  const settled: Promise<void> = result.then(
     () => undefined,
     () => undefined,
   );
-  chains.set(key, settled);
-  void settled.then(() => {
-    if (chains.get(key) === settled) chains.delete(key);
-  });
+  chains.set(
+    key,
+    settled.then(() => {
+      if (chains.get(key) === tail) chains.delete(key);
+    }),
+  );
+  const tail = chains.get(key);
   return result;
 }
 
