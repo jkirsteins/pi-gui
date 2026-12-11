@@ -25,7 +25,7 @@ import {
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
-import { designChanges, saveApprovedCopy } from "../src/design-changes.ts";
+import { designChanges, readSpecTexts, saveApprovedCopy } from "../src/design-changes.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
@@ -1165,6 +1165,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
     const report: string[] = [];
     let approvedChange: string | undefined;
+    let approvedTexts: Map<string, string> | undefined;
     if (forward) {
       const gate = await scriptGate(place, target, next);
       if (gate) {
@@ -1187,6 +1188,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         const dir = changeDir(root, next.change);
         // Fingerprinted before the checks, so what the user approves is exactly what was checked.
         const fingerprint = specFingerprint(root, next.change);
+        const shown = readSpecTexts(root, next.change);
         const verdict = await gateAgent(ctx, "design", readTree(dir, root));
         report.push(verdictText("Independent design check", verdict));
         if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
@@ -1209,13 +1211,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           return text(
             `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
           );
-        if (specFingerprint(root, next.change) !== fingerprint)
+        if (!sameTexts(readSpecTexts(root, next.change), shown))
           return text(
             `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
           );
         next.approvedSpec = fingerprint;
         delete next.reworkReason;
         approvedChange = next.change;
+        approvedTexts = shown;
         report.push("The user approved the design.");
       }
       if (target === "pr" && next.kind !== "plan" && next.change) {
@@ -1251,8 +1254,17 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       return text(
         `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
       );
+    if (approvedChange) {
+      try {
+        saveApprovedCopy(root, approvedChange, approvedTexts);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return text(
+          `${report.join("\n")}\nThe approved copy of the specs could not be saved: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
+        );
+      }
+    }
     writeState(root, { ...next, stage: target });
-    if (approvedChange) saveApprovedCopy(root, approvedChange);
     nameLead(place);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
@@ -1264,6 +1276,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     }
     return text(report.join("\n"));
   }
+}
+
+function sameTexts(a: Map<string, string>, b: Map<string, string>): boolean {
+  return JSON.stringify([...a]) === JSON.stringify([...b]);
 }
 
 /** Creates the lifecycle extension reading its prompts and roles table from `root`. */

@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { designSummary, designTabs } from "../src/ask.ts";
-import { harness } from "./support/harness.ts";
+import { harness, type Options } from "./support/harness.ts";
 
 const GREETING = (extra = "") => `## ADDED Requirements
 
@@ -34,8 +43,9 @@ The system SHALL say goodbye.
 const copy = (root: string, rel: string) =>
   join(root, ".pi", "task", "approved", "greeting", "specs", rel);
 
-function setup(files: Record<string, string> = {}) {
+function setup(files: Record<string, string> = {}, options: Options = {}) {
   return harness({
+    ...options,
     state: { stage: "design", taskName: "Greeting", change: "greeting" },
     files: {
       "openspec/changes/greeting/proposal.md":
@@ -138,4 +148,55 @@ test("a re-approval asks with the reason and the changes before the usual tabs",
   assert.deepEqual(tabs.slice(1), designTabs(dir));
   assert.equal(h.state()?.stage, "build");
   assert.equal(h.state()?.reworkReason, undefined);
+});
+
+test("the approved copy holds the text the card showed", async () => {
+  let onConfirm = () => true;
+  const h = setup({ "linked/greeting.md": GREETING() }, { confirm: () => onConfirm() });
+  const spec = join(h.root, "openspec/changes/greeting/specs/greeting/spec.md");
+  rmSync(spec);
+  symlinkSync(join(h.root, "linked/greeting.md"), spec);
+  await h.call("set_stage", { stage: "build" });
+  assert.equal(h.state()?.stage, "build");
+  writeFileSync(join(h.root, "linked/greeting.md"), `${GREETING()}\nA later line.\n`);
+  assert.equal(lstatSync(copy(h.root, "greeting/spec.md")).isSymbolicLink(), false);
+  assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
+
+  await h.call("set_stage", { stage: "design", reason: "Retire legacy" });
+  const legacy = (reason: string) =>
+    `## REMOVED Requirements\n\n### Requirement: Legacy\n\n**Reason**: ${reason}.\n`;
+  h.write("openspec/changes/greeting/specs/legacy/spec.md", legacy("old"));
+  onConfirm = () => {
+    h.write("openspec/changes/greeting/specs/legacy/spec.md", legacy("new"));
+    return true;
+  };
+  const reply = await h.call("set_stage", { stage: "build" });
+  assert.match(reply, /The specs changed while the design was being approved/);
+  assert.equal(h.state()?.stage, "design");
+  assert.equal(h.state()?.reworkReason, "Retire legacy");
+  assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
+  assert.equal(existsSync(copy(h.root, "legacy/spec.md")), false);
+});
+
+test("a failed save of the approved copy keeps the task in design with its previous copy", async () => {
+  const h = setup();
+  await h.call("set_stage", { stage: "build" });
+  await h.call("set_stage", { stage: "design", reason: "Review found a missing case" });
+  h.write(
+    "openspec/changes/greeting/specs/greeting/spec.md",
+    GREETING().replace("greet.", "greet warmly."),
+  );
+  const locked = join(h.root, ".pi", "task", "approved-next", "locked");
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(join(locked, "f"), "x");
+  chmodSync(locked, 0o500);
+  try {
+    const reply = await h.call("set_stage", { stage: "build" });
+    assert.match(reply, /The approved copy of the specs could not be saved/);
+    assert.equal(h.state()?.stage, "design");
+    assert.equal(h.state()?.reworkReason, "Review found a missing case");
+    assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
+  } finally {
+    chmodSync(locked, 0o700);
+  }
 });

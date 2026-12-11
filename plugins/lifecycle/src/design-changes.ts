@@ -1,5 +1,5 @@
-import { cpSync, existsSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import {
   designSummary,
   specOutline,
@@ -8,6 +8,7 @@ import {
   type DesignTab,
 } from "./ask.ts";
 import { changeDir } from "./gates.ts";
+import { specFiles } from "./spec.ts";
 import { taskDir } from "./state.ts";
 
 type Kind = "Added" | "Removed" | "Changed";
@@ -32,11 +33,33 @@ export function approvedCopyDir(root: string, change: string): string {
   return join(taskDir(root), "approved", change);
 }
 
-export function saveApprovedCopy(root: string, change: string): void {
-  rmSync(join(taskDir(root), "approved"), { recursive: true, force: true });
-  cpSync(join(changeDir(root, change), "specs"), join(approvedCopyDir(root, change), "specs"), {
-    recursive: true,
-  });
+/** Every spec file of the change by its path under `specs/`, read through any link. */
+export function readSpecTexts(root: string, change: string): Map<string, string> {
+  const specsDir = join(changeDir(root, change), "specs");
+  return new Map(
+    specFiles(specsDir)
+      .sort()
+      .map((path) => [relative(specsDir, path), readFileSync(path, "utf8")]),
+  );
+}
+
+/** Writes the texts beside the old copy and swaps them in only when every write succeeded. */
+export function saveApprovedCopy(
+  root: string,
+  change: string,
+  texts: Map<string, string> = readSpecTexts(root, change),
+): void {
+  const staging = join(taskDir(root), "approved-next");
+  rmSync(staging, { recursive: true, force: true });
+  for (const [key, text] of texts) {
+    const path = join(staging, change, "specs", key);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  }
+  mkdirSync(join(staging, change, "specs"), { recursive: true });
+  const target = join(taskDir(root), "approved");
+  rmSync(target, { recursive: true, force: true });
+  renameSync(staging, target);
 }
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
