@@ -41,27 +41,39 @@ test("origin header round-trips with and without a title", () => {
 });
 
 test("the row summary names the sender and the first line", () => {
-  const titled = summarizeThreadMessage({
-    project: "alpha",
-    threadId: "a:b",
-    title: "Sender",
-    body: "\n\n  First line  \nSecond line",
+  const base = { id: "m", senderWorkspaceId: "a", senderSessionId: "b", project: "alpha" };
+  const titledDetails = { ...base, kind: "message" as const, title: "T" };
+  const titledText = formatThreadMessage(
+    { project: "alpha", threadId: "a:b", title: "T" },
+    "\n  First line  \nSecond line",
+  );
+  expect(summarizeThreadMessage(titledDetails, titledText)).toEqual({
+    sender: "From thread T",
+    preview: "First line",
   });
-  expect(titled).toEqual({ sender: "From thread Sender", preview: "First line" });
-  expect(summarizeThreadMessage({ project: "beta", threadId: "a:b", body: "" })).toEqual({
-    sender: "From project beta",
-    preview: "",
-  });
+  const plainDetails = { ...base, kind: "message" as const, project: "beta" };
+  expect(
+    summarizeThreadMessage(
+      plainDetails,
+      formatThreadMessage({ project: "beta", threadId: "a:b" }, ""),
+    ),
+  ).toEqual({ sender: "From project beta", preview: "" });
   const notice = buildChildCompletionNotice({
     title: "Worker 2",
     childThreadId: "c-1",
     status: "failed",
     finalReply: "Done.\nStatus: completed",
   });
+  const runEnded = {
+    ...base,
+    kind: "run-ended" as const,
+    status: "failed",
+    title: "Worker 2",
+  };
   expect(
-    summarizeThreadMessage({ project: "p", threadId: "c:1", title: "Worker 2", body: notice }),
-  ).toEqual({
-    sender: "From thread Worker 2",
-    preview: "Run ended: failed",
-  });
+    summarizeThreadMessage(
+      runEnded,
+      formatThreadMessage({ project: "alpha", threadId: "a:b", title: "Worker 2" }, notice),
+    ),
+  ).toEqual({ sender: "From thread Worker 2", preview: "Run ended: failed" });
 });

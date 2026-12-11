@@ -1,5 +1,4 @@
 import type { ExtensionCard } from "@pi-gui/session-driver";
-import { parseThreadMessage } from "../../../contracts/thread-message";
 import type { DisplayTimelineItem } from "../../../contracts/timeline-types";
 
 export interface ReadingAnchor {
@@ -24,9 +23,9 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
     case "turn-changes":
       return 74 + Math.min(item.turn.files.length, 6) * 36;
     case "message":
-      if (item.role === "user" && parseThreadMessage(item.text)) return 36;
       return 48 + textLines(item.text, width) * 24 + (item.attachments?.length ? 160 : 0);
     case "custom":
+      if (item.threadMessage) return 36;
       return 66 + textLines(item.text, width) * 24;
     case "card": {
       const bodyRows = item.card.rows.length + item.card.actions.length;

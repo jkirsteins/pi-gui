@@ -14,6 +14,7 @@ import {
   makeWorkspace,
   runOrchestrationRuntimeTool,
   seedAgentDir,
+  waitForTimelineLayout,
   type DesktopHarness,
 } from "../helpers/electron-app";
 import { startHangingOpenAiServer } from "../helpers/hanging-openai-server";
@@ -172,15 +173,13 @@ async function parentTranscript(rig: Rig) {
 
 async function notices(rig: Rig): Promise<string[]> {
   return (await parentTranscript(rig)).flatMap((item) =>
-    item.kind === "message" && item.role === "user" && bodyOf(item.text).startsWith(NOTICE)
-      ? [item.text]
-      : [],
+    item.kind === "custom" && item.threadMessage?.kind === "run-ended" ? [item.text] : [],
   );
 }
 
 async function parentText(rig: Rig): Promise<string> {
   return (await parentTranscript(rig))
-    .flatMap((item) => (item.kind === "message" ? [item.text] : []))
+    .flatMap((item) => (item.kind === "message" || item.kind === "custom" ? [item.text] : []))
     .join("\n");
 }
 
@@ -653,12 +652,43 @@ test("a worker run cut off by quitting is reported after restart", async () => {
 
 test("the notice starts with the worker's origin header", async () => {
   test.setTimeout(90_000);
-  const server = await startModelServer({ child: () => ({ text: "Header reply 6H" }) });
+  const ask = "Delegate the header job 6H.";
+  const brief = `${CHILD} header 6H`;
+  const childMayReply = deferred();
+  const server = await startModelServer({
+    child: async () => {
+      await childMayReply.promise;
+      return { text: "Header reply 6H" };
+    },
+    parent: (request) => {
+      if (firstUser(request) !== ask) return undefined;
+      if (endsWithToolResult(request)) return { text: "Delegated." };
+      if (lastUser(request) === ask) {
+        return { tool: "create_child_thread", args: { prompt: brief } };
+      }
+      return undefined;
+    },
+  });
   const rig = await startRig(server);
   try {
-    await createChild(rig, `${CHILD} header 6H`);
+    await rig.window.getByTestId("composer").fill(ask);
+    await rig.window.getByTestId("composer").press("Enter");
+    await expect.poll(() => parentText(rig), { timeout: 30_000 }).toContain("Delegated.");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length)
+      .toBe(1);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(rig.window);
+        return state.workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === rig.parent.sessionId)?.status;
+      })
+      .toBe("idle");
     const child = await theChild(rig);
-    await expectOneNoticeWith(rig, "Header reply 6H");
+    childMayReply.resolve();
+
+    const text = await expectOneNoticeWith(rig, "Header reply 6H");
     const state = await getDesktopState(rig.window);
     const childWorkspace = state.workspaces.find((w) => w.id === child.childWorkspaceId)!;
     const project = state.workspaces.find(
@@ -672,17 +702,20 @@ test("the notice starts with the worker's origin header", async () => {
       },
       "",
     );
+    expect(text.startsWith(`${header}${NOTICE}`)).toBe(true);
     await expect
       .poll(() =>
-        server.requests
-          .filter((request) => firstUser(request).startsWith(CHILD) === false)
-          .map((request) => lastUser(request))
-          .some(
-            (text) => text.startsWith(`${header}${NOTICE}`) && text.includes("Header reply 6H"),
-          ),
+        server.requests.some((request) => firstUser(request) === ask && lastUser(request) === text),
       )
       .toBe(true);
+
+    await select(rig, rig.parent);
+    await waitForTimelineLayout(rig.window);
+    await expect(
+      rig.window.getByTestId("transcript").getByTestId("thread-message-preview"),
+    ).toHaveText("Run ended: completed");
   } finally {
+    childMayReply.resolve();
     await rig.close();
     await server.close();
   }

@@ -1,3 +1,5 @@
+import type { ThreadMessageDetails } from "@pi-gui/session-driver";
+
 /** Where a message that another project's thread sent came from. */
 export interface ThreadMessageOrigin {
   /** Display name of the sending project. */
@@ -47,15 +49,35 @@ export interface ThreadMessageSummary {
   readonly preview: string;
 }
 
-export function summarizeThreadMessage(message: ThreadMessage): ThreadMessageSummary {
+/** The message text after its origin header; the whole text when it does not start with it. */
+export function threadMessageBody(details: ThreadMessageDetails, text: string): string {
+  const prefix = formatThreadMessage(
+    {
+      project: details.project,
+      threadId: `${details.senderWorkspaceId}:${details.senderSessionId}`,
+      ...(details.title === undefined ? {} : { title: details.title }),
+    },
+    "",
+  );
+  return text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
+export function summarizeThreadMessage(
+  details: ThreadMessageDetails,
+  text: string,
+): ThreadMessageSummary {
   const sender =
-    message.title !== undefined
-      ? `From thread ${message.title}`
-      : `From project ${message.project}`;
-  if (message.body.startsWith(WORKER_RUN_ENDED_PREFIX)) {
-    const status = /^Status: (\S+)$/m.exec(message.body)?.[1];
-    return { sender, preview: status === undefined ? "Run ended" : `Run ended: ${status}` };
+    details.title !== undefined
+      ? `From thread ${details.title}`
+      : `From project ${details.project}`;
+  if (details.kind === "run-ended") {
+    return {
+      sender,
+      preview: details.status === undefined ? "Run ended" : `Run ended: ${details.status}`,
+    };
   }
-  const first = message.body.split("\n").find((line) => line.trim().length > 0);
+  const first = threadMessageBody(details, text)
+    .split("\n")
+    .find((line) => line.trim().length > 0);
   return { sender, preview: first?.trim() ?? "" };
 }

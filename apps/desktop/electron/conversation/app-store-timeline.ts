@@ -224,7 +224,10 @@ export function applyTimelineEvent(
     case "queuedMessageStarted":
       state.pendingAssistantMessageBySession.delete(key);
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
-      appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
+      // A thread message reaches the transcript as its own custom item.
+      if (!event.message.threadMessage) {
+        appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
+      }
       return;
     case "toolStarted": {
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);

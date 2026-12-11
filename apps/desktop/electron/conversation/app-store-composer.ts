@@ -5,7 +5,12 @@ import {
   sessionKey,
   shellDraftMode,
 } from "@pi-gui/session-driver";
-import type { SessionConfig, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
+import type {
+  SessionConfig,
+  SessionQueuedMessage,
+  SessionRef,
+  ThreadMessageDetails,
+} from "@pi-gui/session-driver";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
@@ -209,6 +214,8 @@ export interface ConversationOwner {
       readonly deliverAs?: "steer" | "followUp";
       /** Queue the message even when the thread is idle; it then starts it. */
       readonly alwaysQueue?: boolean;
+      /** Set when another thread sent the text; it is then delivered as a thread message. */
+      readonly threadMessage?: ThreadMessageDetails;
     },
   ): Promise<string | undefined>;
 }
@@ -825,6 +832,7 @@ async function deliverBackgroundInstruction(
     readonly rollbackOnError?: boolean;
     readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
+    readonly threadMessage?: ThreadMessageDetails;
   } = {},
 ): Promise<string | undefined> {
   const instruction = text.trim();
@@ -848,6 +856,7 @@ async function deliverBackgroundInstruction(
       text: instruction,
       attachments: [],
       mode: options.deliverAs ?? "followUp",
+      ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
     });
     const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
     await store.driver.replaceQueuedMessages(
@@ -862,6 +871,17 @@ async function deliverBackgroundInstruction(
   }
 
   const key = sessionKey(sessionRef);
+  if (options.threadMessage) {
+    // The driver records it as a thread message and the transcript shows it from there, so
+    // there is no optimistic user row to add or roll back.
+    store.conversationState.sessionErrorsBySession.delete(key);
+    await store.driver.sendUserMessage(sessionRef, {
+      text: instruction,
+      attachments: [],
+      threadMessage: options.threadMessage,
+    });
+    return undefined;
+  }
   const optimisticMessageId = appendUserMessage(
     store.conversationState.transcriptCache,
     sessionRef,
@@ -961,6 +981,7 @@ function buildQueuedComposerMessage(options: {
   readonly text: string;
   readonly attachments: readonly ComposerAttachment[];
   readonly mode: "steer" | "followUp";
+  readonly threadMessage?: ThreadMessageDetails;
   readonly existing?: QueuedComposerMessage;
 }): QueuedComposerMessage {
   const timestamp = new Date().toISOString();
@@ -969,6 +990,7 @@ function buildQueuedComposerMessage(options: {
     text: options.text,
     mode: options.mode,
     attachments: cloneComposerAttachments(options.attachments),
+    ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
     createdAt: options.existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
   };

@@ -1,21 +1,25 @@
-import { summarizeThreadMessage, type ThreadMessage } from "../../../contracts/thread-message";
+import type { ThreadMessageDetails } from "@pi-gui/session-driver";
+import { summarizeThreadMessage, threadMessageBody } from "../../../contracts/thread-message";
 import { ChevronRightIcon } from "../../ui/icons";
 import { MessageMarkdown } from "./message-markdown";
 
 export function ThreadMessageRow({
-  message,
+  details,
+  text,
   expanded,
   onToggle,
   canOpenThread,
   onOpenThread,
 }: {
-  readonly message: ThreadMessage;
+  readonly details: ThreadMessageDetails;
+  readonly text: string;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly canOpenThread: boolean;
   readonly onOpenThread?: (threadId: string) => void;
 }) {
-  const summary = summarizeThreadMessage(message);
+  const summary = summarizeThreadMessage(details, text);
+  const threadId = `${details.senderWorkspaceId}:${details.senderSessionId}`;
   return (
     <article
       className="timeline-item timeline-item--thread-message"
@@ -48,7 +52,7 @@ export function ThreadMessageRow({
                 type="button"
                 className="thread-message__open"
                 data-testid="thread-message-open"
-                onClick={() => onOpenThread(message.threadId)}
+                onClick={() => onOpenThread(threadId)}
               >
                 {summary.sender}
               </button>
@@ -57,7 +61,7 @@ export function ThreadMessageRow({
             )}
           </div>
           <div className="message">
-            <MessageMarkdown text={message.body} />
+            <MessageMarkdown text={threadMessageBody(details, text)} />
           </div>
         </div>
       ) : null}

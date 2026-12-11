@@ -12,7 +12,6 @@ import type {
   TimelineWorkingIndicator,
 } from "../../../contracts/timeline-types";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
-import { parseThreadMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
 import { useRunningLabel } from "./hooks/use-running-label";
@@ -101,10 +100,6 @@ export function TimelineItem({
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
-          threadMessageExpanded={expandedThreadMessageIds?.has(item.id) ?? false}
-          onToggleThreadMessage={onToggleThreadMessage}
-          openableThreadIds={openableThreadIds}
-          onOpenThread={onOpenThread}
         />
       );
     case "activity":
@@ -120,8 +115,22 @@ export function TimelineItem({
       );
     case "summary":
       return <TimelineSummaryItem item={item} />;
-    case "custom":
-      return <TimelineCustomMessage item={item} />;
+    case "custom": {
+      const sender = item.threadMessage;
+      if (!sender) return <TimelineCustomMessage item={item} />;
+      return (
+        <ThreadMessageRow
+          details={sender}
+          text={item.text}
+          expanded={expandedThreadMessageIds?.has(item.id) ?? false}
+          onToggle={() => onToggleThreadMessage?.(item.id)}
+          canOpenThread={
+            openableThreadIds?.has(`${sender.senderWorkspaceId}:${sender.senderSessionId}`) ?? false
+          }
+          onOpenThread={onOpenThread}
+        />
+      );
+    }
     case "card":
       return <ExtensionCardItem card={item.card} onAction={onExtensionAction} />;
     case "shell":
@@ -157,16 +166,8 @@ function TimelineMessage({
   onOpenWorkspaceFileLine,
   annotationMarkers,
   onOpenAnnotation,
-  threadMessageExpanded,
-  onToggleThreadMessage,
-  openableThreadIds,
-  onOpenThread,
 }: {
   readonly item: SessionTranscriptMessage;
-  readonly threadMessageExpanded: boolean;
-  readonly onToggleThreadMessage?: (id: string) => void;
-  readonly openableThreadIds?: ReadonlySet<string>;
-  readonly onOpenThread?: (threadId: string) => void;
   readonly sourceMessageIndex?: number;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly scheduledOrigin?: ScheduledTaskOrigin;
@@ -176,10 +177,6 @@ function TimelineMessage({
   readonly onOpenAnnotation?: OpenAnnotation;
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
-  const crossProject = useMemo(
-    () => (item.role === "user" ? parseThreadMessage(item.text) : null),
-    [item.role, item.text],
-  );
   const annotated = useMemo(
     () => (item.role === "user" ? parseAnnotatedPrompt(item.text) : null),
     [item.role, item.text],
@@ -194,19 +191,8 @@ function TimelineMessage({
       />
     ) : null;
 
-  if (item.role === "user" && crossProject && !scheduledOrigin) {
-    return (
-      <ThreadMessageRow
-        message={crossProject}
-        expanded={threadMessageExpanded}
-        onToggle={() => onToggleThreadMessage?.(item.id)}
-        canOpenThread={openableThreadIds?.has(crossProject.threadId) ?? false}
-        onOpenThread={onOpenThread}
-      />
-    );
-  }
   if (item.role === "user") {
-    const body = annotated ? annotated.body : (crossProject?.body ?? item.text);
+    const body = annotated ? annotated.body : item.text;
     return (
       <article className="timeline-item timeline-item--user" ref={articleRef}>
         <div className="timeline-item__user-stack">

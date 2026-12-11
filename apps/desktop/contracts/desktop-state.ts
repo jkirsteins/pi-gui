@@ -10,7 +10,7 @@ import type {
   RuntimeCommandRecord,
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
-import type { SessionSchemaInfo } from "@pi-gui/session-driver";
+import type { SessionSchemaInfo, ThreadMessageDetails } from "@pi-gui/session-driver";
 import type { PullRequestRecord } from "./pull-requests";
 export type { SessionSchemaInfo } from "@pi-gui/session-driver";
 export type SessionStatus = "idle" | "running" | "failed";
@@ -99,6 +99,8 @@ export interface QueuedComposerMessage {
   readonly mode: QueuedComposerMessageMode;
   readonly text: string;
   readonly attachments: readonly ComposerAttachment[];
+  /** Set when another thread sent this message; the queue shows it as a thread message. */
+  readonly threadMessage?: ThreadMessageDetails;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

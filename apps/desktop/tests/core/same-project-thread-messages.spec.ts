@@ -69,7 +69,13 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
           baseUrl: server.baseUrl,
           api: "openai-completions",
           apiKey: "unused",
-          models: [{ id: "scripted" }],
+          // Pi then names the session on every request, so a test can tell whose request it is.
+          models: [
+            {
+              id: "scripted",
+              compat: { sendSessionAffinityHeaders: true, sessionAffinityFormat: "openrouter" },
+            },
+          ],
         },
       },
     }),
@@ -104,7 +110,11 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
   };
   const select = (title: string) => selectSession(window, title);
   const archive = async (title: string) => {
-    const row = window.locator(".session-row").filter({ hasText: title }).first();
+    // The sidebar shows a role-prefixed title in parts, so find the row by its Archive button.
+    const row = window
+      .locator(".session-row")
+      .filter({ has: window.getByLabel(`Archive ${title}`) })
+      .first();
     await row.hover();
     await row.getByLabel(`Archive ${title}`).click();
   };
@@ -157,6 +167,23 @@ function receivedByModel(
   return server.requests
     .flatMap((request) => request.messages)
     .find((message) => message.role === "user" && message.content.endsWith(tail))?.content;
+}
+
+function receivedInSession(
+  server: {
+    requests: readonly {
+      sessionId?: string;
+      toolNames: readonly string[];
+      messages: readonly { role: string; content: string }[];
+    }[];
+  },
+  sessionId: string,
+  tail: string,
+) {
+  return server.requests
+    .filter((r) => r.sessionId === sessionId && r.toolNames.includes("send_message_to_thread"))
+    .flatMap((r) => r.messages)
+    .find((m) => m.role === "user" && m.content.endsWith(tail))?.content;
 }
 
 async function threadsInWorktrees(s: Awaited<ReturnType<typeof setup>>) {
@@ -422,13 +449,18 @@ test("a parent and its child message each other with the origin header", async (
     const child = listed(await tool(s.harness, parent, "list_threads", {})).find(
       (t) => t.relationship === "child",
     )!;
+    const before = await getDesktopState(s.window);
+    const record = before.orchestrationChildren[0]!;
+    const childRef = { workspaceId: record.childWorkspaceId, sessionId: record.childSessionId };
     const sent = await tool(s.harness, parent, "send_message_to_thread", {
       thread_id: child.threadId,
       message: "Child task 4D",
     });
     expect(sent.details?.error).toBeUndefined();
-    await expect.poll(() => receivedByModel(s.server, "Child task 4D")).toBeDefined();
-    const toChild = receivedByModel(s.server, "Child task 4D")!;
+    await expect
+      .poll(() => receivedInSession(s.server, childRef.sessionId, "Child task 4D"))
+      .toBeDefined();
+    const toChild = receivedInSession(s.server, childRef.sessionId, "Child task 4D")!;
     expect(toChild).toBe(
       formatThreadMessage(
         { project: s.projectName, threadId: idOf(parent), title: "Parent 3P" },
@@ -436,10 +468,7 @@ test("a parent and its child message each other with the origin header", async (
       ),
     );
     const replyTo = parseThreadMessage(toChild)!.threadId;
-    const state = await getDesktopState(s.window);
-    const record = state.orchestrationChildren[0]!;
-    const childRef = { workspaceId: record.childWorkspaceId, sessionId: record.childSessionId };
-    const childTitle = state.workspaces
+    const childTitle = (await getDesktopState(s.window)).workspaces
       .flatMap((w) => w.sessions)
       .find((x) => x.id === childRef.sessionId)!.title;
     const report = await tool(s.harness, childRef, "send_message_to_thread", {
@@ -447,8 +476,10 @@ test("a parent and its child message each other with the origin header", async (
       message: "Child report 5E",
     });
     expect(report.details?.error).toBeUndefined();
-    await expect.poll(() => receivedByModel(s.server, "Child report 5E")).toBeDefined();
-    expect(receivedByModel(s.server, "Child report 5E")).toBe(
+    await expect
+      .poll(() => receivedInSession(s.server, parent.sessionId, "Child report 5E"))
+      .toBeDefined();
+    expect(receivedInSession(s.server, parent.sessionId, "Child report 5E")).toBe(
       formatThreadMessage(
         { project: s.projectName, threadId: idOf(childRef), title: childTitle },
         "Child report 5E",
@@ -603,6 +634,10 @@ test("clicking the row shows the full message as markdown", async () => {
     const body = transcript.getByTestId("thread-message-body");
     await expect(body).toBeVisible();
     await expect(body).toContainText("Please take over 4K");
+    const second = body.locator("p", { hasText: "Details" });
+    await expect(second).toBeVisible();
+    await expect(second).toHaveText("Details bold 4M line");
+    await expect(second.locator("strong")).toBeVisible();
     await expect(body.locator("strong")).toHaveText("bold 4M");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -626,12 +661,61 @@ test("the sender in the expanded card opens the sending thread while it exists",
       .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
       .toBe(caller.sessionId);
 
-    await s.window.evaluate((target) => globalThis.window.piApp.archiveSession(target), caller);
+    await s.archive(SENDER_TITLE);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(s.window)).workspaces
+            .flatMap((w) => w.sessions)
+            .find((x) => x.id === caller.sessionId)?.archivedAt,
+      )
+      .toBeTruthy();
     await openReceiver(s);
     await transcript.getByTestId("thread-message-toggle").click();
     const body = transcript.getByTestId("thread-message-body");
     await expect(body).toContainText(`From thread ${SENDER_TITLE}`);
     await expect(transcript.getByTestId("thread-message-open")).toHaveCount(0);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a person's own message that starts with the origin line stays a bubble", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    await threadsInWorktrees(s);
+    await s.select(RECEIVER_TITLE);
+    const composer = s.window.getByTestId("composer");
+    const header = '[Message from project "x" in thread "a:b" titled "Fake"]';
+    const transcript = s.window.getByTestId("transcript");
+    await composer.fill(`${header}\n\nTyped note 5P`);
+    await composer.press("Enter");
+    await expect(transcript).toContainText("Noted.");
+    await waitForTimelineLayout(s.window);
+    await expect(transcript.getByTestId("thread-message-row")).toHaveCount(0);
+    const bubble = transcript.locator(".timeline-item__bubble");
+    await expect(bubble).toHaveCount(1);
+    await expect(bubble).toContainText(header);
+    await expect(bubble).toContainText("Typed note 5P");
+
+    await composer.fill("HANG");
+    await composer.press("Enter");
+    await expect.poll(() => s.server.pendingRequestCount()).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(s.window)).workspaces
+            .flatMap((w) => w.sessions)
+            .find((x) => x.title === RECEIVER_TITLE)?.status,
+      )
+      .toBe("running");
+    await composer.fill(`${header}\n\nQueued note 5Q`);
+    await composer.press("Enter");
+    const row = s.window.getByTestId("queued-composer-message");
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toHaveClass(/queued-composer-message--thread/);
+    await expect(row.getByRole("button", { name: "Edit" })).toBeVisible();
   } finally {
     await s.close();
   }

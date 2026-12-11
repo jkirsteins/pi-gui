@@ -3,12 +3,12 @@ import type { ComposerAttachment, QueuedComposerMessage } from "../../../contrac
 import { FileIcon } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
-import { parseThreadMessage, summarizeThreadMessage } from "../../../contracts/thread-message";
+import { summarizeThreadMessage } from "../../../contracts/thread-message";
 
-function queuedPreview(text: string): string {
-  const threadMessage = parseThreadMessage(text);
-  if (threadMessage) {
-    const summary = summarizeThreadMessage(threadMessage);
+function queuedPreview(message: QueuedComposerMessage): string {
+  const { text } = message;
+  if (message.threadMessage) {
+    const summary = summarizeThreadMessage(message.threadMessage, text);
     return `${summary.sender} · ${summary.preview}`;
   }
   const annotated = parseAnnotatedPrompt(text);
@@ -51,13 +51,13 @@ export function QueuedComposerMessages({
       ) : null}
       {messages.map((message) => (
         <div
-          className={`queued-composer-message ${message.id === editingQueuedMessageId ? "queued-composer-message--editing" : ""} ${parseThreadMessage(message.text) ? "queued-composer-message--thread" : ""}`}
+          className={`queued-composer-message ${message.id === editingQueuedMessageId ? "queued-composer-message--editing" : ""} ${message.threadMessage ? "queued-composer-message--thread" : ""}`}
           data-testid="queued-composer-message"
           key={message.id}
         >
           <div className="queued-composer-message__header">
             {message.text ? (
-              <div className="queued-composer-message__text">{queuedPreview(message.text)}</div>
+              <div className="queued-composer-message__text">{queuedPreview(message)}</div>
             ) : null}
             <div className="queued-composer-message__actions">
               {/* A shell command runs after the turn; it cannot steer it. */}
@@ -67,7 +67,7 @@ export function QueuedComposerMessages({
                 </button>
               ) : null}
               {/* Annotations cannot be reattached, and an origin header must stay intact. */}
-              {parseAnnotatedPrompt(message.text) || parseThreadMessage(message.text) ? null : (
+              {parseAnnotatedPrompt(message.text) || message.threadMessage ? null : (
                 <button type="button" onClick={() => onEditMessage(message.id)}>
                   Edit
                 </button>

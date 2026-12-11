@@ -7,8 +7,12 @@ import type {
 
 const MIN_WORKED_DURATION_MS = 1_000;
 
-function isUserMessage(item: TimelineTranscriptItem | undefined): boolean {
-  return item?.kind === "message" && item.role === "user";
+/** A turn starts at a user message, or at a message another thread sent. */
+function startsTurn(item: TimelineTranscriptItem | undefined): boolean {
+  return (
+    (item?.kind === "message" && item.role === "user") ||
+    (item?.kind === "custom" && item.threadMessage !== undefined)
+  );
 }
 
 /**
@@ -45,12 +49,12 @@ export function buildDisplayTimelineItems(
 
   for (let start = 0; start < transcript.length; start += 1) {
     const prompt = transcript[start];
-    if (!prompt || !isUserMessage(prompt)) {
+    if (!prompt || !startsTurn(prompt)) {
       continue;
     }
 
     let end = start + 1;
-    while (end < transcript.length && !isUserMessage(transcript[end])) {
+    while (end < transcript.length && !startsTurn(transcript[end])) {
       end += 1;
     }
     if (end === transcript.length && options.lastTurnRunning) {
