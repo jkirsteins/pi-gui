@@ -257,3 +257,153 @@ Electron test apps on one machine (macOS) or one display (Linux Xvfb) share one 
   - Revert both mutants and rerun all 6 `clipboard-image-paste` `Verified by` commands. All pass.
 
 - [x] R1.9 Run `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/integrated-terminal.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/thread-menu.spec.ts --workers=3` with `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background`. All pass. Then run `pnpm check`; it passes. Report both results, then commit and push.
+
+## Review fix round 2
+
+Source: the reviewer's 2 remaining BLOCKING findings on PR #90 at `bf0a72ad`. Finding A is accepted in part. Finding B is accepted. No scenario's WHEN or THEN text changes, and no `Verified by` command changes.
+
+Spike record. The spike ran in a throwaway worktree `/tmp/spike-204-1s` at `bf0a72ad` with the changes below. Temporary mutants were turned on by environment variables. The spike ran on macOS and on Linux (Docker `node:22-bookworm`, Xvfb and openbox, as CI runs), with the same results:
+
+- Correct code: `clipboard-paste.spec.ts` with 3 workers, each test run 3 times, passed 15 of 15 on each system.
+- Mutant "dup-sync" (main sends a second attachment inside the same key handler): both image shortcut tests fail (`keyHandled.sends: 2`, 2 chips).
+- Mutant "dup-immediate" (main sends the second attachment in `setImmediate`): both fail (`mainImageSends: 2`, 2 chips; thread state has 2 attachments).
+- Mutant "renderer dup" (the renderer handles one message from main as two attachments): both fail (2 chips; thread state has 2 attachments).
+- The reviewer's mutant "dup-4200" (second send from a 4.2 s timer): both tests pass. This is expected; see finding A.
+- Lock: worker processes on a fixed localhost port. On macOS (Node 26) and Linux (Node 22), a waiter stayed blocked while the holder was alive. It entered about 1 s after the holder was killed with SIGKILL. 6 processes x 25 entries never overlapped. A control run with no lock did overlap. A second listener on the port got `EADDRINUSE`.
+
+### Finding A (accepted in part): the fixed 2 s wait is not a completion signal
+
+Accepted: a sleep is not the app's real state, against `apps/desktop/tests/AGENTS.md`. The wait is removed and replaced with real completion barriers.
+
+Refuted: that the test must catch a second send from an arbitrary later timer. No finite observation can rule that out. Any wait only moves the limit (1.2 s, then 2 s, then 4.2 s), and the repository rules forbid long waits. The test instead proves every duplicate path that real code has for one key:
+
+1. Main's handling of the key. A `before-input-event` listener that the test adds after main's own listener runs when main's handler has returned. It records the sends so far and `event.defaultPrevented`. The expected result is exactly 1 send, and the key is canceled.
+2. Work that main queues right after the key, such as a microtask or `setImmediate`, and everything the renderer does with the message. One renderer -> main -> renderer round trip (`piApp.getState()`) is the barrier. Main answers it only after the IPC the renderer sent earlier. The answer reaches the renderer after every message main sent earlier, because both travel in order on one channel. After it: main's total sends must be 1. The thread composer's attachments in main's state must be 1. The chip count must be 1.
+3. The page never receiving the key or a DOM paste: the round 1 probes stay.
+
+The 1.2 s and 4.2 s timer mutants pass this test. The spike shows that the test catches a second send in the handler, a second send queued right after it, and a renderer that attaches twice.
+
+### Finding B (accepted): the stale-lock takeover can let two workers in
+
+Two contenders can both read the same dead pid, and the slower one then removes the faster one's live lock. Fix: replace the `mkdir` lock with a TCP listener on `127.0.0.1` at a fixed port. Only one process can listen at a time. The OS closes the socket when its process dies, even after SIGKILL. So there is no stale state, no pid file and no takeover code. If an unrelated program holds the port, the lock fails closed: it throws after 60 s and names the port.
+
+### Tasks
+
+- [x] R2.1 In `apps/desktop/tests/helpers/native-input.ts`, replace the lock. Delete `CLIPBOARD_LOCK`, `processIsAlive` and the body of `withDesktopClipboard`. Change the imports to `import { readFile } from "node:fs/promises";`, `import { createServer, type Server } from "node:net";` and `import { basename, extname } from "node:path";`, and drop `tmpdir`, `join`, `mkdir`, `rm` and `writeFile` if nothing else uses them. Then add:
+
+  ```ts
+  // Test apps on one machine or display share one clipboard. Only one process can listen on
+  // this port, and the OS frees it when the process dies, so a crashed worker leaves no lock.
+  const CLIPBOARD_LOCK_PORT = 47_823;
+
+  function tryListenOnLockPort(): Promise<Server | undefined> {
+    return new Promise((resolve, reject) => {
+      const server = createServer();
+      server.once("error", (error: NodeJS.ErrnoException) => {
+        if (error.code === "EADDRINUSE") resolve(undefined);
+        else reject(error);
+      });
+      server.listen({ host: "127.0.0.1", port: CLIPBOARD_LOCK_PORT, exclusive: true }, () =>
+        resolve(server),
+      );
+    });
+  }
+
+  export async function withDesktopClipboard<T>(run: () => Promise<T>): Promise<T> {
+    const deadline = Date.now() + 60_000;
+    let server = await tryListenOnLockPort();
+    while (!server) {
+      if (Date.now() > deadline) {
+        throw new Error(`Clipboard lock port ${CLIPBOARD_LOCK_PORT} was held for 60 s`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      server = await tryListenOnLockPort();
+    }
+    const held = server;
+    try {
+      return await run();
+    } finally {
+      await new Promise<void>((resolve) => held.close(() => resolve()));
+    }
+  }
+  ```
+
+  Keep every `withDesktopClipboard` call site from round 1 unchanged.
+
+- [x] R2.2 In the same file, add the key handler probe to `writeClipboardAndSendPasteShortcut`. Right after `const send = webContents.send.bind(webContents);`, add:
+
+  ```ts
+  const keyProbe = globalThis as { __piPasteKeyHandled?: { sends: number; canceled: boolean } };
+  keyProbe.__piPasteKeyHandled = undefined;
+  // Added after main's own listener, so it runs once main's handler for this key has returned.
+  webContents.once("before-input-event", (event) => {
+    keyProbe.__piPasteKeyHandled = {
+      sends: counter.__piClipboardImageSends ?? 0,
+      canceled: event.defaultPrevented,
+    };
+  });
+  ```
+
+  Register it before the `sendInputEvent` calls. `once` keeps it to the keyDown event, which comes first.
+
+- [x] R2.3 Change `PasteShortcutObservation` to:
+
+  ```ts
+  export interface PasteShortcutObservation {
+    readonly keyHandled: { readonly sends: number; readonly canceled: boolean } | undefined;
+    readonly mainImageSends: number;
+    readonly composerAttachmentsInMain: number;
+    readonly chips: number;
+    readonly rendererKeyDowns: number;
+    readonly rendererPastes: number;
+  }
+  ```
+
+  Delete `PASTE_SETTLE_MS` and its comment. In `pasteTinyPngViaClipboard`, replace `await window.waitForTimeout(PASTE_SETTLE_MS);` and the return statement with:
+
+  ```ts
+  // Round trip renderer -> main -> renderer: main answers after the IPC this renderer sent
+  // earlier, and the answer arrives after every message main sent earlier.
+  const state = await getDesktopState(window);
+  const keyHandled = await harness.electronApp.evaluate(
+    () =>
+      (globalThis as { __piPasteKeyHandled?: { sends: number; canceled: boolean } })
+        .__piPasteKeyHandled,
+  );
+  const renderer = await readRendererPasteProbe(window);
+  return {
+    keyHandled,
+    mainImageSends: await takeMainImageSends(harness),
+    composerAttachmentsInMain: state.composerAttachments.length,
+    chips: await window.locator(".composer-attachment").count(),
+    rendererKeyDowns: renderer.keyDowns,
+    rendererPastes: renderer.pastes,
+  };
+  ```
+
+  `getDesktopState` lives in `electron-app.ts`, and `native-input.ts` must not import from it at runtime, because `electron-app.ts` imports `native-input.ts`. So write the call inline: `const state = await window.evaluate(() => { const app = globalThis.window.piApp; if (!app) throw new Error("piApp IPC bridge is unavailable"); return app.getState(); });`. In `sendTextPasteShortcut`, return the same shape: `keyHandled` from the same main read, `composerAttachmentsInMain: 0` and `chips: 0`, read the same way after its existing checks.
+
+- [x] R2.4 In `apps/desktop/tests/core/clipboard-paste.spec.ts`:
+  - Thread composer image test: replace the `toEqual` line and the separate `count()` line with:
+    ```ts
+    expect(observed).toEqual({
+      keyHandled: { sends: 1, canceled: true },
+      mainImageSends: 1,
+      composerAttachmentsInMain: 1,
+      chips: 1,
+      rendererKeyDowns: 0,
+      rendererPastes: 0,
+    });
+    ```
+  - New-thread composer image test: the same, with `composerAttachmentsInMain: 0`. The new-thread composer keeps its attachments in the renderer, and the spike saw 0 in main.
+  - Text test: unchanged assertions (`mainImageSends` 0, `rendererKeyDowns` 1, no chips).
+  - Set `test.setTimeout(30_000)` again in the two image tests, because the 2 s wait is gone.
+
+- [x] R2.5 Prove each check red, then revert. Commit no mutant. In `before-input-event` (`apps/desktop/electron/main.ts`), after `window.webContents.send(desktopIpc.clipboardImagePasted, clipboardImage);`, add each line below in turn. Run both "paste shortcut attaches ..." `Verified by` commands each time; both must fail.
+  - `if (clipboardImage.ok) window.webContents.send(desktopIpc.clipboardImagePasted, { ...clipboardImage, attachment: { ...clipboardImage.attachment, id: randomUUID() } });`
+  - The same send wrapped in `setImmediate(() => ...)`.
+  - Then revert main and rerun all 6 `clipboard-image-paste` `Verified by` commands; all pass.
+
+- [x] R2.6 Prove the lock in a throwaway folder outside the worktree, not in the repository. Run two Node processes that use `withDesktopClipboard`. Kill the holder with SIGKILL while it is inside, and show that the waiter then enters. Run 6 processes x 25 entries, and show that an exclusive-create marker file never collides. Report the output in the PR description.
+
+- [x] R2.7 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/integrated-terminal.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/thread-menu.spec.ts --workers=3`. All pass. Then run `pnpm check`; it passes. Commit and push.
