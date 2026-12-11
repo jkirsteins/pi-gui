@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import lifecycle from "../extensions/lifecycle.ts";
 import { marked } from "marked";
 import { SIZE_NOTE_THRESHOLD } from "../src/gates.ts";
 
@@ -202,6 +203,39 @@ test("the ask guidance says what a question's context must explain", () => {
   assert.match(text, /what each option means for the user, what it costs and risks/);
   assert.match(text, /how the options compare, and why you recommend one/);
   assert.match(text, /Explain every task or name you mention that they have not seen/);
+});
+
+test("ask guidance tells agents to embed screenshots as local markdown images", () => {
+  const tools = new Map<
+    string,
+    { parameters: { properties: { context: { description: string } } } }
+  >();
+  const fakePi = {
+    on: () => {},
+    events: { emit: () => true, on: () => () => {} },
+    getSessionName: () => undefined,
+    setSessionName: () => {},
+    appendEntry: () => {},
+    registerTool: (tool: { name: string; parameters: never }) => tools.set(tool.name, tool),
+    registerFlag: () => {},
+    getFlag: () => undefined,
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+  };
+  lifecycle(fakePi as never);
+  const toolText = tools.get("ask_user")?.parameters.properties.context.description ?? "";
+  assert.notEqual(toolText, "", "the ask_user context description is missing");
+  for (const text of [toolText, read("ask.md")]) {
+    assert.ok(text.includes("![alt](/absolute/path.png)"), "missing the markdown image example");
+    assert.match(text, /embed[^.]*in (this|the) context( itself)?/);
+    assert.match(text, /Do not point the user to a folder/);
+    assert.match(text, /do not refer to images earlier in the thread/);
+    assert.match(text, /[Ww]rap a path that has spaces in angle brackets/);
+    assert.ok(
+      text.includes("![alt](</path/with space.png>)"),
+      "missing the angle-bracketed example with a space",
+    );
+  }
 });
 
 test("the babysitter re-checks the pull request before every push", () => {
@@ -548,7 +582,7 @@ test("the designer cuts scope to the MVP, reports every cut and writes a size no
 test("the lead shows the cuts and size note before approval and adds scope only on the user's word", () => {
   const design = section(read("lead.md"), "Design");
   hasLines(design, [
-    "- Then tell the user in the thread what they are about to approve: what changes, each scenario in one line, the designer's left-out list, any size note, and anything you decided for them. Then call `set_stage` with `stage: \"build\"`. This runs the script gate and an independent checklist check, and then asks the user to approve in a card above their message box that lists the scenarios and their checks. The user can confirm, cancel, or type a reply instead; a typed reply means not approved yet. If any of them says no, fix the cause; never work around a gate.",
+    '- Then tell the user in the thread what they are about to approve: what changes, each scenario in one line, the designer\'s left-out list, any size note, and anything you decided for them. Then call `set_stage` with `stage: "build"`. This runs the script gate and an independent checklist check, and then asks the user to approve in a card above their message box that lists the scenarios and their checks. The user can confirm, cancel, or type a reply instead; a typed reply means not approved yet. If any of them says no, fix the cause; never work around a gate.',
     "- You may suggest backlog tasks for cuts that seem worth keeping. Nothing comes back into scope, and no backlog task is filed, unless the user says so.",
     "- If the user picks an epic over one change, file a backlog parent task with the slices as subtasks. Then ask the user how to go on, and keep this task open until they say.",
   ]);
@@ -659,8 +693,14 @@ test("the lead's prompts call the monitor stage Merge", () => {
   const lead = read("lead.md");
   const leadHeadings = headings(lead);
   assert.equal(leadHeadings.filter((h) => h.depth === 2 && h.text === "Merge").length, 1);
-  assert.deepEqual(leadHeadings.filter((h) => h.text === "Merge" && h.depth !== 2), []);
-  assert.deepEqual(leadHeadings.filter((h) => /^Monitor\b/.test(h.text)), []);
+  assert.deepEqual(
+    leadHeadings.filter((h) => h.text === "Merge" && h.depth !== 2),
+    [],
+  );
+  assert.deepEqual(
+    leadHeadings.filter((h) => /^Monitor\b/.test(h.text)),
+    [],
+  );
   const merge = section(lead, "Merge");
   assert.match(merge, /called Merge/);
   assert.match(merge, /`set_stage` id stays `monitor`/);

@@ -989,6 +989,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
             "For each option, explain what the user gets, what it costs, and what it risks or leaves out. Then compare the options directly and say why you recommend one.",
             "Explain every task, issue, file or name you refer to that the user has not seen in this card: what it is and its current state. Do not rely on bare ids like TASK-87.",
             "Use headings, lists, tables and code spans where they help.",
+            "To show a screenshot or other image, embed it in this context as a markdown image with its absolute path, like ![alt](/absolute/path.png); it shows inline in the card and opens full size on click. Do not point the user to a folder, and do not refer to images earlier in the thread: the card covers the thread, so the user cannot see them while deciding. Wrap a path that has spaces in angle brackets: ![alt](</path/with space.png>).",
           ].join(" "),
         },
         options: {
