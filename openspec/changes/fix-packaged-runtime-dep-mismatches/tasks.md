@@ -1,6 +1,6 @@
 # Tasks
 
-Read `design.md` first. It gives the root cause, the decision and the spike results. This change touches build tooling only. It changes no app source and no test. Do not edit `apps/desktop/scripts/assert-packaged-runtime-deps.mjs`.
+Read `design.md` first. It gives the root cause, the decision and the spike results. This change touches build tooling only. It changes no app source. Its only new tests are the two files in task R1.3. Do not edit `apps/desktop/scripts/assert-packaged-runtime-deps.mjs`.
 
 Run every command from the worktree root. Commit and push after each group whose scenario passes.
 
@@ -21,3 +21,113 @@ Run every command from the worktree root. Commit and push after each group whose
 ## 3. Integration check
 
 - [x] 3.1 Run the scenario "The packaged app starts a thread and loads the Claude bridge" with its "Verified by" command. It must exit 0. Commit and push if anything changed.
+
+## Review fix round 1
+
+Both findings are about the "Verified by" lines in `specs/packaged-app-dependencies/spec.md`. Both lines now set the environment variables explicitly on the step that reads them: `PI_APP_TEST_RELEASE_DIR=release PI_APP_PACKAGE_PLATFORM=darwin` on the check, and `PI_APP_TEST_RELEASE_DIR=release` on the Playwright tests (see design.md, "Scenario commands"). R1.1 and R1.2 change no code, no test and no script. They only run the updated commands.
+
+Why this works: A relative `release` resolves to `apps/desktop/release` in `assert-packaged-runtime-deps.mjs` (`path.resolve(desktopDir, ...)`), in `tests/helpers/electron-app.ts` (`resolvePackagedReleaseDir`) and in `tests/production/packaged-smoke.spec.ts`. That is where `package:dir` writes the app (`directories.output: release` in `electron-builder.yml`). Nothing else in the check or the two tests reads `PI_APP_*` to choose a bundle.
+
+- [ ] R1.1 (finding 1, accepted) Run the scenario "A freshly packaged macOS app passes the dependency check" with its new "Verified by" command, under an inherited override that points elsewhere: `PI_APP_TEST_RELEASE_DIR=/nonexistent PI_APP_PACKAGE_PLATFORM=win32 sh -c '<the scenario's Verified by command>'`. It must exit 0, and its last line must read `Verified packaged runtime dependencies in <worktree>/apps/desktop/release/mac-arm64/pi-gui.app/Contents/Resources/app.asar`. Commit and push.
+- [ ] R1.2 (finding 2, accepted) Run the scenario "The packaged app starts a thread and loads the Claude bridge" with its new "Verified by" command, the same way: `PI_APP_TEST_RELEASE_DIR=/nonexistent sh -c '<the scenario's Verified by command>'`. Both tests must pass. Commit and push if anything changed.
+
+Why the old commands are wrong: with `PI_APP_TEST_RELEASE_DIR` (and for the check, `PI_APP_PACKAGE_PLATFORM`) inherited from the caller, the check and both tests read another bundle than the one `package:dir` just built.
+
+Designer evidence (in the unfixed clone `/tmp/spike pkg/base`, which has no macOS bundle, with the override pointing at `/tmp/spike pkg/repo/apps/desktop/release`):
+- Finding 1, old check phase: exit 0, "Verified ... win-unpacked/resources/app.asar" from the other clone. New check phase: exit 1, "app.asar not found at /private/tmp/spike pkg/base/apps/desktop/release/mac-arm64/...".
+- Finding 2, old test phase: the Claude bridge test passed against the other clone's app. The smoke test failed only on the `/tmp` vs `/private/tmp` spelling of the path; the reviewer used `/private/tmp` and both passed. New test phase: both fail with "No .app bundle found under /private/tmp/spike pkg/base/apps/desktop/release".
+- In this worktree, with the override pointing at the unfixed clone, the new check phase exits 0 on this worktree's `apps/desktop/release/mac-arm64` bundle, and the new test phase passes 2 of 2.
+
+No finding is refuted.
+
+### Coverage of the removed app-builder-lib patch (design check finding)
+
+- [ ] R1.3 Create the two test files below with exactly this content (see design.md, "Coverage of the removed patch"). Keep them as two files with one test each: each scenario runs its own file with no name filter, so a missing file fails the scenario. Then run both new scenarios' "Verified by" commands, `node --test apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `node --test apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`. Each must exit 0. Commit and push.
+- [ ] R1.4 In the root `package.json`, append ` apps/desktop/scripts/electron-builder-keychain-fix.test.mjs apps/desktop/scripts/electron-builder-nsis-fix.test.mjs` to the file list of the `test:release-helpers` script, after `apps/desktop/scripts/verify-linux-release.test.mjs`. Then run the scenario "The release helper tests run both patch-fix tests" with its "Verified by" command. It must exit 0. Commit and push.
+
+`apps/desktop/scripts/electron-builder-keychain-fix.test.mjs`:
+
+```js
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+// Resolve app-builder-lib the way electron-builder does: from electron-builder's own folder.
+const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const electronBuilderPackage = createRequire(path.join(desktopDir, "package.json")).resolve(
+  "electron-builder/package.json",
+);
+const appBuilderLibDir = path.dirname(
+  createRequire(electronBuilderPackage).resolve("app-builder-lib/package.json"),
+);
+const requireFromAppBuilderLib = createRequire(path.join(appBuilderLibDir, "package.json"));
+
+test("electron-builder sets the key partition list with the signing keychain password", async () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "pi-gui-keychain-"));
+  process.env.ELECTRON_BUILDER_CACHE = scratch;
+  const certificate = path.join(scratch, "certificate.p12");
+  writeFileSync(certificate, "not a real certificate");
+  const builderUtil = requireFromAppBuilderLib("builder-util");
+  const calls = [];
+  // Record every security call instead of running it, so the user's keychains stay untouched.
+  builderUtil.exec = async (file, args) => {
+    calls.push([file, ...args]);
+    return "";
+  };
+  const { createKeychain } = requireFromAppBuilderLib("./out/codeSign/macCodeSign.js");
+  await createKeychain({
+    tmpDir: undefined,
+    cscLink: certificate,
+    cscKeyPassword: "certificate-password",
+    currentDir: scratch,
+  });
+  const security = calls.filter(([file]) => file === "/usr/bin/security").map(([, ...args]) => args);
+  const created = security.find(([command]) => command === "create-keychain");
+  const partitionList = security.find(([command]) => command === "set-key-partition-list");
+  assert.ok(created, "create-keychain was not called");
+  assert.ok(partitionList, "set-key-partition-list was not called");
+  const keychainPassword = created[created.indexOf("-p") + 1];
+  assert.equal(partitionList[partitionList.indexOf("-k") + 1], keychainPassword);
+});
+```
+
+`apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`:
+
+```js
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+// Resolve app-builder-lib the way electron-builder does: from electron-builder's own folder.
+const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const electronBuilderPackage = createRequire(path.join(desktopDir, "package.json")).resolve(
+  "electron-builder/package.json",
+);
+const appBuilderLibDir = path.dirname(
+  createRequire(electronBuilderPackage).resolve("app-builder-lib/package.json"),
+);
+
+test("the nsis per-user install keeps the known folder path", () => {
+  const template = readFileSync(path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"), "utf8");
+  const start = template.indexOf("ReadRegStr $perUserInstallationFolder");
+  const end = template.indexOf('StrCpy $INSTDIR "$0\\${APP_FILENAME}"', start);
+  assert.ok(start >= 0 && end > start, "per-user install block not found in multiUser.nsh");
+  const block = template.slice(start, end);
+  // System::Store L restores $0 and throws the known folder path away.
+  assert.ok(!block.includes("System::Store"), "per-user block restores $0 with System::Store");
+  // A fixed-size read past the shell's string can read unallocated memory.
+  assert.ok(!block.includes("&w${NSIS_MAX_STRLEN}"), "per-user block reads a fixed-size buffer");
+  assert.ok(
+    block.includes("KERNEL32::lstrcpynW(w .r0, p r2, i ${NSIS_MAX_STRLEN})"),
+    "per-user block does not copy the known folder path into $0 with a bounded copy",
+  );
+  assert.ok(block.includes("OLE32::CoTaskMemFree(p r2)"), "per-user block does not free the shell's string");
+});
+```

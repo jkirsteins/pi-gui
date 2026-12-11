@@ -88,14 +88,51 @@ Both builds ran on this Mac with `--config.npmRebuild=false`, so native modules 
 ## Risks and notes
 
 - `electron-builder-squirrel-windows` stays at 26.8.1. pnpm installs it as a peer of `app-builder-lib`, and it keeps its own unpatched `app-builder-lib` 26.8.1 in `node_modules/electron-builder-squirrel-windows/node_modules/`. The app does not use the Squirrel target (Windows targets are NSIS and portable), so this is harmless. A broad `pnpm update` did not move it and changed other dev packages, so the change leaves it.
-- The lockfile diff only touches build tools (electron-builder, its libraries and their dependencies). Spike 1 confirmed the production package set does not change.
+- The lockfile diff mostly touches build tools: electron-builder, its libraries and their dependencies. The PR review also found type-only moves: `@types/node` on the `video` package's Remotion/Webpack path, and Electron's `@types/keyv`. Spike 1 and the review confirmed the desktop app's production package set does not change. This is evidence only. The contract's packaged-app scenarios cover the runtime result.
 - macOS notarization is skipped locally before and after ("`notarize` options were unable to be generated"), because there are no credentials. The release signing path is not exercised here. It is out of scope.
 - Environment: after `pnpm install` in this worktree, `node_modules/electron/dist/` exists but `node_modules/electron/path.txt` does not. `node node_modules/electron/install.js` exits 0 without writing it under Node 26.4.0. The Playwright tests then fail with "Electron failed to install correctly". Writing the file by hand fixes it (task 1.1). This is a local setup step, not a repository change.
 - node-gyp warns that the worktree path has a space. The warning appears before and after the change, and `node-pty` still builds.
+
+## Coverage of the removed patch
+
+The deleted `patches/app-builder-lib@26.8.1.patch` fixed two bugs. Two new test files check that both fixes are in the `app-builder-lib` that electron-builder loads: `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`. Each file holds one test, and each scenario runs its file with plain `node --test <file>`. A name filter (`--test-name-pattern`) is not used: when it matches no test, `node --test` runs 0 tests and exits 0, so a renamed test would pass the scenario. With one file per scenario, a missing file makes `node --test` exit 1 ("Could not find ..."). Each test resolves `electron-builder` from `apps/desktop`, then `app-builder-lib` from electron-builder's own folder. So it checks the copy that packaging uses, not the old 26.8.1 copy nested under `electron-builder-squirrel-windows`.
+
+- **macOS keychain: behavioural check.** The test calls the real `createKeychain` from `out/codeSign/macCodeSign.js`. It replaces `exec` of the `builder-util` that `app-builder-lib` loads with a recorder, so every `security` call is recorded and none runs. It sets `ELECTRON_BUILDER_CACHE` to a scratch folder, because `createKeychain` copies a root-certificate keychain there. Then it checks that `set-key-partition-list -k` gets the same password as `create-keychain -p`. A real run with `security` was rejected: `createKeychain` and its root-certificate step rewrite the user's keychain search list (`security list-keychains -d user -s ...`), which a test must not do on a developer machine. The capture runs the real argument logic, which is exactly what the patch changed. After the spikes, `security list-keychains -d user` still lists only `login.keychain-db`.
+- **Windows NSIS: source check.** The bug only shows when the installer runs on Windows. Two things went wrong: `System::Store L` restored `$0` and threw the known-folder path away, and `*$2(&w${NSIS_MAX_STRLEN} .s)` read a fixed-size buffer past the shell's string. This Mac has no `wine` and no `makensis`. Even a `makensis` build would only compile the script, not run it. So the test reads the per-user block of `templates/nsis/multiUser.nsh` and checks for the fixed code. Upstream 26.18.1 is not byte-identical to our patch: it also sets `$2` to 0 first and frees the string when the call fails. So the test checks the four lines that matter, not the whole block.
+
+Spike 5. The two test files ran in clones outside the worktree. Each command takes about 0.2 s. Each cell gives the exit code of `node --test <file>`.
+
+| Setup | Keychain test | NSIS test |
+| --- | --- | --- |
+| Test file absent (fixed clone) | exit 1: "Could not find 'apps/desktop/scripts/electron-builder-keychain-fix.test.mjs'" | exit 1: "Could not find 'apps/desktop/scripts/electron-builder-nsis-fix.test.mjs'" |
+| 26.18.1 (fixed clone) | exit 0, 1 test passed | exit 0, 1 test passed |
+| 26.8.1 with our patch (unchanged clone), and again after re-applying it | exit 0, 1 test passed | exit 0, 1 test passed |
+| 26.8.1 without our patch (patch reversed in the clone's `node_modules`) | exit 1: `actual: 'certificate-password'`, expected the random keychain password | exit 1: "per-user block restores $0 with System::Store" |
+
+## Scenario coverage
+
+Each change in the proposal maps to the scenarios that fail when it is wrong:
+
+| Change | Scenarios |
+| --- | --- |
+| `electron-builder` 26.18.1 and the lockfile | "A freshly packaged macOS app passes the dependency check". With 26.8.1 the packaging log has "dependency not found on disk" and the check finds the 5 mismatches. |
+| Delete the `app-builder-lib` patch and its `pnpm-workspace.yaml` entry | "The macOS signing keychain is unlocked with its own password" and "The NSIS per-user install keeps the known folder path". Both fail on 26.8.1 without the patch (spike 5). |
+| Remove the `proper-lockfile` `retry` copy and the `token-providers` copy | "A freshly packaged macOS app passes the dependency check". The check walks `proper-lockfile`, `credential-provider-sso` and `client-bedrock-runtime`, and the log grep fails on any dropped version. |
+| Remove the MCP SDK and `ajv-formats` copies | "A freshly packaged macOS app passes the dependency check", through the log grep: the old collector drops `ajv@8.18.0` and `json-schema-traverse@1.0.0`. Also "The packaged app starts a thread and loads the Claude bridge", see below. |
+| The two new test files | Their own two scenarios. A missing file exits 1. |
+| `test:release-helpers` in the root `package.json` | "The release helper tests run both patch-fix tests". It exits 1 on today's `package.json` and when only one file is named, and exits 0 with both. |
+
+The check does not walk the Claude bridge, so it cannot see the MCP SDK's dependencies. The Claude bridge test covers them. `pi-claude-bridge/src/index.ts` statically imports `./mcp-server.js`. That file imports `@modelcontextprotocol/sdk/server/mcp.js`, which imports `server/index.js`, and that imports `validation/ajv-provider.js`, which imports `ajv` and `ajv-formats`. So loading the bridge loads both. In a copy of the fixed app tree with `ajv` removed, as the old collector leaves it, importing `server/mcp.js` fails with "Cannot find package 'ajv'". The bridge extension would then not load, and the test's `claude-bridge` model check would fail.
+
+## Scenario commands
+
+The check script reads `PI_APP_TEST_RELEASE_DIR` and `PI_APP_PACKAGE_PLATFORM`, and the packaged tests read `PI_APP_TEST_RELEASE_DIR`, to choose which bundle to open. If the caller's environment sets them, the check and the tests open another bundle than the one `package:dir` just built, and can pass on it (review fix round 1). So each "Verified by" command sets them on the step that reads them: `PI_APP_TEST_RELEASE_DIR=release PI_APP_PACKAGE_PLATFORM=darwin` on the check, and `PI_APP_TEST_RELEASE_DIR=release` on the Playwright tests. A relative `release` resolves to `apps/desktop/release` in the check script, in `tests/helpers/electron-app.ts` and in `packaged-smoke.spec.ts`. `package:dir` writes there (`directories.output: release`). The package step reads no `PI_APP_*` variable.
 
 ## Timing
 
 - `package:dir`: about 2 min 10 s.
 - `verify:packaged-runtime-deps` after packaging: about 10 s.
 - Packaged smoke test plus packaged Claude bridge test after packaging: about 10 s.
-- Each scenario command packages first, so each takes about 2.5 min.
+- The two packaged-app scenario commands package first, so each takes about 2.5 min.
+- The keychain and NSIS scenario commands take about 0.2 s each.
+- The release helper scenario command takes about 1 s (29 tests).

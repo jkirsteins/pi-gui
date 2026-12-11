@@ -11,7 +11,8 @@ The cause is a bug in electron-builder 26.8.1. Its pnpm collector cannot find a 
 - Upgrade `electron-builder` in `apps/desktop/package.json` from 26.8.1 to 26.18.1. This also brings `app-builder-lib` 26.18.1, whose pnpm collector finds nested versions.
 - Remove the local patch `patches/app-builder-lib@26.8.1.patch` and its entry in `pnpm-workspace.yaml`. Both fixes in that patch (the macOS keychain password and the Windows NSIS per-user folder) are part of `app-builder-lib` 26.18.1.
 - Remove the four hand-written `files` copy entries in `apps/desktop/electron-builder.yml` that put dropped nested folders back (`proper-lockfile`'s `retry`, the MCP SDK's `node_modules`, `ajv-formats`'s `node_modules`, and a nested `@aws-sdk/token-providers`). The fixed collector packages the same packages by itself.
-- Update `pnpm-lock.yaml`. The set of production packages of the desktop app does not change.
+- Add `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`. They check that the `app-builder-lib` electron-builder loads carries the two fixes of the deleted patch. Add both files to the `test:release-helpers` script in the root `package.json`, so the repository's checks keep running them.
+- Update `pnpm-lock.yaml` to match.
 - The check script `apps/desktop/scripts/assert-packaged-runtime-deps.mjs` does not change.
 
 ## Capabilities
@@ -26,7 +27,7 @@ None.
 
 ## Impact
 
-- Files: `apps/desktop/package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `apps/desktop/electron-builder.yml`, and the deleted `patches/app-builder-lib@26.8.1.patch`.
+- Files: the root `package.json` (`test:release-helpers`), the new `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`, `apps/desktop/package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `apps/desktop/electron-builder.yml`, and the deleted `patches/app-builder-lib@26.8.1.patch`.
 - Build tooling only. No app source code changes.
-- The fix is in shared packaging code, so it also applies to the Linux and Windows packages and to their variants of the check. Linux and Windows dir builds made on this Mac fail their checks before the fix and pass after it.
+- The fix is in shared packaging code, so it also applies to the Linux and Windows packages. Design spikes 3 and 4 show this. They are evidence only, not part of this change's contract.
 - Out of scope: notarization, the old bundle in `/private/tmp`, and running the Linux and Windows checks as acceptance tests.
