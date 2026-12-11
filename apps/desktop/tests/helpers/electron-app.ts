@@ -2285,6 +2285,7 @@ async function wrapMainIpcChannels(
       type Control = {
         mode: "passthrough" | "reject" | "replace" | "record";
         invokeCount: number;
+        calls: unknown[][];
         rejectCount: number;
         sentinel: string;
         replacement?: unknown;
@@ -2322,6 +2323,7 @@ async function wrapMainIpcChannels(
           const created: Control = {
             mode: "passthrough",
             invokeCount: 0,
+            calls: [],
             rejectCount: 0,
             sentinel: "",
             original: originalHandler,
@@ -2336,6 +2338,7 @@ async function wrapMainIpcChannels(
           ipcMain.removeHandler(name);
           ipcMain.handle(name, async (...args) => {
             created.invokeCount += 1;
+            created.calls.push(args.slice(1));
             if (created.delayMs > 0) {
               await new Promise<void>((resolve) => {
                 const timer = setTimeout(resolve, created.delayMs);
@@ -2421,6 +2424,18 @@ export async function readMainIpcCalls(harness: DesktopHarness, channel: string)
       store.__PI_TEST_IPC_RETIRED_COUNTS__?.[target] ??
       0
     );
+  }, channel);
+}
+
+export async function readMainIpcCallArgs(
+  harness: DesktopHarness,
+  channel: string,
+): Promise<unknown[][]> {
+  return harness.electronApp.evaluate((_electron, target) => {
+    const store = globalThis as typeof globalThis & {
+      __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { calls?: unknown[][] }>;
+    };
+    return [...(store.__PI_TEST_IPC_INVOKE_CONTROL__?.[target]?.calls ?? [])];
   }, channel);
 }
 

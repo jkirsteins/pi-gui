@@ -4,16 +4,22 @@ import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   chooseThreadGrouping,
   desktopShortcut,
+  emitTestSessionEvents,
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
   openNewThread,
+  readMainIpcCallArgs,
+  releaseMainIpc,
   seedAgentDir,
+  slowMainIpc,
   startThreadFromSurface,
+  waitForMainIpcCalls,
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
@@ -24,10 +30,11 @@ const ARCHIVE_QUESTION = "Task done. Archive this thread?";
 const APPROVAL = "The user approved merging PR #21 from the merge card. Merge it now.";
 
 // Only model streaming is scripted; the app's built-in lifecycle plugin runs in the thread. Each
-// call logs the last message the model received.
-const providerSource = (logPath: string) => String.raw`
+// call logs the last message the model received. The reply to the merge approval waits until the
+// release file exists.
+const providerSource = (logPath: string, releasePath: string) => String.raw`
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 
 let replies = 0;
 
@@ -74,7 +81,12 @@ export default function scriptedProvider(pi) {
         stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: message });
         stream.push({ type: "done", reason: "stop", message });
       };
-      finish();
+      if (lastText(last).includes(${JSON.stringify(APPROVAL)})) {
+        const wait = () => (existsSync(${JSON.stringify(releasePath)}) ? finish() : setTimeout(wait, 50));
+        wait();
+      } else {
+        finish();
+      }
       return stream;
     },
   });
@@ -111,7 +123,8 @@ async function launchLead(stage: "monitor" | "done", options: { quickAnswers: bo
   await chmod(join(bin, "gh"), 0o755);
 
   const modelLog = join(userDataDir, "model.log");
-  await writeProjectExtension(worktree, "a-provider.ts", providerSource(modelLog));
+  const releasePath = join(userDataDir, "release");
+  await writeProjectExtension(worktree, "a-provider.ts", providerSource(modelLog, releasePath));
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
   await writeFile(
     join(agentDir, "settings.json"),
@@ -141,7 +154,7 @@ async function launchLead(stage: "monitor" | "done", options: { quickAnswers: bo
     workspaceId: state.selectedWorkspaceId,
     sessionId: state.selectedSessionId,
   };
-  if (options.quickAnswers) await setQuickAnswers(window, true);
+  if (options.quickAnswers) await turnOnQuickAnswers(window);
   const modelInputs = async () =>
     (await readFile(modelLog, "utf8").catch(() => ""))
       .split("\n")
@@ -149,14 +162,34 @@ async function launchLead(stage: "monitor" | "done", options: { quickAnswers: bo
       .map((line) => JSON.parse(line) as { role?: string; text: string });
   const row = window.locator(`.session-row[data-session-id="${lead.sessionId}"]`);
   const quickAnswer = window.locator(".sidebar").getByRole("group", { name: question });
-  return { harness, window, card, lead, row, quickAnswer, modelInputs };
+  const groupUnderRow = row.locator("xpath=following-sibling::*[1][@role='group']");
+  const releaseReply = () => writeFile(releasePath, "");
+  return {
+    harness,
+    window,
+    card,
+    lead,
+    row,
+    quickAnswer,
+    groupUnderRow,
+    modelInputs,
+    releaseReply,
+  };
 }
 
-async function setQuickAnswers(window: Page, on: boolean): Promise<void> {
-  await window.evaluate((value) => {
-    window.localStorage.setItem("pi-gui:sidebar-quick-answers", value ? "on" : "off");
-    window.dispatchEvent(new Event("pi-gui:sidebar-quick-answers-change"));
-  }, on);
+async function turnOnQuickAnswers(window: Page): Promise<void> {
+  await window.keyboard.press(desktopShortcut(","));
+  const surface = window.getByTestId("settings-surface");
+  await expect(surface).toBeVisible();
+  await surface
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Experimental features" })
+    .click();
+  const toggle = surface.getByRole("switch", { name: "Answer simple questions from the sidebar" });
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await window.keyboard.press("Escape");
+  await expect(surface).toBeHidden();
 }
 
 async function pendingDialogIds(window: Page): Promise<string[]> {
@@ -180,38 +213,44 @@ async function expectNewThreadScreen(window: Page): Promise<void> {
 
 test("merge from the sidebar sends merge-approved and closes the card", async () => {
   test.setTimeout(120_000);
-  const { harness, window, row, quickAnswer, modelInputs } = await launchLead("monitor", {
-    quickAnswers: true,
-  });
+  const { harness, window, row, quickAnswer, groupUnderRow, modelInputs, releaseReply } =
+    await launchLead("monitor", { quickAnswers: true });
   try {
     await openNewThread(window);
-    await expect(quickAnswer).toBeVisible();
-    await expect(quickAnswer).toContainText(MERGE_QUESTION);
-    await expect(quickAnswer.getByRole("button")).toHaveText(["Merge", "Not yet"]);
+    await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
+    await expect(groupUnderRow).toContainText(MERGE_QUESTION);
+    await expect(groupUnderRow.getByRole("button")).toHaveText(["Merge", "Not yet"]);
     const rowBox = await row.boundingBox();
-    const groupBox = await quickAnswer.boundingBox();
+    const groupBox = await groupUnderRow.boundingBox();
     const sidebarBox = await window.locator(".sidebar").boundingBox();
     expect(rowBox && groupBox && sidebarBox).toBeTruthy();
     const gap = groupBox!.y - (rowBox!.y + rowBox!.height);
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(8);
-    for (const button of await quickAnswer.getByRole("button").all()) {
+    for (const button of await groupUnderRow.getByRole("button").all()) {
       const box = (await button.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(sidebarBox!.x);
       expect(box.x + box.width).toBeLessThanOrEqual(sidebarBox!.x + sidebarBox!.width);
     }
 
     const [answeredId] = await pendingDialogIds(window);
-    await quickAnswer.getByRole("button", { name: "Merge", exact: true }).click();
+    await groupUnderRow.getByRole("button", { name: "Merge", exact: true }).click();
 
+    await expect.poll(() => pendingDialogIds(window)).not.toContain(answeredId);
     await expect(quickAnswer).toHaveCount(0);
-    await expectNewThreadScreen(window);
     await expect
       .poll(async () => (await modelInputs()).at(1))
       .toEqual({
         role: "user",
         text: APPROVAL,
       });
+    await releaseReply();
+    await expect
+      .poll(async () => (await pendingDialogIds(window)).filter((id) => id !== answeredId).length)
+      .toBe(1);
+    await expectNewThreadScreen(window);
+    await expect(window.getByTestId("new-thread-composer")).toBeVisible();
 
     await row.locator(".session-row__select").click();
     const approval = window.getByTestId("timeline-custom-message").filter({
@@ -225,15 +264,70 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
   }
 });
 
-test("archive task from the sidebar archives the lead", async () => {
+test("a press on a quick answer does not answer the card that replaces it", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, quickAnswer } = await launchLead("done", { quickAnswers: true });
+  const { harness, window, lead, groupUnderRow } = await launchLead("monitor", {
+    quickAnswers: true,
+  });
   try {
     await openNewThread(window);
-    await expect(quickAnswer).toBeVisible();
-    await expect(quickAnswer.getByRole("button")).toHaveText(["Archive task", "Keep open"]);
+    const [answeredId] = await pendingDialogIds(window);
+    await expect(groupUnderRow).toHaveAttribute("data-request-id", answeredId!);
+    await slowMainIpc(harness, { channels: [desktopIpc.respondToHostUiRequest], hold: true });
 
-    await quickAnswer.getByRole("button", { name: "Archive task", exact: true }).click();
+    const merge = groupUnderRow.getByRole("button", { name: "Merge", exact: true });
+    const box = (await merge.boundingBox())!;
+    await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await window.mouse.down();
+    const timestamp = new Date().toISOString();
+    await emitTestSessionEvents(harness, [
+      {
+        type: "hostUiRequest",
+        sessionRef: lead,
+        timestamp,
+        request: { kind: "dismiss", requestId: answeredId! },
+      },
+      {
+        type: "hostUiRequest",
+        sessionRef: lead,
+        timestamp,
+        request: {
+          kind: "select",
+          requestId: "replacement",
+          title: MERGE_QUESTION,
+          options: ["Merge", "Not yet"],
+          quickAnswer: true,
+        },
+      },
+    ]);
+    await expect(groupUnderRow).toHaveAttribute("data-request-id", "replacement");
+    await window.mouse.up();
+    await groupUnderRow.getByRole("button", { name: "Not yet", exact: true }).click();
+
+    const responses = async () =>
+      (await readMainIpcCallArgs(harness, desktopIpc.respondToHostUiRequest)).map(
+        (args) => args[2],
+      );
+    await expect.poll(responses).toContainEqual({ requestId: "replacement", value: "Not yet" });
+    expect(await responses()).toEqual([{ requestId: "replacement", value: "Not yet" }]);
+    await releaseMainIpc(harness, desktopIpc.respondToHostUiRequest);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("archive task from the sidebar archives the lead", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, lead, quickAnswer, groupUnderRow } = await launchLead("done", {
+    quickAnswers: true,
+  });
+  try {
+    await openNewThread(window);
+    await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toHaveAccessibleName(ARCHIVE_QUESTION);
+    await expect(groupUnderRow.getByRole("button")).toHaveText(["Archive task", "Keep open"]);
+
+    await groupUnderRow.getByRole("button", { name: "Archive task", exact: true }).click();
 
     await expect
       .poll(async () => {
@@ -253,26 +347,63 @@ test("archive task from the sidebar archives the lead", async () => {
 
 test("the quick answer is hidden for the open thread and in a collapsed folder", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, card, row, quickAnswer } = await launchLead("monitor", {
-    quickAnswers: true,
-  });
+  const { harness, window, lead, card, row, quickAnswer, groupUnderRow } = await launchLead(
+    "monitor",
+    { quickAnswers: true },
+  );
   try {
     await chooseThreadGrouping(window, "workspace");
     await expect(card).toBeVisible();
     await expect(quickAnswer).toHaveCount(0);
 
+    // A second thread in the folder keeps the folder collapsible while the lead is pinned. Its
+    // own merge card is dismissed so only the lead has a quick answer.
+    await startThreadFromSurface(window, { prompt: "Another thread" });
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await card.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(card).toHaveCount(0);
+
     await openNewThread(window);
-    await expect(quickAnswer).toBeVisible();
+    await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
+
+    await row.hover();
+    await row.getByRole("button", { name: /^Pin / }).click();
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === lead.sessionId)?.pinnedAt;
+      })
+      .toBeTruthy();
 
     const folder = window.locator(
       `.workspace-group[data-workspace-id="${lead.workspaceId}"] .workspace-row__select`,
     );
     await folder.click();
     await expect(folder).toHaveAttribute("aria-expanded", "false");
+
+    await slowMainIpc(harness, { channels: [desktopIpc.setSessionPinned], hold: true });
+    await row.hover();
+    await row.getByRole("button", { name: /^Unpin / }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.setSessionPinned, 1);
+    // The row stays listed in the collapsed folder for its action feedback.
+    const listedRow = window.locator(
+      `.workspace-group[data-workspace-id="${lead.workspaceId}"] .session-row[data-session-id="${lead.sessionId}"]`,
+    );
+    await expect(listedRow).toHaveCount(1);
+    await expect(listedRow.getByRole("status", { name: /^Unpinning/ })).toBeVisible();
     await expect(quickAnswer).toHaveCount(0);
+
+    await releaseMainIpc(harness, desktopIpc.setSessionPinned);
+    await expect(row).toHaveCount(0);
+    await expect(quickAnswer).toHaveCount(0);
+
     await folder.click();
     await expect(folder).toHaveAttribute("aria-expanded", "true");
-    await expect(quickAnswer).toBeVisible();
+    await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
 
     await row.locator(".session-row__select").click();
     await expect(card).toBeVisible();
@@ -285,7 +416,7 @@ test("the quick answer is hidden for the open thread and in a collapsed folder",
 
 test("with the switch off a pending merge card stays out of the sidebar", async () => {
   test.setTimeout(120_000);
-  const { harness, window, row, quickAnswer } = await launchLead("monitor", {
+  const { harness, window, row, quickAnswer, groupUnderRow } = await launchLead("monitor", {
     quickAnswers: false,
   });
   try {
@@ -312,7 +443,8 @@ test("with the switch off a pending merge card stays out of the sidebar", async 
     await expect(surface).toBeHidden();
     // Closing Settings reopens the lead thread, whose own card shows instead.
     await openNewThread(window);
-    await expect(quickAnswer).toBeVisible();
+    await expect(quickAnswer).toHaveCount(1);
+    await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
   } finally {
     await harness.close();
   }

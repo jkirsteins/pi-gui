@@ -22,6 +22,12 @@ While the switch is on, a row with a quick answer SHALL show a group directly un
 - **THEN** the group is removed, the New thread screen is still shown, and the model's next input is the user message "The user approved merging PR #21 from the merge card. Merge it now."; after the user then opens the lead thread, its timeline shows exactly one `merge-approved` message, and the answered card's request id is no longer among the thread's pending dialogs (the lead may offer a new merge card after the approved turn, because the PR is still ready)
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "merge from the sidebar sends merge-approved and closes the card"`
 
+#### Scenario: A press on a quick answer does not answer the card that replaces it
+
+- **WHEN** the switch is on, a lead at stage monitor is offered the merge card, the user opens the New thread screen and presses the mouse button on "Merge" in the lead's quick answer, the card is replaced by another marked card with the same question and options before the button is released, the user releases the button and then clicks "Not yet"
+- **THEN** the app receives exactly one answer: "Not yet" for the replacement card's request id
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "a press on a quick answer does not answer the card that replaces it"`
+
 #### Scenario: Archive task from the sidebar archives the lead
 
 - **WHEN** the switch is on, a lead at stage done is offered the archive card, the user opens the New thread screen, the lead's row is followed by the group named "Task done. Archive this thread?" with the buttons "Archive task" then "Keep open", and the user clicks "Archive task" in that group
@@ -34,8 +40,8 @@ The quick-answer area SHALL NOT show for the thread open in the main view (the T
 
 #### Scenario: Hidden for the open thread and in a collapsed folder
 
-- **WHEN** the switch is on, threads are grouped by project, and a lead at stage monitor is offered the merge card while its thread is open; then the user opens the New thread screen; then collapses the lead's folder; then expands it; then clicks the lead row's title
-- **THEN** while the lead is open, the card named "PR #21 is ready. Merge it?" is visible and the sidebar has no group of that name; on the New thread screen the group is visible; while the folder is collapsed the sidebar has no such group; after the expand the group is visible again; after the click on the title the lead thread is open, its card is visible, the sidebar has no such group, and the app state still has exactly one pending dialog
+- **WHEN** the switch is on, threads are grouped by project, and a lead at stage monitor is offered the merge card while its thread is open; then the user opens the New thread screen; pins the lead; collapses the lead's folder; unpins the lead, and while the unpin is in progress the row stays listed in the collapsed folder with its "Unpinning" status; the unpin finishes; the user expands the folder; then clicks the lead row's title
+- **THEN** while the lead is open, the card named "PR #21 is ready. Merge it?" is visible and the sidebar has no group of that name; on the New thread screen the group is visible under the lead's row; while the unpin is in progress the lead's row is listed in the collapsed folder and the sidebar has no such group; after the unpin finishes the row is no longer listed and the sidebar still has no such group; after the expand the group is visible under the lead's row again; after the click on the title the lead thread is open, its card is visible, the sidebar has no such group, and the app state still has exactly one pending dialog
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "the quick answer is hidden for the open thread and in a collapsed folder"`
 
 ### Requirement: An experimental switch turns quick answers on

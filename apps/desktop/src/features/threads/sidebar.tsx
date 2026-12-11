@@ -2044,7 +2044,9 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             ) : null}
           </span>
         </div>
-        {quickAnswer ? <QuickAnswer thread={thread} dialog={quickAnswer} /> : null}
+        {quickAnswer ? (
+          <QuickAnswer key={quickAnswer.requestId} thread={thread} dialog={quickAnswer} />
+        ) : null}
         {threadMenu?.renameSessionId === thread.session.id ? (
           <form
             className="workspace-rename session-rename"
@@ -2126,7 +2128,12 @@ function QuickAnswer({
   const tree = useContext(ThreadListContext);
   const { heading } = splitQuestionTitle(dialog.title);
   return (
-    <div className="session-row__quick-answer" role="group" aria-label={heading}>
+    <div
+      className="session-row__quick-answer"
+      role="group"
+      aria-label={heading}
+      data-request-id={dialog.requestId}
+    >
       <span className="session-row__quick-answer-question" title={dialog.title}>
         {heading}
       </span>
