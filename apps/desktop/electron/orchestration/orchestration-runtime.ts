@@ -53,7 +53,7 @@ export interface CreateChildThreadToolDetails {
   readonly childWorkspaceId?: string;
   readonly childSessionId?: string;
   readonly title?: string;
-  readonly deliveryStatus?: "running" | "responded";
+  readonly deliveryStatus?: "running" | "responded" | "waiting";
   readonly error?: string;
 }
 
@@ -116,7 +116,7 @@ export interface SendMessageToThreadToolDetails {
   readonly message: string;
   readonly workspaceId?: string;
   readonly sessionId?: string;
-  readonly status?: "queued" | "sent";
+  readonly status?: "queued" | "sent" | "waiting";
   readonly queuedMessageCount?: number;
   /** Display name of the receiving project, set only when it is not the sender's project. */
   readonly project?: string;

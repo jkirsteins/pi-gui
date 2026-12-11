@@ -53,6 +53,7 @@ import type {
   ForkThreadInput,
   ModelSettingsScopeMode,
   NotificationPreferences,
+  TurnSlotSettings,
   RemoveWorktreeInput,
   SendChildThreadFollowUpInput,
   SetChildSupervisionLoopInput,
@@ -316,6 +317,8 @@ export const desktopIpc = {
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
+  setTurnSlotSettings: "pi-gui:set-turn-slot-settings",
+  resumeThreadTurn: "pi-gui:resume-thread-turn",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   terminalEnsurePanel: "pi-gui:terminal-ensure-panel",
@@ -1026,6 +1029,9 @@ export interface PiDesktopApi {
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState>;
+  /** Changes the fields given; main merges them onto its own settings and validates the result. */
+  setTurnSlotSettings(settings: Partial<TurnSlotSettings>): Promise<DesktopAppState>;
+  resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
   setThemePresetId(presetId: ThemePresetId): Promise<DesktopAppState>;

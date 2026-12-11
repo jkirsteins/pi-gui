@@ -32,7 +32,9 @@ export function PendingQuestionCard({ cards, onRespond, canReply }: PendingDialo
 export function ModalPrompt({ cards, onRespond }: PendingDialogsProps) {
   const card = cards.find((entry) => !isQuestionDialog(entry.dialog));
   return card ? (
+    // One instance per request: a state update hands over a new but equal dialog, which must keep the typed text.
     <ExtensionDialog
+      key={`${card.owner.workspaceId}:${card.owner.sessionId}:${card.dialog.requestId}`}
       dialog={card.dialog}
       subtask={card.subtask}
       onRespond={(response) => onRespond(card, response)}

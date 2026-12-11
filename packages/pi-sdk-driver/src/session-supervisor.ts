@@ -106,6 +106,7 @@ import {
 import { normalizeRuntimeCommandName, skillCommandName } from "./runtime-command-utils.js";
 import {
   buildSnapshot,
+  snapshotQueuedMessages,
   chainRecoveringEventQueue,
   createWorkspaceRef,
   deriveSessionConfig,
@@ -219,6 +220,8 @@ export interface PiSdkDriverOptions {
   readonly desktopExtensions?: PiDesktopExtensionObserver;
   readonly onTurnCaptureBoundary?: import("@pi-gui/session-driver").TurnCaptureObserver;
   readonly turnCaptureTimeoutMs?: number;
+  /** Asked before a queued message starts a turn in an idle session. */
+  readonly queuedStartGate?: QueuedStartGate;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: import("./thread-title-generator.js").GenerateThreadTitleOptions,
@@ -227,6 +230,16 @@ export interface PiSdkDriverOptions {
     workspace: WorkspaceRef,
     options: import("./workspace-icon-picker.js").PickWorkspaceIconOptions,
   ) => Promise<string | null | undefined>;
+}
+
+export interface QueuedStartGate {
+  /** Resolves when the queued message may start; rejects when `signal` aborts. */
+  acquire(
+    request: { readonly sessionRef: SessionRef; readonly messageId: string },
+    signal: AbortSignal,
+  ): Promise<void>;
+  /** A granted start that did not start a turn, or a withdrawn request that may have been granted. */
+  release(sessionRef: SessionRef, messageId: string): void;
 }
 
 export interface SyncWorkspaceResult {
@@ -312,6 +325,8 @@ interface ManagedSessionRecord {
   acceptedQueuedMessageIds: Set<string>;
   /** Starting a queued message failed; it waits for the person's next send or queue change. */
   queuedStartFailed: boolean;
+  /** Aborts the pending queuedStartGate request of this session. */
+  queuedStartWait?: AbortController | undefined;
   closed: boolean;
   listeners: Set<SessionEventListener>;
   eventQueue: Promise<void>;
@@ -414,6 +429,7 @@ export class SessionSupervisor {
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
+  private readonly queuedStartGate: QueuedStartGate | undefined;
   private readonly turnCaptureTimeoutMs: number | undefined;
   private readonly records = new Map<string, ManagedSessionRecord>();
   /** Latest plan limits a provider reported, shared by every session on that provider. */
@@ -471,6 +487,7 @@ export class SessionSupervisor {
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
+    this.queuedStartGate = options.queuedStartGate;
     this.turnCaptureTimeoutMs = options.turnCaptureTimeoutMs;
     this.agentDir = options.agentDir;
   }
@@ -1148,7 +1165,15 @@ export class SessionSupervisor {
     return snapshot;
   }
 
+  /** Withdraws the session's pending queuedStartGate request; nothing starts for it. */
+  private abortQueuedStartWait(record: ManagedSessionRecord): void {
+    record.queuedStartWait?.abort();
+    record.queuedStartWait = undefined;
+  }
+
   async archiveSession(sessionRef: SessionRef): Promise<void> {
+    const archiving = this.records.get(sessionKey(sessionRef));
+    if (archiving) this.abortQueuedStartWait(archiving);
     await this.updateArchivedState(sessionRef, nowIso());
   }
 
@@ -1180,6 +1205,7 @@ export class SessionSupervisor {
     // write (a send in the meantime revives the thread).
     const archivedAt = nowIso();
     record.archivedAt = archivedAt;
+    this.abortQueuedStartWait(record);
     try {
       // One catalog step commits the stamp, so a failure leaves memory and the catalog agreeing.
       await this.upsertSnapshotEntry(record);
@@ -1204,6 +1230,7 @@ export class SessionSupervisor {
     try {
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
+      this.abortQueuedStartWait(record);
       sending = this.sendReadyMessage(record, {
         ...input,
         revivesArchived: input.restoresArchived === true,
@@ -1723,6 +1750,7 @@ export class SessionSupervisor {
     );
     if (refusedAfterArchive) throw new Error(ARCHIVED_THREAD_ERROR);
 
+    if (record.queuedMessages.length === 0) this.abortQueuedStartWait(record);
     record.updatedAt = nowIso();
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
@@ -1802,7 +1830,7 @@ export class SessionSupervisor {
    * waits for the person's next send or queue change, rather than retrying on its own.
    */
   private startQueuedMessageWhenIdle(record: ManagedSessionRecord): void {
-    if (record.queuedMessages.length === 0) return;
+    if (record.queuedMessages.length === 0 || record.closed) return;
     if (record.queuedStartScheduled) {
       record.queuedStartRecheck = true;
       return;
@@ -1816,6 +1844,32 @@ export class SessionSupervisor {
         await this.settleReloadsBeforeSend(record);
         let first: SessionQueuedMessage | undefined;
         let sent: Promise<void> | undefined;
+        const gate = this.queuedStartGate;
+        let candidate: SessionQueuedMessage | undefined;
+        let granted = false;
+        if (gate) {
+          candidate = this.nextQueuedStartCandidate(record);
+          if (!candidate) return;
+          const asked = candidate;
+          const controller = new AbortController();
+          record.queuedStartWait = controller;
+          try {
+            await gate.acquire({ sessionRef: record.ref, messageId: asked.id }, controller.signal);
+            granted = true;
+          } catch (error) {
+            if (controller.signal.aborted) {
+              // The grant may have been made before the withdrawal reached the gate.
+              gate.release(record.ref, asked.id);
+              return;
+            }
+            console.warn(
+              `[pi-sdk-driver] the queued start gate failed for ${sessionKey(record.ref)}:`,
+              error,
+            );
+          } finally {
+            if (record.queuedStartWait === controller) record.queuedStartWait = undefined;
+          }
+        }
         await this.changeQueue(record, (session) => {
           // A thread archived with messages still queued starts none of them.
           if (record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) return false;
@@ -1828,6 +1882,12 @@ export class SessionSupervisor {
           // is ahead of it.
           first = heldByPi(pending).find((message) => message.mode === "steer") ?? pending[0];
           if (!first) return false;
+          if (candidate && first.id !== candidate.id) {
+            // The grant was for another message; ask again for this one.
+            record.queuedStartRecheck = true;
+            first = undefined;
+            return false;
+          }
           const starting = first;
           record.queuedMessages = pending.filter((message) => message !== starting);
           // Shown in the transcript when pi starts it (see takeStartingQueuedMessage).
@@ -1844,12 +1904,16 @@ export class SessionSupervisor {
           });
           sent.catch(() => undefined);
         });
-        if (!first || !sent) return;
+        if (!first || !sent) {
+          if (granted && candidate) gate?.release(record.ref, candidate.id);
+          return;
+        }
         const starting = first;
         try {
           await sent;
         } catch (error) {
           const neverStarted = record.startingQueuedMessage === starting;
+          if (neverStarted && granted && candidate) gate?.release(record.ref, candidate.id);
           if (neverStarted && !record.closed) {
             // pi never took it: back to the front, and no more starts until the person acts.
             await this.changeQueue(record, () => {
@@ -1879,11 +1943,27 @@ export class SessionSupervisor {
       });
   }
 
+  /** The message startQueuedMessageWhenIdle would start now, or undefined when none may start. */
+  private nextQueuedStartCandidate(record: ManagedSessionRecord): SessionQueuedMessage | undefined {
+    if (record.closed || record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) {
+      return undefined;
+    }
+    if (record.reloadPending || record.reloadInFlight) {
+      record.queuedStartRecheck = true;
+      return undefined;
+    }
+    return (
+      heldByPi(record.queuedMessages).find((message) => message.mode === "steer") ??
+      record.queuedMessages[0]
+    );
+  }
+
   async cancelCurrentRun(sessionRef: SessionRef): Promise<void> {
     const record = this.records.get(sessionKey(sessionRef));
     if (!record?.session) {
       return;
     }
+    this.abortQueuedStartWait(record);
 
     record.cancellationRequested = true;
     for (const run of record.shellRuns.values()) run.cancelRequested = true;
@@ -2140,6 +2220,7 @@ export class SessionSupervisor {
     }
 
     record.closed = true;
+    this.abortQueuedStartWait(record);
     record.runningRunId = undefined;
     record.status = "idle";
     this.clearExtensionUiState(record);
@@ -3350,6 +3431,8 @@ export class SessionSupervisor {
 
     switch (event.type) {
       case "agent_start":
+        // A turn that did not come through the gate (an extension's) withdraws a pending request.
+        this.abortQueuedStartWait(record);
         if (record.abortOnRunStart && record.session) {
           record.abortOnRunStart = false;
           record.session.abort().catch((error: unknown) => {
@@ -3658,7 +3741,7 @@ export class SessionSupervisor {
     }
     for (const listener of [...record.listeners]) {
       try {
-        await listener(event);
+        await listener(withCurrentQueue(record, event));
       } catch (error) {
         // Isolate listeners: one throwing must not skip the remaining ones or
         // reject the caller (which would poison the event queue).
@@ -4545,6 +4628,26 @@ function findCustomMessageEntryId(
     }
   }
   return undefined;
+}
+
+// The queue is read when the event is sent, not when it was built: a snapshot waiting in the
+// event queue must not undo a queue change sent after it.
+function withCurrentQueue(
+  record: ManagedSessionRecord,
+  event: SessionDriverEvent,
+): SessionDriverEvent {
+  if (
+    event.type !== "sessionUpdated" &&
+    event.type !== "runCompleted" &&
+    event.type !== "sessionOpened"
+  ) {
+    return event;
+  }
+  const { queuedMessages: _built, ...rest } = event.snapshot;
+  return {
+    ...event,
+    snapshot: { ...rest, ...snapshotQueuedMessages(record.queuedMessages) },
+  };
 }
 
 function sessionUpdatedEvent(record: ManagedSessionRecord): SessionDriverEvent {
