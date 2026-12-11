@@ -5,7 +5,7 @@ Sometimes the user approves a design, and later a review finds that a scenario m
 ## What Changes
 
 - **The lead must say why.** When the lead moves a Spec task back to discuss or design after the user approved its spec, `set_stage` needs a `reason`. Without it, the move is refused. The plugin keeps the reason in the task state until the user approves again.
-- **The plugin keeps a copy of what the user approved.** Each time the user approves a design, the plugin saves the text of the change's spec files, exactly as the card showed them, to `.pi/task/approved/<change>/specs/`. If a spec file changes while the card is open, or the copy cannot be saved, the task stays in design, the earlier copy stays, and the lead is told why. The copy stays out of git. The next approval replaces it. Going back to design keeps it.
+- **The plugin keeps a copy of what the user approved.** Each time the user approves a design, the plugin saves the text of the change's spec files, exactly as the card showed them, to `.pi/task/approved/<change>/specs/`. The design check, the card and the copy all use one reading of the change. If a spec file changes after that reading, or the copy or the task state cannot be saved, the task stays in design, the earlier copy stays whole, and the lead is told why. The copy stays out of git. The next approval replaces it. Going back to design keeps it.
 - **A re-approval card shows the reason and the changes.** When a copy exists, the approval card:
   - has the title "Approve design: <task> (changed since approval)",
   - starts its message with "Why it changes" (the lead's reason) and "What changed since you approved it",

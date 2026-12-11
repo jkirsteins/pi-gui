@@ -220,10 +220,29 @@ Rules:
 
 - `specOutline()` in `plugins/lifecycle/src/ask.ts` matches section headings with `/^##\s+(ADDED|MODIFIED|REMOVED)\s+Requirements(?:[ \t]+#+)?\s*$/i` (section in upper case) and requirement headings with `/^###\s*Requirement:\s*(.*?)\s*$/i`. Under REMOVED, a line matching ``/^\s*[-*+]\s*`?###\s*Requirement:\s*(.+?)`?\s*$/i`` outside a code fence is a requirement with the badge "Removed", no text and no details. The comparison reads sections from these badges, so it needs no change.
 - New export `readSpecTexts(root: string, change: string): Map<string, string>` in `design-changes.ts`: every `spec.md` under the change's `specs` folder, sorted, keyed by its path relative to that folder, with its text read through any link.
-- `saveApprovedCopy(root: string, change: string, texts: Map<string, string> = readSpecTexts(root, change)): void` writes each text as a plain file into `.pi/task/approved-next/<change>/specs/<key>`, after removing any old `approved-next`. Only when every write succeeded does it remove `.pi/task/approved/` and rename `approved-next` to `approved`. The final path does not change.
-- `setStage()` reads `readSpecTexts()` right after the fingerprint, before the card. After the card it reads them again. When they differ, it refuses with the existing text "The specs changed while the design was being approved. Stage stays <stage>. Call set_stage again." The fingerprint check is replaced by this check, because the texts cover every spec file. `approvedSpec` is still the fingerprint.
+- (Publishing replaced by decision 11.) `saveApprovedCopy(root: string, change: string, texts: Map<string, string> = readSpecTexts(root, change)): void` writes each text as a plain file into `.pi/task/approved-next/<change>/specs/<key>`, after removing any old `approved-next`. Only when every write succeeded does it remove `.pi/task/approved/` and rename `approved-next` to `approved`. The final path does not change.
+- (Refined by decision 11: the texts come from one snapshot.) `setStage()` reads `readSpecTexts()` right after the fingerprint, before the card. After the card it reads them again. When they differ, it refuses with the existing text "The specs changed while the design was being approved. Stage stays <stage>. Call set_stage again." The fingerprint check is replaced by this check, because the texts cover every spec file. `approvedSpec` is still the fingerprint.
 - `setStage()` calls `saveApprovedCopy(root, change, shownTexts)` after the "task changed while this call was running" check and before `writeState()`. When it throws, the call writes nothing and returns "The approved copy of the specs could not be saved: <error message>. Nothing was written. Stage stays <stage>. Fix the cause and call set_stage again; the user is asked again."
 - No export is renamed. `saveApprovedCopy` only gains an optional parameter. "Faster review fix rounds" (TASK-305.1) uses these names.
+
+### 11. Review fix round 2: one reading, publish by rename
+
+The reviewer's second pass found three more ways for the copy to differ from what the user saw, or to break:
+
+- The texts were read before the async design check, but the card read the live files afterwards. An edit during the check that was put back during the card saved text the card never showed.
+- Publishing removed the old copy with a recursive delete. Spike in `/tmp/spike-rework/pub` on macOS: `rmSync(..., { recursive: true, force: true })` on a folder holding a `0o500` subfolder with a file deletes the other entries first and then throws `ENOTEMPTY`. `renameSync` of the same folder succeeds. So a delete can leave half a copy, and a rename cannot.
+- The copy was published before `writeState()`. When the state write failed, the task stayed in design but the copy was already the new one.
+- `specOutline()` dispatched headings with `startsWith("## ")`, so `##\tRemoved Requirements` never reached the section regex. Checked: `"##\tRemoved Requirements".startsWith("## ")` is false; the regex accepts it.
+
+Rules:
+
+- New export `snapshotChange(root: string, change: string): string` in `design-changes.ts`. It makes a temp folder with `mkdtempSync(join(tmpdir(), "pi-lifecycle-shown-"))`, and writes every `.md` file of the change, read through any link, as a plain file at the same relative path under `<snapshot>/openspec/changes/<change>/`. So `changeDir(snapshot, change)` is the change as read once.
+- `designChanges(root, change, reason, current = changeDir(root, change))` gains the optional `current`. It compares `approvedCopyDir(root, change)` with `current` and summarizes `current`.
+- `setStage()` takes the snapshot first. The fingerprint (`specFingerprint(snapshot, change)`), the texts to save (`readSpecTexts(snapshot, change)`), the design check (`readTree(changeDir(snapshot, change), snapshot)`, same relative paths as before), and the card (`designChanges(..., shownDir)`, `designTabs(shownDir)`, `designSummary(shownDir, change)`) all read it. After the confirm, the live texts are compared with the snapshot texts, as in decision 10. The snapshot is removed in a `finally`.
+- `saveApprovedCopy(root, change, texts?)` keeps its signature and publishes by rename. With `next = .pi/task/approved-next`, `target = .pi/task/approved`, `prev = .pi/task/approved-prev`: (1) remove `next` and write the texts into it; (2) remove `prev`; (3) rename `target` to `prev` when it exists; (4) rename `next` to `target`, and on error rename `prev` back and rethrow. An error in steps 1 to 3 leaves `target` untouched. A locked file in the old copy no longer blocks an approval, because the old copy is renamed, not deleted. It is deleted at the start of the next save, and if that fails the save refuses before it touches `target`.
+- New export `restoreApprovedCopy(root: string): void` undoes the last save: it moves `target` to `next` and `prev` back to `target`. `setStage()` calls it when `writeState()` throws after a save, and replies "The task state could not be written: <error>. The earlier approved copy was put back. Stage stays <stage>. ...".
+- `specOutline()` dispatches headings with `/^#[ \t]/`, `/^##[ \t]/` and `/^##[ \t]+Purpose\s*$/i`.
+- No export is renamed and no signature breaks. TASK-305.1 keeps working.
 
 ## Risks / Trade-offs
 

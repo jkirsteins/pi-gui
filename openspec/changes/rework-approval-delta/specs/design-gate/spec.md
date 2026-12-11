@@ -8,13 +8,14 @@ When the lead moves a task back to discuss or design while the task holds the fi
 
 - **WHEN** the user approved a task's design, the task is in build, and the lead calls `set_stage` with stage "design" and no reason, then calls it again with the reason "Review found a missing case"
 - **THEN** the first call is refused, its reply asks for a reason, and the task stays in build with its approved fingerprint
+- **AND** a call with stage "discuss" and no reason, made while the task is in build, is refused the same way
 - **AND** the second call moves the task to design, the task state has `reworkReason` "Review found a missing case" and no approved fingerprint, and the copy of the approved specs is still on disk
 - **AND** a moment later, a call with stage "design" and no reason, made while the task is already in design, is accepted
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "going back to design after approval needs a reason and keeps the approved copy"`
 
 ### Requirement: Each approval keeps a copy of the approved specs
 
-When the user approves a design, the system SHALL copy the change's `specs` folder to `.pi/task/approved/<change>/specs/`, keeping the folder layout. The copy SHALL replace every earlier copy under `.pi/task/approved/`. The copy SHALL hold, as plain files, the texts of the spec files that the request showed. When a spec file changed while the request was open, or the copy cannot be saved, the system SHALL keep the task in its stage, keep the earlier copy, and say why.
+On each approval, the system SHALL save the change's specs to `.pi/task/approved/<change>/specs/`, replacing any earlier copy. The copy SHALL hold, as plain files, the texts of the spec files that the request showed; the design check, the request and the copy SHALL use one reading of the change. When a spec file changed after that reading, or the copy or the task state cannot be saved, the system SHALL keep the task in its stage, keep the earlier copy whole, and say why.
 
 #### Scenario: A second approval replaces the copy
 
@@ -26,15 +27,22 @@ When the user approves a design, the system SHALL copy the change's `specs` fold
 #### Scenario: The copy holds the text the card showed
 
 - **WHEN** a capability's spec.md is a symbolic link and the user approves, and later the lead reopens the task, a capability with only REMOVED entries is added, and its reason is edited while the approval card is open
-- **THEN** after the first approval the copy is a plain file with the text that was shown, and stays so after the link's target is edited
+- **THEN** after the first approval the card's Specs tab shows the linked text, and the copy is a plain file with that text, and stays so after the link's target is edited
 - **AND** the second call is refused with "The specs changed while the design was being approved", the task stays in design with its reason, and the copy is unchanged
+- **AND** when a spec is edited during the design check and put back while the card is open, the card shows the text from before the edit, the task moves to build, and the copy holds that text
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "the approved copy holds the text the card showed"`
 
 #### Scenario: A failed save changes nothing
 
-- **WHEN** the user approves a reopened design but the new copy cannot be written
-- **THEN** the reply says "The approved copy of the specs could not be saved", the task stays in design with its reason, and the copy from the earlier approval is still there
+- **WHEN** the user approves a reopened design, and either the new copy cannot be written, or an old copy left behind cannot be deleted, or the task state cannot be written
+- **THEN** the reply says "The approved copy of the specs could not be saved" or "The task state could not be written", the task stays in design with its reason, and the copy from the earlier approval is still there with all its files
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "a failed save of the approved copy keeps the task in design with its previous copy"`
+
+#### Scenario: A locked file in the earlier copy does not block approval
+
+- **WHEN** a folder in the approved copy cannot be deleted, and the user approves a reopened design
+- **THEN** the task moves to build and the copy holds the new texts
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "a locked file in the previous copy does not block the next approval"`
 
 ### Requirement: A re-approval request shows why and what changed
 
