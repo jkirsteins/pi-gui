@@ -45,3 +45,4 @@ export const projectScriptKey = (workspaceId: string, scriptId: string) =>
   `project-script:${workspaceId}:${scriptId}`;
 
 export const ACTIVE_VIEW_KEY = "active-view";
+export const workspaceCollapseKey = (workspaceId: string) => `workspace-collapse:${workspaceId}`;

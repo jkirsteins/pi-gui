@@ -82,6 +82,7 @@ import {
   type ScriptRunActions,
 } from "../project-runs/run-row";
 import { scriptRunKey } from "../../app/actions/action-keys";
+import { threadGroupingRequest, workspaceCollapsedRequest } from "../../app/actions/layout-toggles";
 import { PaneResizeHandle, type PaneWidthBounds } from "../../ui/pane-resize-handle";
 import { usePersistedPaneWidth } from "../../ui/use-persisted-pane-width";
 import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
@@ -126,6 +127,7 @@ import {
   threadPinKey,
   workspaceActionKeys,
   workspaceIconKey,
+  workspaceCollapseKey,
   workspaceRemoveKey,
   workspaceRenameKey,
   worktreeCreateKey,
@@ -222,7 +224,11 @@ const ThreadListContext = createContext<
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
-      readonly answerQuickQuestion: (thread: ThreadListEntry, requestId: string, option: string) => void;
+      readonly answerQuickQuestion: (
+        thread: ThreadListEntry,
+        requestId: string,
+        option: string,
+      ) => void;
       readonly backlogWorkspaceIds: ReadonlySet<string>;
       readonly openBacklogTask: (workspaceId: string, taskId: string) => void;
       readonly selectedKey: string;
@@ -372,10 +378,8 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     }).catch(logUnexpectedActionError);
   };
   const setFolderCollapsed = (workspaceId: string, collapsed: boolean) => {
-    void updateSnapshot(setSnapshot, () => api.setWorkspaceCollapsed(workspaceId, collapsed)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setWorkspaceCollapsed failed", error);
-      },
+    void runStateAction(workspaceCollapsedRequest(api, workspaceId, collapsed)).catch(
+      logUnexpectedActionError,
     );
   };
   const shortcutOrder = visibleThreadShortcutOrder({
@@ -760,11 +764,9 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
               grouping={threadGrouping}
               busy={groupingBusy}
               onChange={(grouping) => {
-                void runStateAction({
-                  key: THREAD_GROUPING_KEY,
-                  label: "Changing grouping...",
-                  run: () => api.setThreadGrouping(grouping),
-                }).catch(logUnexpectedActionError);
+                void runStateAction(threadGroupingRequest(api, grouping)).catch(
+                  logUnexpectedActionError,
+                );
               }}
             />
             <ActionPendingIndicator statuses={pickFolderStatuses} />
@@ -1112,6 +1114,7 @@ function WorkspaceFolderContent(
     workspace.iconUrl && iconState?.url === workspace.iconUrl ? iconState.state : undefined;
   const folderActionKeys = workspaceActionKeys(workspace.id, linkedWorktree?.id);
   const folderStatuses = useActionStatuses(folderActionKeys);
+  const collapseStatuses = useActionStatuses([workspaceCollapseKey(workspace.id)]);
   const pendingFolderActions = usePendingKeys(folderActionKeys);
   const folderActivityOn = useFolderActivity();
   const activity =
@@ -1298,6 +1301,7 @@ function WorkspaceFolderContent(
           </span>
         </span>
       </div>
+      <ActionErrorAlert statuses={[...collapseStatuses, ...folderStatuses]} />
       {wsMenu.workspaceRenameId === workspace.id ? (
         <form
           className="workspace-rename"
@@ -1339,7 +1343,6 @@ function WorkspaceFolderContent(
           </div>
         </form>
       ) : null}
-      <ActionErrorAlert statuses={folderStatuses} />
       {history && onSelectSession && onArchiveSession && onSetSessionPinned ? (
         <>
           <div className="session-list session-list--history">
