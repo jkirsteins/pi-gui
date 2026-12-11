@@ -342,10 +342,20 @@ test("a draft typed just before a project click stays with its thread", async ()
       .toBe("old saved draft");
 
     await slowMainIpc(harness, { channels: [SELECT_PROJECT], hold: true });
-    await composer.fill("unsaved alpha edit");
-    await window
-      .locator(`.workspace-group[data-workspace-id="${betaId}"] .workspace-row__select`)
-      .click();
+    // One task: the edit is still waiting for its 350 ms save when the click switches the thread.
+    await window.evaluate((betaId) => {
+      const composer = document.querySelector<HTMLTextAreaElement>('[data-testid="composer"]')!;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        composer,
+        "unsaved alpha edit",
+      );
+      composer.dispatchEvent(new Event("input", { bubbles: true }));
+      document
+        .querySelector<HTMLButtonElement>(
+          '.workspace-group[data-workspace-id="' + betaId + '"] .workspace-row__select',
+        )!
+        .click();
+    }, betaId);
     await expect(
       window.locator(`.workspace-group[data-workspace-id="${betaId}"] .workspace-row`),
     ).toHaveClass(/workspace-row--active/);
