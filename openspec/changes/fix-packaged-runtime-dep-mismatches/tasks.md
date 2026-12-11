@@ -42,7 +42,7 @@ No finding is refuted.
 
 ### Coverage of the removed app-builder-lib patch (design check finding)
 
-- [ ] R1.3 Create the two test files below with exactly this content (see design.md, "Coverage of the removed patch"). Keep them as two files with one test each: each scenario runs its own file with no name filter, so a missing file fails the scenario. Then run both new scenarios' "Verified by" commands, `node --test apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `node --test apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`. Each must exit 0. Commit and push.
+- [x] R1.3 Create the two test files below with exactly this content (see design.md, "Coverage of the removed patch"). Keep them as two files with one test each: each scenario runs its own file with no name filter, so a missing file fails the scenario. Then run both new scenarios' "Verified by" commands, `node --test apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `node --test apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`. Each must exit 0. Commit and push.
 - [ ] R1.4 In the root `package.json`, append ` apps/desktop/scripts/electron-builder-keychain-fix.test.mjs apps/desktop/scripts/electron-builder-nsis-fix.test.mjs` to the file list of the `test:release-helpers` script, after `apps/desktop/scripts/verify-linux-release.test.mjs`. Then run the scenario "The release helper tests run both patch-fix tests" with its "Verified by" command. It must exit 0. Commit and push.
 
 `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs`:
