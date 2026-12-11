@@ -13,6 +13,10 @@ Round 1 checks (implementer): closed-task check, problems check and `pnpm --filt
 - [x] R1.3 confirmed: all four ending and repeat checks pass on the fixed head; each fails when the original `TASK-999` mutation is reapplied in memory (4 failures, exit 1).
 - [x] BLOCKING: plugins/lifecycle/src/backlog.ts:107 The new single-line matcher cannot match an identical multiline drop note. `set_stage` accepts multiline reasons, so repeating the same `closed` ending appends the note again, contrary to the approved repeat scenario. Ran a `node --input-type=module` probe against the PR helper with reason `needs a redesign\nThe spike did not work` and a stateful MCP stub that returns the notes it was given: both calls reported `note added`, two identical notes were recorded, and the assertion for one note exited 1. Match the complete note across line boundaries while keeping the distinct-prefix case. -- Fixed: the drop note is one line (whitespace runs collapsed). New closed-task and repeat tests failed before the fix and pass now; the closed-task check, the already-noted check and `pnpm --filter pi-lifecycle test` (327 pass) pass.
 
+## Fix round 2 at cef0aa85
+
+- [x] Multiline drop-note finding confirmed closed: reran the original `node --input-type=module` stateful MCP stub probe. The first call added one normalized note, the second reported it was already there, and both assertions passed (exit 0). The distinct-prefix test remains in place. No new findings.
+
 ## Earlier reviews
 
 # Review of PR #67 at e36c8991048b0332307fd6b9946b05dab783713d
