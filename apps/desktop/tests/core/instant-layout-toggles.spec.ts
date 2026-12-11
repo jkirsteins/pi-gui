@@ -290,6 +290,35 @@ test("failed toggles go back and show their errors", async () => {
   }
 });
 
+test("a failed folder fold shows its error under the row while the rename form is open", async () => {
+  test.setTimeout(120_000);
+  const project = await makeWorkspace("instant-toggles-rename-form");
+  const { harness, window } = await launchWith([project]);
+  try {
+    const workspace = await waitForWorkspaceByPath(window, project);
+    await createNamedThread(window, "Open thread");
+    await chooseThreadGrouping(window, "workspace");
+    const folder = folderSelect(window, workspace.id);
+
+    await hold(harness, [desktopIpc.setWorkspaceCollapsed], "forced folder failure");
+    await folder.click();
+    await expect(folder).toHaveAttribute("aria-expanded", "false", INSTANT);
+    await window.getByRole("button", { name: `Workspace actions for ${workspace.name}` }).click();
+    await window.getByRole("button", { name: "Edit name", exact: true }).click();
+    const renameField = window.getByRole("textbox", { name: `Rename ${workspace.name}` });
+    await expect(renameField).toBeVisible();
+
+    await releaseMainIpc(harness, desktopIpc.setWorkspaceCollapsed);
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      folderRow(window, workspace.id).locator("xpath=following-sibling::*[1][@role='alert']"),
+    ).toContainText("forced folder failure");
+    await expect(renameField).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});
+
 test("the newest toggle values survive a restart", async () => {
   test.setTimeout(150_000);
   const userDataDir = await makeUserDataDir();

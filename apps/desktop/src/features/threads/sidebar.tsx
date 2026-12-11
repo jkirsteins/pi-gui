@@ -1301,6 +1301,7 @@ function WorkspaceFolderContent(
           </span>
         </span>
       </div>
+      <ActionErrorAlert statuses={[...collapseStatuses, ...folderStatuses]} />
       {wsMenu.workspaceRenameId === workspace.id ? (
         <form
           className="workspace-rename"
@@ -1342,7 +1343,6 @@ function WorkspaceFolderContent(
           </div>
         </form>
       ) : null}
-      <ActionErrorAlert statuses={[...folderStatuses, ...collapseStatuses]} />
       {history && onSelectSession && onArchiveSession && onSetSessionPinned ? (
         <>
           <div className="session-list session-list--history">
