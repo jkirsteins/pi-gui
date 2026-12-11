@@ -44,7 +44,7 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) =>
       handlers.set(event, handler),
-    events: { emit: () => true },
+    events: { on: () => () => {}, emit: () => true },
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;
@@ -61,7 +61,7 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
       tools.set(tool.name, tool),
     registerFlag: () => {},
     getFlag: (flag: string) => (flag === "pi-gui-parent-session" ? opts.parent : undefined),
-    events: { emit: () => {} },
+    events: { on: () => () => {}, emit: () => {} },
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };

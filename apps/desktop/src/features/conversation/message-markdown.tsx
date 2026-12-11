@@ -2,6 +2,8 @@ import { createContext, memo, useCallback, useContext, useMemo, useRef, useState
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import type { Element } from "hast";
 import remarkGfm from "remark-gfm";
+import { MermaidBlock } from "./mermaid-block";
+import { remarkMermaidFences } from "./mermaid-fences";
 import {
   localImageDisplaySource,
   localImageName,
@@ -15,7 +17,7 @@ import {
   type WorkspaceFileLine,
 } from "./workspace-file-line";
 
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfm, remarkMermaidFences];
 
 const OpenImageContext = createContext<(button: HTMLElement) => void>(() => {});
 
@@ -58,6 +60,16 @@ function markdownComponents(
     code: ({ className, children }) => {
       const code = String(children).replace(/\n$/, "");
       return <code className={className}>{code}</code>;
+    },
+    pre: ({ node, children }) => {
+      const code = node?.children[0];
+      if (code?.type === "element" && code.properties?.dataMermaid === "closed") {
+        const text = code.children
+          .map((child) => (child.type === "text" ? child.value : ""))
+          .join("");
+        return <MermaidBlock source={text.replace(/\n$/, "")} />;
+      }
+      return <pre>{children}</pre>;
     },
     a: ({ href, children, ...props }) => {
       const file = onOpenWorkspaceFileLine ? workspaceFileLineFromAnchorProps(props) : null;
@@ -120,7 +132,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   const remarkPlugins = useMemo(
     () =>
       onOpenWorkspaceFileLine
-        ? [remarkGfm, remarkWorkspaceFileLines(workspacePath ?? null)]
+        ? [remarkGfm, remarkMermaidFences, remarkWorkspaceFileLines(workspacePath ?? null)]
         : REMARK_PLUGINS,
     [onOpenWorkspaceFileLine, workspacePath],
   );

@@ -845,3 +845,33 @@ test("folder activity counts waiting and running threads", () => {
     count: 1,
   });
 });
+
+test("a changed quick answer is not served from the cached row", () => {
+  const workspaces = [
+    workspace("ws", "Main", [session("lead", "Lead", { updatedAt: isoDaysAgo(0) })]),
+  ];
+  const snapshot = (requestId: string) =>
+    state(workspaces, {
+      sessionExtensionUiBySession: {
+        "ws:lead": {
+          statuses: [],
+          widgets: [],
+          notices: [],
+          pendingDialogs: [
+            {
+              kind: "select",
+              title: "Merge it?",
+              options: ["Merge", "Not yet"],
+              quickAnswer: true,
+              requestId,
+            },
+          ],
+        },
+      },
+    });
+  const old = buildThreadSidebarModel(snapshot("old"), nowMs);
+  const next = buildThreadSidebarModel(snapshot("replacement"), nowMs, old);
+  expect(next.recencyOrder[0]?.session).toBe(old.recencyOrder[0]?.session);
+  expect(next.recencyOrder[0]?.awaitingAnswer).toBe(true);
+  expect(next.recencyOrder[0]?.quickAnswer?.requestId).toBe("replacement");
+});

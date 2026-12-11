@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -34,6 +34,14 @@ export * from "./native-input";
 const desktopDir = resolve(__dirname, "..", "..");
 const execFileAsync = promisify(execFile);
 const require = createRequire(__filename);
+const electronCheck = spawnSync(
+  process.execPath,
+  [resolve(desktopDir, "..", "..", "scripts", "check-electron-install.mjs")],
+  { encoding: "utf8" },
+);
+if (electronCheck.status !== 0) {
+  throw new Error(electronCheck.stderr.trim() || "Electron check failed");
+}
 const electronExecutablePath = require("electron") as string;
 const REAL_AUTH_ENV_VAR = "PI_APP_REAL_AUTH";
 // Quit is bounded at a few seconds in main; past this the app is stuck, not slow.
@@ -1536,6 +1544,25 @@ export async function emitTestSessionEvents(
   }, events);
 }
 
+export async function emitTestSessionEventsInOnePublish(
+  harness: DesktopHarness,
+  events: readonly SessionDriverEvent[],
+): Promise<void> {
+  await harness.electronApp.evaluate(async (_, payloads) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          emitSessionEventsInOnePublish?: (events: readonly SessionDriverEvent[]) => Promise<void>;
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.emitSessionEventsInOnePublish) {
+      throw new Error("Test session-event batch hook is unavailable");
+    }
+    await hooks.emitSessionEventsInOnePublish(payloads);
+  }, events);
+}
+
 /**
  * Deterministically drive the main-process window-activation path (the same one
  * the real `focus` event fires), so a test can assert the focus reconcile without
@@ -2340,6 +2367,7 @@ async function wrapMainIpcChannels(
       type Control = {
         mode: "passthrough" | "reject" | "replace" | "record";
         invokeCount: number;
+        invokeArgs: unknown[][];
         rejectCount: number;
         sentinel: string;
         replacement?: unknown;
@@ -2377,6 +2405,7 @@ async function wrapMainIpcChannels(
           const created: Control = {
             mode: "passthrough",
             invokeCount: 0,
+            invokeArgs: [],
             rejectCount: 0,
             sentinel: "",
             original: originalHandler,
@@ -2391,6 +2420,7 @@ async function wrapMainIpcChannels(
           ipcMain.removeHandler(name);
           ipcMain.handle(name, async (...args) => {
             created.invokeCount += 1;
+            created.invokeArgs.push(args.slice(1));
             if (created.delayMs > 0) {
               await new Promise<void>((resolve) => {
                 const timer = setTimeout(resolve, created.delayMs);
@@ -2476,6 +2506,18 @@ export async function readMainIpcCalls(harness: DesktopHarness, channel: string)
       store.__PI_TEST_IPC_RETIRED_COUNTS__?.[target] ??
       0
     );
+  }, channel);
+}
+
+export async function readMainIpcCallArgs(
+  harness: DesktopHarness,
+  channel: string,
+): Promise<unknown[][]> {
+  return harness.electronApp.evaluate((_electron, target) => {
+    const store = globalThis as typeof globalThis & {
+      __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { invokeArgs: unknown[][] }>;
+    };
+    return [...(store.__PI_TEST_IPC_INVOKE_CONTROL__?.[target]?.invokeArgs ?? [])];
   }, channel);
 }
 

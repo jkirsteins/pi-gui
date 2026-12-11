@@ -755,6 +755,15 @@ export class RuntimeRouter {
 
   // ----------------------------------------------------------------- status
 
+  /** True when the thread's process can answer for its commands: ready, or busy as today. */
+  acceptsCommands(ref: SessionRef): boolean {
+    // The same lookup as request routing, without creating a family: a thread an extension
+    // made in another family's process lives in that process.
+    const key = this.familyKeyOf(ref);
+    const state = (this.families.get(key) ?? this.homes.get(key))?.state;
+    return state === "ready" || state === "busy";
+  }
+
   statusOf(ref: SessionRef): RuntimeStatus | undefined {
     const family = this.families.get(this.familyKeyOf(ref));
     return family ? this.statusOfFamily(family) : undefined;

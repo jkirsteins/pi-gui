@@ -44,7 +44,7 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { emit: () => true },
+    events: { on: () => () => {}, emit: () => true },
     getSessionName: () => name,
     setSessionName: (value: string) => {
       name = value;
@@ -71,7 +71,7 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
     assert.equal(name, "[Ready] ship it");
     writeFileSync(reply, pr(true));
     await emit("agent_settled", {}, ctx);
-    assert.equal(name, "[Monitor] ship it");
+    assert.equal(name, "[Merge] ship it");
   } finally {
     process.env.PATH = oldPath;
   }

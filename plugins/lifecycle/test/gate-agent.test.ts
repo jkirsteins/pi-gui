@@ -67,3 +67,17 @@ test("a model call that throws fails the gate with the error", async () => {
   assert.equal(v.pass, false);
   assert.match(v.failures[0].reason, /network down/);
 });
+
+test("the design checklist asks about redundant scenarios and scope beyond the proposal's why", () => {
+  const prompt = buildGatePrompt("design", files);
+  const checklist = prompt.slice(prompt.indexOf("Checklist:\n"), prompt.indexOf("\nReply with one JSON object"));
+  for (const item of [
+    "No two scenarios prove the same behaviour. A scenario whose WHEN and THEN only repeat another scenario's behaviour with different input fails this item.",
+    "Every requirement serves the why the proposal states. A requirement or scenario added for later, for a hypothetical need, or as an extension point fails this item.",
+  ]) {
+    assert.ok(
+      checklist.split("\n").some((l) => /^\d+\. /.test(l) && l.replace(/^\d+\. /, "") === item),
+      `missing checklist item: ${item.slice(0, 40)}`,
+    );
+  }
+});

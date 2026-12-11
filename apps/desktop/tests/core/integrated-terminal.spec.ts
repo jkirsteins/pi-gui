@@ -12,6 +12,7 @@ import {
   selectSidePanel,
   TINY_PNG_BASE64,
   waitForWorkspaceByPath,
+  withDesktopClipboard,
 } from "../helpers/electron-app";
 
 // Linux terminals keep Ctrl+V for the shell and paste with Ctrl+Shift+V.
@@ -79,13 +80,15 @@ test("opens task terminals with persistent output and independent shell tabs", a
     await expect(window.getByTestId("settings-surface")).toHaveCount(0);
     await window.keyboard.press(desktopShortcut("Shift+O"));
     await expect(window.getByTestId("new-thread-composer")).toHaveCount(0);
-    await harness.electronApp.evaluate(({ clipboard, nativeImage }, pngBase64) => {
-      clipboard.writeImage(nativeImage.createFromDataURL(`data:image/png;base64,${pngBase64}`));
-    }, TINY_PNG_BASE64);
-    await window.keyboard.press(TERMINAL_PASTE_SHORTCUT);
-    await expect
-      .poll(async () => (await getDesktopState(window)).composerAttachments.length)
-      .toBe(0);
+    await withDesktopClipboard(async () => {
+      await harness.electronApp.evaluate(({ clipboard, nativeImage }, pngBase64) => {
+        clipboard.writeImage(nativeImage.createFromDataURL(`data:image/png;base64,${pngBase64}`));
+      }, TINY_PNG_BASE64);
+      await window.keyboard.press(TERMINAL_PASTE_SHORTCUT);
+      await expect
+        .poll(async () => (await getDesktopState(window)).composerAttachments.length)
+        .toBe(0);
+    });
 
     await window.getByLabel("New terminal").click();
     await expect(window.getByTestId("terminal-tab")).toHaveCount(2);
@@ -156,20 +159,22 @@ test("pastes clipboard text into the integrated terminal once", async () => {
       { timeout: 15_000 },
     );
 
-    await harness.electronApp.evaluate(({ clipboard }) => {
-      clipboard.writeText("PI_TERMINAL_PASTE_ONCE");
-    });
-    await window.keyboard.press(TERMINAL_PASTE_SHORTCUT);
+    await withDesktopClipboard(async () => {
+      await harness.electronApp.evaluate(({ clipboard }) => {
+        clipboard.writeText("PI_TERMINAL_PASTE_ONCE");
+      });
+      await window.keyboard.press(TERMINAL_PASTE_SHORTCUT);
 
-    // Join rows so a paste that soft-wraps after a long prompt still counts once.
-    await expect
-      .poll(async () =>
-        countOccurrences(
-          ((await terminal.locator(".xterm-rows").innerText()) ?? "").replace(/\n/g, ""),
-          "PI_TERMINAL_PASTE_ONCE",
-        ),
-      )
-      .toBe(1);
+      // Join rows so a paste that soft-wraps after a long prompt still counts once.
+      await expect
+        .poll(async () =>
+          countOccurrences(
+            ((await terminal.locator(".xterm-rows").innerText()) ?? "").replace(/\n/g, ""),
+            "PI_TERMINAL_PASTE_ONCE",
+          ),
+        )
+        .toBe(1);
+    });
   } finally {
     await harness.close();
   }
@@ -220,13 +225,17 @@ test("writes an oversized terminal paste in chunks instead of dropping it", asyn
     await window.keyboard.press("Enter");
     await expect(terminal.locator(".xterm-rows")).toContainText(receiverReady, { timeout: 15_000 });
 
-    await harness.electronApp.evaluate(({ clipboard }, text) => {
-      clipboard.writeText(text);
-    }, payload);
-    await window.keyboard.press(TERMINAL_PASTE_SHORTCUT);
+    const payloadPath = join(workspacePath, "payload.txt");
+    await withDesktopClipboard(async () => {
+      await harness.electronApp.evaluate(({ clipboard }, text) => {
+        clipboard.writeText(text);
+      }, payload);
+      await window.keyboard.press(TERMINAL_PASTE_SHORTCUT);
+      // Once the receiver has data, xterm has already read the clipboard.
+      await expect.poll(() => readFile(payloadPath, "utf8").catch(() => "")).not.toBe("");
+    });
     // Check the receiver's file, not the terminal: drawing 192 KB of echo lags far behind
     // the PTY when several test apps share the machine.
-    const payloadPath = join(workspacePath, "payload.txt");
     await expect
       .poll(() => readFile(payloadPath, "utf8").catch(() => ""), { timeout: 60_000 })
       .toContain("ENDMARKER");

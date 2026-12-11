@@ -6,8 +6,8 @@ import { toolRefId, type TaskWorkbenchTemplate } from "../../contracts/workbench
 import {
   decodePersistedUiState,
   readPersistedUiState,
-  writePersistedUiState,
 } from "../../electron/persistence/app-store-persistence";
+import { writePersistedUiState } from "../../electron/persistence/ui-state-file";
 import { writeFileAtomicQueued } from "../../electron/persistence/atomic-file-write";
 
 function workbenchTemplate(): TaskWorkbenchTemplate {

@@ -381,6 +381,22 @@ test("a fork becomes the root of its own family", async () => {
   expect(router.familyKeyOf(ref("fork"))).toBe(keyOf("fork"));
 });
 
+test("a thread an extension created in a ready process accepts commands", async () => {
+  const world = new World();
+  const router = world.makeRouter();
+  // As in pi, an extension in lead's process creates a thread and publishes its views there.
+  world.onRequest = (process, request) => {
+    const [target] = request.params as [{ sessionId?: string } | undefined];
+    if (request.method === "openSession" && target?.sessionId === "lead") {
+      world.call(process, "views.changed", [{ target: ref("made"), generation: "g" }]);
+    }
+  };
+  await router.request(ref("lead"), "openSession", [ref("lead")]);
+  expect(router.acceptsCommands(ref("lead"))).toBe(true);
+  expect(router.acceptsCommands(ref("made"))).toBe(true);
+  expect(router.acceptsCommands(ref("elsewhere"))).toBe(false);
+});
+
 test("a family's process stops only when its last unarchived thread is archived", async () => {
   const world = new World();
   const router = world.makeRouter();

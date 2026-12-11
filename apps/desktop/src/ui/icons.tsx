@@ -158,6 +158,21 @@ export function CloseIcon() {
   );
 }
 
+export function ArrowDownIcon() {
+  return (
+    <Icon>
+      <path d="M10 4.8v10.4" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
+      <path
+        d="M5.8 11 10 15.2 14.2 11"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </Icon>
+  );
+}
+
 export function ArrowUpIcon() {
   return (
     <Icon>
@@ -752,6 +767,28 @@ export function MinusIcon() {
   return (
     <Icon>
       <path d="M4.25 10h11.5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7" />
+    </Icon>
+  );
+}
+
+export function TaskSummaryIcon() {
+  return (
+    <Icon>
+      <rect
+        x="3.5"
+        y="3.5"
+        width="13"
+        height="13"
+        rx="3.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M7 8h6M7 10.5h6M7 13h3.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.4"
+      />
     </Icon>
   );
 }

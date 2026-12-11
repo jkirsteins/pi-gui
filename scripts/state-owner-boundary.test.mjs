@@ -18,6 +18,7 @@ const checkpointStore = "apps/desktop/electron/workbench/checkpoint-store.ts";
 const pullRequestOwner = "apps/desktop/electron/pull-requests/pull-request-owner.ts";
 const scriptRunStore = "apps/desktop/electron/project-runs/script-run-store.ts";
 const workspaceIconStore = "apps/desktop/electron/workspace/workspace-icons/store.ts";
+const orchestrationChildStore = "apps/desktop/electron/persistence/orchestration-child-store.ts";
 // Durable files and the atomic writer may appear only in the modules that own them.
 const durableStateOwners = [
   { token: /reviewed-files\.json/, name: "reviewed-files.json", owners: [reviewedStore] },
@@ -33,6 +34,11 @@ const durableStateOwners = [
   },
   { token: /\bruns\.json\b/, name: "runs.json", owners: [scriptRunStore] },
   {
+    token: /\borchestration-children\b/,
+    name: "the orchestration child store folder",
+    owners: [orchestrationChildStore],
+  },
+  {
     token: /\bturn-checkpoints\b|\bcheckpoints\.json|\bobjects\.git\b/,
     name: "the checkpoint store paths",
     owners: [checkpointStore],
@@ -42,8 +48,9 @@ const durableStateOwners = [
     name: "writeFileAtomicQueued",
     owners: [
       "apps/desktop/electron/persistence/atomic-file-write.ts",
-      "apps/desktop/electron/persistence/app-store-persistence.ts",
+      "apps/desktop/electron/persistence/ui-state-file.ts",
       "apps/desktop/electron/persistence/attachment-store.ts",
+      orchestrationChildStore,
       "apps/desktop/electron/scheduled-tasks/scheduled-task-store.ts",
       "apps/desktop/electron/workflows/workflow-store.ts",
       reviewedStore,

@@ -65,6 +65,17 @@ export function checkHostBoundary(root) {
         inside(path.join(desktop, "src"), target) ||
         inside(path.join(desktop, "tests"), target) ||
         /^packages\/[^/]+\/tests?\//.test(path.relative(root, target).replaceAll(path.sep, "/"));
+      // Only the UI state owner reaches the raw ui-state and child-store writers, so every save goes through it.
+      const rawUiStateWriters = ["orchestration-child-store.ts", "ui-state-file.ts"].map((name) =>
+        path.join(desktop, "electron/persistence", name),
+      );
+      const uiStateOwner = path.join(desktop, "electron/persistence/ui-state-persistence.ts");
+      if (rawUiStateWriters.includes(target) && file !== uiStateOwner) {
+        failures.push(
+          `${path.relative(root, file)}:${line + 1}: Only the UI state owner (persistence/ui-state-persistence.ts) may import the raw ui-state and child-store writers.`,
+        );
+        return;
+      }
       if (reverseCatalogDependency) {
         failures.push(
           `${path.relative(root, file)}:${line + 1}: Catalog storage cannot depend on the Pi adapter; use catalog/session contracts.`,

@@ -7,6 +7,7 @@ const GROUPED = {
     "getSession",
     "upsertSession",
     "setStoppedReplyId",
+    "setQuestionOpen",
     "archiveSessionUnlessStopped",
     "deleteSession",
   ],

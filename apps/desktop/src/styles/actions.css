@@ -92,3 +92,18 @@
 .action-error--section {
   margin: 2px 8px 4px;
 }
+
+.view-switch-error {
+  position: fixed;
+  top: calc(var(--window-titlebar-height) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  max-width: min(560px, calc(100vw - 32px));
+}
+
+.view-switch-error .action-error {
+  margin: 0;
+  background: var(--surface, var(--danger-tint-bg));
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+}

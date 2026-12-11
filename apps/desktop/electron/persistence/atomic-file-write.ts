@@ -3,6 +3,7 @@ import { copyFile, mkdir, open, readFile, rename, unlink } from "node:fs/promise
 import { dirname } from "node:path";
 
 const writeQueueByPath = new Map<string, Promise<void>>();
+const validatedPaths = new Set<string>();
 
 /**
  * Write a file durably via temp-file + rename, serializing concurrent writes to
@@ -17,9 +18,17 @@ export async function writeFileAtomicQueued(
   filePath: string,
   contents: string,
   validateExisting: (value: unknown) => unknown,
-  options?: { readonly preserveExistingAs: (validatedValue: unknown) => string | undefined },
+  options?: {
+    readonly preserveExistingAs?: (validatedValue: unknown) => string | undefined;
+    /** After the first successful write of this path in the process, skip reading and validating the saved file. */
+    readonly validateExistingOnce?: boolean;
+  },
 ): Promise<void> {
   await enqueueWrite(filePath, async () => {
+    if (options?.validateExistingOnce && validatedPaths.has(filePath)) {
+      await writeValidated(filePath, contents);
+      return;
+    }
     const existing = await readJsonWithBackup(filePath);
     if (existing.corrupted && !existing.recovered) {
       throw new Error(
@@ -30,7 +39,7 @@ export async function writeFileAtomicQueued(
     const dir = dirname(filePath);
     await mkdir(dir, { recursive: true });
     const preservedPath =
-      validated === undefined ? undefined : options?.preserveExistingAs(validated);
+      validated === undefined ? undefined : options?.preserveExistingAs?.(validated);
     if (preservedPath && existing.contents !== undefined) {
       // A migration copy is immutable and distinct from the rotating recovery backup.
       // Retain the successfully validated source bytes before any primary-file promotion.
@@ -61,7 +70,26 @@ export async function writeFileAtomicQueued(
     }
 
     await fsyncDir(dir);
+    if (options?.validateExistingOnce) validatedPaths.add(filePath);
   });
+}
+
+async function writeValidated(filePath: string, contents: string): Promise<void> {
+  const tmpPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  const handle = await open(tmpPath, "w");
+  try {
+    await handle.writeFile(contents, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  try {
+    await promoteToTarget(tmpPath, filePath, false);
+  } catch (error) {
+    await cleanupTempFile(tmpPath);
+    throw error;
+  }
+  await fsyncDir(dirname(filePath));
 }
 
 export interface AtomicReadResult<T> {

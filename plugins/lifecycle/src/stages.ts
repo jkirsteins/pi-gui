@@ -7,7 +7,7 @@ const LABELS: Record<Stage, string> = {
   build: "Build",
   pr: "PR",
   review: "Review",
-  monitor: "Monitor",
+  monitor: "Merge",
   done: "Done",
 };
 

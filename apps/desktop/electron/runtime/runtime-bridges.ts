@@ -9,6 +9,7 @@ import {
   type ScheduledTaskRuntimeBridge,
   type ScheduledTaskToolUpdate,
 } from "../scheduled-tasks/scheduled-task-runtime";
+import type { PlanChange } from "../../contracts/workflows";
 import type { WorkflowRuntimeBridge } from "../workflows/workflow-runtime";
 
 /** What a runtime knows about the thread a tool runs in: main resolves the rest. */
@@ -20,7 +21,11 @@ export interface CallerThread {
 /** Stands in for the calling thread's workspace id, which only main can resolve. */
 export const CALLER_WORKSPACE = "@caller";
 
-export type CallMain = (method: string, params: unknown[]) => Promise<unknown>;
+export type CallMain = (
+  method: string,
+  params: unknown[],
+  options?: { signal?: AbortSignal },
+) => Promise<unknown>;
 export type NotifyMain = (method: string, params: unknown[]) => void;
 export type BridgeHandler = (params: unknown[]) => unknown;
 
@@ -63,6 +68,8 @@ export function createRuntimeOrchestrationBridge(
       notifyMain("orchestration.muteNotifications", [callerThreadOf(ctx)]),
     archiveTask: call("archiveTask"),
     standDownTask: call("standDownTask"),
+    pullRequests: (ctx, signal) =>
+      callMain("orchestration.pullRequests", [callerThreadOf(ctx)], { signal }) as never,
     archiveChildThreads: call("archiveChildThreads"),
     createChildThread: call("createChildThread"),
     listThreads: call("listThreads"),
@@ -88,8 +95,11 @@ export function createRuntimeWorkflowBridge(callMain: CallMain): WorkflowRuntime
   return {
     loadBacklog: (_caller, ctx) =>
       callMain("workflows.loadBacklog", [callerThreadOf(ctx)]) as never,
-    hasWorkflow: (_caller, ctx) =>
-      callMain("workflows.hasWorkflow", [callerThreadOf(ctx)]) as never,
+    workflowOf: (_caller, ctx) => callMain("workflows.workflowOf", [callerThreadOf(ctx)]) as never,
+    changeWorkflow: (_caller, change, ctx) =>
+      callMain("workflows.change", [callerThreadOf(ctx), change]) as never,
+    answerQuestion: (_caller, input, ctx) =>
+      callMain("workflows.answerQuestion", [callerThreadOf(ctx), input]) as never,
     approve: (_caller, workflow, ctx) =>
       callMain("workflows.approve", [callerThreadOf(ctx), workflow]) as never,
   };
@@ -108,6 +118,8 @@ export function createOrchestrationHostHandlers(
       bridge.muteNotifications(contextOf(caller as CallerThread)),
     "orchestration.archiveTask": run(bridge.archiveTask),
     "orchestration.standDownTask": run(bridge.standDownTask),
+    "orchestration.pullRequests": ([caller]) =>
+      bridge.pullRequests(contextOf(caller as CallerThread), new AbortController().signal),
     "orchestration.archiveChildThreads": run(bridge.archiveChildThreads),
     "orchestration.createChildThread": run(bridge.createChildThread),
     "orchestration.listThreads": run(bridge.listThreads),
@@ -179,7 +191,15 @@ export function createWorkflowHostHandlers(
   };
   return {
     "workflows.loadBacklog": ([caller]) => bridge.loadBacklog(...resolve(caller)),
-    "workflows.hasWorkflow": ([caller]) => bridge.hasWorkflow(...resolve(caller)),
+    "workflows.workflowOf": ([caller]) => bridge.workflowOf(...resolve(caller)),
+    "workflows.change": ([caller, change]) => {
+      const [ref, ctx] = resolve(caller);
+      return bridge.changeWorkflow(ref, change as PlanChange, ctx);
+    },
+    "workflows.answerQuestion": ([caller, input]) => {
+      const [ref, ctx] = resolve(caller);
+      return bridge.answerQuestion(ref, input as never, ctx);
+    },
     "workflows.approve": ([caller, workflow]) => {
       const [ref, ctx] = resolve(caller);
       return bridge.approve(ref, workflow as never, ctx);
