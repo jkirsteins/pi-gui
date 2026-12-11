@@ -63,6 +63,9 @@ function prState(stdout: string): string {
   }
 }
 
+/** Above this many scenarios, design.md needs a ## Size section. */
+export const SIZE_NOTE_THRESHOLD = 12;
+
 /** Design is approvable only when the spec is valid and every scenario names a runnable check. */
 export async function designToBuild(root: string, change: string, exec: Exec): Promise<GateResult> {
   const dir = changeDir(root, change);
@@ -86,6 +89,18 @@ export async function designToBuild(root: string, change: string, exec: Exec): P
         `${s.file}:${s.line} scenario "${s.name}" has no check. Add a line: - **Verified by:** \`<command that fails when the behaviour is wrong>\``,
       );
     }
+  }
+  if (scenarios.length > SIZE_NOTE_THRESHOLD) {
+    const designPath = join(dir, "design.md");
+    const hasSize =
+      existsSync(designPath) &&
+      readFileSync(designPath, "utf8")
+        .split("\n")
+        .some((l) => l.trimEnd() === "## Size");
+    if (!hasSize)
+      failures.push(
+        `Change "${change}" has ${scenarios.length} scenarios, more than ${SIZE_NOTE_THRESHOLD}. Add a \`## Size\` section to design.md that justifies keeping one change or proposes epic slices as backlog subtasks. The user decides.`,
+      );
   }
   return result(failures);
 }

@@ -63,3 +63,107 @@ export async function setUpBacklog(
   }
   return { ok: true, failures };
 }
+
+export type TaskEnding = "merged" | "completed" | "closed";
+
+/** The part of pi's ExtensionToolContext that the update uses. */
+export interface ToolCaller {
+  readonly tools: readonly { name: string }[];
+  executeTool(
+    name: string,
+    args: unknown,
+    options?: { signal?: AbortSignal },
+  ): Promise<{ isError: boolean; result: { content: { type: string; text?: string }[] } }>;
+}
+
+export interface BacklogFinish {
+  /** The primary checkout. */
+  backlogDir: string;
+  /** The task worktree, where gh finds the pull request. */
+  worktree: string;
+  id: string;
+  ending: TaskEnding;
+  reason?: string;
+  taskName: string;
+}
+
+type ToolOutcome = Awaited<ReturnType<ToolCaller["executeTool"]>>;
+
+const VIEW_TOOL = "mcp__backlog__task_view";
+const EDIT_TOOL = "mcp__backlog__task_edit";
+
+const outcomeText = (o: ToolOutcome) =>
+  o.result.content
+    .filter((c) => c.type === "text")
+    .map((c) => c.text ?? "")
+    .join("\n");
+const lastLine = (o: ToolOutcome) =>
+  outcomeText(o)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .at(-1) ?? "";
+
+const hasLine = (text: string, line: string) => text.split("\n").some((l) => l.trim() === line);
+
+async function summaryFor(finish: BacklogFinish, exec: Exec): Promise<string> {
+  if (finish.ending === "completed") return `Completed without a merge: ${finish.reason}`;
+  const fallback = "Merged in this task's pull request.";
+  try {
+    const pr = await exec("gh", ["pr", "view", "--json", "number,url"], { cwd: finish.worktree });
+    if (pr.code !== 0) return fallback;
+    const json = JSON.parse(pr.stdout) as { number?: unknown; url?: unknown };
+    if (typeof json.number === "number" && typeof json.url === "string")
+      return `Merged in pull request #${json.number}: ${json.url}`;
+  } catch {
+    // fall through to the generic summary
+  }
+  return fallback;
+}
+
+/**
+ * Closes the backlog task a finished lifecycle task was linked to, through the backlog MCP tools.
+ * Returns one report line and never throws: the stage change must not depend on it.
+ */
+export async function finishBacklogTask(
+  finish: BacklogFinish,
+  caller: ToolCaller,
+  exec: Exec,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { id } = finish;
+  const skipped = (why: string) => `Backlog task ${id}: skipped, ${why}`;
+  try {
+    const names = new Set(caller.tools.map((t) => t.name));
+    if (!names.has(VIEW_TOOL) || !names.has(EDIT_TOOL))
+      return hasBacklog(finish.backlogDir)
+        ? skipped("the backlog tools are not connected in this thread.")
+        : skipped("this project has no backlog.");
+
+    const view = await caller.executeTool(VIEW_TOOL, { id }, { signal });
+    if (view.isError) return skipped(`it could not be read: ${lastLine(view)}`);
+    const viewText = outcomeText(view);
+    const status = /^Status:[^\p{L}\n]*(.+?)\s*$/mu.exec(viewText)?.[1];
+    if (!status) return skipped("its status could not be read.");
+    if (status === "Done") return `Backlog task ${id}: already Done, left unchanged.`;
+
+    let edit: ToolOutcome;
+    let done: string;
+    if (finish.ending === "closed") {
+      const note = `Lifecycle task "${finish.taskName}" was dropped: ${finish.reason}`
+        .replace(/\s+/g, " ")
+        .trim();
+      if (hasLine(viewText, note))
+        return `Backlog task ${id}: left open, the drop note is already there, left unchanged.`;
+      edit = await caller.executeTool(EDIT_TOOL, { id, notesAppend: [note] }, { signal });
+      done = `Backlog task ${id}: left open, note added.`;
+    } else {
+      const finalSummary = await summaryFor(finish, exec);
+      edit = await caller.executeTool(EDIT_TOOL, { id, status: "Done", finalSummary }, { signal });
+      done = `Backlog task ${id}: set to Done with a final summary.`;
+    }
+    return edit.isError ? skipped(`task_edit failed: ${lastLine(edit)}`) : done;
+  } catch (error) {
+    return skipped(`${error instanceof Error ? error.message : String(error)}`);
+  }
+}

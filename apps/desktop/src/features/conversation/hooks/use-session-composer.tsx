@@ -18,7 +18,6 @@ import { updateSnapshot } from "../../../app/desktop-app-state";
 import {
   extractFilesFromDataTransfer,
   extractImageFilesFromClipboardData,
-  handleClipboardImageShortcut,
   readComposerAttachmentsFromFiles,
 } from "../composer-attachments";
 import { parseTreeComposerCommand } from "../composer-commands";
@@ -362,26 +361,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   }
 
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (
-      handleClipboardImageShortcut(
-        event,
-        api?.readClipboardImage,
-        (clipboardImage) => {
-          if (!api) {
-            return;
-          }
-          void updateSnapshot(setSnapshot, () =>
-            api.addComposerAttachments([clipboardImage]),
-          ).catch((error: unknown) => {
-            console.error("[renderer] addComposerAttachments failed", error);
-          });
-        },
-        setComposerLimitError,
-      )
-    ) {
-      return;
-    }
-
     if (handleMentionKeyDown(event)) {
       return;
     }
