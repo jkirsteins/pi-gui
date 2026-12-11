@@ -500,25 +500,18 @@ test("the designer cuts scope to the MVP, reports every cut and writes a size no
   hasLines(read("designer.md"), [
     "- Cut scope to the MVP. Binding scope is the user's explicit words in your brief plus the backlog task's acceptance criteria. A backlog task's description is context, not requirements. Leave out everything else without asking: polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for, and your own ideas. If a binding item looks non-MVP, keep it and flag it in your report.",
     `- If the change has more than ${SIZE_NOTE_THRESHOLD} scenarios, add a \`## Size\` section to \`design.md\`. Either justify keeping one change, or propose epic slices as backlog subtasks. Each slice ships something usable on its own, not one layer. The user decides.`,
+    "- When the gate is clean, or when you are blocked, report to your parent thread: find it with `list_threads` (its title starts with a stage in square brackets), then `send_message_to_thread` with what the change contains, each scenario in one line, the spikes you ran and their results, everything you left out (one line each with the reason), and anything left open. Then stop. The lead may send you gate failures or the user's rejections later; fix them in the same way and report again.",
   ]);
-  assert.ok(
-    read("designer.md").includes(
-      "each scenario in one line, the spikes you ran and their results, everything you left out (one line each with the reason), and anything left open. Then stop.",
-    ),
-  );
 });
 
 test("the lead shows the cuts and size note before approval and adds scope only on the user's word", () => {
   const design = section(read("lead.md"), "Design");
-  assert.ok(
-    design.includes(
-      "what changes, each scenario in one line, the designer's left-out list, any size note, and anything you decided for them.",
-    ),
-  );
   hasLines(design, [
+    "- Then tell the user in the thread what they are about to approve: what changes, each scenario in one line, the designer's left-out list, any size note, and anything you decided for them. Then call `set_stage` with `stage: \"build\"`. This runs the script gate and an independent checklist check, and then asks the user to approve in a card above their message box that lists the scenarios and their checks. The user can confirm, cancel, or type a reply instead; a typed reply means not approved yet. If any of them says no, fix the cause; never work around a gate.",
     "- You may suggest backlog tasks for cuts that seem worth keeping. Nothing comes back into scope, and no backlog task is filed, unless the user says so.",
-    '- If the user picks an epic over one change, file a backlog parent task with the slices as subtasks, run it with `propose_epic_plan`, and end this task with `set_stage` `stage: "done"`, `outcome: "completed"`.',
+    "- If the user picks an epic over one change, file a backlog parent task with the slices as subtasks. Then ask the user how to go on, and keep this task open until they say.",
   ]);
+  assert.ok(!design.includes("propose_epic_plan"));
 });
 
 test("a new backlog task holds only the MVP and extras are filed only on the user's word", () => {

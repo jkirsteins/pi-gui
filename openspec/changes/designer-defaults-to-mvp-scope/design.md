@@ -9,7 +9,7 @@ The design gate has two parts. `designToBuild` in `plugins/lifecycle/src/gates.t
 - **No other numeric limit.** The two new checklist items are judgement only.
 - **Checklist wording.** Each item names what fails it, so the gate model can point at a file and line. The gate cannot see the conversation, so "beyond the stated intent" is judged against the proposal's `## Why`.
 - **Prompt lines are exact.** `prompts.test.ts` checks the new lines with the existing `hasLines` helper, like the other prompt rules.
-- **Epic path reuses what exists.** If the user picks an epic, the lead files a backlog parent task with the slices as subtasks, runs it with `propose_epic_plan`, and ends this task with `outcome: "completed"`. No new epic code.
+- **Epic path reuses what exists.** If the user picks an epic, the lead files a backlog parent task with the slices as subtasks and asks the user how to go on. It does not run the epic from this thread or move this task to done, because a done task gets the archive offer, and archiving it pauses the workflow it runs.
 
 ## Spikes
 

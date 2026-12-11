@@ -346,7 +346,7 @@ test("design fails above the size threshold when design.md has no Size section",
   assert.equal(r.failures.length, 1);
   assert.match(r.failures[0], new RegExp(`${SIZE_NOTE_THRESHOLD + 1} scenarios`));
   assert.ok(r.failures[0].includes(`more than ${SIZE_NOTE_THRESHOLD}`));
-  assert.ok(r.failures[0].includes("## Size"));
+  assert.ok(r.failures[0].includes("Add a `## Size` section to design.md"));
 });
 
 test("design passes above the size threshold with a Size section, and at the threshold without one", async () => {

@@ -15,14 +15,14 @@ The designer's instructions SHALL limit scope to the user's explicit words and t
 
 ### Requirement: The lead shows the cuts and the size note before approval
 
-The lead's Design instructions SHALL tell it to show the user the designer's left-out list and any size note together with the scenarios before it calls `set_stage` with `stage: "build"`. They SHALL say that nothing comes back into scope, and no backlog task is filed for a cut, unless the user says so, and that an epic the user picks goes through a backlog parent task and `propose_epic_plan`.
+The lead's Design instructions SHALL tell it to show the user the designer's left-out list and any size note together with the scenarios before it calls `set_stage` with `stage: "build"`. They SHALL say that nothing comes back into scope, and no backlog task is filed for a cut, unless the user says so, and that for an epic the user picks, the lead files a backlog parent task with the slices as subtasks and asks the user how to go on.
 
 #### Scenario: Left-out list, size note and user-confirmed expansion in the lead's instructions
 
 - **WHEN** the Design section of `plugins/lifecycle/prompts/lead.md` is read
 - **THEN** the line before `set_stage` with `stage: "build"` says to show the left-out list and any size note with the scenarios
 - **AND** one line says the lead may suggest backlog tasks for cuts, and nothing comes back into scope and no backlog task is filed unless the user says so
-- **AND** one line says that if the user picks an epic, the lead files a backlog parent task with the slices as subtasks, runs it with `propose_epic_plan`, and ends this task with `outcome: "completed"`
+- **AND** one line says that if the user picks an epic, the lead files a backlog parent task with the slices as subtasks, then asks the user how to go on and keeps this task open until they say
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead shows the cuts and size note before approval and adds scope only on the user's word"`
 
 ### Requirement: A new backlog task holds only the MVP
