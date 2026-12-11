@@ -91,6 +91,8 @@ Why the store wins when both have an id: an older build cannot see the child sto
 
 ### D4. One save scheduler
 
+> Changed in review fix round 3 (see that section): every save now goes through the owner `UiStatePersistence`, with `requestSave()` and `flushNow()`. **Which callers use `flushNow()` is design policy. No scenario checks it.** This follows the user's choice of encapsulation over a list of call sites. The scenario "Only the UI state owner can write UI state" proves only that no code outside the owner can write `ui-state.json` or a child file; an extra `flushNow()` call anywhere in `DesktopAppStore` passes every check. The table below is the policy: reviewers check new `flushNow()` callers against it. The three settings saves use `flushNow({ uiStateOnly: true })` (round 1, R1.3), which is also policy.
+
 - `schedulePersistUiState()` asks for a save soon. The save runs 250 ms after the last request, but never later than 1,000 ms after the first request of a burst. Fields: the existing `persistUiStateTimer`, plus `persistUiStateBurstStartedAt: number | undefined`. On each request: clear the timer; set the burst start if it is unset; start a timer of `min(250, burstStart + 1000 - now)` ms, at least 0. When the timer fires: clear the burst start, then call `persistUiState()` and log a failure, as today.
 - `persistUiState()` saves now: it clears the timer and the burst start, saves, and resolves when the files are durable. It keeps its name, so the lag probe tag `ui-state.write` still counts one call per save.
 - `blockPersistence()` also clears the burst start.
@@ -455,3 +457,130 @@ These changes are applied to `specs/ui-state-persistence/spec.md`. Test names an
   - WHEN becomes: "the TypeScript files under `apps/desktop/electron/` are parsed, and every call of, and every other reference to, `persistUiState`, `persistUiStateFile`, `writePersistedUiState` and `orchestrationChildStore.save` is listed with the name of the method, function or class field that contains it. A reference written as `x["name"]`, an alias of the child store, and the name in a string count too"
   - The last THEN line becomes: "**AND** there is no other call of or reference to these four"
 - Scenario "A save waits for child writes still in flight" (R2.2): no change. The scenario already says that a newer save started while the older write is held leaves the newer value. The test now covers the case where the newer save's own setup finishes first.
+
+## Review fix round 3
+
+Review of PR #77 at `a322a020`: two BLOCKING findings. The user decided how to solve both, by architecture rather than lists. Evidence of the reviewer: `/tmp/pr77-r2-review.jKcEnK/`. Spikes of the designer: `/tmp/spike-279h/` (finding 1) and `/tmp/spike-279e/` (finding 2), both outside the worktree.
+
+| # | Finding | Result |
+| --- | --- | --- |
+| 1 | The hold hook is installed when `PI_APP_TEST_MODE` has any value, also values the app treats as normal mode (for example `false`) | Accepted. Fixed by merging `origin/jk`, which has `a5deb994`. |
+| 2 | The source guard misses a destructured alias of the child store and the qualified string `"orchestrationChildStore.save"` | Accepted. Replaced by an owner that encapsulates the writers; the source guard is deleted. |
+
+### R3.1 Merge origin/jk (finding 1)
+
+- Merge `origin/jk` into the PR branch with `git merge origin/jk` (no rebase). `a5deb994` ("install test hooks only in a real test mode") changes `if (process.env.PI_APP_TEST_MODE)` to `if (appTestMode)` around the whole `__PI_APP_TEST_HOOKS` block in `main.ts`. `appTestMode` is `resolveAppTestMode(process.env.PI_APP_TEST_MODE)`, which is set only for `foreground` and `background`. `holdScheduledUiStateSaves` is inside that block, so it gets the same gate. No per-hook check.
+- `git merge-tree --write-tree HEAD origin/jk` (at `c4470222`) reports no conflict. The merge adds no new save caller (no new `persistUiState`, `schedulePersistUiState` or child-store call in `app-store.ts`, `app-store-composer.ts` or `app-store-workspace.ts`).
+- Spike: the reviewer's built bundle with only that one line changed, and the reviewer's probe `reviewer-hook-mode.spec.ts`, `--repeat-each=3`: with the variable unset and with `PI_APP_TEST_MODE=false`, the hook is absent and the sidebar change reaches disk, 6 of 6 passed. The same probe at `a322a020` failed for `false`.
+- `a5deb994` comes with its own check in `apps/desktop/tests/core/app-lifecycle.spec.ts`. This change adds none.
+
+### R3.2 One owner writes UI state (finding 2)
+
+The user's decision: replace the source-text guard and its list of callers with encapsulation. One small owner holds the writers. They are not reachable from outside it, so the compiler and the existing import guard stop a bypass.
+
+New file `apps/desktop/electron/persistence/ui-state-persistence.ts`:
+
+```ts
+export interface UiStateSnapshot {
+  readonly uiState: PersistedUiState;                  // ui-state.json without children
+  readonly children: readonly OrchestrationChildThread[]; // persisted form
+}
+export class UiStatePersistence {
+  readonly #uiStateFilePath: string;
+  readonly #children: OrchestrationChildStore;
+  readonly #snapshot: () => UiStateSnapshot;
+  readonly #scheduler: SaveScheduler;
+  #readiness: "pending" | "ready" | "blocked" = "pending";
+  #scheduledSavesHeld = false;
+  constructor(userDataDir: string, snapshot: () => UiStateSnapshot);
+  get ready(): boolean;
+  load(): Promise<{ persisted: LegacyPersistedUiState; storedChildren: OrchestrationChildThread[] }>;
+  migrateLegacyChildren(): Promise<void>; // startup only; throws unless pending; children first, then ui-state.json
+  markReady(): void;
+  block(): void;                          // also cancels the scheduler
+  requestSave(): void;                    // debounced; only when ready
+  flushNow(options?: { readonly uiStateOnly?: boolean }): Promise<void>;
+  holdScheduledSavesForTest(): void;
+}
+```
+
+- Every internal field uses an ECMAScript `#private` name. TypeScript `private` is not enough: `owner["name"]` still reaches a TypeScript `private` member.
+- The constructor builds the scheduler with a callback that returns when `#scheduledSavesHeld` is set, and otherwise calls `this.flushNow()` and logs a failure. It calls `tagOwnMethods(this, { flushNow: "ui-state.write" })`. So the lag probe tag `ui-state.write` now measures `flushNow`: every scheduled save and every immediate save, as `persistUiState` did. The `uiStateOnly` flushes are counted too; `persistUiStateFile` was not.
+- `flushNow()` without options: cancels the scheduler, returns when not ready, takes one snapshot, starts the `ui-state.json` write and `#children.save(children)` before the first `await`, and awaits both with `settleAll`. This is the body of today's `persistUiState`. All CPU work stays before the first `await` (D7).
+- `flushNow({ uiStateOnly: true })`: does not cancel the scheduler (a pending full save still has to write the children), returns when not ready, and returns the `ui-state.json` write only. This is today's `persistUiStateFile`, for the three settings that roll back on failure (round 1, R1.3).
+- `migrateLegacyChildren()`: today's migration step from `initializeInternal`: `await #children.save(children)`, then `await` the `ui-state.json` write.
+
+New file `apps/desktop/electron/persistence/ui-state-file.ts`: `writePersistedUiState` moves here unchanged from `app-store-persistence.ts`, with its `preserveExistingAs` copies. It stays exported, because `apps/desktop/tests/unit/persisted-data.spec.ts` and `workbench-persistence.spec.ts` call it about 20 times. Those two files change only their import path.
+
+`apps/desktop/electron/application/app-store.ts`:
+
+- Remove `uiStateFilePath`, `orchestrationChildStore`, `scheduledUiStateSavesHeld`, `uiStateSaveScheduler`, `persistenceReadiness`, `readUiState()`, `persistUiStateFile()`, `clearPersistUiStateSchedule()`, the `persistUiState: "ui-state.write"` tag entry, and the imports of `writePersistedUiState`, `readPersistedUiState`, `SaveScheduler`, `OrchestrationChildStore` and `settleAll`.
+- Add `private readonly uiStatePersistence: UiStatePersistence`, built in the constructor with `() => ({ uiState: this.uiStatePayload(), children: orchestration.toPersistedOrchestrationChildren(this.state.orchestrationChildren) ?? [] })`.
+- Keep `persistUiState()` and `schedulePersistUiState()` as one-line delegates to `flushNow()` and `requestSave()`. They are what the composer and orchestration hosts and about 35 call sites already use. `blockPersistence()` calls `block()`. `holdScheduledUiStateSavesForTest()` calls `holdScheduledSavesForTest()`. `main.ts` does not change.
+- `initializeInternal`: `({ persisted, storedChildren } = await this.uiStatePersistence.load())`; the migration step becomes `await this.uiStatePersistence.migrateLegacyChildren()`; `this.persistenceReadiness = "ready"` becomes `markReady()`. `requireWorkbenchTask` checks `this.uiStatePersistence.ready`.
+- The three settings saves (`saveTaskWorkbenchTemplate`, `setBuiltinExtensionEnabled`, `setBundledMcpServerEnabled`) call `this.uiStatePersistence.flushNow({ uiStateOnly: true })`.
+
+How the 13 entries of the deleted guard map onto the owner:
+
+| Old entry | Now |
+| --- | --- |
+| `flushPersistence`, constructor (orchestration host), `sendChildNotice`, `sendMessageToThreadToolResult` -> `persistUiState` | Unchanged calls of `DesktopAppStore.persistUiState()`, which calls `flushNow()` |
+| `uiStateSaveScheduler` -> `persistUiState` | The owner's `#scheduler` calls `flushNow()` |
+| `persistUiState` -> `writePersistedUiState` and `orchestrationChildStore.save` | Inside `flushNow()` |
+| `initializeInternal` -> `orchestrationChildStore.save` and `writePersistedUiState` | Inside `migrateLegacyChildren()` |
+| `persistUiStateFile` -> `writePersistedUiState`; the three settings saves -> `persistUiStateFile` | `flushNow({ uiStateOnly: true })` |
+
+Repository guards:
+
+- `scripts/check-host-boundary.mjs` (already run by `pnpm check:architecture`; it resolves value, type, dynamic and `require` imports): add the rule that only `apps/desktop/electron/persistence/ui-state-persistence.ts` may import `persistence/ui-state-file.ts` or `persistence/orchestration-child-store.ts`. Failure text: "Only the UI state owner (persistence/ui-state-persistence.ts) may import the raw ui-state and child-store writers." Tests are outside `electron/`, so the unit tests of the store and the writer still import them.
+- `scripts/check-host-boundary.test.mjs`: add a fixture test per import form (value, `import type`, dynamic `import()`). It rejects the import in `electron/main.ts` and accepts it in `electron/persistence/ui-state-persistence.ts`.
+- `scripts/state-owner-boundary.test.mjs`: in the `writeFileAtomicQueued` owners, replace `persistence/app-store-persistence.ts` with `persistence/ui-state-file.ts`. This keeps the rule that no other module calls the atomic writer.
+- New unit test `apps/desktop/tests/unit/ui-state-owner.spec.ts`, "the ui state owner exposes no raw writer": build a TypeScript program for `ui-state-persistence.ts`; the module exports exactly `UiStatePersistence` and `UiStateSnapshot`; the instance members of `UiStatePersistence` whose names do not start with `#` or `__#` are exactly `block`, `flushNow`, `holdScheduledSavesForTest`, `load`, `markReady`, `migrateLegacyChildren`, `ready` and `requestSave`. TypeScript `private` members are counted on purpose, because `owner["name"]` reaches them.
+- Delete `apps/desktop/tests/unit/ui-state-save-callers.spec.ts`.
+- `docs/architecture.md` ("Persistent data"): the owner, its two save calls, the import rule, and that `ui-state.write` tags `flushNow`.
+
+Size (spike on the merged tree, measured with `diff -ruN`): production code 6 files, 164 lines added and 101 removed: `app-store.ts` (about +10/-80), new `ui-state-persistence.ts` (99 lines), new `ui-state-file.ts` (32), `app-store-persistence.ts` (-33), `check-host-boundary.mjs` (+11), `state-owner-boundary.test.mjs` (1 line). Tests: delete `ui-state-save-callers.spec.ts` (about 130 lines), add `ui-state-owner.spec.ts` (about 45), add about 22 lines to `check-host-boundary.test.mjs`, change one import in each of two unit test files. The designer rates this moderate.
+
+Spike results:
+
+- `tsc -p tsconfig.electron.json --noEmit`, `eslint` on the changed files, `node scripts/check-host-boundary.mjs`, and `node --test scripts/check-host-boundary.test.mjs scripts/state-owner-boundary.test.mjs` pass. The unit specs `persisted-data`, `workbench-persistence`, `orchestration-child-store`, `save-scheduler` and `lag-probe` pass (63 tests).
+- Mutants in `setSidebarCollapsed`, each checked 5 times with the type check plus both guards (all deterministic):
+
+| Mutant | Result |
+| --- | --- |
+| `await this.uiStatePersistence.#children.save([])` | fails 5 of 5 (TS18013, not accessible outside the class) |
+| Reviewer's destructured alias: `const { orchestrationChildStore: children } = this; await children.save(...)` | fails 5 of 5 (TS2339, no such property) |
+| Destructured writer: `const { writeUiStateFile } = this.uiStatePersistence` | fails 5 of 5 (TS2339) |
+| Qualified string, adapted: `this["uiStatePersistence"]["#children"].save([])` | fails 5 of 5 (TS7053) |
+| `import { OrchestrationChildStore } ...; new OrchestrationChildStore(dir).save([])` | fails 5 of 5 (import guard) |
+| `import { writePersistedUiState } from "../persistence/ui-state-file"` and a call | fails 5 of 5 (import guard) |
+| `import { writeFileAtomicQueued } ...` and a call with `ui-state.json` | fails 5 of 5 (state-owner guard) |
+| `#children` made a public field | fails 5 of 5 (owner API test: extra member `children`) |
+| `#children` made a TypeScript `private` field | fails 5 of 5 (owner API test) |
+| A new public raw method `writeRawForTest()` on the owner | fails 5 of 5 (owner API test) |
+| An extra `await this.uiStatePersistence.flushNow()` in `setSidebarCollapsed` | passes 5 of 5 |
+
+### What the owner does not prove
+
+The owner proves that every write of `ui-state.json` and of child files goes through `requestSave()` or `flushNow()` (or the startup migration), and that no other module can write them. It does not prove which callers use `flushNow()`. An extra `flushNow()` from any method of `DesktopAppStore` passes every check, because `DesktopAppStore` holds the owner. Keeping a checked rule like "only these six places save at once" needs a list of call sites, which the user chose not to keep. So the six immediate callers become a documented rule in D4, not a requirement with a scenario. The requirement and the proposal must drop that promise, or the independent design check flags it.
+
+### Scenario wording changed in review fix round 3
+
+Applied to `specs/ui-state-persistence/spec.md` and `proposal.md`. The requirement also names the startup migration as the owner's third way to write, because `migrateLegacyChildren()` writes too.
+
+- Requirement "Saves are coalesced and survive a restart" now reads: "One owner SHALL write UI state and orchestration children, only through `requestSave()`, which saves 250 ms after the last request and no later than 1,000 ms after the first request of a burst, through `flushNow()`, which saves at once, or in the startup migration. No other module SHALL be able to write `ui-state.json` or a child file. Quit SHALL write every pending change. Drafts, settings and children saved while the app runs SHALL be restored after a restart." The removed sentence is "Only quit, the three settings saves that roll back on failure, and the two child-notice saves SHALL save at once."
+- Scenario "Only the listed places save at once" is replaced by a scenario with a new name, test and command:
+
+  ```text
+  #### Scenario: Only the UI state owner can write UI state
+
+  - **WHEN** the desktop sources are type-checked, the host-boundary and state-owner guards run with their fixtures, and the exports and instance members of `persistence/ui-state-persistence.ts` are listed with the TypeScript checker
+  - **THEN** the type check and both guards pass on the real sources
+  - **AND** the owner module exports only `UiStatePersistence` and `UiStateSnapshot`, and the members of `UiStatePersistence` other than `#private` ones are exactly `ready`, `load`, `migrateLegacyChildren`, `markReady`, `block`, `requestSave`, `flushNow` and `holdScheduledSavesForTest`
+  - **AND** the host-boundary guard rejects a fixture module other than `persistence/ui-state-persistence.ts` that imports `persistence/ui-state-file.ts` or `persistence/orchestration-child-store.ts` by value, by type or dynamically, and accepts the same import in the owner
+  - **AND** the state-owner guard rejects `writeFileAtomicQueued` outside its owner modules
+  - **Verified by:** `pnpm --filter @pi-gui/desktop run typecheck && node scripts/check-host-boundary.mjs && node --test scripts/check-host-boundary.test.mjs scripts/state-owner-boundary.test.mjs && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ui-state-owner.spec.ts -g "the ui state owner exposes no raw writer"`
+  ```
+
+- `proposal.md`: the bullet "Only six places save at once ..." became "Every save goes through one owner, `UiStatePersistence`, with `requestSave()` and `flushNow()`. No other module can write `ui-state.json` or child files ("Only the UI state owner can write UI state"). The callers that must be durable at once use `flushNow()`; design D4 lists them and why." The hook bullet says the hook now calls the owner (`holdScheduledSavesForTest`, reached through the unchanged `holdScheduledUiStateSaves` hook).
+- All other scenarios, test names and "Verified by" commands stay the same.

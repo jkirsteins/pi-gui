@@ -8,7 +8,7 @@ Defines how the app saves and restores its UI state and its orchestration childr
 
 ### Requirement: Saves are coalesced and survive a restart
 
-Every request to save UI state SHALL go through one scheduler. A save SHALL run 250 ms after the last request and no later than 1,000 ms after the first request of a burst. Only quit, the three settings saves that roll back on failure, and the two child-notice saves SHALL save at once. Quit SHALL write every pending change. Drafts, settings and orchestration children saved while the app runs SHALL be restored after a restart.
+One owner SHALL write UI state and orchestration children, only through `requestSave()`, which saves 250 ms after the last request and no later than 1,000 ms after the first request of a burst, through `flushNow()`, which saves at once, or in the startup migration. No other module SHALL be able to write `ui-state.json` or a child file. Quit SHALL write every pending change. Drafts, settings and children saved while the app runs SHALL be restored after a restart.
 
 #### Scenario: Typing 50 characters saves UI state at most twice
 
@@ -24,14 +24,14 @@ Every request to save UI state SHALL go through one scheduler. A save SHALL run 
 - **AND** the three spaced requests save exactly at 10,250 ms, 10,650 ms and 11,050 ms
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/save-scheduler.spec.ts -g "a burst saves at least once per second and spaced requests save 250 ms after each"`
 
-#### Scenario: Only the listed places save at once
+#### Scenario: Only the UI state owner can write UI state
 
-- **WHEN** the TypeScript files under `apps/desktop/electron/` are parsed, and every call of, and every other reference to, `persistUiState`, `persistUiStateFile`, `writePersistedUiState` and `orchestrationChildStore.save` is listed with the name of the method, function or class field that contains it. A reference written as `x["name"]`, an alias of the child store, and the name in a string count too
-- **THEN** `persistUiState` is called exactly once each in `flushPersistence`, the `uiStateSaveScheduler` field, the `DesktopAppStore` constructor (the orchestration owner's host), `sendMessageToThreadToolResult` and `sendChildNotice`
-- **AND** `persistUiStateFile` is called exactly once each in `saveTaskWorkbenchTemplate`, `setBuiltinExtensionEnabled` and `setBundledMcpServerEnabled`
-- **AND** `writePersistedUiState` is called exactly once each in `persistUiState`, `persistUiStateFile` and `initializeInternal`, and `orchestrationChildStore.save` exactly once each in `persistUiState` and `initializeInternal`
-- **AND** there is no other call of or reference to these four
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ui-state-save-callers.spec.ts -g "only the listed places save ui state at once"`
+- **WHEN** the desktop sources are type-checked, the host-boundary and state-owner guards run with their fixtures, and the exports and instance members of `persistence/ui-state-persistence.ts` are listed with the TypeScript checker
+- **THEN** the type check and both guards pass on the real sources
+- **AND** the owner module exports only `UiStatePersistence` and `UiStateSnapshot`, and the members of `UiStatePersistence` other than `#private` ones are exactly `ready`, `load`, `migrateLegacyChildren`, `markReady`, `block`, `requestSave`, `flushNow` and `holdScheduledSavesForTest`
+- **AND** the host-boundary guard rejects a fixture module other than `persistence/ui-state-persistence.ts` that imports `persistence/ui-state-file.ts` or `persistence/orchestration-child-store.ts` by value, by type or dynamically, and accepts the same import in the owner
+- **AND** the state-owner guard rejects `writeFileAtomicQueued` outside its owner modules
+- **Verified by:** `pnpm --filter @pi-gui/desktop run typecheck && node scripts/check-host-boundary.mjs && node --test scripts/check-host-boundary.test.mjs scripts/state-owner-boundary.test.mjs && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ui-state-owner.spec.ts -g "the ui state owner exposes no raw writer"`
 
 #### Scenario: A save waits for child writes still in flight
 
