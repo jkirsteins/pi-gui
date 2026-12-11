@@ -24,6 +24,7 @@ import {
 } from "../conversation/composer-commands";
 import { ComposerSurface } from "../conversation/composer-surface";
 import { ModelOnboardingNoticeBanner } from "../settings/model-onboarding-notice";
+import { useTranslation } from "../../i18n";
 import type {
   ModelOnboardingState,
   ModelOnboardingSettingsSection,
@@ -136,6 +137,7 @@ export function NewThreadView({
   onRemoveAttachment,
   onSubmit,
 }: NewThreadViewProps) {
+  const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspace = workspaces.find((entry) => entry.id === selectedWorkspaceId);
 
@@ -192,10 +194,16 @@ export function NewThreadView({
               activeSlashCommand={activeSlashCommand}
               activeSlashCommandMeta={activeSlashCommandMeta}
               topNotice={
-                <ModelOnboardingNoticeBanner
-                  notice={modelOnboarding.notice}
-                  onOpenSettings={onOpenModelSettings}
-                />
+                modelOnboarding.waitingForPi ? (
+                  <div className="runtime-status" role="status" data-testid="runtime-status">
+                    <span className="runtime-status__text">{t("runtime.starting")}</span>
+                  </div>
+                ) : (
+                  <ModelOnboardingNoticeBanner
+                    notice={modelOnboarding.notice}
+                    onOpenSettings={onOpenModelSettings}
+                  />
+                )
               }
               queuedMessages={[]}
               composerDraft={prompt}

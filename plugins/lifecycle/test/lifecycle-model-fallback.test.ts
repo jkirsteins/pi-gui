@@ -49,7 +49,7 @@ async function start(brief: string, opts: { unknown?: string[]; refused?: string
     unregisterMcpServer: () => {},
     registerFlag: () => {},
     getFlag: () => undefined,
-    events: { emit: () => true },
+    events: { on: () => () => {}, emit: () => true },
   };
   const ctx = {
     cwd: wt,

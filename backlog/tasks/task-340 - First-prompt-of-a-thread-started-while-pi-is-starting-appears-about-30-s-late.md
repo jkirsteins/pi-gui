@@ -1,0 +1,31 @@
+---
+id: TASK-340
+title: First prompt of a thread started while pi is starting appears about 30 s late
+status: To Do
+assignee: []
+created_date: '2026-12-11T20:49:05Z'
+labels:
+  - desktop
+  - performance
+dependencies: []
+references:
+  - https://github.com/jkirsteins/pi-gui/pull/85
+  - apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx
+priority: medium
+type: bug
+ordinal: 372000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Found by the TASK-62 designer (change quit-promptly-with-open-connections, PR #85) with a deterministic spike. Every runtime was held with `PI_APP_TEST_RUNTIME_START_GATE`, then a thread was started from the New thread surface and the gate was released. The thread opened at about +5.9 s, but its first prompt appeared in the transcript only at about +35.9 s, and the reply came right after. This happened in 4 of 4 runs. It looks like a 30 s timeout when the first message is sent before pi is ready. A user who starts a thread right after launch may wait about 30 s for anything to happen.
+
+Repro: core e2e, runtimes held at `PI_APP_TEST_RUNTIME_START_GATE`. Type a prompt, click Start thread, then release the gate. Measure the time from the thread opening until the prompt appears in the `transcript`. Related: epic TASK-281 (responsiveness).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A thread started while pi is still starting shows its first prompt in the transcript within 2 s of pi becoming ready
+- [ ] #2 A core test with the runtime start gate held proves it and fails on the old code
+<!-- AC:END -->

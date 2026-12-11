@@ -98,6 +98,8 @@ export function appendQueuedUserMessage(
   sessionRef: SessionRef,
   message: SessionQueuedMessage,
 ): void {
+  // A thread message reaches the transcript only as the driver's custom item.
+  if (message.threadMessage) return;
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
   const existingIndex = transcript.findIndex(
@@ -209,6 +211,8 @@ export function applyTimelineEvent(
           (currentMetrics?.runId !== undefined &&
             currentMetrics.runId !== event.snapshot.runningRunId))
       ) {
+        // A new run's reply starts its own row, even if the last reply never reported its end.
+        clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
         state.runningSinceBySession.set(key, event.timestamp);
         state.runMetricsBySession.set(key, {
           startedAt: event.timestamp,

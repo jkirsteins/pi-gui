@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { desktopIpc } from "../../contracts/ipc";
 import {
@@ -89,9 +89,18 @@ export default function extension(pi) {
         });
         const { createRequire } = process.getBuiltinModule("module");
         const load = createRequire(input.entry);
-        const { PiSdkDriver: Driver } = load("@pi-gui/pi-sdk-driver") as {
-          PiSdkDriver: typeof PiSdkDriver;
+        const { RuntimeClient: Client } = load("@pi-gui/pi-sdk-driver") as {
+          RuntimeClient: typeof RuntimeClient;
         };
+        // Threads run in runtime processes now, so a request main sends is patched at its client.
+        const patches: Record<string, (params: unknown[]) => Promise<unknown>> = {};
+        const forwardRequest = Client.prototype.request;
+        Client.prototype.request = function (this: unknown, method, params, options) {
+          const patch = patches[method];
+          return patch
+            ? patch([...(params ?? [])])
+            : forwardRequest.call(this as RuntimeClient, method, params, options);
+        } as typeof forwardRequest;
         const hooks = (
           globalThis as {
             __PI_APP_TEST_HOOKS?: { emitSessionEvent(event: SessionDriverEvent): Promise<void> };
@@ -112,14 +121,14 @@ export default function extension(pi) {
               updatedAt: new Date().toISOString(),
             },
           });
-        Driver.prototype.sendUserMessage = async function (ref) {
+        patches.sendUserMessage = async function ([ref]: [SessionRef]) {
           const runGate = new Promise<void>((resolveRun) => {
             releaseRun = resolveRun;
           });
           await emit(ref, "running");
           await runGate;
         };
-        Driver.prototype.cancelCurrentRun = async function (ref) {
+        patches.cancelCurrentRun = async function ([ref]: [SessionRef]) {
           if (
             ref.workspaceId !== input.target.workspaceId ||
             ref.sessionId !== input.target.sessionId

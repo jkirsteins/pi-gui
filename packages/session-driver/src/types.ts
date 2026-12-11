@@ -1,8 +1,10 @@
 import type { SessionUsageSnapshot } from "./usage.js";
+import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
   SessionTranscriptPin,
+  SessionTranscriptQuestion,
   SessionTranscriptShell,
 } from "./transcript.js";
 
@@ -31,6 +33,8 @@ export interface SessionQueuedMessage {
   readonly mode: SessionMessageDeliveryMode;
   readonly text: string;
   readonly attachments?: readonly SessionAttachment[];
+  /** Set when another thread sent this message; it is then delivered as a thread message. */
+  readonly threadMessage?: ThreadMessageDetails;
   readonly createdAt: Timestamp;
   readonly updatedAt: Timestamp;
 }
@@ -138,6 +142,8 @@ export interface SessionMessageInput {
   readonly text: string;
   readonly attachments?: readonly SessionAttachment[];
   readonly deliverAs?: SessionMessageDeliveryMode;
+  /** Set when another thread sent this message; it is then delivered as a thread message. */
+  readonly threadMessage?: ThreadMessageDetails;
   /**
    * Refuse the message unless it runs a command an extension registered. Set for commands
    * that come from an extension's button, so a button can never start a model turn.
@@ -234,6 +240,7 @@ export interface TranscriptItemAppendedEvent extends SessionEventBase {
     | SessionTranscriptCustomMessage
     | SessionTranscriptCard
     | SessionTranscriptPin
+    | SessionTranscriptQuestion
     | SessionTranscriptShell;
 }
 
@@ -304,6 +311,37 @@ export type HostUiResponse =
 export interface HostUiTab {
   readonly label: string;
   readonly markdown: string;
+  /** The same content as groups, items and details, for hosts that can fold it. */
+  readonly outline?: HostUiOutline;
+}
+
+export interface HostUiOutline {
+  /** What one detail is called, as in "3 scenarios". */
+  readonly detailNoun: { readonly one: string; readonly other: string };
+  readonly groups: readonly HostUiOutlineGroup[];
+}
+
+export interface HostUiOutlineGroup {
+  readonly title: string;
+  readonly markdown: string;
+  readonly items: readonly HostUiOutlineItem[];
+}
+
+export type HostUiBadgeTone = "added" | "removed" | "changed";
+
+export interface HostUiOutlineItem {
+  readonly title: string;
+  readonly badge?: string;
+  readonly badgeTone?: HostUiBadgeTone;
+  readonly markdown: string;
+  readonly details: readonly HostUiOutlineDetail[];
+}
+
+export interface HostUiOutlineDetail {
+  readonly title: string;
+  readonly badge?: string;
+  readonly badgeTone?: HostUiBadgeTone;
+  readonly markdown: string;
 }
 
 export type HostUiRequest =
@@ -331,6 +369,10 @@ export type HostUiRequest =
       readonly title: string;
       readonly options: readonly string[];
       readonly allowMultiple?: boolean;
+      /** The sender marked the card safe to answer from the thread's sidebar row. */
+      readonly quickAnswer?: boolean;
+      /** The lifecycle's ask_user question. */
+      readonly askUser?: boolean;
       readonly timeoutMs?: number;
     }
   | {

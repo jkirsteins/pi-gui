@@ -54,8 +54,17 @@ import type {
 import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types";
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
-import { parseShellCommand, sessionKey } from "@pi-gui/session-driver";
-import type { ParsedShellCommand } from "@pi-gui/session-driver";
+import {
+  parseShellCommand,
+  QUESTION_RECORD_CUSTOM_TYPE,
+  questionOf,
+  readThreadMessageDetails,
+  SESSION_BUSY_ERROR_CODE,
+  sessionKey,
+  THREAD_MESSAGE_CUSTOM_TYPE,
+} from "@pi-gui/session-driver";
+import type { QuestionRecordOutcome, QuestionRecordQuestion } from "@pi-gui/session-driver";
+import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
   gatedBuiltinExtensions,
@@ -99,6 +108,7 @@ import {
 import { normalizeRuntimeCommandName, skillCommandName } from "./runtime-command-utils.js";
 import {
   buildSnapshot,
+  snapshotQueuedMessages,
   chainRecoveringEventQueue,
   createWorkspaceRef,
   deriveSessionConfig,
@@ -112,6 +122,7 @@ import {
   messageText,
   nowIso,
   persistedToolOutput,
+  questionOutcome,
   previewFromSessionInfo,
   shouldPersistSnapshotForAgentEvent,
   shouldTailFromDisk,
@@ -211,6 +222,8 @@ export interface PiSdkDriverOptions {
   readonly desktopExtensions?: PiDesktopExtensionObserver;
   readonly onTurnCaptureBoundary?: import("@pi-gui/session-driver").TurnCaptureObserver;
   readonly turnCaptureTimeoutMs?: number;
+  /** Asked before a queued message starts a turn in an idle session. */
+  readonly queuedStartGate?: QueuedStartGate;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: import("./thread-title-generator.js").GenerateThreadTitleOptions,
@@ -219,6 +232,16 @@ export interface PiSdkDriverOptions {
     workspace: WorkspaceRef,
     options: import("./workspace-icon-picker.js").PickWorkspaceIconOptions,
   ) => Promise<string | null | undefined>;
+}
+
+export interface QueuedStartGate {
+  /** Resolves when the queued message may start; rejects when `signal` aborts. */
+  acquire(
+    request: { readonly sessionRef: SessionRef; readonly messageId: string },
+    signal: AbortSignal,
+  ): Promise<void>;
+  /** A granted start that did not start a turn, or a withdrawn request that may have been granted. */
+  release(sessionRef: SessionRef, messageId: string): void;
 }
 
 export interface SyncWorkspaceResult {
@@ -304,6 +327,8 @@ interface ManagedSessionRecord {
   acceptedQueuedMessageIds: Set<string>;
   /** Starting a queued message failed; it waits for the person's next send or queue change. */
   queuedStartFailed: boolean;
+  /** Aborts the pending queuedStartGate request of this session. */
+  queuedStartWait?: AbortController | undefined;
   closed: boolean;
   listeners: Set<SessionEventListener>;
   eventQueue: Promise<void>;
@@ -406,10 +431,12 @@ export class SessionSupervisor {
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
+  private readonly queuedStartGate: QueuedStartGate | undefined;
   private readonly turnCaptureTimeoutMs: number | undefined;
   private readonly records = new Map<string, ManagedSessionRecord>();
   /** Latest plan limits a provider reported, shared by every session on that provider. */
   private readonly planLimitsByProvider = new Map<string, SessionPlanLimits>();
+  private readonly planReadingsByProvider = new Map<string, SessionPlanLimits[]>();
   private readonly ensureRecordInFlight = new Map<string, Promise<ManagedSessionRecord>>();
   /** Held while a session is reopened from the catalog or its catalog entry is archived cold. */
   private readonly reopenLocks = new Map<string, Promise<void>>();
@@ -462,6 +489,7 @@ export class SessionSupervisor {
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
+    this.queuedStartGate = options.queuedStartGate;
     this.turnCaptureTimeoutMs = options.turnCaptureTimeoutMs;
     this.agentDir = options.agentDir;
   }
@@ -500,6 +528,7 @@ export class SessionSupervisor {
             name: "pi-gui-plan-limits",
             hidden: true,
             factory: createPlanLimitsExtension({
+              readings: this.planReadingsByProvider,
               onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
             }),
           },
@@ -772,10 +801,20 @@ export class SessionSupervisor {
       });
       if (tail) {
         record.transcriptDiskMtimeMs = diskMtimeMs;
-        return [...(await this.readTranscriptFromDisk(sessionRef)), ...liveShellItems(record)];
+        return [
+          ...(await this.readTranscriptFromDisk(
+            sessionRef,
+            new Set(record.pendingHostUiRequests.keys()),
+          )),
+          ...liveShellItems(record),
+        ];
       }
       return [
-        ...transcriptFromSession(record.session.sessionManager, record.updatedAt),
+        ...transcriptFromSession(
+          record.session.sessionManager,
+          record.updatedAt,
+          new Set(record.pendingHostUiRequests.keys()),
+        ),
         ...liveShellItems(record),
       ];
     }
@@ -787,7 +826,10 @@ export class SessionSupervisor {
    * an agent runtime. Pi's file is the source of truth for closed sessions, so
    * this can never serve a stale view.
    */
-  private async readTranscriptFromDisk(sessionRef: SessionRef): Promise<SessionTranscriptItem[]> {
+  private async readTranscriptFromDisk(
+    sessionRef: SessionRef,
+    openQuestionIds?: ReadonlySet<string>,
+  ): Promise<SessionTranscriptItem[]> {
     const sessionEntry = await this.catalogs.sessions.getSession(sessionRef);
     const sessionFile = await this.resolveSessionFilePath(sessionRef, sessionEntry);
     if (!sessionFile) {
@@ -795,7 +837,7 @@ export class SessionSupervisor {
     }
 
     const sessionManager = SessionManager.open(sessionFile);
-    return transcriptFromSession(sessionManager, sessionEntry?.updatedAt);
+    return transcriptFromSession(sessionManager, sessionEntry?.updatedAt, openQuestionIds);
   }
 
   private async resolveSessionFilePath(
@@ -1125,7 +1167,15 @@ export class SessionSupervisor {
     return snapshot;
   }
 
+  /** Withdraws the session's pending queuedStartGate request; nothing starts for it. */
+  private abortQueuedStartWait(record: ManagedSessionRecord): void {
+    record.queuedStartWait?.abort();
+    record.queuedStartWait = undefined;
+  }
+
   async archiveSession(sessionRef: SessionRef): Promise<void> {
+    const archiving = this.records.get(sessionKey(sessionRef));
+    if (archiving) this.abortQueuedStartWait(archiving);
     await this.updateArchivedState(sessionRef, nowIso());
   }
 
@@ -1157,6 +1207,7 @@ export class SessionSupervisor {
     // write (a send in the meantime revives the thread).
     const archivedAt = nowIso();
     record.archivedAt = archivedAt;
+    this.abortQueuedStartWait(record);
     try {
       // One catalog step commits the stamp, so a failure leaves memory and the catalog agreeing.
       await this.upsertSnapshotEntry(record);
@@ -1181,6 +1232,7 @@ export class SessionSupervisor {
     try {
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
+      this.abortQueuedStartWait(record);
       sending = this.sendReadyMessage(record, {
         ...input,
         revivesArchived: input.restoresArchived === true,
@@ -1195,7 +1247,7 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
-    const isExtensionCommand = this.isExtensionCommand(session, input.text);
+    const isExtensionCommand = !input.threadMessage && this.isExtensionCommand(session, input.text);
     // Checked here, with no await since the send's last one, so an archive that landed
     // meanwhile is never undone by a message that is not the user's.
     if (refusedWhileArchived(record, input)) {
@@ -1204,11 +1256,14 @@ export class SessionSupervisor {
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
-    const shell = parseShellCommand(input.text);
+    const shell = input.threadMessage ? undefined : parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
-      throw new Error(
-        "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
+      throw Object.assign(
+        new Error(
+          "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
+        ),
+        { code: SESSION_BUSY_ERROR_CODE },
       );
     }
 
@@ -1515,7 +1570,7 @@ export class SessionSupervisor {
           );
         if (!session.isStreaming) throw finished();
         // Added to pi's queue as it is, in a queue step so it can't interleave with a change.
-        if (input.deliverAs === "steer" && parseShellCommand(input.text)) {
+        if (input.deliverAs === "steer" && !input.threadMessage && parseShellCommand(input.text)) {
           throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
         }
         const entry = queuedMessageFromInput(input, record.updatedAt);
@@ -1532,7 +1587,7 @@ export class SessionSupervisor {
           try {
             // A shell command, and what is queued behind it, waits in the app (see queueWithPi).
             if (heldByPi(record.queuedMessages).includes(entry)) {
-              await this.queuePrompt(current, promptText, input.deliverAs!, images);
+              await this.queueMessageWithPi(current, entry);
             }
           } catch (error) {
             record.queuedMessages = record.queuedMessages.filter((message) => message !== entry);
@@ -1561,10 +1616,16 @@ export class SessionSupervisor {
         });
       } else {
         try {
-          await session.prompt(promptText, {
-            ...(images && images.length > 0 ? { images } : {}),
-            source: "interactive",
-          });
+          if (input.threadMessage) {
+            await session.sendCustomMessage(threadCustomMessage(input.text, input.threadMessage), {
+              triggerTurn: true,
+            });
+          } else {
+            await session.prompt(promptText, {
+              ...(images && images.length > 0 ? { images } : {}),
+              source: "interactive",
+            });
+          }
         } finally {
           record.promptStarting = false;
           if (record.abortOnRunStart) {
@@ -1697,6 +1758,7 @@ export class SessionSupervisor {
     );
     if (refusedAfterArchive) throw new Error(ARCHIVED_THREAD_ERROR);
 
+    if (record.queuedMessages.length === 0) this.abortQueuedStartWait(record);
     record.updatedAt = nowIso();
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
@@ -1751,20 +1813,7 @@ export class SessionSupervisor {
     // run those in the turn, ahead of the command.
     for (const message of heldByPi(messages)) {
       if (refuse?.(message)) continue;
-      const images = message.attachments?.flatMap(
-        (attachment: NonNullable<SessionQueuedMessage["attachments"]>[number]) =>
-          attachment.kind === "image"
-            ? [
-                {
-                  type: "image" as const,
-                  data: attachment.data,
-                  mimeType: attachment.mimeType,
-                },
-              ]
-            : [],
-      );
-      const promptText = injectFileAttachmentPreamble(message.text, message.attachments);
-      await this.queuePrompt(session, promptText, message.mode, images);
+      await this.queueMessageWithPi(session, message);
     }
   }
 
@@ -1776,7 +1825,7 @@ export class SessionSupervisor {
    * waits for the person's next send or queue change, rather than retrying on its own.
    */
   private startQueuedMessageWhenIdle(record: ManagedSessionRecord): void {
-    if (record.queuedMessages.length === 0) return;
+    if (record.queuedMessages.length === 0 || record.closed) return;
     if (record.queuedStartScheduled) {
       record.queuedStartRecheck = true;
       return;
@@ -1790,6 +1839,32 @@ export class SessionSupervisor {
         await this.settleReloadsBeforeSend(record);
         let first: SessionQueuedMessage | undefined;
         let sent: Promise<void> | undefined;
+        const gate = this.queuedStartGate;
+        let candidate: SessionQueuedMessage | undefined;
+        let granted = false;
+        if (gate) {
+          candidate = this.nextQueuedStartCandidate(record);
+          if (!candidate) return;
+          const asked = candidate;
+          const controller = new AbortController();
+          record.queuedStartWait = controller;
+          try {
+            await gate.acquire({ sessionRef: record.ref, messageId: asked.id }, controller.signal);
+            granted = true;
+          } catch (error) {
+            if (controller.signal.aborted) {
+              // The grant may have been made before the withdrawal reached the gate.
+              gate.release(record.ref, asked.id);
+              return;
+            }
+            console.warn(
+              `[pi-sdk-driver] the queued start gate failed for ${sessionKey(record.ref)}:`,
+              error,
+            );
+          } finally {
+            if (record.queuedStartWait === controller) record.queuedStartWait = undefined;
+          }
+        }
         await this.changeQueue(record, (session) => {
           // A thread archived with messages still queued starts none of them.
           if (record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) return false;
@@ -1802,6 +1877,12 @@ export class SessionSupervisor {
           // is ahead of it.
           first = heldByPi(pending).find((message) => message.mode === "steer") ?? pending[0];
           if (!first) return false;
+          if (candidate && first.id !== candidate.id) {
+            // The grant was for another message; ask again for this one.
+            record.queuedStartRecheck = true;
+            first = undefined;
+            return false;
+          }
           const starting = first;
           record.queuedMessages = pending.filter((message) => message !== starting);
           // Shown in the transcript when pi starts it (see takeStartingQueuedMessage).
@@ -1814,16 +1895,21 @@ export class SessionSupervisor {
           sent = this.sendReadyMessage(record, {
             text: starting.text,
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
+            ...(starting.threadMessage ? { threadMessage: starting.threadMessage } : {}),
             refusesArchived: true,
           });
           sent.catch(() => undefined);
         });
-        if (!first || !sent) return;
+        if (!first || !sent) {
+          if (granted && candidate) gate?.release(record.ref, candidate.id);
+          return;
+        }
         const starting = first;
         try {
           await sent;
         } catch (error) {
           const neverStarted = record.startingQueuedMessage === starting;
+          if (neverStarted && granted && candidate) gate?.release(record.ref, candidate.id);
           if (neverStarted && !record.closed) {
             // pi never took it: back to the front, and no more starts until the person acts.
             await this.changeQueue(record, () => {
@@ -1853,11 +1939,27 @@ export class SessionSupervisor {
       });
   }
 
+  /** The message startQueuedMessageWhenIdle would start now, or undefined when none may start. */
+  private nextQueuedStartCandidate(record: ManagedSessionRecord): SessionQueuedMessage | undefined {
+    if (record.closed || record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) {
+      return undefined;
+    }
+    if (record.reloadPending || record.reloadInFlight) {
+      record.queuedStartRecheck = true;
+      return undefined;
+    }
+    return (
+      heldByPi(record.queuedMessages).find((message) => message.mode === "steer") ??
+      record.queuedMessages[0]
+    );
+  }
+
   async cancelCurrentRun(sessionRef: SessionRef): Promise<void> {
     const record = this.records.get(sessionKey(sessionRef));
     if (!record?.session) {
       return;
     }
+    this.abortQueuedStartWait(record);
 
     record.cancellationRequested = true;
     for (const run of record.shellRuns.values()) run.cancelRequested = true;
@@ -2114,6 +2216,7 @@ export class SessionSupervisor {
     }
 
     record.closed = true;
+    this.abortQueuedStartWait(record);
     record.runningRunId = undefined;
     record.status = "idle";
     this.clearExtensionUiState(record);
@@ -2139,6 +2242,13 @@ export class SessionSupervisor {
       timestamp: nowIso(),
       reason: "manual",
     });
+  }
+
+  /** Closes every open session; used when the process that holds them is about to exit. */
+  async closeAllSessions(): Promise<void> {
+    for (const record of [...this.records.values()]) {
+      await this.closeSession(record.ref);
+    }
   }
 
   private async ensureRecord(sessionRef: SessionRef): Promise<ManagedSessionRecord> {
@@ -2668,6 +2778,9 @@ export class SessionSupervisor {
       }
 
       const requestId = crypto.randomUUID();
+      const request = createRequest(requestId);
+      const question = questionOf(request);
+      const recorder = question ? this.questionRecorder(record, requestId, question) : undefined;
       return new Promise((resolve, reject) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -2685,6 +2798,7 @@ export class SessionSupervisor {
           // pi closed the dialog itself (MCP sign-in aborts its "paste the URL" input once the
           // browser callback arrives), so the host has to take it down too.
           this.emitHostUiRequest(record, { kind: "dismiss", requestId });
+          recorder?.closed({ type: "closed" });
         };
 
         opts?.signal?.addEventListener("abort", onAbort, { once: true });
@@ -2694,6 +2808,7 @@ export class SessionSupervisor {
           timeoutId = setTimeout(() => {
             cleanup();
             resolve(defaultValue);
+            recorder?.closed({ type: "closed" });
           }, timeoutMs);
         }
 
@@ -2701,11 +2816,13 @@ export class SessionSupervisor {
           resolve: (response) => {
             cleanup();
             resolve(parseResponse(response));
+            recorder?.closed(questionOutcome(response));
           },
           reject,
         });
 
-        this.emitHostUiRequest(record, createRequest(requestId));
+        this.emitHostUiRequest(record, request);
+        recorder?.asked();
       });
     };
 
@@ -2719,6 +2836,12 @@ export class SessionSupervisor {
             requestId,
             title,
             options,
+            ...((opts as { readonly quickAnswer?: unknown } | undefined)?.quickAnswer === true
+              ? { quickAnswer: true }
+              : {}),
+            ...((opts as { askUser?: unknown } | undefined)?.askUser === true
+              ? { askUser: true }
+              : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
           (response) =>
@@ -2875,17 +2998,36 @@ export class SessionSupervisor {
     return Boolean(session.extensionRunner?.getCommand(commandName));
   }
 
-  private async queuePrompt(
+  /**
+   * Hands one queued message to pi's own queue. A thread message goes only while pi is streaming:
+   * outside a turn pi would append it with no turn, so it waits in the app and
+   * startQueuedMessageWhenIdle starts it.
+   */
+  private async queueMessageWithPi(
     session: AgentSession,
-    text: string,
-    deliverAs: SessionMessageDeliveryMode,
-    images?: readonly {
-      readonly type: "image";
-      readonly data: string;
-      readonly mimeType: string;
-    }[],
+    message: SessionQueuedMessage,
   ): Promise<void> {
-    if (deliverAs === "steer") {
+    if (message.threadMessage) {
+      if (!session.isStreaming) return;
+      await session.sendCustomMessage(threadCustomMessage(message.text, message.threadMessage), {
+        deliverAs: message.mode,
+      });
+      return;
+    }
+    const images = message.attachments?.flatMap(
+      (attachment: NonNullable<SessionQueuedMessage["attachments"]>[number]) =>
+        attachment.kind === "image"
+          ? [
+              {
+                type: "image" as const,
+                data: attachment.data,
+                mimeType: attachment.mimeType,
+              },
+            ]
+          : [],
+    );
+    const text = injectFileAttachmentPreamble(message.text, message.attachments);
+    if (message.mode === "steer") {
       await session.steer(text, images ? [...images] : undefined);
       return;
     }
@@ -2924,6 +3066,80 @@ export class SessionSupervisor {
       return;
     }
     await emitModelSelect.call(session, model, previousModel, "set");
+  }
+
+  /**
+   * Writes a question's record: the answer always settles first, and a failed write is only
+   * logged, so it can never block the answer.
+   */
+  private questionRecorder(
+    record: ManagedSessionRecord,
+    requestId: string,
+    question: QuestionRecordQuestion,
+  ): { asked(): void; closed(outcome: QuestionRecordOutcome): void } {
+    const manager = this.requireSession(record).sessionManager;
+    let askedAt = nowIso();
+    let recorded = false;
+    return {
+      asked: () => {
+        try {
+          askedAt =
+            this.recordQuestion(record, manager, requestId, question, askedAt, undefined) ??
+            askedAt;
+          recorded = true;
+        } catch (error) {
+          console.warn("[pi-sdk-driver] question record failed:", error);
+        }
+      },
+      closed: (outcome) => {
+        if (!recorded) return;
+        try {
+          this.recordQuestion(record, manager, requestId, question, askedAt, outcome);
+        } catch (error) {
+          console.warn("[pi-sdk-driver] question record failed:", error);
+        }
+      },
+    };
+  }
+
+  /** Writes one half of a question's record to the session that asked, and shows it live. */
+  private recordQuestion(
+    record: ManagedSessionRecord,
+    manager: SessionManager,
+    requestId: string,
+    question: QuestionRecordQuestion,
+    askedAt: string,
+    outcome: QuestionRecordOutcome | undefined,
+  ): string | undefined {
+    if (record.closed) return undefined;
+    const entryId = manager.appendCustomEntry(
+      QUESTION_RECORD_CUSTOM_TYPE,
+      outcome ? { requestId, outcome } : { requestId, question },
+    );
+    void this.catalogs.sessions
+      .setQuestionOpen(record.ref, requestId, outcome === undefined)
+      .catch((error: unknown) => console.warn("[pi-sdk-driver] question mark failed:", error));
+    // The asked entry's own time is the item's place in the transcript, live and reloaded.
+    const entryTime = outcome ? undefined : manager.getEntry(entryId)?.timestamp;
+    const createdAt = entryTime ?? askedAt;
+    if (record.session?.sessionManager !== manager) return entryTime;
+    this.queueDriverEvents(record, [
+      {
+        type: "transcriptItemAppended",
+        sessionRef: record.ref,
+        timestamp: nowIso(),
+        item: {
+          kind: "question",
+          id: `question:${requestId}`,
+          requestId,
+          createdAt,
+          question,
+          ...(outcome ? { outcome } : {}),
+        },
+        ...(record.runningRunId ? { runId: record.runningRunId } : {}),
+      },
+    ]);
+    return entryTime;
   }
 
   private emitHostUiRequest(
@@ -3230,6 +3446,8 @@ export class SessionSupervisor {
 
     switch (event.type) {
       case "agent_start":
+        // A turn that did not come through the gate (an extension's) withdraws a pending request.
+        this.abortQueuedStartWait(record);
         if (record.abortOnRunStart && record.session) {
           record.abortOnRunStart = false;
           record.session.abort().catch((error: unknown) => {
@@ -3254,6 +3472,28 @@ export class SessionSupervisor {
           const queuedMessage =
             takeStartingQueuedMessage(record, timestamp) ??
             reconcileQueuedMessagesForStartedUserMessage(record, event.message, timestamp);
+          if (queuedMessage) {
+            record.startedQueuedMessageIds.add(queuedMessage.id);
+            this.updatePreviewFromMessage(record, event.message);
+            return [
+              {
+                type: "queuedMessageStarted" as const,
+                sessionRef: record.ref,
+                timestamp,
+                message: queuedMessage,
+              },
+              sessionUpdatedEvent(record),
+            ];
+          }
+        }
+        if (event.type === "message_start" && event.message.role === "custom") {
+          const details =
+            event.message.customType === THREAD_MESSAGE_CUSTOM_TYPE
+              ? readThreadMessageDetails(event.message.details)
+              : undefined;
+          const queuedMessage = details
+            ? takeStartedThreadMessage(record, details.id, timestamp)
+            : undefined;
           if (queuedMessage) {
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
@@ -3538,7 +3778,7 @@ export class SessionSupervisor {
     }
     for (const listener of [...record.listeners]) {
       try {
-        await listener(event);
+        await listener(withCurrentQueue(record, event));
       } catch (error) {
         // Isolate listeners: one throwing must not skip the remaining ones or
         // reject the caller (which would poison the event queue).
@@ -4315,6 +4555,7 @@ function queuedMessageFromInput(
           attachments: input.attachments.map((attachment) => ({ ...attachment })),
         }
       : {}),
+    ...(input.threadMessage ? { threadMessage: input.threadMessage } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -4333,16 +4574,21 @@ function forgetDeliveredQueuedMessages(
   // pi holds only the messages before the first shell command; the rest wait in the app.
   const inPi = heldByPi(record.queuedMessages);
   const waiting = record.queuedMessages.slice(inPi.length);
-  const steers = inPi.filter((message) => message.mode === "steer");
-  const followUps = inPi.filter((message) => message.mode === "followUp");
+  // pi does not list queued custom messages, so a thread message counts as delivered only once
+  // pi announced its start (message_start, by id).
+  const plain = inPi.filter((message) => !message.threadMessage);
+  const steers = plain.filter((message) => message.mode === "steer");
+  const followUps = plain.filter((message) => message.mode === "followUp");
   const held = new Set([
     ...steers.slice(Math.max(0, steers.length - session.getSteeringMessages().length)),
     ...followUps.slice(Math.max(0, followUps.length - session.getFollowUpMessages().length)),
   ]);
+  const keeps = (message: SessionQueuedMessage) =>
+    message.threadMessage ? !record.startedQueuedMessageIds.has(message.id) : held.has(message);
   for (const message of inPi) {
-    if (!held.has(message)) record.startedQueuedMessageIds.add(message.id);
+    if (!keeps(message)) record.startedQueuedMessageIds.add(message.id);
   }
-  record.queuedMessages = [...inPi.filter((message) => held.has(message)), ...waiting];
+  record.queuedMessages = [...inPi.filter(keeps), ...waiting];
   return record.queuedMessages;
 }
 
@@ -4358,10 +4604,33 @@ function takeStartingQueuedMessage(
   timestamp: string,
 ): SessionQueuedMessage | undefined {
   const started = record.startingQueuedMessage;
-  if (!started) return undefined;
+  if (!started || started.threadMessage) return undefined;
   record.startingQueuedMessage = undefined;
   record.updatedAt = timestamp;
   return started;
+}
+
+/** pi announces a thread message's start by the id in its details. */
+function takeStartedThreadMessage(
+  record: ManagedSessionRecord,
+  id: string,
+  timestamp: string,
+): SessionQueuedMessage | undefined {
+  const starting = record.startingQueuedMessage;
+  if (starting?.threadMessage?.id === id) {
+    record.startingQueuedMessage = undefined;
+    record.updatedAt = timestamp;
+    return starting;
+  }
+  const queued = record.queuedMessages.find((message) => message.threadMessage?.id === id);
+  if (!queued) return undefined;
+  record.queuedMessages = record.queuedMessages.filter((message) => message !== queued);
+  record.updatedAt = timestamp;
+  return queued;
+}
+
+function threadCustomMessage(text: string, details: ThreadMessageDetails) {
+  return { customType: THREAD_MESSAGE_CUSTOM_TYPE, content: text, display: true, details };
 }
 
 function reconcileQueuedMessagesForStartedUserMessage(
@@ -4425,6 +4694,26 @@ function findCustomMessageEntryId(
     }
   }
   return undefined;
+}
+
+// The queue is read when the event is sent, not when it was built: a snapshot waiting in the
+// event queue must not undo a queue change sent after it.
+function withCurrentQueue(
+  record: ManagedSessionRecord,
+  event: SessionDriverEvent,
+): SessionDriverEvent {
+  if (
+    event.type !== "sessionUpdated" &&
+    event.type !== "runCompleted" &&
+    event.type !== "sessionOpened"
+  ) {
+    return event;
+  }
+  const { queuedMessages: _built, ...rest } = event.snapshot;
+  return {
+    ...event,
+    snapshot: { ...rest, ...snapshotQueuedMessages(record.queuedMessages) },
+  };
 }
 
 function sessionUpdatedEvent(record: ManagedSessionRecord): SessionDriverEvent {

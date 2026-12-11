@@ -199,6 +199,32 @@ export class JsonCatalogStore implements SessionFileCatalogStorage {
         else state.stoppedReplies[key] = replyId;
       });
     },
+    setQuestionOpen: async (
+      sessionRef: SessionRef,
+      requestId: string,
+      open: boolean,
+    ): Promise<void> => {
+      await this.mutateState((state) => {
+        const key = sessionKey(sessionRef);
+        const current = state.openQuestions[key]?.requestIds ?? [];
+        if (current.includes(requestId) === open) return false;
+        const next = open ? [...current, requestId] : current.filter((id) => id !== requestId);
+        if (next.length === 0) delete state.openQuestions[key];
+        else state.openQuestions[key] = { sessionRef: { ...sessionRef }, requestIds: next };
+      });
+    },
+    takeOpenQuestions: async (): Promise<{ sessionRef: SessionRef; requestIds: string[] }[]> => {
+      let taken: { sessionRef: SessionRef; requestIds: string[] }[] = [];
+      await this.mutateState((state) => {
+        taken = Object.values(state.openQuestions).map((entry) => ({
+          sessionRef: { ...entry.sessionRef },
+          requestIds: [...entry.requestIds],
+        }));
+        if (taken.length === 0) return false;
+        state.openQuestions = {};
+      });
+      return taken;
+    },
     deleteSession: async (sessionRef: SessionRef): Promise<void> => {
       await this.mutateState((state) => {
         const key = sessionKey(sessionRef);
@@ -235,7 +261,14 @@ export class JsonCatalogStore implements SessionFileCatalogStorage {
   ): Promise<void> {
     await this.mutateState((state) => {
       // Marks stay in state.stoppedReplies: a sync never sets, clears, or drops them.
-      const nextEntries = entries.map(entryWithoutStoppedReply);
+      // A sync never changes the stored status of a known thread either.
+      const storedStatus = new Map(
+        state.sessions.map((session) => [sessionKey(session.sessionRef), session.status]),
+      );
+      const nextEntries = entries.map(entryWithoutStoppedReply).map((entry) => {
+        const status = storedStatus.get(sessionKey(entry.sessionRef));
+        return status === undefined ? entry : { ...entry, status };
+      });
       const nextKeys = new Set(nextEntries.map((entry) => sessionKey(entry.sessionRef)));
 
       state.sessions = [
@@ -292,6 +325,11 @@ export class JsonCatalogStore implements SessionFileCatalogStorage {
   }
 
   private async mutateState(mutator: (state: CatalogFileState) => void | false): Promise<void> {
+    if (process.env.PI_GUI_PROCESS_ROLE === "runtime") {
+      throw new Error(
+        "The catalog may only be written by Electron's main process, not inside a runtime process.",
+      );
+    }
     const operation = this.coordinator.mutationQueue.then(async () => {
       this.clearStateCache();
       const nextState = await this.loadState();

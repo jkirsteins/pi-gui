@@ -44,7 +44,7 @@ function load(cwd: string) {
       setSessionName: (name: string) => {
         session.name = name;
       },
-      events: { emit: () => true },
+      events: { on: () => () => {}, emit: () => true },
       getSessionName: () => session.name,
       setModel: async () => true,
     },

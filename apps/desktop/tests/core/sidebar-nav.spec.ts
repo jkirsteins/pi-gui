@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
 import {
+  chooseThreadGrouping,
   createNamedThread,
+  createSessionViaIpc,
   getDesktopState,
   launchDesktop,
   makeUserDataDir,
@@ -25,6 +28,10 @@ async function launchWithThread(name: string, title: string) {
 
 function sidebarThreadRow(window: Page, title: string) {
   return window.locator(".sidebar .session-row", { hasText: title });
+}
+
+function activeThreadRows(window: Page) {
+  return window.locator(".sidebar .session-row--active");
 }
 
 test("sidebar shows only new thread, scheduled and settings", async () => {
@@ -100,6 +107,71 @@ test("clicking new thread from the scheduled view opens the new thread view", as
     await expect(window.getByTestId("scheduled-tasks-view")).toHaveCount(0);
     await expect(window.getByTestId("new-thread-logo")).toBeVisible();
     expect((await getDesktopState(window)).activeView).toBe("new-thread");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a non-thread view replaces an open thread", async () => {
+  const fixture = await createBacklogFixture();
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [fixture.alpha],
+  });
+  try {
+    await createSessionViaIpc(window, fixture.alpha, "Highlight thread");
+    const row = sidebarThreadRow(window, "Highlight thread");
+    const views: Array<[() => Promise<void>, string]> = [
+      [
+        () => window.getByRole("button", { name: "New thread", exact: true }).click(),
+        "new-thread-logo",
+      ],
+      [
+        () => window.getByRole("button", { name: "Scheduled", exact: true }).click(),
+        "scheduled-tasks-view",
+      ],
+      [() => window.getByTestId("sidebar-backlog").click(), "backlog-view"],
+    ];
+    for (const [openView, testId] of views) {
+      await row.locator(".session-row__select").click();
+      await expect(window.getByTestId("composer")).toBeVisible();
+      await expect(row).toHaveClass(/session-row--active/);
+      const { selectedSessionId } = await getDesktopState(window);
+      expect(selectedSessionId).toBeTruthy();
+      await openView();
+      await expect(window.getByTestId(testId)).toBeVisible();
+      await expect(activeThreadRows(window), testId).toHaveCount(0);
+      expect((await getDesktopState(window)).selectedSessionId, testId).toBe(selectedSessionId);
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the open thread row is highlighted again, in a folder group and when pinned", async () => {
+  const { harness, window } = await launchWithThread("sidebar-nav-rehighlight", "Seed thread");
+  try {
+    await chooseThreadGrouping(window, "workspace");
+    await createNamedThread(window, "Pinned thread");
+    await window.getByTestId("thread-header-menu").click();
+    await window.getByRole("button", { name: "Pin thread" }).click();
+    const pinnedRow = window
+      .locator('.sidebar [aria-label="Pinned threads"] .session-row')
+      .filter({ hasText: "Pinned thread" });
+    await expect(pinnedRow).toBeVisible();
+    await createNamedThread(window, "Folder thread");
+    const rows = [
+      window
+        .locator(".sidebar .workspace-group .session-list--history .session-row")
+        .filter({ hasText: "Folder thread" }),
+      pinnedRow,
+    ];
+    for (const row of rows) {
+      await window.getByRole("button", { name: "Scheduled", exact: true }).click();
+      await expect(window.getByTestId("scheduled-tasks-view")).toBeVisible();
+      await row.locator(".session-row__select").click();
+      await expect(row).toHaveClass(/session-row--active/);
+      await expect(activeThreadRows(window)).toHaveCount(1);
+    }
   } finally {
     await harness.close();
   }

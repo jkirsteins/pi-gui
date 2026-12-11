@@ -1,10 +1,10 @@
 ---
 id: TASK-204.5
 title: 'Responsive UI: instant sidebar and panel toggles'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T11:15:22Z'
-updated_date: '2026-12-07T11:33:48Z'
+updated_date: '2026-12-11T21:05:31Z'
 labels:
   - desktop
   - renderer
@@ -14,7 +14,7 @@ dependencies:
 references:
   - apps/desktop/src/app/use-desktop-commands.ts
   - apps/desktop/src/app/App.tsx
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: medium
 type: feature
 ordinal: 206000
@@ -34,3 +34,9 @@ Sidebar collapse (setSidebarCollapsed, use-desktop-commands.ts:184), folder-grou
 - [ ] #2 Toggle state still persists across restart, and a late snapshot does not revert a newer toggle
 - [ ] #3 The thread grouping switch in the sidebar changes at once (optimistic, rollback on failure); in TASK-204.2 it is pending-only
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: instant-sidebar-toggles
+<!-- SECTION:NOTES:END -->

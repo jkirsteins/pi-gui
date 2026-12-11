@@ -241,7 +241,17 @@ test("children nest under their parent; the archive tool archives idle own child
     ).toHaveCount(3);
     await selectSession(window, done.title);
     await expect(window.getByTestId("composer")).toHaveValue(childDraft);
-    expect(await getSelectedTranscript(window)).toEqual(history);
+    // The saved history is kept. "Resumed session" is a local marker of when this launch
+    // opened the session, so it depends on whether the restore or the selection opened it.
+    const saved = (t: typeof history) => ({
+      ...t,
+      transcript: t?.transcript.filter(
+        (item) => !(item.kind === "activity" && item.label === "Resumed session"),
+      ),
+    });
+    await expect
+      .poll(async () => saved(await getSelectedTranscript(window)))
+      .toEqual(saved(history));
     for (const other of otherChildren) {
       await selectSession(window, other.child.title);
       await expect(window.getByTestId("composer")).toHaveValue(other.draft);

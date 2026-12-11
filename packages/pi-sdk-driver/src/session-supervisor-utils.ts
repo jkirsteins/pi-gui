@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { THREAD_MESSAGE_CUSTOM_TYPE, readThreadMessageDetails } from "@pi-gui/session-driver";
 import {
   sessionEntryToContextMessages,
   type CustomEntry,
@@ -10,6 +11,9 @@ import type {
   ExtensionAction,
   ExtensionCard,
   ExtensionCardRow,
+  HostUiResponse,
+  QuestionRecordOutcome,
+  QuestionRecordQuestion,
   SessionAttachment,
   SessionConfig,
   SessionErrorInfo,
@@ -21,6 +25,7 @@ import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptItem,
   SessionTranscriptPin,
+  SessionTranscriptQuestion,
   SessionTranscriptShell,
   SessionRunOutcome,
   SessionUsageSnapshot,
@@ -29,6 +34,7 @@ import type {
 import {
   EXTENSION_CARD_CUSTOM_TYPE,
   EXTENSION_PIN_CUSTOM_TYPE,
+  QUESTION_RECORD_CUSTOM_TYPE,
   parseExtensionAction,
 } from "@pi-gui/session-driver";
 import type { SessionQueuedMessage } from "@pi-gui/session-driver/types";
@@ -67,7 +73,12 @@ export function lastRunOutcome(messages: readonly unknown[]): SessionRunOutcome 
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (!isRecord(message)) continue;
-    if (message.role === "user") unansweredUserMessage = true;
+    if (
+      message.role === "user" ||
+      (message.role === "custom" && message.customType === THREAD_MESSAGE_CUSTOM_TYPE)
+    ) {
+      unansweredUserMessage = true;
+    }
     if (message.role !== "assistant") continue;
     if (unansweredUserMessage) return "incomplete";
     switch (message.stopReason) {
@@ -119,6 +130,26 @@ export function sessionRunOutcome(source: {
   return !branch || newestReplyEntryId(branch) === source.stoppedReplyId ? "stopped" : outcome;
 }
 
+/** The `queuedMessages` field of a snapshot: copies, and absent when the queue is empty. */
+export function snapshotQueuedMessages(messages: readonly SessionQueuedMessage[]): {
+  queuedMessages?: SessionQueuedMessage[];
+} {
+  return messages.length > 0
+    ? {
+        queuedMessages: messages.map((message) => ({
+          ...message,
+          ...(message.attachments
+            ? {
+                attachments: message.attachments.map((attachment: SessionAttachment) => ({
+                  ...attachment,
+                })),
+              }
+            : {}),
+        })),
+      }
+    : {};
+}
+
 export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
   const outcome = source.session
     ? sessionRunOutcome({ session: source.session, stoppedReplyId: source.stoppedReplyId })
@@ -135,20 +166,7 @@ export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
     ...(source.runningRunId !== undefined ? { runningRunId: source.runningRunId } : {}),
     ...(source.usage ? { usage: source.usage } : {}),
     ...(outcome ? { lastRunOutcome: outcome } : {}),
-    ...(source.queuedMessages.length > 0
-      ? {
-          queuedMessages: source.queuedMessages.map((message) => ({
-            ...message,
-            ...(message.attachments
-              ? {
-                  attachments: message.attachments.map((attachment: SessionAttachment) => ({
-                    ...attachment,
-                  })),
-                }
-              : {}),
-          })),
-        }
-      : {}),
+    ...snapshotQueuedMessages(source.queuedMessages),
   };
 }
 
@@ -348,7 +366,47 @@ type DisplaySource =
   | {
       readonly kind: "card";
       readonly item: SessionTranscriptCard | SessionTranscriptCustomMessage;
-    };
+    }
+  | { readonly kind: "question"; readonly entry: CustomEntry };
+
+/** How a question ended, from the response the host sent. */
+export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome {
+  if ("value" in response) return { type: "picked", option: response.value };
+  if ("confirmed" in response) {
+    return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
+  }
+  return { type: "closed" };
+}
+
+export function isQuestionRecordEntry(entry: { readonly type: string }): entry is CustomEntry {
+  return (
+    entry.type === "custom" &&
+    (entry as Partial<CustomEntry>).customType === QUESTION_RECORD_CUSTOM_TYPE
+  );
+}
+
+/** Rebuilds a saved question from its known fields only. */
+function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | undefined {
+  if (!isRecord(value) || typeof value.title !== "string") return undefined;
+  if (value.kind === "select") {
+    const { options } = value;
+    return Array.isArray(options) && options.every((option) => typeof option === "string")
+      ? { kind: "select", title: value.title, options: [...(options as string[])] }
+      : undefined;
+  }
+  if (value.kind === "confirm" && typeof value.message === "string") {
+    return { kind: "confirm", title: value.title, message: value.message };
+  }
+  return undefined;
+}
+
+function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.type === "picked") {
+    return typeof value.option === "string" ? { type: "picked", option: value.option } : undefined;
+  }
+  return value.type === "closed" ? { type: "closed" } : undefined;
+}
 
 export function transcriptFromMessages(
   messages: readonly unknown[],
@@ -367,11 +425,19 @@ export function transcriptFromMessages(
 export function transcriptFromSession(
   sessionManager: Pick<SessionManager, "buildContextEntries" | "getBranch">,
   fallbackTimestamp = nowIso(),
+  openQuestionIds: ReadonlySet<string> = new Set(),
 ): SessionTranscriptItem[] {
-  return [
-    ...transcriptFromSources(displaySourcesFromSession(sessionManager), fallbackTimestamp),
-    ...pinsFromBranch(sessionManager.getBranch()),
-  ];
+  const transcript = transcriptFromSources(
+    displaySourcesFromSession(sessionManager),
+    fallbackTimestamp,
+  );
+  // A question with no recorded outcome that is not open ended without one (the app quit).
+  for (const [index, item] of transcript.entries()) {
+    if (item.kind === "question" && !item.outcome && !openQuestionIds.has(item.requestId)) {
+      transcript[index] = { ...item, outcome: { type: "closed" } };
+    }
+  }
+  return [...transcript, ...pinsFromBranch(sessionManager.getBranch())];
 }
 
 function transcriptFromSources(
@@ -381,8 +447,37 @@ function transcriptFromSources(
   const transcript: SessionTranscriptItem[] = [];
   const toolIndexByCallId = new Map<string, number>();
   const cardIndexById = new Map<string, number>();
+  const questionIndexByRequestId = new Map<string, number>();
 
   for (const [index, source] of sources.entries()) {
+    if (source.kind === "question") {
+      const { entry } = source;
+      const data: unknown = entry.data;
+      if (!isRecord(data) || typeof data.requestId !== "string" || !data.requestId) continue;
+      const existing = questionIndexByRequestId.get(data.requestId);
+      if (existing === undefined) {
+        const question = parseQuestionRecordQuestion(data.question);
+        if (!question) continue;
+        const outcome = parseQuestionRecordOutcome(data.outcome);
+        questionIndexByRequestId.set(data.requestId, transcript.length);
+        const item: SessionTranscriptQuestion = {
+          kind: "question",
+          id: `question:${data.requestId}`,
+          requestId: data.requestId,
+          createdAt: entry.timestamp || fallbackTimestamp,
+          question,
+          ...(outcome ? { outcome } : {}),
+        };
+        transcript.push(item);
+      } else {
+        const outcome = parseQuestionRecordOutcome(data.outcome);
+        if (outcome) {
+          const item = transcript[existing] as SessionTranscriptQuestion;
+          transcript[existing] = { ...item, outcome };
+        }
+      }
+      continue;
+    }
     if (source.kind === "card") {
       const { item } = source;
       // A keyed card (or a pin's error row) stays where it first appeared and shows its latest write.
@@ -496,12 +591,17 @@ export function customMessageTranscriptItem(
   if (message.role !== "custom" || message.display !== true) return undefined;
   const text = messageText(message);
   if (!text) return undefined;
+  const threadMessage =
+    message.customType === THREAD_MESSAGE_CUSTOM_TYPE
+      ? readThreadMessageDetails(message.details)
+      : undefined;
   return {
     kind: "custom",
     id,
     createdAt,
     customType: typeof message.customType === "string" ? message.customType : "custom",
     text,
+    ...(threadMessage ? { threadMessage } : {}),
   };
 }
 
@@ -529,6 +629,7 @@ function displaySourcesFromSession(
     if (isExtensionCardEntry(entry)) {
       return [{ kind: "card", item: transcriptItemFromCardEntry(entry) }];
     }
+    if (isQuestionRecordEntry(entry)) return [{ kind: "question", entry }];
     // A pin is drawn above the composer; only a malformed one leaves a row where it was written.
     if (isExtensionPinEntry(entry)) {
       const item = transcriptItemFromPinEntry(entry);

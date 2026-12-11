@@ -12,7 +12,7 @@ labels:
 dependencies: []
 references:
   - apps/desktop/tests/helpers/electron-app.ts
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: low
 type: chore
 ordinal: 231000

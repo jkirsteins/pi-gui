@@ -16,7 +16,7 @@ references:
   - apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx
   - apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx
   - apps/desktop/src/features/scheduled-tasks/scheduled-tasks-view.tsx
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: medium
 type: enhancement
 ordinal: 209000

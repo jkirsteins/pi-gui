@@ -697,6 +697,8 @@ test("keeps a reopened virtualized long transcript stable", async () => {
     await expect(window.locator(".chat-header__title")).toHaveText(targetTitle);
     const reopenedFinalRow = window.locator(".timeline-item--assistant", { hasText: finalMarker });
 
+    // The transcript arrives once the thread's runtime process is ready.
+    await expect(reopenedFinalRow).toBeVisible();
     await expectNoTimelineCollapseWindow(window, preReopenBaseline);
     const baseline = await waitForStableVirtualizedBottom(window, reopenedFinalRow);
     await expectStableTimelineWindow(window, reopenedFinalRow, baseline);

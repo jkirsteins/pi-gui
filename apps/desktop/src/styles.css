@@ -1,8 +1,10 @@
 @import "./styles/tokens.css";
 @import "./styles/base.css";
 @import "./styles/sidebar.css";
+@import "./styles/project-runs.css";
 @import "./styles/actions.css";
 @import "./styles/topbar.css";
+@import "./styles/task-summary.css";
 @import "./styles/window-chrome.css";
 @import "./styles/model-selector-panel.css";
 @import "./styles/context-meter.css";
@@ -13,6 +15,8 @@
 @import "./styles/extension-views.css";
 @import "./styles/timeline.css";
 @import "./styles/scheduled-tasks.css";
+@import "./styles/workflows.css";
+@import "./styles/runtime-status.css";
 @import "./styles/backlog.css";
 @import "./styles/thread-switch.css";
 @import "./styles/command-palette.css";

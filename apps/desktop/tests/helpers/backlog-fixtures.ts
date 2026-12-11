@@ -170,6 +170,8 @@ export interface LaunchBacklogOptions {
   readonly withoutCli?: boolean;
   /** Make the fake CLI exit 1 with this stderr text. */
   readonly failWith?: string;
+  /** Where the app logs each desktop notification it sends. */
+  readonly notificationLogPath?: string;
 }
 
 export async function launchBacklogFixture(
@@ -182,6 +184,7 @@ export async function launchBacklogFixture(
     initialWorkspaces: repositories,
     testMode: "background",
     scrubProviderEnv: true,
+    ...(options.notificationLogPath ? { notificationLogPath: options.notificationLogPath } : {}),
     envOverrides: {
       PATH: options.withoutCli
         ? [fixture.emptyBinDir, "/usr/bin", "/bin"].join(delimiter)

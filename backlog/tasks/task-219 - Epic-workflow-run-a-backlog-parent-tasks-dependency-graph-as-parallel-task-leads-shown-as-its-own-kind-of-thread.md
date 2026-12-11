@@ -3,9 +3,10 @@ id: TASK-219
 title: >-
   Epic workflow: run a backlog parent task's dependency graph as parallel task
   leads, shown as its own kind of thread
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T13:11:43Z'
+updated_date: '2026-12-09T11:46:49Z'
 labels:
   - lifecycle
   - orchestration
@@ -72,3 +73,11 @@ Suggested pilot: TASK-204 (Responsive UI) has 11 subtasks in 3 waves: 204.1, 204
 - [ ] #6 Ready PRs from the workflow are merged in dependency order, only after the user approves
 - [ ] #7 The scheduler's start and wait decisions are covered by deterministic tests
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-09: picked up as OpenSpec change `epic-workflow`. The user chose the Core scope as a minimal MVP with as few scenarios as feasible: runner, workflow thread and board (task leads and their workers nested under it), one epic plan card (graph, edge kinds design-dependency vs order-only, concurrency limit), and batched spec approvals (batch whatever is ready). Merges keep today's per-PR merge card. Split out: TASK-260 (opt-in auto-merge) and TASK-261 (experimental auto spec approval).
+
+2026-12-09: merged as PR #59 (merge commit ab55ad6a) at the user's explicit request. The last commit (c3617c7b, the port of the workflow tool to the separate runtime process) was not verified before the merge. Follow-up is in the backlog.
+<!-- SECTION:NOTES:END -->

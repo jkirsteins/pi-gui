@@ -7,6 +7,7 @@ import type {
   ExtensionViewCatalogChange,
 } from "./extension-views";
 import type { RuntimeSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
+import type { DesktopStateDelta } from "./desktop-state-delta";
 import type { ExtensionActionEffect, ExtensionActionRequest } from "./extension-actions";
 import type {
   NavigateSessionTreeOptions,
@@ -22,12 +23,19 @@ import type {
 } from "./backlog";
 import type { ClipboardImageRead } from "./composer-attachments";
 import type { DesktopEditorList } from "./editors";
+import type {
+  ProjectScriptCatalog,
+  ScriptRunOutputChunk,
+  ScriptRunOutputSnapshot,
+} from "./project-runs";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "./workbench";
 import type {
   TurnChangesInput,
   TurnChangesResult,
   GetReviewInput,
+  TaskChangesInput,
+  TaskChangesResult,
   ReviewResult,
   ReviewFileInput,
   ReviewFileResult,
@@ -45,6 +53,7 @@ import type {
   ForkThreadInput,
   ModelSettingsScopeMode,
   NotificationPreferences,
+  TurnSlotSettings,
   RemoveWorktreeInput,
   SendChildThreadFollowUpInput,
   SetChildSupervisionLoopInput,
@@ -214,6 +223,7 @@ export const desktopIpc = {
   extensionViewCatalogChanged: "pi-gui:extension-view-catalog-changed",
   stateRequest: "pi-gui:state-request",
   stateChanged: "pi-gui:state-changed",
+  stateResend: "pi-gui:state-resend",
   /** Renderer lag probe batches; registered only when the probe is on. */
   lagProbeBatch: "pi-gui:lag-probe-batch",
   getTaskWorkbenchTemplate: "pi-gui:get-task-workbench-template",
@@ -258,7 +268,16 @@ export const desktopIpc = {
   updateScheduledTask: "pi-gui:update-scheduled-task",
   deleteScheduledTask: "pi-gui:delete-scheduled-task",
   beginScheduledTaskInterview: "pi-gui:begin-scheduled-task-interview",
+  listProjectScripts: "pi-gui:list-project-scripts",
+  startScriptRun: "pi-gui:start-script-run",
+  stopScriptRun: "pi-gui:stop-script-run",
+  setScriptRunArchived: "pi-gui:set-script-run-archived",
+  selectScriptRun: "pi-gui:select-script-run",
+  setProjectScriptPinned: "pi-gui:set-project-script-pinned",
+  getScriptRunOutput: "pi-gui:get-script-run-output",
+  scriptRunOutput: "pi-gui:script-run-output",
   cancelCurrentRun: "pi-gui:cancel-current-run",
+  restartRuntime: "pi-gui:restart-runtime",
   setActiveView: "pi-gui:set-active-view",
   setSidebarCollapsed: "pi-gui:set-sidebar-collapsed",
   setThreadGrouping: "pi-gui:set-thread-grouping",
@@ -298,6 +317,8 @@ export const desktopIpc = {
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
+  setTurnSlotSettings: "pi-gui:set-turn-slot-settings",
+  resumeThreadTurn: "pi-gui:resume-thread-turn",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   terminalEnsurePanel: "pi-gui:terminal-ensure-panel",
@@ -323,7 +344,6 @@ export const desktopIpc = {
   watchBacklog: "pi-gui:watch-backlog",
   backlogChanged: "pi-gui:backlog-changed",
   pickComposerAttachments: "pi-gui:pick-composer-attachments",
-  readClipboardImage: "pi-gui:read-clipboard-image",
   addComposerAttachments: "pi-gui:add-composer-attachments",
   removeComposerAttachment: "pi-gui:remove-composer-attachment",
   editQueuedComposerMessage: "pi-gui:edit-queued-composer-message",
@@ -341,12 +361,14 @@ export const desktopIpc = {
   minimizeWindow: "pi-gui:minimize-window",
   closeWindow: "pi-gui:close-window",
   listWorkspaceFiles: "pi-gui:list-workspace-files",
+  getBaseSync: "pi-gui:get-base-sync",
   readWorkspaceFile: "pi-gui:read-workspace-file",
   revealWorkspaceFile: "pi-gui:reveal-workspace-file",
   getChangedFiles: "pi-gui:get-changed-files",
   getFileDiff: "pi-gui:get-file-diff",
   stageFile: "pi-gui:stage-file",
   getTurnChanges: "pi-gui:get-turn-changes",
+  getTaskChanges: "pi-gui:get-task-changes",
   getReview: "pi-gui:get-review",
   getReviewFile: "pi-gui:get-review-file",
   setReviewFileReviewed: "pi-gui:set-review-file-reviewed",
@@ -498,12 +520,15 @@ export function getSidePanelToggleShortcutLabel(platform: NodeJS.Platform): stri
   return platform === "darwin" ? "⌘⌥B" : "Ctrl+Alt+B";
 }
 
-// A state push leaves out the model catalog (`runtimeByWorkspace`) when it is unchanged
-// since the last push to that window; the window keeps the one it has.
-export type PiDesktopStatePush = Omit<DesktopAppState, "runtimeByWorkspace"> & {
-  readonly runtimeByWorkspace?: DesktopAppState["runtimeByWorkspace"];
-};
-export type PiDesktopStateListener = (state: PiDesktopStatePush) => void;
+export type PiDesktopStatePush =
+  | { readonly kind: "full"; readonly seq: number; readonly state: DesktopAppState }
+  | {
+      readonly kind: "delta";
+      readonly seq: number;
+      readonly baseSeq: number;
+      readonly delta: DesktopStateDelta;
+    };
+export type PiDesktopStateListener = (push: PiDesktopStatePush) => void;
 export type PiDesktopSelectedTranscriptListener = (
   payload: SelectedTranscriptRecord | SelectedTranscriptPatch | null,
 ) => void;
@@ -538,6 +563,17 @@ export type ChangedFilesResult =
       readonly state: "unavailable";
       readonly error: ChangedFilesError;
     };
+
+export interface BaseSyncStatus {
+  readonly base: string;
+  readonly upstream: string;
+  readonly ahead: number;
+  readonly behind: number;
+  /** Ms since epoch of the last successful fetch in this app run. */
+  readonly fetchedAt?: number;
+  /** Set only when this call fetched and the fetch failed. */
+  readonly fetchError?: string;
+}
 
 export interface WorkspaceFilePreview {
   readonly path: string;
@@ -849,6 +885,8 @@ export interface PiDesktopApi {
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
   onStateChanged(listener: PiDesktopStateListener): () => void;
+  /** Ask main for a full state push after a change that did not fit the last push. */
+  resendState(afterSeq: number): void;
   getSelectedTranscript(): Promise<SelectedTranscriptRecord | null>;
   onSelectedTranscriptChanged(listener: PiDesktopSelectedTranscriptListener): () => void;
   resendSelectedTranscript(): void;
@@ -890,7 +928,21 @@ export interface PiDesktopApi {
   updateScheduledTask(id: string, patch: UpdateScheduledTaskInput): Promise<DesktopAppState>;
   deleteScheduledTask(id: string): Promise<DesktopAppState>;
   beginScheduledTaskInterview(): Promise<DesktopAppState>;
+  listProjectScripts(workspaceId: string): Promise<ProjectScriptCatalog>;
+  startScriptRun(workspaceId: string, scriptId: string): Promise<DesktopAppState>;
+  stopScriptRun(runId: string): Promise<DesktopAppState>;
+  setScriptRunArchived(runId: string, archived: boolean): Promise<DesktopAppState>;
+  selectScriptRun(runId: string): Promise<DesktopAppState>;
+  setProjectScriptPinned(
+    workspaceId: string,
+    scriptId: string,
+    pinned: boolean,
+  ): Promise<ProjectScriptCatalog>;
+  getScriptRunOutput(runId: string): Promise<ScriptRunOutputSnapshot>;
+  onScriptRunOutput(listener: (chunk: ScriptRunOutputChunk) => void): () => void;
   cancelCurrentRun(): Promise<DesktopAppState>;
+  /** Restart pi for a busy thread's family, or Restart once the crash guard stopped restarts. */
+  restartRuntime(target: WorkspaceSessionTarget): Promise<void>;
   setActiveView(view: AppView): Promise<DesktopAppState>;
   setSidebarCollapsed(collapsed: boolean): Promise<DesktopAppState>;
   setThreadGrouping(grouping: ThreadGrouping): Promise<DesktopAppState>;
@@ -988,6 +1040,9 @@ export interface PiDesktopApi {
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState>;
+  /** Changes the fields given; main merges them onto its own settings and validates the result. */
+  setTurnSlotSettings(settings: Partial<TurnSlotSettings>): Promise<DesktopAppState>;
+  resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
   setThemePresetId(presetId: ThemePresetId): Promise<DesktopAppState>;
@@ -1026,7 +1081,6 @@ export interface PiDesktopApi {
     callback: (status: DesktopNotificationPermissionStatus) => void,
   ): () => void;
   pickComposerAttachments(): Promise<DesktopAppState>;
-  readClipboardImage(): ClipboardImageRead;
   addComposerAttachments(attachments: readonly ComposerAttachment[]): Promise<DesktopAppState>;
   removeComposerAttachment(attachmentId: string): Promise<DesktopAppState>;
   editQueuedComposerMessage(messageId: string, currentDraft?: string): Promise<DesktopAppState>;
@@ -1058,6 +1112,7 @@ export interface PiDesktopApi {
     workspaceId: string,
     options?: { readonly force?: boolean },
   ): Promise<string[]>;
+  getBaseSync(workspaceId: string, fetch: boolean): Promise<BaseSyncStatus | null>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
   revealWorkspaceFile(workspaceId: string, filePath: string): Promise<void>;
   getChangedFiles(workspaceId: string): Promise<ChangedFilesResult>;
@@ -1085,6 +1140,7 @@ export interface PiDesktopApi {
   watchBacklog(input: { readonly repositoryId: string | null }): Promise<void>;
   onBacklogChanged(listener: (event: BacklogChange) => void): () => void;
   getTurnChanges(input: TurnChangesInput): Promise<TurnChangesResult>;
+  getTaskChanges(input: TaskChangesInput): Promise<TaskChangesResult>;
   getReview(input: GetReviewInput): Promise<ReviewResult>;
   getReviewFile(input: ReviewFileInput): Promise<ReviewFileResult>;
   setReviewFileReviewed(input: SetReviewFileReviewedInput): Promise<SetReviewFileReviewedResult>;
@@ -1100,6 +1156,8 @@ export interface PiDesktopApi {
   /** The window came back to the foreground, so outside changes (edits, git) may need rereading. */
   onWindowFocused(listener: () => void): () => void;
   relaunchApplication(): Promise<void>;
+  /** Present only when the app runs with `PI_APP_TEST_RENDER_COUNTS=1`, for tests that count renders. */
+  renderCounts?: true;
   /** Present only when the app runs with `PI_GUI_LAG_PROBE=1`. */
   lagProbe?: {
     readonly enabled: true;

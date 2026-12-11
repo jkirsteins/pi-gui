@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from "react";
 import { useRenderSection } from "../../lib/lag-probe";
+import { useRenderCount } from "../../lib/render-counts";
+import { useStableProps } from "../../lib/stable-props";
 import type {
   DisplayTimelineItem,
   TimelineTranscriptItem,
@@ -55,12 +57,23 @@ interface ConversationTimelineProps {
   readonly onMcpCardAction?: RunMcpCardAction;
   readonly extensionToolLabels: ExtensionToolLabels;
   readonly scheduledOrigins?: ReadonlyMap<string, ScheduledTaskOrigin>;
+  readonly openableThreadIds?: ReadonlySet<string>;
+  readonly onOpenThread?: (threadId: string) => void;
   readonly workspacePath?: string;
   readonly annotations?: TranscriptAnnotations;
   readonly platform: NodeJS.Platform;
 }
 const NO_MARKERS: readonly AnnotationMarker[] = [];
-export function ConversationTimeline({
+
+/** App rebuilds its callbacks on every render; the body sees forwarders and re-renders only when data changes. */
+export function ConversationTimeline(props: ConversationTimelineProps) {
+  const viewport = useStableProps(props.viewport);
+  const threadSearch = useStableProps(props.threadSearch);
+  const stable = useStableProps({ ...props, viewport, threadSearch });
+  return <ConversationTimelineBody {...stable} />;
+}
+
+const ConversationTimelineBody = memo(function ConversationTimelineBody({
   transcript,
   running,
   isTranscriptLoading,
@@ -76,11 +89,14 @@ export function ConversationTimeline({
   onMcpCardAction,
   extensionToolLabels,
   scheduledOrigins,
+  openableThreadIds,
+  onOpenThread,
   workspacePath,
   annotations,
   platform,
 }: ConversationTimelineProps) {
   useRenderSection("render:timeline");
+  useRenderCount("timeline");
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const annotationSelection = useAnnotationSelection({
     paneRef: surfaceRef,
@@ -104,6 +120,19 @@ export function ConversationTimeline({
   const toggleToolCall = useCallback(
     (id: string) =>
       setExpandedToolCallIds((current) => {
+        const next = new Set(current);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      }),
+    [],
+  );
+  const [expandedThreadMessageIds, setExpandedThreadMessageIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const toggleThreadMessage = useCallback(
+    (id: string) =>
+      setExpandedThreadMessageIds((current) => {
         const next = new Set(current);
         if (next.has(id)) next.delete(id);
         else next.add(id);
@@ -180,6 +209,10 @@ export function ConversationTimeline({
                     generation={viewport.layoutGeneration}
                     expandedToolCallIds={expandedToolCallIds}
                     onToggleToolCall={toggleToolCall}
+                    expandedThreadMessageIds={expandedThreadMessageIds}
+                    onToggleThreadMessage={toggleThreadMessage}
+                    openableThreadIds={openableThreadIds}
+                    onOpenThread={onOpenThread}
                     onViewFileInDiff={onViewFileInDiff}
                     onOpenTurnChange={onOpenTurnChange}
                     sourceMessageIndex={renderedMessageIndexById.get(item.id)}
@@ -219,11 +252,16 @@ export function ConversationTimeline({
       </div>
     </ExtensionToolLabelsContext.Provider>
   );
-}
+});
 
 function TranscriptSkeleton() {
   return (
-    <div className="transcript-skeleton" data-testid="transcript-skeleton" aria-hidden="true">
+    <div
+      className="transcript-skeleton"
+      data-testid="transcript-skeleton"
+      role="status"
+      aria-label="Loading history..."
+    >
       <div className="transcript-skeleton__row transcript-skeleton__row--user">
         <span className="skeleton-line" style={{ width: "42%" }} />
       </div>
@@ -239,7 +277,6 @@ function TranscriptSkeleton() {
         <span className="skeleton-line" style={{ width: "80%" }} />
         <span className="skeleton-line" style={{ width: "72%" }} />
       </div>
-      <span className="sr-only">Loading transcript…</span>
     </div>
   );
 }
@@ -292,6 +329,10 @@ interface MeasuredTimelineItemProps {
   readonly generation: number;
   readonly expandedToolCallIds: ReadonlySet<string>;
   readonly onToggleToolCall: (callId: string) => void;
+  readonly expandedThreadMessageIds: ReadonlySet<string>;
+  readonly onToggleThreadMessage: (id: string) => void;
+  readonly openableThreadIds?: ReadonlySet<string>;
+  readonly onOpenThread?: (threadId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly onOpenTurnChange?: OpenTurnChange;
   readonly sourceMessageIndex?: number;
@@ -314,6 +355,10 @@ function MeasuredTimelineItemBase({
   generation,
   expandedToolCallIds,
   onToggleToolCall,
+  expandedThreadMessageIds,
+  onToggleThreadMessage,
+  openableThreadIds,
+  onOpenThread,
   onViewFileInDiff,
   onOpenTurnChange,
   sourceMessageIndex,
@@ -363,6 +408,10 @@ function MeasuredTimelineItemBase({
           item={item}
           expandedToolCallIds={expandedToolCallIds}
           onToggleToolCall={onToggleToolCall}
+          expandedThreadMessageIds={expandedThreadMessageIds}
+          onToggleThreadMessage={onToggleThreadMessage}
+          openableThreadIds={openableThreadIds}
+          onOpenThread={onOpenThread}
           onViewFileInDiff={onViewFileInDiff}
           onOpenTurnChange={onOpenTurnChange}
           sourceMessageIndex={sourceMessageIndex}
@@ -433,7 +482,11 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
     return true;
   }
   if (
-    (a.kind === "card" || a.kind === "custom" || a.kind === "shell" || a.kind === "mcp-card") &&
+    (a.kind === "card" ||
+      a.kind === "custom" ||
+      a.kind === "question" ||
+      a.kind === "shell" ||
+      a.kind === "mcp-card") &&
     a.kind === b.kind
   ) {
     return sameRowContent(a, b);
@@ -458,6 +511,10 @@ function areMeasuredTimelineItemPropsEqual(
     prev.onHeightChange === next.onHeightChange &&
     prev.expandedToolCallIds === next.expandedToolCallIds &&
     prev.onToggleToolCall === next.onToggleToolCall &&
+    prev.expandedThreadMessageIds === next.expandedThreadMessageIds &&
+    prev.onToggleThreadMessage === next.onToggleThreadMessage &&
+    prev.openableThreadIds === next.openableThreadIds &&
+    prev.onOpenThread === next.onOpenThread &&
     prev.onViewFileInDiff === next.onViewFileInDiff &&
     prev.onOpenTurnChange === next.onOpenTurnChange &&
     prev.sourceMessageIndex === next.sourceMessageIndex &&

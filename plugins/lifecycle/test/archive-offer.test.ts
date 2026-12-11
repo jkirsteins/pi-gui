@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { ARCHIVE_OPTION, ARCHIVE_QUESTION, KEEP_OPTION } from "../src/archive-offer.ts";
@@ -20,6 +28,9 @@ interface Thread {
   stage?: Stage;
   outcome?: "closed" | "completed";
   hasUI?: boolean;
+  summary?: string;
+  /** The lead runs a subtask of an epic workflow. */
+  workflowLead?: boolean;
 }
 
 function repo(): { primary: string; worktree: string } {
@@ -56,25 +67,44 @@ async function startThread(thread: Thread) {
       stage: thread.stage ?? "done",
       taskName: "Task",
       ...(thread.outcome ? { outcome: thread.outcome } : {}),
+      ...(thread.summary ? { summary: thread.summary } : {}),
     }),
   );
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-offer-gh-")));
+  const ghLog = join(bin, "calls.log");
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\necho "$@" >> "${ghLog}"\necho '{"number":99,"title":"From gh","url":"https://github.com/o/r/pull/99"}'\n`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
   const handlers = new Map<string, Handler[]>();
   const emit = async (event: string, payload: unknown, ctx: unknown) => {
     for (const handler of handlers.get(event) ?? []) await handler(payload, ctx);
   };
   const emitted: { channel: string; data: unknown }[] = [];
+  const bus = new Map<string, ((data: unknown) => void)[]>();
   const pi = {
     on: (name: string, handler: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: () => undefined,
     registerFlag: () => {},
-    getFlag: () => undefined,
+    getFlag: (name: string) =>
+      thread.workflowLead && name === "pi-gui-workflow-lead" ? "wf-1" : undefined,
     registerMcpServer: () => undefined,
     unregisterMcpServer: () => undefined,
     appendEntry: () => undefined,
     getSessionName: () => undefined,
     setSessionName: () => undefined,
-    events: { emit: (channel: string, data: unknown) => emitted.push({ channel, data }) },
+    events: {
+      on: (channel: string, listener: (data: unknown) => void) => {
+        bus.set(channel, [...(bus.get(channel) ?? []), listener]);
+        return () => {};
+      },
+      emit: (channel: string, data: unknown) => {
+        emitted.push({ channel, data });
+        for (const listener of bus.get(channel) ?? []) listener(data);
+      },
+    },
   };
   const cards: { question: string; options: string[]; answer: (value: Answer) => void }[] = [];
   const saved =
@@ -105,9 +135,17 @@ async function startThread(thread: Thread) {
     worktree,
     cards,
     emitted,
+    push: (data: unknown) => pi.events.emit("pi-gui:pull-requests", data),
+    ghCalls: () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim() : ""),
     settle: async (aborted = false) => {
-      await emit("agent_settled", { aborted }, ctx);
-      await new Promise((resolve) => setImmediate(resolve));
+      const oldPath = process.env.PATH;
+      process.env.PATH = `${bin}${delimiter}${oldPath}`;
+      try {
+        await emit("agent_settled", { aborted }, ctx);
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.env.PATH = oldPath;
+      }
     },
   };
 }
@@ -137,10 +175,15 @@ test("only a lead whose task is at Done is offered the archive", async () => {
     false,
     "outside a task worktree",
   );
+  assert.equal(
+    await offersAfterSettling({ role: "lead", workflowLead: true }),
+    false,
+    "a workflow lead at Done",
+  );
   const lead = await startThread({ role: "lead" });
   await lead.settle();
   assert.equal(lead.cards.length, 1);
-  assert.equal(lead.cards[0].question, ARCHIVE_QUESTION);
+  assert.equal(lead.cards[0].question.split("\n")[0], ARCHIVE_QUESTION);
   assert.deepEqual(lead.cards[0].options, [ARCHIVE_OPTION, KEEP_OPTION]);
 });
 
@@ -207,4 +250,34 @@ test("a lead whose task was closed without merging is offered the archive", asyn
   await new Promise((resolve) => setImmediate(resolve));
   await lead.settle();
   assert.equal(lead.cards.length, 1);
+});
+
+test("the archive card shows the pull request link and the summary", async () => {
+  const rest = (title: string) => title.split("\n").slice(1).join("\n").trim();
+  const merged = await startThread({ role: "lead", summary: "Merged it." });
+  merged.push({
+    sessionId: "lead-session",
+    pullRequests: [
+      { number: 9, url: "https://github.com/o/r/pull/9" },
+      { number: 21, url: "https://github.com/o/r/pull/21" },
+    ],
+  });
+  const closed = await startThread({ role: "lead", outcome: "closed", summary: "Dropped." });
+  closed.push({
+    sessionId: "lead-session",
+    pullRequests: [{ number: 21, url: "javascript:alert(1)" }],
+  });
+  const bare = await startThread({ role: "lead" });
+  for (const t of [merged, closed, bare]) await t.settle();
+
+  for (const t of [merged, closed, bare]) {
+    assert.equal(t.cards.length, 1);
+    assert.deepEqual(t.cards[0].options, ["Archive task", "Keep open"]);
+    assert.equal(t.ghCalls(), "");
+  }
+  const first = merged.cards[0].question;
+  assert.equal(first.split("\n")[0], "Task done. Archive this thread?");
+  assert.equal(rest(first), "[#21](https://github.com/o/r/pull/21)\n\nMerged it.");
+  assert.equal(rest(closed.cards[0].question), "Dropped.");
+  assert.equal(bare.cards[0].question, "Task done. Archive this thread?");
 });

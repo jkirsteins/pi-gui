@@ -19,14 +19,24 @@ export interface TaskState {
   change?: string;
   /** Fingerprint of the change's delta specs when the user approved the design. */
   approvedSpec?: string;
+  /** Why the lead reopened the approved spec. Shown on the next approval card, cleared when the user approves. */
+  reworkReason?: string;
   /** Only "plan" is written; anything else is a Spec task. */
   kind?: "plan";
   /** Set at done when the task ended without a merged pull request. */
   outcome?: "closed" | "completed";
+  /** Why the task ended without a merged pull request; set together with outcome. */
+  reason?: string;
   /** The user chose "Keep open" on the archive card; the card is not shown again. */
   archiveOffer?: "kept";
+  /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
+  backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
   mergeReady?: boolean;
+  /** The lead's recap for the merge and archive cards. */
+  summary?: string;
+  /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
+  autoMergeSent?: number;
 }
 export interface Checkout {
   /** Top folder of this checkout. */
@@ -41,6 +51,10 @@ const IGNORE_LINE = ".pi/task/";
 
 export function taskDir(root: string): string {
   return join(root, ".pi", "task");
+}
+
+export function checksPath(root: string): string {
+  return join(taskDir(root), "checks.json");
 }
 
 export function planPath(root: string): string {
@@ -71,10 +85,17 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.backlogTask === "string" ? { backlogTask: raw.backlogTask } : {}),
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
+      ...(typeof raw.reworkReason === "string" ? { reworkReason: raw.reworkReason } : {}),
       ...(raw.kind === "plan" ? { kind: "plan" as const } : {}),
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
+      ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
+      ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
+      ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+      ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0
+        ? { autoMergeSent: raw.autoMergeSent as number }
+        : {}),
     };
   } catch {
     return undefined;
@@ -87,13 +108,27 @@ export function readState(root: string): TaskState | undefined {
  * primary checkout gives no base, never the word "HEAD".
  */
 export function readBase(root: string, primaryBranch: string): string | undefined {
+  let raw: string | undefined;
   try {
-    const raw = JSON.parse(readFileSync(join(root, "openspec", "lifecycle.json"), "utf8")) as {
-      base?: unknown;
-    };
-    if (typeof raw.base === "string" && raw.base.trim()) return raw.base.trim();
+    raw = readFileSync(join(root, "openspec", "lifecycle.json"), "utf8");
   } catch {
     // No lifecycle file, or an unreadable one: fall back to the primary checkout's branch.
+  }
+  return baseFromLifecycle(raw, primaryBranch);
+}
+
+/** The pure part of {@link readBase}: `raw` is the text of `openspec/lifecycle.json`, if any. */
+export function baseFromLifecycle(
+  raw: string | undefined,
+  primaryBranch: string,
+): string | undefined {
+  if (raw !== undefined) {
+    try {
+      const parsed = JSON.parse(raw) as { base?: unknown } | null;
+      if (typeof parsed?.base === "string" && parsed.base.trim()) return parsed.base.trim();
+    } catch {
+      // An unparsable file: fall back to the primary checkout's branch.
+    }
   }
   const branch = primaryBranch.trim();
   return branch && branch !== "HEAD" ? branch : undefined;

@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 import { translate, type MessageKey, type Translate } from "../../i18n";
 import {
   BellIcon,
+  ClockIcon,
   ExtensionIcon,
   KeyboardIcon,
   ModelIcon,
   PlugIcon,
   SettingsIcon,
   SkillIcon,
+  SparkIcon,
   SunIcon,
 } from "../../ui/icons";
 
@@ -58,6 +60,15 @@ export const SETTINGS_SECTIONS = [
     needsWorkspace: false,
   },
   {
+    id: "turns",
+    titleKey: "settings.nav.turns",
+    groupKey: "settings.group.app",
+    icon: <ClockIcon />,
+    keywords: ["limit", "slots", "load", "pause", "cpu", "busy", "parallel", "concurrency"],
+    descriptionKey: "settings.section.turns.description",
+    needsWorkspace: false,
+  },
+  {
     id: "shortcuts",
     titleKey: "settings.nav.shortcuts",
     groupKey: "settings.group.app",
@@ -92,6 +103,32 @@ export const SETTINGS_SECTIONS = [
     keywords: ["mcp", "mcp.json", "model context protocol", "servers", "code mode", "codemode"],
     descriptionKey: "settings.section.mcp.description",
     needsWorkspace: true,
+  },
+  {
+    id: "experimental",
+    titleKey: "settings.nav.experimental",
+    groupKey: "settings.group.experimental",
+    icon: <SparkIcon />,
+    keywords: [
+      "experimental",
+      "approval",
+      "spec",
+      "scenarios",
+      "layout",
+      "two panes",
+      "folded",
+      "folder",
+      "collapsed",
+      "activity",
+      "quick",
+      "answers",
+      "sync",
+      "origin",
+      "ahead",
+      "behind",
+    ],
+    descriptionKey: "settings.section.experimental.description",
+    needsWorkspace: false,
   },
 ] as const satisfies readonly SettingsSectionDefinition[];
 

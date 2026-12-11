@@ -12,16 +12,19 @@ import {
 } from "../../contracts/scheduled-tasks";
 import { updateSnapshot, useDesktopAppState } from "./desktop-app-state";
 import { useStateActionRunner } from "./actions/use-desktop-actions";
+import { useNavigation } from "./actions/view-switch";
+import { ViewSwitchErrorAlert } from "./actions/view-switch-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
 import { buildFileWorkbenchContexts } from "./file-workbench-contexts";
 import { canTogglePrimarySidebar } from "./app-shell-utils";
 import { useDesktopCommands } from "./use-desktop-commands";
 import { useRunningLabel } from "../features/conversation/hooks/use-running-label";
 import { useTimelineViewport } from "../features/conversation/hooks/use-timeline-viewport";
-import { buildDisplayTimelineItems } from "../features/conversation/timeline-turns";
+import { useTimelineRows } from "../features/conversation/hooks/use-timeline-rows";
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
-import { ComposerPanel } from "../features/conversation/composer-panel";
+import { ComposerPanel, RuntimeStatusLine } from "../features/conversation/composer-panel";
+import { TaskSummary } from "../features/task-summary/task-summary";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
@@ -34,6 +37,7 @@ import { useExtensionViews } from "../features/extensions/use-extension-views";
 import { useExtensionCardActions } from "../features/extensions/use-extension-card-actions";
 import { useMcpCardActions } from "../features/mcp/use-mcp-card-actions";
 import { useSchemaSkewNotice } from "../features/conversation/use-schema-skew-notice";
+import { SchemaSkewNotice } from "../features/conversation/schema-skew-notice";
 import { useExtensionHostActions } from "../features/extensions/use-extension-host-actions";
 import { useExtensionToolLabels } from "../features/extensions/extension-tool-labels";
 import { useSidePanelTabHintsVisible } from "../features/workbench/side-panel-tab-hints";
@@ -43,6 +47,8 @@ import { useWorkbenchWidth } from "../features/workbench/use-workbench-width";
 import type { WorkspaceFileLine } from "../features/conversation/workspace-file-line";
 import { buildModelOptions } from "../features/conversation/composer-commands";
 import { getDesktopShortcutLabel } from "../../contracts/ipc";
+import { isQuestionDialog } from "../../contracts/question-dialogs";
+import { shownCards, type ThreadCard } from "../../contracts/workflow-cards";
 import { CommandPaletteSurface } from "../features/command-palette/command-palette-surface";
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
@@ -54,6 +60,7 @@ import {
   type ThreadListEntry,
 } from "../features/threads/thread-groups";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
+import { ScriptRunSurface } from "../features/project-runs/run-view";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
 import {
   loadThreadSwitcherOrder,
@@ -66,7 +73,9 @@ import { SidebarToggleButton } from "../features/threads/sidebar-toggle-button";
 import { OpenInEditorButton } from "../features/threads/open-in-editor-button";
 import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
+import { TurnWaitChip } from "../features/threads/turn-wait-chip";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
+import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
 import { EmptyCanvas } from "./empty-canvas";
 import { useBacklogIntegration } from "../features/backlog/use-backlog-integration";
@@ -82,6 +91,7 @@ import { useMcpOpenCard } from "../features/conversation/hooks/use-mcp-open-card
 import { useThreadSearch } from "../features/conversation/hooks/use-thread-search";
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
+import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
 import {
@@ -98,6 +108,7 @@ import { applyTheme, getActiveTheme, useActiveTheme } from "../ui/active-theme";
 import { deriveWorkspaceContext } from "./workspace-context";
 import { useTreeForkModals } from "../features/conversation/hooks/use-tree-fork-modals";
 import { useComposerDraftSync } from "../features/conversation/hooks/use-composer-draft-sync";
+import { useOpenableThreads } from "../features/conversation/hooks/use-openable-threads";
 import { useSessionComposer } from "../features/conversation/hooks/use-session-composer";
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
@@ -126,6 +137,8 @@ export default function App() {
   } | null>(null);
   const [scheduledEditor, setScheduledEditor] = useState<ScheduledEditorState | null>(null);
   const api = window.piApp;
+  const navigation = useNavigation(api, runStateAction);
+  const switchView = navigation.switchView;
 
   useEffect(() => {
     const piApi = window.piApp;
@@ -232,6 +245,7 @@ export default function App() {
     composerDraftRef,
     flushComposerDraft,
     flushComposerDraftAsync,
+    clearComposerDraftForSubmit,
   } = useComposerDraftSync({ api, snapshot, selectedSession: workbenchTarget });
   const extensionViews = useExtensionViews({ api, target: workbenchTarget });
   const workbench = useWorkbench({ api, target: workbenchTarget });
@@ -278,14 +292,18 @@ export default function App() {
       selectedSession.id,
       pins.timeline,
     );
-  }, [pins.timeline, selectedSession, selectedWorkspace, snapshot]);
+  }, [pins.timeline, selectedSession?.id, selectedWorkspace?.id, snapshot?.scheduledTasks]);
   const scheduledBinding = selectedSession
     ? nonCompletedBindingForSession(snapshot?.scheduledTasks ?? [], selectedSession.id)
     : undefined;
   const transcriptHydration = desktop.view.kind === "ready" ? desktop.view.transcript : undefined;
-  const transcriptFailed = transcriptHydration?.kind === "failed" ? transcriptHydration : null;
+  const transcriptFailed =
+    !desktop.selectionPending && transcriptHydration?.kind === "failed"
+      ? transcriptHydration
+      : null;
   const isTranscriptLoading =
-    Boolean(selectedSession) && !selectedTranscriptForSession && !transcriptFailed;
+    Boolean(selectedSession) &&
+    (desktop.selectionPending || (!selectedTranscriptForSession && !transcriptFailed));
   const selectedSessionRunning = selectedSession?.status === "running";
   const turnChanges = useTurnChanges({
     api,
@@ -293,15 +311,16 @@ export default function App() {
     running: selectedSessionRunning,
     workbench,
   });
-  const timelineRows = useMemo(
-    () =>
-      buildDisplayTimelineItems(pins.timeline, {
-        lastTurnRunning: selectedSessionRunning,
-        runningSince: selectedSessionRunning ? selectedSession?.runningSince : undefined,
-        turnChanges: turnChanges.turns,
-      }),
-    [pins.timeline, selectedSessionRunning, selectedSession?.runningSince, turnChanges.turns],
-  );
+  const selectedExtensionUi = selectedSession
+    ? snapshot?.sessionExtensionUiBySession[selectedSessionKey]
+    : undefined;
+  const timelineRows = useTimelineRows({
+    transcript: pins.timeline,
+    running: selectedSessionRunning,
+    runningSince: selectedSession?.runningSince,
+    turnChanges: turnChanges.turns,
+    dialogs: selectedExtensionUi?.pendingDialogs,
+  });
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
     rows: timelineRows,
@@ -321,9 +340,6 @@ export default function App() {
   const selectedSessionCommands = selectedSession
     ? (snapshot?.sessionCommandsBySession[selectedSessionKey] ?? [])
     : [];
-  const selectedExtensionUi = selectedSession
-    ? snapshot?.sessionExtensionUiBySession[selectedSessionKey]
-    : undefined;
   const selectedWorkspaceCommandCompatibility = selectedWorkspace
     ? (snapshot?.extensionCommandCompatibilityByWorkspace[selectedWorkspace.id] ?? [])
     : [];
@@ -360,10 +376,7 @@ export default function App() {
   const isSelectedExtensionDockExpanded =
     selectedExtensionUiInstance !== undefined &&
     dockExpandedBySession[selectedSessionKey] === selectedExtensionUiInstance;
-  const threadSidebarModel = useMemo(
-    () => (snapshot ? buildThreadSidebarModel(snapshot) : undefined),
-    [snapshot],
-  );
+  const threadSidebarModel = useThreadSidebarModel(snapshot);
   const threadSidebarModelRef = useRef(threadSidebarModel);
   threadSidebarModelRef.current = threadSidebarModel;
   const threadOnScreenKey = snapshot?.activeView === "threads" ? selectedSessionKey : "";
@@ -372,6 +385,7 @@ export default function App() {
   const selectThreadRef = useRef<(target: { workspaceId: string; sessionId: string }) => void>(
     () => {},
   );
+  const openable = useOpenableThreads(snapshot, selectThreadRef);
   useEffect(() => {
     // Opening a thread is use; sending always happens in the thread on screen.
     if (!threadOnScreenKey) return;
@@ -451,7 +465,6 @@ export default function App() {
     setComposerDraft,
     focusComposer,
   });
-
   const runMcpCardAction = useMcpCardActions(api, workbenchTarget);
   const mcp = useMcpOpenCard(activeTranscript, viewport.scrollToItem);
 
@@ -469,11 +482,7 @@ export default function App() {
     if (section) {
       setSettingsSection(section);
     }
-    void updateSnapshot(setSnapshot, () => api.setActiveView("settings")).catch(
-      (error: unknown) => {
-        console.error("[renderer] setActiveView failed", error);
-      },
-    );
+    switchView("settings");
   };
 
   const {
@@ -546,19 +555,11 @@ export default function App() {
     setSnapshot,
     updateSnapshot,
     runStateAction,
+    selectWorkspace: navigation.selectWorkspace,
   });
-  const openSelectedWorkspaceFolder = useCallback(() => {
-    if (!api || !selectedWorkspace) {
-      return;
-    }
-    void api.openWorkspaceInFinder(selectedWorkspace.id).catch((error: unknown) => {
-      console.error("[renderer] openWorkspaceInFinder failed", error);
-    });
-  }, [api, selectedWorkspace]);
   const openInEditor = useOpenInEditor({
     api,
     workspaceId: selectedWorkspace?.id,
-    onOpenFolder: openSelectedWorkspaceFolder,
   });
   const threadMenu = useThreadActions({
     api,
@@ -568,7 +569,6 @@ export default function App() {
     openScheduledEditor: setScheduledEditor,
     flushComposerDraft,
   });
-
   const newThread = useNewThreadController({
     api,
     snapshot,
@@ -578,6 +578,7 @@ export default function App() {
     visibleWorkspaces,
     selectedWorkspace,
     openSettings,
+    switchView,
     flushComposerDraft,
   });
 
@@ -605,6 +606,7 @@ export default function App() {
     setComposerDraft,
     composerDraftRef,
     flushComposerDraft,
+    clearComposerDraftForSubmit,
     composerRef,
     requiresModelSelection: selectedSessionModelOnboarding.requiresModelSelection,
     mcpSendBlocked: mcp.sendBlocked,
@@ -670,13 +672,6 @@ export default function App() {
   const primarySidebarToggleVisible = canTogglePrimarySidebar(snapshot?.activeView);
   const sidebarToggleShortcutLabel = api ? getDesktopShortcutLabel(api.platform, "B") : "";
 
-  const setActiveView = (view: AppView) => {
-    if (!api) return;
-    void updateSnapshot(setSnapshot, () => api.setActiveView(view)).catch((error: unknown) => {
-      console.error("[renderer] setActiveView failed", error);
-    });
-  };
-
   const openSkills = (workspaceId?: string) => {
     const nextWorkspaceId =
       workspaceId && rootWorkspaceOptions.some((workspace) => workspace.id === workspaceId)
@@ -685,7 +680,7 @@ export default function App() {
     if (nextWorkspaceId) {
       setSkillsWorkspaceId(nextWorkspaceId);
     }
-    setActiveView("skills");
+    switchView("skills");
   };
 
   const openExtensions = (workspaceId?: string) => {
@@ -696,7 +691,7 @@ export default function App() {
     if (nextWorkspaceId) {
       setExtensionsWorkspaceId(nextWorkspaceId);
     }
-    setActiveView("extensions");
+    switchView("extensions");
   };
 
   const selectedThreadTarget =
@@ -734,7 +729,7 @@ export default function App() {
     openSettings,
     openSkills,
     openExtensions,
-    setActiveView,
+    setActiveView: switchView,
   });
   const sidebarDrawer = useNarrowSidebarDrawer(
     primarySidebarToggleVisible && snapshot?.sidebarCollapsed === false,
@@ -757,16 +752,16 @@ export default function App() {
   }, [handlePastedClipboardImage, newThread]);
 
   useEffect(() => {
-    // The composer is keyed by session: focus only after its new node commits.
-    // An IPC completion can precede that commit and focus the outgoing node.
-    if (snapshot?.activeView !== "threads" || !selectedSessionKey) return;
+    // Keyed by session: focus after the new node commits, and once the inert pending state ends.
+    if (snapshot?.activeView !== "threads" || !selectedSessionKey || desktop.selectionPending)
+      return;
     if (!restoreTopmostDialogFocus()) composerRef.current?.focus();
-  }, [selectedSessionKey, snapshot?.activeView]);
+  }, [selectedSessionKey, snapshot?.activeView, desktop.selectionPending]);
 
   const backlog = useBacklogIntegration(api, snapshot, selectedWorkspace, selectedSession, {
     newThread,
     flushComposerDraft,
-    setActiveView,
+    setActiveView: switchView,
     openThread: (target) => selectThreadRef.current(target),
   });
 
@@ -826,9 +821,7 @@ export default function App() {
   };
 
   const handleTrySkill = (command: string) => {
-    void updateSnapshot(setSnapshot, () => api.setActiveView("threads")).catch((error: unknown) => {
-      console.error("[renderer] setActiveView failed", error);
-    });
+    switchView("threads");
     slashMenu.fillComposerFromSlash(command);
   };
 
@@ -839,24 +832,19 @@ export default function App() {
     viewport.savePosition();
     if (target.workspaceId === selectedWorkspace?.id && target.sessionId === selectedSession?.id)
       focusComposer();
-    void updateSnapshot(setSnapshot, () => api.selectSession(target)).catch((error: unknown) => {
-      console.error("[renderer] selectSession failed", error);
-    });
+    navigation.selectThread(target);
   };
   selectThreadRef.current = handleSelectSession;
 
   const handleRespondToExtensionDialog = (
+    card: ThreadCard,
     response:
       | { readonly requestId: string; readonly value: string }
       | { readonly requestId: string; readonly confirmed: boolean }
       | { readonly requestId: string; readonly cancelled: true },
   ) => {
-    if (!selectedWorkspace || !selectedSession) {
-      return;
-    }
-
     void updateSnapshot(setSnapshot, () =>
-      api.respondToHostUiRequest(selectedWorkspace.id, selectedSession.id, response),
+      api.respondToHostUiRequest(card.owner.workspaceId, card.owner.sessionId, response),
     )
       .then(() => {
         focusComposer();
@@ -865,10 +853,18 @@ export default function App() {
         console.error("[renderer] updateSnapshot failed", error);
       });
   };
+  const threadCardList =
+    snapshot && selectedWorkspace && selectedSession
+      ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
+      : [];
+  const firstQuestionCard = threadCardList.find((card) => isQuestionDialog(card.dialog));
   const extensionDialogs = {
-    dialogs: selectedExtensionUi?.pendingDialogs,
+    cards: threadCardList,
     onRespond: handleRespondToExtensionDialog,
-    canReply: selectedSession?.status === "running",
+    canReply:
+      selectedSession?.status === "running" &&
+      firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&
+      firstQuestionCard?.owner.sessionId === selectedSession?.id,
   };
 
   const handleToggleExtensionDock = () => {
@@ -967,7 +963,7 @@ export default function App() {
         <SecondarySurfaces
           api={api}
           snapshot={snapshot}
-          setSnapshot={setSnapshot}
+          {...{ setSnapshot, runStateAction }}
           activeView={secondarySurfaceView}
           rootWorkspaceOptions={rootWorkspaceOptions}
           settingsSection={settingsSection}
@@ -978,10 +974,11 @@ export default function App() {
           onSelectSkillsWorkspace={setSkillsWorkspaceId}
           extensionsWorkspaceId={extensionsWorkspaceId}
           onSelectExtensionsWorkspace={setExtensionsWorkspaceId}
-          onBack={() => setActiveView("threads")}
-          onSelectView={setActiveView}
+          onBack={() => switchView("threads")}
+          onSelectView={switchView}
           onTrySkill={handleTrySkill}
         />
+        <ViewSwitchErrorAlert />
         {commandPalette}
       </>
     );
@@ -1002,6 +999,8 @@ export default function App() {
       {!snapshot.sidebarCollapsed ? (
         <Sidebar
           activeView={snapshot.activeView}
+          selectedRunId={snapshot.selectedRunId}
+          scriptRuns={snapshot.scriptRuns}
           selectedWorkspace={selectedWorkspace}
           selectedSession={selectedSession}
           visibleWorkspaces={visibleWorkspaces}
@@ -1022,7 +1021,7 @@ export default function App() {
               workspaceId ?? selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id,
             ),
           )}
-          onSetActiveView={setActiveView}
+          onSetActiveView={switchView}
           backlog={{ ...backlog.sidebar, openTask: sidebarDrawer.thenDismiss(backlog.openTask) }}
           onOpenSkills={openSkills}
           onOpenSettings={openSettings}
@@ -1047,15 +1046,18 @@ export default function App() {
           panelAvailable={sidePanelAvailable}
           panelVisible={sidePanelVisible}
           editorControl={
-            selectedWorkspace ? (
-              <OpenInEditorButton state={openInEditor} onOpenFolder={openSelectedWorkspaceFolder} />
-            ) : undefined
+            selectedWorkspace ? <OpenInEditorButton state={openInEditor} /> : undefined
           }
           onTogglePanel={commands.toggleSidePanel}
           sessionTitle={
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
+          <TurnWaitChip
+            session={snapshot.activeView === "threads" ? selectedSession : undefined}
+            workspaceId={selectedWorkspace?.id}
+            {...{ api, runStateAction }}
+          />
           {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions
@@ -1066,6 +1068,15 @@ export default function App() {
               threadMenu={threadMenu}
             />
           ) : null}
+          <TaskSummary
+            snapshot={snapshot}
+            selectedWorkspace={selectedWorkspace}
+            selectedWorktree={selectedWorktree}
+            session={selectedSession}
+            transcript={activeTranscript}
+            api={api}
+            workbench={workbench}
+          />
         </Topbar>
         {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
           <ChatHeaderActionError
@@ -1094,6 +1105,8 @@ export default function App() {
         <>
           {snapshot.activeView === "backlog" ? (
             backlog.view
+          ) : snapshot.activeView === "run" ? (
+            <ScriptRunSurface snapshot={snapshot} api={api} runStateAction={runStateAction} />
           ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}
@@ -1170,26 +1183,9 @@ export default function App() {
               <section className="canvas canvas--thread">
                 <div className="conversation conversation--thread">
                   {schemaSkew.visible ? (
-                    <div
-                      className="schema-skew-notice"
-                      role="status"
-                      data-testid="schema-skew-notice"
-                    >
-                      <span className="schema-skew-notice__text">
-                        This session was written by a newer version of pi — some content may not
-                        display. Update pi-gui (or open it with the pi CLI) to see everything.
-                      </span>
-                      <button
-                        type="button"
-                        className="schema-skew-notice__dismiss"
-                        aria-label="Dismiss notice"
-                        onClick={() => schemaSkew.dismiss(selectedSessionKey)}
-                      >
-                        Dismiss
-                      </button>
-                    </div>
+                    <SchemaSkewNotice onDismiss={() => schemaSkew.dismiss(selectedSessionKey)} />
                   ) : null}
-
+                  <WorkflowPane snapshot={snapshot} onOpen={handleSelectSession} />
                   <ConversationTimeline
                     key={selectedSessionKey}
                     transcript={pins.timeline}
@@ -1210,6 +1206,8 @@ export default function App() {
                       selectedSession.status === "running" ? undefined : openForkModal
                     }
                     scheduledOrigins={scheduledOrigins}
+                    openableThreadIds={openable.openableThreadIds}
+                    onOpenThread={openable.openThread}
                     annotations={transcriptAnnotations}
                     platform={api?.platform ?? "linux"}
                   />
@@ -1221,9 +1219,11 @@ export default function App() {
                   onOpen={() => setScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })}
                 />
               ) : null}
+              <RuntimeStatusLine ws={selectedWorkspace.id} session={selectedSession} api={api} />
               <ComposerPanel
                 key={selectedSessionKey}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
+                loadingThread={desktop.selectionPending}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
                 attachments={composerAttachments}
@@ -1433,6 +1433,7 @@ export default function App() {
       {threadSwitcher.state?.overlayVisible ? (
         <ThreadSwitcher state={threadSwitcher.state} onChoose={threadSwitcher.choose} />
       ) : null}
+      <ViewSwitchErrorAlert />
       {commandPalette}
     </div>
   );

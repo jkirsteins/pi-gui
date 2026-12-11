@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
 import type { SessionMessageInput } from "@pi-gui/session-driver";
 import {
   createNamedThread,
@@ -14,6 +14,7 @@ import {
   waitForTimelineLayout,
   waitForWorkspaceByPath,
   writeProjectExtension,
+  withDesktopClipboard,
 } from "../helpers/electron-app";
 import { appendMessagesToSessionFile, sessionFilePathFromCatalog } from "../helpers/session-file";
 import { formatAnnotatedPrompt } from "../../src/features/conversation/annotations/annotation-prompt";
@@ -102,16 +103,28 @@ test("adds transcript selections to chat with comments and sends them before the
       (_electron, input) => {
         const { createRequire } = process.getBuiltinModule("module");
         const load = createRequire(input.entry);
-        const { PiSdkDriver: Driver } = load("@pi-gui/pi-sdk-driver") as {
-          PiSdkDriver: typeof PiSdkDriver;
+        const { RuntimeClient: Client } = load("@pi-gui/pi-sdk-driver") as {
+          RuntimeClient: typeof RuntimeClient;
         };
+        // Threads run in runtime processes now, so a request main sends is patched at its client.
+        const patches: Record<string, (params: unknown[]) => Promise<unknown>> = {};
+        const forwardRequest = Client.prototype.request;
+        Client.prototype.request = function (this: unknown, method, params, options) {
+          const patch = patches[method];
+          return patch
+            ? patch([...(params ?? [])])
+            : forwardRequest.call(this as RuntimeClient, method, params, options);
+        } as typeof forwardRequest;
         const sent: SessionMessageInput[] = [];
         const hooks = globalThis as {
           __annotationSends?: SessionMessageInput[];
           __failNextAnnotationSend?: boolean;
         };
         hooks.__annotationSends = sent;
-        Driver.prototype.sendUserMessage = async function (_ref, message) {
+        patches.sendUserMessage = async function ([_ref, message]: [
+          SessionRef,
+          SessionMessageInput,
+        ]) {
           if (hooks.__failNextAnnotationSend) {
             hooks.__failNextAnnotationSend = false;
             throw new Error("Simulated send failure");
@@ -315,17 +328,19 @@ test("copies a transcript selection from the button beside Add to Chat", async (
   try {
     const page = await harness.firstWindow();
     await expect(page.locator(".timeline-item--assistant").last()).toContainText("TN stamps");
-    await harness.electronApp.evaluate(({ clipboard }) => clipboard.writeText(""));
+    await withDesktopClipboard(async () => {
+      await harness.electronApp.evaluate(({ clipboard }) => clipboard.writeText(""));
 
-    await dragSelect(page, "official admission record");
-    const copy = page.getByTestId("copy-selection");
-    await expect(copy).toContainText("Copy");
-    await expect(page.getByTestId("add-to-chat")).toBeVisible();
-    await copy.click();
-    await expect(copy).toContainText("Copied");
-    await expect
-      .poll(() => harness.electronApp.evaluate(({ clipboard }) => clipboard.readText()))
-      .toBe("official admission record");
+      await dragSelect(page, "official admission record");
+      const copy = page.getByTestId("copy-selection");
+      await expect(copy).toContainText("Copy");
+      await expect(page.getByTestId("add-to-chat")).toBeVisible();
+      await copy.click();
+      await expect(copy).toContainText("Copied");
+      await expect
+        .poll(() => harness.electronApp.evaluate(({ clipboard }) => clipboard.readText()))
+        .toBe("official admission record");
+    });
 
     // Copying keeps the selection and adds nothing; Add to Chat still works on it.
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(
@@ -495,9 +510,12 @@ test("a drag past the end of a streaming reply skips the Working line", async ()
     await expect(page.getByTestId("add-to-chat")).toBeVisible();
     // A native copy of the selection leaves the status line out. (It still takes the Fork and
     // popover button labels, as any drag past the last row does.)
-    await harness.electronApp.evaluate(({ clipboard }) => clipboard.writeText(""));
-    await page.evaluate(() => document.execCommand("copy"));
-    const copied = await harness.electronApp.evaluate(({ clipboard }) => clipboard.readText());
+    let copied = "";
+    await withDesktopClipboard(async () => {
+      await harness.electronApp.evaluate(({ clipboard }) => clipboard.writeText(""));
+      await page.evaluate(() => document.execCommand("copy"));
+      copied = await harness.electronApp.evaluate(({ clipboard }) => clipboard.readText());
+    });
     expect(copied).toContain(STREAMING_REPLY);
     expect(copied).not.toContain("Working");
     await page.getByTestId("add-to-chat").click();

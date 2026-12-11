@@ -96,18 +96,6 @@ Why: leads of parallel tasks must hand work to each other directly, not through 
 - **THEN** the tool result's status is "queued", `queued-composer-editing` is still visible, the receiver's composer still holds "Queued note 2W edited", the row being edited still reads "Queued note 2W", and a second queued row holds "Hand-over 6R"
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a message to a running sibling leaves its queued edit alone"`
 
-### Requirement: Messages within the caller's own worktree are unchanged
-
-A message to a thread in the caller's own worktree SHALL be delivered as before this change: through the receiver's composer path, exactly as written, with no origin header.
-
-Why: parent, child and same-worktree messaging are out of scope and work today. Keeping them on their path means this change cannot break them.
-
-#### Scenario: A message within the caller's own worktree is unchanged
-
-- **WHEN** worktree A holds a sender thread and a receiver thread, and the sender's agent lists threads and calls `send_message_to_thread` with the receiver's id as listed (relationship `workspace`) and the message "Same worktree hello."
-- **THEN** the tool result has no error, the receiver's model receives a user message exactly equal to "Same worktree hello.", the receiver's transcript shows "Same worktree hello.", and the receiver's timeline has no `message-project-origin` element
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a message within the caller's own worktree is unchanged"`
-
 ### Requirement: A message from a sibling worktree names the sending thread
 
 Such a message SHALL start with the app-written origin header extended with ` titled "<sender title>"`. The receiver's timeline and queued row SHALL show "From thread <sender title>" instead, and the receiver SHALL be able to reply to the header's thread id.
@@ -155,3 +143,28 @@ Why: cross-project behaviour is out of scope; this change only shares its header
 - **WHEN** an agent messages a thread in another project
 - **THEN** the receiver's model receives the header without a `titled` part, and the receiver's timeline shows "From project <sender project>"
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:cross-project-thread-messages --grep "an agent messages a thread in another project, which shows where it came from"`
+
+### Requirement: A message within the caller's own worktree names the sending thread
+
+A message to a thread listed as `child` or `workspace` SHALL be delivered as a thread message, like a message to any other thread. Its content SHALL start with the origin header with the sender's project, `<workspaceId>:<sessionId>` id and title. The receiver SHALL be able to reply to that id.
+
+Why: the receiving model must know that a parent's or a worker's message came from another thread and not from the user.
+
+#### Scenario: A parent and its child message each other with the origin header
+
+- **WHEN** a thread titled "Parent 3P" in worktree A creates a child with `create_child_thread`, sends the child "Child task 4D" with `send_message_to_thread` to the child thread id that `list_threads` shows, and the child then sends "Child report 5E" to the thread id in the header it received
+- **THEN** both sends have no error, and a model request of the child session holds a user message exactly equal to `[Message from project "<project>" in thread "<A workspaceId>:<parent sessionId>" titled "Parent 3P"]`, a blank line and "Child task 4D"
+- **AND** a model request of the parent session holds a user message exactly equal to `[Message from project "<project>" in thread "<child workspaceId>:<child sessionId>" titled "<child title>"]`, a blank line and "Child report 5E", where the child title is the child's title when it sent
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a parent and its child message each other with the origin header"`
+
+### Requirement: A message within the caller's own worktree leaves the receiver's draft alone
+
+A message to a thread listed as `workspace` SHALL NOT change the receiver's composer draft.
+
+Why: the user may be typing in a lead while its worker reports to it, and the old path deleted the draft.
+
+#### Scenario: A message within the caller's own worktree keeps the receiver's draft
+
+- **WHEN** worktree A holds a sender thread and a receiver thread whose composer holds the unsent draft "Half-typed note 3L", and the sender's agent calls `send_message_to_thread` with the receiver's id as listed (relationship `workspace`) and the message "Same worktree hello 3M"
+- **THEN** the tool result has no error, a model request of the receiver session ends with a user message that ends with "Same worktree hello 3M", and the receiver's composer still holds exactly "Half-typed note 3L"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a message within the caller's own worktree keeps the receiver's draft"`

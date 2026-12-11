@@ -14,10 +14,11 @@ import {
 } from "electron";
 import {
   BUNDLED_CLAUDE_BRIDGE_NAME,
-  bundledClaudeBridge,
   findClaudeExecutable,
   isValidHttpBaseUrl,
 } from "@pi-gui/pi-sdk-driver";
+import { createMainHostHandlers } from "./runtime/main-host-handlers";
+import { createRuntimeSpawner } from "./runtime/spawn-runtime";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -32,6 +33,8 @@ import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
+import { LOCAL_IMAGE_SCHEME } from "../contracts/local-images";
+import { localImageResponse } from "./conversation/local-images";
 import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
@@ -51,10 +54,11 @@ import {
   DESKTOP_EXTENSION_SCHEME,
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
-import { createLifecycleBuiltin, lifecycleRoot } from "./extensions/lifecycle-builtin";
+import { lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
+import { RENDER_COUNTS_ARGUMENT } from "../contracts/render-counts";
 import { lagProbeWindowArguments, startLagProbe } from "./diagnostics/lag-probe";
 import { installLagProbeIpc } from "./diagnostics/lag-probe-ipc";
 import {
@@ -75,6 +79,7 @@ import { NotificationManager } from "./platform/notification-manager";
 import { NotificationPermissionService } from "./platform/notification-permission";
 import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
 import { ThemeManager } from "./platform/theme-manager";
+import { readBaseSync } from "./platform/files/base-branch-sync";
 import { EditorService } from "./platform/editors/editor-service";
 import { windowBackgroundFor } from "../contracts/theme";
 import { TerminalService } from "./platform/terminal-service";
@@ -113,12 +118,15 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
   { scheme: TOOL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: LOCAL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: WORKSPACE_ICON_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
 const appTestMode = resolveAppTestMode(process.env.PI_APP_TEST_MODE);
 const windowTestMode = appTestMode ?? "foreground";
+if (process.platform === "darwin" && appTestMode === "background") app.dock?.hide();
+let dockVisibleAtReady: boolean | undefined;
 const devReloadMarkersEnabled = process.env.PI_APP_DEV_RELOAD_MARKERS === "1";
 const TURN_CAPTURE_BACKSTOP_MS = 10_000;
 let store: DesktopAppStore;
@@ -135,6 +143,9 @@ const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
 const silentSessionIds = new Set<string>();
+const runtimeEntryPath = path.join(__dirname, "runtime.js");
+const signInUrlsOpened: string[] = [];
+let releaseSessionEvents: (() => void) | undefined;
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -209,6 +220,8 @@ const sidePanelFocusedWebContentsIds = new Set<number>();
 const surfaceCloseShortcutIds = new Set<number>();
 // "flushing" while quit saves drafts and the store; "done" once quit may proceed.
 let quitFlush: "idle" | "flushing" | "done" = "idle";
+// "asking" while the stop-the-runs prompt is open; "stopped" once the user chose Quit.
+let quitRuns: "idle" | "asking" | "stopping" | "stopped" = "idle";
 
 const SUPPORTED_IMAGE_TYPES = SUPPORTED_COMPOSER_IMAGE_TYPES;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
@@ -231,6 +244,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     standDownTask: async (ctx) => {
       await store.initialize();
       await store.standDownTask(sessionRefFromExtensionContext(ctx));
+    },
+    pullRequests: async (ctx) => {
+      await store.initialize();
+      return store.pullRequestsForSession(sessionRefFromExtensionContext(ctx));
     },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
@@ -329,6 +346,8 @@ function createTestExtensionContext(sessionRef: SessionRef): ExtensionToolContex
 const OPEN_FOLDER_MENU_ITEM_ID = "file.open-folder";
 const CHECK_FOR_UPDATES_MENU_ITEM_ID = "app.check-for-updates";
 const QUIT_FLUSH_TIMEOUT_MS = 5_000;
+// Inside the quit budget: runtimes asked to stop get this long before they are killed.
+const RUNTIME_QUIT_BUDGET_MS = 3_000;
 // Part of the quit budget above: renderers get this long to send their debounced drafts.
 const DRAFT_FLUSH_TIMEOUT_MS = 2_000;
 const composerDraftFlusher = new PendingComposerDraftFlusher(DRAFT_FLUSH_TIMEOUT_MS);
@@ -397,6 +416,7 @@ function openExternalWebUrl(url: string): boolean {
 
 /** MCP sign-in pages: any https URL, or http only on this machine (a local OAuth server). */
 function openMcpSignInUrl(url: string): void {
+  if (appTestMode) signInUrlsOpened.push(url);
   const parsed = parseExternalWebUrl(url);
   const loopback =
     parsed?.protocol === "http:" &&
@@ -539,6 +559,7 @@ function createWindow(): BrowserWindow {
       additionalArguments: [
         ...windowChromeArguments(process.platform),
         ...lagProbeWindowArguments(),
+        ...(process.env.PI_APP_TEST_RENDER_COUNTS === "1" ? [RENDER_COUNTS_ARGUMENT] : []),
       ],
     },
   });
@@ -1039,6 +1060,7 @@ app
     if (!hasSingleInstanceLock) {
       return;
     }
+    dockVisibleAtReady = app.dock?.isVisible();
     startLagProbe();
 
     // On macOS, packaged builds already render the dock icon from `icon.icns`
@@ -1103,7 +1125,23 @@ app
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
+    const relayToRuntime = (target: SessionRef, method: string, ...params: unknown[]) =>
+      store.runtimeDriver.router
+        .request(target, method, params, { ifRunning: true })
+        .then(() => undefined);
     const extensionViews: DesktopExtensionViewOwner = new DesktopExtensionViewOwner({
+      viewRuntime: {
+        activate: (target, generation, id) =>
+          relayToRuntime(target, "views.activate", target, generation, id),
+        dispose: (target, generation, id) =>
+          relayToRuntime(target, "views.dispose", generation, id),
+        connect: (target, generation, id, connectionId) =>
+          relayToRuntime(target, "views.connect", connectionId, generation, id),
+        receive: (target, connectionId, message) =>
+          relayToRuntime(target, "views.receive", connectionId, message),
+        close: (target, connectionId, reason) =>
+          relayToRuntime(target, "views.close", connectionId, reason),
+      },
       frameDocument: extensionFrameDocument,
       hostAssets: {
         "frame-bridge.js": {
@@ -1132,61 +1170,74 @@ app
     protocol.handle(DESKTOP_EXTENSION_SCHEME, (request) =>
       extensionViews.assetResponse(request.url),
     );
-    const driverOptions: NonNullable<
-      ConstructorParameters<typeof DesktopAppStore>[0]["driverOptions"]
-    > = {
-      onTurnCaptureBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
+    const spawnRuntime = createRuntimeSpawner({
+      entryPath: runtimeEntryPath,
+      baseConfig: {
+        additionalSkillPaths: [pupSkillsDir],
+        turnCaptureTimeoutMs: TURN_CAPTURE_BACKSTOP_MS,
+        lifecycleRoot: lifecycleRoot({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
+        claudeBridgeBundled,
+        bundledTools,
+        execPath: process.execPath,
+        testMode: Boolean(appTestMode),
+      },
+    });
+    const hostHandlers = createMainHostHandlers({
       // The store bounds each capture from when it starts; this only stops a stuck boundary,
       // including one waiting behind another run's capture in the same checkout.
-      turnCaptureTimeoutMs: TURN_CAPTURE_BACKSTOP_MS,
-      desktopExtensions: {
-        onChanged: (runtime) => extensionViews.replaceRuntime(runtime),
-        onInvalidated: ({ target, generation }) =>
-          extensionViews.invalidateRuntime(target, generation),
-      },
+      recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
-      additionalSkillPaths: [pupSkillsDir],
-      builtinExtensions: [
-        {
-          name: "pi-gui-thread-orchestration",
-          displayName: "Thread orchestration",
-          description: "Lets pi start, read and message other pi-gui threads",
-          factory: createOrchestrationRuntimeExtension(orchestrationRuntimeBridge),
+      turnGate: {
+        acquire: (request, signal) => store.acquireTurnSlot(request, signal),
+        release: (sessionRef, messageId) => store.releaseTurnSlot(sessionRef, messageId),
+      },
+      views: () => extensionViews,
+      orchestration: orchestrationRuntimeBridge,
+      scheduledTasks: scheduledTaskRuntimeBridge,
+      workflows: {
+        loadBacklog: async (caller) => {
+          const result = await backlogOwner.getTasks(
+            store.projectWorkspaceIdOf(caller.workspaceId),
+          );
+          if (!result.ok) throw new Error(result.message);
+          return result.value;
         },
-        {
-          name: "pi-gui-scheduled-tasks",
-          displayName: "Scheduled tasks",
-          description: "Lets pi create and update local pi-gui scheduled tasks",
-          factory: createScheduledTaskRuntimeExtension(scheduledTaskRuntimeBridge, (ctx) => {
-            try {
-              return sessionRefFromExtensionContext(ctx);
-            } catch {
-              return undefined;
-            }
-          }),
-        },
-        createLifecycleBuiltin(
-          lifecycleRoot({
-            isPackaged: app.isPackaged,
-            resourcesPath: process.resourcesPath,
-            appPath: app.getAppPath(),
-          }),
-          bundledTools,
-        ),
-        ...(claudeBridgeBundled ? [bundledClaudeBridge()] : []),
-      ],
-    };
+        workflowOf: (caller) => store.workflowOf(caller),
+        changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        answerQuestion: (caller, input) =>
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
+        approve: (caller, workflow) => store.addWorkflow(caller, workflow),
+      },
+      workspaceOfCaller: (caller) =>
+        store.findSessionRefByCwdAndSessionId(path.resolve(caller.cwd), caller.sessionId)
+          ?.workspaceId,
+      onDiagnostic: (source, message) => console.error("[extension-view]", source, message),
+    });
     store = new DesktopAppStore({
       userDataDir: configuredUserDataDir,
       initialWorkspacePaths: resolveInitialWorkspacePaths(),
       getWindow: () => mainWindow,
       shouldKeepSessionDialogs: (sessionRef) =>
         windowOwner?.isSessionVisibleInAnotherWindow(sessionRef) ?? false,
-      driverOptions,
+      runtime: {
+        spawn: spawnRuntime,
+        hostHandlers,
+        claudeBridgeBundled,
+        onProcessLost: (refs) => {
+          for (const ref of refs) {
+            extensionViewOwner?.dropTarget(ref).catch(() => undefined);
+          }
+        },
+      },
       onBuiltinExtensionToggled: (name) => {
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
       pickWorkspaceIconOverride: async (workspace, options) =>
@@ -1203,6 +1254,7 @@ app
       },
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
+    protocol.handle(LOCAL_IMAGE_SCHEME, (request) => localImageResponse(request.url));
     protocol.handle(WORKSPACE_ICON_SCHEME, (request) => store.workspaceIconResponse(request.url));
     windowOwner = new WindowOwner(store, {
       onActiveWindowChanged: (window) => {
@@ -1211,7 +1263,15 @@ app
         notificationPermissionService?.trackWindow(window);
       },
     });
+    store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
     await store.initialize();
+    store.subscribeToScriptRunOutput((chunk) => {
+      for (const window of windowOwner.allWindows()) {
+        if (canPublishToWindow(window)) {
+          window.webContents.send(desktopIpc.scriptRunOutput, chunk);
+        }
+      }
+    });
     mcpStatusOwner = new McpStatusOwner(
       {
         runMcp: (workspaceId, args, options) => store.runMcpCli(workspaceId, args, options),
@@ -1274,7 +1334,7 @@ app
       }
     });
     installApplicationMenu();
-    if (process.env.PI_APP_TEST_MODE) {
+    if (appTestMode) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
           mcpServers: () => sharedMcp.copies(),
@@ -1290,6 +1350,26 @@ app
           },
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
+          emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
+            store.emitTestSessionEvents(events),
+          runtimeProcesses: () => store.runtimeProcesses(),
+          feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          childNoticesSettled: () => store.childNoticesSettled(),
+          scriptRunNotificationsSettled: () =>
+            notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
+          sessionEventsReceived: (sessionRef: SessionRef) =>
+            store.sessionEventsReceivedForTest(sessionRef),
+          holdSessionEvents: () => {
+            releaseSessionEvents = store.holdSessionEventsForTest();
+          },
+          releaseSessionEvents: () => releaseSessionEvents?.(),
+          holdScheduledUiStateSaves: () => store.holdScheduledUiStateSavesForTest(),
+          roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
+          runtimeEntry: () => runtimeEntryPath,
+          signInUrlsOpened: () => [...signInUrlsOpened],
+          dockVisibleAtReady: () => dockVisibleAtReady,
+          notificationsMuted: (sessionId: string) =>
+            notificationManager?.isMuted(sessionId) ?? silentSessionIds.has(sessionId),
           handleWindowActivation: () => {
             if (mainWindow) {
               windowOwner.activate(mainWindow);
@@ -1301,6 +1381,7 @@ app
             runOrchestrationRuntimeToolForTest(orchestrationRuntimeBridge, input),
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
+          tickWorkflows: () => store.tickWorkflows(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {
@@ -1386,6 +1467,15 @@ app
           checkpoints,
           userDataDir: app.getPath("userData"),
           resolveCheckoutPath: (checkoutId) => store.getWorkspacePath(checkoutId),
+          isTaskCheckout: (checkoutId) =>
+            store
+              .snapshot()
+              .workspaces.some(
+                (workspace) =>
+                  workspace.id === checkoutId &&
+                  workspace.kind === "worktree" &&
+                  workspace.usesOpenSpec,
+              ),
           validateTask: (target) =>
             store
               .snapshot()
@@ -1399,6 +1489,7 @@ app
         conversation: store,
         orchestration: store,
         scheduledTasks: store,
+        scriptRuns: store,
         settings: store,
         mcp: mcpStatusOwner,
         mcpCards: store,
@@ -1413,6 +1504,7 @@ app
             : "pi desktop ready",
         theme: themeManager,
         editors: editorService,
+        getBaseSync: (path, fetch) => readBaseSync(path, { fetch }),
         openExternal: openExternalLink,
         pickWorkspace: (window) => pickWorkspaceViaDialog(window),
         createLoginCallbacks: (window) => createRuntimeLoginCallbacks(window),
@@ -1460,7 +1552,6 @@ app
           }
           return readComposerAttachmentsFromPaths(result.filePaths, existing);
         },
-        readClipboardImage: readClipboardImageAttachment,
         validateComposerAttachments: (attachments) =>
           attachments.flatMap(validateComposerAttachmentPayload),
         listWorkspaceFiles,
@@ -1502,6 +1593,11 @@ app.on("window-all-closed", () => {
   // Electron harness closes windows to end each isolated run, so let explicit
   // test-mode launches quit instead of leaving their process behind forever.
   if (process.platform !== "darwin" || appTestMode !== undefined) {
+    // Quitting may still be cancelled, so keep the services until it goes ahead.
+    if (store && quitRuns !== "stopped" && store.activeScriptRunCount() > 0) {
+      app.quit();
+      return;
+    }
     stopNotifications?.();
     stopNotifications = undefined;
     notificationManager = undefined;
@@ -1523,7 +1619,72 @@ function mcpStaleAfterMs(): number {
   return Number.isFinite(configured) && configured >= 0 ? configured : 30_000;
 }
 
+function scriptRunsQuitMessage(count: number): string {
+  return count === 1
+    ? "1 run is still running. Quit and stop it?"
+    : `${count} runs are still running. Quit and stop them?`;
+}
+
+async function askToStopScriptRuns(quittingStore: DesktopAppStore): Promise<void> {
+  const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
+  const options = {
+    type: "warning" as const,
+    message: scriptRunsQuitMessage(quittingStore.activeScriptRunCount()),
+    buttons: ["Quit", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  try {
+    const { response } = await (window
+      ? dialog.showMessageBox(window, options)
+      : dialog.showMessageBox(options));
+    if (response === 0) {
+      quitRuns = "stopping";
+      try {
+        await quittingStore.stopScriptRunsForQuit();
+      } catch (error) {
+        console.error("[main] Stopping script runs for quit failed", error);
+      }
+      quitRuns = "stopped";
+      app.quit();
+      return;
+    }
+  } catch (error) {
+    console.error("[main] The quit prompt for script runs failed", error);
+  }
+  quitRuns = "idle";
+  if (windowOwner.allWindows().length === 0) {
+    createAppWindow();
+  }
+}
+
 app.on("before-quit", (event) => {
+  if (quitRuns === "asking" || quitRuns === "stopping") {
+    event.preventDefault();
+    return;
+  }
+  if (store && quitRuns !== "stopped" && store.activeScriptRunCount() > 0) {
+    event.preventDefault();
+    quitRuns = "asking";
+    askToStopScriptRuns(store).catch((error: unknown) => {
+      console.error("[main] The quit prompt for script runs failed", error);
+    });
+    return;
+  }
+  if (store && quitRuns === "idle" && store.scriptRunGroupsStopping()) {
+    event.preventDefault();
+    quitRuns = "stopping";
+    store
+      .stopScriptRunsForQuit()
+      .catch((error: unknown) =>
+        console.error("[main] Stopping script runs for quit failed", error),
+      )
+      .finally(() => {
+        quitRuns = "stopped";
+        app.quit();
+      });
+    return;
+  }
   sharedMcpServers?.dispose();
   mcpStatusOwner?.dispose();
   stopNotifications?.();
@@ -1549,7 +1710,13 @@ app.on("before-quit", (event) => {
   // Renderers send their debounced drafts first so the store flush below includes them.
   const flush = composerDraftFlusher
     .flush(windowOwner.allWindows())
-    .then(() => Promise.all([quittingStore.flushPersistence(), extensionViewOwner?.dispose()]))
+    .then(() =>
+      Promise.all([
+        quittingStore.flushPersistence(),
+        extensionViewOwner?.dispose(),
+        quittingStore.shutdownRuntimes(RUNTIME_QUIT_BUDGET_MS),
+      ]),
+    )
     .catch((error: unknown) => {
       console.error("pi-gui: persistence flush failed during quit:", error);
     });

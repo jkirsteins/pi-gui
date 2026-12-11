@@ -7,6 +7,7 @@ import type {
   ModelSettingsScopeMode,
   NotificationPreferences,
   ThemePresetId,
+  TurnSlotSettings,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
 import type {
@@ -18,9 +19,11 @@ import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
 import { SettingsModelsSection } from "./settings-models-section";
+import { SettingsExperimentalSection } from "./settings-experimental-section";
 import { SettingsNotificationsSection } from "./settings-notifications-section";
 import { SettingsProvidersSection } from "./settings-providers-section";
 import { type SettingsSection, settingsSectionDefinition } from "./settings-sections";
+import { SettingsTurnsSection } from "./settings-turns-section";
 import { SettingsShortcutsSection } from "./settings-shortcuts-section";
 
 export type { SettingsSection } from "./settings-sections";
@@ -34,6 +37,8 @@ interface SettingsViewProps {
   readonly headerAccessory?: ReactNode;
   readonly onSelectSection: (section: SettingsSection) => void;
   readonly notificationPreferences: NotificationPreferences;
+  readonly turnSlotSettings: TurnSlotSettings;
+  readonly onSetTurnSlotSettings: (settings: Partial<TurnSlotSettings>) => void;
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
   readonly notificationPermissionPending: boolean;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
@@ -72,6 +77,8 @@ export function SettingsView({
   headerAccessory,
   onSelectSection,
   notificationPreferences,
+  turnSlotSettings,
+  onSetTurnSlotSettings,
   notificationPermissionStatus,
   notificationPermissionPending,
   modelSettingsScopeMode,
@@ -189,6 +196,15 @@ export function SettingsView({
 
           {section === "mcp" && workspace ? (
             <SettingsMcpSection actions={mcpActions} workspaceId={workspace.id} />
+          ) : null}
+
+          {section === "experimental" ? <SettingsExperimentalSection /> : null}
+
+          {section === "turns" ? (
+            <SettingsTurnsSection
+              settings={turnSlotSettings}
+              onSetTurnSlotSettings={onSetTurnSlotSettings}
+            />
           ) : null}
 
           {section === "notifications" ? (

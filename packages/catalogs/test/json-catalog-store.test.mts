@@ -393,3 +393,59 @@ await test("a catalog that kept the stopped-reply mark on its entry still reads 
     assert.equal((await reopened.sessions.getSession(sessionRef))?.stoppedReplyId, "reply-1");
   });
 });
+
+await test("a catalog store refuses to write inside a runtime process", async () => {
+  await withTempDir(async (dir) => {
+    const catalogFilePath = join(dir, "catalogs.json");
+    const writer = new JsonCatalogStore({ catalogFilePath });
+    await writer.workspaces.upsertWorkspace({
+      workspaceId: "kept",
+      path: join(dir, "kept"),
+      displayName: "Kept",
+      lastOpenedAt: timestamp,
+      sortOrder: 0,
+    });
+    const before = await readFile(catalogFilePath, "utf8");
+
+    process.env.PI_GUI_PROCESS_ROLE = "runtime";
+    try {
+      await assert.rejects(
+        writer.workspaces.upsertWorkspace({
+          workspaceId: "refused",
+          path: join(dir, "refused"),
+          displayName: "Refused",
+          lastOpenedAt: timestamp,
+          sortOrder: 1,
+        }),
+        /runtime process/,
+      );
+    } finally {
+      delete process.env.PI_GUI_PROCESS_ROLE;
+    }
+
+    assert.equal(await readFile(catalogFilePath, "utf8"), before);
+  });
+});
+
+await test("a workspace sync keeps the stored status of known threads and starts new ones as given", async () => {
+  await withTempDir(async (dir) => {
+    const entry = (sessionId: string, status: "idle" | "running") => ({
+      sessionRef: { workspaceId: "ws", sessionId },
+      workspaceId: "ws",
+      title: sessionId,
+      updatedAt: timestamp,
+      status,
+    });
+    const store = new JsonCatalogStore({ catalogFilePath: join(dir, "catalogs.json") });
+    await store.sessions.upsertSession(entry("a", "running"));
+    await store.replaceWorkspaceSessions("ws", [entry("a", "idle"), entry("b", "running")], {});
+    const listed = (await store.sessions.listSessions("ws")).sessions;
+    assert.deepEqual(
+      listed.map((session) => [session.sessionRef.sessionId, session.status]).sort(),
+      [
+        ["a", "running"],
+        ["b", "running"],
+      ],
+    );
+  });
+});

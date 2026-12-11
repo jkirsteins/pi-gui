@@ -18,7 +18,6 @@ import { updateSnapshot } from "../../../app/desktop-app-state";
 import {
   extractFilesFromDataTransfer,
   extractImageFilesFromClipboardData,
-  handleClipboardImageShortcut,
   readComposerAttachmentsFromFiles,
 } from "../composer-attachments";
 import { parseTreeComposerCommand } from "../composer-commands";
@@ -36,6 +35,8 @@ interface UseSessionComposerParams {
   readonly composerDraftRef: MutableRefObject<string>;
   /** Sends a debounced draft write now, so it cannot land after a host action that replaces the draft. */
   readonly flushComposerDraft: () => void;
+  /** Empties the composer for a send without saving the empty draft; main clears it on accept. */
+  readonly clearComposerDraftForSubmit: () => void;
   readonly composerRef: MutableRefObject<HTMLTextAreaElement | null>;
   readonly requiresModelSelection: boolean;
   /** The thread's MCP card has a row that is neither connected nor skipped. */
@@ -62,6 +63,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     setComposerDraft,
     composerDraftRef,
     flushComposerDraft,
+    clearComposerDraftForSubmit,
     composerRef,
     requiresModelSelection,
     mcpSendBlocked,
@@ -154,7 +156,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     const text = sentAnnotations?.taken.length
       ? formatAnnotatedPrompt(sentAnnotations.taken, previousDraft)
       : previousDraft;
-    setComposerDraft("");
+    clearComposerDraftForSubmit();
     // A shell command leaves the attachments for the next message.
     const submittedIds = new Set(
       isShellCommand ? [] : composerAttachments.map((attachment) => attachment.id),
@@ -359,26 +361,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   }
 
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (
-      handleClipboardImageShortcut(
-        event,
-        api?.readClipboardImage,
-        (clipboardImage) => {
-          if (!api) {
-            return;
-          }
-          void updateSnapshot(setSnapshot, () =>
-            api.addComposerAttachments([clipboardImage]),
-          ).catch((error: unknown) => {
-            console.error("[renderer] addComposerAttachments failed", error);
-          });
-        },
-        setComposerLimitError,
-      )
-    ) {
-      return;
-    }
-
     if (handleMentionKeyDown(event)) {
       return;
     }

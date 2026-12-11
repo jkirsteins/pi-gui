@@ -14,13 +14,15 @@ export interface ScriptedChatRequest {
 }
 
 /**
- * One model reply: plain text (optionally cut off at the token limit), a single tool call
+ * One model reply: plain text (optionally cut off at the token limit), one or several tool calls
  * that pi runs before asking again, an HTTP error, or `hang`, which never answers (the
  * request stays pending until the server closes).
  */
 export type ScriptedReply =
   | { readonly hang: true }
   | { readonly text: string; readonly finishReason?: "stop" | "length" }
+  /** Text streamed in parts; the reply stops after the first part until `pause` resolves. */
+  | { readonly chunks: readonly string[]; readonly pause: Promise<void> }
   /** A text answer sent as separate chunks, `intervalMs` apart, like a streaming model. */
   | {
       readonly stream: readonly string[];
@@ -29,6 +31,12 @@ export type ScriptedReply =
       readonly finish?: Promise<void>;
     }
   | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
+  | {
+      readonly tools: readonly {
+        readonly tool: string;
+        readonly args: Readonly<Record<string, unknown>>;
+      }[];
+    }
   | { readonly status: number; readonly error: string };
 
 export interface ScriptedOpenAiServer {
@@ -133,6 +141,29 @@ export async function startScriptedOpenAiServer(
           null,
         );
         chunk({}, "tool_calls");
+      } else if ("tools" in next) {
+        chunk(
+          {
+            role: "assistant",
+            tool_calls: next.tools.map((call, index) => {
+              calls += 1;
+              return {
+                index,
+                id: `scripted-call-${calls}`,
+                type: "function",
+                function: { name: call.tool, arguments: JSON.stringify(call.args) },
+              };
+            }),
+          },
+          null,
+        );
+        chunk({}, "tool_calls");
+      } else if ("chunks" in next) {
+        const [first, ...rest] = next.chunks;
+        chunk({ role: "assistant", content: first ?? "" }, null);
+        await next.pause;
+        for (const part of rest) chunk({ content: part }, null);
+        chunk({}, "stop");
       } else {
         chunk({ role: "assistant", content: next.text }, null);
         chunk({}, next.finishReason ?? "stop");

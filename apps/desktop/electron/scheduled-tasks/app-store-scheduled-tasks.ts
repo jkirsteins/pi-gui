@@ -6,7 +6,7 @@ import type {
   SessionSnapshot,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
-import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import type { RuntimeDriver } from "../runtime/runtime-driver";
 import {
   MAX_SCHEDULED_TASK_RUNS,
   SCHEDULED_TASK_INTERVIEW_PROMPT,
@@ -27,6 +27,7 @@ import type {
   TranscriptMessage,
 } from "../../contracts/desktop-state";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
+import { isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import { nextRunAt } from "./scheduled-task-schedule";
 import type {
@@ -36,7 +37,7 @@ import type {
   UpdateScheduledTaskToolDetails,
 } from "./scheduled-task-runtime";
 
-type ScheduledDriver = Pick<PiSdkDriver, "createSession">;
+type ScheduledDriver = Pick<RuntimeDriver, "createSession">;
 
 export interface ScheduledTaskOwnerHost {
   readonly driver: ScheduledDriver;
@@ -812,6 +813,20 @@ async function deliverClaimedRun(
       if ("error" in outcome) {
         if (hasArchivedTargetOrCreator(store, current)) {
           await removeTask(store, current.id);
+          return;
+        }
+        if (isTurnStartWithdrawn(outcome.error)) {
+          // Stopped before its turn began, so nothing ran: no run and no error. A recurring task
+          // keeps its claim; a one-time task's one run was withdrawn, so it is done.
+          if (stillClaimed && current.status === "active" && current.schedule.kind === "once") {
+            await writeTask(store, {
+              ...current,
+              status: "completed",
+              completedAt: claimedAt,
+              nextRunAt: undefined,
+              updatedAt: claimedAt,
+            });
+          }
           return;
         }
         const failed = failedRunTask(store, current, sessionRef, firedAt, now, outcome.error);
