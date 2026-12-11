@@ -16,6 +16,7 @@ import {
   startThreadFromSurface,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { readRecordings } from "../helpers/lag-probe-records";
 import { startStopWorkRig, type StopWorkRig } from "../helpers/stop-work-rig";
 
 const PROBE_ENV = { PI_GUI_LAG_PROBE: "1", PI_APP_TEST_LAG_PROBE_INTERVAL_MS: "500" } as const;
@@ -28,20 +29,6 @@ interface Scene {
   readonly harness: DesktopHarness;
   readonly userDataDir: string;
   records(): Promise<LagRecord[]>;
-}
-
-async function readRecordings(userDataDir: string): Promise<LagRecord[]> {
-  const directory = join(userDataDir, "lag-probe");
-  if (!existsSync(directory)) return [];
-  const names = (await readdir(directory)).filter((name) => name.endsWith(".jsonl")).sort();
-  const records: LagRecord[] = [];
-  for (const name of names) {
-    const text = await readFile(join(directory, name), "utf8");
-    for (const line of text.split("\n")) {
-      if (line.trim()) records.push(JSON.parse(line) as LagRecord);
-    }
-  }
-  return records;
 }
 
 async function withScene(

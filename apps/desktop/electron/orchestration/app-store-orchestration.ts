@@ -100,6 +100,9 @@ interface OrchestrationOwnerHost {
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
+  /** Saves soon, coalesced with other requests. */
+  schedulePersistUiState(): void;
+  /** Saves now and resolves when the files are durable. */
   persistUiState(): Promise<void>;
   workspaceRefFromState(workspaceId: string): WorkspaceRef | undefined;
   sessionFromState(
@@ -411,7 +414,7 @@ async function createChildThreadRecord(
       launchingChildren.delete(child.id);
       setNoticeDue(store, child.id, undefined);
       markInitialPromptDeliveryFailed(store, child.id, error);
-      await store.persistUiState();
+      store.schedulePersistUiState();
       throw error;
     }
     launchingChildren.delete(child.id);
@@ -422,7 +425,7 @@ async function createChildThreadRecord(
       setNoticeDue(store, child.id, marked.noticeDue);
       checkChildNotice(store, marked);
     }
-    await store.persistUiState();
+    store.schedulePersistUiState();
 
     return {
       child:
@@ -569,7 +572,7 @@ async function sendChildThreadFollowUp(
     "continue",
     "Follow-up sent; monitoring child progress.",
   );
-  await store.persistUiState();
+  store.schedulePersistUiState();
   return store.emit();
 }
 
@@ -599,7 +602,7 @@ async function setChildSupervisionLoopGate(
       ? "Parent stopped app-owned supervision for this child."
       : "Parent continued app-owned supervision.",
   );
-  await store.persistUiState();
+  store.schedulePersistUiState();
   return store.emit();
 }
 
@@ -641,7 +644,7 @@ async function dropChildNotice(store: OrchestrationOwnerHost, childRef: SessionR
     .filter((child) => child.noticeDue && sessionKey(childSessionRef(child)) === key);
   if (owed.length === 0) return;
   for (const child of owed) setNoticeDue(store, child.id, undefined);
-  await store.persistUiState();
+  store.schedulePersistUiState();
 }
 
 async function createChildThreadToolResult(
@@ -762,7 +765,7 @@ async function archiveChildThreadsToolResult(
     }
   }
   if (archived.length) {
-    await store.persistUiState();
+    store.schedulePersistUiState();
     store.emit();
   }
   return {
@@ -801,7 +804,7 @@ async function stopChildThreadToolResult(
     const parentTitle = store.sessionFromState(parentRef)?.title ?? parentRef.sessionId;
     await store.appendThreadNote(ref, `Stopped by parent thread "${parentTitle}": ${input.reason}`);
     updateChildSupervisionLoop(store, child.id, "stop", `Stopped by parent: ${input.reason}`);
-    await store.persistUiState();
+    store.schedulePersistUiState();
     store.emit();
     return {
       content: [
@@ -1052,7 +1055,7 @@ async function sendMessageToThreadToolResult(
     const reporter = store.orchestrationChildren().find((child) => child.id === reporterBefore.id);
     if (reporter?.noticeDue?.requestedAt === reporterBefore.noticeDue.requestedAt) {
       setNoticeDue(store, reporter.id, undefined);
-      await store.persistUiState();
+      store.schedulePersistUiState();
     }
   }
   if (target.child) {
@@ -1062,7 +1065,7 @@ async function sendMessageToThreadToolResult(
       "continue",
       "Follow-up sent; monitoring child progress.",
     );
-    await store.persistUiState();
+    store.schedulePersistUiState();
   }
 
   const queuedMessages = store.getQueuedComposerMessages(target.sessionRef);
