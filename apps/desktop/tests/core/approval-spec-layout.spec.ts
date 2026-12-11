@@ -358,3 +358,107 @@ test("the spec layout setting defaults to folded, switches to two panes and surv
     await secondRun.close();
   }
 });
+
+test("toned badges get their own colors in both layouts", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await launchWithThread("outline");
+  try {
+    const setWindowSize = (width: number, height: number) =>
+      harness.electronApp.evaluate(
+        ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setSize(size[0]!, size[1]!),
+        [width, height],
+      );
+    await setWindowSize(1480, 980);
+    const sessionRef = await selectedSessionRef(window);
+    await ask(harness, sessionRef, {
+      kind: "confirm",
+      requestId: "approve-toned",
+      title: "Approve design: Toned",
+      message: "The fallback summary",
+      tabs: [
+        {
+          label: "Changes",
+          markdown: "Changes markdown",
+          outline: {
+            detailNoun: { one: "scenario", other: "scenarios" },
+            groups: [
+              {
+                title: "greeting",
+                markdown: "",
+                items: [
+                  {
+                    title: "Fresh",
+                    badge: "Added",
+                    badgeTone: "added",
+                    markdown: "a",
+                    details: [],
+                  },
+                  {
+                    title: "Edited",
+                    badge: "Changed",
+                    badgeTone: "changed",
+                    markdown: "b",
+                    details: [
+                      {
+                        title: "Gone case",
+                        badge: "Removed",
+                        badgeTone: "removed",
+                        markdown: "c",
+                      },
+                    ],
+                  },
+                  {
+                    title: "Old",
+                    badge: "Removed",
+                    badgeTone: "removed",
+                    markdown: "d",
+                    details: [],
+                  },
+                  { title: "Plain", badge: "Modified", markdown: "e", details: [] },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const colorOf = (badge: Locator) => badge.evaluate((el) => getComputedStyle(el).color);
+    const badgesIn = async (scope: Locator) => {
+      const colors: string[] = [];
+      for (const text of ["Added", "Changed", "Removed", "Modified"]) {
+        const badge = scope.locator(".tab-outline__badge", { hasText: text }).first();
+        await expect(badge).toBeVisible();
+        colors.push(await colorOf(badge));
+      }
+      expect(new Set(colors).size).toBe(4);
+      return colors;
+    };
+
+    const list = panel.getByRole("listbox", { name: "Requirements" });
+    await expect(list).toBeVisible();
+    const paneColors = await badgesIn(list);
+    await list.getByRole("option", { name: /Edited/ }).click();
+    const paneDetail = panel
+      .getByRole("region")
+      .getByRole("heading", { level: 5, name: /Gone case/ })
+      .locator(".tab-outline__badge", { hasText: "Removed" });
+    await expect(paneDetail).toBeVisible();
+    expect(await colorOf(paneDetail)).toBe(paneColors[2]);
+
+    await setWindowSize(640, 980);
+    if (await window.locator(".sidebar").count())
+      await window.getByTestId("sidebar-toggle").click();
+    await expect(window.locator(".sidebar")).toHaveCount(0);
+    await expect(list).toBeHidden();
+    await panel.getByRole("button", { name: "Expand all" }).click();
+    const foldedColors = await badgesIn(panel.getByRole("heading", { level: 4 }));
+    const foldedDetail = panel
+      .getByRole("heading", { level: 5, name: /Gone case/ })
+      .locator(".tab-outline__badge", { hasText: "Removed" });
+    await expect(foldedDetail).toBeVisible();
+    expect(await colorOf(foldedDetail)).toBe(foldedColors[2]);
+  } finally {
+    await harness.close();
+  }
+});

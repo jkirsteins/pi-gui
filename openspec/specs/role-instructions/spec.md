@@ -439,6 +439,16 @@ The designer's instructions SHALL tell it to write the minimum viable contract: 
 - **AND** that line says never to use em dashes and to use only characters you can type on a standard keyboard, and the file contains no em dash character
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer writes a minimum viable contract in simplified technical English"`
 
+### Requirement: The lead gives a reason when it reopens an approved spec
+
+The lead's Review instructions SHALL tell the lead to pass a `reason` when it calls `set_stage` with stage "design" to change an approved contract. The reason SHALL be written for the user, because the user sees it on the next approval card.
+
+#### Scenario: Review section asks for a reason
+
+- **WHEN** the Review section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** the line that tells the lead to call `set_stage` with `stage: "design"` also says to pass a `reason` that explains why the approved contract must change, and says the user sees it on the next approval card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead gives a reason when it takes an approved spec back to design"`
+
 ### Requirement: The lead keeps the backlog in step with the task
 
 A lead in a project with a backlog SHALL get backlog upkeep instructions from `prompts/lead-backlog.md`. They cover the source task and its duplicates, In Progress at the start, filing out-of-scope issues only after the user agrees, Done and archived duplicates after a merge or a `completed` ending, and acting on what the user already said after a `closed` ending, with no new question. Other roles, and a lead in a project without a backlog, SHALL NOT get them.
