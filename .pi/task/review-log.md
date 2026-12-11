@@ -4,7 +4,14 @@
 - [x] BLOCKING: plugins/lifecycle/test/backlog.test.ts:200 The missing-status check still passes if the updater tries to edit: the stub has no edit reply, so the resulting tool error produces the same generic `skipped` prefix. Ran an in-memory mutation with `node --input-type=module --test-name-pattern=...` removing the missing-status guard; the problems check still passed (exit 0). Assert the status-specific skip reason and that no edit was attempted. -- Fixed: the test now asserts the exact `its status could not be read.` line and that only task_view was called; removing the status guard makes it fail.
 - [x] BLOCKING: plugins/lifecycle/test/backlog.test.ts:94 The stub answers `task_view` by tool name without checking the ID, and the ending and repeat checks never assert the view arguments. Ran an in-memory mutation with `node --input-type=module --test-name-pattern=...` changing the lookup to `TASK-999`; all four ending and repeat checks still passed (exit 0). Verify that the status and note used to decide whether to edit come from the linked task, `TASK-77`. -- Fixed: the stub answers task_view only for TASK-77, and the merged test asserts calls[0] is task_view TASK-77; changing the looked-up ID makes it fail.
 
-Round 1 checks: closed-task check, problems check and `pnpm --filter pi-lifecycle test` pass.
+Round 1 checks (implementer): closed-task check, problems check and `pnpm --filter pi-lifecycle test` pass.
+
+## Fix round 1 at 7010cabe
+
+- [x] R1.1 confirmed: the prefix case passes on the fixed helper and fails (exit 1) when the old substring match is restored in memory. See new multiline regression below.
+- [x] R1.2 confirmed: the problems check passes on the fixed head and fails (exit 1) with the status guard removed in memory.
+- [x] R1.3 confirmed: all four ending and repeat checks pass on the fixed head; each fails when the original `TASK-999` mutation is reapplied in memory (4 failures, exit 1).
+- [x] BLOCKING: plugins/lifecycle/src/backlog.ts:107 The new single-line matcher cannot match an identical multiline drop note. `set_stage` accepts multiline reasons, so repeating the same `closed` ending appends the note again, contrary to the approved repeat scenario. Ran a `node --input-type=module` probe against the PR helper with reason `needs a redesign\nThe spike did not work` and a stateful MCP stub that returns the notes it was given: both calls reported `note added`, two identical notes were recorded, and the assertion for one note exited 1. Match the complete note across line boundaries while keeping the distinct-prefix case. -- Fixed: the drop note is one line (whitespace runs collapsed). New closed-task and repeat tests failed before the fix and pass now; the closed-task check, the already-noted check and `pnpm --filter pi-lifecycle test` (327 pass) pass.
 
 ## Earlier reviews
 

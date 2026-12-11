@@ -150,7 +150,9 @@ export async function finishBacklogTask(
     let edit: ToolOutcome;
     let done: string;
     if (finish.ending === "closed") {
-      const note = `Lifecycle task "${finish.taskName}" was dropped: ${finish.reason}`;
+      const note = `Lifecycle task "${finish.taskName}" was dropped: ${finish.reason}`
+        .replace(/\s+/g, " ")
+        .trim();
       if (hasLine(viewText, note))
         return `Backlog task ${id}: left open, the drop note is already there, left unchanged.`;
       edit = await caller.executeTool(EDIT_TOOL, { id, notesAppend: [note] }, { signal });

@@ -185,6 +185,22 @@ test("a closed task leaves its backlog task open and appends a drop note", async
       notesAppend: ['Lifecycle task "Fix pnpm check" was dropped: The approach failed'],
     },
   });
+
+  const multi = caller({ [VIEW]: reply(viewText("To Do")), [EDIT]: reply("ok") });
+  await finishBacklogTask(
+    finish("closed", { reason: "needs a redesign\n\nThe spike did not work" }),
+    multi.c,
+    ghFake(),
+  );
+  assert.deepEqual(multi.calls[1], {
+    name: EDIT,
+    args: {
+      id: "TASK-77",
+      notesAppend: [
+        'Lifecycle task "Fix pnpm check" was dropped: needs a redesign The spike did not work',
+      ],
+    },
+  });
 });
 
 test("a backlog task already done or already noted is left unchanged", async () => {
@@ -202,6 +218,28 @@ test("a backlog task already done or already noted is left unchanged", async () 
   const line = await finishBacklogTask(finish("closed", { reason: "why" }), c, ghFake());
   assert.match(line, /left unchanged/);
   assert.equal(calls.length, 1);
+
+  const notes: string[] = [];
+  const stateful: ToolCaller = {
+    tools: [{ name: VIEW }, { name: EDIT }],
+    executeTool: async (name, args) => {
+      if (name === EDIT) {
+        notes.push(...((args as { notesAppend?: string[] }).notesAppend ?? []));
+        return reply("ok");
+      }
+      return reply(viewText("To Do", notes.join("\n\n")));
+    },
+  };
+  const repeated = finish("closed", { reason: "needs a redesign\nThe spike did not work" });
+  assert.equal(
+    await finishBacklogTask(repeated, stateful, ghFake()),
+    "Backlog task TASK-77: left open, note added.",
+  );
+  assert.equal(
+    await finishBacklogTask(repeated, stateful, ghFake()),
+    "Backlog task TASK-77: left open, the drop note is already there, left unchanged.",
+  );
+  assert.equal(notes.length, 1);
 });
 
 test("backlog problems are reported as skipped and never thrown", async () => {

@@ -42,3 +42,27 @@ These fixes keep every scenario's wording and check command. Item R1.1 replaces 
 - [x] R1.4 Run these three commands and record their results in the review log: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/backlog.test.ts "a closed task leaves its backlog task open and appends a drop note"`, `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/backlog.test.ts "backlog problems are reported as skipped and never thrown"`, and `pnpm --filter pi-lifecycle test`. Then mark the three BLOCKING findings in `.pi/task/review-log.md` as fixed, commit and push.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+### Spike: how task_view renders a multiline note
+
+Run against a real `backlog mcp start` (backlog 1.57.4) through pi 1.8.0 `ctx.executeTool`, as in the design spike. The test appended notes with `mcp__backlog__task_edit` `notesAppend`, then read them back with `mcp__backlog__task_view`.
+
+- A note with a single `\n` comes back as written, line for line, under "Implementation Notes:".
+- Trailing spaces and leading indentation are kept.
+- Backlog.md changes some notes. Three newlines in a row come back as two, so several blank lines become one. A `\r\n` comes back as `\n`.
+- So the view text is not always the text that was appended. A match on the whole note block would miss notes that Backlog.md changed and append them again. Making the note a single line removes the problem.
+
+### Fix
+
+- [x] R2.1 Make the drop note a single line (finding at `plugins/lifecycle/src/backlog.ts:107`).
+  - Code: in `finishBacklogTask` in `plugins/lifecycle/src/backlog.ts`, build the note as ``const note = `Lifecycle task "${finish.taskName}" was dropped: ${finish.reason}`.replace(/\s+/g, " ").trim();``. Every run of whitespace, line breaks included, becomes one space. Keep `hasLine` and the `hasLine(viewText, note)` check unchanged. A one-line note shows as one line in the view, and `hasLine` trims each line, so the same note is found again. A note with a different reason is still a different whole line, so the round 1 prefix case still appends.
+  - Test 1: in `plugins/lifecycle/test/backlog.test.ts`, in "a closed task leaves its backlog task open and appends a drop note", add a case with reason `"needs a redesign\n\nThe spike did not work"` and the view `viewText("To Do")`. Assert that `calls[1]` deep-equals `{ name: EDIT, args: { id: "TASK-77", notesAppend: ['Lifecycle task "Fix pnpm check" was dropped: needs a redesign The spike did not work'] } }`. It fails today, because the note keeps its line breaks.
+  - Test 2: in "a backlog task already done or already noted is left unchanged", add a repeat case with a stateful stub. Keep a `notes: string[]` array. `task_view` for TASK-77 returns `viewText("To Do", notes.join("\n\n"))`. `task_edit` pushes each `notesAppend` entry onto `notes` and returns `reply("ok")`. Call `finishBacklogTask(finish("closed", { reason: "needs a redesign\nThe spike did not work" }), ...)` twice with the same stub. Assert that the first line is `Backlog task TASK-77: left open, note added.`, the second is `Backlog task TASK-77: left open, the drop note is already there, left unchanged.`, and `notes.length` is 1. It fails today: both calls add a note, as in the reviewer's probe.
+  - Keep the round 1 prefix case (reason "The approach failed" against an existing "... The approach failed first") in the closed-task test, unchanged. It must still pass.
+- [x] R2.2 Run `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/backlog.test.ts "a closed task leaves its backlog task open and appends a drop note"`, `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/backlog.test.ts "a backlog task already done or already noted is left unchanged"` and `pnpm --filter pi-lifecycle test`. Record the results in the review log, mark the finding fixed, commit and push.
+
+Refuted findings: none.
+
+Why not the other options: refusing a multiline reason in `set_stage` would change what `set_stage` accepts, and the reason is also the user-facing ending text. Matching the whole note block breaks on the changes Backlog.md makes (spike). Making only the note a single line leaves `set_stage` and the task state unchanged.
