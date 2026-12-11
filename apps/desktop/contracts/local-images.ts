@@ -38,5 +38,10 @@ export function localImageName(source: string): string {
       name = source;
     }
   }
-  return name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
+  // A backslash separates only in a Windows drive path; elsewhere it is part of the name.
+  const windowsDrive = /^[A-Za-z]:[\\/]/.test(name);
+  const cut = windowsDrive
+    ? Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"))
+    : name.lastIndexOf("/");
+  return name.slice(cut + 1);
 }

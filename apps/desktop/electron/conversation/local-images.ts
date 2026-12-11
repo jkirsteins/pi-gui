@@ -52,7 +52,8 @@ export function localImagePath(
     const paths = path[platform];
     if (!paths.isAbsolute(p)) return null;
     if (platform === "win32" && !/^[A-Za-z]:[/\\]/.test(p)) return null;
-    return paths.normalize(p);
+    // On POSIX the file system resolves `..` after a symlink; folding it here could pick another file.
+    return platform === "win32" ? paths.normalize(p) : p;
   } catch {
     return null;
   }
@@ -88,7 +89,19 @@ export async function localImageResponse(requestUrl: string): Promise<Response> 
       await handle.close();
       return notFound();
     }
-    const body = Readable.toWeb(handle.createReadStream({ start: 0 })) as WebReadableStream;
+    // Send the bytes that were checked, then the rest of the same handle: a file rewritten
+    // after the check cannot change what the response starts with.
+    const prefix = Buffer.from(head.subarray(0, bytesRead));
+    const opened = handle;
+    async function* chunks() {
+      try {
+        yield prefix;
+        yield* opened.createReadStream({ start: bytesRead, autoClose: false });
+      } finally {
+        await opened.close().catch(() => undefined);
+      }
+    }
+    const body = Readable.toWeb(Readable.from(chunks())) as WebReadableStream;
     return new Response(body as unknown as ReadableStream, { headers: { "content-type": type } });
   } catch {
     await handle?.close().catch(() => undefined);

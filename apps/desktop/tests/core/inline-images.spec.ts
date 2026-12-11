@@ -246,6 +246,20 @@ test("the image viewer steps through the images of one message", async () => {
       has: window.getByTestId("inline-image").first(),
     });
 
+    // The viewer's group holds only decoded images, so wait for both before opening it.
+    const inlineImages = message.locator("[data-testid=inline-image] img");
+    await expect(inlineImages).toHaveCount(2);
+    await expect
+      .poll(() =>
+        inlineImages.evaluateAll((images) =>
+          images.every(
+            (image) =>
+              (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0,
+          ),
+        ),
+      )
+      .toBe(true);
+
     await message.getByRole("button", { name: "View steps.png" }).click();
     await expect(name).toHaveText("steps.png");
     await expect(previous).toBeDisabled();

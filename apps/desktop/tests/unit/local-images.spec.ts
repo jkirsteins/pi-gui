@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { promises as fsPromises, writeFileSync } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { mkdtemp, mkdir, open, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -119,6 +121,7 @@ test("local image sources map to local paths and names", () => {
     ["/tmp/a%20b.png", "/tmp/a b.png"],
     ["file:///tmp/a%20b.png", "/tmp/a b.png"],
     ["file://localhost/tmp/a.png", "/tmp/a.png"],
+    ["/tmp/alias/../a.png", "/tmp/alias/../a.png"],
     ["file://srv/a.png", null],
     ["/%2Fsrv/a.png", null],
   ];
@@ -129,5 +132,33 @@ test("local image sources map to local paths and names", () => {
   expect(localImageName("file:///tmp/Mockup%20%231.png")).toBe("Mockup #1.png");
   expect(localImageName("/tmp/a%3Fb.png")).toBe("a?b.png");
   expect(localImageName("/tmp/a#b.png")).toBe("a#b.png");
+  expect(localImageName("/tmp/a%5Cb.png")).toBe("a\\b.png");
   expect(localImageName("C:\\shots\\one.png")).toBe("one.png");
+});
+
+test("a file rewritten after its signature check is served with the checked prefix", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "local-images-swap-"));
+  const swap = path.join(dir, "swap.png");
+  await writeFile(swap, PNG);
+  const realOpen = fsPromises.open;
+  fsPromises.open = (async (...args: Parameters<typeof realOpen>) => {
+    const handle: FileHandle = await realOpen(...args);
+    if (String(args[0]).endsWith("swap.png")) {
+      const realRead = handle.read.bind(handle) as (...readArgs: unknown[]) => Promise<unknown>;
+      (handle as { read: unknown }).read = async (...readArgs: unknown[]) => {
+        const result = await realRead(...readArgs);
+        writeFileSync(swap, "REPLACED-TEXT-REPLACED-TEXT");
+        return result;
+      };
+    }
+    return handle;
+  }) as typeof realOpen;
+  try {
+    const response = await localImageResponse(localImageUrl(swap));
+    expect(response.status).toBe(200);
+    const body = Buffer.from(await response.arrayBuffer());
+    expect(body.subarray(0, 8).equals(PNG.subarray(0, 8))).toBe(true);
+  } finally {
+    fsPromises.open = realOpen;
+  }
 });

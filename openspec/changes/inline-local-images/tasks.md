@@ -92,3 +92,34 @@ Review of PR #91 (head bf6edc95). All 12 findings are accepted. Findings 1, 2, 3
 - `fs.promises.open(fifo, O_RDONLY | O_NONBLOCK)` returned in 1 ms on macOS; `handle.stat().isFile()` is false.
 - A 3 GiB sparse PNG: reading 12 bytes from the handle gave the signature; `Response(Readable.toWeb(handle.createReadStream()))` gave a 64 KiB first chunk with RSS at 20 MB; `fs.readFile` threw `ERR_FS_FILE_TOO_LARGE`. The file used 4 KiB on disk.
 - Electron 37: `protocol.handle` answering with `Readable.toWeb(handle.createReadStream())` loaded the image in an `img` (`naturalWidth` 4).
+
+## Review fix round 2
+
+Review of PR #91 at 64640e9a. All 4 findings are accepted. No scenario or requirement text changes; the fixes are code and test changes only. Write each test change first and see it fail on 64640e9a.
+
+- [x] R2.1 Finding 1 (the stream restarts at byte 0, so bytes rewritten after the check are served). In `localImageResponse` in `apps/desktop/electron/conversation/local-images.ts`, replace the body with one that sends the checked prefix, then the rest of the same handle from `bytesRead`:
+  ```ts
+  const prefix = Buffer.from(head.subarray(0, bytesRead));
+  const opened = handle;
+  async function* chunks() {
+    try {
+      yield prefix;
+      yield* opened.createReadStream({ start: bytesRead, autoClose: false });
+    } finally {
+      await opened.close().catch(() => undefined);
+    }
+  }
+  const body = Readable.toWeb(Readable.from(chunks())) as WebReadableStream;
+  ```
+  The `finally` closes the handle when the stream ends, fails or is cancelled. Nothing else changes.
+  - Test: new regression test "a file rewritten after its signature check is served with the checked prefix" in `apps/desktop/tests/unit/local-images.spec.ts` (a regression test, not a scenario). Write `swap.png` = PNG signature + 16 bytes. Patch `fs.promises.open` (from `node:fs`, the object the handler uses) with a wrapper. For a path that ends with `swap.png`, it returns the real handle with `read` wrapped: after the real `read` resolves, it calls `writeFileSync(path, "REPLACED-TEXT-REPLACED-TEXT")`. Restore `open` in `finally`. Read the whole response body. Expect status 200 and the first 8 body bytes to equal the PNG signature. It fails on 64640e9a: the body is the replacement text.
+
+- [x] R2.2 Finding 2 (lexical `normalize` folds `..` after a symlink). In `localImagePath`, return `p` unchanged on `posix`; keep `paths.normalize(p)` on `win32` only (Windows resolves `..` lexically itself, and the scenario expects `C:/x` -> `C:\x`).
+  - Test: in "local image sources map to local paths and names", add `localImagePath("/tmp/alias/../a.png", "posix")` -> `"/tmp/alias/../a.png"`. It fails on 64640e9a (returns `/tmp/a.png`). The scenario text ("POSIX paths map to decoded POSIX paths") already covers this.
+
+- [x] R2.3 Finding 3 (backslash cuts POSIX names). In `localImageName` in `apps/desktop/contracts/local-images.ts`, split on `\` only when `name` matches `/^[A-Za-z]:[\\/]/` (a Windows drive path). Otherwise split on `/` only. A `file://` pathname is split on `/` only.
+  - Test: in "local image sources map to local paths and names", add `localImageName("/tmp/a%5Cb.png")` -> `a\b.png`, and keep `C:\shots\one.png` -> `one.png`. It fails on 64640e9a (returns `b.png`).
+
+- [x] R2.4 Finding 4 (the viewer test clicks before Board has decoded). In "the image viewer steps through the images of one message" in `apps/desktop/tests/core/inline-images.spec.ts`, before clicking `View steps.png`, poll until every `[data-testid=inline-image] img` in that message has `complete && naturalWidth > 0` (expect the count to be 2 first). Do the same in any other test in this file that opens the viewer on a message or card with more than one image and expects Next, except "an image that is still loading when the viewer opens is not in its group", which already waits on its own conditions. No product change.
+
+- [x] R2.5 Run every scenario command of the spec, the new regression test, `pnpm --filter pi-lifecycle test` and `pnpm check`. Push.
