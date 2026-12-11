@@ -27,8 +27,31 @@ export async function pasteTinyPngViaClipboard(
     }
     clipboard.writeImage(image);
   }, TINY_PNG_BASE64);
-  await composer.press(desktopShortcut("V"));
-  await expect(window.locator(".composer-attachment")).toBeVisible();
+  await harness.electronApp.evaluate(({ BrowserWindow }, platform) => {
+    const modifier = platform === "darwin" ? "meta" : "control";
+    const window = BrowserWindow.getAllWindows()[0];
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "V", modifiers: [modifier] });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "V", modifiers: [modifier] });
+  }, process.platform);
+  await expect(window.getByRole("button", { name: "View pasted-image.png" })).toBeVisible();
+}
+
+export async function pasteTinyPngViaEditPaste(
+  harness: DesktopHarness,
+  window: Page,
+  composerTestId = "composer",
+): Promise<void> {
+  const composer = window.getByTestId(composerTestId);
+  await composer.click();
+  await expect(composer).toBeFocused();
+  await harness.electronApp.evaluate(({ BrowserWindow, clipboard, nativeImage }, pngBase64) => {
+    const image = nativeImage.createFromDataURL(`data:image/png;base64,${pngBase64}`);
+    if (image.isEmpty()) {
+      throw new Error("The desktop-owned clipboard PNG fixture could not be decoded");
+    }
+    clipboard.writeImage(image);
+    BrowserWindow.getAllWindows()[0].webContents.paste();
+  }, TINY_PNG_BASE64);
 }
 
 export async function pasteTinyPngFromClipboardFiles(

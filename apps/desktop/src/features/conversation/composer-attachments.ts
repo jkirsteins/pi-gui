@@ -85,13 +85,15 @@ export function extractImageFilesFromClipboardData(
     return [];
   }
 
-  const itemFiles = Array.from(clipboardData.items ?? [])
+  const clipboardFiles = Array.from(clipboardData.files ?? []).filter(isImageFile);
+  if (clipboardFiles.length > 0) {
+    return clipboardFiles;
+  }
+  return Array.from(clipboardData.items ?? [])
     .filter((item) => item.kind === "file")
     .map((item) => item.getAsFile())
     .filter((file): file is File => Boolean(file))
     .filter(isImageFile);
-  const clipboardFiles = Array.from(clipboardData.files ?? []).filter(isImageFile);
-  return dedupeFiles([...itemFiles, ...clipboardFiles]);
 }
 
 export function extractFilesFromDataTransfer(

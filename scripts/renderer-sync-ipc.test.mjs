@@ -40,5 +40,9 @@ test("renderer and preload make no synchronous IPC calls", () => {
         }
       });
   }
-  assert.deepEqual(offenders, [], `sendSync blocks the renderer; found at:\n${offenders.join("\n")}`);
+  assert.deepEqual(
+    offenders,
+    [],
+    `sendSync blocks the renderer; found at:\n${offenders.join("\n")}`,
+  );
 });

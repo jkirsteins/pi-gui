@@ -8,9 +8,7 @@ import type {
   DesktopAppState,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
-import {
-  ComposerAttachmentLimitError,
-} from "../../contracts/composer-attachments";
+import { ComposerAttachmentLimitError } from "../../contracts/composer-attachments";
 import {
   desktopIpc,
   type ChangedFilesResult,
