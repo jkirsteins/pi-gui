@@ -110,6 +110,8 @@ export const SETTINGS_SECTIONS = [
       "folder",
       "collapsed",
       "activity",
+      "quick",
+      "answers",
     ],
     descriptionKey: "settings.section.experimental.description",
     needsWorkspace: false,

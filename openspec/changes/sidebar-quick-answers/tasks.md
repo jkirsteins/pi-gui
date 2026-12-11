@@ -13,7 +13,7 @@ Read `design.md` first. It names every file, function, name and command. Run `pn
 
 ## 3. The switch
 
-- [ ] 3.1 Add `apps/desktop/src/features/threads/quick-answers-preference.ts`, the Settings row, the i18n keys in `en.ts` and `zh-CN.ts`, and the search keywords (design Decision 6). Verify with `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/i18n.spec.ts`.
+- [x] 3.1 Add `apps/desktop/src/features/threads/quick-answers-preference.ts`, the Settings row, the i18n keys in `en.ts` and `zh-CN.ts`, and the search keywords (design Decision 6). Verify with `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/i18n.spec.ts`.
 
 ## 4. The sidebar row
 
