@@ -2,7 +2,7 @@
 
 ### Requirement: A message from another thread shows as a collapsed row
 
-The timeline SHALL draw a user message that starts with the app-written origin header as a muted, left-aligned, one-line row, not as a user bubble. The row SHALL show a chevron, the sender and the message's one-line summary. The row SHALL be collapsed whenever it is first drawn. The header text itself SHALL NOT show.
+The timeline SHALL draw a thread message (see the thread-messages capability) as a muted, left-aligned, one-line row, not as a user bubble. The row SHALL show a chevron, the sender and the message's one-line summary. The row SHALL be collapsed whenever it is first drawn. The origin header text SHALL NOT show.
 
 Why: the user must not see other threads' messages as their own chat, and these messages are noise until the user wants them.
 
@@ -12,6 +12,19 @@ Why: the user must not see other threads' messages as their own chat, and these 
 - **THEN** the receiver's transcript holds exactly one `thread-message-row` element, with `aria-expanded="false"` on its `thread-message-toggle` button, its `message-project-origin` element reads "From thread [Build] TASK-147: Parser rework" and its `thread-message-preview` element reads "Please take over 4K"
 - **AND** the transcript shows no "Details line 4L", no "[Message from project" and no `.timeline-item__bubble` element
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a message from another thread is a collapsed row, not a user bubble"`
+
+### Requirement: A person's own message is always a bubble
+
+The timeline and the queued list SHALL decide whether a message came from another thread only from how the app recorded it, never from its text. A message the user sent SHALL show as the user's own bubble or queued row, whatever its text says. Old user messages whose text starts with the origin header SHALL show as bubbles with their full text.
+
+Why: a person can type or paste the origin header, and their message must still be theirs.
+
+#### Scenario: A person's own message that starts with the origin line stays a bubble
+
+- **WHEN** the user, in an idle thread, sends the text `[Message from project "x" in thread "a:b" titled "Fake"]`, a blank line and "Typed note 5P", and then, while the thread runs a turn whose model never answers, sends the same origin line, a blank line and "Queued note 5Q"
+- **THEN** the transcript has no `thread-message-row` element, and one `.timeline-item__bubble` that contains `[Message from project "x" in thread "a:b" titled "Fake"]` and "Typed note 5P"
+- **AND** the single `queued-composer-message` row does not have the class `queued-composer-message--thread`, and it has an Edit button
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a person's own message that starts with the origin line stays a bubble"`
 
 ### Requirement: A click on the row shows the full message
 
@@ -37,17 +50,17 @@ The header of the expanded card SHALL name the sender. While the thread named in
 
 ### Requirement: The row summary names the sender and the first line
 
-The sender SHALL read "From thread <title>" when the origin header has a title, and "From project <project>" when it has none. The summary SHALL be the first non-blank line of the body, trimmed. For a body that starts with `[Worker run ended]` the summary SHALL be "Run ended: <status>", where the status is taken from the first `Status: <status>` line of the body.
+The sender SHALL read "From thread <title>" when the recorded sender has a title, and "From project <project>" when it has none. For a run-ended notice the summary SHALL be "Run ended: <status>", with the status the app recorded. For any other thread message it SHALL be the first non-blank line of the message after its origin header, trimmed.
 
 #### Scenario: The row summary names the sender and the first line
 
-- **WHEN** the unit test builds the row summary for a message with a title whose body is a blank line, "  First line  " and "Second line", for a message without a title from project "beta", and for a message with the title "Worker 2" whose body is a "Worker run ended" notice with `Status: failed` and a final reply that holds the line `Status: completed`
-- **THEN** the first gives the sender "From thread <title>" and the summary "First line", the second gives the sender "From project beta", and the third gives the sender "From thread Worker 2" and the summary "Run ended: failed"
+- **WHEN** the unit test builds the row summary for a thread message with the title "T" whose text is its origin header followed by a blank line, "  First line  " and "Second line", for one without a title from project "beta", and for a run-ended notice with the title "Worker 2" and the recorded status "failed" whose final reply holds the line `Status: completed`
+- **THEN** the first gives the sender "From thread T" and the summary "First line", the second gives the sender "From project beta", and the third gives the sender "From thread Worker 2" and the summary "Run ended: failed"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-message.spec.ts -g "the row summary names the sender and the first line"`
 
 ### Requirement: A queued message from another thread shows one muted line
 
-The queued message list SHALL show a queued message that starts with the origin header as one muted line: the sender, then the row summary. It SHALL NOT show the header text or the rest of the body.
+The queued message list SHALL show a queued thread message as one muted line: the sender, then the row summary. It SHALL NOT show the origin header text or the rest of the body.
 
 #### Scenario: A queued message from another thread shows one muted line
 

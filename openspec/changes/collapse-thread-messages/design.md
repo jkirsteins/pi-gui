@@ -207,3 +207,155 @@ Existing tests that change:
 - [Collapsed text is not found by thread search] -> Accepted, as for collapsed tool calls (spike 6).
 - [A brand new thread whose first message comes from another thread] -> Its auto title is made from a text that starts with the header, as already happens today for messages from other worktrees. Not changed here.
 - [Messages within one worktree to a running receiver still go through the composer path] -> Unchanged behaviour. The header does not change how they are queued.
+
+## Review fix round 1
+
+The review of PR #86 at `01d00ca6` found that a person who types or pastes the origin header gets their own message drawn as another thread's row (finding 2). The user asked for plumbing that makes this impossible. A message one thread sends another is no longer a user message with a text header. It is a pi custom message whose sender is recorded in structured `details`. The timeline and the queued list decide "row or bubble" from the message kind and its recorded sender, never from text.
+
+Where this section differs from D1 to D7 above, this section wins. D2's choice of two delivery paths, D4's early return in the user branch, D6's estimate for user messages and D7's text test are replaced as described below.
+
+### Spikes (round 1)
+
+The spike is `/tmp/spike-thread-custom/spike.test.mts`. It uses the worktree's built driver (`packages/pi-sdk-driver/dist`) and the installed pi (`@earendil-works/pi-coding-agent` 1.8.0) with a stream function that records each model request. The command is `env -u PI_GUI_PROCESS_ROLE W=<worktree> node --experimental-strip-types --test spike.test.mts`, and both tests pass. (`PI_GUI_PROCESS_ROLE` is set in pi-gui's own agent threads, and the catalog refuses writes with it set. CI and normal shells do not set it.)
+
+1. **An idle thread starts a turn. Passed.** `session.sendCustomMessage({ customType: "pi-gui.thread-message", content, display: true, details }, { triggerTurn: true })` started a run. The model request's last message had role `user` and exactly the content text. The driver emitted `transcriptItemAppended` with a `custom` item and then `runCompleted`.
+2. **A running thread takes steer and follow-up. Passed.** While a run was held, `sendCustomMessage(..., { deliverAs: "followUp" })` and then `{ deliverAs: "steer" }` were sent. The model saw `user first`, `ANSWER`, the steer, `ANSWER`, the follow-up, all in one run. pi emitted `message_start` for each with its `details` (ids in order `s1`, `f1`). `session.clearQueue()` dropped a queued custom follow-up: the model never saw it. Two facts matter for the driver:
+   - Queued custom messages are not in `session.getSteeringMessages()`, `getFollowUpMessages()` or `pendingMessageCount`. pi's agent queues are private. So the driver cannot count them the way it counts user messages. It marks one as delivered when pi emits `message_start` for it, by the id in `details`.
+   - When pi is not streaming, `sendCustomMessage` without `triggerTurn` appends the message with no turn (`agent-session.js`, `sendCustomMessage`). So the driver hands a queued thread message to pi only while `session.isStreaming`. Otherwise it stays in the driver's queue, and `startQueuedMessageWhenIdle` starts it.
+3. **It survives a restart. Passed.** The session file holds `{"type":"custom_message","customType":"pi-gui.thread-message","content":...,"display":true,"details":{...}}`. After `closeSession` and `openSession` in a new driver, pi's reloaded message had the same `details`. Queued steer and follow-up messages were saved the same way. The driver's transcript item (live and reloaded) had `customType` and `text` but no details. See point 5.
+4. **The app's queue. Answered by reading the code.** No queued type can carry a sender today, and every layer copies a queued message field by field: `SessionQueuedMessage` (`packages/session-driver/src/types.ts`), `cloneQueuedMessage` and `queuedMessageFromInput` (driver), `QueuedComposerMessage` (`apps/desktop/contracts/desktop-state.ts`), `toSessionQueuedMessages` and `mergeQueuedComposerMessages` (`app-store-utils.ts`), and `buildQueuedComposerMessage` (`app-store-composer.ts`). Each gets one optional `threadMessage` field (F2, F4). Arguments cross the runtime process as JSON (`SESSION_METHODS` in `process/protocol.ts`), so the field needs no protocol change. The app adds a user row when it gets `queuedMessageStarted` (`app-store-timeline.ts`), so it must skip that for a thread message. The driver's custom item arrives on its own through `transcriptItemAppended`.
+5. **Readers of custom messages. Answered by reading the code.** `SessionTranscriptCustomMessage` needs a typed field. `customMessageTranscriptItem` (`session-supervisor-utils.ts`) builds every custom item: live on `message_end`, from an appended `custom_message` entry, and on reload. It gets the whole pi message with `details`, so one change covers all three. Other readers:
+   - `transcriptText` in `app-store-orchestration.ts` (read_thread) prints `[pi-gui.thread-message] <content>`. The content starts with the origin header, so read_thread still tells its source. `transcriptRole` reads it as `system` where an in-worktree message used to read as `parent`. This is accepted and not changed.
+   - `timeline-turns.ts` starts a turn only at a user message. Unchanged, every run a worker starts in a lead would merge into the previous turn's "Worked for" marker. F6 counts a thread message as a turn start.
+   - `lastRunOutcome` (`session-supervisor-utils.ts`) counts only `role: "user"` as unanswered input, and the notice status uses it. F3 counts a thread message too.
+   - `turn-capture.ts` `userEntryIds` and the turn-change cards anchor on `message` items only. They need no change.
+   - `initialPromptDeliveryStatus` (`app-store-orchestration.ts`) finds the prompt as a user message with the same text. F5 lets it match the thread message by its id.
+   - Auto titles are asked for by the app itself, not taken from transcript user messages. They need no change.
+
+### F1. The shared type
+
+New file `packages/session-driver/src/thread-message.ts`, exported from `packages/session-driver/src/index.ts`:
+
+```ts
+export const THREAD_MESSAGE_CUSTOM_TYPE = "pi-gui.thread-message";
+
+export interface ThreadMessageDetails {
+  /** Unique per message; the driver matches pi's delivery events with it. */
+  readonly id: string;
+  readonly kind: "message" | "run-ended";
+  readonly senderWorkspaceId: string;
+  readonly senderSessionId: string;
+  readonly project: string;
+  /** Absent for a message from another project. */
+  readonly title?: string;
+  /** The run status; only for kind "run-ended". */
+  readonly status?: string;
+}
+
+/** The details of a thread message, or undefined when they do not have this shape. */
+export function readThreadMessageDetails(details: unknown): ThreadMessageDetails | undefined;
+```
+
+`readThreadMessageDetails` returns a new object with only these fields. It requires `id`, `senderWorkspaceId`, `senderSessionId` and `project` to be non-empty strings and `kind` to be one of the two values. It keeps `title` and `status` only when they are strings. Otherwise it returns undefined.
+
+### F2. Driver types
+
+In `packages/session-driver/src/types.ts` add `readonly threadMessage?: ThreadMessageDetails` to `SessionMessageInput` and `SessionQueuedMessage`. In `packages/session-driver/src/transcript.ts` add the same field to `SessionTranscriptCustomMessage`.
+
+### F3. Driver delivery (`packages/pi-sdk-driver/src/`)
+
+- `customMessageTranscriptItem` (`session-supervisor-utils.ts`): when `message.customType === THREAD_MESSAGE_CUSTOM_TYPE` and `readThreadMessageDetails(message.details)` is defined, add it as `threadMessage`.
+- `lastRunOutcome`: treat a message with `role === "custom"` and `customType === THREAD_MESSAGE_CUSTOM_TYPE` like a user message (it sets `unansweredUserMessage`).
+- `session-supervisor.ts`, a module helper:
+  ```ts
+  function threadCustomMessage(text: string, details: ThreadMessageDetails) {
+    return { customType: THREAD_MESSAGE_CUSTOM_TYPE, content: text, display: true, details };
+  }
+  ```
+- `sendReadyMessage`: when `input.threadMessage` is set, `isExtensionCommand` is false and `shell` is undefined, without calling `isExtensionCommand` or `parseShellCommand`.
+- `sendCheckedMessage`, the branch that calls `session.prompt` for a normal send (not the extension-command branch): when `input.threadMessage` is set, call `await session.sendCustomMessage(threadCustomMessage(input.text, input.threadMessage), { triggerTurn: true })` instead of `session.prompt`. Keep the `try`/`finally` around it unchanged.
+- `queuedMessageFromInput`: copy `input.threadMessage` when set.
+- Replace `queuePrompt(session, text, mode, images)` with `queueMessageWithPi(session, message: SessionQueuedMessage)`. For a thread message, it calls `session.sendCustomMessage(threadCustomMessage(message.text, message.threadMessage), { deliverAs: message.mode })`, but only when `session.isStreaming`. When pi is not streaming it does nothing. For any other message, it builds the images and `injectFileAttachmentPreamble` text and calls `session.steer` or `session.followUp`, as `queueWithPi` and the queued branch of `sendCheckedMessage` do today. Both callers use it.
+- `forgetDeliveredQueuedMessages`: split `inPi` into thread messages and the rest. Count the rest against `getSteeringMessages()` and `getFollowUpMessages()` as today. A thread message is held while its id is not in `record.startedQueuedMessageIds`.
+- `mapAgentEvent`, case `message_start`: when the message has `role === "custom"`, `customType === THREAD_MESSAGE_CUSTOM_TYPE` and readable details with id `id`, find the queued message. Take `record.startingQueuedMessage` when its `threadMessage?.id === id` (clear it and set `record.updatedAt`, as `takeStartingQueuedMessage` does). Otherwise, remove the entry with `threadMessage?.id === id` from `record.queuedMessages`. When one is found, add its id to `record.startedQueuedMessageIds` and return `queuedMessageStarted` and `sessionUpdatedEvent`, as the user branch does. In the user branch, `takeStartingQueuedMessage` must not take a starting message that has `threadMessage`.
+- `startQueuedMessageWhenIdle`: pass `threadMessage: starting.threadMessage` to `sendReadyMessage` when it is set.
+
+pi delivers a queued message between draining its agent queue and emitting `message_start`. A queue rebuild in that short window could hand the message to pi again. User messages have the same window today, because pi removes their text from its list only at `message_start`. This change keeps that parity and does not close the window.
+
+### F4. App delivery (`apps/desktop/`)
+
+- `contracts/desktop-state.ts`: add `readonly threadMessage?: ThreadMessageDetails` to `QueuedComposerMessage`.
+- `electron/application/app-store-utils.ts`: `toSessionQueuedMessages` and `mergeQueuedComposerMessages` copy `threadMessage` when set.
+- `electron/conversation/app-store-composer.ts`:
+  - `buildQueuedComposerMessage` takes an optional `threadMessage` and copies it.
+  - `deliverBackgroundInstruction` takes a new option, `threadMessage?: ThreadMessageDetails`. When it is set, the queued branch passes it to `buildQueuedComposerMessage`. The idle branch does not append the optimistic user message and does not publish the transcript. It calls `store.driver.sendUserMessage(sessionRef, { text: instruction, attachments: [], threadMessage })`. `rollbackOnError` has nothing to roll back then. Add the option to `ConversationOwner` and to `OrchestrationOwnerHost.deliverBackgroundInstruction`.
+- `electron/conversation/app-store-timeline.ts`, case `queuedMessageStarted`: call `appendQueuedUserMessage` only when `event.message.threadMessage` is undefined.
+
+### F5. Orchestration (`electron/orchestration/app-store-orchestration.ts`)
+
+- `sendMessageToThreadToolResult` keeps the forged-header check, the shell check on the body, and `delivered = formatThreadMessage(...)` as they are. It builds the details:
+  ```ts
+  const threadMessage: ThreadMessageDetails = {
+    id: randomUUID(),
+    kind: "message",
+    senderWorkspaceId: parentRef.workspaceId,
+    senderSessionId: parentRef.sessionId,
+    project: senderProject?.name ?? parentRef.workspaceId,
+    ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
+  };
+  ```
+  Every target goes through `store.deliverBackgroundInstruction(target.sessionRef, delivered, { rollbackOnError: true, deliverAs, threadMessage })`. Remove the `submitComposerToSession` call there. If `submitComposerToSession` is then unused in `OrchestrationOwnerHost`, keep it, because `create_child_thread` and `sendChildThreadFollowUp` still use it. Remove `outsideListing` from this function where it is no longer read.
+- `launchPromptDelivery`, `initialPromptDeliveryStatus` and `requireInitialPromptRun` take `isPrompt: (item: TranscriptMessage) => boolean` instead of `prompt: string`. The `create_child_thread` callers pass `(item) => item.kind === "message" && item.role === "user" && item.text === prompt`. `sendMessageToThreadToolResult` passes `(item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id`.
+- `sendChildNotice` passes `threadMessage: { id: randomUUID(), kind: "run-ended", status, senderWorkspaceId: childRef.workspaceId, senderSessionId: childRef.sessionId, project: project?.name ?? childRef.workspaceId, title: child.title }` to `deliverBackgroundInstruction`. The text stays `formatThreadMessage(..., buildChildCompletionNotice(...))`.
+
+### F6. Renderer (`apps/desktop/src/features/conversation/` and `contracts/thread-message.ts`)
+
+- `contracts/thread-message.ts`: keep `formatThreadMessage` and `parseThreadMessage`; the forged-header check and tests use them. Replace `summarizeThreadMessage(message: ThreadMessage)` with:
+  ```ts
+  /** The message text after its origin header. */
+  export function threadMessageBody(details: ThreadMessageDetails, text: string): string;
+  export function summarizeThreadMessage(details: ThreadMessageDetails, text: string): ThreadMessageSummary;
+  ```
+  `threadMessageBody` builds `formatThreadMessage({ project, threadId: \`${senderWorkspaceId}:${senderSessionId}\`, title }, "")` from the details. It returns the rest of `text` when `text` starts with that prefix, and `text` otherwise. In `summarizeThreadMessage`:
+  - `sender` is `From thread ${title}` when `title !== undefined`, else `From project ${project}`.
+  - For `kind === "run-ended"`, `preview` is `Run ended: ${status}`, or `Run ended` when there is no status.
+  - Otherwise, `preview` is the first non-blank line of `threadMessageBody(details, text)`, trimmed.
+- `thread-message-row.tsx`: the props become `details: ThreadMessageDetails`, `text: string`, `expanded`, `onToggle`, `canOpenThread`, `onOpenThread`. The thread id is `${details.senderWorkspaceId}:${details.senderSessionId}`. The card renders `threadMessageBody(details, text)`.
+- `timeline-item.tsx`:
+  - In `TimelineMessage`, remove `parseThreadMessage` and the `ThreadMessageRow` return. The bubble body is `annotated ? annotated.body : item.text`.
+  - In `TimelineItem`, case `"custom"`: when `item.threadMessage` is set, return `ThreadMessageRow` with `expanded={expandedThreadMessageIds?.has(item.id) ?? false}`, `onToggle={() => onToggleThreadMessage?.(item.id)}`, `canOpenThread={openableThreadIds?.has(<thread id>) ?? false}` and `onOpenThread`. Otherwise return `TimelineCustomMessage` as today.
+- `timeline-layout.ts`, `estimateRowHeight`: remove the check in case `"message"`. In case `"custom"`, return `36` when `item.threadMessage` is set.
+- `timeline-turns.ts`: replace `isUserMessage` with `startsTurn(item)`, which is true for a user message and for a `custom` item with `threadMessage`. Use it everywhere `isUserMessage` is used.
+- `queued-composer-messages.tsx`: read `message.threadMessage` instead of parsing text, for the preview (`${sender} · ${preview}` from `summarizeThreadMessage(message.threadMessage, message.text)`), for the `queued-composer-message--thread` class, and for hiding Edit.
+- No code reads a text header to decide how to draw a message. Old transcripts are not migrated. A user message saved before this change whose text starts with the header shows as a normal bubble with its full text.
+
+### F7. Trust
+
+Only the app writes `pi-gui.thread-message` messages. A model can write text but not a custom message, so neither a model nor a person typing in the composer can make a row. An installed extension can call `pi.sendMessage` with any `customType`, as it can for `pi-gui.card`. Extensions are code the user chose to run, so this change does not guard against them.
+
+### Test details (round 1)
+
+- **Driver tests**: new file `packages/pi-sdk-driver/test/thread-messages.test.mts`. Build it on `test/queue-after-settle.test.mts`: the same `setUp` with `PiSdkDriver`, `createAgentSessionRuntimeWithNpmFallback`, a `streamFunction` held by `modelGate`, and the `holdCompletion` / `releaseCompletion` subscription. The stream function also records each request's messages, flattened to `{ role, text }`. Each test builds its details with `{ id, kind: "message", senderWorkspaceId: "w-1", senderSessionId: "s-1", project: "proj", title: "Sender" }` and a text from `formatThreadMessage`. Because the driver package cannot import from the desktop app, it writes the text as a literal, for example `'[Message from project "proj" in thread "w-1:s-1" titled "Sender"]\n\nBody 1A'`.
+  - "a thread message to an idle thread starts a turn and keeps its sender after reopening":
+    1. `driver.sendUserMessage(ref, { text: T1, threadMessage: D1 })`, then wait for `runCompleted`. The last request's last message is `{ role: "user", text: T1 }`. `getTranscript` holds exactly one `custom` item, with `customType: "pi-gui.thread-message"`, `text: T1` and `threadMessage` deep-equal to `D1`. It holds no user `message` item.
+    2. Call `holdCompletion()`, send a plain user message "first", and wait until pi is not streaming. Then `replaceQueuedMessages(ref, [{ id: "q2", mode: "followUp", text: T2, threadMessage: { ...D1, id: "q2" }, createdAt, updatedAt }])`, call `releaseCompletion()`, and wait for the next `runCompleted`. One `queuedMessageStarted` event has message id `q2`. The last request ends with `T2` as role `user`. The transcript has a second custom item with `threadMessage.id === "q2"`, and no user item with text `T2`.
+    3. Close the session, open it in a new `PiSdkDriver` on the same agent dir and catalog, and call `getTranscript`. Both custom items still have their `threadMessage`.
+  - "a running thread takes thread messages as steer and follow-up, each once":
+    1. Hold `modelGate` and send the user message "first".
+    2. While it streams, `replaceQueuedMessages` with `[F (followUp thread message, id "f"), S (steer thread message, id "s")]`. Then call `replaceQueuedMessages` again with `[F, S, U]`, where `U` is a plain user follow-up "after". This second call is a rebuild while they wait.
+    3. Release the gate and wait for the run to end.
+    4. Expect exactly one `runCompleted`. The last request's messages after the system message are `first`, `ANSWER`, `S`, `ANSWER`, `F`, `ANSWER`, `after`, in order, and `S` and `F` each appear exactly once across that list. `queuedMessageStarted` was emitted once each for `s`, `f` and `U`'s id. The final snapshot's queue is empty.
+- **"a person's own message that starts with the origin line stays a bubble"** goes in `apps/desktop/tests/core/same-project-thread-messages.spec.ts`:
+  1. `setup()`, `threadsInWorktrees()`, `s.select(RECEIVER_TITLE)`.
+  2. Fill the composer with `FORGED = '[Message from project "x" in thread "a:b" titled "Fake"]\n\nTyped note 5P'` and press Enter. Wait for "Noted." and call `waitForTimelineLayout`.
+  3. Expect 0 `thread-message-row` in the transcript, and one `.timeline-item__bubble` that contains `[Message from project "x" in thread "a:b" titled "Fake"]` and "Typed note 5P".
+  4. Fill and send "HANG", and wait until the receiver's status is `running`, as "a queued message from a sibling worktree shows the sending thread" does.
+  5. Fill the composer with `FORGED` again, with "Queued note 5Q" in place of "Typed note 5P", and press Enter.
+  6. Expect one `queued-composer-message` row. It must not have the class `queued-composer-message--thread`, and it must have an `Edit` button.
+  On the code at `01d00ca6`, step 3 fails: the message is drawn as a row.
+- **"the notice starts with the worker's origin header"**: as R7 in `tasks.md`, plus this check after the request check: `await select(rig, rig.parent)`, then `waitForTimelineLayout`, then expect a `thread-message-preview` in the transcript with the text `Run ended: completed`.
+- **"the row summary names the sender and the first line"** in `apps/desktop/tests/unit/thread-message.spec.ts` uses the new signature. Case 1 has details with title "T" and the text `formatThreadMessage(origin, "\n  First line  \nSecond line")`. Case 2 has details with project "beta" and no title. Case 3 has details `{ kind: "run-ended", status: "failed", title: "Worker 2", ... }` with a notice text whose final reply holds the line `Status: completed`. Expected: sender "From thread T" and preview "First line"; sender "From project beta"; sender "From thread Worker 2" and preview "Run ended: failed".
+- Existing tests to change in round 1:
+  - `child-completion-notice.spec.ts`: `notices()` returns the `text` of transcript items with `kind === "custom"` and `threadMessage?.kind === "run-ended"`. `parentText()` also joins the `text` of `custom` items.
+  - `lastRunOutcome`: add a case to the existing `lastRunOutcome` tests in `packages/pi-sdk-driver/test/session-supervisor-utils.test.mts`. A completed assistant reply followed by a custom message with `customType: "pi-gui.thread-message"` gives `"incomplete"`.
+  - Then run the files listed in task 5.1 and R8 again, and fix only matchers.
