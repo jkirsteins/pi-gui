@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   createNamedThread,
   emitTestSessionEvent,
@@ -8,9 +9,12 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  releaseMainIpc,
   selectSession,
   selectSidePanel,
+  slowMainIpc,
   streamAssistantDeltas,
+  waitForMainIpcCalls,
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -761,6 +765,42 @@ test("mirrors composer draft updates when the same thread is open twice", async 
     await expect
       .poll(async () => (await getDesktopState(firstWindow)).composerDraft)
       .toBe(sharedDraft);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a view switch in one window leaves the other window's view", async () => {
+  test.setTimeout(120_000);
+
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("multi-window-view");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const workspaceName = basename(workspacePath);
+    const firstWindow = await harness.firstWindow();
+    await waitForWorkspaceByPath(firstWindow, workspacePath);
+    await createNamedThread(firstWindow, "Shared view thread", { workspaceName });
+    const secondWindow = await openWindowViaShortcut(harness, firstWindow);
+    await expectSelected(secondWindow, workspacePath, "Shared view thread");
+
+    await slowMainIpc(harness, { channels: [desktopIpc.setActiveView], hold: true });
+    await firstWindow.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(firstWindow.getByTestId("settings-surface")).toBeVisible();
+    await waitForMainIpcCalls(harness, desktopIpc.setActiveView, 1);
+    await expect(secondWindow.getByTestId("composer")).toBeVisible();
+    await expect(secondWindow.getByTestId("settings-surface")).toHaveCount(0);
+
+    await releaseMainIpc(harness, desktopIpc.setActiveView);
+    await expect.poll(async () => (await getDesktopState(firstWindow)).activeView).toBe("settings");
+    expect((await getDesktopState(secondWindow)).activeView).toBe("threads");
+    await expect(firstWindow.getByTestId("settings-surface")).toBeVisible();
+    await expect(secondWindow.getByTestId("composer")).toBeVisible();
+    await expect(secondWindow.getByTestId("settings-surface")).toHaveCount(0);
   } finally {
     await harness.close();
   }

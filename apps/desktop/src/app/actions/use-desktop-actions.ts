@@ -27,6 +27,8 @@ export interface StateActionRequest {
   readonly run: () => Promise<DesktopAppState>;
   /** Shown on top of the live state until the action settles. Must be pure. */
   readonly optimistic?: OptimisticPatch;
+  /** A start while one is pending replaces it instead of being skipped. */
+  readonly replacePending?: boolean;
 }
 
 export type RunStateAction = (request: StateActionRequest) => Promise<ActionOutcome>;
@@ -42,8 +44,8 @@ export function createStateActionRunner(
   deps: StateActionDeps,
   tracker: ActionTracker = desktopActionTracker,
 ): RunStateAction {
-  return async ({ key, label, run, optimistic }) => {
-    const ticket = tracker.begin(key, label);
+  return async ({ key, label, run, optimistic, replacePending }) => {
+    const ticket = tracker.begin(key, label, { replacePending });
     if (!ticket) {
       return { kind: "skipped" };
     }

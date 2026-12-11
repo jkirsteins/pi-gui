@@ -42,3 +42,5 @@ export const workspaceActionKeys = (
 export const scriptRunKey = (runId: string) => `script-run:${runId}`;
 export const projectScriptKey = (workspaceId: string, scriptId: string) =>
   `project-script:${workspaceId}:${scriptId}`;
+
+export const ACTIVE_VIEW_KEY = "active-view";
