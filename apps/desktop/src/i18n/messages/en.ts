@@ -219,6 +219,10 @@ export const en = {
   "settings.experimental.folderActivity.description":
     "A collapsed folder's name turns amber when a thread waits for you and pulses while a thread runs. A small number counts these threads.",
   "settings.experimental.folderActivity.label": "Show activity on collapsed folders",
+  "settings.experimental.quickAnswers.title": "Quick answers in the sidebar",
+  "settings.experimental.quickAnswers.description":
+    "Simple two-choice questions, like Merge it? and Archive this thread?, show under their thread in the sidebar. Answer them there without opening the thread.",
+  "settings.experimental.quickAnswers.label": "Answer simple questions from the sidebar",
   "settings.section.general.description": "App and runtime defaults.",
   "settings.section.appearance.description":
     "Choose light, dark or system mode and a color preset.",

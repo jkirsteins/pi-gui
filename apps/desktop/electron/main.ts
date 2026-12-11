@@ -1299,7 +1299,7 @@ app
       }
     });
     installApplicationMenu();
-    if (process.env.PI_APP_TEST_MODE) {
+    if (appTestMode) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
           mcpServers: () => sharedMcp.copies(),
@@ -1315,6 +1315,8 @@ app
           },
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
+          emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
+            store.emitTestSessionEvents(events),
           runtimeProcesses: () => store.runtimeProcesses(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),

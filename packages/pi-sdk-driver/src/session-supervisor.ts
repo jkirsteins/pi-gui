@@ -2759,6 +2759,9 @@ export class SessionSupervisor {
             requestId,
             title,
             options,
+            ...((opts as { readonly quickAnswer?: unknown } | undefined)?.quickAnswer === true
+              ? { quickAnswer: true }
+              : {}),
             ...((opts as { askUser?: unknown } | undefined)?.askUser === true
               ? { askUser: true }
               : {}),
