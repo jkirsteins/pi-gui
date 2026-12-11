@@ -22,12 +22,14 @@ The app SHALL compare the project's base branch with that branch's own upstream,
 
 ### Requirement: The fetch is bounded and never prompts
 
-A read with a fetch SHALL first fetch `+refs/heads/<base>:refs/remotes/origin/<base>` from origin with no tags, no configured refmap, no prompt or askpass program, and a timeout (30 s by default). The status SHALL carry the time of the last successful fetch. A failed fetch SHALL return git's message, or "git fetch timed out after <N> s", in `fetchError`, with the local counts.
+A read with a fetch SHALL first fetch `+refs/heads/<base>:refs/remotes/origin/<base>` from origin with no tags, no configured refmap, no submodule fetch, no prompt or askpass program, and a timeout (30 s by default). A fetch for a project that already has one running SHALL join it, not start a second. The status SHALL carry the time of the last successful fetch. A failed fetch SHALL return git's message, or "git fetch timed out after <N> s", in `fetchError`, with the local counts.
 
 #### Scenario: A fetch updates the counts and the fetch time
 
 - **WHEN** a pinned-base project is equal to `origin/jk`, has a branch `fixture-backup` at `origin/jk`, and has a second fetch refspec `+refs/heads/jk:refs/heads/fixture-backup` for origin; another clone pushes a commit and a tag `test-release` on it to origin; and the read runs with a fetch
 - **THEN** the result has ahead 0, behind 1, no `fetchError`, and a `fetchedAt` between the times taken just before and just after the call; `refs/remotes/origin/jk` equals origin's `jk`; `fixture-backup` has not moved; and the project has no tag `test-release`
+- **AND WHEN** a second project is a recursive clone of a superproject whose `jk` has an initialized submodule `child`, another clone pushes a new submodule commit and a superproject commit on `jk` that moves `child` to it, and the read runs with a fetch on the second project
+- **THEN** the result has ahead 0 and behind 1, and `refs/remotes/origin/jk` inside `child` has not moved
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/base-branch-sync.spec.ts -g "a fetch updates the counts and the fetch time"`
 
 #### Scenario: A hung or unauthorised fetch fails with a message and never prompts
@@ -84,8 +86,8 @@ When not in sync, the chip SHALL show an up arrow with the ahead count and a dow
 
 #### Scenario: Reopening the popover during a fetch starts no second fetch
 
-- **WHEN** the switch is on, a `git` shim on `PATH` logs each `git fetch` and holds it until the test releases it, and the user opens the popover, presses Escape and opens it again while the fetch is held
-- **THEN** while the fetch is held, the log has exactly one fetch, the `base-sync-fetched` text is "Fetching..." and "Refresh" is disabled; after the test releases it, the `base-sync-fetched` text starts with "Last fetched at ", "Refresh" is enabled, and the log still has exactly one fetch
+- **WHEN** the switch is on, a `git` shim on `PATH` logs each `git fetch` and holds it until the test releases it, and the user opens the popover, presses Escape and opens it again while the fetch is held; then presses Escape, turns the switch off and on again in Settings, and opens the popover of the new chip while the fetch is still held
+- **THEN** while the fetch is held, after each open the log has exactly one fetch, the `base-sync-fetched` text is "Fetching..." and "Refresh" is disabled; after the test releases it, the `base-sync-fetched` text starts with "Last fetched at ", "Refresh" is enabled, and the log still has exactly one fetch
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/base-sync-chip.spec.ts -g "reopening the popover during a fetch starts no second fetch"`
 
 #### Scenario: The popover fits a narrow window
