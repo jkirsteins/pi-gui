@@ -1,26 +1,25 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
-import type { TaskState } from "../src/state.ts";
+import { writeState, type TaskState } from "../src/state.ts";
 
-function worktree(withBacklog = true): string {
+function worktree(backlogIn: "primary" | "worktree" = "primary"): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-backlog-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(dir, "init", "-q", "-b", "main");
   mkdirSync(join(dir, "openspec"));
   writeFileSync(join(dir, "openspec", "config.yaml"), "schema: spec-driven\n");
-  if (withBacklog) {
-    mkdirSync(join(dir, "backlog"));
-    writeFileSync(join(dir, "backlog", "config.yml"), "project_name: t\n");
-  }
   git(dir, "add", ".");
   git(dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init");
   const wt = `${dir}-wt`;
   git(dir, "worktree", "add", "-q", wt, "-b", "pi/task");
+  const place = backlogIn === "primary" ? dir : wt;
+  mkdirSync(join(place, "backlog"));
+  writeFileSync(join(place, "backlog", "config.yml"), "project_name: t\n");
   return wt;
 }
 
@@ -37,7 +36,7 @@ type Tool = {
   }>;
 };
 
-function load(cwd: string, answers: (string | undefined)[] = []) {
+function load(cwd: string, answers: (string | undefined)[] = [], onCard?: () => void) {
   const cards: { title: string; options: string[] }[] = [];
   const handlers = new Map<string, Handler>();
   const tools = new Map<string, Tool>();
@@ -64,6 +63,7 @@ function load(cwd: string, answers: (string | undefined)[] = []) {
     ui: {
       select: async (title: string, options: string[]) => {
         cards.push({ title, options });
+        onCard?.();
         return answers.shift();
       },
       setStatus: () => undefined,
@@ -122,6 +122,8 @@ test("declining the backlog task moves to design and is not asked again", async 
   const wt = worktree();
   const app = await lead(wt, [SKIP]);
   assert.match(await app.setStage({ stage: "design", change: "fix-x" }), /Stage is now design/);
+  assert.equal(app.cards.length, 1);
+  assert.equal(state(wt).stage, "design");
   assert.equal(state(wt).backlogOffer, "declined");
   assert.match(await app.setStage({ stage: "discuss" }), /Stage is now discuss/);
   assert.match(await app.setStage({ stage: "design" }), /Stage is now design/);
@@ -134,7 +136,9 @@ test("closing the backlog task card keeps the stage at discuss", async () => {
   const before = stateFile(wt);
   const reply = await app.setStage({ stage: "design", change: "fix-x" });
   assert.match(reply, /Stage stays discuss/);
-  assert.match(reply, /following|wait/);
+  assert.equal(app.cards.length, 1);
+  assert.match(reply, /act on that reply/);
+  assert.match(reply, /wait for them/);
   assert.equal(stateFile(wt), before);
 });
 
@@ -152,15 +156,51 @@ test("no backlog task card when a task is passed, recorded, or the task ends", a
   assert.match(await recorded.setStage({ stage: "design", change: "fix-x" }), /Stage is now design/);
   assert.equal(recorded.cards.length, 0);
 
-  const ending = await lead(worktree(), []);
-  await ending.setStage({ stage: "done", outcome: "closed", reason: "dropped" });
+  const endingWt = worktree();
+  const ending = await lead(endingWt, []);
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-gh-")));
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\necho 'no pull requests found for branch "pi/task"' >&2\nexit 1\n`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${oldPath}`;
+  try {
+    const reply = await ending.setStage({ stage: "done", outcome: "closed", reason: "dropped" });
+    assert.match(reply, /Stage is now done/);
+  } finally {
+    process.env.PATH = oldPath;
+  }
+  assert.equal(state(endingWt).stage, "done");
+  assert.equal(state(endingWt).outcome, "closed");
   assert.equal(ending.cards.length, 0);
 });
 
 test("no backlog task card in a project without a backlog", async () => {
-  const wt = worktree(false);
+  const wt = worktree("worktree");
   const app = await lead(wt, []);
   assert.match(await app.setStage({ stage: "design", change: "fix-x" }), /Stage is now design/);
   assert.equal(app.cards.length, 0);
+  assert.equal("backlogOffer" in state(wt), false);
+});
+
+test("the backlog task card title stays on one line for a multiline task name", async () => {
+  const app = load(worktree(), [SKIP]);
+  await app.firstMessage("Let's fix the pnpm check.");
+  await app.setStage({ stage: "discuss", task_name: "Fix check\nfirst run" });
+  await app.setStage({ stage: "design", change: "fix-x" });
+  assert.equal(app.cards[0].title.split("\n")[0], 'File a backlog task for "Fix check first run"?');
+});
+
+test("a backlog task recorded while the card is open is kept", async () => {
+  const wt = worktree();
+  const app = load(wt, [SKIP], () => writeState(wt, { ...state(wt), backlogTask: "TASK-77" }));
+  await app.firstMessage("Let's fix the pnpm check.");
+  await app.setStage({ stage: "discuss", task_name: "Fix pnpm check" });
+  const reply = await app.setStage({ stage: "design", change: "fix-x" });
+  assert.match(reply, /The task changed while this call was running/);
+  assert.equal(state(wt).backlogTask, "TASK-77");
+  assert.equal(state(wt).stage, "discuss");
   assert.equal("backlogOffer" in state(wt), false);
 });

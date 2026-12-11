@@ -24,8 +24,8 @@ When `set_stage` moves a task from discuss to design in a project with a backlog
 
 #### Scenario: No card when a backlog task is known or the task ends
 
-- **WHEN** in a project with a backlog the lead calls `set_stage` with `stage: "design"` and `backlog_task: "TASK-77"`, or calls it with `stage: "design"` after "TASK-77" was recorded, or calls it from discuss with `stage: "done"`, `outcome: "closed"` and a `reason`
-- **THEN** no card is shown in any of these calls, and the first two calls reply "Stage is now design"
+- **WHEN** in a project with a backlog the lead calls `set_stage` with `stage: "design"` and `backlog_task: "TASK-77"`, or calls it with `stage: "design"` after "TASK-77" was recorded, or, in a task with no pull request, calls it from discuss with `stage: "done"`, `outcome: "closed"` and a `reason`
+- **THEN** no card is shown in any of these calls, the first two calls reply "Stage is now design", and the third call ends the task with the stage at done
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/backlog-offer.test.ts "no backlog task card when a task is passed, recorded, or the task ends"`
 
 #### Scenario: No card without a backlog

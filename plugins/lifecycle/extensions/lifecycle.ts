@@ -1156,7 +1156,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         hasBacklog(place.checkout.primary)
       ) {
         const answer = await ctx.ui.select(
-          `File a backlog task for "${next.taskName}"?\n\nThis work has no backlog task. If you file one, the lead creates it with the context from the conversation and links it to related tasks.`,
+          questionTitle(
+            `File a backlog task for "${next.taskName}"?`,
+            "This work has no backlog task. If you file one, the lead creates it with the context from the conversation and links it to related tasks.",
+          ),
           [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION],
           { signal },
         );
@@ -1248,6 +1251,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       latest.stage !== current.stage ||
       latest.kind !== current.kind ||
       latest.change !== current.change ||
+      latest.backlogTask !== current.backlogTask ||
       latest.approvedSpec !== current.approvedSpec
     )
       return text(
