@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -48,7 +55,7 @@ function load(cwd: string, answers: (string | undefined)[] = [], onCard?: () => 
       setSessionName: (name: string) => {
         session.name = name;
       },
-      events: { emit: () => true },
+      events: { on: () => () => {}, emit: () => true },
       getSessionName: () => session.name,
       setModel: async () => true,
     },
@@ -153,7 +160,10 @@ test("no backlog task card when a task is passed, recorded, or the task ends", a
   const recordedWt = worktree();
   const recorded = await lead(recordedWt, []);
   await recorded.setStage({ stage: "discuss", backlog_task: "TASK-77" });
-  assert.match(await recorded.setStage({ stage: "design", change: "fix-x" }), /Stage is now design/);
+  assert.match(
+    await recorded.setStage({ stage: "design", change: "fix-x" }),
+    /Stage is now design/,
+  );
   assert.equal(recorded.cards.length, 0);
 
   const endingWt = worktree();
@@ -167,7 +177,12 @@ test("no backlog task card when a task is passed, recorded, or the task ends", a
   const oldPath = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${oldPath}`;
   try {
-    const reply = await ending.setStage({ stage: "done", outcome: "closed", reason: "dropped" });
+    const reply = await ending.setStage({
+      stage: "done",
+      outcome: "closed",
+      reason: "dropped",
+      summary: "Dropped.",
+    });
     assert.match(reply, /Stage is now done/);
   } finally {
     process.env.PATH = oldPath;
