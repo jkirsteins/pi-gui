@@ -25,6 +25,7 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
     case "message":
       return 48 + textLines(item.text, width) * 24 + (item.attachments?.length ? 160 : 0);
     case "custom":
+      if (item.threadMessage) return 36;
       return 66 + textLines(item.text, width) * 24;
     case "card": {
       const bodyRows = item.card.rows.length + item.card.actions.length;

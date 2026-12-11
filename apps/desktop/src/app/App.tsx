@@ -106,6 +106,7 @@ import { applyTheme, getActiveTheme, useActiveTheme } from "../ui/active-theme";
 import { deriveWorkspaceContext } from "./workspace-context";
 import { useTreeForkModals } from "../features/conversation/hooks/use-tree-fork-modals";
 import { useComposerDraftSync } from "../features/conversation/hooks/use-composer-draft-sync";
+import { useOpenableThreads } from "../features/conversation/hooks/use-openable-threads";
 import { useSessionComposer } from "../features/conversation/hooks/use-session-composer";
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
@@ -376,6 +377,7 @@ export default function App() {
   const selectThreadRef = useRef<(target: { workspaceId: string; sessionId: string }) => void>(
     () => {},
   );
+  const openable = useOpenableThreads(snapshot, selectThreadRef);
   useEffect(() => {
     // Opening a thread is use; sending always happens in the thread on screen.
     if (!threadOnScreenKey) return;
@@ -1208,6 +1210,8 @@ export default function App() {
                       selectedSession.status === "running" ? undefined : openForkModal
                     }
                     scheduledOrigins={scheduledOrigins}
+                    openableThreadIds={openable.openableThreadIds}
+                    onOpenThread={openable.openThread}
                     annotations={transcriptAnnotations}
                     platform={api?.platform ?? "linux"}
                   />
