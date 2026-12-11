@@ -309,4 +309,8 @@ export const zhCN: Partial<Messages> = {
   "settings.experimental.quickAnswers.description":
     "简单的二选一问题，例如“要合并吗？”和“要归档此线程吗？”，会显示在侧边栏对应线程下方。无需打开线程即可在此回答。",
   "settings.experimental.quickAnswers.label": "在侧边栏回答简单问题",
+  "settings.experimental.baseSync.title": "基础分支同步状态",
+  "settings.experimental.baseSync.description":
+    "在顶栏显示项目的基础分支相对 origin 是领先还是落后。仅在你打开时才会获取。",
+  "settings.experimental.baseSync.label": "显示基础分支同步状态",
 };
