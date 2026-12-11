@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change collapse-thread-messages. Update Purpose after archive.
+How the timeline and the queued message list show a message that another thread sent, so the user does not mistake it for their own chat and can expand it when they want the detail.
 
 ## Requirements
 
@@ -60,7 +60,7 @@ The sender SHALL read "From thread <title>" when the recorded sender has a title
 
 #### Scenario: The row summary names the sender and the first line
 
-- **WHEN** the unit test builds the row summary for a thread message with the title "T" whose text is its origin header followed by a blank line, "  First line  " and "Second line", for one without a title from project "beta", and for a run-ended notice with the title "Worker 2" and the recorded status "failed" whose final reply holds the line `Status: completed`
+- **WHEN** the unit test builds the row summary for a thread message with the title "T" whose text is its origin header followed by a blank line, " First line " and "Second line", for one without a title from project "beta", and for a run-ended notice with the title "Worker 2" and the recorded status "failed" whose final reply holds the line `Status: completed`
 - **THEN** the first gives the sender "From thread T" and the summary "First line", the second gives the sender "From project beta", and the third gives the sender "From thread Worker 2" and the summary "Run ended: failed"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-message.spec.ts -g "the row summary names the sender and the first line"`
 
