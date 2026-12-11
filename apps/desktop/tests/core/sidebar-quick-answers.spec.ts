@@ -205,7 +205,6 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
     await quickAnswer.getByRole("button", { name: "Merge", exact: true }).click();
 
     await expect(quickAnswer).toHaveCount(0);
-    await expect.poll(() => pendingDialogCount(window)).toBe(0);
     await expectNewThreadScreen(window);
     await expect
       .poll(async () => (await modelInputs()).at(1))

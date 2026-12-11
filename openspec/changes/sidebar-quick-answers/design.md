@@ -1,6 +1,6 @@
 ## Context
 
-The lifecycle plugin asks two yes/no questions that the thread row already explains: the merge card in `offerMerge` (`plugins/lifecycle/extensions/lifecycle.ts`) and the archive card (same file, the `agent_settled` handler that uses `ARCHIVE_QUESTION`). Both are `ctx.ui.select` calls with two options. The driver turns a select into a `HostUiRequest` of kind `select` (`packages/pi-sdk-driver/src/session-supervisor.ts`, `createExtensionUiContext`). Main stores the request object as it is in `pendingDialogs` (`apps/desktop/electron/application/app-store.ts`, `applyHostUiRequest`). `SessionExtensionDialogRecord` is a type alias of `HostUiRequest`, so a new field on the request reaches the renderer with no IPC or main change.
+The lifecycle plugin asks two yes/no questions that the thread row already explains: the merge card in `offerMerge` (`plugins/lifecycle/extensions/lifecycle.ts`) and the archive card (same file, the `agent_settled` handler that uses `ARCHIVE_QUESTION`). Both are `ctx.ui.select` calls with two options. The driver turns a select into a `HostUiRequest` of kind `select` (`packages/pi-sdk-driver/src/session-supervisor.ts`, `createExtensionUiContext`). Main stores the request object as it is in `pendingDialogs` (`apps/desktop/electron/application/app-store.ts`, `applyHostUiRequest`). `SessionExtensionDialogRecord` is a type alias of `HostUiRequest`, so a new field on the request reaches the renderer with no IPC or main change. (Archiving needed one main change; see Decision 8.)
 
 Questions survive leaving the thread: `splitDialogsOnLeave` keeps confirm and select dialogs. So a card stays pending while its thread is not open, which is the case this change serves.
 
@@ -102,6 +102,23 @@ The default sidebar is 236 px wide. The question and two buttons do not fit on o
 - End to end: new file `apps/desktop/tests/core/sidebar-quick-answers.spec.ts` with the four tests named in the spec. Copy `providerSource` from `apps/desktop/tests/core/merge-card.spec.ts`. Write one launcher `launchLead(stage: "monitor" | "done", options: { quickAnswers: boolean })` built from `launchMonitorTask` (merge-card.spec.ts) and `launchFinishedTask` (archive-finished-task.spec.ts): the same git repo, OpenSpec config, task worktree, `.pi/task/state.json`, fake `gh` reporting a ready PR #21 on `PATH`, scripted provider and agent settings. It waits for the in-thread card of the stage's question, then reads `lead` from `getDesktopState`. When `quickAnswers` is true, it turns the switch on the way `enableFolderActivity` does in `collapsed-folder-activity.spec.ts`: `localStorage.setItem("pi-gui:sidebar-quick-answers", "on")` then `dispatchEvent(new Event("pi-gui:sidebar-quick-answers-change"))`.
 - Locators: the area is `window.locator(".sidebar").getByRole("group", { name: QUESTION })`; the row is `window.locator(`.session-row[data-session-id="${lead.sessionId}"]`)`. Leave the thread with `openNewThread(window)`. For the collapsed folder test, call `chooseThreadGrouping(window, "workspace")` first and click the folder's `.workspace-row__select`. The New thread screen check is `expect((await getDesktopState(window)).activeView).toBe("new-thread")`. Pending dialogs are counted as `pendingQuestionCount` does in merge-card.spec.ts.
 - The Settings test opens Settings with `desktopShortcut(",")`, searches as `collapsed-folder-activity.spec.ts` does, and closes Settings with Escape.
+
+### Decision 8: archiving from the New thread screen keeps that screen (added during build)
+
+The Context section said no main process change was needed. That was wrong for the archive card. `archiveSession` in `apps/desktop/electron/workspace/app-store-workspace.ts` picks the next screen in two ways. A lead with workers goes through `selectionAfterArchivingFamily`, which already shows the New thread screen. A lead with no workers goes through `selectionAfterArchiving`, which always returns `activeView: "threads"`. On the New thread screen the lead is often still the selected session, so a sidebar archive moved the window to another thread. Scenario 3 caught this.
+
+Fix, as built:
+
+- `WorkspaceStateView` in `app-store-workspace.ts` gets `readonly activeView?: DesktopAppState["activeView"]`.
+- `workspaceState()` in `apps/desktop/electron/application/app-store.ts` fills it from `this.state.activeView`.
+- `archiveSession` reads the state before archiving. If `activeView` was `"new-thread"`, it passes the chosen selection to `refreshState` with `activeView: "new-thread"`. Otherwise it passes the selection unchanged.
+
+This applies to every archive started while the New thread screen is shown, including the sidebar's Archive button, not only quick answers. Archiving from the Threads screen behaves as before. The existing core tests `archive.spec.ts`, `thread-hierarchy-archive.spec.ts` and `thread-archive-stops-work.spec.ts` still pass.
+
+### Decision 9: what the tests can assert after an answer (added during build)
+
+- Merge: after the approved turn settles, the lifecycle plugin offers a new merge card, because the fake `gh` still reports a ready PR. So scenario 2 checks that the answered request id is no longer pending, not that the thread has no card or no pending dialog.
+- Switch: closing Settings returns to the Threads screen with the lead open, where the quick answer is hidden by design. So scenario 5 opens the New thread screen before it expects the group.
 
 ## Risks / Trade-offs
 

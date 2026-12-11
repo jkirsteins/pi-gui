@@ -31,4 +31,5 @@ None. The merge and archive cards keep their questions, options and outcomes. On
 - `apps/desktop/contracts/question-dialogs.ts`: a pure function picks the quick-answer dialog.
 - `apps/desktop/src/features/threads/`: the sidebar model, the thread row and a new preference module.
 - `apps/desktop/src/features/settings/`: the new switch and its search words; i18n keys in `en.ts` and `zh-CN.ts`.
-- No change to IPC, main process state or the in-thread card.
+- `apps/desktop/electron/workspace/app-store-workspace.ts` and `apps/desktop/electron/application/app-store.ts`: archiving a thread while the New thread screen is shown keeps that screen (design Decision 8).
+- No change to IPC or the in-thread card.
