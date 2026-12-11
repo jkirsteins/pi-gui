@@ -8,7 +8,7 @@ Run a Backlog.md parent task (an epic) from one place. One approved plan makes a
 
 ### Requirement: One approval starts an epic workflow
 
-pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrency, and edges between its Backlog.md subtasks, each meaning "waits for the other to merge"). It SHALL refuse an invalid plan without a card. For a valid plan it SHALL show one confirm card with the graph and the concurrency. On approval the thread SHALL become the epic's workflow thread, marked with a "Workflow" badge. Without approval nothing SHALL be stored.
+pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrency, and edges between Backlog.md subtasks). It SHALL refuse an invalid plan without a card. In a thread that already runs a workflow it SHALL refuse and name `update_epic_plan`. A valid plan SHALL show one confirm card with the graph and the concurrency. On approval the thread SHALL become the epic's workflow thread, with a "Workflow" badge. Without approval nothing SHALL be stored.
 
 #### Scenario: The plan card makes the thread a workflow thread
 
@@ -20,12 +20,12 @@ pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrenc
 #### Scenario: Plans that are refused or declined store nothing
 
 - **WHEN** the tool runs with a fake Backlog.md list and a fake card, once each with: an edge waiting on TASK-9, which is not a subtask; edges where TASK-1.2 and TASK-1.3 wait on each other; concurrency 0; a valid plan in a thread that already has a workflow; and a valid plan that the user declines on the card
-- **THEN** the first four replies name the problem and show no card, the fifth reply says the user did not approve, and afterwards the workflow store holds only the workflow the test saved before the fourth case
+- **THEN** the first four replies name the problem and show no card, the fourth reply also contains "update_epic_plan", the fifth reply says the user did not approve, and afterwards the workflow store holds only the workflow the test saved before the fourth case
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "plans that are refused or declined store nothing"`
 
 ### Requirement: Plain code decides when a subtask starts
 
-Pure functions SHALL decide starts and results. A subtask SHALL start only when it has no lead, every dependency is merged, and the workflow thread is not archived. At most `concurrency` subtasks SHALL run, started in ordinal order. A subtask is merged when it was done in Backlog.md at approval or its lead is at done with no outcome, and failed when its lead is at done with an outcome. Results SHALL be saved.
+Pure functions SHALL decide starts and results. A subtask SHALL start only when it has no lead, every dependency is merged, and the workflow thread is not archived. At most `concurrency` subtasks SHALL run, in ordinal order. A lead at done is merged unless its outcome is closed, which is failed. A lead that cannot start is failed. A saved merged result SHALL never change. A saved failed result SHALL become merged when its lead is at done and not closed. Results SHALL be saved.
 
 #### Scenario: Start and wait decisions
 
@@ -35,9 +35,16 @@ Pure functions SHALL decide starts and results. A subtask SHALL start only when 
 
 #### Scenario: A subtask's result comes from its lead's task state
 
-- **WHEN** the result function is given a lead task state at stage monitor, at stage done with no outcome, at stage done with outcome closed, at stage done with outcome completed, and no task state file for a subtask whose saved result is merged
-- **THEN** the results are, in order: running, merged, failed, failed, merged
+- **WHEN** the result function is given, for a subtask saved as running: a lead task state at stage monitor, at stage done with no outcome, at stage done with outcome closed, and at stage done with outcome completed; for a subtask saved as merged: no task state, and a task state at stage done with outcome closed; for a subtask saved as failed: a task state at stage done with outcome completed, a task state at stage done with no outcome, a task state at stage discuss, and no task state
+- **THEN** the results are, in order: running, merged, failed, merged, merged, merged, merged, merged, failed, failed
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-scheduler.spec.ts -g "a subtask's result comes from its lead's task state"`
+
+#### Scenario: A completed subtask counts as merged, also in a record saved before
+
+- **WHEN** the runner runs once over a workflow with concurrency 3 in which TASK-1.2 is saved running and its lead's task state is at done with outcome completed and reason "already on the base", TASK-1.3 is saved failed with a lead whose task state is at done with outcome completed, TASK-1.4 waits on TASK-1.2, and TASK-1.5 waits on TASK-1.3
+- **THEN** TASK-1.2 and TASK-1.3 are saved merged, TASK-1.4 and TASK-1.5 each have a lead, and the workflow thread got exactly two messages
+- **AND** one message contains "TASK-1.2", "without a merge", "already on the base" and "TASK-1.4"; the other contains "TASK-1.3", "without a merge" and "TASK-1.5"; neither contains "ask_user"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a completed subtask counts as merged, also in a record saved before"`
 
 ### Requirement: Each started subtask runs as a normal task lead
 
@@ -58,12 +65,12 @@ The runner SHALL start each subtask as a thread with no parent thread in a new w
 
 ### Requirement: The workflow board shows each subtask's state
 
-The workflow thread's view SHALL show a board with one row per subtask: its backlog ID, title and status. The status SHALL be "Done" for a merged subtask, "Failed" for a failed one, "Needs you" for a started one whose lead has an open card or question, "Running" for another started one, and "Waiting on <IDs>" for one not started, naming the dependencies that keep it from starting. Clicking a started subtask's row SHALL open its lead thread.
+The board SHALL show one row per subtask: a status icon, backlog ID, title and status text. The text SHALL be "Done" (merged), "Failed", "Needs you" (its lead has an open card for the user: any open card other than an `ask_user` question), "Running", "Ready - queued" (not started, every dependency merged), or "Waiting on <IDs>" naming only direct unmerged blockers not named in its step header ("Waiting" when none remain). A subtask not started whose dependencies failed SHALL read "Blocked: <IDs> ended without a merge". Rows and icons SHALL carry the status. Clicking a started subtask's row SHALL open its lead thread.
 
 #### Scenario: Board statuses
 
-- **WHEN** the workflow from "Leads start in their own worktrees and nest under the workflow" is shown; then TASK-1.2's lead gets an open question; then the question is answered, TASK-1.2's lead state becomes stage done with outcome closed, and the runner runs; then the user clicks the TASK-1.2 row
-- **THEN** the rows first read TASK-1.1 "Done", TASK-1.2 "Running" and TASK-1.3 "Waiting on TASK-1.2"; then TASK-1.2 reads "Needs you"; then TASK-1.2 reads "Failed" and TASK-1.3 still reads "Waiting on TASK-1.2" and has no lead; then TASK-1.2's lead thread is the selected thread
+- **WHEN** the workflow from "Leads start in their own worktrees and nest under the workflow" is shown; then TASK-1.2's lead gets an open text prompt "Which one?"; then the user answers it with "The first" in the workflow thread, TASK-1.2's lead state becomes stage done with outcome closed, and the runner runs; then the user clicks the TASK-1.2 row
+- **THEN** the rows first read TASK-1.1 "Done", TASK-1.2 "Running" and TASK-1.3 "Waiting on TASK-1.2"; then TASK-1.2 reads "Needs you"; then TASK-1.2 reads "Failed", TASK-1.3 reads "Blocked: TASK-1.2 ended without a merge" and has no lead; then TASK-1.2's lead thread is the selected thread
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "board statuses"`
 
 ### Requirement: Ready designs are approved as a batch
@@ -99,3 +106,256 @@ When `propose_epic_plan` runs in a thread whose workspace is a worktree of a pro
 - **AND** the app state holds exactly one workflow, and its thread is the Worktree thread
 - **AND** TASK-1.2's lead runs in a new worktree whose root workspace is the project's primary checkout, whose folder sits in the same parent folder as the calling thread's worktree, and whose `HEAD` equals the newest commit on the origin's base branch
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a task worktree thread runs its project's epic as a workflow"`
+
+### Requirement: The board groups subtasks into steps by dependency order
+
+The board SHALL group subtasks into numbered steps. A subtask SHALL be in Step 1 if it waits on nothing, else in the step after the latest step of what it waits on. Rows in a step SHALL be in ordinal order. A line SHALL join each step marker to the next. Each step header SHALL be a button with `aria-expanded` showing "Step <N>", "<K> of <M> done", a progress bar, and "after <IDs>" for blockers shared by 2+ waiting rows. A fully merged step SHALL show a check in its marker and start collapsed.
+
+#### Scenario: Step, blocker and relation logic
+
+- **WHEN** the order functions get these subtasks (ID, ordinal, waits on, status): TASK-1, 1, none, merged; TASK-2, 5, TASK-1, running; TASK-3, 3, TASK-1 and TASK-2, waiting; TASK-4, 4, TASK-2 and TASK-3, waiting; TASK-5, 2, TASK-1, waiting; TASK-6, 6, TASK-2, waiting; TASK-7, 7, TASK-6, merged; TASK-8, 8, TASK-6 and TASK-7, waiting
+- **THEN** `workflowSteps` returns the IDs [[TASK-1], [TASK-5, TASK-2], [TASK-3, TASK-6], [TASK-4, TASK-7], [TASK-8]]
+- **AND** `directBlockers` returns [TASK-2] for TASK-3, [TASK-3] for TASK-4, [TASK-6] for TASK-8 and [] for TASK-5
+- **AND** `isQueued` is true for TASK-5 and false for TASK-2, TASK-3 and TASK-1
+- **AND** `sharedBlockers` returns [TASK-2] for the third step and [] for the fourth step
+- **AND** `relatedTasks("TASK-3")` returns upstream {TASK-1, TASK-2} and downstream {TASK-4}
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-order.spec.ts -g "step, blocker and relation logic"`
+
+#### Scenario: Invalid stored graphs do not throw
+
+- **WHEN** the order functions get these stored subtasks (ID, ordinal, waits on, status): TASK-1, 1, TASK-9 (not a subtask), waiting; TASK-2, 2, TASK-3, waiting; TASK-3, 3, TASK-2, waiting
+- **THEN** `workflowSteps` returns the IDs [[TASK-1, TASK-3], [TASK-2]] without throwing
+- **AND** `directBlockers` returns [TASK-9] for TASK-1, [TASK-3] for TASK-2 and [TASK-2] for TASK-3, and `isQueued` is false for all three
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-order.spec.ts -g "invalid stored graphs do not throw"`
+
+#### Scenario: Step toggles belong to one workflow
+
+- **WHEN** in the project from "Board steps" two Local threads started from New thread each run TASK-1 as a workflow, the user opens the first workflow thread and collapses its Step 2, then opens the second workflow thread from the sidebar
+- **THEN** the first workflow's Step 2 toggle had `aria-expanded="false"`, and the second workflow's Step 2 toggle has `aria-expanded="true"` and its Step 1 toggle has `aria-expanded="false"`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "step toggles belong to one workflow"`
+
+#### Scenario: Board steps
+
+- **WHEN** in the desktop app the epic TASK-1 has subtasks TASK-1.1 (Done), TASK-1.2, TASK-1.3, TASK-1.4, TASK-1.5 and TASK-1.6 in that ordinal order, the scripted model proposes concurrency 1 with the edges TASK-1.2 and TASK-1.4 wait on TASK-1.1, TASK-1.3 and TASK-1.6 wait on TASK-1.2, and TASK-1.5 waits on TASK-1.2 and TASK-1.3, the user starts a Local thread from New thread with the prompt "Run TASK-1 as a workflow", the user confirms, and TASK-1.2's lead has started
+- **THEN** the board has four `workflow-step` elements; Step 1 has `data-complete="true"`, its toggle has `aria-expanded="false"` and reads "1 of 1 done", and no TASK-1.1 row is shown
+- **AND** Step 1's `workflow-step-marker` holds a visible check icon (`data-icon="check"`) and no number; the markers of Steps 2 to 4 read "2", "3" and "4" and hold no check icon
+- **AND** Steps 1 to 3 each hold one visible `workflow-step-line` and Step 4 holds none; Step 1's line has `data-complete="true"` and Step 2's has `data-complete="false"`
+- **AND** each step toggle holds exactly one `progressbar` role element with `aria-valuemax` equal to the step's subtask count and `aria-valuenow` equal to its merged count: 1/1, 0/2, 0/2, 0/1
+- **AND** Step 3's toggle reads "after TASK-1.2" and "0 of 2 done"; no other toggle contains "after"
+- **AND** the rows read TASK-1.2 "Running", TASK-1.4 "Ready - queued", TASK-1.3 "Waiting", TASK-1.6 "Waiting" and TASK-1.5 "Waiting on TASK-1.3", and each row has `data-status` running, queued, waiting, waiting and waiting
+- **AND** every listed row's `workflow-status` text is visible
+- **AND** each of these rows holds exactly one visible `workflow-status-icon` whose `data-icon` equals the row's `data-status`, placed before the row's visible `workflow-status` text
+- **AND** after the user clicks the Step 1 toggle, it has `aria-expanded="true"`, the TASK-1.1 row reads "Done" and holds a visible `workflow-status-icon` with `data-icon="done"`
+- **AND** after Step 1 is expanded, the rows of Steps 1 to 4 are [TASK-1.1], [TASK-1.2, TASK-1.4], [TASK-1.3, TASK-1.6] and [TASK-1.5]
+- **AND** with the board 260 px wide, Step 3's "after TASK-1.2" hint is visible inside its toggle, and the toggle ends above the TASK-1.3 row
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "board steps"`
+
+### Requirement: The board summarises progress and calls out what needs the user
+
+The board SHALL show a summary: "<merged> of <total> done" with a progress bar, "<n> needs you", "<n> running" and "<n> failed" when n is not zero, and "<r> of <concurrency> slots in use" (r counts running subtasks). It SHALL show a banner entry "<ID> failed - <title>" per failed subtask and "<ID> needs you - <title>" per needs-you subtask. Clicking an entry SHALL open that subtask's lead thread.
+
+#### Scenario: Board summary and attention banner
+
+- **WHEN** the workflow from "Board steps", in a Local thread started from New thread, is shown; then TASK-1.2's lead gets an open question; then the user clicks the banner entry for TASK-1.2 and goes back to the workflow thread; then TASK-1.2's lead state becomes stage done with outcome closed and the runner runs
+- **THEN** the summary first reads "1 of 6 done", "1 running" and "1 of 1 slots in use", contains neither "needs you" nor "failed", and no banner entry is shown
+- **AND** the summary holds one `progressbar` role element with `aria-valuenow="1"` and `aria-valuemax="6"`
+- **AND** then the summary reads "1 needs you" and not "running", and the only banner entry reads "TASK-1.2 needs you - Second"; the TASK-1.2 row has `data-status="needs-you"` and a visible `workflow-status-icon` with `data-icon="needs-you"`
+- **AND** the click makes TASK-1.2's lead thread the selected thread
+- **AND** finally the summary reads "1 failed", and the only banner entry reads "TASK-1.2 failed - Second"; the TASK-1.2 row has `data-status="failed"` and a visible `workflow-status-icon` with `data-icon="failed"`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "board summary and attention banner"`
+
+### Requirement: Hover or focus shows a subtask's related rows
+
+While the pointer is over a row or a row has keyboard focus, every shown row SHALL carry `data-relation`: `self` for that row, `upstream` for a subtask it waits on directly or transitively, `downstream` for a subtask that waits on it directly or transitively, and `other` for the rest. The `other` rows SHALL be dimmed. When no row is hovered or focused, no row SHALL carry `data-relation`.
+
+#### Scenario: Board highlights related rows
+
+- **WHEN** the workflow from "Board steps" is shown; then the pointer moves over the TASK-1.3 row; then the pointer moves to the board heading; then the user focuses the Step 4 toggle and presses Tab; then the pointer moves over the TASK-1.3 row and then to the board heading
+- **THEN** first TASK-1.3 has `data-relation="self"`, TASK-1.2 has `upstream`, TASK-1.5 has `downstream`, and TASK-1.4 and TASK-1.6 have `other`; the computed `opacity` of TASK-1.4 and TASK-1.6 becomes below 0.6 (polled, so a transition may finish), and that of TASK-1.3, TASK-1.2 and TASK-1.5 is "1"
+- **AND** then no row has `data-relation`, and the computed `opacity` of TASK-1.4 and TASK-1.6 becomes "1" (polled)
+- **AND** the Tab moves keyboard focus to the TASK-1.5 row
+- **AND** then TASK-1.5 has `self`, TASK-1.2 and TASK-1.3 have `upstream`, and TASK-1.4 and TASK-1.6 have `other`; the computed `opacity` of TASK-1.4 and TASK-1.6 becomes below 0.6 (polled), and that of TASK-1.5, TASK-1.2 and TASK-1.3 is "1"
+- **AND** finally TASK-1.5 still has keyboard focus and `data-relation="self"`, and TASK-1.4 and TASK-1.6 have `other`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "board highlights related rows"`
+
+#### Scenario: Highlight clears when its row's step collapses
+
+- **WHEN** the workflow from "Board steps" is shown; the user focuses the Step 2 toggle, presses Tab and moves the pointer over the TASK-1.2 row; then TASK-1.2, TASK-1.3 and TASK-1.4 merge one after another, so Step 2 is complete and collapses; then the pointer moves to the board heading; then the user clicks the Step 2 toggle
+- **THEN** the TASK-1.2 row first has keyboard focus and `data-relation="self"`
+- **AND** after the collapse and the pointer move, no TASK-1.2 row is shown, no row has `data-relation`, and the board has no `data-highlighting`
+- **AND** after the click, Step 2 has `aria-expanded="true"`, the TASK-1.2 row is shown, and no row has `data-relation`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "highlight clears when its row's step collapses"`
+
+### Requirement: The workflow thread is told when a subtask ends without a merge
+
+When the runner saves a subtask as failed, or as merged because its lead ended with outcome completed, it SHALL send the workflow thread one message. It names the subtask, how it ended, the reason or error, and the subtasks waiting on it. For a failed subtask it says they stay blocked, to ask the user with `ask_user` first, and names `update_epic_plan`. Each ending SHALL send one message, also across restarts. Messages to one thread SHALL go one at a time, none waiting for a run to end.
+
+#### Scenario: A failed subtask wakes the workflow thread once
+
+- **WHEN** a workflow with concurrency 3 has: TASK-1.2 saved running, whose lead's task state is at done with outcome closed and reason "fixed elsewhere"; TASK-1.3 saved running with no lead, as after a restart during its start; TASK-1.4 waiting, whose lead start throws "no worktree"; TASK-1.5 waiting, whose lead starts but whose first message fails with "session closed"; and TASK-1.6 waiting on TASK-1.2; the fake workflow thread takes each message 20 ms after it is sent; and the runner runs once, then once more, then a new runner over the saved records runs once
+- **THEN** after the first run TASK-1.2, TASK-1.3, TASK-1.4 and TASK-1.5 are saved failed, TASK-1.5 keeps its lead, and TASK-1.6 has no lead
+- **AND** after all three runs the workflow thread got exactly four messages, and none was sent before the one before it was taken; the one about TASK-1.2 contains "without a merge", "closed", "fixed elsewhere", "TASK-1.6", "ask_user" and "update_epic_plan"; the one about TASK-1.3 contains "pi-gui stopped while starting this lead"; the one about TASK-1.4 contains "no worktree"; the one about TASK-1.5 contains "could not start" and "session closed"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a failed subtask wakes the workflow thread once"`
+
+### Requirement: The runner does not wait for a lead's first run
+
+The runner SHALL put each message to a lead or the workflow thread on that thread's queue, also when it is idle, and wait only until it is queued, never for a run; an idle thread starts it. The lead SHALL be saved on the subtask only after its first message is queued. If that fails, the subtask SHALL be saved failed with its lead and the workflow thread told. A subtask cut off by a restart before its lead was saved SHALL fail as a cut-off start, with no second lead.
+
+#### Scenario: A workflow message is queued, also on an idle thread
+
+- **WHEN** the conversation owner delivers a message with `alwaysQueue` to an idle fake thread whose `sendUserMessage` never resolves; and once more to an idle fake thread whose `replaceQueuedMessages` fails with "session closed"
+- **THEN** the first delivery resolves, `replaceQueuedMessages` got a list whose last entry has that text and mode followUp, and `sendUserMessage` was never called
+- **AND** the second delivery rejects with an error that contains "session closed"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-delivery.spec.ts -g "a workflow message is queued, also on an idle thread"`
+
+#### Scenario: A lead cut off before it has its first message fails after a restart
+
+- **WHEN** a runner starts TASK-1.2's lead and the first message to that lead never returns, and while it waits a new runner over the saved records runs once
+- **THEN** while the message waits, TASK-1.2 is saved running with no lead
+- **AND** the new runner saves TASK-1.2 failed with an error that contains "pi-gui stopped while starting this lead", the lead was started exactly once, and the workflow thread got exactly one message, about TASK-1.2
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a lead cut off before it has its first message fails after a restart"`
+
+### Requirement: The workflow thread changes its plan after the user approves
+
+pi-gui SHALL offer the tool `update_epic_plan`. Its description SHALL say to ask the user with `ask_user` first. After the user confirms one card, it SHALL change the calling thread's workflow: count failed subtasks as done, drop waiting ones, and replace the edges of subtasks not started. Merged and running subtasks SHALL keep their state. A refused or declined change, or one where a subtask's status changed while the card was open, SHALL change nothing.
+
+#### Scenario: An approved plan change is saved
+
+- **WHEN** a workflow of TASK-1 has TASK-1.1 merged, TASK-1.2 failed with a lead and an error, TASK-1.3 failed with an error, TASK-1.4 waiting on TASK-1.2, TASK-1.5 waiting on TASK-1.4, TASK-1.6 waiting, and TASK-1.7 running; and `update_epic_plan` is called in its thread with `satisfied` TASK-1.2, `drop` TASK-1.6 and the edges "TASK-1.4 waits on TASK-1.2" and "TASK-1.5 waits on TASK-1.3", and the user confirms the card
+- **THEN** the tool's description contains "ask_user", the card is titled "Change the TASK-1 workflow?" and contains "Count as done: TASK-1.2" and "Drop: TASK-1.6", and the reply says the user approved the change
+- **AND** the saved workflow has TASK-1.2 merged with its lead kept and no error, no TASK-1.6, TASK-1.4 waiting on TASK-1.2 only, TASK-1.5 waiting on TASK-1.3 only, and TASK-1.1, TASK-1.3 and TASK-1.7 unchanged
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "an approved plan change is saved"`
+
+#### Scenario: Plan changes that are refused, declined or out of date change nothing
+
+- **WHEN** `update_epic_plan` runs with a fake card, once each with: a thread that has no workflow; `satisfied` naming a waiting subtask; `drop` naming a running subtask; an edge whose waiting subtask is running; edges that form a cycle; a valid change the user declines; and a change with an empty list of edges, so the card shows no dependency for TASK-1.4 and TASK-1.5, where TASK-1.5 starts running while the card is open and the user then confirms
+- **THEN** the first five replies name the subtask, where there is one, and the problem, and show no card; the sixth says the user did not approve; the seventh says that nothing was changed
+- **AND** afterwards the saved workflow is exactly as it was before the first call, apart from TASK-1.5 being running, so TASK-1.4 still waits on TASK-1.2
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "plan changes that are refused, declined or out of date change nothing"`
+
+### Requirement: A lead's question goes to the workflow thread
+
+When the lead of a workflow subtask calls `ask_user`, pi-gui SHALL NOT show the question to the user. It SHALL send the workflow thread one message per question, with the subtask's ID and title, the question, its context, its options and a question id. The workflow agent's answer SHALL become the result of the lead's `ask_user` call, and SHALL be shown in the workflow thread with the subtask, the question, the answer, who decided and a one-line reason.
+
+#### Scenario: A lead's question is answered through the workflow thread
+
+- **WHEN** in the desktop app the workflow of TASK-1 runs, the scripted model of TASK-1.2's lead calls `ask_user` with the question "Which database?", the context "Both work." and the options "Postgres" and "SQLite", and the scripted model of the workflow thread, once the test lets it, answers the message it got by calling `answer_subtask_question` with the question id from that message, the answer "Postgres", `decided_by` "workflow" and the reason "The epic names Postgres."
+- **THEN** while the question is open, the TASK-1.2 lead thread, when selected, shows no `[data-question-card]` and no dialog, its sidebar row does not have `data-sidebar-indicator` "waiting", and the board row of TASK-1.2 reads "Running"
+- **AND** the workflow thread's transcript has a user message that contains "TASK-1.2", "Second", "Which database?", "Both work.", "Postgres", "SQLite" and "answer_subtask_question"
+- **AND** the workflow thread's transcript then shows a `workflow-answer` message that contains "TASK-1.2", "Second", "Which database?", "Postgres", "the workflow agent" and "The epic names Postgres."
+- **AND** the next model request of TASK-1.2's lead holds a tool result that contains `The workflow thread answered "Which database?" with: Postgres` and "counts as the user's answer"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's question is answered through the workflow thread"`
+
+### Requirement: The workflow agent answers only its own leads' questions
+
+pi-gui SHALL offer threads the tool `answer_subtask_question` (question id, answer, who decided, reason). It SHALL answer an open `ask_user` question of a lead of the calling thread's workflow with the given text. It SHALL refuse, and answer nothing, for any other card. Each question SHALL be sent to the workflow thread once.
+
+#### Scenario: Only the workflow's own lead questions are relayed and answered, once each
+
+- **WHEN** the workflow owner runs over a fake host where workflow W1 has leads L1 and L2 and workflow W2 has lead L3; L1 has an open `select` card marked `askUser` (id q1) and an open confirm card "Approve design: A" (id d1); L2 has an open `select` card "PR #7 is ready. Merge it?" without the mark (id m1); L3 has an open `select` card marked `askUser` (id q3); and a thread in no workflow has an open `select` card marked `askUser` (id q9); and the relay runs twice
+- **THEN** W1's thread got exactly one message, and it contains q1; W2's thread got exactly one message, and it contains q3; no message contains d1, m1 or q9
+- **AND** answering from W1's thread with the ids d1, m1, q3 and q9 each returns a refusal and answers no card, and answering q1 with "Postgres" answers exactly L1's card q1 with the value "Postgres"
+- **AND** when L1's runtime rejects the answer, answering q1 returns a refusal that contains the runtime's error, and q1 stays open
+- **AND** when two answers to q1, "Postgres" and "SQLite", are started at the same time, exactly one is accepted, the other returns a refusal, L1's card q1 is answered once, and that answer is the accepted one
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "only the workflow's own lead questions are relayed and answered, once each"`
+
+### Requirement: The workflow thread gets the workflow agent's instructions
+
+pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and to no other thread. The section SHALL cover: scope discipline, the smallest change that meets the subtask's acceptance criteria, one small mergeable pull request per subtask, when to ask the user instead of answering, and that every answer is recorded in the thread.
+
+#### Scenario: The workflow agent instructions load only in workflow threads
+
+- **WHEN** the workflow runtime extension's `before_agent_start` handler runs once for a thread whose `workflowOf` returns the workflow of TASK-1, and once for a thread whose `workflowOf` returns null
+- **THEN** the first returns a system prompt that keeps the original prompt and adds the heading "You run an epic workflow" with the texts "TASK-1", "backlog task", "acceptance criteria", "small pull request", "ask_user" and "answer_subtask_question"
+- **AND** the second returns no change to the system prompt
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent instructions load only in workflow threads"`
+
+### Requirement: The workflow thread shows its leads' cards to the user
+
+Every open card of a workflow lead other than an `ask_user` question (confirm, pick and text prompts, including the design approval and the plan approval) SHALL show in the workflow thread, after the workflow thread's own cards, one at a time, labelled with the subtask's ID and title. The user's answer there SHALL answer the lead's own card.
+
+#### Scenario: A lead's cards are answered in the workflow thread
+
+- **WHEN** in the desktop app the workflow of TASK-1 runs with no edges and a project extension that makes TASK-1.2's lead open a confirm card "Approve design: A", TASK-1.3's lead open a pick card "Which store?" with the options "Disk" and "Memory", and TASK-1.4's lead open a text prompt "Which region?", and the user selects the workflow thread once all three are open
+- **THEN** the workflow thread shows one `[data-question-card]`, whose `[data-testid="question-card-subtask"]` reads "TASK-1.2 Second" and that contains "Approve design: A", and no dialog
+- **AND** after the user clicks Confirm, it shows only the card labelled "TASK-1.3 Third" with "Which store?"; after the user clicks "Disk", it shows no question card and one dialog "Which region?" labelled "TASK-1.4 Fourth"; after the user types "eu" and submits, the extension's log shows that TASK-1.2's lead got confirmed, TASK-1.3's lead got "Disk" and TASK-1.4's lead got "eu"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's cards are answered in the workflow thread"`
+
+### Requirement: A lead thread asks the user nothing
+
+A workflow lead's thread SHALL show no card and SHALL NOT have the waiting mark. The workflow thread's row SHALL have the waiting mark while one of its leads has a card for the user. A desktop notification for a lead's card SHALL name and open the workflow thread, and a lead's `ask_user` question SHALL send none. A thread that is not a workflow lead SHALL keep its own cards, waiting mark and notifications. Typing in a lead thread or leaving it SHALL NOT answer or close the lead's cards.
+
+#### Scenario: A lead thread shows no card and no waiting mark
+
+- **WHEN** in the desktop app with notifications logged the workflow of TASK-1 runs and TASK-1.2 has its lead, the user selects another thread, TASK-1.2's lead gets an open confirm card "Approve design: A" and an open text prompt "Which region?", then the user selects the TASK-1.2 lead thread, sends the message "Just looking." there, and selects the workflow thread again
+- **THEN** the notification log has entries that contain "Approve design: A" and "Which region?" whose `sessionRef` is the workflow thread and whose title is the workflow thread's title, and no entry whose `sessionRef` is the lead
+- **AND** while the lead thread is selected it shows no `[data-question-card]` and no dialog, the lead's sidebar row does not have `data-sidebar-indicator` "waiting", and the workflow thread's row has `data-sidebar-indicator` "waiting"
+- **AND** after the message is sent and the lead thread is left, both cards are still open in the lead's pending cards
+- **AND** after the user confirms the card and answers the text prompt in the workflow thread, the workflow thread's row no longer has `data-sidebar-indicator` "waiting"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead thread shows no card and no waiting mark"`
+
+#### Scenario: A thread outside a workflow keeps its own cards and waiting mark
+
+- **WHEN** an app state has a thread T that is in no workflow, with an open `select` card marked `askUser` and an open confirm card, and a workflow thread W whose lead L of TASK-1.2 has an open confirm card and an open `select` card marked `askUser`
+- **THEN** the cards shown in T are exactly T's two cards, each owned by T and with no subtask label, T's sidebar entry is waiting, and the notification target of each of T's cards is T
+- **AND** the cards shown in L are none and L's sidebar entry is not waiting; the cards shown in W are exactly L's confirm card, owned by L and labelled TASK-1.2, and W's sidebar entry is waiting; the notification target of L's confirm card is W, and L's `askUser` card has no notification target
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-cards.spec.ts -g "a thread outside a workflow keeps its own cards and waiting mark"`
+
+### Requirement: A workflow lead follows the workflow's rules
+
+pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's remembered flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and the workflow thread's id: every decision goes to `ask_user`; the workflow's answer counts as the user's; the user approves designs on their cards; merges run on a standing approval; a blocked merge is reported to the workflow.
+
+#### Scenario: A workflow lead gets the workflow rules, and other leads do not
+
+- **WHEN** the lifecycle plugin runs a lead at stage discuss once with the flag `pi-gui-workflow-lead` set to "wf-1" and once without it, and in each run the lead's run starts and the lead calls `ask_user` with the question "Which way?" and a fake card that answers "Lazy picker"
+- **THEN** with the flag, the system prompt contains the heading "You lead a subtask of an epic workflow", the texts "counts as the user's answer", "standing approval to merge", "merge-approved" and "send_message_to_thread", and the line "- Workflow thread: session id wf-1"; and the `ask_user` reply is `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`
+- **AND** without the flag, the system prompt contains none of "You lead a subtask of an epic workflow" and "Workflow thread: session id", and the reply is `The user answered "Which way?" with: Lazy picker`
+- **AND** in both runs the card's options include `askUser: true`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/workflow-lead.test.ts "a workflow lead gets the workflow rules, and other leads do not"`
+
+### Requirement: A workflow lead's safe pull request is merged without a card
+
+For a lead with the flag `pi-gui-workflow-lead`, starting the workflow SHALL count as the user's standing approval to merge. When its run settles at monitor, its pull request is open, ready, without conflicts or failing or pending checks, and the review log has no open blocking finding, the lifecycle plugin SHALL send it one displayed `merge-approved` message that starts a turn, and no card. Otherwise it SHALL send nothing. A lead without the flag SHALL get the merge card.
+
+#### Scenario: A workflow lead's ready, green pull request is merged with no card, and a blocked one is not
+
+- **WHEN** the lifecycle plugin runs leads at stage monitor whose fake `gh` reports PR #21: a lead with the flag `pi-gui-workflow-lead`, the pull request open, not a draft, mergeable, with one passed check, and a review log whose only finding is closed, whose run settles twice, and once more after its session is reopened; the same with one failed check; the same with one check still in progress; the same with an open `- [ ] BLOCKING:` finding in the review log; and a lead without the flag with the ready pull request
+- **THEN** the first lead got exactly one `merge-approved` message, displayed, starting a turn and containing "PR #21", and no card
+- **AND** the leads with the failed check, the check in progress and the open finding got no message and no card
+- **AND** the lead without the flag got the card "PR #21 is ready. Merge it?" and no message
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "a workflow lead's ready, green pull request is merged with no card, and a blocked one is not"`
+
+### Requirement: Finished leads are archived with their workers
+
+When the runner finds a subtask merged and its lead's task state at done with no outcome or with outcome completed, it SHALL archive the lead's workers and then the lead, as the sidebar's Archive does, without a card, and save that it did. It SHALL archive the lead only while it is idle and never stop it. A failed archive SHALL be tried again on a later run. Each lead is archived at most once. Closed or failed leads SHALL NOT be archived. Nothing SHALL be deleted.
+
+#### Scenario: Finished leads are archived with their workers, closed ones are not
+
+- **WHEN** in the desktop app the workflow of TASK-1 runs with no edges, the leads of TASK-1.2 and TASK-1.4 each start a worker thread, the lead task states become: TASK-1.2 done with no outcome, TASK-1.3 done with outcome completed, TASK-1.4 done with outcome closed, every lead is idle, and the runner runs; then the user restores TASK-1.2's lead and the runner runs again
+- **THEN** after the first run the archived threads are exactly TASK-1.2's lead, its worker and TASK-1.3's lead, the workflow thread is still the selected thread, and the worktree folders of all three leads still exist
+- **AND** after the restore and the second run TASK-1.2's lead is not archived, and the board rows read TASK-1.2 "Done", TASK-1.3 "Done" and TASK-1.4 "Failed"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "finished leads are archived with their workers, closed ones are not"`
+
+#### Scenario: A lead archive that fails or finds the lead busy is tried again later
+
+- **WHEN** the runner runs twice over a workflow with TASK-1.2 and TASK-1.3 merged, each lead at done with no outcome and with one worker, through the real workspace owner over a fake store whose guarded idle archive fails once with "write failed" for TASK-1.2's lead, and whose TASK-1.3 lead starts a run while TASK-1.3's worker is being archived in the first run
+- **THEN** after the first run TASK-1.2's lead is not archived and its subtask is not marked; after the second run it is archived and marked
+- **AND** TASK-1.3's lead was never stopped, is not archived and is not marked, and its worker is archived
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-archive.spec.ts -g "a lead archive that fails or finds the lead busy is tried again later"`
+
+### Requirement: Only pi-gui makes a thread a workflow lead
+
+pi-gui SHALL treat a thread as a workflow lead, for its cards, its notifications and its flag, exactly when a workflow names it as a subtask's lead, from before its first run. Only pi-gui SHALL set the flag `pi-gui-workflow-lead`: a thread started with it in its requested flags, and a fork of a lead, SHALL NOT get it.
+
+#### Scenario: A lead belongs to its workflow before its first run
+
+- **WHEN** a runner starts TASK-1.2's lead and the brief to that lead never finishes queueing
+- **THEN** while it waits, the saved record of TASK-1.2 has no lead, and the board state published before the brief was sent names that lead on TASK-1.2
+- **AND** in that published state the lead's cards are shown in no thread but the workflow thread, and the notification target of a confirm card of the lead is the workflow thread
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a lead belongs to its workflow before its first run"`
+
+#### Scenario: Only a real workflow lead gets the workflow lead flag
+
+- **WHEN** flags are resolved for a new thread that asks for `pi-gui-workflow-lead` "wf-1", flags are copied for a fork of a thread whose saved flags hold it, and flags for opening are made for a thread whose saved flags hold it but that no workflow names as a lead, for a lead that a workflow with thread "wf-1" names, and for that lead with the lifecycle built-in turned off
+- **THEN** only the flags for opening the named lead with the lifecycle on hold `pi-gui-workflow-lead`, with the value "wf-1"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-lead-flag.spec.ts -g "only a real workflow lead gets the workflow lead flag"`

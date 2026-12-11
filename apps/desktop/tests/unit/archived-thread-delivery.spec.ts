@@ -49,6 +49,9 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     mcpSendBlock: () => undefined,
     hasPendingQuestion: () => false,
     getQueuedComposerMessages: () => [],
+    passTurnGate: () => Promise.resolve(),
+    releaseTurn: () => undefined,
+    noteQueuedTurn: () => undefined,
     getQueuedComposerEditState: () => undefined,
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
@@ -99,4 +102,26 @@ test("the user's own composer submit brings an archived thread back", async () =
   const owner = createConversationOwner(host as never);
   await owner.submitComposer(sessionRef, "from the user");
   expect(calls).toEqual([{ kind: "unarchive" }, { kind: "send", restoresArchived: true }]);
+});
+
+test("a background message that is no longer wanted once the thread is ready is not sent", async () => {
+  const { host, calls } = deliveryHost({ archived: false, status: "idle" });
+  let ready = false;
+  host.ensureSessionReady = async () => {
+    await Promise.resolve();
+    ready = true;
+  };
+  const owner = createConversationOwner(host as never);
+  expect(
+    await owner.deliverBackgroundInstruction(sessionRef, "notice", {
+      alwaysQueue: true,
+      stillWanted: () => !ready,
+    }),
+  ).toBeUndefined();
+  expect(calls).toEqual([]);
+  await owner.deliverBackgroundInstruction(sessionRef, "notice", {
+    alwaysQueue: true,
+    stillWanted: () => true,
+  });
+  expect(calls).toEqual([{ kind: "queue", restoresArchived: undefined }]);
 });

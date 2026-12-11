@@ -1,10 +1,10 @@
 ---
 id: TASK-187
 title: Pause running threads when machine load is high to keep throughput optimal
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T23:31:26Z'
-updated_date: '2026-12-07T11:06:28Z'
+updated_date: '2026-12-11T13:47:20Z'
 labels:
   - scheduling
   - performance
@@ -36,13 +36,13 @@ Open questions for whoever picks this up:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When system load is above a configurable threshold, pi-gui stops starting new turns for lower-priority threads and holds them in a visible paused state
-- [ ] #2 Paused threads resume automatically once load stays below the threshold for a set period, with no lost messages or turns
-- [ ] #3 The thread the user is currently viewing or typing in is never auto-paused
-- [ ] #4 The sidebar and thread header show a clear paused-for-load state, and the user can resume a thread manually
-- [ ] #5 Threshold and behaviour (on/off, limits) are configurable in Settings
-- [ ] #6 A configurable cap limits how many turns run at once across all threads; a thread over the cap shows 'Waiting for a free slot' and starts when a slot frees, with no lost messages
-- [ ] #7 Idle threads and threads waiting for the user do not count against the cap
+- [x] #1 When system load is above a configurable threshold, pi-gui stops starting new turns for lower-priority threads and holds them in a visible paused state
+- [x] #2 Paused threads resume automatically once load stays below the threshold for a set period, with no lost messages or turns
+- [x] #3 The thread the user is currently viewing or typing in is never auto-paused
+- [x] #4 The sidebar and thread header show a clear paused-for-load state, and the user can resume a thread manually
+- [x] #5 Threshold and behaviour (on/off, limits) are configurable in Settings
+- [x] #6 A configurable cap limits how many turns run at once across all threads; a thread over the cap shows 'Waiting for a free slot' and starts when a slot frees, with no lost messages
+- [x] #7 Idle threads and threads waiting for the user do not count against the cap
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -58,4 +58,18 @@ Open questions for whoever picks this up:
 - Load signal: count the descendant processes pi-gui started (tool children), not only pi's own processes, plus system load from outside pi-gui as the description already says.
 - UI rule from the user: 'blocked' means freeze (never acceptable) or wait (acceptable only with a visible indicator such as 'Waiting for a free slot' or 'Paused - high load'). Never leave a queued or paused thread looking idle.
 - Checks: no wall-clock or real-load thresholds, since they flake under exactly the load this task handles. Inject the load signal and the slot count through a test hook, and assert queue, pause and resume states deterministically.
+
+2026-12-10: picked up by the TASK-281 epic workflow as OpenSpec change `turn-slots-and-load-pause`. User decisions: a message the user sends from the composer (and a manual 'resume anyway') always starts at once, even over the cap, but its turn counts toward the cap. Defaults: turn cap on at 5; load pause shipped but off by default (when turned on: pause above 2.0 load per core, resume after 60 s below 1.5 per core). Memory pressure left out of this version.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #82 (OpenSpec change turn-slots-and-load-pause, archived; new specs turn-slots and load-pause, additions to user-questions and scheduled-tasks).
+
+- A turn gate in Electron main limits agent turns running at once (default 5, on). Threads over the limit show "Waiting for a free slot". Idle threads and threads with an open question hold no slot. The user's own sends and "Resume anyway" always start but count.
+- Opt-in load pause (off by default): while 1-min load per core is >= 2.0, scheduled runs, reviewers and babysitters do not start their next turn and show "Paused - high load". They resume after 60 s below 1.5. Leads and implementers are never held by load. A paused thread the user opens stays paused until load drops or Resume anyway.
+- Two layers: the gate never changes a thread's own status or queue; held starts wait at the gate. create_child_thread and send_message_to_thread return "waiting" instead of blocking in-turn.
+- Settings page "Agent turns". Load, clock and limit are injected through test hooks; no timing-based checks.
+- Also fixed: driver snapshots no longer undo queue writes (lost follow-ups), text prompts keep typed text across state updates, a withdrawn scheduled run records nothing, parent Stop drops a child's held start.
+<!-- SECTION:FINAL_SUMMARY:END -->

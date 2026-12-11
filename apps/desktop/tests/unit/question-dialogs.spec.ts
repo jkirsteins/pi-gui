@@ -5,6 +5,7 @@ import {
   isQuestionDialog,
   pendingModalDialog,
   pendingQuestion,
+  quickAnswerDialog,
   splitDialogsOnLeave,
   splitQuestionTitle,
 } from "../../contracts/question-dialogs";
@@ -82,4 +83,23 @@ test("a question's first line is its heading and the lines after it are its cont
     heading: "Which way?",
     context: "## Found\n\n- one\n- two",
   });
+});
+
+test("only a lone marked two-option select is a quick answer", () => {
+  const merge: SessionExtensionDialogRecord = {
+    kind: "select",
+    requestId: "m",
+    title: "PR #1 is ready. Merge it?",
+    options: ["Merge", "Not yet"],
+    quickAnswer: true,
+  };
+  const threeOptions: SessionExtensionDialogRecord = { ...merge, options: ["A", "B", "C"] };
+  expect(quickAnswerDialog([merge])).toBe(merge);
+  expect(quickAnswerDialog([select])).toBeUndefined();
+  expect(quickAnswerDialog([threeOptions])).toBeUndefined();
+  expect(quickAnswerDialog([merge, confirm])).toBeUndefined();
+  expect(quickAnswerDialog([confirm])).toBeUndefined();
+  expect(quickAnswerDialog([input])).toBeUndefined();
+  expect(quickAnswerDialog([])).toBeUndefined();
+  expect(quickAnswerDialog(undefined)).toBeUndefined();
 });

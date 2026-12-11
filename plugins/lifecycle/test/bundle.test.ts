@@ -43,12 +43,14 @@ test("the lifecycle loads its assets from the folder it is given", async () => {
       registerTool: (tool: { name: string }) => tools.push(tool.name),
       registerFlag: () => {},
       on: (name: string) => events.push(name),
+      events: { on: () => () => {}, emit: () => {} },
     };
     const { lifecycle, usageWarning } = mod.lifecycleFactories(pluginRoot);
     lifecycle(pi);
     usageWarning(pi);
 
     assert.deepEqual([...tools].sort(), [
+      "amend_contract",
       "ask_user",
       "backlog_init",
       "check_gate",

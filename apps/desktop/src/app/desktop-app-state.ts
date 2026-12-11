@@ -14,6 +14,7 @@ import {
   type SelectedTranscriptRecord,
   type SessionExtensionUiUpdate,
 } from "../../contracts/desktop-state";
+import { applyDesktopStateDelta } from "../../contracts/desktop-state-delta";
 import type { PiDesktopApi, PiDesktopStatePush } from "../../contracts/ipc";
 
 export type HydrationOperation = "state" | "selected-transcript";
@@ -66,6 +67,8 @@ export interface DesktopHydrationModel {
   readonly nextAttemptId: number;
   readonly bridgeMissing: boolean;
   readonly liveSnapshot: DesktopAppState | null;
+  /** The full state of the last applied push; changes apply to it. */
+  readonly pushBase: { readonly seq: number; readonly state: DesktopAppState } | null;
   readonly optimistic: readonly OptimisticEntry[];
   readonly stateInFlightId: number | null;
   readonly stateFailed: boolean;
@@ -86,7 +89,7 @@ export type DesktopHydrationEvent =
       readonly state: DesktopAppState;
     }
   | { readonly type: "state-pull-failed"; readonly attemptId: number }
-  | { readonly type: "state-pushed"; readonly state: PiDesktopStatePush }
+  | { readonly type: "state-pushed"; readonly push: PiDesktopStatePush }
   | { readonly type: "state-patched"; readonly snapshot: DesktopAppState | null }
   | { readonly type: "optimistic-added"; readonly id: number; readonly patch: OptimisticPatch }
   | { readonly type: "action-settled"; readonly id: number; readonly state?: DesktopAppState }
@@ -140,6 +143,7 @@ export function initialDesktopHydrationModel(): DesktopHydrationModel {
     nextAttemptId: 1,
     bridgeMissing: false,
     liveSnapshot: null,
+    pushBase: null,
     optimistic: [],
     stateInFlightId: null,
     stateFailed: false,
@@ -272,19 +276,18 @@ export function reduceDesktopHydration(
         stateFailed: current.liveSnapshot === null,
       };
     case "state-pushed": {
-      // A push without the model catalog keeps the one the window has. Keeping the same
-      // object also lets the model lists built from it stay cached.
-      const runtimeByWorkspace =
-        event.state.runtimeByWorkspace ?? current.liveSnapshot?.runtimeByWorkspace;
-      if (!runtimeByWorkspace) {
-        // No catalog yet: the state pull, or the first push after load, brings the whole state.
+      const { push } = event;
+      let base: DesktopAppState;
+      if (push.kind === "full") {
+        base = push.state;
+      } else if (current.pushBase?.seq === push.baseSeq) {
+        base = applyDesktopStateDelta(current.pushBase.state, push.delta);
+      } else {
         return current;
       }
-      const state = event.state.runtimeByWorkspace
-        ? (event.state as DesktopAppState)
-        : { ...event.state, runtimeByWorkspace };
       return {
-        ...withLiveSnapshot(current, mergeLiveSnapshot(current.liveSnapshot, state)),
+        ...withLiveSnapshot(current, mergeLiveSnapshot(current.liveSnapshot, base)),
+        pushBase: { seq: push.seq, state: base },
         stateFailed: false,
       };
     }
@@ -506,10 +509,15 @@ export function useDesktopAppState(): DesktopAppSession {
 
     apply({ type: "bridge-present" });
 
-    const unsubscribeState = api.onStateChanged((state) => {
-      if (active) {
-        apply({ type: "state-pushed", state });
+    const unsubscribeState = api.onStateChanged((push) => {
+      if (!active) {
+        return;
       }
+      if (push.kind === "delta" && modelRef.current.pushBase?.seq !== push.baseSeq) {
+        api.resendState(push.seq);
+        return;
+      }
+      apply({ type: "state-pushed", push });
     });
     let resendRequested = false;
     const unsubscribeTranscript = api.onSelectedTranscriptChanged((payload) => {

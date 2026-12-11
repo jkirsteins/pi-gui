@@ -1,3 +1,5 @@
+import { WORKER_RUN_ENDED_PREFIX } from "../../contracts/thread-message";
+
 export type ChildRunStatus = "completed" | "failed" | "stopped" | "incomplete" | "interrupted";
 
 export const CHILD_NOTICE_REPLY_LIMIT = 4000;
@@ -9,7 +11,7 @@ export function buildChildCompletionNotice(input: {
   readonly finalReply?: string;
 }): string {
   const lines = [
-    `[Worker run ended] "${input.title}" (thread ${input.childThreadId}) ended a run you started without messaging you.`,
+    `${WORKER_RUN_ENDED_PREFIX} "${input.title}" (thread ${input.childThreadId}) ended a run you started without messaging you.`,
     `Status: ${input.status}`,
   ];
   const reply = input.finalReply ?? "";

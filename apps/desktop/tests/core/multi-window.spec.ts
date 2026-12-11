@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   createNamedThread,
   emitTestSessionEvent,
@@ -8,9 +9,12 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  releaseMainIpc,
   selectSession,
   selectSidePanel,
+  slowMainIpc,
   streamAssistantDeltas,
+  waitForMainIpcCalls,
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -191,12 +195,32 @@ async function selectSessionViaIpcAndCaptureStateEvents(
       throw new Error("piApp IPC bridge is unavailable");
     }
     const stateEvents: string[] = [];
-    const unsubscribe = app.onStateChanged((nextState) => {
-      const workspace = nextState.workspaces.find(
-        (entry) => entry.id === nextState.selectedWorkspaceId,
-      );
-      const session = workspace?.sessions.find((entry) => entry.id === nextState.selectedSessionId);
-      stateEvents.push(session?.title ?? "");
+    const titles = new Map<string, string>();
+    for (const workspace of (await app.getState()).workspaces) {
+      for (const session of workspace.sessions) {
+        titles.set(session.id, session.title);
+      }
+    }
+    const unsubscribe = app.onStateChanged((push) => {
+      let selectedSessionId: string | undefined;
+      if (push.kind === "full") {
+        for (const workspace of push.state.workspaces) {
+          for (const session of workspace.sessions) {
+            titles.set(session.id, session.title);
+          }
+        }
+        selectedSessionId = push.state.selectedSessionId;
+      } else {
+        for (const change of push.delta.workspaces?.changed ?? []) {
+          for (const session of change.sessions ?? []) {
+            titles.set(session.id, session.title);
+          }
+        }
+        selectedSessionId = push.delta.set?.selectedSessionId;
+      }
+      if (selectedSessionId !== undefined) {
+        stateEvents.push(titles.get(selectedSessionId) ?? "");
+      }
     });
     try {
       const state = await app.getState();
@@ -206,7 +230,11 @@ async function selectSessionViaIpcAndCaptureStateEvents(
           continue;
         }
         await app.selectSession({ workspaceId: workspace.id, sessionId: session.id });
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        // A push can wait up to one batching interval behind the last one.
+        const deadline = Date.now() + 2_000;
+        while (stateEvents.length === 0 && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
         return stateEvents;
       }
       throw new Error(`Session not found: ${targetTitle}`);
@@ -737,6 +765,42 @@ test("mirrors composer draft updates when the same thread is open twice", async 
     await expect
       .poll(async () => (await getDesktopState(firstWindow)).composerDraft)
       .toBe(sharedDraft);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a view switch in one window leaves the other window's view", async () => {
+  test.setTimeout(120_000);
+
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("multi-window-view");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const workspaceName = basename(workspacePath);
+    const firstWindow = await harness.firstWindow();
+    await waitForWorkspaceByPath(firstWindow, workspacePath);
+    await createNamedThread(firstWindow, "Shared view thread", { workspaceName });
+    const secondWindow = await openWindowViaShortcut(harness, firstWindow);
+    await expectSelected(secondWindow, workspacePath, "Shared view thread");
+
+    await slowMainIpc(harness, { channels: [desktopIpc.setActiveView], hold: true });
+    await firstWindow.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(firstWindow.getByTestId("settings-surface")).toBeVisible();
+    await waitForMainIpcCalls(harness, desktopIpc.setActiveView, 1);
+    await expect(secondWindow.getByTestId("composer")).toBeVisible();
+    await expect(secondWindow.getByTestId("settings-surface")).toHaveCount(0);
+
+    await releaseMainIpc(harness, desktopIpc.setActiveView);
+    await expect.poll(async () => (await getDesktopState(firstWindow)).activeView).toBe("settings");
+    expect((await getDesktopState(secondWindow)).activeView).toBe("threads");
+    await expect(firstWindow.getByTestId("settings-surface")).toBeVisible();
+    await expect(secondWindow.getByTestId("composer")).toBeVisible();
+    await expect(secondWindow.getByTestId("settings-surface")).toHaveCount(0);
   } finally {
     await harness.close();
   }

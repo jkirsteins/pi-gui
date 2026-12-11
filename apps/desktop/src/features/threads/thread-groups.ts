@@ -5,6 +5,7 @@ import type {
   ThreadGrouping,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
+import { quickAnswerDialog, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
 import {
   compareByRecency,
   RECENCY_BUCKET_LABELS,
@@ -14,6 +15,7 @@ import {
   type RecencyBucketId,
 } from "../../../contracts/thread-recency";
 import { scriptRunActivityAt, type ScriptRunRecord } from "../../../contracts/project-runs";
+import { threadCards } from "../../../contracts/workflow-cards";
 import { splitStageTitle } from "./stage-title";
 
 export interface ThreadEnvironmentMeta {
@@ -35,11 +37,14 @@ export interface ThreadListEntry {
   readonly children?: readonly ThreadListEntry[];
   /** Set when the thread has a question or prompt open and is waiting for the user. */
   readonly awaitingAnswer?: boolean;
+  /** Set when the thread's one open question can be answered from its sidebar row. */
+  readonly quickAnswer?: QuickAnswerDialog;
   /** Set when the thread is the workflow thread of an epic. */
   readonly isWorkflow?: boolean;
 }
 
-export type ThreadIndicator = "waiting" | "running" | "ready" | "failed" | "unseen" | "none";
+export type ThreadIndicator =
+  "waiting" | "running" | "slot" | "paused" | "ready" | "failed" | "unseen" | "none";
 
 function anyNested(
   thread: ThreadListEntry,
@@ -50,7 +55,8 @@ function anyNested(
 
 /**
  * The one status mark a thread's row shows. First match wins: own question, nested
- * question (not for a "[Done]", "[Merged]" or "[Closed]" row), own run, a "[Ready]" title, nested run, own failure, own unseen update.
+ * question (not for a "[Done]", "[Merged]" or "[Closed]" row), own run, a start waiting at the
+ * turn gate, a "[Ready]" title, nested run, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   const stage = splitStageTitle(thread.session.title).stage;
@@ -60,6 +66,7 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
     if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
   }
   if (thread.session.status === "running") return "running";
+  if (thread.session.turnWait) return thread.session.turnWait === "load" ? "paused" : "slot";
   if (stage === "Ready") return "ready";
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
   if (thread.session.status === "failed") return "failed";
@@ -157,6 +164,7 @@ export interface ThreadSidebarModel {
 export function buildThreadSidebarModel(
   state: DesktopAppState,
   nowMs: number = Date.now(),
+  previous?: ThreadSidebarModel,
 ): ThreadSidebarModel {
   const workflowKeys = new Set(
     state.workflows.map((workflow) => `${workflow.workspaceId}:${workflow.sessionId}`),
@@ -179,14 +187,30 @@ export function buildThreadSidebarModel(
   const entries = nestThreads(
     collectThreadEntries(state).map((entry) => {
       const key = `${entry.workspaceId}:${entry.session.id}`;
-      const awaiting = (state.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0) > 0;
+      const cards = threadCards(state, {
+        workspaceId: entry.workspaceId,
+        sessionId: entry.session.id,
+      });
+      const awaiting = cards.length > 0;
+      // The row answers for its own thread, so another thread's card never counts as its quick answer.
+      const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
+        ? quickAnswerDialog(cards.map((card) => card.dialog))
+        : undefined;
       return {
         ...entry,
         ...(awaiting ? { awaitingAnswer: true } : {}),
+        ...(quickAnswer ? { quickAnswer } : {}),
         ...(workflowKeys.has(key) ? { isWorkflow: true } : {}),
       };
     }),
     [...state.childThreadLinks, ...workflowLinks],
+    previous
+      ? new Map(
+          [...previous.recencyOrder, ...previous.archivedThreads].map(
+            (entry) => [sessionThreadKey(entry), entry] as const,
+          ),
+        )
+      : undefined,
   );
   const pinnedThreads = entries
     .filter((entry) => !entry.session.archivedAt && Boolean(entry.session.pinnedAt))
@@ -269,6 +293,26 @@ export function buildThreadSidebarModel(
   };
 }
 
+function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
+  const aChildren = a.children ?? [];
+  const bChildren = b.children ?? [];
+  return (
+    a.folderId === b.folderId &&
+    a.workspaceId === b.workspaceId &&
+    a.session === b.session &&
+    a.environment.kind === b.environment.kind &&
+    a.environment.label === b.environment.label &&
+    a.environment.branchName === b.environment.branchName &&
+    a.environment.detached === b.environment.detached &&
+    a.contextLabel === b.contextLabel &&
+    a.parentKey === b.parentKey &&
+    a.awaitingAnswer === b.awaitingAnswer &&
+    a.isWorkflow === b.isWorkflow &&
+    aChildren.length === bChildren.length &&
+    aChildren.every((child, index) => child === bChildren[index])
+  );
+}
+
 /**
  * Nests each child thread under its parent's row. A child stays a top-level row when
  * it is pinned or archived, its parent is archived or missing, or the saved
@@ -280,6 +324,7 @@ function nestThreads(
     ChildThreadLink,
     "parentWorkspaceId" | "parentSessionId" | "childWorkspaceId" | "childSessionId"
   >[],
+  previous?: ReadonlyMap<string, ThreadListEntry>,
 ): ThreadListEntry[] {
   const byKey = new Map(entries.map((entry) => [sessionThreadKey(entry), entry]));
   const parentOf = new Map<string, string>();
@@ -323,8 +368,10 @@ function nestThreads(
       ...(parentKey ? { parentKey } : {}),
       ...(children.length ? { children } : {}),
     };
-    built.set(key, next);
-    return next;
+    const reused = previous?.get(key);
+    const result = reused && sameEntry(reused, next) ? reused : next;
+    built.set(key, result);
+    return result;
   };
   return entries.map((entry) => build(sessionThreadKey(entry)));
 }

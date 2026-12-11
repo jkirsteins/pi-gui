@@ -14,3 +14,6 @@ onlyBuiltDependencies:
 
 patchedDependencies:
   pi-claude-bridge@0.13.2: patches/pi-claude-bridge@0.13.2.patch
+
+overrides:
+  extract-zip>yauzl: 3.4.0

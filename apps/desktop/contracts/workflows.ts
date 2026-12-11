@@ -11,6 +11,8 @@ export interface WorkflowNodeView {
   readonly status: WorkflowNodeStatus;
   readonly lead?: { readonly workspaceId: string; readonly sessionId: string };
   readonly error?: string;
+  /** pi-gui archived this lead and its workers once; never again. */
+  readonly leadArchived?: true;
 }
 
 export interface WorkflowNode extends WorkflowNodeView {
@@ -56,4 +58,89 @@ export function workflowView(record: WorkflowRecord): WorkflowView {
       ...(lead ? { lead: { workspaceId: lead.workspaceId, sessionId: lead.sessionId } } : {}),
     })),
   };
+}
+
+export interface PlanEdge {
+  readonly task: string;
+  readonly waitsOn: string;
+}
+
+export function hasCycle(ids: readonly string[], edges: readonly PlanEdge[]): boolean {
+  const state = new Map<string, "open" | "done">();
+  const visit = (id: string): boolean => {
+    if (state.get(id) === "done") return false;
+    if (state.get(id) === "open") return true;
+    state.set(id, "open");
+    const cyclic = edges.filter((edge) => edge.task === id).some((edge) => visit(edge.waitsOn));
+    state.set(id, "done");
+    return cyclic;
+  };
+  return ids.some(visit);
+}
+
+export interface PlanChange {
+  /** Failed subtasks to count as done. */
+  readonly satisfied: readonly string[];
+  /** Waiting subtasks to remove. */
+  readonly drop: readonly string[];
+  /** The full new edges of the subtasks that have not started; undefined keeps the current ones. */
+  readonly edges?: readonly PlanEdge[];
+  /** Each subtask's status as the card showed it. */
+  readonly seen: Readonly<Record<string, WorkflowNodeStatus>>;
+}
+
+export type PlanChangeResult =
+  { readonly saved: true } | { readonly saved: false; readonly reason: string };
+
+/** The nodes after the change, or why the change is refused. */
+export function changePlan<N extends WorkflowNodeView>(
+  nodes: readonly N[],
+  change: PlanChange,
+): N[] | string {
+  const byId = new Map(nodes.map((node) => [node.taskId, node]));
+  const edges = change.edges ?? [];
+  for (const id of [
+    ...change.satisfied,
+    ...change.drop,
+    ...edges.flatMap((edge) => [edge.task, edge.waitsOn]),
+  ])
+    if (!byId.has(id)) return `${id} is not a subtask of this workflow.`;
+  for (const id of change.satisfied)
+    if (change.drop.includes(id)) return `${id} is named in both satisfied and drop.`;
+  for (const id of change.satisfied) {
+    const status = byId.get(id)!.status;
+    if (status !== "failed")
+      return `${id} is ${status}; only a failed subtask can be counted as done.`;
+  }
+  for (const id of change.drop) {
+    const status = byId.get(id)!.status;
+    if (status !== "waiting") return `${id} is ${status}; only a waiting subtask can be dropped.`;
+  }
+  for (const edge of edges)
+    if (change.drop.includes(edge.task) || change.drop.includes(edge.waitsOn))
+      return `The edge ${edge.task} waits on ${edge.waitsOn} names a dropped subtask.`;
+  for (const edge of edges) {
+    if (byId.get(edge.task)!.status !== "waiting")
+      return `${edge.task} has already started, so it cannot wait on another subtask.`;
+  }
+
+  const result = nodes
+    .filter((node) => !change.drop.includes(node.taskId))
+    .map((node) => {
+      let next: N = node;
+      if (change.satisfied.includes(node.taskId)) {
+        const { error: _error, ...rest } = node;
+        next = { ...rest, status: "merged" } as N;
+      }
+      const waitsOn =
+        change.edges && next.status === "waiting"
+          ? edges.filter((edge) => edge.task === node.taskId).map((edge) => edge.waitsOn)
+          : next.waitsOn;
+      return { ...next, waitsOn: waitsOn.filter((id) => !change.drop.includes(id)) } as N;
+    });
+  const cyclic = hasCycle(
+    result.map((node) => node.taskId),
+    result.flatMap((node) => node.waitsOn.map((waitsOn) => ({ task: node.taskId, waitsOn }))),
+  );
+  return cyclic ? "The edges form a cycle, so nothing could start." : result;
 }

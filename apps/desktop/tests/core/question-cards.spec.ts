@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import {
@@ -8,6 +11,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   selectSession,
+  writeProjectExtension,
 } from "../helpers/electron-app";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
@@ -485,6 +489,83 @@ test("archiving a thread closes its open questions", async () => {
     await expect(window.locator(".chat-header__title")).toHaveText("Asking thread");
     await expect(card).toHaveCount(0);
     expect(await pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("typed text in a text prompt survives an update of the same thread", async () => {
+  test.setTimeout(90_000);
+  const logPath = join(
+    tmpdir(),
+    `ask-two-${Date.now()}-${Math.random().toString(36).slice(2)}.log`,
+  );
+  const source = `
+import { appendFileSync } from "node:fs";
+export default function askTwo(pi) {
+  pi.registerCommand("ask-two", {
+    description: "Ask two questions",
+    handler: async (_args, ctx) => {
+      const [region, zone] = await Promise.all([ctx.ui.input("Which region?"), ctx.ui.input("Which zone?")]);
+      appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ region, zone }) + "\\n");
+    },
+  });
+}
+`;
+  const workspacePath = await makeWorkspace("question-cards-two-prompts");
+  await writeProjectExtension(workspacePath, "ask-two.ts", source);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        const key = `${sessionRef.workspaceId}:${sessionRef.sessionId}`;
+        return state.sessionCommandsBySession[key]?.some((command) => command.name === "ask-two");
+      })
+      .toBe(true);
+    const composer = window.getByTestId("composer");
+    await composer.fill("/ask-two ");
+    await composer.press("Enter");
+
+    const region = window.getByRole("dialog", { name: "Which region?" });
+    await expect(region).toBeVisible();
+    await region.getByRole("textbox").fill("eu");
+
+    // A state update of the same thread hands over new, equal dialog objects.
+    await emitTestSessionEvent(harness, {
+      type: "hostUiRequest",
+      sessionRef,
+      timestamp: new Date().toISOString(),
+      request: { kind: "status", requestId: "barrier", key: "barrier", text: "Barrier 1" },
+    });
+    await expect(window.getByTestId("extension-dock-summary")).toContainText("Barrier 1");
+    await expect(region.getByRole("textbox")).toHaveValue("eu");
+    await window.getByTestId("extension-dialog-submit").click();
+
+    const zone = window.getByRole("dialog", { name: "Which zone?" });
+    await expect(zone).toBeVisible();
+    await expect(zone.getByRole("textbox")).toHaveValue("");
+    await zone.getByRole("textbox").fill("z1");
+    await window.getByTestId("extension-dialog-submit").click();
+
+    await expect
+      .poll(() => {
+        try {
+          return readFileSync(logPath, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as unknown);
+        } catch {
+          return [];
+        }
+      })
+      .toEqual([{ region: "eu", zone: "z1" }]);
   } finally {
     await harness.close();
   }

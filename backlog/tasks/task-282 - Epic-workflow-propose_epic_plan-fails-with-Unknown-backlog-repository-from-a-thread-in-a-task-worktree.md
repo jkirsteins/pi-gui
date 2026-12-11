@@ -3,10 +3,10 @@ id: TASK-282
 title: >-
   Epic workflow: propose_epic_plan fails with "Unknown backlog repository" from
   a thread in a task worktree
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T19:40:25Z'
-updated_date: '2026-12-09T19:58:13Z'
+updated_date: '2026-12-10T05:04:30Z'
 labels:
   - orchestration
   - desktop
@@ -36,8 +36,8 @@ Workaround: call propose_epic_plan from a Local thread in the project's primary 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 propose_epic_plan called from a thread in a task worktree reads the backlog of the project's primary checkout and shows the plan card
-- [ ] #2 A test covers the worktree-thread case
+- [x] #1 propose_epic_plan called from a thread in a task worktree reads the backlog of the project's primary checkout and shows the plan card
+- [x] #2 A test covers the worktree-thread case
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,3 +45,17 @@ Workaround: call propose_epic_plan from a Local thread in the project's primary 
 <!-- SECTION:NOTES:BEGIN -->
 Picked up in OpenSpec change `verify-epic-workflow-runtime-port` (with TASK-270), worktree pi/can-we-fix-task-27-4d0e69. Confirmed cause plus a second break: the workflow saved the caller's worktree as its project, so leads resolved the base from the task branch (or landed in the wrong worktree folder when the base is pinned). Fix: DesktopAppStore.projectWorkspaceIdOf, used by the backlog read and addWorkflow.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed in PR #65 (merged into jk as 731c2343), together with TASK-270. OpenSpec change verify-epic-workflow-runtime-port, now archived.
+
+Two breaks for a thread in a task worktree:
+- The backlog read used the worktree's workspace id, which BacklogOwner does not know, so the tool replied "Unknown backlog repository".
+- addWorkflow saved the worktree as the workflow's project, so leads took their base from the task branch, or got worktree folders named after the caller's worktree.
+
+Fix: DesktopAppStore.projectWorkspaceIdOf maps a worktree to its primary checkout. Both the loadBacklog host handler (main.ts) and addWorkflow (app-store.ts) use it.
+
+Test: e2e "a task worktree thread runs its project's epic as a workflow" in apps/desktop/tests/core/epic-workflow.spec.ts. The primary checkout holds an uncommitted rename of TASK-1.2. The card must show the primary checkout's title, the worktree's copy must still say "Second", and the TASK-1.2 lead must be rooted at the primary checkout and start from the origin base commit. The test failed on the old code and passes now.
+<!-- SECTION:FINAL_SUMMARY:END -->

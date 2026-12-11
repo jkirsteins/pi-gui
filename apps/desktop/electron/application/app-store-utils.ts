@@ -158,7 +158,7 @@ export function buildWorkspaceRecords(
             rootWorkspaceId,
             branchName: linkedWorktreeBranchName(workspace, worktrees, rootWorkspaceId),
           }
-        : {}),
+        : primaryBranchName(workspace, worktrees)),
       sessions: sessions
         .filter((session) => session.workspaceId === workspace.workspaceId)
         .map((session) =>
@@ -246,6 +246,16 @@ function resolveWorkspaceRoots(
       return [workspace.workspaceId, owner === workspace.workspaceId ? undefined : owner] as const;
     }),
   );
+}
+
+function primaryBranchName(
+  workspace: WorkspaceCatalogEntry,
+  worktrees: readonly WorktreeCatalogEntry[],
+): { branchName: string } | Record<string, never> {
+  const branchName = worktrees.find(
+    (worktree) => worktree.kind === "primary" && worktree.workspaceId === workspace.workspaceId,
+  )?.branchName;
+  return branchName ? { branchName } : {};
 }
 
 function linkedWorktreeBranchName(
@@ -410,6 +420,7 @@ export function toSessionQueuedMessages(
           attachments: toSessionAttachments(message.attachments),
         }
       : {}),
+    ...(message.threadMessage ? { threadMessage: message.threadMessage } : {}),
     createdAt: message.createdAt,
     updatedAt: message.updatedAt,
   }));
@@ -435,6 +446,7 @@ export function mergeQueuedComposerMessages(
         message.attachments,
         message.id,
       ),
+      ...(message.threadMessage ? { threadMessage: message.threadMessage } : {}),
       createdAt: message.createdAt,
       updatedAt: message.updatedAt,
     };
