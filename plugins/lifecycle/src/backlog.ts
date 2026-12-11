@@ -155,11 +155,7 @@ export async function finishBacklogTask(
       done = `Backlog task ${id}: left open, note added.`;
     } else {
       const finalSummary = await summaryFor(finish, exec);
-      edit = await caller.executeTool(
-        EDIT_TOOL,
-        { id, status: "Done", finalSummary },
-        { signal },
-      );
+      edit = await caller.executeTool(EDIT_TOOL, { id, status: "Done", finalSummary }, { signal });
       done = `Backlog task ${id}: set to Done with a final summary.`;
     }
     return edit.isError ? skipped(`task_edit failed: ${lastLine(edit)}`) : done;

@@ -87,10 +87,7 @@ const reply = (text: string, isError = false) => ({
   result: { content: [{ type: "text", text }] },
 });
 
-function caller(
-  answers: Record<string, ReturnType<typeof reply>>,
-  tools: string[] = [VIEW, EDIT],
-) {
+function caller(answers: Record<string, ReturnType<typeof reply>>, tools: string[] = [VIEW, EDIT]) {
   const calls: { name: string; args: unknown }[] = [];
   const c: ToolCaller = {
     tools: tools.map((name) => ({ name })),
@@ -101,10 +98,12 @@ function caller(
   };
   return { c, calls };
 }
-const ghFake = (calls: string[] = []): Exec => async (cmd, args) => {
-  calls.push([cmd, ...args].join(" "));
-  return { ...ok, stdout: '{"number":65,"url":"https://example.invalid/pull/65"}' };
-};
+const ghFake =
+  (calls: string[] = []): Exec =>
+  async (cmd, args) => {
+    calls.push([cmd, ...args].join(" "));
+    return { ...ok, stdout: '{"number":65,"url":"https://example.invalid/pull/65"}' };
+  };
 function finish(ending: TaskEnding, extra: Partial<BacklogFinish> = {}): BacklogFinish {
   const dir = folder();
   mkdirSync(join(dir, "backlog"));
@@ -140,7 +139,11 @@ test("a completed task sets its backlog task to done with the reason in the fina
   await finishBacklogTask(finish("completed", { reason: "The spike works" }), c, ghFake());
   assert.deepEqual(calls[1], {
     name: EDIT,
-    args: { id: "TASK-77", status: "Done", finalSummary: "Completed without a merge: The spike works" },
+    args: {
+      id: "TASK-77",
+      status: "Done",
+      finalSummary: "Completed without a merge: The spike works",
+    },
   });
 });
 
@@ -218,5 +221,8 @@ test("backlog problems are reported as skipped and never thrown", async () => {
   const badGh = caller({ [VIEW]: reply(viewText("To Do")), [EDIT]: reply("ok") });
   const failingGh: Exec = async () => ({ code: 1, stdout: "", stderr: "no pr" });
   await finishBacklogTask(finish("merged"), badGh.c, failingGh);
-  assert.deepEqual((badGh.calls[1].args as { finalSummary: string }).finalSummary, "Merged in this task's pull request.");
+  assert.deepEqual(
+    (badGh.calls[1].args as { finalSummary: string }).finalSummary,
+    "Merged in this task's pull request.",
+  );
 });

@@ -90,5 +90,6 @@ You own this task from the first conversation to a merged pull request. You talk
 
 ## Done
 
+- `set_stage` with `stage: "done"` updates the linked backlog task for you: merged or completed sets it to Done with a final summary, closed leaves it open with a note. The result says what happened. Do not change that backlog task by hand.
 - Tell the user in a few lines how the task ended: what was merged (`[Merged]`), what was found (`[Done]`), or what was dropped (`[Closed]`).
 - The app offers to archive the task when your turn ends. Do not ask the user about archiving.

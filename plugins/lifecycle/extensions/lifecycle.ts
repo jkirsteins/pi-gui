@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type {
   ExtensionAPI,
   ExtensionContext,
+  ExtensionToolContext,
   ExtensionUIDialogOptions,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -23,7 +24,7 @@ import {
   shouldOfferArchive,
 } from "../src/archive-offer.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
-import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
+import { finishBacklogTask, hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
@@ -1076,7 +1077,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     );
   }
 
-  async function setStage(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext) {
+  async function setStage(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionToolContext,
+  ) {
     place ??= await locate(ctx);
     if (!place?.active) return text("The task lifecycle is not active in this folder.");
     if (assignment.kind !== "role" || assignment.role !== "lead")
@@ -1228,6 +1233,25 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
     if (endingReason) report.push(`Ended as ${next.outcome}: ${endingReason}`);
+    if (target === "done") {
+      report.push(
+        next.backlogTask
+          ? await finishBacklogTask(
+              {
+                backlogDir: place.checkout.primary,
+                worktree: root,
+                id: next.backlogTask,
+                ending: next.outcome ?? "merged",
+                reason: endingReason,
+                taskName: next.taskName,
+              },
+              ctx,
+              nodeExec,
+              signal,
+            )
+          : "No backlog task is linked, so no backlog task was changed.",
+      );
+    }
     if (signalsTaskDone(assignment, current.stage, target)) {
       // pi-gui stops the threads this lead started and completes their scheduled tasks.
       pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
