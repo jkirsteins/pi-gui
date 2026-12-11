@@ -1,6 +1,14 @@
-import { memo, useMemo } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { createContext, memo, useCallback, useContext, useMemo, useRef, useState } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
+import type { Element } from "hast";
 import remarkGfm from "remark-gfm";
+import {
+  localImageDisplaySource,
+  localImageName,
+  localImageSource,
+  localImageUrl,
+} from "../../../contracts/local-images";
+import { ImageViewer, type ViewerImage } from "./image-attachment-thumb";
 import {
   remarkWorkspaceFileLines,
   workspaceFileLineFromAnchorProps,
@@ -8,6 +16,40 @@ import {
 } from "./workspace-file-line";
 
 const REMARK_PLUGINS = [remarkGfm];
+
+const OpenImageContext = createContext<(button: HTMLElement) => void>(() => {});
+
+function markdownUrlTransform(url: string, key: string, node: Element): string {
+  return key === "src" && node.tagName === "img" ? url : defaultUrlTransform(url);
+}
+
+function MarkdownImage({ src, alt }: { readonly src: string; readonly alt: string }) {
+  const openImage = useContext(OpenImageContext);
+  const [failed, setFailed] = useState(false);
+  const source = localImageSource(src);
+  if (source === null || failed) {
+    return (
+      <span className="message__image-missing" data-testid="inline-image-missing">
+        {alt} <code>{source === null ? src : localImageDisplaySource(source)}</code>
+      </span>
+    );
+  }
+  const url = localImageUrl(source);
+  const name = localImageName(source);
+  return (
+    <button
+      aria-label={`View ${name}`}
+      className="message__image"
+      data-image-name={name}
+      data-image-src={url}
+      data-testid="inline-image"
+      type="button"
+      onClick={(event) => openImage(event.currentTarget)}
+    >
+      <img alt={alt} src={url} onError={() => setFailed(true)} />
+    </button>
+  );
+}
 
 function markdownComponents(
   onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void,
@@ -40,6 +82,9 @@ function markdownComponents(
         </a>
       );
     },
+    img: ({ src, alt }) => (
+      <MarkdownImage alt={alt ?? ""} src={typeof src === "string" ? src : ""} />
+    ),
     table: ({ children }) => (
       <div className="message__table-scroll">
         <table>{children}</table>
@@ -79,11 +124,50 @@ export const MessageMarkdown = memo(function MessageMarkdown({
         : REMARK_PLUGINS,
     [onOpenWorkspaceFileLine, workspacePath],
   );
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const [viewer, setViewer] = useState<{
+    readonly images: readonly ViewerImage[];
+    readonly startIndex: number;
+  } | null>(null);
+  const openImage = useCallback((button: HTMLElement) => {
+    const buttons = Array.from(
+      rootRef.current?.querySelectorAll<HTMLElement>("[data-testid=inline-image]") ?? [],
+    );
+    openerRef.current = button;
+    setViewer({
+      images: buttons.map((element) => ({
+        src: element.dataset.imageSrc ?? "",
+        name: element.dataset.imageName ?? "",
+      })),
+      startIndex: Math.max(0, buttons.indexOf(button)),
+    });
+  }, []);
   return (
-    <div className="message__content" data-annotation-root={annotationRoot ? "" : undefined}>
-      <ReactMarkdown components={components} remarkPlugins={remarkPlugins}>
-        {text}
-      </ReactMarkdown>
+    <div
+      className="message__content"
+      data-annotation-root={annotationRoot ? "" : undefined}
+      ref={rootRef}
+    >
+      <OpenImageContext.Provider value={openImage}>
+        <ReactMarkdown
+          components={components}
+          remarkPlugins={remarkPlugins}
+          urlTransform={markdownUrlTransform}
+        >
+          {text}
+        </ReactMarkdown>
+      </OpenImageContext.Provider>
+      {viewer ? (
+        <ImageViewer
+          images={viewer.images}
+          startIndex={viewer.startIndex}
+          onClose={() => {
+            setViewer(null);
+            openerRef.current?.focus();
+          }}
+        />
+      ) : null}
     </div>
   );
 });

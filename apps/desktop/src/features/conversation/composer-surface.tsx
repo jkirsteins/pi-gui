@@ -133,6 +133,11 @@ export function ComposerSurface({
 }: ComposerSurfaceProps) {
   const { t } = useTranslation();
   const [isDragActive, setIsDragActive] = useState(false);
+  const imageGroup = attachments.flatMap((attachment) =>
+    attachment.kind === "image"
+      ? [{ src: `data:${attachment.mimeType};base64,${attachment.data}`, name: attachment.name }]
+      : [],
+  );
   const dragDepthRef = useRef(0);
   const shellMode = shellDraftMode(composerDraft);
 
@@ -231,6 +236,7 @@ export function ComposerSurface({
               {attachment.kind === "image" ? (
                 <ImageAttachmentThumb
                   className="composer-attachment__preview"
+                  group={imageGroup}
                   name={attachment.name}
                   src={`data:${attachment.mimeType};base64,${attachment.data}`}
                 />

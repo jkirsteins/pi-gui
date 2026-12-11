@@ -307,6 +307,10 @@ function TimelineToolCallItem({
   const diffLanguage = diffText && filePath ? extensionToLanguage(filePath) : undefined;
   const inlineDetail = item.status === "error" ? item.detail : undefined;
   const images = toolOutputImages(item.output);
+  const imageGroup = images.map((image, index) => ({
+    src: image.src,
+    name: `${item.toolName} image ${index + 1}`,
+  }));
 
   const handleCopy = () => {
     const text = diffText ?? formatToolContent(item.input, item.output);
@@ -369,6 +373,7 @@ function TimelineToolCallItem({
           {images.map((image, index) => (
             <ImageAttachmentThumb
               className="timeline-tool__image"
+              group={imageGroup}
               key={`${item.callId}:${index}`}
               name={`${item.toolName} image ${index + 1}`}
               src={image.src}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import lifecycle from "../extensions/lifecycle.ts";
 
 const dir = new URL("../prompts/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
@@ -184,6 +185,35 @@ test("the ask guidance says what a question's context must explain", () => {
   assert.match(text, /what each option means for the user, what it costs and risks/);
   assert.match(text, /how the options compare, and why you recommend one/);
   assert.match(text, /Explain every task or name you mention that they have not seen/);
+});
+
+test("ask guidance tells agents to embed screenshots as local markdown images", () => {
+  const tools = new Map<
+    string,
+    { parameters: { properties: { context: { description: string } } } }
+  >();
+  const fakePi = {
+    on: () => {},
+    events: { emit: () => true },
+    getSessionName: () => undefined,
+    setSessionName: () => {},
+    appendEntry: () => {},
+    registerTool: (tool: { name: string; parameters: never }) => tools.set(tool.name, tool),
+    registerFlag: () => {},
+    getFlag: () => undefined,
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+  };
+  lifecycle(fakePi as never);
+  const toolText = tools.get("ask_user")?.parameters.properties.context.description ?? "";
+  assert.notEqual(toolText, "", "the ask_user context description is missing");
+  for (const text of [toolText, read("ask.md")]) {
+    assert.ok(text.includes("![alt](/absolute/path.png)"), "missing the markdown image example");
+    assert.match(text, /embed[^.]*in (this|the) context( itself)?/);
+    assert.match(text, /Do not point the user to a folder/);
+    assert.match(text, /do not refer to images earlier in the thread/);
+    assert.match(text, /angle brackets/);
+  }
 });
 
 test("the babysitter re-checks the pull request before every push", () => {
