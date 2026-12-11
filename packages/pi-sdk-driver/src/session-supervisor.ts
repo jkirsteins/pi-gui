@@ -3017,6 +3017,9 @@ export class SessionSupervisor {
       QUESTION_RECORD_CUSTOM_TYPE,
       outcome ? { requestId, outcome } : { requestId, question },
     );
+    void this.catalogs.sessions
+      .setQuestionOpen(record.ref, requestId, outcome === undefined)
+      .catch((error: unknown) => console.warn("[pi-sdk-driver] question mark failed:", error));
     // The asked entry's own time is the item's place in the transcript, live and reloaded.
     const entryTime = outcome ? undefined : manager.getEntry(entryId)?.timestamp;
     const createdAt = entryTime ?? askedAt;

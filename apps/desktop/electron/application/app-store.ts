@@ -1,4 +1,5 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
 import {
   section,
   tagMethodGroupsWhenProbed,
@@ -628,6 +629,7 @@ export class DesktopAppStore {
           this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
         ) !== undefined,
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
+      runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
       closePendingQuestions: (sessionRef) =>
         this.isWorkflowLead(sessionRef)
           ? Promise.resolve()
@@ -3103,6 +3105,12 @@ export class DesktopAppStore {
           .filter((entry) => entry.status === "running")
           .map((entry) => entry.sessionRef),
       );
+      const cutOff = await this.catalogStore.sessions
+        .takeOpenQuestions()
+        .catch((error: unknown) => {
+          console.error("[app-store] taking the open question marks failed", error);
+          return [];
+        });
 
       await this.refreshState({
         selectedWorkspaceId: persisted.selectedWorkspaceId,
@@ -3147,6 +3155,9 @@ export class DesktopAppStore {
       this.tickWorkflowsInBackground();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
+      });
+      void this.reaskCutOffQuestions(cutOff).catch((error: unknown) => {
+        console.error("[app-store] asking cut-off questions again failed", error);
       });
       this.publishStartupDiagnostics(startupDiagnostics);
     } catch (error) {
@@ -3659,6 +3670,38 @@ export class DesktopAppStore {
    * Catalog status `running` is written only by a live runtime: main resets it to idle when no
    * runtime can be running the thread (at launch, and after its process was lost).
    */
+  /** The marks were cleared before this runs, so a kill loses a message instead of sending it twice. */
+  private async reaskCutOffQuestions(
+    marks: readonly { sessionRef: SessionRef; requestIds: readonly string[] }[],
+  ): Promise<void> {
+    await Promise.all(
+      marks.map(async ({ sessionRef, requestIds }) => {
+        try {
+          await this.ensureSessionReady(sessionRef);
+          const picked = cutOffQuestions(
+            this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
+            requestIds,
+          );
+          if (picked.length === 0) return;
+          await this.conversationOwner.deliverBackgroundInstruction(
+            sessionRef,
+            cutOffQuestionsNotice(picked),
+            {
+              alwaysQueue: true,
+              stillWanted: () =>
+                cutOffQuestions(
+                  this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
+                  requestIds,
+                ).length > 0,
+            },
+          );
+        } catch (error) {
+          console.error("[app-store] asking cut-off questions again failed", error);
+        }
+      }),
+    );
+  }
+
   private async markCatalogIdle(refs: readonly SessionRef[]): Promise<void> {
     if (refs.length === 0) return;
     const keys = new Set(refs.map(sessionKey));
