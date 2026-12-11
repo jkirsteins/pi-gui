@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T15:28:24Z'
-updated_date: '2026-12-10T11:12:04Z'
+updated_date: '2026-12-11T15:43:28Z'
 labels:
   - lifecycle
   - desktop
@@ -26,6 +26,7 @@ Each piece of work has exactly one thread a human can type into (its entry point
 - A lifecycle task (no workflow): the entry point is the task lead. Its workers (designer, implementer, reviewer, PR babysitter) are read-only.
 - An epic workflow: the entry point is the workflow thread. Every subtask lead started by the workflow, and every worker of those leads, is read-only.
 - A thread outside any task or workflow keeps working as today.
+- No override: the user cannot unlock a read-only thread (decided by the user on 2026-12-11). A stuck lead or worker is handled through its entry point.
 
 ## Problem
 In a lifecycle task, the worker threads are nested under the lead in the sidebar. The sidebar is already deeply nested (project -> task -> threads), so roles and the current stage are hard to see. The user can open a worker thread and type into it, which bypasses the lead and breaks the rule that the lead coordinates all workers.
@@ -63,7 +64,6 @@ A row of four tabs (Lead, Worker, Reviewer, PR Monitor) with Worker selected, ab
 - Should the stage (discuss/design/build/...) also be shown in the tab row?
 - Should "Worker" be one tab per role (designer, implementer) or one combined tab?
 - In a workflow, should the tab row also list the subtask leads (or is the board enough)?
-- Should a user be able to override the lock (for example to rescue a stuck lead), and if so how?
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -75,4 +75,5 @@ A row of four tabs (Lead, Worker, Reviewer, PR Monitor) with Worker selected, ab
 - [ ] #5 The main process refuses a user message to a read-only thread through every IPC path, while agent and workflow-runner messages to it are still delivered
 - [ ] #6 Worker threads are no longer shown as nested rows under the task in the sidebar
 - [ ] #7 Threads outside any task or workflow, task leads outside a workflow, and workflow threads keep an enabled composer
+- [ ] #8 The UI offers no way for the user to unlock a read-only thread and send to it
 <!-- AC:END -->

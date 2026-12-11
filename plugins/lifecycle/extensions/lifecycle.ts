@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type {
   ExtensionAPI,
   ExtensionContext,
+  ExtensionToolContext,
   ExtensionUIDialogOptions,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -23,9 +24,19 @@ import {
   shouldOfferArchive,
 } from "../src/archive-offer.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
-import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
+import { finishBacklogTask, hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
 import {
+  amendmentChanges,
+  amendmentFiles,
+  approvedPlanPath,
+  planDiff,
+  snapshotApprovedCopy,
+  saveApprovedPlan,
+  withoutFixRounds,
+} from "../src/amend.ts";
+import {
+  approvedCopyDir,
   designChanges,
   readSpecTexts,
   restoreApprovedCopy,
@@ -42,12 +53,14 @@ import {
   closable,
   changeDir,
   designToBuild,
+  folderFingerprint,
   merged,
   monitorEntry,
   pushedState,
   planToBuild,
   reviewClear,
   reviewEntry,
+  runChecks,
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
@@ -772,15 +785,17 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       reason:
         rel === join(".pi", "task", "state.json")
           ? "The task state file changes only through the set_stage tool."
-          : rel === join(".pi", "task", "workers.json")
-            ? "The worker record changes only through the lifecycle plugin, when a worker thread is created or can no longer be reached."
-            : role === "lead"
-              ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
-              : role === "designer" && isChangeSpec(rel)
-                ? 'The user approved this change\'s specs, so from build onwards they change only back in design. Report the spec change to the lead: it calls set_stage with stage "design" and sends the work back to you.'
-                : role === "designer"
-                  ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
-                  : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
+          : rel === join(".pi", "task", "checks.json")
+            ? "The check ledger is written only by the lifecycle plugin, when a gate runs scenario checks."
+            : rel === join(".pi", "task", "workers.json")
+              ? "The worker record changes only through the lifecycle plugin, when a worker thread is created or can no longer be reached."
+              : role === "lead"
+                ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
+                : role === "designer" && isChangeSpec(rel)
+                  ? "The user approved this change's specs. They change only in the review stage, where the lead records the change with amend_contract, or back in design. Report the spec change to the lead."
+                  : role === "designer"
+                    ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
+                    : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
 
@@ -872,7 +887,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       case "review":
         return reviewEntry(root, nodeExec);
       case "monitor":
-        return monitorEntry(root, nodeExec);
+        return monitorEntry(
+          root,
+          nodeExec,
+          state.kind !== "plan" && state.change
+            ? { change: state.change, approvedSpec: state.approvedSpec }
+            : undefined,
+        );
       case "done":
         return merged(root, nodeExec);
       default:
@@ -1104,6 +1125,176 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     },
   });
 
+  pi.registerTool({
+    name: "amend_contract",
+    label: "Amend contract",
+    description:
+      "Record a change to the approved contract during review, without leaving review. Only the task lead may call it, only in the review stage, after the implementer has pushed the fixes. In a Spec task it runs an independent check of the amendment and the checks of added and changed scenarios only, then asks the user on a card that shows only the changes since approval. In a Plan task it asks with the plan diff.",
+    parameters: {
+      type: "object",
+      properties: {
+        reason: {
+          type: "string",
+          description: "Why the contract changes, in one or two sentences. Shown to the user.",
+        },
+      },
+      required: ["reason"],
+    } as never,
+    execute(_id, params, signal, _onUpdate, ctx) {
+      const run = setStageQueue.then(() => amendContract(params, signal, ctx));
+      setStageQueue = run.catch(() => undefined);
+      return run;
+    },
+  });
+
+  async function amendContract(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionContext,
+  ) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text("Only the task lead amends the contract. Report to your parent thread instead.");
+    const reason =
+      typeof (params as { reason?: unknown }).reason === "string"
+        ? (params as { reason: string }).reason.trim()
+        : "";
+    if (!reason)
+      return text('amend_contract needs a "reason": why the contract changes. Nothing changed.');
+    const root = place.checkout.root;
+    const state = stateOf(place);
+    if (state.stage !== "review")
+      return text(
+        `The contract is amended only in the review stage. The stage is ${state.stage}. Nothing changed.`,
+      );
+    const fallback =
+      'Call set_stage with stage "design" and a "reason" that tells the user why the approved contract must change, then build again.';
+    if (!ctx.hasUI)
+      return text("The user must approve the contract change on a card, and no UI is available.");
+    const taskName = state.taskName ?? "task";
+
+    if (state.kind === "plan") {
+      const copyPath = approvedPlanPath(root);
+      if (!existsSync(copyPath))
+        return text(`There is no saved copy of the approved plan. ${fallback} Nothing changed.`);
+      const now = readFileSync(planPath(root), "utf8");
+      const before = `${withoutFixRounds(readFileSync(copyPath, "utf8")).trimEnd()}\n`;
+      const after = `${withoutFixRounds(now).trimEnd()}\n`;
+      if (before === after) return text("The plan matches the approved one: nothing to amend.");
+      const diff = await planDiff(before, after, nodeExec);
+      const approvedChange = await ctx.ui.confirm(
+        `Approve plan change: ${taskName}?`,
+        `${reason}\n\n${diff}`,
+        { signal },
+      );
+      if (!approvedChange)
+        return text(
+          "The user did not approve the contract change. The stage stays review. If a reply from them follows as a message, act on it. Otherwise ask what to change.",
+        );
+      if (readFileSync(planPath(root), "utf8") !== now)
+        return text(
+          "The plan changed while the card was open. Nothing changed. Call amend_contract again.",
+        );
+      if (signal?.aborted) return text("The run was stopped. Nothing changed.");
+      saveApprovedPlan(root, now);
+      return text("The user approved the plan change. The stage stays review.");
+    }
+
+    const change = state.change;
+    if (!change || state.approvedSpec === undefined)
+      return text(`The task has no approved design to amend. ${fallback} Nothing changed.`);
+    const snapshot = snapshotChange(root, change);
+    try {
+      snapshotApprovedCopy(root, change, snapshot);
+      if (folderFingerprint(approvedCopyDir(snapshot, change)) !== state.approvedSpec)
+        return text(
+          `The saved copy of the approved specs is missing or does not match what the user approved, so the changes cannot be trusted. ${fallback} Nothing changed.`,
+        );
+      const shownDir = changeDir(snapshot, change);
+      const shown = readSpecTexts(snapshot, change);
+      const fingerprint = specFingerprint(snapshot, change);
+      if (fingerprint === state.approvedSpec)
+        return text("The specs match the approved ones: nothing to amend.");
+      const report: string[] = [];
+      const script = await designToBuild(snapshot, change, nodeExec);
+      report.push(gateText("Script gate", script));
+      if (!script.ok) return text(`${report.join("\n")}\nNothing changed.`);
+      const amendment = amendmentChanges(snapshot, change, shownDir);
+      const verdict = await gateAgent(
+        ctx,
+        "amendment",
+        amendmentFiles(snapshot, change, shownDir, amendment.gateText),
+      );
+      report.push(verdictText("Independent amendment check", verdict));
+      if (!verdict.pass) return text(`${report.join("\n")}\nNothing changed.`);
+      const failures = await runChecks(root, amendment.checked, nodeExec);
+      if (failures.length)
+        return text(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
+      const changes = designChanges(snapshot, change, reason, shownDir);
+      if (!changes)
+        return text(
+          `The saved copy of the approved specs cannot be read. ${fallback} Nothing changed.`,
+        );
+      const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+        signal,
+        tabs: [changes.tab],
+      };
+      const approved = await ctx.ui.confirm(
+        `${DESIGN_APPROVAL_TITLE_PREFIX}${taskName} (changed since approval)`,
+        changes.tab.markdown,
+        options,
+      );
+      if (!approved)
+        return text(
+          `${report.join("\n")}\nThe user did not approve the contract change. The stage stays review. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+        );
+      if (!sameTexts(readSpecTexts(root, change), shown))
+        return text(
+          `${report.join("\n")}\nThe specs changed while the card was open. Nothing changed. Call amend_contract again.`,
+        );
+      const latest = stateOf(place);
+      if (
+        signal?.aborted ||
+        latest.stage !== state.stage ||
+        latest.change !== state.change ||
+        latest.approvedSpec !== state.approvedSpec
+      )
+        return text(
+          `${report.join("\n")}\nThe task changed or the run was stopped while this call was running. Nothing changed. Read Task state and call amend_contract again if it is still needed.`,
+        );
+      try {
+        saveApprovedCopy(root, change, shown);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return text(
+          `${report.join("\n")}\nThe approved copy of the specs could not be saved: ${message}. Nothing was written. The amendment is not recorded. Fix the cause and call amend_contract again.`,
+        );
+      }
+      try {
+        writeState(root, { ...latest, approvedSpec: fingerprint });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        let restored: string;
+        try {
+          restoreApprovedCopy(root);
+          restored = "The earlier approved copy was put back.";
+        } catch (restoreError) {
+          const restoreMessage =
+            restoreError instanceof Error ? restoreError.message : String(restoreError);
+          restored = `The earlier approved copy could not be put back: ${restoreMessage}.`;
+        }
+        return text(
+          `${report.join("\n")}\nThe task state could not be written: ${message}. ${restored} The amendment is not recorded. Fix the cause and call amend_contract again.`,
+        );
+      }
+      report.push("The user approved the contract change. The stage stays review.");
+      return text(report.join("\n"));
+    } finally {
+      rmSync(snapshot, { recursive: true, force: true });
+    }
+  }
+
   async function switchTaskKind(
     params: unknown,
     signal: AbortSignal | undefined,
@@ -1171,7 +1362,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     );
   }
 
-  async function setStage(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext) {
+  async function setStage(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionToolContext,
+  ) {
     place ??= await locate(ctx);
     if (!place?.active) return text("The task lifecycle is not active in this folder.");
     if (assignment.kind !== "role" || assignment.role !== "lead")
@@ -1268,6 +1463,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const report: string[] = [];
     let approvedChange: string | undefined;
     let approvedTexts: Map<string, string> | undefined;
+    let approvedPlan: string | undefined;
     if (forward) {
       const gate = await scriptGate(place, target, next);
       if (gate) {
@@ -1276,15 +1472,15 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       }
       if (target === "build" && next.kind === "plan") {
         // The whole plan is the card's message; the card scrolls, so no tabs and no model check.
-        const approved = await ctx.ui.confirm(
-          `Execute this plan: ${next.taskName}?`,
-          readFileSync(planPath(root), "utf8"),
-          { signal },
-        );
+        const shown = readFileSync(planPath(root), "utf8");
+        const approved = await ctx.ui.confirm(`Execute this plan: ${next.taskName}?`, shown, {
+          signal,
+        });
         if (!approved)
           return text(
             `${report.join("\n")}\nThe user did not approve the plan. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
           );
+        approvedPlan = shown;
         report.push("The user approved the plan.");
       } else if (target === "build" && next.change) {
         // One reading of the change feeds the fingerprint, the design check, the card and the
@@ -1372,6 +1568,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         );
       }
     }
+    if (approvedPlan !== undefined) {
+      try {
+        rmSync(approvedPlanPath(root), { force: true });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return text(
+          `${report.join("\n")}\nThe old approved copy of the plan could not be removed: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
+        );
+      }
+    }
     try {
       writeState(root, { ...next, stage: target });
     } catch (error) {
@@ -1391,10 +1597,39 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         `${report.join("\n")}\nThe task state could not be written: ${message}.${restored} Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
       );
     }
+    if (approvedPlan !== undefined) {
+      try {
+        saveApprovedPlan(root, approvedPlan);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        report.push(
+          `The approved copy of the plan could not be saved: ${message}. amend_contract refuses in review until the plan is approved again.`,
+        );
+      }
+    }
     nameLead(place);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
     if (endingReason) report.push(`Ended as ${next.outcome}: ${endingReason}`);
+    if (target === "done") {
+      report.push(
+        next.backlogTask
+          ? await finishBacklogTask(
+              {
+                backlogDir: place.checkout.primary,
+                worktree: root,
+                id: next.backlogTask,
+                ending: next.outcome ?? "merged",
+                reason: endingReason,
+                taskName: next.taskName,
+              },
+              ctx,
+              nodeExec,
+              signal,
+            )
+          : "No backlog task is linked, so no backlog task was changed.",
+      );
+    }
     if (signalsTaskDone(assignment, current.stage, target)) {
       // pi-gui stops the threads this lead started and completes their scheduled tasks.
       pi.events.emit(TASK_DONE_EVENT, { sessionId: ctx.sessionManager.getSessionId() });

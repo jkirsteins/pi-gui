@@ -1,9 +1,10 @@
 ---
 id: TASK-204.4
 title: 'Responsive UI: instant thread and workspace selection with a loading state'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T11:15:15Z'
+updated_date: '2026-12-11T16:26:54Z'
 labels:
   - desktop
   - renderer
@@ -34,3 +35,11 @@ Today selecting a thread (api.selectSession, App.tsx:831) or workspace (api.sele
 - [ ] #2 Rapidly clicking several threads ends on the last one clicked, with no flip-back from late snapshots
 - [ ] #3 Composer drafts stay with their own thread across a slowed switch
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From TASK-204.3 (change instant-view-switching): view switches now go through runStateAction with an optimistic activeView patch (key `active-view`, `replacePending`). When thread selection becomes instant here, a selection must replace a pending view switch, otherwise the screen keeps the pending view until main answers.
+
+OpenSpec change: instant-thread-selection
+<!-- SECTION:NOTES:END -->

@@ -31,6 +31,7 @@ export default function recorder(pi) {
   };
   pi.on("session_start", async (_e, ctx) => record("session_start", ctx));
   pi.on("input", async (_e, ctx) => { record("input", ctx); return { action: "continue" }; });
+  pi.on("agent_start", async (_e, ctx) => record("agent_start", ctx));
 }
 `;
 
@@ -124,7 +125,7 @@ test("a child thread reads its parent session id, also after a restart", async (
       .poll(async () =>
         (await records())
           .slice(before)
-          .some((r) => r.event === "input" && r.session === child.childSessionId),
+          .some((r) => r.event === "agent_start" && r.session === child.childSessionId),
       )
       .toBe(true);
     const after = (await records()).slice(before);

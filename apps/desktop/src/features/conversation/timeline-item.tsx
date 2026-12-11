@@ -12,7 +12,6 @@ import type {
   TimelineWorkingIndicator,
 } from "../../../contracts/timeline-types";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
-import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
 import { useRunningLabel } from "./hooks/use-running-label";
@@ -29,6 +28,7 @@ import { McpCardItem, type RunMcpCardAction } from "./mcp-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { ShellCard } from "./shell-card";
 import { MessageMarkdown } from "./message-markdown";
+import { ThreadMessageRow } from "./thread-message-row";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
@@ -48,6 +48,10 @@ export function TimelineItem({
   item,
   expandedToolCallIds,
   onToggleToolCall,
+  expandedThreadMessageIds,
+  onToggleThreadMessage,
+  openableThreadIds,
+  onOpenThread,
   onViewFileInDiff,
   sourceMessageIndex,
   onForkFromMessage,
@@ -63,6 +67,10 @@ export function TimelineItem({
   readonly item: DisplayTimelineItem;
   readonly expandedToolCallIds?: ReadonlySet<string>;
   readonly onToggleToolCall?: (callId: string) => void;
+  readonly expandedThreadMessageIds?: ReadonlySet<string>;
+  readonly onToggleThreadMessage?: (id: string) => void;
+  readonly openableThreadIds?: ReadonlySet<string>;
+  readonly onOpenThread?: (threadId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly sourceMessageIndex?: number;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
@@ -108,8 +116,22 @@ export function TimelineItem({
       );
     case "summary":
       return <TimelineSummaryItem item={item} />;
-    case "custom":
-      return <TimelineCustomMessage item={item} />;
+    case "custom": {
+      const sender = item.threadMessage;
+      if (!sender) return <TimelineCustomMessage item={item} />;
+      return (
+        <ThreadMessageRow
+          details={sender}
+          text={item.text}
+          expanded={expandedThreadMessageIds?.has(item.id) ?? false}
+          onToggle={() => onToggleThreadMessage?.(item.id)}
+          canOpenThread={
+            openableThreadIds?.has(`${sender.senderWorkspaceId}:${sender.senderSessionId}`) ?? false
+          }
+          onOpenThread={onOpenThread}
+        />
+      );
+    }
     case "question":
       return <QuestionRecord item={item} />;
     case "card":
@@ -158,10 +180,6 @@ function TimelineMessage({
   readonly onOpenAnnotation?: OpenAnnotation;
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
-  const crossProject = useMemo(
-    () => (item.role === "user" ? parseCrossProjectMessage(item.text) : null),
-    [item.role, item.text],
-  );
   const annotated = useMemo(
     () => (item.role === "user" ? parseAnnotatedPrompt(item.text) : null),
     [item.role, item.text],
@@ -177,20 +195,13 @@ function TimelineMessage({
     ) : null;
 
   if (item.role === "user") {
-    const body = annotated ? annotated.body : (crossProject?.body ?? item.text);
+    const body = annotated ? annotated.body : item.text;
     return (
       <article className="timeline-item timeline-item--user" ref={articleRef}>
         <div className="timeline-item__user-stack">
           {scheduledOrigin ? (
             <div className="timeline-item__scheduled-origin" data-testid="sent-by-scheduled-task">
               Sent by scheduled task
-            </div>
-          ) : null}
-          {crossProject ? (
-            <div className="timeline-item__project-origin" data-testid="message-project-origin">
-              {crossProject.title === undefined
-                ? `From project ${crossProject.project}`
-                : `From thread ${crossProject.title}`}
             </div>
           ) : null}
           <div className="timeline-item__bubble">

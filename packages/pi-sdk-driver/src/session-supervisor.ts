@@ -58,11 +58,13 @@ import {
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
   questionOf,
+  readThreadMessageDetails,
   SESSION_BUSY_ERROR_CODE,
   sessionKey,
+  THREAD_MESSAGE_CUSTOM_TYPE,
 } from "@pi-gui/session-driver";
 import type { QuestionRecordOutcome, QuestionRecordQuestion } from "@pi-gui/session-driver";
-import type { ParsedShellCommand } from "@pi-gui/session-driver";
+import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
   gatedBuiltinExtensions,
@@ -1245,7 +1247,7 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
-    const isExtensionCommand = this.isExtensionCommand(session, input.text);
+    const isExtensionCommand = !input.threadMessage && this.isExtensionCommand(session, input.text);
     // Checked here, with no await since the send's last one, so an archive that landed
     // meanwhile is never undone by a message that is not the user's.
     if (refusedWhileArchived(record, input)) {
@@ -1254,7 +1256,7 @@ export class SessionSupervisor {
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
-    const shell = parseShellCommand(input.text);
+    const shell = input.threadMessage ? undefined : parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
       throw Object.assign(
@@ -1568,7 +1570,7 @@ export class SessionSupervisor {
           );
         if (!session.isStreaming) throw finished();
         // Added to pi's queue as it is, in a queue step so it can't interleave with a change.
-        if (input.deliverAs === "steer" && parseShellCommand(input.text)) {
+        if (input.deliverAs === "steer" && !input.threadMessage && parseShellCommand(input.text)) {
           throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
         }
         const entry = queuedMessageFromInput(input, record.updatedAt);
@@ -1585,7 +1587,7 @@ export class SessionSupervisor {
           try {
             // A shell command, and what is queued behind it, waits in the app (see queueWithPi).
             if (heldByPi(record.queuedMessages).includes(entry)) {
-              await this.queuePrompt(current, promptText, input.deliverAs!, images);
+              await this.queueMessageWithPi(current, entry);
             }
           } catch (error) {
             record.queuedMessages = record.queuedMessages.filter((message) => message !== entry);
@@ -1614,10 +1616,16 @@ export class SessionSupervisor {
         });
       } else {
         try {
-          await session.prompt(promptText, {
-            ...(images && images.length > 0 ? { images } : {}),
-            source: "interactive",
-          });
+          if (input.threadMessage) {
+            await session.sendCustomMessage(threadCustomMessage(input.text, input.threadMessage), {
+              triggerTurn: true,
+            });
+          } else {
+            await session.prompt(promptText, {
+              ...(images && images.length > 0 ? { images } : {}),
+              source: "interactive",
+            });
+          }
         } finally {
           record.promptStarting = false;
           if (record.abortOnRunStart) {
@@ -1805,20 +1813,7 @@ export class SessionSupervisor {
     // run those in the turn, ahead of the command.
     for (const message of heldByPi(messages)) {
       if (refuse?.(message)) continue;
-      const images = message.attachments?.flatMap(
-        (attachment: NonNullable<SessionQueuedMessage["attachments"]>[number]) =>
-          attachment.kind === "image"
-            ? [
-                {
-                  type: "image" as const,
-                  data: attachment.data,
-                  mimeType: attachment.mimeType,
-                },
-              ]
-            : [],
-      );
-      const promptText = injectFileAttachmentPreamble(message.text, message.attachments);
-      await this.queuePrompt(session, promptText, message.mode, images);
+      await this.queueMessageWithPi(session, message);
     }
   }
 
@@ -1900,6 +1895,7 @@ export class SessionSupervisor {
           sent = this.sendReadyMessage(record, {
             text: starting.text,
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
+            ...(starting.threadMessage ? { threadMessage: starting.threadMessage } : {}),
             refusesArchived: true,
           });
           sent.catch(() => undefined);
@@ -3002,17 +2998,36 @@ export class SessionSupervisor {
     return Boolean(session.extensionRunner?.getCommand(commandName));
   }
 
-  private async queuePrompt(
+  /**
+   * Hands one queued message to pi's own queue. A thread message goes only while pi is streaming:
+   * outside a turn pi would append it with no turn, so it waits in the app and
+   * startQueuedMessageWhenIdle starts it.
+   */
+  private async queueMessageWithPi(
     session: AgentSession,
-    text: string,
-    deliverAs: SessionMessageDeliveryMode,
-    images?: readonly {
-      readonly type: "image";
-      readonly data: string;
-      readonly mimeType: string;
-    }[],
+    message: SessionQueuedMessage,
   ): Promise<void> {
-    if (deliverAs === "steer") {
+    if (message.threadMessage) {
+      if (!session.isStreaming) return;
+      await session.sendCustomMessage(threadCustomMessage(message.text, message.threadMessage), {
+        deliverAs: message.mode,
+      });
+      return;
+    }
+    const images = message.attachments?.flatMap(
+      (attachment: NonNullable<SessionQueuedMessage["attachments"]>[number]) =>
+        attachment.kind === "image"
+          ? [
+              {
+                type: "image" as const,
+                data: attachment.data,
+                mimeType: attachment.mimeType,
+              },
+            ]
+          : [],
+    );
+    const text = injectFileAttachmentPreamble(message.text, message.attachments);
+    if (message.mode === "steer") {
       await session.steer(text, images ? [...images] : undefined);
       return;
     }
@@ -3457,6 +3472,28 @@ export class SessionSupervisor {
           const queuedMessage =
             takeStartingQueuedMessage(record, timestamp) ??
             reconcileQueuedMessagesForStartedUserMessage(record, event.message, timestamp);
+          if (queuedMessage) {
+            record.startedQueuedMessageIds.add(queuedMessage.id);
+            this.updatePreviewFromMessage(record, event.message);
+            return [
+              {
+                type: "queuedMessageStarted" as const,
+                sessionRef: record.ref,
+                timestamp,
+                message: queuedMessage,
+              },
+              sessionUpdatedEvent(record),
+            ];
+          }
+        }
+        if (event.type === "message_start" && event.message.role === "custom") {
+          const details =
+            event.message.customType === THREAD_MESSAGE_CUSTOM_TYPE
+              ? readThreadMessageDetails(event.message.details)
+              : undefined;
+          const queuedMessage = details
+            ? takeStartedThreadMessage(record, details.id, timestamp)
+            : undefined;
           if (queuedMessage) {
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
@@ -4518,6 +4555,7 @@ function queuedMessageFromInput(
           attachments: input.attachments.map((attachment) => ({ ...attachment })),
         }
       : {}),
+    ...(input.threadMessage ? { threadMessage: input.threadMessage } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -4536,16 +4574,21 @@ function forgetDeliveredQueuedMessages(
   // pi holds only the messages before the first shell command; the rest wait in the app.
   const inPi = heldByPi(record.queuedMessages);
   const waiting = record.queuedMessages.slice(inPi.length);
-  const steers = inPi.filter((message) => message.mode === "steer");
-  const followUps = inPi.filter((message) => message.mode === "followUp");
+  // pi does not list queued custom messages, so a thread message counts as delivered only once
+  // pi announced its start (message_start, by id).
+  const plain = inPi.filter((message) => !message.threadMessage);
+  const steers = plain.filter((message) => message.mode === "steer");
+  const followUps = plain.filter((message) => message.mode === "followUp");
   const held = new Set([
     ...steers.slice(Math.max(0, steers.length - session.getSteeringMessages().length)),
     ...followUps.slice(Math.max(0, followUps.length - session.getFollowUpMessages().length)),
   ]);
+  const keeps = (message: SessionQueuedMessage) =>
+    message.threadMessage ? !record.startedQueuedMessageIds.has(message.id) : held.has(message);
   for (const message of inPi) {
-    if (!held.has(message)) record.startedQueuedMessageIds.add(message.id);
+    if (!keeps(message)) record.startedQueuedMessageIds.add(message.id);
   }
-  record.queuedMessages = [...inPi.filter((message) => held.has(message)), ...waiting];
+  record.queuedMessages = [...inPi.filter(keeps), ...waiting];
   return record.queuedMessages;
 }
 
@@ -4561,10 +4604,33 @@ function takeStartingQueuedMessage(
   timestamp: string,
 ): SessionQueuedMessage | undefined {
   const started = record.startingQueuedMessage;
-  if (!started) return undefined;
+  if (!started || started.threadMessage) return undefined;
   record.startingQueuedMessage = undefined;
   record.updatedAt = timestamp;
   return started;
+}
+
+/** pi announces a thread message's start by the id in its details. */
+function takeStartedThreadMessage(
+  record: ManagedSessionRecord,
+  id: string,
+  timestamp: string,
+): SessionQueuedMessage | undefined {
+  const starting = record.startingQueuedMessage;
+  if (starting?.threadMessage?.id === id) {
+    record.startingQueuedMessage = undefined;
+    record.updatedAt = timestamp;
+    return starting;
+  }
+  const queued = record.queuedMessages.find((message) => message.threadMessage?.id === id);
+  if (!queued) return undefined;
+  record.queuedMessages = record.queuedMessages.filter((message) => message !== queued);
+  record.updatedAt = timestamp;
+  return queued;
+}
+
+function threadCustomMessage(text: string, details: ThreadMessageDetails) {
+  return { customType: THREAD_MESSAGE_CUSTOM_TYPE, content: text, display: true, details };
 }
 
 function reconcileQueuedMessagesForStartedUserMessage(

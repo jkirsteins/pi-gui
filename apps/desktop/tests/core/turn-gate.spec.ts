@@ -22,6 +22,7 @@ import {
   type ScriptedReply,
   type ScriptedOpenAiServer,
 } from "../helpers/scripted-openai-server";
+import { parseThreadMessage } from "../../contracts/thread-message";
 import { DEFAULT_TURN_SLOT_SETTINGS, type TurnSlotSettings } from "../../contracts/desktop-state";
 
 process.env.PI_APP_TEST_LANE ??= "core";
@@ -42,7 +43,9 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 const userMessages = (request: ScriptedChatRequest) =>
-  request.messages.filter((message) => message.role === "user").map((message) => message.content);
+  request.messages
+    .filter((message) => message.role === "user")
+    .map((message) => parseThreadMessage(message.content)?.body ?? message.content);
 const firstUser = (request: ScriptedChatRequest) => userMessages(request)[0] ?? "";
 const lastUser = (request: ScriptedChatRequest) => userMessages(request).at(-1) ?? "";
 const endsWithToolResult = (request: ScriptedChatRequest) =>
@@ -154,8 +157,13 @@ async function messagesOf(
   ref: SessionRef,
   role: "user" | "assistant",
 ): Promise<string[]> {
+  // A message another thread sent is a custom item, which counts as a user message by its body.
   return (await transcriptOf(rig, ref)).flatMap((item) =>
-    item.kind === "message" && item.role === role ? [item.text] : [],
+    item.kind === "message" && item.role === role
+      ? [item.text]
+      : role === "user" && item.kind === "custom" && item.threadMessage
+        ? [parseThreadMessage(item.text)?.body ?? item.text]
+        : [],
   );
 }
 
@@ -667,7 +675,10 @@ test("follow-ups held at the gate all arrive in order", async () => {
     releaseA.resolve();
     await expect.poll(() => statusOf(rig, ref)).toBe("running");
     await expect
-      .poll(async () => (await getDesktopState(rig.window)).queuedComposerMessages.at(-1)?.text)
+      .poll(async () => {
+        const text = (await getDesktopState(rig.window)).queuedComposerMessages.at(-1)?.text;
+        return text === undefined ? undefined : (parseThreadMessage(text)?.body ?? text);
+      })
       .toBe(followUps.at(-1));
     releaseChild.resolve();
     await expect.poll(() => statusOf(rig, ref)).toBe("idle");

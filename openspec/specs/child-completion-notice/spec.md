@@ -13,7 +13,7 @@ When a child thread's run ends, and that run was started by its parent (the brie
 #### Scenario: An idle parent is told and starts a run
 
 - **WHEN** a parent thread calls `create_child_thread`, the parent's turn ends, and the child's run ends with the plain reply "Child final reply 7Q" without calling `send_message_to_thread`
-- **THEN** within 10 seconds the parent's transcript holds exactly one notice, a user message that contains the child's title, its child thread id, `Status: completed` and "Child final reply 7Q"
+- **THEN** within 10 seconds the parent's transcript holds exactly one notice, a thread message from the worker that contains the child's title, its child thread id, `Status: completed` and "Child final reply 7Q"
 - **AND** the parent starts a run on it with no user input: the model server receives a request for the parent session whose last user message is that notice
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice --grep "an idle parent is told when its worker finishes without reporting"`
 
@@ -126,3 +126,16 @@ When the child's final reply is longer than 4000 characters, the notice SHALL in
 - **THEN** the first notice holds the whole reply and no `read_thread` line
 - **AND** the second holds exactly the first 4000 characters of the reply and a line naming `read_thread` and the child thread id
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/child-completion-notice.spec.ts --grep "a long final reply is cut"`
+
+### Requirement: The notice is a thread message from the worker
+
+The app SHALL deliver the notice as a thread message of kind run-ended, with the worker as its sender and the run's status recorded. Its content SHALL start with the origin header with the worker's project, `<workspaceId>:<sessionId>` id and title. The notice text that follows SHALL be the same as before.
+
+Why: the parent's model and the timeline must see the notice as coming from the worker's side, not from the user, and the timeline draws it as a collapsed row.
+
+#### Scenario: The notice starts with the worker's origin header
+
+- **WHEN** a parent thread's model calls `create_child_thread`, the parent's turn ends, and the child's run then ends with the plain reply "Header reply 6H" without calling `send_message_to_thread`
+- **THEN** the model server receives a request for the parent session whose last user message is the notice, starts with `[Message from project "<project>" in thread "<child workspaceId>:<child sessionId>" titled "<child title>"]`, a blank line and `[Worker run ended]`, and contains "Header reply 6H"
+- **AND** the parent's timeline shows the notice as a row whose `thread-message-preview` reads "Run ended: completed"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice --grep "the notice starts with the worker's origin header"`

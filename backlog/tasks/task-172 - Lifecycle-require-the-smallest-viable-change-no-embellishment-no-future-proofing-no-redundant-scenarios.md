@@ -1,16 +1,16 @@
 ---
 id: TASK-172
-parent_task_id: TASK-305
 title: >-
   Lifecycle: require the smallest viable change - no embellishment, no
   future-proofing, no redundant scenarios
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T22:15:25Z'
-updated_date: '2026-12-06T22:16:07Z'
+updated_date: '2026-12-11T16:41:43Z'
 labels:
   - lifecycle
 dependencies: []
+parent_task_id: TASK-305
 priority: high
 type: enhancement
 ordinal: 170000
@@ -33,8 +33,20 @@ OpenSpec changes produced under the lifecycle plugin tend to grow beyond what th
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The lifecycle instructs whoever writes a change to include only the minimum requirements that fit the stated intent, with no embellishment and no future-proofing
-- [ ] #2 The lifecycle instructs whoever writes a change that scenarios must not be redundant and, beyond the main behaviour, only cover potential edge cases
-- [ ] #3 A change with redundant scenarios or requirements beyond its stated intent is caught before build is approved
-- [ ] #4 Tests cover the new rules
+- [x] #1 The lifecycle instructs whoever writes a change to include only the minimum requirements that fit the stated intent, with no embellishment and no future-proofing
+- [x] #2 The lifecycle instructs whoever writes a change that scenarios must not be redundant and, beyond the main behaviour, only cover potential edge cases
+- [x] #3 A change with redundant scenarios or requirements beyond its stated intent is caught before build is approved
+- [x] #4 Tests cover the new rules
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: designer-defaults-to-mvp-scope (draft PR #93). Decisions: binding scope = user's words + backlog AC; designer cuts the rest and lists the cuts; lead shows the cuts before approval; backlog filing keeps AC to the MVP; soft size note above SIZE_NOTE_THRESHOLD = 12 scenarios (justify, or propose vertical epic slices; the user decides); two judgement items added to the design checklist. No hard numeric limits.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #93 (change designer-defaults-to-mvp-scope). The designer cuts scope to the MVP by default. Only the user's words and the backlog task's acceptance criteria bind it, and it reports every cut. The lead shows the cuts and any size note before approval and adds scope only on the user's word. A new backlog task's acceptance criteria hold only the MVP. Above SIZE_NOTE_THRESHOLD = 12 scenarios, design.md needs a `## Size` section that justifies one change or proposes vertical epic slices, and the user decides; the gate is soft, with no hard limits. CHECKLISTS.design gains two judgement items: no redundant scenarios, and nothing beyond the proposal's why. Known limit, accepted by the user: a `## Size` line inside a code block satisfies the gate. Follow-ups: TASK-331, TASK-332.
+<!-- SECTION:FINAL_SUMMARY:END -->

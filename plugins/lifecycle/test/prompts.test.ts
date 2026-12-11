@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { SIZE_NOTE_THRESHOLD } from "../src/gates.ts";
 
 const dir = new URL("../prompts/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
@@ -64,6 +65,13 @@ test("the lead's Done step leaves archiving to the app", () => {
   assert.doesNotMatch(done, /sidebar/i);
   assert.match(done, /the app offers (the user )?to archive the task/i);
   assert.match(done, /do not ask (the user )?about archiving/i);
+});
+
+test("the lead is told that done updates the linked backlog task", () => {
+  const done = section(read("lead.md"), "Done");
+  assert.match(done, /set_stage/);
+  assert.match(done, /backlog task/i);
+  assert.match(done, /by hand/);
 });
 
 test("the lead is told to record the backlog task id with set_stage", () => {
@@ -278,7 +286,7 @@ test("the lead marks the pull request ready only after review", () => {
   const review = section(lead, "Review");
   const ready = review.indexOf("gh pr ready");
   assert.ok(ready > review.indexOf("push"), "ready after the push");
-  assert.ok(ready < review.indexOf('stage: "monitor"'), "ready before monitor");
+  assert.ok(ready < review.indexOf('stage: "monitor"', ready), "ready before monitor");
 });
 
 test("the reviewer pins the reviewed commit and edits nothing but the review log", () => {
@@ -466,13 +474,34 @@ test("the designer checks each review finding and writes a decision-complete fix
   ]);
 });
 
-test("a review fix that changes a scenario goes back through design", () => {
-  hasLines(section(read("lead.md"), "Review"), [
-    '- If the designer reports that a fix changes what a scenario says (in a Plan task, what the approved plan does), the approved contract must change before any fix is built. Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change; the user sees it on the next approval card. Then tell the designer to change the contract. Send the implementer the fixes only after the user approves the changed contract with `set_stage` with `stage: "build"`. When the implementer reports, call `set_stage` with `stage: "pr"` and then `stage: "review"` before the second pass. This stays the same fix round.',
+test("review fixes are amended in review and re-checked at monitor", () => {
+  const lead = read("lead.md");
+  const designer = read("designer.md");
+  hasLines(section(designer, "Review findings"), [
+    "- Fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and its `Verified by` command stay the same. Such fixes go only into the fix plan.",
+    '- If a fix changes what a scenario says (in a Plan task, what the approved plan does), change the contract yourself in the review stage: edit the change\'s delta specs (in a Plan task, the plan file above its `Review fix round` sections). Give every new or changed scenario a "Verified by" line, and put its test in the fix plan, with a task to commit your spec edits with the fix. Report each added, removed or reworded scenario to the lead. The task does not go back to design: the lead records the change with `amend_contract` after the fixes are pushed.',
   ]);
-  hasLines(section(read("designer.md"), "Review findings"), [
-    '- If a fix changes what a scenario says (in a Plan task, what the approved plan does), do not edit the specs. The user approved them, and from build onwards the edit guard refuses the edit. Report the scenario and its new wording. The lead takes the task back to design and asks you to change the contract. Give every new or changed scenario a "Verified by" line.',
+  hasLines(section(lead, "Review"), [
+    "- If the designer reports that it changed the contract (added, removed or reworded scenarios; in a Plan task, changed what the plan does), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval; in a Plan task it asks with the plan diff. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.",
+    '- In a Spec task, the `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
   ]);
+  const pr = section(lead, "PR");
+  const line = pr
+    .split("\n")
+    .find((l) => l.startsWith('- The `set_stage` call with `stage: "pr"`'));
+  assert.ok(
+    line?.includes(
+      "runs every check (a check that already passed on the same code is not run again)",
+    ),
+  );
+  assert.doesNotMatch(pr, /re-runs every check/);
+  for (const text of [lead, designer]) {
+    assert.doesNotMatch(
+      text,
+      /Send the implementer the fixes only after the user approves the changed contract/,
+    );
+    assert.doesNotMatch(text, /The lead takes the task back to design/);
+  }
 });
 
 test("the reviewer withdraws or keeps a refuted finding in its second pass", () => {
@@ -499,17 +528,46 @@ test("the designer writes a minimum viable contract in simplified technical Engl
   assert.doesNotMatch(text, /\u2014/);
 });
 
+test("the designer cuts scope to the MVP, reports every cut and writes a size note above the size threshold", () => {
+  hasLines(read("designer.md"), [
+    "- Cut scope to the MVP. Binding scope is the user's explicit words in your brief plus the backlog task's acceptance criteria. A backlog task's description is context, not requirements. Leave out everything else without asking: polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for, and your own ideas. If a binding item looks non-MVP, keep it and flag it in your report.",
+    `- If the change has more than ${SIZE_NOTE_THRESHOLD} scenarios, add a \`## Size\` section to \`design.md\`. Either justify keeping one change, or propose epic slices as backlog subtasks. Each slice ships something usable on its own, not one layer. The user decides.`,
+    "- When the gate is clean, or when you are blocked, report to your parent thread: find it with `list_threads` (its title starts with a stage in square brackets), then `send_message_to_thread` with what the change contains, each scenario in one line, the spikes you ran and their results, everything you left out (one line each with the reason), and anything left open. Then stop. The lead may send you gate failures or the user's rejections later; fix them in the same way and report again.",
+  ]);
+});
+
+test("the lead shows the cuts and size note before approval and adds scope only on the user's word", () => {
+  const design = section(read("lead.md"), "Design");
+  hasLines(design, [
+    "- Then tell the user in the thread what they are about to approve: what changes, each scenario in one line, the designer's left-out list, any size note, and anything you decided for them. Then call `set_stage` with `stage: \"build\"`. This runs the script gate and an independent checklist check, and then asks the user to approve in a card above their message box that lists the scenarios and their checks. The user can confirm, cancel, or type a reply instead; a typed reply means not approved yet. If any of them says no, fix the cause; never work around a gate.",
+    "- You may suggest backlog tasks for cuts that seem worth keeping. Nothing comes back into scope, and no backlog task is filed, unless the user says so.",
+    "- If the user picks an epic over one change, file a backlog parent task with the slices as subtasks. Then ask the user how to go on, and keep this task open until they say.",
+  ]);
+  assert.ok(!design.includes("propose_epic_plan"));
+});
+
+test("a new backlog task holds only the MVP and extras are filed only on the user's word", () => {
+  hasLines(read("backlog.md"), [
+    "- A new task's acceptance criteria hold only the MVP of what the user asked. Mention extras to the user as possible separate tasks, and file them only if the user says so.",
+  ]);
+});
+
 test("the lead gives a reason when it takes an approved spec back to design", () => {
-  const review = section(read("lead.md"), "Review");
-  const lines = review
-    .split("\n")
-    .filter(
-      (line) =>
-        line.includes(
-          'Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change',
-        ) && line.includes("the user sees it on the next approval card"),
-    );
-  assert.equal(lines.length, 1);
+  const lead = read("lead.md");
+  const pattern =
+    /`set_stage` with `stage: "design"` and a `reason`.*approved contract.*next approval card/;
+  const find = (name: string) =>
+    section(lead, name)
+      .split("\n")
+      .filter((line) => pattern.test(line));
+  const build = find("Build");
+  const review = find("Review");
+  assert.equal(build.length, 1);
+  assert.equal(review.length, 1);
+  assert.ok(build[0]!.includes("specs changed after the design was approved"));
+  assert.ok(
+    review[0]!.startsWith("- If `amend_contract` says the approved copy cannot be trusted,"),
+  );
 });
 
 test("the lead keeps the backlog in step with the task", async () => {
