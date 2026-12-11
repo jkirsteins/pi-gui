@@ -20,7 +20,6 @@ async function launchWithWorkspace(name: string) {
 }
 
 test("paste shortcut attaches a clipboard image once in the thread composer", async () => {
-  test.setTimeout(30_000);
   const harness = await launchWithWorkspace("clipboard-paste-thread-workspace");
   try {
     const window = await harness.firstWindow();
@@ -43,7 +42,6 @@ test("paste shortcut attaches a clipboard image once in the thread composer", as
 });
 
 test("paste shortcut attaches a clipboard image once in the new-thread composer", async () => {
-  test.setTimeout(30_000);
   const harness = await launchWithWorkspace("clipboard-paste-new-thread-workspace");
   try {
     const window = await harness.firstWindow();
@@ -66,7 +64,6 @@ test("paste shortcut attaches a clipboard image once in the new-thread composer"
 });
 
 test("edit paste attaches a clipboard image once in the thread composer", async () => {
-  test.setTimeout(30_000);
   const harness = await launchWithWorkspace("clipboard-edit-paste-thread-workspace");
   try {
     const window = await harness.firstWindow();
@@ -83,7 +80,6 @@ test("edit paste attaches a clipboard image once in the thread composer", async 
 });
 
 test("edit paste attaches a clipboard image once in the new-thread composer", async () => {
-  test.setTimeout(30_000);
   const harness = await launchWithWorkspace("clipboard-edit-paste-new-thread-workspace");
   try {
     const window = await harness.firstWindow();
@@ -100,7 +96,6 @@ test("edit paste attaches a clipboard image once in the new-thread composer", as
 });
 
 test("paste shortcut pastes clipboard text in the thread composer", async () => {
-  test.setTimeout(30_000);
   const harness = await launchWithWorkspace("clipboard-paste-text-workspace");
   try {
     const window = await harness.firstWindow();

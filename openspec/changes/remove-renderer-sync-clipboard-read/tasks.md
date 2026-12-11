@@ -397,7 +397,7 @@ Two contenders can both read the same dead pid, and the slower one then removes 
     ```
   - New-thread composer image test: the same, with `composerAttachmentsInMain: 0`. The new-thread composer keeps its attachments in the renderer, and the spike saw 0 in main.
   - Text test: unchanged assertions (`mainImageSends` 0, `rendererKeyDowns` 1, no chips).
-  - Set `test.setTimeout(30_000)` again in the two image tests, because the 2 s wait is gone.
+  - Delete every `test.setTimeout(...)` call in this spec (all 5 tests), so each test uses the default `timeout: 60_000` in `apps/desktop/playwright.config.ts`. Reason: `harness.close()` may itself wait up to `APP_EXIT_TIMEOUT_MS` (30 s, `apps/desktop/tests/helpers/electron-app.ts`) for the app to quit. So a 30 s test timeout cannot hold launch, checks and quit under load. In the implementer's repro (`/tmp/repro204`), every failure was "Test timeout of 30000ms exceeded" inside `harness.close()`, with the checks already done 2 to 3 s into the test. `attach-image.spec.ts` under the same load took 16 to 54 s per test and passed only because its limit is 60 s.
 
 - [x] R2.5 Prove each check red, then revert. Commit no mutant. In `before-input-event` (`apps/desktop/electron/main.ts`), after `window.webContents.send(desktopIpc.clipboardImagePasted, clipboardImage);`, add each line below in turn. Run both "paste shortcut attaches ..." `Verified by` commands each time; both must fail.
   - `if (clipboardImage.ok) window.webContents.send(desktopIpc.clipboardImagePasted, { ...clipboardImage, attachment: { ...clipboardImage.attachment, id: randomUUID() } });`
