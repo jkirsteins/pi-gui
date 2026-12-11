@@ -124,13 +124,22 @@ export function specOutline(changeDir: string): DesignOutline {
           }
           if (line.startsWith("## ")) {
             open = undefined;
-            const op = /^## (ADDED|MODIFIED|REMOVED) Requirements\s*$/.exec(line);
-            section = op?.[1] ?? "";
+            const op = /^##\s+(ADDED|MODIFIED|REMOVED)\s+Requirements(?:[ \t]+#+)?\s*$/i.exec(line);
+            section = op?.[1]?.toUpperCase() ?? "";
             if (op || /^## Purpose\s*$/.test(line)) continue;
             group.text.push(line);
             continue;
           }
-          const requirement = /^### Requirement:\s*(.*?)\s*$/.exec(line);
+          const bullet =
+            section === "REMOVED"
+              ? /^\s*[-*+]\s*`?###\s*Requirement:\s*(.+?)`?\s*$/i.exec(line)
+              : null;
+          if (bullet) {
+            group.items.push({ title: bullet[1]!.trim(), badge: "Removed", text: [], details: [] });
+            open = undefined;
+            continue;
+          }
+          const requirement = /^###\s*Requirement:\s*(.*?)\s*$/i.exec(line);
           if (requirement) {
             const badge = { MODIFIED: "Modified", REMOVED: "Removed" }[section];
             open = { title: requirement[1]!, badge, text: [], details: [] };

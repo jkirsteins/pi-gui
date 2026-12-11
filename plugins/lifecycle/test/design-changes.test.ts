@@ -126,15 +126,28 @@ test("the changes mark requirements and scenarios as added, removed or changed",
   );
 
   const md = changesMarkdown(approved, current);
+  const lines = md.split("\n");
   for (const line of [
     "- Changed requirement: Wording",
-    "  - Changed scenario: Edited",
-    "  - Added scenario: New",
-    "  - Removed scenario: Gone",
     "- Added requirement: Fresh",
     "- Removed requirement: Old",
   ])
-    assert.ok(md.split("\n").includes(line), `missing line: ${line}`);
+    assert.ok(lines.includes(line), `missing line: ${line}`);
+  const order = [
+    "- Changed requirement: Cases",
+    "  - Added scenario: New",
+    "  - Changed scenario: Edited",
+    "  - Removed scenario: Gone",
+    "- Added requirement: Fresh",
+  ].map((line) => lines.indexOf(line));
+  assert.ok(
+    order.every((index) => index >= 0),
+    `missing lines: ${order.join(",")}`,
+  );
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  );
   for (const absent of ["Hello", "Spaces", "Kept"]) assert.ok(!md.includes(absent), absent);
 });
 
@@ -217,7 +230,40 @@ test("a requirement's delta section counts in the comparison", () => {
     ].join("\n"),
   );
 
-  const items = specChanges(approved, current)[0]!.items;
+  put(
+    join(approved, "specs", "farewell", "spec.md"),
+    ["## ADDED Requirements", "", "### Requirement: Wave", "", "The system SHALL wave.", ""].join(
+      "\n",
+    ),
+  );
+  put(
+    join(current, "specs", "farewell", "spec.md"),
+    [
+      "## Removed Requirements",
+      "",
+      "### Requirement: Wave",
+      "",
+      "**Reason**: gone.",
+      "",
+      "- `### Requirement: Legacy`",
+      "",
+    ].join("\n"),
+  );
+
+  const groups = specChanges(approved, current);
+  const farewell = groups.find((g) => g.title === "farewell");
+  assert.deepEqual(
+    farewell?.items.map((i) => [i.title, i.badge, i.badgeTone]),
+    [
+      ["Wave", "Changed", "changed"],
+      ["Legacy", "Removed", "removed"],
+    ],
+  );
+  assert.ok(farewell!.items[0]!.markdown.startsWith("Moved from ADDED to REMOVED."));
+  assert.ok(
+    farewell!.items[1]!.markdown.startsWith("New under REMOVED: this change now deletes it."),
+  );
+  const items = groups.find((g) => g.title === "greeting")!.items;
   assert.deepEqual(
     items.map((i) => i.title),
     ["Reworded", "Moved", "Dropped", "Kept"],
@@ -254,4 +300,5 @@ test("a requirement's delta section counts in the comparison", () => {
     "- Changed requirement: Kept\n\n  No longer under REMOVED: this change no longer deletes it.",
   ])
     assert.ok(md.includes(part), `missing: ${part}`);
+  assert.ok(md.split("\n").includes("- Removed requirement: Legacy"));
 });
