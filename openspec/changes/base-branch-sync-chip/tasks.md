@@ -94,7 +94,7 @@ Shared fixture changes:
 
 Both findings were accepted. The scenarios in `specs/` already carry the new wording. Spike: `/tmp/r2spike.pxNU` (git 2.54).
 
-- [ ] R2.1 No submodule fetch (finding 1). In `fetchBase` in `apps/desktop/electron/platform/files/base-branch-sync.ts`, add `"--no-recurse-submodules"` right after `"--refmap="`. The workflow uses the same `fetchBase`, so it gets the flag too. Spike: in a recursive clone whose new superproject commit moves an initialized submodule, the current fetch moved the submodule's `refs/remotes/origin/jk` (the reviewer's probe, rerun by me: `submoduleRefMoved: true`). With the flag, the submodule ref stayed and the counts were still 0/1.
+- [x] R2.1 No submodule fetch (finding 1). In `fetchBase` in `apps/desktop/electron/platform/files/base-branch-sync.ts`, add `"--no-recurse-submodules"` right after `"--refmap="`. The workflow uses the same `fetchBase`, so it gets the flag too. Spike: in a recursive clone whose new superproject commit moves an initialized submodule, the current fetch moved the submodule's `refs/remotes/origin/jk` (the reviewer's probe, rerun by me: `submoduleRefMoved: true`). With the flag, the submodule ref stayed and the counts were still 0/1.
   Test: in `apps/desktop/tests/unit/base-branch-sync.spec.ts`, extend "a fetch updates the counts and the fetch time" with a new helper `makeSubmoduleRepo()`. All of its git calls pass `-c protocol.file.allow=always` (newer git blocks file-URL submodules without it):
   1. Create bare `sub.git` and `super.git` with default branch `jk`. Clone each, make an empty commit, and push `jk`.
   2. In the `super` clone, run `submodule add <root>/sub.git child`, commit and push.
@@ -102,7 +102,7 @@ Both findings were accepted. The scenarios in `specs/` already carry the new wor
   4. Save `before = rev-parse refs/remotes/origin/jk` in `project/child`.
   5. Commit and push in the `sub` clone. Run `pull --ff-only` in `super/child`, then commit `-am` and push in `super`.
   Then call `readBaseSync(project, { fetch: true })`. Assert `ahead` 0, `behind` 1, and that `rev-parse refs/remotes/origin/jk` in `project/child` still equals `before`. It fails today. Verify with that scenario's command.
-- [ ] R2.2 Join a running fetch for the same project (finding 2). This is done in the main process, so no renderer state is added. In `base-branch-sync.ts`:
+- [x] R2.2 Join a running fetch for the same project (finding 2). This is done in the main process, so no renderer state is added. In `base-branch-sync.ts`:
   - Add `const running = new Map<string, Promise<void>>();`.
   - Rename the current body of `fetchBase` to a private `runFetch(cwd, base, timeoutMs)`.
   - `fetchBase` builds `const key = `${cwd}\n${base}`;`. If `running.get(key)` exists, it returns that promise. Otherwise it sets `const job = runFetch(cwd, base, timeoutMs).finally(() => running.delete(key));`, stores `running.set(key, job)` and returns `job`.
@@ -113,4 +113,4 @@ Both findings were accepted. The scenarios in `specs/` already carry the new wor
   3. Call `turnOnChipInSettings(window)` and click the chip.
   4. Expect `base-sync-fetched` to read "Fetching..." and "Refresh" to be disabled. Add no fixed wait.
   Then the existing release step and checks run as they are. They are what makes the test deterministic. The new chip's "Refresh" becomes enabled only when its own request returns. A wrong second fetch writes its log line before it runs git, so by the time "Refresh" is enabled, that line is already in `fetch.log`. The final `fetches()` check then sees 2 and fails. Without the fix the test fails this way, as the reviewer's probe showed (2 fetches). Verify with that scenario's command.
-- [ ] R2.3 Run `pnpm --filter @pi-gui/desktop run typecheck`, the scenario commands of "a fetch updates the counts and the fetch time", "a hung or unauthorised fetch fails with a message and never prompts", "a hung remote fails the subtask instead of hanging" and "reopening the popover during a fetch starts no second fetch", and the full `apps/desktop/tests/core/base-sync-chip.spec.ts` with the core runner command. All must pass.
+- [x] R2.3 Run `pnpm --filter @pi-gui/desktop run typecheck`, the scenario commands of "a fetch updates the counts and the fetch time", "a hung or unauthorised fetch fails with a message and never prompts", "a hung remote fails the subtask instead of hanging" and "reopening the popover during a fetch starts no second fetch", and the full `apps/desktop/tests/core/base-sync-chip.spec.ts` with the core runner command. All must pass.
