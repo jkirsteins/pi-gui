@@ -282,6 +282,77 @@ test("a slowed project click selects the project at once", async () => {
   }
 });
 
+test("a draft typed just before a project click stays with its thread", async () => {
+  test.setTimeout(TEST_TIMEOUT_MS);
+  const { harness, window, alphaPath, betaId } = await launchPair("project-draft");
+  try {
+    await createNamedThread(window, "Draft Alpha", { workspaceName: basename(alphaPath) });
+    const composer = window.getByTestId("composer");
+    await composer.fill("old saved draft");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("old saved draft");
+
+    await slowMainIpc(harness, { channels: [SELECT_PROJECT], hold: true });
+    await composer.fill("unsaved alpha edit");
+    await window
+      .locator(`.workspace-group[data-workspace-id="${betaId}"] .workspace-row__select`)
+      .click();
+    await expect(
+      window.locator(`.workspace-group[data-workspace-id="${betaId}"] .workspace-row`),
+    ).toHaveClass(/workspace-row--active/);
+
+    await releaseMainIpc(harness, SELECT_PROJECT);
+    await expect.poll(async () => (await getDesktopState(window)).selectedWorkspaceId).toBe(betaId);
+    await selectSession(window, "Draft Alpha");
+    await expect(composer).toHaveValue("unsaved alpha edit");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("unsaved alpha edit");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a click back to the open thread keeps the composer busy until main settles", async () => {
+  test.setTimeout(TEST_TIMEOUT_MS);
+  const { harness, window } = await launchSingle("return-click");
+  try {
+    await createNamedThread(window, "Draft Alpha");
+    await createNamedThread(window, "Draft Bravo");
+    await selectSession(window, "Draft Alpha");
+    const composer = window.getByTestId("composer");
+    await composer.fill("saved alpha draft");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("saved alpha draft");
+    const alphaIds = await sessionIds(window, "Draft Alpha");
+    const bravoIds = await sessionIds(window, "Draft Bravo");
+
+    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
+    await clickSession(window, "Draft Bravo");
+    await expect(window.locator(".chat-header__title")).toHaveText("Draft Bravo");
+    await clickSession(window, "Draft Alpha");
+    await expect(window.locator(".chat-header__title")).toHaveText("Draft Alpha");
+    await expect(composer).toHaveValue("");
+    await expect(window.locator("footer.composer")).toHaveAttribute("aria-busy", "true");
+    await composer.evaluate((el) => (el as HTMLElement).focus());
+    await window.keyboard.type("stray");
+    await expect(composer).toHaveValue("");
+    await waitForMainIpcCalls(harness, SELECT_THREAD, 2);
+    expect(await readMainIpcCallArgs(harness, SELECT_THREAD)).toEqual([[bravoIds], [alphaIds]]);
+
+    await releaseMainIpc(harness, SELECT_THREAD);
+    await expect(composer).toHaveValue("saved alpha draft");
+    await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("saved alpha draft");
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a failed thread or project click goes back and shows the error", async () => {
   test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window, alphaPath, betaId } = await launchPair("failed-click");
