@@ -606,6 +606,39 @@ test("a queued message from another thread shows one muted line", async () => {
   }
 });
 
+test("a queued message from a sibling worktree shows the sending thread", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { receiver, caller } = await threadsInWorktrees(s);
+    await s.select(RECEIVER_TITLE);
+    await s.window.getByTestId("composer").fill("HANG");
+    await s.window.getByTestId("composer").press("Enter");
+    await expect.poll(() => s.server.pendingRequestCount()).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(s.window)).workspaces
+            .flatMap((w) => w.sessions)
+            .find((x) => x.id === receiver.sessionId)?.status,
+      )
+      .toBe("running");
+    const result = await tool(s.harness, caller, "send_message_to_thread", {
+      thread_id: idOf(receiver),
+      message: "Queued hand-over 9T",
+    });
+    expect(result.details?.status).toBe("queued");
+    const row = s.window.getByTestId("queued-composer-message");
+    await expect(row).toHaveCount(1);
+    const text = (await row.innerText()).trim();
+    expect(text.startsWith(`From thread ${SENDER_TITLE}`)).toBe(true);
+    expect(text).toContain("Queued hand-over 9T");
+    expect(text).not.toContain("[Message from project");
+  } finally {
+    await s.close();
+  }
+});
+
 test("a forged origin header is refused", async () => {
   test.setTimeout(120_000);
   const s = await setup();
