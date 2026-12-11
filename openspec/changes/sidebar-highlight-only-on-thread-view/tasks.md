@@ -41,3 +41,27 @@ Run every e2e command with `PI_GUI_PROCESS_ROLE`, `PI_GUI_RUNTIME_CONFIG`, `PI_S
 
 - [x] 3.1 With the same environment, run these whole core specs: `sidebar-nav`, `model-scope-toggle`, `project-runs`, `sidebar-hierarchy`, `navigation`, `backlog-viewer`, `settings-appearance` and `sidebar-stage-badge`. All pass. Rerun a failure once before you treat it as real; two tests there were flaky in the spikes.
 - [x] 3.2 Run `pnpm check` from the repository root. It passes.
+
+## Review fix round 1
+
+Both fixes are test-only. No scenario text or Verified-by command changes. I spiked both on PR head 91ed9a8b in `/private/var/tmp/spike-r1/r1.spec.ts`, and both pass with the fix.
+
+- [x] R1.1 (finding 1: the non-thread test does not prove the thread stays selected) In `apps/desktop/tests/core/sidebar-nav.spec.ts`, test "a non-thread view replaces an open thread", change the loop body:
+  - After `await expect(row).toHaveClass(/session-row--active/);`, add `const { selectedSessionId } = await getDesktopState(window);` and `expect(selectedSessionId).toBeTruthy();`.
+  - After `await expect(activeThreadRows(window), testId).toHaveCount(0);`, add `expect((await getDesktopState(window)).selectedSessionId, testId).toBe(selectedSessionId);`.
+  - Do not change any other line. `getDesktopState` is already imported.
+  - This proves the requirement's words "also when a thread is still selected". A change that cleared the selection on a non-thread view would now fail on the new assertion, because `selectedSessionId` would differ. It passes with the current fix on all three views (spiked).
+- [x] R1.2 (finding 2: the pin step uses IPC instead of the visible action) In the test "the open thread row is highlighted again, in a folder group and when pinned", pin "Pinned thread" through the header menu, as `responsive-actions.spec.ts` does:
+  - Delete the `state`, `workspace` and `pinned` constants, the `expect(pinned).toBeTruthy();` line and the `window.evaluate(... setSessionPinned ...)` call.
+  - Right after `await createNamedThread(window, "Pinned thread");`, add:
+    - `await window.getByTestId("thread-header-menu").click();`
+    - `await window.getByRole("button", { name: "Pin thread" }).click();`
+  - Define `const pinnedRow = window.locator('.sidebar [aria-label="Pinned threads"] .session-row').filter({ hasText: "Pinned thread" });` and `await expect(pinnedRow).toBeVisible();` before `createNamedThread(window, "Folder thread")`.
+  - Use `pinnedRow` as the second entry of `rows` in place of the inline locator.
+  - Keep `getDesktopState` in the imports, because R1.1 uses it.
+  - Select the header button by its test id `thread-header-menu` (`chat-header-actions.tsx`). In the spike, a lookup scoped to `.chat-header` found no button and timed out.
+- [x] R1.3 Run both Verified-by commands:
+  - `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-nav.spec.ts -g "a non-thread view replaces an open thread"`
+  - `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-nav.spec.ts -g "the open thread row is highlighted again, in a folder group and when pinned"`
+
+  Then run the whole `sidebar-nav.spec.ts` and `pnpm check`. All pass. Commit and push.

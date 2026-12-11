@@ -135,9 +135,12 @@ test("a non-thread view replaces an open thread", async () => {
       await row.locator(".session-row__select").click();
       await expect(window.getByTestId("composer")).toBeVisible();
       await expect(row).toHaveClass(/session-row--active/);
+      const { selectedSessionId } = await getDesktopState(window);
+      expect(selectedSessionId).toBeTruthy();
       await openView();
       await expect(window.getByTestId(testId)).toBeVisible();
       await expect(activeThreadRows(window), testId).toHaveCount(0);
+      expect((await getDesktopState(window)).selectedSessionId, testId).toBe(selectedSessionId);
     }
   } finally {
     await harness.close();
@@ -149,23 +152,18 @@ test("the open thread row is highlighted again, in a folder group and when pinne
   try {
     await chooseThreadGrouping(window, "workspace");
     await createNamedThread(window, "Pinned thread");
-    const state = await getDesktopState(window);
-    const workspace = state.workspaces[0];
-    const pinned = workspace.sessions.find((session) => session.title === "Pinned thread");
-    expect(pinned).toBeTruthy();
-    await window.evaluate(
-      ({ workspaceId, sessionId }) =>
-        globalThis.window.piApp.setSessionPinned({ workspaceId, sessionId }, true),
-      { workspaceId: workspace.id, sessionId: pinned!.id },
-    );
+    await window.getByTestId("thread-header-menu").click();
+    await window.getByRole("button", { name: "Pin thread" }).click();
+    const pinnedRow = window
+      .locator('.sidebar [aria-label="Pinned threads"] .session-row')
+      .filter({ hasText: "Pinned thread" });
+    await expect(pinnedRow).toBeVisible();
     await createNamedThread(window, "Folder thread");
     const rows = [
       window
         .locator(".sidebar .workspace-group .session-list--history .session-row")
         .filter({ hasText: "Folder thread" }),
-      window
-        .locator('.sidebar [aria-label="Pinned threads"] .session-row')
-        .filter({ hasText: "Pinned thread" }),
+      pinnedRow,
     ];
     for (const row of rows) {
       await window.getByRole("button", { name: "Scheduled", exact: true }).click();
