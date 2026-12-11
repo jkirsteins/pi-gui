@@ -1278,7 +1278,7 @@ app
       }
     });
     installApplicationMenu();
-    if (process.env.PI_APP_TEST_MODE) {
+    if (appTestMode) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
           mcpServers: () => sharedMcp.copies(),

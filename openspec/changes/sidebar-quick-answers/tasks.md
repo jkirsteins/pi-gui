@@ -81,3 +81,13 @@ Findings from the second pass of "Review of PR #87" (at `851b0a7f`). Both are ac
 - [x] R2.2 Finding 2: name and count checks do not prove that the group is visible. Accepted: `toHaveAccessibleName` and `toHaveCount` pass for a clipped 0x0 element. In `apps/desktop/tests/core/sidebar-quick-answers.spec.ts`, put `await expect(groupUnderRow).toBeVisible();` right before each `await expect(groupUnderRow).toHaveAccessibleName(...)` (5 places at `851b0a7f`: the merge, archive and switch tests, and the two expanded-folder checks of the hidden test). Keep the name check and the sidebar count of 1.
 
 - [x] R2.3 Run the 5 tests of `sidebar-quick-answers.spec.ts` 3 times in a row (`--repeat-each 3`), then `merge-card.spec.ts`, `archive-finished-task.spec.ts`, `responsive-actions.spec.ts` and `collapsed-folder-activity.spec.ts` once with the runner command, and `pnpm --filter @pi-gui/desktop run typecheck`. All must pass.
+
+## Review fix round 3
+
+Finding from "Fix round 2 at dac9f37b" in `.pi/task/review-log.md`. Accepted. No scenario text changes.
+
+- [x] R3.1 Hooks are installed for any non-empty `PI_APP_TEST_MODE`. Checked: `apps/desktop/electron/main.ts` guards the `__PI_APP_TEST_HOOKS` block with `if (process.env.PI_APP_TEST_MODE)`, but `resolveAppTestMode` (same file) treats only `foreground` and `background` as test mode. So `false` or `unsupported` installs every hook, including the new batch hook. Every test launch sets `foreground` or `background` (`launchDesktop` defaults to `foreground`; production and perf specs pass `background`). The only launches with other values are the "retains normal behavior" tests in `app-lifecycle.spec.ts`, which use no hooks.
+  - Change, in `apps/desktop/electron/main.ts`: `if (process.env.PI_APP_TEST_MODE) {` -> `if (appTestMode) {`. `appTestMode` is the resolved mode declared near the top of the file.
+  - Regression check, in `apps/desktop/tests/core/app-lifecycle.spec.ts`, test "retains normal behavior when PI_APP_TEST_MODE is ${label}": right after `launchLifecycleApp(value)`, add `expect(await harness.electronApp.evaluate(() => "__PI_APP_TEST_HOOKS" in globalThis)).toBe(false);`. It fails before the change for the "invalid" case (`unsupported`).
+
+- [x] R3.2 Run with the runner command: `app-lifecycle.spec.ts` (all cases); then these specs, which use the hooks in a test launch: `sidebar-quick-answers.spec.ts` (`emitSessionEvent` and the batch hook), `collapsed-folder-activity.spec.ts` (`emitSessionEvent`), `shared-mcp-servers.spec.ts` (`mcpServers`), `runtime-process.spec.ts` (`runtimeProcesses`). Then `pnpm --filter @pi-gui/desktop run typecheck`. All must pass.

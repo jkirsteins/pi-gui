@@ -80,6 +80,9 @@ test.describe("macOS last-window lifecycle", () => {
       });
 
       try {
+        expect(await harness.electronApp.evaluate(() => "__PI_APP_TEST_HOOKS" in globalThis)).toBe(
+          false,
+        );
         await closeLastWindow(harness);
         expect(await appClosesWithin(harness, STAYS_OPEN_ASSERTION_MS)).toBe(false);
         expect(
