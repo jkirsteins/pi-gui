@@ -12,6 +12,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   selectSession,
+  type PiAppWindow,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 import {
@@ -165,6 +166,8 @@ test("mermaid source cannot inject markup into the transcript", async () => {
     const row = window.locator(".timeline-item--assistant", { hasText: "Injection attempt" });
     const block = diagramBlocks(row);
     await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+    await expect(block.locator("svg")).toHaveCount(1);
+    await expect(block.locator("svg .node")).toHaveCount(2);
     await expect(row.locator("img")).toHaveCount(0);
     await expect(row.locator("[onerror]")).toHaveCount(0);
     expect(
@@ -177,35 +180,40 @@ test("mermaid source cannot inject markup into the transcript", async () => {
 
 test("mermaid loads only when a thread shows a diagram", async () => {
   test.setTimeout(90_000);
-  const { harness, window } = await (async () => {
-    const seeded = await launchSeeded("mermaid-lazy", [
-      {
-        title: "Diagram thread",
-        messages: [{ role: "assistant", text: `Diagram answer\n\n${flowchart("Lazy", "Loaded")}` }],
-      },
-      {
-        title: "Plain thread",
-        messages: [{ role: "assistant", text: "Plain answer with **bold**." }],
-      },
-    ]);
-    return seeded;
-  })();
+  const { harness, window, workspacePath } = await launchSeeded("mermaid-lazy", [
+    {
+      title: "Diagram thread",
+      messages: [{ role: "assistant", text: `Diagram answer\n\n${flowchart("Lazy", "Loaded")}` }],
+    },
+    {
+      title: "Plain thread",
+      messages: [{ role: "assistant", text: "Plain answer with **bold**." }],
+    },
+  ]);
   try {
     const urls: string[] = [];
     window.on("request", (request) => urls.push(request.url()));
+    // A fresh navigation, so the listener sees every request from index.html on.
+    await window.reload();
+    await window.waitForFunction(() => Boolean((globalThis.window as PiAppWindow).piApp));
+    await waitForWorkspaceByPath(window, workspacePath);
+    expect(urls.some((url) => url.split("?")[0]!.endsWith("/index.html"))).toBe(true);
     // Plain thread was created last, so it is the one open at launch.
     await expect(
       window.locator(".timeline-item--assistant", { hasText: "Plain answer" }),
     ).toBeVisible();
     const isMermaidChunk = (url: string) => /\/mermaid\.core-[^/]*$/.test(url.split("?")[0]!);
-    expect(urls.some(isMermaidChunk)).toBe(false);
+    const atSelection = urls.length;
 
     await selectSession(window, "Diagram thread");
     const block = diagramBlocks(
       window.locator(".timeline-item--assistant", { hasText: "Diagram answer" }),
     );
     await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
-    expect(urls.some(isMermaidChunk)).toBe(true);
+    await expect(block.locator("svg")).toContainText("Lazy");
+    await expect(block.locator("svg")).toContainText("Loaded");
+    expect(urls.slice(0, atSelection).some(isMermaidChunk)).toBe(false);
+    expect(urls.slice(atSelection).some(isMermaidChunk)).toBe(true);
   } finally {
     await harness.close();
   }
@@ -282,7 +290,9 @@ test("an open mermaid fence shows source while streaming and renders once closed
     await window.getByTestId("composer").fill(prompt);
     await window.getByTestId("composer").press("Enter");
     const row = window.locator(".timeline-item--assistant", { hasText: "Streaming now." });
-    await expect(row.locator("pre > code")).toContainText("A[Start] -->", { timeout: 30_000 });
+    await expect(row.locator("pre > code")).toHaveText("flowchart TD\n  A[Start] -->", {
+      timeout: 30_000,
+    });
     await expect(diagramBlocks(row)).toHaveCount(0);
     await expect(row).not.toContainText("Diagram could not be rendered");
 
@@ -315,7 +325,7 @@ test("the source toggle switches between diagram and source", async () => {
     await expect(button).toHaveText("Show source");
     await expect(button).toHaveAttribute("aria-pressed", "false");
     await button.click();
-    await expect(block.locator("pre > code")).toContainText("flowchart TD");
+    await expect(block.locator("pre > code")).toHaveText("flowchart TD\n  A[Start] --> B[Done]");
     await expect(block.locator("svg")).toHaveCount(0);
     await expect(button).toHaveText("Show diagram");
     await expect(button).toHaveAttribute("aria-pressed", "true");
@@ -410,6 +420,12 @@ test("a wide diagram scrolls inside the message column", async () => {
         scrollsLocally: true,
         transcriptNoSideways: true,
       });
+
+    const scroller = row.locator(".message__mermaid-diagram");
+    await scroller.scrollIntoViewIfNeeded();
+    await scroller.hover();
+    await window.mouse.wheel(300, 0);
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   } finally {
     await harness.close();
   }
@@ -519,7 +535,12 @@ test("the system prompt tells the model to draw diagrams in mermaid", async () =
       .find((candidate) => candidate.messages.some((message) => message.content === prompt));
     const system = request?.messages.find((message) => message.role === "system")?.content ?? "";
     const rules = /<rules>([\s\S]*?)<\/rules>/.exec(system)?.[1] ?? "";
-    expect(rules).toContain(`- ${MERMAID_DIAGRAM_GUIDELINE}`);
+    const lines = rules
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    expect(lines).toContain(`- ${MERMAID_DIAGRAM_GUIDELINE}`);
+    expect(lines.filter((line) => line.includes(MERMAID_DIAGRAM_GUIDELINE))).toHaveLength(1);
   } finally {
     await harness.close();
     await model.close();

@@ -101,15 +101,15 @@ Tasks R1.3, R1.4 and R1.5 implement scenario wording that changed in this round:
   - For each block, assert that `.message__mermaid-error` has count 1 and is visible. Its text must match `/^Diagram could not be rendered: \S/`. Its `innerText` must contain no `\n`.
   - Keep the "After the diagram" check and `[id^="dmermaid-"]` count 0.
 
-- [ ] R1.5 (finding 10) In "a wide diagram scrolls inside the message column", after the existing geometry poll:
+- [x] R1.5 (finding 10) In "a wide diagram scrolls inside the message column", after the existing geometry poll:
   1. Call `scroller.scrollIntoViewIfNeeded()` and `scroller.hover()`, where `scroller` is the row's `.message__mermaid-diagram` locator.
   2. Call `window.mouse.wheel(300, 0)`.
   3. `expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)`.
   Designer's spike `/tmp/mermaid-fix-spike/pw/wheel.spec.ts`, on the built app: the wheel scrolled the block. After setting `overflow-x: hidden` on it, the same wheel left `scrollLeft` at 0.
 
-- [ ] R1.6 (finding 5) In "mermaid source cannot inject markup into the transcript", after the `data-state` check, assert that `block.locator("svg")` has count 1, and that `block.locator("svg .node")` has count 2 (nodes A and B).
+- [x] R1.6 (finding 5) In "mermaid source cannot inject markup into the transcript", after the `data-state` check, assert that `block.locator("svg")` has count 1, and that `block.locator("svg .node")` has count 2 (nodes A and B).
 
-- [ ] R1.7 (finding 6) Rewrite the request capture in "mermaid loads only when a thread shows a diagram":
+- [x] R1.7 (finding 6) Rewrite the request capture in "mermaid loads only when a thread shows a diagram":
   1. After `launchSeeded` returns, attach `window.on("request", (request) => urls.push(request.url()))`.
   2. Then call `await window.reload()`, `await window.waitForFunction(() => Boolean(window.piApp))` and `await waitForWorkspaceByPath(window, workspacePath)`. The reload starts a fresh navigation, so the listener sees every request from `index.html` on, including the module graph.
   3. Assert that `urls` contains a URL ending in `/index.html`. This proves the capture covers the navigation.
@@ -117,11 +117,11 @@ Tasks R1.3, R1.4 and R1.5 implement scenario wording that changed in this round:
   5. After the selection, assert that the block's `svg` contains "Lazy" and "Loaded". Then assert that `urls.slice(0, atSelection).some(isMermaidChunk)` is false and `urls.slice(atSelection).some(isMermaidChunk)` is true.
   Designer's spike on the built app: the reload captured `index.html`, `index-*.js` and `index-*.css`, no mermaid chunk before the selection, and `mermaid.core-*.js` after it.
 
-- [ ] R1.8 (finding 8) In "an open mermaid fence shows source while streaming and renders once closed", replace the `toContainText("A[Start] -->")` check with `toHaveText("flowchart TD\n  A[Start] -->")` on `row.locator("pre > code")`, before calling `resume()`.
+- [x] R1.8 (finding 8) In "an open mermaid fence shows source while streaming and renders once closed", replace the `toContainText("A[Start] -->")` check with `toHaveText("flowchart TD\n  A[Start] -->")` on `row.locator("pre > code")`, before calling `resume()`.
 
-- [ ] R1.9 (finding 9) In "the source toggle switches between diagram and source", replace `toContainText("flowchart TD")` with `toHaveText("flowchart TD\n  A[Start] --> B[Done]")` on `block.locator("pre > code")`.
+- [x] R1.9 (finding 9) In "the source toggle switches between diagram and source", replace `toContainText("flowchart TD")` with `toHaveText("flowchart TD\n  A[Start] --> B[Done]")` on `block.locator("pre > code")`.
 
-- [ ] R1.10 (finding 11) In "the system prompt tells the model to draw diagrams in mermaid", replace the `toContain` check. Split `rules` on `\n`, then trim each line and drop empty lines. Assert that the resulting array contains the exact element `` `- ${MERMAID_DIAGRAM_GUIDELINE}` `` with `expect(lines).toContain(...)`, which compares array elements with `===`. Then assert that no other line contains `MERMAID_DIAGRAM_GUIDELINE` as a substring: `lines.filter((line) => line.includes(MERMAID_DIAGRAM_GUIDELINE))` has length 1.
+- [x] R1.10 (finding 11) In "the system prompt tells the model to draw diagrams in mermaid", replace the `toContain` check. Split `rules` on `\n`, then trim each line and drop empty lines. Assert that the resulting array contains the exact element `` `- ${MERMAID_DIAGRAM_GUIDELINE}` `` with `expect(lines).toContain(...)`, which compares array elements with `===`. Then assert that no other line contains `MERMAID_DIAGRAM_GUIDELINE` as a substring: `lines.filter((line) => line.includes(MERMAID_DIAGRAM_GUIDELINE))` has length 1.
 
 - [ ] R1.11 Run `pnpm check`, the unit test from R1.1, and the whole `apps/desktop/tests/core/mermaid-diagrams.spec.ts` and `apps/desktop/tests/core/message-markdown.spec.ts`. Commit and push.
 
