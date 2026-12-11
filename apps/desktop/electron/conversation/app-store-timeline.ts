@@ -98,6 +98,8 @@ export function appendQueuedUserMessage(
   sessionRef: SessionRef,
   message: SessionQueuedMessage,
 ): void {
+  // A thread message reaches the transcript only as the driver's custom item.
+  if (message.threadMessage) return;
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
   const existingIndex = transcript.findIndex(
@@ -224,10 +226,7 @@ export function applyTimelineEvent(
     case "queuedMessageStarted":
       state.pendingAssistantMessageBySession.delete(key);
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
-      // A thread message reaches the transcript as its own custom item.
-      if (!event.message.threadMessage) {
-        appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
-      }
+      appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
       return;
     case "toolStarted": {
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);

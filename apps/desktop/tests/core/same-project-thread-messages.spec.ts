@@ -7,6 +7,7 @@ import type { SessionRef } from "@pi-gui/session-driver";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
   getDesktopState,
+  getSelectedTranscript,
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
@@ -552,6 +553,28 @@ test("a queued message from another thread shows one muted line", async () => {
     expect(text).not.toContain("[Message from project");
     expect(text).not.toContain("Second paragraph 9U");
     await expect(row).toHaveClass(/queued-composer-message--thread/);
+    await expect(row.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+
+    const requestsBefore = s.server.requests.length;
+    await row.getByRole("button", { name: "Steer", exact: true }).click();
+    await expect(s.window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await waitForTimelineLayout(s.window);
+    const items = (await getSelectedTranscript(s.window))?.transcript ?? [];
+    expect(
+      items.filter(
+        (item) =>
+          item.kind === "message" &&
+          item.role === "user" &&
+          item.text.includes("Queued hand-over 9T"),
+      ),
+    ).toEqual([]);
+    await expect(
+      s.window.getByTestId("transcript").locator(".timeline-item__bubble", {
+        hasText: "Queued hand-over 9T",
+      }),
+    ).toHaveCount(0);
+    expect(s.server.pendingRequestCount()).toBeGreaterThan(0);
+    expect(s.server.requests.length).toBe(requestsBefore);
   } finally {
     await s.close();
   }
