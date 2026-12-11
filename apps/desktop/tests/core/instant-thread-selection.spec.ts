@@ -24,6 +24,9 @@ import {
 
 const proofDir = process.env.PI_APP_THREAD_SELECTION_PROOF_DIR;
 
+// The harness allows an app up to 120 s to quit on a loaded machine, so a test needs more than that.
+const TEST_TIMEOUT_MS = 240_000;
+
 const SELECT_THREAD = desktopIpc.selectSession;
 const SELECT_PROJECT = desktopIpc.selectWorkspace;
 const VIEW = desktopIpc.setActiveView;
@@ -98,7 +101,7 @@ function activeRows(window: Page) {
 }
 
 test("a slowed thread click switches at once and loads its history", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window } = await launchSingle("instant-thread");
   try {
     await createNamedThread(window, "Alpha");
@@ -139,7 +142,7 @@ test("a slowed thread click switches at once and loads its history", async () =>
 });
 
 test("rapid thread clicks end on the last one without flipping back", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window } = await launchSingle("rapid-thread");
   try {
     for (const title of ["One", "Two", "Three", "Four"]) {
@@ -205,7 +208,7 @@ test("rapid thread clicks end on the last one without flipping back", async () =
 });
 
 test("drafts stay with their own thread across a slowed switch", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window } = await launchSingle("draft-thread");
   try {
     await createNamedThread(window, "Draft Alpha");
@@ -249,7 +252,7 @@ test("drafts stay with their own thread across a slowed switch", async () => {
 });
 
 test("a slowed project click selects the project at once", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window, alphaPath, betaPath, betaId } = await launchPair("project-click");
   try {
     await createNamedThread(window, "Alpha thread", { workspaceName: basename(alphaPath) });
@@ -280,7 +283,7 @@ test("a slowed project click selects the project at once", async () => {
 });
 
 test("a failed thread or project click goes back and shows the error", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window, alphaPath, betaId } = await launchPair("failed-click");
   try {
     await createNamedThread(window, "Alpha", { workspaceName: basename(alphaPath) });
@@ -334,7 +337,7 @@ test("a failed thread or project click goes back and shows the error", async () 
 });
 
 test("a thread click replaces a pending view switch", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window } = await launchSingle("replace-view");
   try {
     await createNamedThread(window, "Alpha");
