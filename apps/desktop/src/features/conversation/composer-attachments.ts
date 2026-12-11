@@ -1,6 +1,5 @@
 /// <reference lib="dom" />
 
-import { type KeyboardEvent } from "react";
 import {
   assertComposerAttachmentsAccepted,
   assertComposerImageBytes,
@@ -8,40 +7,12 @@ import {
   assertComposerImagePixels,
   decodedImageByteLength,
   SUPPORTED_COMPOSER_IMAGE_TYPES,
-  type ClipboardImageRead,
 } from "../../../contracts/composer-attachments";
 import type {
   ComposerAttachment,
   ComposerFileAttachment,
   ComposerImageAttachment,
 } from "../../../contracts/desktop-state";
-
-export function handleClipboardImageShortcut(
-  event: KeyboardEvent<HTMLTextAreaElement>,
-  readClipboardImage: (() => ClipboardImageRead) | undefined,
-  onImage: (attachment: ComposerImageAttachment) => void,
-  onError?: (message: string) => void,
-): boolean {
-  if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.key.toLowerCase() !== "v") {
-    return false;
-  }
-
-  const clipboardImage = readClipboardImage?.();
-  if (!clipboardImage) {
-    return false;
-  }
-  if (clipboardImage.ok) {
-    event.preventDefault();
-    onImage(clipboardImage.attachment);
-    return true;
-  }
-  if (clipboardImage.message) {
-    event.preventDefault();
-    onError?.(clipboardImage.message);
-    return true;
-  }
-  return false;
-}
 
 type ComposerImageMimeType = (typeof SUPPORTED_COMPOSER_IMAGE_TYPES)[number]["mimeType"];
 type FileWithPath = File & { readonly path?: string };
