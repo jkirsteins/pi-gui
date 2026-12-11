@@ -121,6 +121,8 @@ protocol.registerSchemesAsPrivileged([
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
 const appTestMode = resolveAppTestMode(process.env.PI_APP_TEST_MODE);
 const windowTestMode = appTestMode ?? "foreground";
+if (process.platform === "darwin" && appTestMode === "background") app.dock?.hide();
+let dockVisibleAtReady: boolean | undefined;
 const devReloadMarkersEnabled = process.env.PI_APP_DEV_RELOAD_MARKERS === "1";
 const TURN_CAPTURE_BACKSTOP_MS = 10_000;
 let store: DesktopAppStore;
@@ -1031,6 +1033,7 @@ app
     if (!hasSingleInstanceLock) {
       return;
     }
+    dockVisibleAtReady = app.dock?.isVisible();
     startLagProbe();
 
     // On macOS, packaged builds already render the dock icon from `icon.icns`
@@ -1324,6 +1327,7 @@ app
           roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
           runtimeEntry: () => runtimeEntryPath,
           signInUrlsOpened: () => [...signInUrlsOpened],
+          dockVisibleAtReady: () => dockVisibleAtReady,
           notificationsMuted: (sessionId: string) =>
             notificationManager?.isMuted(sessionId) ?? silentSessionIds.has(sessionId),
           handleWindowActivation: () => {

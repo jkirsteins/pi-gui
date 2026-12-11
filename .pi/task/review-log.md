@@ -1,3 +1,9 @@
+# Review of PR #83 at 427b4c7bf6ee385e8280f6038f0e1a97eae421d9
+
+- [ ] NOTE: openspec/changes/hide-dock-icon-in-background-tests/design.md:47 says pushes run the macOS shards, but `.github/workflows/ci.yml` only triggers push CI on `main`, not on `jk` or the PR branch. Both Dock checks skip in Linux PR CI; the local macOS checks are the evidence for this PR.
+
+Reviewed the full `gh pr diff 83` and both Verified-by commands against their WHEN/THEN. Ran `gh pr view 83 --json headRefOid`, `git rev-parse HEAD`, stable patch ID comparison against `git diff origin/jk...HEAD` (matches), and `git diff --check origin/jk...HEAD` (passed). Traced first-window readiness and launch environment overrides in the shared test harness. No gate checks rerun. Model: `openai-codex/gpt-6.2-sol`, medium effort, no fallback.
+
 # Review of draft PR #80 at ac19c9957b9c6f28d113ed0254a3612229ed711f
 
 Model: `openai-codex/gpt-6.2-sol`, high effort, no fallback. Scratch evidence: `/tmp/pi-pr80-review.gOGNYp`.
