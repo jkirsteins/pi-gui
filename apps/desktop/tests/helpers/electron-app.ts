@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -33,6 +33,14 @@ export * from "./native-input";
 const desktopDir = resolve(__dirname, "..", "..");
 const execFileAsync = promisify(execFile);
 const require = createRequire(__filename);
+const electronCheck = spawnSync(
+  process.execPath,
+  [resolve(desktopDir, "..", "..", "scripts", "check-electron-install.mjs")],
+  { encoding: "utf8" },
+);
+if (electronCheck.status !== 0) {
+  throw new Error(electronCheck.stderr.trim() || "Electron check failed");
+}
 const electronExecutablePath = require("electron") as string;
 const REAL_AUTH_ENV_VAR = "PI_APP_REAL_AUTH";
 // Quit is bounded at a few seconds in main; past this the app is stuck, not slow.

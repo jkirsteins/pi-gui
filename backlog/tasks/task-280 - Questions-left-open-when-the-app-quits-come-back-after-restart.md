@@ -1,9 +1,10 @@
 ---
 id: TASK-280
 title: Questions left open when the app quits come back after restart
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-09T17:22:27Z'
+updated_date: '2026-12-10T16:51:04Z'
 labels:
   - question-cards
   - lifecycle
@@ -42,3 +43,9 @@ Related: TASK-85 (nudge a stalled lead, also after restart) covers only build, p
 - [ ] #3 A set_stage approval card open at quit is never treated as approved after restart unless the user approves a newly shown card
 - [ ] #4 A question closed by the user, by Stop, by archiving or by its extension before the quit is not asked again
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: reask-cards-after-restart. Builds on PR #63 (merged 2026-12-10, ec87d767). Trigger incident: the TASK-281 epic stalled after an app restart at 13:28 UTC closed the open cards of the TASK-275, TASK-257 and TASK-279 leads; the workflow kept showing them as Running.
+<!-- SECTION:NOTES:END -->
