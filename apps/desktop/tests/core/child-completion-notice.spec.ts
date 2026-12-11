@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
   createNamedThread,
   fireDueScheduledTasks,
@@ -29,6 +30,8 @@ process.env.PI_APP_TEST_MODE ??= "background";
 
 const NOTICE = "[Worker run ended]";
 const CHILD = "CHILD:";
+
+const bodyOf = (text: string) => parseThreadMessage(text)?.body ?? text;
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
 
@@ -58,7 +61,7 @@ async function startModelServer(handlers: {
     if (firstUser(request).startsWith(CHILD)) return handlers.child(request);
     const scripted = handlers.parent?.(request);
     if (scripted) return scripted;
-    return { text: lastUser(request).startsWith(NOTICE) ? "Noted." : "ok" };
+    return { text: bodyOf(lastUser(request)).startsWith(NOTICE) ? "Noted." : "ok" };
   });
 }
 
@@ -169,7 +172,7 @@ async function parentTranscript(rig: Rig) {
 
 async function notices(rig: Rig): Promise<string[]> {
   return (await parentTranscript(rig)).flatMap((item) =>
-    item.kind === "message" && item.role === "user" && item.text.startsWith(NOTICE)
+    item.kind === "message" && item.role === "user" && bodyOf(item.text).startsWith(NOTICE)
       ? [item.text]
       : [],
   );
@@ -560,7 +563,9 @@ test("the notice leaves the parent's draft alone", async () => {
     await rig.window.getByTestId("composer").fill(draft);
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(draft);
     childMayReply.resolve();
-    await expect(rig.window.getByTestId("transcript")).toContainText(NOTICE, { timeout: 30_000 });
+    await expect(rig.window.getByTestId("thread-message-preview")).toHaveText(/^Run ended:/, {
+      timeout: 30_000,
+    });
     await expect(rig.window.getByTestId("composer")).toHaveValue(draft);
     expect((await getDesktopState(rig.window)).composerDraft).toBe(draft);
   } finally {
@@ -599,7 +604,7 @@ test("an archived parent gets no notice", async () => {
     await rig.window.waitForTimeout(5_000);
     expect(await archivedAt()).toBeTruthy();
     expect(
-      server.requests.some((request) => userMessages(request).some((m) => m.startsWith(NOTICE))),
+      server.requests.some((request) => userMessages(request).some((m) => bodyOf(m).startsWith(NOTICE))),
     ).toBe(false);
     await rig.window.evaluate(async (target) => {
       await globalThis.window.piApp?.unarchiveSession(target);
@@ -638,6 +643,41 @@ test("a worker run cut off by quitting is reported after restart", async () => {
     await expect.poll(() => server.pendingRequestCount()).toBeGreaterThan(0);
     await rig.relaunch();
     await expectOneNoticeWith(rig, "Status: interrupted");
+  } finally {
+    await rig.close();
+    await server.close();
+  }
+});
+
+test("the notice starts with the worker's origin header", async () => {
+  test.setTimeout(90_000);
+  const server = await startModelServer({ child: () => ({ text: "Header reply 6H" }) });
+  const rig = await startRig(server);
+  try {
+    await createChild(rig, `${CHILD} header 6H`);
+    const child = await theChild(rig);
+    await expectOneNoticeWith(rig, "Header reply 6H");
+    const state = await getDesktopState(rig.window);
+    const childWorkspace = state.workspaces.find((w) => w.id === child.childWorkspaceId)!;
+    const project = state.workspaces.find(
+      (w) => w.id === (childWorkspace.rootWorkspaceId ?? childWorkspace.id),
+    )!;
+    const header = formatThreadMessage(
+      {
+        project: project.name,
+        threadId: `${child.childWorkspaceId}:${child.childSessionId}`,
+        title: child.title,
+      },
+      "",
+    );
+    await expect
+      .poll(() =>
+        server.requests
+          .filter((request) => firstUser(request).startsWith(CHILD) === false)
+          .map((request) => lastUser(request))
+          .some((text) => text.startsWith(`${header}${NOTICE}`) && text.includes("Header reply 6H")),
+      )
+      .toBe(true);
   } finally {
     await rig.close();
     await server.close();

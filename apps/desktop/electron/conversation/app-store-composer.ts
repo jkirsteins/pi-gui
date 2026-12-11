@@ -814,7 +814,7 @@ async function cancelCurrentRun(
 
 const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
 
-const SHELL_FROM_AGENT_ERROR =
+export const SHELL_FROM_AGENT_ERROR =
   "A message that starts with ! runs as a shell command, so only the person typing in the composer can send one. Start the message with other text.";
 
 async function deliverBackgroundInstruction(

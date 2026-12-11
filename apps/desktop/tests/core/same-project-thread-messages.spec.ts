@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
   getDesktopState,
   launchDesktop,
@@ -134,7 +135,14 @@ const tool = (
   sessionRef: SessionRef,
   toolName: string,
   params: Record<string, unknown>,
-): Promise<ToolResult> => runOrchestrationRuntimeTool(harness, { toolName, sessionRef, params });
+  toolCallId?: string,
+): Promise<ToolResult> =>
+  runOrchestrationRuntimeTool(harness, {
+    toolName,
+    sessionRef,
+    params,
+    ...(toolCallId ? { toolCallId } : {}),
+  });
 
 const listed = (result: ToolResult): readonly ListedThread[] =>
   (result.details?.threads ?? []) as readonly ListedThread[];
@@ -398,25 +406,47 @@ test("a message to a running sibling leaves its queued edit alone", async () => 
   }
 });
 
-test("a message within the caller's own worktree is unchanged", async () => {
+test("a parent and its child message each other with the origin header", async () => {
   test.setTimeout(120_000);
   const s = await setup();
   try {
-    const { caller } = await threadsInWorktrees(s);
-    await s.thread(s.worktreeA.id, "Same worktree thread");
-    const target = listed(await tool(s.harness, caller, "list_threads", {})).find(
-      (t) => t.title === "Same worktree thread",
+    const parent = await s.thread(s.worktreeA.id, "Parent 3P");
+    await tool(s.harness, parent, "create_child_thread", { prompt: "Child brief 2C" }, "create-child-3p");
+    const child = listed(await tool(s.harness, parent, "list_threads", {})).find(
+      (t) => t.relationship === "child",
     )!;
-    expect(target.relationship).toBe("workspace");
-    const result = await tool(s.harness, caller, "send_message_to_thread", {
-      thread_id: target.threadId,
-      message: "Same worktree hello.",
+    const sent = await tool(s.harness, parent, "send_message_to_thread", {
+      thread_id: child.threadId,
+      message: "Child task 4D",
     });
-    expect(result.details?.error).toBeUndefined();
-    await s.select("Same worktree thread");
-    await expect(s.window.getByTestId("transcript")).toContainText("Same worktree hello.");
-    expect(receivedByModel(s.server, "Same worktree hello.")).toBe("Same worktree hello.");
-    await expect(s.window.getByTestId("message-project-origin")).toHaveCount(0);
+    expect(sent.details?.error).toBeUndefined();
+    await expect.poll(() => receivedByModel(s.server, "Child task 4D")).toBeDefined();
+    const toChild = receivedByModel(s.server, "Child task 4D")!;
+    expect(toChild).toBe(
+      formatThreadMessage(
+        { project: s.projectName, threadId: idOf(parent), title: "Parent 3P" },
+        "Child task 4D",
+      ),
+    );
+    const replyTo = parseThreadMessage(toChild)!.threadId;
+    const state = await getDesktopState(s.window);
+    const record = state.orchestrationChildren[0]!;
+    const childRef = { workspaceId: record.childWorkspaceId, sessionId: record.childSessionId };
+    const childTitle = state.workspaces
+      .flatMap((w) => w.sessions)
+      .find((x) => x.id === childRef.sessionId)!.title;
+    const report = await tool(s.harness, childRef, "send_message_to_thread", {
+      thread_id: replyTo,
+      message: "Child report 5E",
+    });
+    expect(report.details?.error).toBeUndefined();
+    await expect.poll(() => receivedByModel(s.server, "Child report 5E")).toBeDefined();
+    expect(receivedByModel(s.server, "Child report 5E")).toBe(
+      formatThreadMessage(
+        { project: s.projectName, threadId: idOf(childRef), title: childTitle },
+        "Child report 5E",
+      ),
+    );
   } finally {
     await s.close();
   }

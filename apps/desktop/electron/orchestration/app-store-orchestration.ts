@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
-import { sessionKey } from "@pi-gui/session-driver";
+import { sessionKey, shellDraftMode } from "@pi-gui/session-driver";
+import { SHELL_FROM_AGENT_ERROR } from "../conversation/app-store-composer";
 import type {
   CreateSessionOptions,
   SessionConfig,
@@ -950,6 +951,10 @@ async function sendMessageToThreadToolResult(
       "The message cannot start with a [Message from project ...] header; send only the body.",
     );
   }
+  // The header hides a leading ! from the composer's own check, so the body is checked here.
+  if (shellDraftMode(input.message.trim()) !== undefined) {
+    return sendMessageToThreadErrorResult(input.threadId, input.message, SHELL_FROM_AGENT_ERROR);
+  }
 
   const workspaces = store.orchestrationState().workspaces;
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
@@ -971,16 +976,14 @@ async function sendMessageToThreadToolResult(
     expectChildNotice(store, target.child.id, false);
     await store.persistUiState();
   }
-  const delivered = outsideListing
-    ? formatThreadMessage(
-        {
-          project: senderProject?.name ?? parentRef.workspaceId,
-          threadId: sessionKey(parentRef),
-          ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
-        },
-        input.message,
-      )
-    : input.message;
+  const delivered = formatThreadMessage(
+    {
+      project: senderProject?.name ?? parentRef.workspaceId,
+      threadId: sessionKey(parentRef),
+      ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
+    },
+    input.message,
+  );
   // An urgent message steers a running recipient: pi hands it over once the current tool
   // calls finish, before the next model call. For an idle recipient it makes no difference.
   const deliverAs = input.urgent ? "steer" : "followUp";
@@ -991,7 +994,7 @@ async function sendMessageToThreadToolResult(
           rollbackOnError: true,
           deliverAs,
         })
-      : store.submitComposerToSession(target.sessionRef, input.message, [], {
+      : store.submitComposerToSession(target.sessionRef, delivered, [], {
           deliverAs,
           allowCommands: false,
         });
@@ -1332,12 +1335,17 @@ async function sendChildNotice(
     setNoticeDue(store, child.id, undefined);
     await store.persistUiState();
     const reply = newestReply(store, child);
-    const text = buildChildCompletionNotice({
-      title: child.title,
-      childThreadId: child.id,
-      status,
-      ...(reply && Date.parse(reply.createdAt) >= requestedAt ? { finalReply: reply.text } : {}),
-    });
+    const childRef = childSessionRef(child);
+    const project = projectOf(store.orchestrationState().workspaces, childRef.workspaceId);
+    const text = formatThreadMessage(
+      { project: project?.name ?? childRef.workspaceId, threadId: sessionKey(childRef), title: child.title },
+      buildChildCompletionNotice({
+        title: child.title,
+        childThreadId: child.id,
+        status,
+        ...(reply && Date.parse(reply.createdAt) >= requestedAt ? { finalReply: reply.text } : {}),
+      }),
+    );
     await store.deliverBackgroundInstruction(parentSessionRef(child), text, {
       rollbackOnError: true,
     });
