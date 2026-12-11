@@ -210,6 +210,8 @@ export interface ConversationOwner {
       readonly deliverAs?: "steer" | "followUp";
       /** Queue the message even when the thread is idle; it then starts it. */
       readonly alwaysQueue?: boolean;
+      /** Checked after the thread is ready, right before the message is sent or queued. */
+      readonly stillWanted?: () => boolean;
     },
   ): Promise<string | undefined>;
 }
@@ -834,6 +836,8 @@ async function deliverBackgroundInstruction(
     readonly rollbackOnError?: boolean;
     readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
+    /** Checked after the thread is ready, right before the message is sent or queued. */
+    readonly stillWanted?: () => boolean;
   } = {},
 ): Promise<string | undefined> {
   const instruction = text.trim();
@@ -849,6 +853,7 @@ async function deliverBackgroundInstruction(
   if (session.archivedAt) {
     throw new Error(ARCHIVED_THREAD_ERROR);
   }
+  if (options.stillWanted && !options.stillWanted()) return undefined;
 
   store.recordUserMessageRecency(sessionRef);
 
