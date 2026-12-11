@@ -648,8 +648,8 @@ test("the lead passes a short summary at monitor and done", async () => {
 
 test("the lead's prompts call the monitor stage Merge", () => {
   const lead = read("lead.md");
-  assert.ok(lead.includes("## Merge\n"));
-  assert.ok(!lead.includes("## Monitor\n"));
+  assert.match(lead, /^## Merge$/m);
+  assert.doesNotMatch(lead, /^#{1,6}[ \t]+Monitor\b/m);
   const merge = section(lead, "Merge");
   assert.match(merge, /called Merge/);
   assert.match(merge, /`set_stage` id stays `monitor`/);

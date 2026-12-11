@@ -223,17 +223,16 @@ test("merge badge reads merge for new and old titles", async () => {
     const window = await harness.firstWindow();
     await waitForWorkspaceByPath(window, workspacePath);
     await showAllThreads(window);
-    const badges = window.locator(".session-row__stage--merge");
-    await expect(badges).toHaveCount(2);
-    for (const badge of await badges.all()) {
-      await expect(badge).toHaveText("Merge");
-      await expect(badge).toHaveAttribute("title", "Stage: Merge");
-      await expect(badge).toHaveAttribute("aria-label", "Stage: Merge");
-    }
     await expect(window.locator(".session-row__stage--monitor")).toHaveCount(0);
     for (const text of ["Land the fix", "Old watch"]) {
       const row = window.locator(".session-row", { hasText: text });
       await expect(row).toHaveCount(1);
+      const badge = row.locator(".session-row__stage--merge");
+      await expect(badge).toHaveCount(1);
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveText("Merge");
+      await expect(badge).toHaveAttribute("title", "Stage: Merge");
+      await expect(badge).toHaveAttribute("aria-label", "Stage: Merge");
       expect(await row.textContent()).not.toMatch(/\[(Monitor|Merge)\]/);
     }
   } finally {
