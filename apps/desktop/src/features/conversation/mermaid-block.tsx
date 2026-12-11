@@ -28,6 +28,23 @@ const NO_MAX_WIDTH = Object.fromEntries(
   ].map((diagram) => [diagram, { useMaxWidth: false }]),
 );
 
+// Config keys a diagram's frontmatter or %%{init}%% may not set: mermaid 12.4.1's own
+// defaults, plus the theme, the size and the sanitizer, which the app owns.
+const SECURE_KEYS = [
+  "secure",
+  "securityLevel",
+  "startOnLoad",
+  "maxTextSize",
+  "suppressErrorRendering",
+  "maxEdges",
+  "theme",
+  "themeVariables",
+  "themeCSS",
+  "darkMode",
+  "useMaxWidth",
+  "dompurifyConfig",
+];
+
 let mermaidPromise: Promise<MermaidApi> | null = null;
 let renderCounter = 0;
 
@@ -61,6 +78,7 @@ export const MermaidBlock = memo(function MermaidBlock({ source }: { readonly so
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
+          secure: SECURE_KEYS,
           dompurifyConfig: { FORBID_TAGS: ["style", "img"] },
           theme,
           ...NO_MAX_WIDTH,

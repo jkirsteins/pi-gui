@@ -79,7 +79,7 @@ Tasks R1.3, R1.4 and R1.5 implement scenario wording that changed in this round:
   The `finally` runs on success, on failure, and after an unmount, because the async function finishes even when the effect was cleaned up. On success, mermaid has already removed the element, so the call does nothing.
   Proof: the changed invalid-source test in R1.4. Its second block (`classDef 1 fill:red` / `class A 1`) passes `parse` and throws in `render` ("Failed to execute 'insertRule'"), which left `#dmermaid-...` in the page before this fix (reviewer's `render-error.spec.ts`; designer's `/tmp/mermaid-spike/run7.cjs` reproduced `#dm10`).
 
-- [ ] R1.3 (finding 3) Diagram config cannot override the app's policy. In `mermaid-block.tsx`, add a module constant:
+- [x] R1.3 (finding 3) Diagram config cannot override the app's policy. In `mermaid-block.tsx`, add a module constant:
   ```ts
   const SECURE_KEYS = [
     "secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges",

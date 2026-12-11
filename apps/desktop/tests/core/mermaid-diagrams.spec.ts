@@ -415,6 +415,81 @@ test("a wide diagram scrolls inside the message column", async () => {
   }
 });
 
+test("diagram config cannot change the theme or the size", async () => {
+  test.setTimeout(90_000);
+  const nodes = Array.from({ length: 31 }, (_, index) => `N${index}[Node number ${index}]`).join(
+    " --> ",
+  );
+  const plain = ["```mermaid", "flowchart TD", "  A[Start] --> B[Done]", "```"];
+  const themed = [
+    "```mermaid",
+    "---",
+    "config:",
+    "  theme: default",
+    "  themeVariables:",
+    '    primaryColor: "#ff0000"',
+    "---",
+    "flowchart TD",
+    "  A[Start] --> B[Done]",
+    "```",
+  ];
+  const wide = [
+    "```mermaid",
+    "---",
+    "config:",
+    "  flowchart:",
+    "    useMaxWidth: true",
+    "---",
+    "flowchart LR",
+    `  ${nodes}`,
+    "```",
+  ];
+  const text = ["Config answer", "", ...plain, "", ...themed, "", ...wide].join("\n");
+  const { harness, window } = await launchSeeded("mermaid-config", [
+    { title: "Config thread", messages: [{ role: "assistant", text }] },
+  ]);
+  try {
+    await window.keyboard.press(desktopShortcut(","));
+    const surface = window.getByTestId("settings-surface");
+    await expect(surface).toBeVisible();
+    await surface.getByRole("button", { name: "Appearance", exact: true }).click();
+    await window.getByRole("radio", { name: "Dark", exact: true }).click();
+    await window.getByRole("button", { name: "Back to app" }).click();
+
+    const row = window.locator(".timeline-item--assistant", { hasText: "Config answer" });
+    const blocks = diagramBlocks(row);
+    await expect(blocks).toHaveCount(3);
+    for (let index = 0; index < 3; index += 1) {
+      const block = blocks.nth(index);
+      await expect(block).toHaveAttribute("data-theme", "dark", { timeout: 30_000 });
+      await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
+      await expect(block.locator("svg")).toHaveCount(1);
+    }
+    const nodeFill = (block: Locator) =>
+      block.evaluate((element) => {
+        const shape = element.querySelector(".node rect, .node polygon, .node path, .node circle");
+        return shape ? getComputedStyle(shape).fill : "";
+      });
+    const plainFill = await nodeFill(blocks.nth(0));
+    expect(plainFill).not.toBe("");
+    expect(await nodeFill(blocks.nth(1))).toBe(plainFill);
+
+    const wideSvg = blocks.nth(2).locator("svg");
+    expect(await wideSvg.getAttribute("width")).toMatch(/^\d+(\.\d+)?$/);
+    const widths = await row.evaluate((element) => {
+      const content = element.querySelector<HTMLElement>(".message__content");
+      const svgs = element.querySelectorAll('[data-testid="mermaid-block"] svg');
+      return {
+        svg: svgs[2]?.getBoundingClientRect().width ?? 0,
+        content: content?.clientWidth ?? Infinity,
+      };
+    });
+    expect(widths.svg).toBeGreaterThan(widths.content);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("the system prompt tells the model to draw diagrams in mermaid", async () => {
   test.setTimeout(120_000);
   const userDataDir = await makeUserDataDir();
