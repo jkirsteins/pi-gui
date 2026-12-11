@@ -62,7 +62,7 @@ function harness() {
     tracker,
     optimisticCount: () => model.optimistic.length,
     pressSidebar: () => {
-      void runStateAction(
+      runStateAction(
         sidebarCollapsedRequest(
           {
             setSidebarCollapsed: (value) =>
@@ -70,10 +70,10 @@ function harness() {
           },
           !shown().sidebarCollapsed,
         ),
-      );
+      ).catch(() => undefined);
     },
     pressFolder: () => {
-      void runStateAction(
+      runStateAction(
         workspaceCollapsedRequest(
           {
             setWorkspaceCollapsed: (_id, value) =>
@@ -82,7 +82,7 @@ function harness() {
           "w1",
           !shown().collapsedWorkspaceIds.includes("w1"),
         ),
-      );
+      ).catch(() => undefined);
     },
     flush: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
   };

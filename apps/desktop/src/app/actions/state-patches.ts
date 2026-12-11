@@ -143,7 +143,8 @@ export function selectWorkspacePatch(workspaceId: string): StatePatch {
 }
 
 export function sidebarCollapsedPatch(collapsed: boolean): StatePatch {
-  return (state) => (state.sidebarCollapsed === collapsed ? state : { ...state, sidebarCollapsed: collapsed });
+  return (state) =>
+    state.sidebarCollapsed === collapsed ? state : { ...state, sidebarCollapsed: collapsed };
 }
 
 export function workspaceCollapsedPatch(workspaceId: string, collapsed: boolean): StatePatch {
@@ -161,5 +162,6 @@ export function workspaceCollapsedPatch(workspaceId: string, collapsed: boolean)
 }
 
 export function threadGroupingPatch(grouping: ThreadGrouping): StatePatch {
-  return (state) => (state.threadGrouping === grouping ? state : { ...state, threadGrouping: grouping });
+  return (state) =>
+    state.threadGrouping === grouping ? state : { ...state, threadGrouping: grouping };
 }

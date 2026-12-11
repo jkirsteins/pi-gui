@@ -11,7 +11,7 @@ import {
   scheduledOriginsByMessageId,
 } from "../../contracts/scheduled-tasks";
 import { updateSnapshot, useDesktopAppState } from "./desktop-app-state";
-import { useStateActionRunner } from "./actions/use-desktop-actions";
+import { logUnexpectedActionError, useStateActionRunner } from "./actions/use-desktop-actions";
 import { useNavigation } from "./actions/view-switch";
 import { WindowActionErrorAlert } from "./actions/window-action-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
@@ -801,9 +801,7 @@ export default function App() {
     }
     void updateSnapshot(setSnapshot, () =>
       api.setSessionModel(selectedWorkspace.id, selectedSession.id, provider, modelId),
-    ).catch((error: unknown) => {
-      console.error("[renderer] updateSnapshot failed", error);
-    });
+    ).catch(logUnexpectedActionError);
   };
 
   const handleSetSessionThinking = (level: string) => {

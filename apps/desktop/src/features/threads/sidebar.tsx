@@ -224,7 +224,11 @@ const ThreadListContext = createContext<
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
-      readonly answerQuickQuestion: (thread: ThreadListEntry, requestId: string, option: string) => void;
+      readonly answerQuickQuestion: (
+        thread: ThreadListEntry,
+        requestId: string,
+        option: string,
+      ) => void;
       readonly backlogWorkspaceIds: ReadonlySet<string>;
       readonly openBacklogTask: (workspaceId: string, taskId: string) => void;
       readonly selectedKey: string;
