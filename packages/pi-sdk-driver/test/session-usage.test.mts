@@ -296,7 +296,15 @@ await test("each limit carries the oldest reading of the last hour", async () =>
   const latest = driver.published.at(-1);
   const five = latest?.limits.find((limit) => limit.windowMinutes === 300);
   const week = latest?.limits.find((limit) => limit.windowMinutes === 10080);
-  assert.equal(five?.earlier, undefined);
-  assert.equal(week?.earlier?.reportedAt, new Date(base - 50 * 60_000).toISOString());
-  assert.ok(Math.abs((week?.earlier?.usedPercent ?? 0) - 96) < 1e-9);
+  assert.deepEqual(
+    latest?.limits.map((limit) => limit.windowMinutes),
+    [300, 10080],
+  );
+  assert.ok(five);
+  assert.ok(week);
+  assert.ok(Math.abs(five.usedPercent - 10) < 1e-9);
+  assert.ok(Math.abs(week.usedPercent - 99) < 1e-9);
+  assert.equal(five.earlier, undefined);
+  assert.equal(week.earlier?.reportedAt, new Date(base - 50 * 60_000).toISOString());
+  assert.ok(Math.abs((week.earlier?.usedPercent ?? 0) - 96) < 1e-9);
 });

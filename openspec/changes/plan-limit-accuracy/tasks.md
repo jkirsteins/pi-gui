@@ -46,3 +46,15 @@ All five findings are accepted. No scenario text and no Verified-by command chan
   - After the loop, assert `expect(weeklyRow).toHaveCount(1)` and `expect(weeklyRow.locator(".context-meter__value")).toHaveText(/^resets in (2 hr 59|3 hr 0) min$/)`. Remove the card-wide reset check. Keep the "Limit reached" and "At this pace" checks.
   - These checks fail on the reviewer's `1100% of weekly limit` mutant, because `toHaveText` with a string matches the whole text.
 - [x] R1.4 Run `pnpm build:shared && node --test packages/pi-sdk-driver/test/session-usage.test.mts`, `pnpm test:desktop-unit`, the core test above, `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm lint`, and fix what they report. Run the reviewer's mutants again: an extension that publishes the raw reading, and an extension without the empty-result guard. Each must fail its test. Also run the renderer mutant that adds 1000 to the reached percentage. It must fail the core test.
+
+## Review fix round 2
+
+The finding is accepted. Only the test changes. No product code, scenario text or Verified-by command changes.
+
+- [x] R2.1 Make the 5-hour limit required in the last-hour test (finding: `five?.earlier` is undefined when the 5-hour limit is missing, so the test passes when that limit is dropped). In `packages/pi-sdk-driver/test/session-usage.test.mts`, test `"each limit carries the oldest reading of the last hour"`, put these checks before the existing `earlier` checks:
+  - `assert.deepEqual(latest?.limits.map((limit) => limit.windowMinutes), [300, 10080]);`
+  - `assert.ok(five);` and `assert.ok(week);`
+  - `assert.ok(Math.abs(five.usedPercent - 10) < 1e-9);` and `assert.ok(Math.abs(week.usedPercent - 99) < 1e-9);`
+  - Change `assert.equal(five?.earlier, undefined)` to `assert.equal(five.earlier, undefined)`. Change the `week?.` accesses to `week.`.
+  - Keep the test name.
+- [x] R2.2 Run `pnpm build:shared && node --test packages/pi-sdk-driver/test/session-usage.test.mts` and `pnpm lint`. Then run the reviewer's mutant: the publish line drops the 5-hour window when another window is present. The test must fail. Restore the code and confirm the test passes again.
