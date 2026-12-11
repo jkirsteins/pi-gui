@@ -27,11 +27,14 @@ None.
 
 ## Impact
 
-- `apps/desktop/package.json`: new dependency `mermaid` (12.4.1).
-- `apps/desktop/src/features/conversation/message-markdown.tsx`: a remark plugin that marks closed mermaid fences, and a `pre` override that renders them with a new component.
-- New `apps/desktop/src/features/conversation/mermaid-block.tsx` and styles in `apps/desktop/src/styles/main.css`.
+- `apps/desktop/package.json` and `pnpm-lock.yaml`: new dependency `mermaid` (12.4.1) and its packages.
+- New `apps/desktop/src/features/conversation/mermaid-fences.ts`: the remark plugin that marks each mermaid fence closed or open.
+- `apps/desktop/src/features/conversation/message-markdown.tsx`: adds that plugin, and a `pre` override that renders closed fences with a new component.
+- New `apps/desktop/src/features/conversation/mermaid-block.tsx`: the component that renders a diagram.
+- `apps/desktop/src/styles/timeline.css`: styles for the diagram block, its toolbar and its error line. They include an override of the base `svg` rule in `base.css` (16 px by 16 px), so a diagram keeps its own size.
 - `apps/desktop/src/i18n/messages/en.ts`: three new strings.
 - `apps/desktop/electron/orchestration/orchestration-runtime.ts`: a `before_agent_start` handler that adds the prompt rule.
+- New tests: `apps/desktop/tests/core/mermaid-diagrams.spec.ts` (Electron) and `apps/desktop/tests/unit/mermaid-fences.spec.ts` (unit).
 - Affected files also include `.pi/task/review-log.md`, where this pull request records its review findings, as earlier pull requests did. It is not product behaviour and has no scenario.
 - The renderer build gains about 5 MB of lazy chunks. The startup chunk does not change.
 - Every surface that uses `MessageMarkdown` gets the rendering: assistant messages, user messages and question card tabs. This costs nothing extra and keeps one markdown path. A scenario covers each surface.

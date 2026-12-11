@@ -84,7 +84,7 @@ The SVG goes into the DOM with `dangerouslySetInnerHTML`. Mermaid's `strict` lev
 
 ### 6. Size
 
-`.message__mermaid-diagram` has `overflow-x: auto` and `max-width: 100%`. The SVG keeps the pixel width and height mermaid writes (decision 4 step 2). In spike 5, `useMaxWidth: false` gave fixed `width` and `height` attributes for every tested diagram type. Without it, mermaid writes `width="100%"` and the SVG shrinks a wide diagram until it is unreadable. The existing table scroller (`.message__table-scroll`) works the same way.
+The styles live in `apps/desktop/src/styles/timeline.css`, next to the other `.message__*` rules. `.message__mermaid-diagram` has `overflow-x: auto` and `max-width: 100%`. The rule `.message__mermaid-diagram svg` sets `width: auto`, `height: auto` and `max-width: none`. This overrides the base `svg` rule in `base.css`, which sizes every svg to 16 px by 16 px. The SVG keeps the pixel width and height mermaid writes (decision 4 step 2). In spike 5, `useMaxWidth: false` gave fixed `width` and `height` attributes for every tested diagram type. Without it, mermaid writes `width="100%"` and the SVG shrinks a wide diagram until it is unreadable. The existing table scroller (`.message__table-scroll`) works the same way.
 
 ### 7. The prompt rule
 
