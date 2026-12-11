@@ -49,6 +49,7 @@ import {
   type PiDesktopStateListener,
   type PiDesktopStatePush,
   type PiDesktopSelectedTranscriptListener,
+  type BaseSyncStatus,
   type TerminalDataEvent,
   type TerminalErrorEvent,
   type TerminalExitEvent,
@@ -734,6 +735,8 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly state: DesktopAppState;
       readonly result: NavigateSessionTreeResult;
     }>,
+  getBaseSync: (workspaceId: string, fetch: boolean) =>
+    ipcRenderer.invoke(desktopIpc.getBaseSync, workspaceId, fetch) as Promise<BaseSyncStatus | null>,
   listWorkspaceFiles: (workspaceId: string, options?: { readonly force?: boolean }) =>
     ipcRenderer.invoke(desktopIpc.listWorkspaceFiles, workspaceId, options) as Promise<string[]>,
   readWorkspaceFile: (workspaceId: string, filePath: string) =>
