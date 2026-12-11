@@ -101,6 +101,7 @@ async function setUp(t: TestContext, queuedStartGate: QueuedStartGate) {
     { workspaceId: "queue-workspace", path: cwd },
     { initialModel: { provider: "queue-test", modelId: "scripted" } },
   );
+  const firstRuntime = runtime;
 
   // The driver awaits listeners, so holding the first run's completion holds every event after
   // it: the app still sees that run as running, as it does when its events lag behind pi.
@@ -111,10 +112,15 @@ async function setUp(t: TestContext, queuedStartGate: QueuedStartGate) {
   });
   const events: SessionDriverEvent[] = [];
   let lastSnapshot: Extract<SessionDriverEvent, { type: "sessionUpdated" }>["snapshot"] | undefined;
+  const runWaiters: Array<{ runs: number; resolve: () => void }> = [];
   const unsubscribe = driver.subscribe(ref, async (event) => {
     events.push(event);
     if (event.type === "sessionUpdated") lastSnapshot = event.snapshot;
     if (holdCompletion && event.type === "runCompleted") await completionHeld;
+    if (event.type === "runCompleted") {
+      const seen = events.filter((entry) => entry.type === "runCompleted").length;
+      for (const waiter of runWaiters.filter((entry) => entry.runs <= seen)) waiter.resolve();
+    }
   });
   t.after(async () => {
     unsubscribe();
@@ -126,7 +132,7 @@ async function setUp(t: TestContext, queuedStartGate: QueuedStartGate) {
   return {
     driver,
     ref,
-    runtime: () => runtime,
+    runtime: () => firstRuntime,
     events,
     lastSnapshot: () => lastSnapshot,
     holdCompletion: () => {
@@ -150,17 +156,38 @@ async function setUp(t: TestContext, queuedStartGate: QueuedStartGate) {
         })),
       );
     },
-    async waitForRuns(runs: number) {
-      const deadline = Date.now() + 5_000;
-      while (count("runCompleted") < runs && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+    /** Resolves when `runCompleted` has been seen `runs` times in total, then waits for pi to idle. */
+    async nextRuns(runs: number) {
+      if (count("runCompleted") < runs) {
+        await new Promise<void>((resolve) => runWaiters.push({ runs, resolve }));
       }
-      await runtime.session.waitForIdle();
-      // Anything still on its way would show here.
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await firstRuntime.session.waitForIdle();
+    },
+    queuedIds: () => lastSnapshot?.queuedMessages?.map((message) => message.id) ?? [],
+    async newSession() {
+      const created = await driver.createSession(
+        { workspaceId: "queue-workspace-2", path: cwd },
+        { initialModel: { provider: "queue-test", modelId: "scripted" } },
+      );
+      return {
+        ref: created.ref,
+        queue: (...texts: string[]) => {
+          const now = new Date().toISOString();
+          return driver.replaceQueuedMessages(
+            created.ref,
+            texts.map((text) => ({
+              id: `${text}#0`,
+              mode: "followUp" as const,
+              text,
+              createdAt: now,
+              updatedAt: now,
+            })),
+          );
+        },
+      };
     },
     turns: () =>
-      runtime.session.messages.flatMap((message) =>
+      firstRuntime.session.messages.flatMap((message) =>
         message.role === "user"
           ? [
               typeof message.content === "string"
@@ -179,56 +206,162 @@ async function setUp(t: TestContext, queuedStartGate: QueuedStartGate) {
   };
 }
 
+interface GateRequest {
+  readonly sessionKey: string;
+  readonly messageId: string;
+  grant(): void;
+  readonly aborted: Promise<void>;
+}
+
 function controlledGate() {
-  const asked: Array<{ sessionKey: string; messageId: string }> = [];
-  const resolvers: Array<() => void> = [];
-  const aborted: boolean[] = [];
-  const released: number[] = [];
+  const requests: GateRequest[] = [];
+  const released: Array<{ sessionKey: string; messageId: string }> = [];
+  const askWaiters: Array<{ n: number; resolve: () => void }> = [];
+  const releaseWaiters: Array<{ n: number; resolve: () => void }> = [];
+  const wake = (waiters: typeof askWaiters, count: number) => {
+    for (const waiter of waiters.filter((entry) => entry.n <= count)) waiter.resolve();
+  };
+  const keyOf = (ref: { workspaceId: string; sessionId: string }) =>
+    `${ref.workspaceId}/${ref.sessionId}`;
   const gate: QueuedStartGate = {
     acquire: (request, signal) =>
       new Promise<void>((resolve, reject) => {
-        asked.push({
-          sessionKey: `${request.sessionRef.workspaceId}/${request.sessionRef.sessionId}`,
-          messageId: request.messageId,
+        let markAborted!: () => void;
+        const aborted = new Promise<void>((done) => {
+          markAborted = done;
         });
-        const index = aborted.push(false) - 1;
-        resolvers.push(resolve);
+        requests.push({
+          sessionKey: keyOf(request.sessionRef),
+          messageId: request.messageId,
+          grant: resolve,
+          aborted,
+        });
         signal.addEventListener("abort", () => {
-          aborted[index] = true;
+          markAborted();
           reject(new Error("aborted"));
         });
+        wake(askWaiters, requests.length);
       }),
-    release: () => {
-      released.push(1);
+    release: (sessionRef, messageId) => {
+      released.push({ sessionKey: keyOf(sessionRef), messageId });
+      wake(releaseWaiters, released.length);
     },
   };
-  return { gate, asked, resolvers, aborted, released };
+  return {
+    gate,
+    requests,
+    released,
+    /** Resolves when the gate has been asked `n` times in total. */
+    asked: (n: number) =>
+      requests.length >= n
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => askWaiters.push({ n, resolve })),
+    /** Resolves when `release` has been called `n` times in total. */
+    releasedTimes: (n: number) =>
+      released.length >= n
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => releaseWaiters.push({ n, resolve })),
+  };
 }
 
-const settle = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
+const keyOf = (ref: { workspaceId: string; sessionId: string }) =>
+  `${ref.workspaceId}/${ref.sessionId}`;
 
 await test("a queued message starts only after its slot is granted", async (t) => {
   const control = controlledGate();
   const app = await setUp(t, control.gate);
 
   await app.queue("Hello");
-  await settle();
-  assert.equal(control.asked.length, 1, "the gate is asked once");
-  assert.equal(control.asked[0]?.messageId, "Hello#0");
-  assert.equal(control.asked[0]?.sessionKey, `${app.ref.workspaceId}/${app.ref.sessionId}`);
-  assert.deepEqual(app.turns(), [], "nothing starts before the grant");
+  await control.asked(1);
+  assert.equal(control.requests[0]?.messageId, "Hello#0");
+  assert.equal(control.requests[0]?.sessionKey, keyOf(app.ref));
+  // The same queue again: a message started without a grant would be gone from it.
+  await app.queue("Hello");
+  assert.deepEqual(app.queuedIds(), ["Hello#0"], "nothing starts before the grant");
+  assert.deepEqual(app.turns(), []);
 
-  control.resolvers[0]?.();
-  await app.waitForRuns(1);
+  control.requests[0]?.grant();
+  await app.nextRuns(1);
   assert.deepEqual(app.turns(), ["Hello", "-"], "the message starts exactly once");
-  assert.equal(control.asked.length, 1);
 
   await app.queue("Later");
-  await settle();
-  assert.equal(control.asked.length, 2, "the next message asks again");
+  await control.asked(2);
   await app.queue();
-  await settle();
-  assert.equal(control.aborted[1], true, "the request is aborted when the queue empties");
+  await control.requests[1]?.aborted;
+  await app.queue("Barrier");
+  await control.asked(3);
+  assert.equal(control.requests[2]?.messageId, "Barrier#0", "the next ask is for the next message");
+  assert.equal(app.count("runCompleted"), 1);
   assert.deepEqual(app.turns(), ["Hello", "-"], "no turn starts");
-  assert.equal(control.asked.length, 2, "the gate is not asked again");
+});
+
+await test("a withdrawn queued-start request releases its grant", async (t) => {
+  const control = controlledGate();
+  const app = await setUp(t, control.gate);
+
+  await app.queue("First");
+  await control.asked(1);
+  await app.queue();
+  await control.requests[0]?.aborted;
+  await control.releasedTimes(1);
+  assert.deepEqual(control.released, [{ sessionKey: keyOf(app.ref), messageId: "First#0" }]);
+});
+
+await test("a queued start runs only the message it was granted for", async (t) => {
+  const control = controlledGate();
+  const app = await setUp(t, control.gate);
+
+  await app.queue("First", "Replacement");
+  await control.asked(1);
+  assert.equal(control.requests[0]?.messageId, "First#0");
+  await app.queue("Replacement");
+  control.requests[0]?.grant();
+  await control.asked(2);
+  assert.equal(control.requests[1]?.messageId, "Replacement#0");
+  assert.deepEqual(control.released, [{ sessionKey: keyOf(app.ref), messageId: "First#0" }]);
+  assert.equal(app.count("runCompleted"), 0, "nothing ran on First's grant");
+
+  control.requests[1]?.grant();
+  await app.nextRuns(1);
+  assert.deepEqual(app.turns(), ["Replacement", "-"]);
+});
+
+await test("an extension turn withdraws the pending queued-start request", async (t) => {
+  const control = controlledGate();
+  const app = await setUp(t, control.gate);
+
+  await app.queue("Later");
+  await control.asked(1);
+  await app
+    .runtime()
+    .session.sendCustomMessage(
+      { customType: "turn-gate-test", content: "An extension turn", display: true },
+      { triggerTurn: true },
+    );
+  await control.requests[0]?.aborted;
+  await control.releasedTimes(1);
+  await app.nextRuns(1);
+  assert.equal(app.turns().filter((turn) => turn === "Later").length, 1);
+  assert.deepEqual(control.released, [{ sessionKey: keyOf(app.ref), messageId: "Later#0" }]);
+
+  await app.queue("Barrier");
+  await control.asked(2);
+  assert.equal(control.requests[1]?.messageId, "Barrier#0");
+});
+
+await test("a closed session asks the gate no more", async (t) => {
+  const control = controlledGate();
+  const app = await setUp(t, control.gate);
+
+  await app.queue("First");
+  await control.asked(1);
+  await app.queue("First", "Second");
+  await app.driver.closeSession(app.ref);
+  await control.requests[0]?.aborted;
+
+  const other = await app.newSession();
+  await other.queue("Barrier");
+  await control.asked(2);
+  assert.equal(control.requests[1]?.messageId, "Barrier#0");
+  assert.equal(control.requests[1]?.sessionKey, keyOf(other.ref));
 });

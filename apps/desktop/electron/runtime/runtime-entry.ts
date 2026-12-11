@@ -69,7 +69,8 @@ startRuntimeHost({
         acquire: async (request, signal) => {
           await services.callMain("turnGate.acquire", [request], { signal });
         },
-        release: (sessionRef) => services.notifyMain("turnGate.release", [sessionRef]),
+        release: (sessionRef, messageId) =>
+          services.notifyMain("turnGate.release", [sessionRef, messageId]),
       },
       onTurnCaptureBoundary: async (boundary, signal) => {
         await services.callMain("turnCapture.boundary", [boundary], { signal });

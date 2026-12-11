@@ -22,7 +22,16 @@ export class LoadMonitor {
   constructor(private readonly options: LoadMonitorOptions) {}
 
   configure(settings: TurnSlotSettings): void {
+    const previous = this.settings;
     this.settings = settings;
+    if (
+      previous &&
+      (previous.resumeBelow !== settings.resumeBelow ||
+        previous.pauseAbove !== settings.pauseAbove ||
+        previous.resumeAfterSeconds !== settings.resumeAfterSeconds)
+    ) {
+      this.belowResumeSince = undefined;
+    }
     if (!settings.loadPauseEnabled) {
       if (this.handle !== undefined) {
         this.options.timers.clearInterval(this.handle);

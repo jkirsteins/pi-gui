@@ -2137,8 +2137,8 @@ export class DesktopAppStore {
     return this.turnGate.acquire(key, request.messageId, signal);
   }
 
-  releaseTurnSlot(sessionRef: SessionRef): void {
-    this.turnGate.release(sessionKey(sessionRef));
+  releaseTurnSlot(sessionRef: SessionRef, messageId: string): void {
+    this.turnGate.release(sessionKey(sessionRef), messageId);
   }
 
   /** True while an agent start for the thread waits at the turn gate. */

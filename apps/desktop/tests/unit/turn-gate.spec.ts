@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { DEFAULT_TURN_SLOT_SETTINGS, type TurnSlotSettings } from "../../contracts/desktop-state";
 import { LoadMonitor } from "../../electron/turn-gate/load-monitor";
 import { TurnGate } from "../../electron/turn-gate/turn-gate";
+import { formatLoadMark } from "../../src/features/settings/load-mark";
 
 function makeGate(settings: Partial<TurnSlotSettings>) {
   const running = new Set<string>();
@@ -62,15 +63,10 @@ test("the gate counts running turns without an open question and grants held sta
   await flush();
   expect(gate.waitReason("E")).toBe("slot");
 
-  running.delete("D");
-  gate.update();
-  await flush();
-  expect(granted).toEqual(["D", "D", "E"]);
-
+  // C's queued user message is granted at once and holds a slot before C runs, while E waits.
   gate.noteQueued("m1", "user");
-  const controller = new AbortController();
   let userGranted = false;
-  gate.acquire("C", "m1", controller.signal).then(
+  gate.acquire("C", "m1", new AbortController().signal).then(
     () => {
       userGranted = true;
     },
@@ -78,9 +74,62 @@ test("the gate counts running turns without an open question and grants held sta
   );
   await flush();
   expect(userGranted).toBe(true);
+  expect(gate.waitReason("E")).toBe("slot");
+
+  running.delete("D");
+  gate.update();
+  await flush();
+  expect(gate.waitReason("E")).toBe("slot");
+
   running.add("C");
   gate.update();
-  expect([...running].sort()).toEqual(["B", "C"]);
+  await flush();
+  expect(gate.waitReason("E")).toBe("slot");
+
+  running.delete("C");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["D", "D", "E"]);
+});
+
+test("a driver grant is released only by its own message", async () => {
+  const { gate, granted, request, flush } = makeGate({ cap: 1 });
+  gate.acquire("B", "m1", new AbortController().signal).then(
+    () => granted.push("B"),
+    () => undefined,
+  );
+  await flush();
+  expect(granted).toEqual(["B"]);
+  request("C");
+  expect(gate.waitReason("C")).toBe("slot");
+
+  gate.release("B", "other");
+  await flush();
+  expect(gate.waitReason("C")).toBe("slot");
+  gate.release("B", "m1");
+  await flush();
+  expect(granted).toEqual(["B", "C"]);
+});
+
+test("a user start passes an older held start of its thread", async () => {
+  const { gate, running, granted, request, flush } = makeGate({ cap: 1 });
+  running.add("A");
+  request("C");
+  expect(gate.waitReason("C")).toBe("slot");
+
+  gate.noteQueued("u1", "user");
+  gate.acquire("C", "u1", new AbortController().signal).then(
+    () => granted.push("user"),
+    () => undefined,
+  );
+  await flush();
+  expect(granted).toEqual(["user"]);
+  expect(gate.waitReason("C")).toBeUndefined();
+
+  running.add("C");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["user", "C"]);
 });
 
 test("high load holds scheduled runs, reviewers and babysitters only", async () => {
@@ -129,21 +178,29 @@ test("high load holds scheduled runs, reviewers and babysitters only", async () 
 
 test("the load turns high at once and normal only after the resume delay", () => {
   const calls: string[] = [];
-  let loadAverage = 0;
+  let loadAverage = 10;
   let now = 0;
-  const states: boolean[] = [];
+  let reads = 0;
+  let tick: (() => void) | undefined;
+  let high = false;
   const monitor = new LoadMonitor({
-    readLoad: () => ({ loadAverage, cores: 10 }),
+    readLoad: () => {
+      reads += 1;
+      return { loadAverage, cores: 10 };
+    },
     now: () => now,
     timers: {
-      setInterval: (_callback, ms) => {
+      setInterval: (callback, ms) => {
         calls.push(`set ${ms}`);
+        tick = callback;
         return "handle";
       },
       clearInterval: (handle) => calls.push(`clear ${String(handle)}`),
     },
     sampleEveryMs: 5000,
-    onChange: (high) => states.push(high),
+    onChange: (value) => {
+      high = value;
+    },
   });
   monitor.configure({
     ...DEFAULT_TURN_SLOT_SETTINGS,
@@ -152,6 +209,8 @@ test("the load turns high at once and normal only after the resume delay", () =>
     resumeBelow: 1.5,
     resumeAfterSeconds: 60,
   });
+  // The first reading is taken at once, before any interval fires.
+  expect(reads).toBe(1);
   expect(calls).toEqual(["set 5000"]);
 
   const readings: Array<[number, number]> = [
@@ -167,16 +226,50 @@ test("the load turns high at once and normal only after the resume delay", () =>
     [25, 120],
   ];
   const expected = [false, false, true, true, true, true, true, false, false, true];
-  const actual: boolean[] = [];
-  for (const [average, seconds] of readings) {
+  const actual = [high];
+  for (const [average, seconds] of readings.slice(1)) {
     loadAverage = average;
     now = seconds * 1000;
-    monitor.sample();
-    actual.push(states.at(-1) ?? false);
+    const before = reads;
+    tick?.();
+    expect(reads).toBe(before + 1);
+    actual.push(high);
   }
   expect(actual).toEqual(expected);
 
+  const readsBeforeOff = reads;
   monitor.configure({ ...DEFAULT_TURN_SLOT_SETTINGS, loadPauseEnabled: false });
   expect(calls).toEqual(["set 5000", "clear handle"]);
-  expect(states.at(-1)).toBe(false);
+  expect(high).toBe(false);
+  expect(reads).toBe(readsBeforeOff);
+});
+
+test("a changed Resume below starts the resume delay again", () => {
+  let high = false;
+  const monitor = new LoadMonitor({
+    readLoad: () => ({ loadAverage: 0, cores: 10 }),
+    now: () => 0,
+    timers: { setInterval: () => "handle", clearInterval: () => undefined },
+    sampleEveryMs: undefined,
+    onChange: (value) => {
+      high = value;
+    },
+  });
+  const settings = { ...DEFAULT_TURN_SLOT_SETTINGS, loadPauseEnabled: true };
+  monitor.configure(settings);
+  monitor.feed(2.5, 0);
+  monitor.feed(1.4, 5000);
+  expect(high).toBe(true);
+  monitor.configure({ ...settings, resumeBelow: 1.0 });
+  monitor.feed(0.9, 65_000);
+  expect(high).toBe(true);
+  monitor.feed(0.9, 125_000);
+  expect(high).toBe(false);
+});
+
+test("a load mark shows every decimal it has", () => {
+  expect(formatLoadMark(2)).toBe("2.0");
+  expect(formatLoadMark(1.5)).toBe("1.5");
+  expect(formatLoadMark(1.54)).toBe("1.54");
+  expect(formatLoadMark(0.125)).toBe("0.125");
 });

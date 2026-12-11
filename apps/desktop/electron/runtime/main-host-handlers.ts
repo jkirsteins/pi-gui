@@ -20,7 +20,7 @@ export function createMainHostHandlers(options: {
       request: { readonly sessionRef: SessionRef; readonly messageId: string },
       signal: AbortSignal,
     ): Promise<void>;
-    release(sessionRef: SessionRef): void;
+    release(sessionRef: SessionRef, messageId: string): void;
   };
   readonly views: () => DesktopExtensionViewOwner;
   readonly orchestration: OrchestrationRuntimeBridge;
@@ -44,7 +44,8 @@ export function createMainHostHandlers(options: {
       options.recordBoundary(boundary as TurnCaptureBoundary, signal),
     "turnGate.acquire": ([request], { signal }) =>
       options.turnGate.acquire(request as { sessionRef: SessionRef; messageId: string }, signal),
-    "turnGate.release": ([sessionRef]) => options.turnGate.release(sessionRef as SessionRef),
+    "turnGate.release": ([sessionRef, messageId]) =>
+      options.turnGate.release(sessionRef as SessionRef, messageId as string),
     openUrl: ([url]) => options.openUrl(url as string),
     "views.changed": ([runtime]) => options.views().replaceRuntime(runtime as never),
     "views.invalidated": ([target, generation]) =>

@@ -1162,7 +1162,7 @@ app
       openUrl: openMcpSignInUrl,
       turnGate: {
         acquire: (request, signal) => store.acquireTurnSlot(request, signal),
-        release: (sessionRef) => store.releaseTurnSlot(sessionRef),
+        release: (sessionRef, messageId) => store.releaseTurnSlot(sessionRef, messageId),
       },
       views: () => extensionViews,
       orchestration: orchestrationRuntimeBridge,

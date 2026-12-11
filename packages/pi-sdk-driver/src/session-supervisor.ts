@@ -229,8 +229,8 @@ export interface QueuedStartGate {
     request: { readonly sessionRef: SessionRef; readonly messageId: string },
     signal: AbortSignal,
   ): Promise<void>;
-  /** A granted start that did not start a turn. */
-  release(sessionRef: SessionRef): void;
+  /** A granted start that did not start a turn, or a withdrawn request that may have been granted. */
+  release(sessionRef: SessionRef, messageId: string): void;
 }
 
 export interface SyncWorkspaceResult {
@@ -1806,7 +1806,7 @@ export class SessionSupervisor {
    * waits for the person's next send or queue change, rather than retrying on its own.
    */
   private startQueuedMessageWhenIdle(record: ManagedSessionRecord): void {
-    if (record.queuedMessages.length === 0) return;
+    if (record.queuedMessages.length === 0 || record.closed) return;
     if (record.queuedStartScheduled) {
       record.queuedStartRecheck = true;
       return;
@@ -1821,20 +1821,23 @@ export class SessionSupervisor {
         let first: SessionQueuedMessage | undefined;
         let sent: Promise<void> | undefined;
         const gate = this.queuedStartGate;
+        let candidate: SessionQueuedMessage | undefined;
         let granted = false;
         if (gate) {
-          const candidate = this.nextQueuedStartCandidate(record);
+          candidate = this.nextQueuedStartCandidate(record);
           if (!candidate) return;
+          const asked = candidate;
           const controller = new AbortController();
           record.queuedStartWait = controller;
           try {
-            await gate.acquire(
-              { sessionRef: record.ref, messageId: candidate.id },
-              controller.signal,
-            );
+            await gate.acquire({ sessionRef: record.ref, messageId: asked.id }, controller.signal);
             granted = true;
           } catch (error) {
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted) {
+              // The grant may have been made before the withdrawal reached the gate.
+              gate.release(record.ref, asked.id);
+              return;
+            }
             console.warn(
               `[pi-sdk-driver] the queued start gate failed for ${sessionKey(record.ref)}:`,
               error,
@@ -1855,6 +1858,12 @@ export class SessionSupervisor {
           // is ahead of it.
           first = heldByPi(pending).find((message) => message.mode === "steer") ?? pending[0];
           if (!first) return false;
+          if (candidate && first.id !== candidate.id) {
+            // The grant was for another message; ask again for this one.
+            record.queuedStartRecheck = true;
+            first = undefined;
+            return false;
+          }
           const starting = first;
           record.queuedMessages = pending.filter((message) => message !== starting);
           // Shown in the transcript when pi starts it (see takeStartingQueuedMessage).
@@ -1872,7 +1881,7 @@ export class SessionSupervisor {
           sent.catch(() => undefined);
         });
         if (!first || !sent) {
-          if (granted) gate?.release(record.ref);
+          if (granted && candidate) gate?.release(record.ref, candidate.id);
           return;
         }
         const starting = first;
@@ -1880,7 +1889,7 @@ export class SessionSupervisor {
           await sent;
         } catch (error) {
           const neverStarted = record.startingQueuedMessage === starting;
-          if (neverStarted && granted) gate?.release(record.ref);
+          if (neverStarted && granted && candidate) gate?.release(record.ref, candidate.id);
           if (neverStarted && !record.closed) {
             // pi never took it: back to the front, and no more starts until the person acts.
             await this.changeQueue(record, () => {
@@ -1912,7 +1921,9 @@ export class SessionSupervisor {
 
   /** The message startQueuedMessageWhenIdle would start now, or undefined when none may start. */
   private nextQueuedStartCandidate(record: ManagedSessionRecord): SessionQueuedMessage | undefined {
-    if (record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) return undefined;
+    if (record.closed || record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) {
+      return undefined;
+    }
     if (record.reloadPending || record.reloadInFlight) {
       record.queuedStartRecheck = true;
       return undefined;
@@ -3312,6 +3323,8 @@ export class SessionSupervisor {
 
     switch (event.type) {
       case "agent_start":
+        // A turn that did not come through the gate (an extension's) withdraws a pending request.
+        this.abortQueuedStartWait(record);
         if (record.abortOnRunStart && record.session) {
           record.abortOnRunStart = false;
           record.session.abort().catch((error: unknown) => {

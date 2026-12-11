@@ -16,6 +16,8 @@ export interface TurnGateFacts {
 interface StartRequest {
   readonly key: string;
   readonly source: "main" | "driver";
+  /** The queued message a driver request asks for. */
+  readonly messageId?: string;
   readonly order: number;
   priority: Priority;
   readonly exempt: boolean;
@@ -34,7 +36,8 @@ export class TurnGate {
   private loadHigh = false;
   private nextOrder = 0;
   private requests: StartRequest[] = [];
-  private readonly reservations = new Set<string>();
+  /** Thread key -> the driver message of the grant, undefined for a main grant. */
+  private readonly reservations = new Map<string, string | undefined>();
   private reasons = new Map<string, TurnWaitReason>();
   private readonly starters = new Map<string, TurnStarter>();
 
@@ -63,7 +66,7 @@ export class TurnGate {
     }
     const starter = this.starters.get(messageId) ?? "agent";
     return new Promise<void>((resolve, reject) => {
-      const request = this.createRequest(key, "driver", starter, resolve, reject);
+      const request = this.createRequest(key, "driver", starter, resolve, reject, messageId);
       this.requests.push(request);
       signal.addEventListener(
         "abort",
@@ -85,7 +88,14 @@ export class TurnGate {
     });
   }
 
-  release(key: string): void {
+  /** Ends the thread's reservation; a driver grant is ended only by its own message. */
+  release(key: string, messageId?: string): void {
+    if (!this.reservations.has(key)) {
+      return;
+    }
+    if (messageId !== undefined && this.reservations.get(key) !== messageId) {
+      return;
+    }
     if (this.reservations.delete(key)) {
       this.walk();
       this.onChange();
@@ -102,6 +112,23 @@ export class TurnGate {
     }
     this.walk();
     this.onChange();
+  }
+
+  /** Rejects the thread's waiting main starts; driver requests withdraw themselves. */
+  withdraw(key: string): boolean {
+    const own = this.requests.filter((request) => request.key === key && request.source === "main");
+    if (own.length === 0) {
+      return false;
+    }
+    this.requests = this.requests.filter((request) => !own.includes(request));
+    for (const request of own) {
+      const error = new Error("The thread was stopped before its turn started.");
+      error.name = "TurnStartWithdrawn";
+      request.reject(error);
+    }
+    this.walk();
+    this.onChange();
+    return true;
   }
 
   noteQueued(messageId: string, starter: TurnStarter): void {
@@ -153,6 +180,7 @@ export class TurnGate {
     starter: TurnStarter,
     resolve: () => void,
     reject: (error: Error) => void,
+    messageId?: string,
   ): StartRequest {
     const priority: Priority =
       starter === "user"
@@ -168,11 +196,12 @@ export class TurnGate {
       exempt: this.facts.isViewed(key),
       resolve,
       reject,
+      ...(messageId !== undefined ? { messageId } : {}),
     };
   }
 
   private used(): number {
-    const keys = new Set<string>(this.reservations);
+    const keys = new Set<string>(this.reservations.keys());
     for (const key of this.facts.runningKeys()) {
       if (!this.facts.hasOpenDialog(key)) {
         keys.add(key);
@@ -186,7 +215,7 @@ export class TurnGate {
       this.reasons = new Map();
       return;
     }
-    for (const key of [...this.reservations]) {
+    for (const key of [...this.reservations.keys()]) {
       if (this.facts.isRunning(key)) {
         this.reservations.delete(key);
       }
@@ -195,7 +224,8 @@ export class TurnGate {
     const seen = new Set<string>();
     let used = this.used();
     for (const request of [...this.requests].sort((a, b) => a.order - b.order)) {
-      if (seen.has(request.key)) {
+      // Later requests of a thread wait behind its first, except the user's own start.
+      if (seen.has(request.key) && request.priority !== "user") {
         continue;
       }
       seen.add(request.key);
@@ -215,7 +245,8 @@ export class TurnGate {
       }
       if (request.priority === "user" || !this.settings.capEnabled || used < this.settings.cap) {
         this.requests = this.requests.filter((candidate) => candidate !== request);
-        this.reservations.add(request.key);
+        this.reservations.set(request.key, request.messageId);
+        reasons.delete(request.key);
         used += 1;
         request.resolve();
         continue;
