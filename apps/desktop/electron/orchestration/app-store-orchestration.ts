@@ -152,6 +152,8 @@ interface OrchestrationOwnerHost {
   ): Promise<DesktopAppState>;
   /** True while an agent start for the thread waits at the turn gate. */
   turnStartPending(sessionRef: SessionRef): boolean;
+  /** Drops the thread's agent starts that wait at the turn gate; true when there were any. */
+  withdrawTurnStart(sessionRef: SessionRef): boolean;
   /** Sends or queues text without touching the receiving thread's draft or queue edit. */
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
@@ -608,6 +610,8 @@ async function cancelChildRun(
   if (!child.childSessionId) {
     return;
   }
+  // A start still waiting at the turn gate is not in the driver, so it is dropped here.
+  store.withdrawTurnStart(childSessionRef(child));
   await store.driver.cancelCurrentRun(childSessionRef(child)).catch(() => undefined);
 }
 

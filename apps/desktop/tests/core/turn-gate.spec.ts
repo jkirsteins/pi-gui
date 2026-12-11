@@ -901,3 +901,46 @@ test("archiving a paused scheduled run records no run", async () => {
     await rig.close();
   }
 });
+
+test("stopping a parent drops its child's start waiting at the gate", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const brief = "A brief that must not run";
+  const rig = await startRig(
+    (request) => {
+      if (firstUser(request) === "Ask A") return held(releaseA.promise, "Reply A");
+      if (lastUser(request) === "After stop") return { text: "After stop reply" };
+      if (firstUser(request) === brief) return { text: "Unexpected run" };
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const created = await tool(rig, "create_child_thread", a, { prompt: brief });
+    expect(created.details?.deliveryStatus).toBe("waiting");
+    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const ref = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
+    expect(await turnWaitOf(rig, ref)).toBe("slot");
+
+    // The window's Stop stops the selected thread.
+    await select(rig, a);
+    await rig.window.evaluate(async () => {
+      await globalThis.window.piApp?.cancelCurrentRun();
+    });
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+    await expect.poll(() => turnWaitOf(rig, ref)).toBeUndefined();
+
+    await userSend(rig, ref, "After stop");
+    await expect
+      .poll(async () => (await messagesOf(rig, ref, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("After stop reply");
+    await expect.poll(() => statusOf(rig, ref)).toBe("idle");
+    expect(await messagesOf(rig, ref, "user")).toEqual(["After stop"]);
+  } finally {
+    releaseA.resolve();
+    await rig.close();
+  }
+});

@@ -73,6 +73,7 @@ function fixture(options: FixtureOptions = {}) {
         archivedAt.set(ref.sessionId, timestamp);
       }),
     turnStartPending: () => false,
+    withdrawTurnStart: () => false,
     getQueuedComposerMessages: () =>
       Array.from({ length: options.queuedMessages ?? 0 }, (_, index) => ({ id: `q${index}` })),
     transcriptFor: () => options.transcript ?? workerReply,

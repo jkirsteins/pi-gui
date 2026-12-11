@@ -891,6 +891,7 @@ export class DesktopAppStore {
       deliverBackgroundInstruction: (sessionRef, text, options) =>
         this.conversationOwner.deliverBackgroundInstruction(sessionRef, text, options),
       turnStartPending: (sessionRef) => this.turnStartPending(sessionRef),
+      withdrawTurnStart: (sessionRef) => this.turnGate.withdraw(sessionKey(sessionRef)),
     });
 
     this.scheduledTaskOwner = createScheduledTaskOwner({
