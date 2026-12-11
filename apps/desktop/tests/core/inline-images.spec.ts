@@ -16,7 +16,6 @@ import {
   writeSolidPng,
   writeTextFile,
 } from "../helpers/electron-app";
-import { appendMessagesToSessionFile, sessionFilePathFromCatalog } from "../helpers/session-file";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -35,40 +34,6 @@ async function imageFolder(): Promise<string> {
   return dir;
 }
 
-/** Seeds one assistant message into a fresh thread and relaunches on it. */
-async function launchWithAssistantMessage(
-  name: string,
-  assistantText: string,
-): Promise<{ harness: Harness; window: Page; sessionRef: SessionRef }> {
-  const userDataDir = await makeUserDataDir();
-  const workspacePath = await makeWorkspace(name);
-  const firstRun = await launchDesktop(userDataDir, {
-    initialWorkspaces: [workspacePath],
-    testMode: "background",
-  });
-  let workspaceId = "";
-  let sessionId = "";
-  try {
-    const window = await firstRun.firstWindow();
-    await waitForWorkspaceByPath(window, workspacePath);
-    await createNamedThread(window, "Inline images thread");
-    const state = await getDesktopState(window);
-    workspaceId = state.selectedWorkspaceId;
-    sessionId = state.selectedSessionId;
-  } finally {
-    await firstRun.close();
-  }
-  const sessionFilePath = await sessionFilePathFromCatalog(userDataDir, { workspaceId, sessionId });
-  await appendMessagesToSessionFile(sessionFilePath, [
-    { role: "user", text: "Show me the screenshots." },
-    { role: "assistant", text: assistantText },
-  ]);
-  const harness = await launchDesktop(userDataDir, { testMode: "background" });
-  const window = await harness.firstWindow();
-  await waitForWorkspaceByPath(window, workspacePath);
-  return { harness, window, sessionRef: { workspaceId, sessionId } };
-}
-
 /** Asks the way `ask_user` does: a select whose context sits below the title's first line. */
 async function askSelect(harness: Harness, sessionRef: SessionRef, context: string) {
   await emitTestSessionEvent(harness, {
@@ -84,7 +49,7 @@ async function askSelect(harness: Harness, sessionRef: SessionRef, context: stri
   });
 }
 
-/** Launches on a fresh thread with nothing seeded. */
+/** Launches on a fresh thread with nothing seeded. Closes the app if setup fails. */
 async function launchOnFreshThread(
   name: string,
 ): Promise<{ harness: Harness; window: Page; sessionRef: SessionRef }> {
@@ -93,15 +58,39 @@ async function launchOnFreshThread(
     initialWorkspaces: [workspacePath],
     testMode: "background",
   });
-  const window = await harness.firstWindow();
-  await waitForWorkspaceByPath(window, workspacePath);
-  await createNamedThread(window, "Inline images thread");
-  const state = await getDesktopState(window);
-  return {
-    harness,
-    window,
-    sessionRef: { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId },
-  };
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Inline images thread");
+    const state = await getDesktopState(window);
+    return {
+      harness,
+      window,
+      sessionRef: { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId },
+    };
+  } catch (error) {
+    // A launched app left open hangs the worker's teardown.
+    await harness.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Launches on a fresh thread and adds one finished assistant message to it. */
+async function launchWithAssistantMessage(
+  name: string,
+  assistantText: string,
+): Promise<{ harness: Harness; window: Page; sessionRef: SessionRef }> {
+  const launched = await launchOnFreshThread(name);
+  try {
+    await seedTranscriptMessages(launched.harness, launched.window, {
+      count: 1,
+      textFactory: () => assistantText,
+    });
+    return launched;
+  } catch (error) {
+    await launched.harness.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 const naturalWidth = (image: ReturnType<Page["locator"]>) =>
