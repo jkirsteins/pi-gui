@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import {
   designSummary,
@@ -49,17 +59,64 @@ export function saveApprovedCopy(
   change: string,
   texts: Map<string, string> = readSpecTexts(root, change),
 ): void {
-  const staging = join(taskDir(root), "approved-next");
-  rmSync(staging, { recursive: true, force: true });
+  const { next, target, prev } = copyFolders(root);
+  rmSync(next, { recursive: true, force: true });
   for (const [key, text] of texts) {
-    const path = join(staging, change, "specs", key);
+    const path = join(next, change, "specs", key);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   }
-  mkdirSync(join(staging, change, "specs"), { recursive: true });
-  const target = join(taskDir(root), "approved");
-  rmSync(target, { recursive: true, force: true });
-  renameSync(staging, target);
+  mkdirSync(join(next, change, "specs"), { recursive: true });
+  // The old copy is only ever renamed here: a failed delete could leave half of it.
+  rmSync(prev, { recursive: true, force: true });
+  if (existsSync(target)) renameSync(target, prev);
+  try {
+    renameSync(next, target);
+  } catch (error) {
+    if (existsSync(prev)) renameSync(prev, target);
+    throw error;
+  }
+}
+
+/** Undoes the last saveApprovedCopy, when the approval it belonged to could not be recorded. */
+export function restoreApprovedCopy(root: string): void {
+  const { next, target, prev } = copyFolders(root);
+  rmSync(next, { recursive: true, force: true });
+  if (existsSync(target)) renameSync(target, next);
+  if (existsSync(prev)) renameSync(prev, target);
+}
+
+function copyFolders(root: string) {
+  return {
+    next: join(taskDir(root), "approved-next"),
+    target: join(taskDir(root), "approved"),
+    prev: join(taskDir(root), "approved-prev"),
+  };
+}
+
+/**
+ * Copies every `.md` file of the change, read through any link, into a temp folder laid out like a
+ * checkout, so the design check, the card and the saved copy all read one version of it.
+ */
+export function snapshotChange(root: string, change: string): string {
+  const snapshot = mkdtempSync(join(tmpdir(), "pi-lifecycle-shown-"));
+  const source = changeDir(root, change);
+  const into = changeDir(snapshot, change);
+  const walk = (dir: string): void => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith(".md")) {
+        const out = join(into, relative(source, path));
+        mkdirSync(dirname(out), { recursive: true });
+        writeFileSync(out, readFileSync(path, "utf8"));
+      }
+    }
+  };
+  walk(source);
+  mkdirSync(into, { recursive: true });
+  return snapshot;
 }
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -274,11 +331,11 @@ export function designChanges(
   root: string,
   change: string,
   reason: string | undefined,
+  current: string = changeDir(root, change),
 ): { message: string; tab: DesignTab } | undefined {
   const approved = approvedCopyDir(root, change);
   if (!existsSync(join(approved, "specs"))) return undefined;
-  const dir = changeDir(root, change);
-  const compared = compare(approved, dir);
+  const compared = compare(approved, current);
   const head = [
     ...(reason ? ["**Why it changes**", reason] : []),
     "**What changed since you approved it**",
@@ -291,7 +348,7 @@ export function designChanges(
       : [{ title: "What changed", markdown: NOTHING, items: [] as Item[] }]),
   ];
   return {
-    message: `${head}\n\n${designSummary(dir, change)}`,
+    message: `${head}\n\n${designSummary(current, change)}`,
     tab: {
       label: "Changes",
       markdown: head,

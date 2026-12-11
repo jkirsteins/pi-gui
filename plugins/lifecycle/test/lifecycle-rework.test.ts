@@ -12,7 +12,7 @@ import {
 import { join } from "node:path";
 import { test } from "node:test";
 import { designSummary, designTabs } from "../src/ask.ts";
-import { harness, type Options } from "./support/harness.ts";
+import { harness, PASS, type Options } from "./support/harness.ts";
 
 const GREETING = (extra = "") => `## ADDED Requirements
 
@@ -62,6 +62,10 @@ test("going back to design after approval needs a reason and keeps the approved 
   assert.equal(h.state()?.stage, "build");
   const refused = await h.call("set_stage", { stage: "design" });
   assert.match(refused, /"reason"/);
+  assert.equal(h.state()?.stage, "build");
+  assert.ok(h.state()?.approvedSpec);
+  const toDiscuss = await h.call("set_stage", { stage: "discuss" });
+  assert.match(toDiscuss, /"reason"/);
   assert.equal(h.state()?.stage, "build");
   assert.ok(h.state()?.approvedSpec);
 
@@ -152,12 +156,31 @@ test("a re-approval asks with the reason and the changes before the usual tabs",
 
 test("the approved copy holds the text the card showed", async () => {
   let onConfirm = () => true;
-  const h = setup({ "linked/greeting.md": GREETING() }, { confirm: () => onConfirm() });
+  let onGate = () => {};
+  const h = setup(
+    { "linked/greeting.md": GREETING() },
+    {
+      confirm: () => onConfirm(),
+      gate: () => {
+        onGate();
+        return PASS;
+      },
+    },
+  );
   const spec = join(h.root, "openspec/changes/greeting/specs/greeting/spec.md");
+  const target = join(h.root, "linked/greeting.md");
   rmSync(spec);
-  symlinkSync(join(h.root, "linked/greeting.md"), spec);
+  symlinkSync(target, spec);
   await h.call("set_stage", { stage: "build" });
   assert.equal(h.state()?.stage, "build");
+  const specsTab = (index: number) =>
+    (h.asked.at(index)!.options as { tabs: ReturnType<typeof designTabs> }).tabs.find((tab) =>
+      tab.label.startsWith("Specs"),
+    );
+  assert.ok(specsTab(0)?.markdown.includes("The system SHALL greet."));
+  assert.ok(
+    readFileSync(copy(h.root, "greeting/spec.md"), "utf8").includes("The system SHALL greet."),
+  );
   writeFileSync(join(h.root, "linked/greeting.md"), `${GREETING()}\nA later line.\n`);
   assert.equal(lstatSync(copy(h.root, "greeting/spec.md")).isSymbolicLink(), false);
   assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
@@ -176,6 +199,25 @@ test("the approved copy holds the text the card showed", async () => {
   assert.equal(h.state()?.reworkReason, "Retire legacy");
   assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
   assert.equal(existsSync(copy(h.root, "legacy/spec.md")), false);
+
+  writeFileSync(target, GREETING());
+  const shout = GREETING().replace("The system SHALL greet.", "The system SHALL shout.");
+  onGate = () => writeFileSync(target, shout);
+  onConfirm = () => {
+    writeFileSync(target, GREETING());
+    return true;
+  };
+  await h.call("set_stage", { stage: "build" });
+  assert.ok(specsTab(-1)?.markdown.includes("The system SHALL greet."));
+  assert.ok(!specsTab(-1)?.markdown.includes("shout"));
+  assert.equal(h.state()?.stage, "build");
+  assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
+
+  await h.call("set_stage", { stage: "design", reason: "Try a shout" });
+  onConfirm = () => true;
+  const shouted = await h.call("set_stage", { stage: "build" });
+  assert.match(shouted, /The specs changed while the design was being approved/);
+  assert.equal(h.state()?.stage, "design");
 });
 
 test("a failed save of the approved copy keeps the task in design with its previous copy", async () => {
@@ -198,5 +240,72 @@ test("a failed save of the approved copy keeps the task in design with its previ
     assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
   } finally {
     chmodSync(locked, 0o700);
+  }
+
+  const two = setup({ "openspec/changes/greeting/specs/farewell/spec.md": FAREWELL });
+  await two.call("set_stage", { stage: "build" });
+  await two.call("set_stage", { stage: "design", reason: "Reword greeting" });
+  two.write(
+    "openspec/changes/greeting/specs/greeting/spec.md",
+    GREETING().replace("greet.", "greet warmly."),
+  );
+  const stale = join(two.root, ".pi", "task", "approved-prev", "locked");
+  mkdirSync(stale, { recursive: true });
+  writeFileSync(join(stale, "f"), "x");
+  chmodSync(stale, 0o500);
+  try {
+    const reply = await two.call("set_stage", { stage: "build" });
+    assert.match(reply, /The approved copy of the specs could not be saved/);
+    assert.equal(two.state()?.stage, "design");
+    assert.equal(two.state()?.reworkReason, "Reword greeting");
+    assert.equal(readFileSync(copy(two.root, "greeting/spec.md"), "utf8"), GREETING());
+    assert.equal(readFileSync(copy(two.root, "farewell/spec.md"), "utf8"), FAREWELL);
+  } finally {
+    chmodSync(stale, 0o700);
+  }
+
+  let onConfirm = () => true;
+  const three = setup({}, { confirm: () => onConfirm() });
+  await three.call("set_stage", { stage: "build" });
+  await three.call("set_stage", { stage: "design", reason: "Reword greeting" });
+  three.write(
+    "openspec/changes/greeting/specs/greeting/spec.md",
+    GREETING().replace("greet.", "greet warmly."),
+  );
+  const stateFile = join(three.root, ".pi", "task", "state.json");
+  onConfirm = () => {
+    chmodSync(stateFile, 0o400);
+    return true;
+  };
+  let reply: string;
+  try {
+    reply = await three.call("set_stage", { stage: "build" });
+  } finally {
+    chmodSync(stateFile, 0o600);
+  }
+  assert.match(reply, /The task state could not be written/);
+  assert.match(reply, /The earlier approved copy was put back\./);
+  assert.equal(three.state()?.stage, "design");
+  assert.equal(three.state()?.reworkReason, "Reword greeting");
+  assert.equal(readFileSync(copy(three.root, "greeting/spec.md"), "utf8"), GREETING());
+});
+
+test("a locked file in the previous copy does not block the next approval", async () => {
+  const h = setup({ "openspec/changes/greeting/specs/farewell/spec.md": FAREWELL });
+  await h.call("set_stage", { stage: "build" });
+  const lockedNow = copy(h.root, "farewell");
+  const lockedLater = join(h.root, ".pi", "task", "approved-prev", "greeting", "specs", "farewell");
+  chmodSync(lockedNow, 0o500);
+  try {
+    await h.call("set_stage", { stage: "design", reason: "Reword greeting" });
+    h.write(
+      "openspec/changes/greeting/specs/greeting/spec.md",
+      GREETING().replace("greet.", "greet warmly."),
+    );
+    await h.call("set_stage", { stage: "build" });
+    assert.equal(h.state()?.stage, "build");
+    assert.match(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), /greet warmly/);
+  } finally {
+    for (const path of [lockedNow, lockedLater]) if (existsSync(path)) chmodSync(path, 0o700);
   }
 });
