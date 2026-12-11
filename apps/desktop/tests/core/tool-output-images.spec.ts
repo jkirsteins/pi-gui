@@ -9,6 +9,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  solidPng,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 
@@ -136,7 +137,11 @@ test("the image viewer steps through a tool row's images", async () => {
       output: {
         content: [
           { type: "image", data: PNG_BASE64, mimeType: "image/png" },
-          { type: "image", data: PNG_BASE64, mimeType: "image/png" },
+          {
+            type: "image",
+            data: solidPng(8, 8, [40, 80, 200]).toString("base64"),
+            mimeType: "image/png",
+          },
         ],
       },
     });
@@ -151,7 +156,17 @@ test("the image viewer steps through a tool row's images", async () => {
     await expect(viewer.getByRole("button", { name: "Previous image" })).toBeDisabled();
     await window.keyboard.press("ArrowRight");
     await expect(name).toHaveText("read image 2");
-    await expect(viewer.getByRole("img", { name: "read image 2" })).toBeVisible();
+    const shown = viewer.getByRole("img", { name: "read image 2" });
+    await expect(shown).toBeVisible();
+    const secondSrc = await tool
+      .getByRole("button", { name: "View read image 2" })
+      .locator("img")
+      .getAttribute("src");
+    expect(secondSrc).toBeTruthy();
+    await expect(shown).toHaveAttribute("src", secondSrc ?? "");
+    await expect
+      .poll(() => shown.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
+      .toBe(8);
     await expect(viewer.getByRole("button", { name: "Next image" })).toBeDisabled();
   } finally {
     await harness.close();

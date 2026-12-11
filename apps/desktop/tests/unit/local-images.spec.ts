@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, open, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { localImageUrl } from "../../contracts/local-images";
-import { localImageResponse } from "../../electron/conversation/local-images";
+import { localImageName, localImageSource, localImageUrl } from "../../contracts/local-images";
+import { localImagePath, localImageResponse } from "../../electron/conversation/local-images";
 
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -64,4 +65,69 @@ test("main serves a local file only when it is an image", async () => {
     expect(body.includes(PNG), source).toBe(false);
     expect(body.toString()).toBe("Not found");
   }
+
+  if (process.platform !== "win32") {
+    const pipe = path.join(dir, "pipe.png");
+    execFileSync("mkfifo", [pipe]);
+    const pipeResponse = await localImageResponse(localImageUrl(pipe));
+    expect(pipeResponse.status).toBe(404);
+    expect(await pipeResponse.text()).toBe("Not found");
+
+    const huge = path.join(dir, "huge.png");
+    const handle = await open(huge, "w");
+    await handle.write(PNG.subarray(0, 8));
+    await handle.truncate(3 * 1024 ** 3);
+    await handle.close();
+    const hugeResponse = await localImageResponse(localImageUrl(huge));
+    expect(hugeResponse.status).toBe(200);
+    expect(hugeResponse.headers.get("content-type")).toBe("image/png");
+    const reader = hugeResponse.body!.getReader();
+    const first = await reader.read();
+    expect(Buffer.from(first.value!).subarray(0, 8).equals(PNG.subarray(0, 8))).toBe(true);
+    await reader.cancel();
+  }
+});
+
+test("local image sources map to local paths and names", () => {
+  for (const source of ["/a.png", "file:///a.png", "C:/a.png", "C:\\a.png"]) {
+    expect(localImageSource(source), source).toBe(source);
+  }
+  for (const source of [
+    "//srv/a.png",
+    "\\\\srv\\a.png",
+    "/\\srv\\a.png",
+    "http://h/a.png",
+    "rel/a.png",
+  ]) {
+    expect(localImageSource(source), source).toBeNull();
+  }
+
+  const win: Array<[string, string | null]> = [
+    ["C:/Users/a.png", "C:\\Users\\a.png"],
+    ["file:///C:/Users/a.png", "C:\\Users\\a.png"],
+    ["file://localhost/C:/a.png", "C:\\a.png"],
+    ["file://srv/share/a.png", null],
+    ["/%2Fsrv/a.png", null],
+    ["/\\srv\\a.png", null],
+    ["\\\\?\\C:\\a.png", null],
+    ["/a.png", null],
+  ];
+  for (const [source, expected] of win) {
+    expect(localImagePath(source, "win32"), source).toBe(expected);
+  }
+  const posix: Array<[string, string | null]> = [
+    ["/tmp/a%20b.png", "/tmp/a b.png"],
+    ["file:///tmp/a%20b.png", "/tmp/a b.png"],
+    ["file://localhost/tmp/a.png", "/tmp/a.png"],
+    ["file://srv/a.png", null],
+    ["/%2Fsrv/a.png", null],
+  ];
+  for (const [source, expected] of posix) {
+    expect(localImagePath(source, "posix"), source).toBe(expected);
+  }
+
+  expect(localImageName("file:///tmp/Mockup%20%231.png")).toBe("Mockup #1.png");
+  expect(localImageName("/tmp/a%3Fb.png")).toBe("a?b.png");
+  expect(localImageName("/tmp/a#b.png")).toBe("a#b.png");
+  expect(localImageName("C:\\shots\\one.png")).toBe("one.png");
 });

@@ -131,9 +131,13 @@ export const MessageMarkdown = memo(function MessageMarkdown({
     readonly startIndex: number;
   } | null>(null);
   const openImage = useCallback((button: HTMLElement) => {
+    // Only loaded images join the group: one still loading may yet fail and become a fallback.
     const buttons = Array.from(
       rootRef.current?.querySelectorAll<HTMLElement>("[data-testid=inline-image]") ?? [],
-    );
+    ).filter((element) => {
+      const image = element.querySelector("img");
+      return element === button || (image !== null && image.complete && image.naturalWidth > 0);
+    });
     openerRef.current = button;
     setViewer({
       images: buttons.map((element) => ({

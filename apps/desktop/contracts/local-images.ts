@@ -1,11 +1,13 @@
 export const LOCAL_IMAGE_SCHEME = "pi-gui-local-image";
 
-/** The markdown image source when it names a local file: an absolute path or a file URL. */
+/**
+ * The markdown image source when it names a local file: a path with one leading slash, a
+ * Windows drive path, or a file URL. Network forms such as `//host` or `\\host` are not local.
+ */
 export function localImageSource(src: string): string | null {
-  if (src.startsWith("//")) {
-    return null;
-  }
-  return src.startsWith("/") || src.toLowerCase().startsWith("file://") ? src : null;
+  return /^\/(?![/\\])/.test(src) || /^[A-Za-z]:[/\\]/.test(src) || /^file:\/\//i.test(src)
+    ? src
+    : null;
 }
 
 /** The URL main serves a local markdown image on. `source` is the src as markdown gives it. */
@@ -28,7 +30,13 @@ export function localImageDisplaySource(source: string): string {
 
 /** The file name the viewer shows for a local markdown image source. */
 export function localImageName(source: string): string {
-  const decoded = decodeOrRaw(source).replace(/^file:\/\//i, "");
-  const withoutQuery = decoded.split(/[?#]/)[0] ?? decoded;
-  return withoutQuery.slice(withoutQuery.lastIndexOf("/") + 1);
+  let name = decodeOrRaw(source);
+  if (/^file:\/\//i.test(source)) {
+    try {
+      name = decodeOrRaw(new URL(source).pathname);
+    } catch {
+      name = source;
+    }
+  }
+  return name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
 }

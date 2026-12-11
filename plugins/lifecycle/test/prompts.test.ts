@@ -212,7 +212,11 @@ test("ask guidance tells agents to embed screenshots as local markdown images", 
     assert.match(text, /embed[^.]*in (this|the) context( itself)?/);
     assert.match(text, /Do not point the user to a folder/);
     assert.match(text, /do not refer to images earlier in the thread/);
-    assert.match(text, /angle brackets/);
+    assert.match(text, /[Ww]rap a path that has spaces in angle brackets/);
+    assert.ok(
+      text.includes("![alt](</path/with space.png>)"),
+      "missing the angle-bracketed example with a space",
+    );
   }
 });
 

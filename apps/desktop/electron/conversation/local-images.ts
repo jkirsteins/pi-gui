@@ -1,7 +1,10 @@
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
+import { Readable } from "node:stream";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { LOCAL_IMAGE_SCHEME } from "../../contracts/local-images";
+import { LOCAL_IMAGE_SCHEME, localImageSource } from "../../contracts/local-images";
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
 
@@ -26,18 +29,33 @@ function sniffImageType(bytes: Uint8Array): string | null {
   return null;
 }
 
-function sourceToPath(source: string): string | null {
+/**
+ * The local file path a markdown image source names, or null. Refuses every network form
+ * (UNC, `\\\\?\\`, `//host`, `file://host/`) before any file system access.
+ */
+export function localImagePath(
+  source: string,
+  platform: "posix" | "win32" = process.platform === "win32" ? "win32" : "posix",
+): string | null {
   try {
-    if (source.toLowerCase().startsWith("file://")) {
-      return fileURLToPath(source);
+    let p: string;
+    if (/^file:\/\//i.test(source)) {
+      const url = new URL(source);
+      if (url.hostname !== "" && url.hostname !== "localhost") return null;
+      p = fileURLToPath(url, { windows: platform === "win32" });
+    } else if (localImageSource(source) !== null) {
+      p = decodeURIComponent(source);
+    } else {
+      return null;
     }
-    if (source.startsWith("/") && !source.startsWith("//")) {
-      return decodeURIComponent(source);
-    }
+    if (/^[/\\]{2}/.test(p)) return null;
+    const paths = path[platform];
+    if (!paths.isAbsolute(p)) return null;
+    if (platform === "win32" && !/^[A-Za-z]:[/\\]/.test(p)) return null;
+    return paths.normalize(p);
   } catch {
     return null;
   }
-  return null;
 }
 
 export async function localImageResponse(requestUrl: string): Promise<Response> {
@@ -51,24 +69,29 @@ export async function localImageResponse(requestUrl: string): Promise<Response> 
   } catch {
     return notFound();
   }
-  const filePath = sourceToPath(source);
-  if (!filePath || !path.isAbsolute(filePath)) {
+  const filePath = localImagePath(source);
+  if (!filePath || !IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
     return notFound();
   }
-  if (!IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
-    return notFound();
-  }
+  let handle: FileHandle | undefined;
   try {
-    if (!(await fs.stat(filePath)).isFile()) {
+    // One handle for the check and the read; O_NONBLOCK keeps a FIFO from blocking the open.
+    handle = await fs.open(filePath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    if (!(await handle.stat()).isFile()) {
+      await handle.close();
       return notFound();
     }
-    const bytes = await fs.readFile(filePath);
-    const type = sniffImageType(bytes);
+    const head = Buffer.alloc(12);
+    const { bytesRead } = await handle.read(head, 0, 12, 0);
+    const type = sniffImageType(head.subarray(0, bytesRead));
     if (!type) {
+      await handle.close();
       return notFound();
     }
-    return new Response(new Uint8Array(bytes), { headers: { "content-type": type } });
+    const body = Readable.toWeb(handle.createReadStream({ start: 0 })) as WebReadableStream;
+    return new Response(body as unknown as ReadableStream, { headers: { "content-type": type } });
   } catch {
+    await handle?.close().catch(() => undefined);
     return notFound();
   }
 }

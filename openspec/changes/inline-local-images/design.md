@@ -36,10 +36,8 @@ Add `apps/desktop/contracts/local-images.ts`:
 ```ts
 export const LOCAL_IMAGE_SCHEME = "pi-gui-local-image";
 
-/** The markdown image source when it names a local file: an absolute path or a file URL. */
-export function localImageSource(src: string): string | null {
-  return src.startsWith("/") || src.toLowerCase().startsWith("file://") ? src : null;
-}
+/** The markdown image source when it names a local file: a local absolute path or a file URL. */
+export function localImageSource(src: string): string | null; // rule in review fix R1.1
 
 /** The URL main serves a local markdown image on. `source` is the src as markdown gives it. */
 export function localImageUrl(source: string): string {
@@ -50,9 +48,9 @@ export function localImageUrl(source: string): string {
 export function localImageName(source: string): string;
 ```
 
-`localImageName` decodes the source (with `decodeURIComponent` inside `try`, keeping the raw text when it throws), drops a `file://` prefix and a query or hash, and returns the text after the last `/`.
+`localImageSource` accepts a path that starts with one `/` (not followed by `/` or `\`), a Windows drive path (`C:/` or `C:\`), or a `file://` URL. It returns `null` for `//host`, `\\host`, `/\host` and everything else. The window never tries a network form; main refuses it too (Decision 2). Exact rule: review fix R1.1.
 
-`/` alone is not enough to exclude protocol-relative URLs: `//host/x.png` starts with `/`. `localImageSource` SHALL return `null` for a source that starts with `//`. Main would refuse it anyway, but the window must not even try it.
+`localImageName` takes a `file://` URL's pathname before decoding, decodes a bare path without cutting `?` or `#`, and returns the text after the last `/` or `\`. Exact rule: review fix R1.3.
 
 Why a new scheme and not a new host on `pi-gui-image`: tool rows only accept `pi-gui-image://` sources (`isShownToolImageUrl`). Keeping local files on their own scheme means a tool result can never reach a local file, and `transcriptImageResponse` stays unchanged.
 
@@ -69,20 +67,20 @@ export async function localImageResponse(requestUrl: string): Promise<Response>;
 Steps, each failure answering `new Response("Not found", { status: 404 })`:
 
 1. Parse the URL. Require host `file`. Take `decodeURIComponent(url.pathname.slice(1))` as the markdown source. Catch decode errors.
-2. Turn the source into a path: a `file://` source goes through `fileURLToPath` from `node:url` (it throws on a remote host; catch it); a source that starts with `/` and not `//` goes through `decodeURIComponent` (markdown percent-encodes it, spike 1). Anything else fails. Then require `path.isAbsolute(p)`.
+2. Turn the source into a path with the pure `localImagePath(source, platform)` (review fix R1.1). It accepts only local absolute paths: one leading `/`, a Windows drive path, or a `file://` URL with no host or `localhost`. It refuses any path that starts with two separators after decoding (UNC, `\\?\`, `//host`). This runs before any file system call, so main never contacts a network share.
 3. Require the lower-cased `path.extname(p)` to be one of `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`.
-4. `fs.promises.stat(p)` must succeed and be `isFile()`.
-5. Read the file with `fs.promises.readFile(p)`. Sniff the first bytes:
+4. Open the file once with `fs.promises.open(p, O_RDONLY | O_NONBLOCK)`, so a pipe or other special file does not block. `handle.stat()` must be `isFile()`. Every later step uses this handle, so the checked file is the read file (review fix R1.2).
+5. Read only the first 12 bytes from the handle. Sniff them:
    - PNG: `89 50 4E 47 0D 0A 1A 0A` -> `image/png`
    - JPEG: `FF D8 FF` -> `image/jpeg`
    - GIF: ASCII `GIF87a` or `GIF89a` -> `image/gif`
    - WebP: ASCII `RIFF` at 0 and `WEBP` at 8 -> `image/webp`
    No match fails.
-6. Answer `new Response(new Uint8Array(bytes), { headers: { "content-type": <sniffed type> } })`.
+6. Answer `new Response(Readable.toWeb(handle.createReadStream({ start: 0 })), { headers: { "content-type": <sniffed type> } })`. The file is streamed and never held in memory in full. On any failure close the handle.
 
 The type comes from the bytes, not the extension: a PNG named `.jpg` is served as `image/png`. Both checks must pass, as the brief asked ("check the content, not only the extension").
 
-Any absolute image path on the machine can be shown. This is the trust level the brief accepted: the window is app code, the scheme serves only image formats, and it cannot be read with `fetch`. No size limit is added; screenshots are small, and a limit is not in the brief.
+Any absolute image path on the machine can be shown. This is the trust level the brief accepted: the window is app code, the scheme serves only image formats, and it cannot be read with `fetch`. There is no size limit: streaming keeps main's memory bounded, and a limit is not in the brief.
 
 ### 3. Rendering in `MessageMarkdown`
 
@@ -122,12 +120,13 @@ export function ImageViewer(props: {
 - It renders `<div className="image-viewer__name" data-testid="image-viewer-name">{name}</div>` above or below the image, and keeps the dialog's `aria-label` equal to the current name.
 - When `images.length > 1` it renders `<button aria-label="Previous image" className="image-viewer__prev" disabled={index === 0}>` and `<button aria-label="Next image" className="image-viewer__next" disabled={index === images.length - 1}>`. With one image it renders neither.
 - In `handleKeyDown`, `ArrowLeft` and `ArrowRight` move the index by one within the bounds, with `preventDefault()` and `stopPropagation()`. They do nothing at the ends. Tab and Escape keep today's behaviour.
+- When a move disables the focused button, focus goes to the first enabled of Next, Previous and Close, never to the dialog root, so the focus trap keeps working (review fix R1.5).
 - `ImageAttachmentThumb` gets an optional `group?: readonly ViewerImage[]` prop. When it opens the viewer it passes `images = group ?? [{ src, name }]` and `startIndex = max(0, group.findIndex((image) => image.src === src))`. Callers that show several images pass the group:
   - `timeline-item.tsx`, tool row: `group = images.map((image, index) => ({ src: image.src, name: `${item.toolName} image ${index + 1}` }))`, built once per render.
   - `composer-surface.tsx`: the composer's image attachments, with the same `src` and `name` as each thumb.
   - User message attachments in `timeline-item.tsx` and `queued-composer-messages.tsx` pass no `group`. They keep a single-image viewer, which now shows the name. This keeps the change minimal; no scenario covers groups there.
   If two images in a group have the same `src`, `findIndex` picks the first. This is acceptable.
-- Markdown group: `MessageMarkdown` keeps `viewer: { images: ViewerImage[]; startIndex: number } | null` state and a `ref` on its `.message__content` div. It provides an `openImage(button: HTMLElement)` callback to `MarkdownImage` through a React context created in `message-markdown.tsx`, so the module-level `PLAIN_MARKDOWN_COMPONENTS` stays constant. `openImage` reads `root.querySelectorAll<HTMLElement>("[data-testid=inline-image]")` in document order, maps each to `{ src: el.dataset.imageSrc, name: el.dataset.imageName }`, and opens at the index of the clicked button. Images that failed render as fallbacks, not buttons, so they are not in the group. When `viewer` is set, `MessageMarkdown` renders `<ImageViewer images={...} startIndex={...} onClose={() => { setViewer(null); focus the button that opened it }} />`.
+- Markdown group: `MessageMarkdown` keeps `viewer: { images: ViewerImage[]; startIndex: number } | null` state and a `ref` on its `.message__content` div. It provides an `openImage(button: HTMLElement)` callback to `MarkdownImage` through a React context created in `message-markdown.tsx`, so the module-level `PLAIN_MARKDOWN_COMPONENTS` stays constant. `openImage` reads `root.querySelectorAll<HTMLElement>("[data-testid=inline-image]")` in document order, keeps the clicked button and the buttons whose `img` has loaded (`complete && naturalWidth > 0`), maps each to `{ src: el.dataset.imageSrc, name: el.dataset.imageName }`, and opens at the index of the clicked button. Images that failed render as fallbacks, and images still loading are left out, so a later failure cannot leave a broken slide (review fix R1.4). When `viewer` is set, `MessageMarkdown` renders `<ImageViewer images={...} startIndex={...} onClose={() => { setViewer(null); focus the button that opened it }} />`.
 - So the group is one `MessageMarkdown` block: one message, one question card body, or one tab.
 
 ### 6. CSS
@@ -154,16 +153,16 @@ See Decision 4. The user was asked about remote images, gave no answer and said 
 
 ## Risks / Trade-offs
 
-- [Any absolute image path is readable as an image by the window] -> only image signatures are served, and only as an `img` source; `fetch` cannot read the scheme. Accepted in the brief.
+- [Any local absolute image path is readable as an image by the window; network paths are not] -> only image signatures are served, and only as an `img` source; `fetch` cannot read the scheme. Accepted in the brief.
 - [An agent writes a path with spaces without angle brackets] -> markdown does not parse it as an image, so it shows as literal text. The guidance says to use angle brackets.
 - [Remote images that showed before now show the fallback] -> intended; see Decision 4.
 - [The DOM query for the markdown group] -> scoped to the block's own root; the order matches the reading order.
 
 ## Test notes
 
-- `apps/desktop/tests/unit/local-images.spec.ts`: call `localImageResponse(localImageUrl(source))` directly. Write the fixtures into a fresh temp folder. Build the JPEG, GIF and WebP fixtures from their signature bytes plus padding; the serving rules check only signatures. Check `status`, `content-type` and the bytes. For the 404 cases, check that the body is not the file's bytes.
-- `apps/desktop/tests/core/inline-images.spec.ts`: seed the assistant messages with `appendMessagesToSessionFile` as `message-markdown.spec.ts` does, and ask questions with a `hostUiRequest` event as `question-cards.spec.ts` does. Write the PNGs with `writeTinyPng` into a folder from `makeWorkspace`. For `big.png`, add `writeSolidPng(filePath, width, height)` to `tests/helpers/electron-app.ts`: it writes a valid one-colour RGB PNG built with `node:zlib` `deflateSync` and a CRC32 per chunk (IHDR, IDAT, IEND). A 4x4 image cannot test the card size cap. Measure the card image with `boundingBox()` after it has loaded (`complete && naturalWidth === 1600`). Check `src` starts with `pi-gui-local-image://` (spike 2: the built app's `file://` page would load a bare path without this change). For the remote case, start a local HTTP server as `tool-output-images.spec.ts` does and assert it got no request after the message has rendered.
-- `apps/desktop/tests/core/tool-output-images.spec.ts`: add a new test with two shown image blocks (two different 4x4 PNGs is not needed; the same data twice is fine because each block gets its own URL).
+- `apps/desktop/tests/unit/local-images.spec.ts`: the source, path and name rules are pure and tested per platform (review fix R1.1 and R1.3). The FIFO and 3 GiB sparse cases are in R1.2. For the serving test, call `localImageResponse(localImageUrl(source))` directly. Write the fixtures into a fresh temp folder. Build the JPEG, GIF and WebP fixtures from their signature bytes plus padding; the serving rules check only signatures. Check `status`, `content-type` and the bytes. For the 404 cases, check that the body is not the file's bytes.
+- `apps/desktop/tests/core/inline-images.spec.ts`: seed the assistant messages with `appendMessagesToSessionFile` as `message-markdown.spec.ts` does, and ask questions with a `hostUiRequest` select event whose title is `<question>\n\n<context>`, as `ask_user` builds it (review fix R1.6). Write the PNGs with `writeTinyPng` into a folder from `makeWorkspace`. For `big.png`, add `writeSolidPng(filePath, width, height)` to `tests/helpers/electron-app.ts`: it writes a valid one-colour RGB PNG built with `node:zlib` `deflateSync` and a CRC32 per chunk (IHDR, IDAT, IEND). A 4x4 image cannot test the card size cap. Measure the card image with `boundingBox()` after it has loaded (`complete && naturalWidth === 1600`). Check `src` starts with `pi-gui-local-image://` (spike 2: the built app's `file://` page would load a bare path without this change). For the remote case, follow review fix R1.8: a main request recorder registered before the message is added, a final local image to wait on, and no sleep. The wide-image check is R1.7 and the loading-image group check is R1.4.
+- `apps/desktop/tests/core/tool-output-images.spec.ts`: add a new test with two shown image blocks with different sizes, so the test can tell them apart (review fix R1.9).
 - `apps/desktop/tests/core/composer-attachments-while-running.spec.ts`: add the sent and queued name test as a new test. Reuse the setup of "shows an image pasted while the thread is running" (the hanging OpenAI server, the two pastes and the two sends), moved into a shared local function if both tests need it. The sent image is the thumb `View sent-with-first-prompt.png` inside `.timeline-item__attachments`; the queued one is the thumb `View pasted-during-run.png` inside `.queued-composer-attachment`. Check `image-viewer-name` and that `Previous image` and `Next image` have count 0.
 - `apps/desktop/tests/core/attach-image.spec.ts`: add the composer group test. Write `one.png` and `two.png` with `writeTinyPng`, call `stubNextOpenDialog(harness, [onePath, twoPath])`, then click "Attach files" once.
 - `plugins/lifecycle/test/prompts.test.ts`: read `ask.md`, and get the `ask_user` tool from the extension with the fake `pi` pattern the file already uses for `set_stage`.

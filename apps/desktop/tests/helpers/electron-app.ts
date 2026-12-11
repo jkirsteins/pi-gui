@@ -1219,13 +1219,12 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, crc]);
 }
 
-/** Writes a valid one-colour RGB PNG of the given size. */
-export async function writeSolidPng(
-  filePath: string,
+/** A valid one-colour RGB PNG of the given size. */
+export function solidPng(
   width: number,
   height: number,
   rgb: readonly [number, number, number] = [200, 80, 40],
-): Promise<void> {
+): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -1236,15 +1235,22 @@ export async function writeSolidPng(
     Buffer.from(Array.from({ length: width }, () => rgb).flat()),
   ]);
   const raw = Buffer.concat(Array.from({ length: height }, () => row));
-  await writeFile(
-    filePath,
-    Buffer.concat([
-      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      pngChunk("IHDR", header),
-      pngChunk("IDAT", deflateSync(raw)),
-      pngChunk("IEND", Buffer.alloc(0)),
-    ]),
-  );
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** Writes a valid one-colour RGB PNG of the given size. */
+export async function writeSolidPng(
+  filePath: string,
+  width: number,
+  height: number,
+  rgb: readonly [number, number, number] = [200, 80, 40],
+): Promise<void> {
+  await writeFile(filePath, solidPng(width, height, rgb));
 }
 
 export async function writeTextFile(filePath: string, contents: string): Promise<void> {

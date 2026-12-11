@@ -71,11 +71,19 @@ export function ImageViewer({
   }, []);
 
   useEffect(() => {
-    // A button that just became disabled drops focus; keep the arrow keys working.
+    // A button that just became disabled drops focus; move it to an enabled viewer control.
+    const dialog = dialogRef.current;
     const active = document.activeElement;
-    if (!dialogRef.current?.contains(active) || (active as HTMLButtonElement).disabled) {
-      dialogRef.current?.focus();
+    if (
+      !dialog ||
+      (active instanceof HTMLButtonElement && !active.disabled && dialog.contains(active))
+    ) {
+      return;
     }
+    const target = [".image-viewer__next", ".image-viewer__prev", ".image-viewer__close"]
+      .map((selector) => dialog.querySelector<HTMLButtonElement>(selector))
+      .find((button) => button !== null && !button.disabled);
+    target?.focus();
   }, [index]);
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
