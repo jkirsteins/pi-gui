@@ -35,6 +35,7 @@ import {
   toSessionQueuedMessages,
   toTranscriptAttachments,
 } from "../application/app-store-utils";
+import { isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
 import type { QueuedComposerEditState, SessionStateMap } from "./session-state-map";
@@ -137,6 +138,19 @@ interface ConversationOwnerHost {
   reloadTranscriptFromDriver(sessionRef: SessionRef): Promise<void>;
   publishSelectedTranscriptFor(sessionRef: SessionRef): void;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
+  /**
+   * Resolves when the turn gate lets an agent start in this idle thread begin. `onHeld` runs at
+   * once when the start has to wait.
+   */
+  passTurnGate(
+    sessionRef: SessionRef,
+    starter: "agent" | "schedule",
+    onHeld?: () => void,
+  ): Promise<void>;
+  /** A granted start that did not start a turn. */
+  releaseTurn(sessionRef: SessionRef): void;
+  /** Tells the gate who queued a message, for when the driver asks about it. */
+  noteQueuedTurn(messageId: string, starter: "user" | "agent" | "schedule"): void;
 }
 
 type ComposerStore = ConversationOwnerHost;
@@ -184,7 +198,14 @@ export interface ConversationOwner {
     sessionRef: SessionRef,
     textInput: string,
     attachments: readonly ComposerAttachment[],
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly allowCommands?: boolean },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly allowCommands?: boolean;
+      readonly userSubmit?: boolean;
+      readonly startedBy?: "user";
+      /** Runs at once when the turn gate holds the start. */
+      readonly onHeld?: () => void;
+    },
   ): Promise<DesktopAppState>;
   setSessionModel(
     target: WorkspaceSessionTarget,
@@ -210,6 +231,10 @@ export interface ConversationOwner {
       readonly deliverAs?: "steer" | "followUp";
       /** Queue the message even when the thread is idle; it then starts it. */
       readonly alwaysQueue?: boolean;
+      /** Who starts the turn; a scheduled run is held first when the machine is busy. */
+      readonly startedBy?: "agent" | "schedule";
+      /** Runs at once when the turn gate holds the start. */
+      readonly onHeld?: () => void;
       /** Checked after the thread is ready, right before the message is sent or queued. */
       readonly stillWanted?: () => boolean;
     },
@@ -397,8 +422,6 @@ async function removeQueuedComposerMessage(
     return store.emit();
   }
 
-  const current = store.getQueuedComposerMessages(sessionRef);
-  const next = current.filter((message) => message.id !== messageId);
   const editState = store.getQueuedComposerEditState(sessionRef);
   const key = sessionKey(sessionRef);
 
@@ -416,7 +439,14 @@ async function removeQueuedComposerMessage(
     await store.persistComposerAttachments(key, editState.restoreAttachments);
   }
 
-  await store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next));
+  await serializeQueueWrite(store, sessionRef, () =>
+    store.driver.replaceQueuedMessages(
+      sessionRef,
+      toSessionQueuedMessages(
+        store.getQueuedComposerMessages(sessionRef).filter((message) => message.id !== messageId),
+      ),
+    ),
+  );
   return store.refreshState({
     clearLastError: true,
     markSelectedSessionViewed: false,
@@ -433,45 +463,48 @@ async function steerQueuedComposerMessage(
     return store.emit();
   }
 
-  const current = store.getQueuedComposerMessages(sessionRef);
-  const queuedMessage = current.find((message) => message.id === messageId);
-  // A shell command runs after the turn; it cannot steer it.
-  if (!queuedMessage || parseShellCommand(queuedMessage.text)) {
-    return store.emit();
-  }
-
-  const steeredMessage = {
-    ...queuedMessage,
-    mode: "steer" as const,
-    updatedAt: new Date().toISOString(),
-  };
-  const next = current.map((message) => (message.id === messageId ? steeredMessage : message));
-  const nextSessionQueuedMessages = toSessionQueuedMessages(next);
-  const optimisticSteerMessage = nextSessionQueuedMessages.find(
-    (message) => message.id === messageId,
-  );
-
-  if (optimisticSteerMessage) {
-    appendQueuedUserMessage(
-      store.conversationState.transcriptCache,
-      sessionRef,
-      optimisticSteerMessage,
-    );
-    store.publishSelectedTranscriptFor(sessionRef);
-  }
-
-  try {
-    await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
-    return store.refreshState({
-      clearLastError: true,
-      markSelectedSessionViewed: false,
-    });
-  } catch (error) {
-    if (optimisticSteerMessage) {
-      removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
+  const target = sessionRef;
+  return serializeQueueWrite(store, target, async () => {
+    const current = store.getQueuedComposerMessages(sessionRef);
+    const queuedMessage = current.find((message) => message.id === messageId);
+    // A shell command runs after the turn; it cannot steer it.
+    if (!queuedMessage || parseShellCommand(queuedMessage.text)) {
+      return store.emit();
     }
-    return store.withSessionError(sessionRef, error);
-  }
+
+    const steeredMessage = {
+      ...queuedMessage,
+      mode: "steer" as const,
+      updatedAt: new Date().toISOString(),
+    };
+    const next = current.map((message) => (message.id === messageId ? steeredMessage : message));
+    const nextSessionQueuedMessages = toSessionQueuedMessages(next);
+    const optimisticSteerMessage = nextSessionQueuedMessages.find(
+      (message) => message.id === messageId,
+    );
+
+    if (optimisticSteerMessage) {
+      appendQueuedUserMessage(
+        store.conversationState.transcriptCache,
+        sessionRef,
+        optimisticSteerMessage,
+      );
+      store.publishSelectedTranscriptFor(sessionRef);
+    }
+
+    try {
+      await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
+      return store.refreshState({
+        clearLastError: true,
+        markSelectedSessionViewed: false,
+      });
+    } catch (error) {
+      if (optimisticSteerMessage) {
+        removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
+      }
+      return store.withSessionError(sessionRef, error);
+    }
+  });
 }
 
 async function submitComposer(
@@ -514,6 +547,36 @@ async function submitComposer(
   });
 }
 
+const queueWrites = new WeakMap<ComposerStore, Map<string, Promise<unknown>>>();
+
+// Each write builds the queue from main's mirror; two at once would drop one message. The driver keeps the mirror current (see emit in session-supervisor.ts).
+function serializeQueueWrite<T>(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  run: () => Promise<T>,
+): Promise<T> {
+  let chains = queueWrites.get(store);
+  if (!chains) {
+    chains = new Map();
+    queueWrites.set(store, chains);
+  }
+  const key = sessionKey(sessionRef);
+  const previous = chains.get(key) ?? Promise.resolve();
+  const result = previous.then(run, run);
+  const settled: Promise<void> = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  chains.set(
+    key,
+    settled.then(() => {
+      if (chains.get(key) === tail) chains.delete(key);
+    }),
+  );
+  const tail = chains.get(key);
+  return result;
+}
+
 async function submitComposerToSession(
   store: ComposerStore,
   sessionRef: SessionRef,
@@ -524,6 +587,9 @@ async function submitComposerToSession(
     readonly allowCommands?: boolean;
     /** Set for the user's own composer submit, never for a message from another agent. */
     readonly userSubmit?: boolean;
+    /** The person's own action that is not a composer submit; it skips the turn gate only. */
+    readonly startedBy?: "user";
+    readonly onHeld?: () => void;
   } = {},
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
@@ -564,7 +630,24 @@ async function submitComposerToSession(
   if (selectedSession?.archivedAt && options.userSubmit !== true) {
     throw new Error(ARCHIVED_THREAD_ERROR);
   }
-  const isRunning = selectedSession?.status === "running";
+  let isRunning = selectedSession?.status === "running";
+  // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
+  let passedTurnGate = false;
+  if (
+    options.userSubmit !== true &&
+    options.startedBy !== "user" &&
+    !isRunning &&
+    !resolvedRuntimeSlashCommand
+  ) {
+    try {
+      await store.passTurnGate(sessionRef, "agent", options.onHeld);
+    } catch (error) {
+      if (isTurnStartWithdrawn(error)) return store.emit();
+      throw error;
+    }
+    passedTurnGate = true;
+    isRunning = store.sessionFromState(sessionRef)?.status === "running";
+  }
   const editingState = store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   try {
@@ -599,45 +682,51 @@ async function submitComposerToSession(
       });
       const deliverAs = shell ? "followUp" : delivery.deliverAs;
       const closesQuestions = shell ? false : delivery.closesQuestions;
-      const nextMessage = buildQueuedComposerMessage({
-        existing: editingState
-          ? store
-              .getQueuedComposerMessages(sessionRef)
-              .find((message) => message.id === editingState.messageId)
-          : undefined,
-        text,
-        attachments: shell ? [] : attachments,
-        mode: deliverAs,
-      });
-      const nextQueuedMessages = editingState
-        ? replaceQueuedComposerMessage(
-            store.getQueuedComposerMessages(sessionRef),
-            editingState.messageId,
-            nextMessage,
-          )
-        : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
+      await serializeQueueWrite(store, sessionRef, async () => {
+        const nextMessage = buildQueuedComposerMessage({
+          existing: editingState
+            ? store
+                .getQueuedComposerMessages(sessionRef)
+                .find((message) => message.id === editingState.messageId)
+            : undefined,
+          text,
+          attachments: shell ? [] : attachments,
+          mode: deliverAs,
+        });
+        const nextQueuedMessages = editingState
+          ? replaceQueuedComposerMessage(
+              store.getQueuedComposerMessages(sessionRef),
+              editingState.messageId,
+              nextMessage,
+            )
+          : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
-      store.conversationState.composerDraftsBySession.delete(key);
-      if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
-      store.setQueuedComposerEditState(sessionRef, undefined);
-      const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
-      optimisticSteerMessage =
-        deliverAs === "steer"
-          ? nextSessionQueuedMessages.find((message) => message.id === nextMessage.id)
-          : undefined;
-      if (optimisticSteerMessage) {
-        appendQueuedUserMessage(
-          store.conversationState.transcriptCache,
-          sessionRef,
-          optimisticSteerMessage,
+        store.conversationState.composerDraftsBySession.delete(key);
+        if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+        store.setQueuedComposerEditState(sessionRef, undefined);
+        const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
+        optimisticSteerMessage =
+          deliverAs === "steer"
+            ? nextSessionQueuedMessages.find((message) => message.id === nextMessage.id)
+            : undefined;
+        if (optimisticSteerMessage) {
+          appendQueuedUserMessage(
+            store.conversationState.transcriptCache,
+            sessionRef,
+            optimisticSteerMessage,
+          );
+          store.publishSelectedTranscriptFor(sessionRef);
+        }
+        store.recordUserMessageRecency(sessionRef);
+        store.noteQueuedTurn(
+          nextMessage.id,
+          options.userSubmit === true || options.startedBy === "user" ? "user" : "agent",
         );
-        store.publishSelectedTranscriptFor(sessionRef);
-      }
-      store.recordUserMessageRecency(sessionRef);
-      // Hand the message to the driver before any await: the session may settle meanwhile, and
-      // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
-      await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages, {
-        restoresArchived: options.userSubmit === true,
+        // Hand the message to the driver before any await: the session may settle meanwhile, and
+        // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
+        await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages, {
+          restoresArchived: options.userSubmit === true,
+        });
       });
       if (closesQuestions) {
         // The reply is queued already, so a failure here must not hand the draft back.
@@ -689,6 +778,7 @@ async function submitComposerToSession(
       markSelectedSessionViewed: false,
     });
   } catch (error) {
+    if (passedTurnGate) store.releaseTurn(sessionRef);
     if (resolvedRuntimeSlashCommand) {
       store.finishRuntimeCommandExecution(sessionRef);
     }
@@ -836,6 +926,8 @@ async function deliverBackgroundInstruction(
     readonly rollbackOnError?: boolean;
     readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
+    readonly startedBy?: "agent" | "schedule";
+    readonly onHeld?: () => void;
     /** Checked after the thread is ready, right before the message is sent or queued. */
     readonly stillWanted?: () => boolean;
   } = {},
@@ -846,28 +938,46 @@ async function deliverBackgroundInstruction(
   }
   if (shellDraftMode(instruction) !== undefined) throw new Error(SHELL_FROM_AGENT_ERROR);
   await store.ensureSessionReady(sessionRef);
-  const session = store.sessionFromState(sessionRef);
+  let session = store.sessionFromState(sessionRef);
   if (!session) {
     throw new Error(`Unknown session: ${sessionRef.workspaceId}:${sessionRef.sessionId}`);
   }
   if (session.archivedAt) {
     throw new Error(ARCHIVED_THREAD_ERROR);
   }
-  if (options.stillWanted && !options.stillWanted()) return undefined;
+  const startedBy = options.startedBy ?? "agent";
+  let passedTurnGate = false;
+  if (session.status !== "running" && !options.alwaysQueue) {
+    await store.passTurnGate(sessionRef, startedBy, options.onHeld);
+    passedTurnGate = true;
+    session = store.sessionFromState(sessionRef) ?? session;
+  }
+  if (options.stillWanted && !options.stillWanted()) {
+    if (passedTurnGate) store.releaseTurn(sessionRef);
+    return undefined;
+  }
 
   store.recordUserMessageRecency(sessionRef);
 
   if (session.status === "running" || options.alwaysQueue) {
-    const nextMessage = buildQueuedComposerMessage({
-      text: instruction,
-      attachments: [],
-      mode: options.deliverAs ?? "followUp",
+    await serializeQueueWrite(store, sessionRef, async () => {
+      const nextMessage = buildQueuedComposerMessage({
+        text: instruction,
+        attachments: [],
+        mode: options.deliverAs ?? "followUp",
+      });
+      const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
+      store.noteQueuedTurn(nextMessage.id, startedBy);
+      try {
+        await store.driver.replaceQueuedMessages(
+          sessionRef,
+          toSessionQueuedMessages(nextQueuedMessages),
+        );
+      } catch (error) {
+        if (passedTurnGate) store.releaseTurn(sessionRef);
+        throw error;
+      }
     });
-    const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
-    await store.driver.replaceQueuedMessages(
-      sessionRef,
-      toSessionQueuedMessages(nextQueuedMessages),
-    );
     await store.refreshState({
       clearLastError: true,
       markSelectedSessionViewed: false,
@@ -889,6 +999,7 @@ async function deliverBackgroundInstruction(
       attachments: [],
     });
   } catch (error) {
+    if (passedTurnGate) store.releaseTurn(sessionRef);
     // A caller that reports the failure and may retry must not leave an undelivered row.
     // A scheduled run keeps it, labelled with the run's error.
     if (!options.rollbackOnError) throw error;

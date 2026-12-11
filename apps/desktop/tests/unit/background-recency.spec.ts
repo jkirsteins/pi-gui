@@ -30,6 +30,9 @@ function deliveryHost(status: "idle" | "running") {
       status,
     }),
     getQueuedComposerMessages: () => [],
+    passTurnGate: () => Promise.resolve(),
+    releaseTurn: () => undefined,
+    noteQueuedTurn: () => undefined,
     recordUserMessageRecency: (ref: SessionRef) => {
       stamps.push(ref);
       return true;

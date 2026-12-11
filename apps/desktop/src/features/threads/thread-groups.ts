@@ -43,7 +43,8 @@ export interface ThreadListEntry {
   readonly isWorkflow?: boolean;
 }
 
-export type ThreadIndicator = "waiting" | "running" | "ready" | "failed" | "unseen" | "none";
+export type ThreadIndicator =
+  "waiting" | "running" | "slot" | "paused" | "ready" | "failed" | "unseen" | "none";
 
 function anyNested(
   thread: ThreadListEntry,
@@ -54,7 +55,8 @@ function anyNested(
 
 /**
  * The one status mark a thread's row shows. First match wins: own question, nested
- * question (not for a "[Done]", "[Merged]" or "[Closed]" row), own run, a "[Ready]" title, nested run, own failure, own unseen update.
+ * question (not for a "[Done]", "[Merged]" or "[Closed]" row), own run, a start waiting at the
+ * turn gate, a "[Ready]" title, nested run, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   const stage = splitStageTitle(thread.session.title).stage;
@@ -64,6 +66,7 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
     if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
   }
   if (thread.session.status === "running") return "running";
+  if (thread.session.turnWait) return thread.session.turnWait === "load" ? "paused" : "slot";
   if (stage === "Ready") return "ready";
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
   if (thread.session.status === "failed") return "failed";

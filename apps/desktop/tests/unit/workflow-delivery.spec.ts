@@ -24,6 +24,9 @@ function idleHost(replace: (messages: readonly unknown[]) => Promise<void>) {
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     getQueuedComposerMessages: () => [],
+    passTurnGate: () => Promise.resolve(),
+    releaseTurn: () => undefined,
+    noteQueuedTurn: () => undefined,
     refreshState: async () => ({}) as never,
   };
   return { host, sends };
