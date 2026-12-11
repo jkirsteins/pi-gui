@@ -122,15 +122,12 @@ import {
 } from "../conversation/app-store-session-state";
 import { StreamingUiPublisher } from "../conversation/streaming-ui-publisher";
 import type { RefreshStateOptions } from "./refresh-state-options";
-import {
-  readPersistedUiState,
-  type LegacyPersistedUiState,
-  type PersistedUiState,
-  writePersistedUiState,
+import type {
+  LegacyPersistedUiState,
+  PersistedUiState,
 } from "../persistence/app-store-persistence";
 import { AttachmentStore } from "../persistence/attachment-store";
-import { SaveScheduler } from "../persistence/save-scheduler";
-import { OrchestrationChildStore, settleAll } from "../persistence/orchestration-child-store";
+import { UiStatePersistence } from "../persistence/ui-state-persistence";
 import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
 import { PullRequestOwner } from "../pull-requests/pull-request-owner";
 import { readBranchLabel } from "../project-runs/branch-label";
@@ -362,14 +359,13 @@ export class DesktopAppStore {
   private readonly worktreeManager: GitWorktreeManager;
   private readonly worktreeRoot: string;
   private readonly isAppWorktreePath: (path: string) => Promise<boolean>;
-  private readonly uiStateFilePath: string;
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly workflowsFilePath: string;
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
-  private readonly orchestrationChildStore: OrchestrationChildStore;
+  private readonly uiStatePersistence: UiStatePersistence;
   private readonly workspaceIcons: WorkspaceIconOwner;
   private readonly pullRequests: PullRequestOwner;
   private readonly scriptRuns: ScriptRunOwner;
@@ -396,15 +392,6 @@ export class DesktopAppStore {
   private readonly shouldKeepSessionDialogs: (sessionRef: SessionRef) => boolean;
   private composerDraftSyncTarget: SessionRef | undefined;
   private composerDraftProjectionNonce = 0;
-  /** Test mode only: scheduled saves are dropped, so only an immediate save (quit) writes. */
-  private scheduledUiStateSavesHeld = false;
-  private readonly uiStateSaveScheduler = new SaveScheduler(() => {
-    if (this.scheduledUiStateSavesHeld) return;
-    void this.persistUiState().catch((error: unknown) => {
-      console.error("[app-store] persistUiState failed", error);
-    });
-  });
-  private persistenceReadiness: "pending" | "ready" | "blocked" = "pending";
   private orchestrationSupervisionTimer: NodeJS.Timeout | undefined;
   private scheduledOrchestrationSupervisionRunAt: string | undefined;
   private scheduledTaskTimer: NodeJS.Timeout | undefined;
@@ -570,7 +557,6 @@ export class DesktopAppStore {
     tagOwnMethods(this, {
       projectStateForView: "state.project",
       buildSelectedTranscriptRecord: "transcript.build",
-      persistUiState: "ui-state.write",
     });
     this.worktreeRoot = join(options.userDataDir, "worktrees");
     this.isAppWorktreePath = appWorktreeRootMatcher(this.worktreeRoot);
@@ -578,11 +564,14 @@ export class DesktopAppStore {
       catalogStorage: this.catalogStore,
       isAppWorktreePath: this.isAppWorktreePath,
     });
-    this.uiStateFilePath = join(options.userDataDir, "ui-state.json");
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
-    this.orchestrationChildStore = new OrchestrationChildStore(options.userDataDir);
+    this.uiStatePersistence = new UiStatePersistence(options.userDataDir, () => ({
+      uiState: this.uiStatePayload(),
+      children:
+        orchestration.toPersistedOrchestrationChildren(this.state.orchestrationChildren) ?? [],
+    }));
     this.workspaceIcons = new WorkspaceIconOwner({
       userDataDir: options.userDataDir,
       pick: (workspace, request, signal) =>
@@ -1044,7 +1033,7 @@ export class DesktopAppStore {
     this.taskWorkbenchTemplatesBySession.set(key, validated);
     try {
       // No emit: a save must not rearrange another window showing this task.
-      await this.persistUiStateFile();
+      await this.uiStatePersistence.flushNow({ uiStateOnly: true });
     } catch (error) {
       if (this.taskWorkbenchTemplatesBySession.get(key) === validated) {
         if (previous) this.taskWorkbenchTemplatesBySession.set(key, previous);
@@ -1055,7 +1044,7 @@ export class DesktopAppStore {
   }
 
   private requireWorkbenchTask(target: SessionRef): void {
-    if (this.persistenceReadiness !== "ready")
+    if (!this.uiStatePersistence.ready)
       throw new Error("Saved UI state is unavailable; repair or restore it before saving layouts.");
     if (!this.sessionFromState(target))
       throw new Error("Workbench task does not exist in this workspace.");
@@ -2605,7 +2594,7 @@ export class DesktopAppStore {
         : this.disabledBuiltinExtensions.delete(name);
     setDisabled(!enabled);
     try {
-      await this.persistUiStateFile();
+      await this.uiStatePersistence.flushNow({ uiStateOnly: true });
     } catch (error) {
       // New sessions read the set directly, so an unsaved change must not stay in effect.
       setDisabled(wasDisabled);
@@ -2685,7 +2674,7 @@ export class DesktopAppStore {
       this.bundledMcpServerSwitches.set(name, false);
     }
     try {
-      await this.persistUiStateFile();
+      await this.uiStatePersistence.flushNow({ uiStateOnly: true });
     } catch (error) {
       // New threads read the switch directly, so an unsaved change must not stay in effect.
       restore();
@@ -3059,8 +3048,7 @@ export class DesktopAppStore {
     let persisted: LegacyPersistedUiState;
     let storedChildren: OrchestrationChildThread[];
     try {
-      persisted = await this.readUiState();
-      storedChildren = await this.orchestrationChildStore.load();
+      ({ persisted, storedChildren } = await this.uiStatePersistence.load());
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[app-store] persisted UI state is invalid; startup stopped", error);
@@ -3132,10 +3120,7 @@ export class DesktopAppStore {
       const skippedLegacyAttachments = await this.migrateLegacyPersistence(persisted);
       if (persisted.orchestrationChildren !== undefined) {
         // The children are durable in their own files before ui-state.json loses them.
-        await this.orchestrationChildStore.save(
-          orchestration.toPersistedOrchestrationChildren(this.state.orchestrationChildren) ?? [],
-        );
-        await writePersistedUiState(this.uiStateFilePath, this.uiStatePayload());
+        await this.uiStatePersistence.migrateLegacyChildren();
       }
       if (skippedLegacyAttachments > 0) {
         startupDiagnostics.push({
@@ -3160,7 +3145,7 @@ export class DesktopAppStore {
       this.emit();
       return;
     }
-    this.persistenceReadiness = "ready";
+    this.uiStatePersistence.markReady();
     await this.workspaceIcons.initialize();
     await this.pullRequests.initialize();
     await this.scriptRuns.initialize();
@@ -5319,10 +5304,6 @@ export class DesktopAppStore {
     }
   }
 
-  private async readUiState(): Promise<LegacyPersistedUiState> {
-    return readPersistedUiState(this.uiStateFilePath);
-  }
-
   private uiStatePayload(): PersistedUiState {
     return {
       taskWorkbenchTemplatesBySession: Object.fromEntries(this.taskWorkbenchTemplatesBySession),
@@ -5370,27 +5351,9 @@ export class DesktopAppStore {
     };
   }
 
-  /** Saves now and resolves when the files are durable. All CPU work runs before the first await. */
-  async persistUiState(): Promise<void> {
-    this.clearPersistUiStateSchedule();
-    if (this.persistenceReadiness !== "ready") {
-      return;
-    }
-    // The child store is always asked: it writes only changed children, and it makes this save
-    // wait for (and report) every child write still in flight, which quit relies on.
-    const uiStateWrite = writePersistedUiState(this.uiStateFilePath, this.uiStatePayload());
-    const childWrite = this.orchestrationChildStore.save(
-      orchestration.toPersistedOrchestrationChildren(this.state.orchestrationChildren) ?? [],
-    );
-    await settleAll([uiStateWrite, childWrite]);
-  }
-
-  /** Saves `ui-state.json` only, for settings that live only there and roll back on failure. */
-  private async persistUiStateFile(): Promise<void> {
-    if (this.persistenceReadiness !== "ready") {
-      return;
-    }
-    await writePersistedUiState(this.uiStateFilePath, this.uiStatePayload());
+  /** Saves now and resolves when the files are durable. */
+  persistUiState(): Promise<void> {
+    return this.uiStatePersistence.flushNow();
   }
 
   async persistComposerAttachments(
@@ -5403,19 +5366,11 @@ export class DesktopAppStore {
 
   /** Saves 250 ms after the last request, and at most 1 s after the first request of a burst. */
   schedulePersistUiState(): void {
-    if (this.persistenceReadiness !== "ready") {
-      return;
-    }
-    this.uiStateSaveScheduler.request();
-  }
-
-  private clearPersistUiStateSchedule(): void {
-    this.uiStateSaveScheduler.cancel();
+    this.uiStatePersistence.requestSave();
   }
 
   private blockPersistence(): void {
-    this.persistenceReadiness = "blocked";
-    this.clearPersistUiStateSchedule();
+    this.uiStatePersistence.block();
   }
 
   private currentSelectedSessionKey(): string {
@@ -5671,12 +5626,12 @@ export class DesktopAppStore {
     return this.sessionEventsReceived.get(sessionKey(sessionRef)) ?? 0;
   }
 
-  /** Test mode: holds handling of session events until the returned function is called. */
   /** Test hook: drops every later scheduled save, so only quit or another immediate save writes. */
   holdScheduledUiStateSavesForTest(): void {
-    this.scheduledUiStateSavesHeld = true;
+    this.uiStatePersistence.holdScheduledSavesForTest();
   }
 
+  /** Test mode: holds handling of session events until the returned function is called. */
   holdSessionEventsForTest(): () => void {
     let release!: () => void;
     this.sessionEventHold = new Promise<void>((resolve) => {

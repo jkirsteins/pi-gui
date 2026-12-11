@@ -3,10 +3,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import {
-  readPersistedUiState,
-  writePersistedUiState,
-} from "../../electron/persistence/app-store-persistence";
+import { readPersistedUiState } from "../../electron/persistence/app-store-persistence";
+import { writePersistedUiState } from "../../electron/persistence/ui-state-file";
 import { AttachmentStore } from "../../electron/persistence/attachment-store";
 
 for (const invalid of [

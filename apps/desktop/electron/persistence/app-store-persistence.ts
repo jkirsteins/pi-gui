@@ -22,10 +22,8 @@ import {
 } from "../../contracts/desktop-state";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
+import { readJsonWithBackup } from "./atomic-file-write";
 import { decodeAttachments } from "./attachment-store";
-import { randomUUID } from "node:crypto";
-import { basename, dirname, join } from "node:path";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 
 export interface PersistedUiState {
@@ -150,35 +148,6 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     composerAttachmentsBySession: toObjectArrayRecord(candidate.composerAttachmentsBySession),
     transcripts: toObjectArrayRecord(candidate.transcripts),
   };
-}
-
-export async function writePersistedUiState(
-  uiStateFilePath: string,
-  payload: PersistedUiState,
-): Promise<void> {
-  const serialized = `${JSON.stringify({
-    ...payload,
-    version: 19,
-  } satisfies PersistedUiState)}\n`;
-  decodePersistedUiState(payload);
-  await writeFileAtomicQueued(uiStateFilePath, serialized, decodePersistedUiState, {
-    validateExistingOnce: true,
-    preserveExistingAs: (validated) => {
-      const existing = validated as LegacyPersistedUiState;
-      if (existing.version === 19) {
-        // Children moved to their own store; keep the exact old bytes once.
-        if (existing.orchestrationChildren === undefined) return undefined;
-        return join(
-          dirname(uiStateFilePath),
-          `${basename(uiStateFilePath, ".json")}.pre-child-store.${randomUUID()}.json`,
-        );
-      }
-      return join(
-        dirname(uiStateFilePath),
-        `${basename(uiStateFilePath, ".json")}.pre-workbench-v${existing.version ?? "legacy"}.${randomUUID()}.json`,
-      );
-    },
-  });
 }
 
 /** Layouts are per-task conveniences: one bad layout must not block the rest of saved UI state. */
