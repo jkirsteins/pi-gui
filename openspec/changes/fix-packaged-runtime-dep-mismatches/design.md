@@ -98,7 +98,15 @@ Both builds ran on this Mac with `--config.npmRebuild=false`, so native modules 
 The deleted `patches/app-builder-lib@26.8.1.patch` fixed two bugs. Two test files check that both fixes are in the `app-builder-lib` that electron-builder loads: `apps/desktop/scripts/electron-builder-keychain-fix.test.mjs` and `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs`. Each file holds one test. Each test resolves `electron-builder` from `apps/desktop`, then `app-builder-lib` from electron-builder's own folder. So it checks the copy that packaging uses, not the old 26.8.1 copy nested under `electron-builder-squirrel-windows`.
 
 - **macOS keychain: behavioural check.** The test calls the real `createKeychain` from `out/codeSign/macCodeSign.js`. It replaces `exec` of the `builder-util` that `app-builder-lib` loads with a recorder, so every `security` call is recorded and none runs. It sets `ELECTRON_BUILDER_CACHE` to a scratch folder, because `createKeychain` copies a root-certificate keychain there. A helper `flagValue(args, flag)` requires a flag exactly once, followed by a non-empty value that does not start with `-`. The test requires one `create-keychain` call and one `set-key-partition-list` call (one certificate is imported). It requires the `-k` value to equal the `-p` value, and the partition list to target the keychain file that `create-keychain` made. A real run with `security` was rejected: `createKeychain` and its root-certificate step rewrite the user's keychain search list (`security list-keychains -d user -s ...`), which a test must not do on a developer machine. The recorder runs the real argument logic, which is exactly what the patch changed. After all spikes, `security list-keychains -d user` still lists only `login.keychain-db`.
-- **Windows NSIS: source check.** The bug only shows when the installer runs on Windows. Two things went wrong in 26.8.1: `System::Store L` restored `$0` and threw the known-folder path away, and `*$2(&w${NSIS_MAX_STRLEN} .s)` read a fixed-size buffer past the shell's string. This Mac has no `wine` and no `makensis`, and a `makensis` build would only compile the script, not run it. So the test reads `templates/nsis/multiUser.nsh` and removes its comments the way NSIS does: `/* */` blocks, and `;` or `#` where a word starts outside quotes, up to the end of the line. A comment that ends with `\` continues on the next line. Continued lines are joined and spaces collapsed. The per-user block, from `ReadRegStr $perUserInstallationFolder` to `StrCpy $INSTDIR "$0\${APP_FILENAME}"`, must then equal the 18 active instructions of app-builder-lib 26.18.1 exactly. A changed comment still passes. An exact list is used because rules about single lines (call present, no `System::Store`) still let a changed guard or an overwrite of `$0` through. electron-builder is pinned to exactly 26.18.1, so an upgrade must update the list, and that is the point at which the block should be read again. Upstream's block is not identical to our old patch (it also sets `$2` to 0 first and frees the string when the call fails), so 26.8.1 with the old patch fails this test. That setup no longer exists after this change.
+- **Windows NSIS: source check.** The bug only shows when the installer runs on Windows. Two things went wrong in 26.8.1: `System::Store L` restored `$0` and threw the known-folder path away, and `*$2(&w${NSIS_MAX_STRLEN} .s)` read a fixed-size buffer past the shell's string. This Mac has no `wine`, and `makensis` only compiles the script, it does not run it. `makensis` is not installed by `pnpm install` either: electron-builder downloads it only when it builds an NSIS target. So the test reads `templates/nsis/multiUser.nsh` itself and keeps only the instructions makensis 3.04 would see. It follows the reading rules in the makensis 3.04 source (`Source/utf.cpp` `NStreamLineReader::ReadLine`, `Source/script.cpp` `parseScript` and `doParse`, `Source/lineparse.cpp` `LineParser::doline`):
+  - A line ends at CR or LF. CR LF and LF CR each end one line, and CR alone ends a line.
+  - Spaces and tabs at both ends of a line are dropped. A line that then ends with `\` continues: the backslash is dropped and the next line is appended with no separator. This also happens inside a comment, so a comment that ends with `\` hides the next line, whatever the line ending and even with spaces after the backslash.
+  - A token is a run of characters up to a space or a tab, or a string between double quotes, single quotes or backticks. Inside a string, `$\` followed by a quote character or a backtick is an escape and does not end the string.
+  - At the start of a token, `;` or `#` comments out the rest of the joined line, and `/*` comments out everything up to the next `*/`, across lines. Elsewhere in a token these characters are literal.
+  - Each instruction is its tokens joined by one space.
+  - In UTF-8 files makensis also ends a line at form feed and vertical tab, and in ANSI files it does not. The test refuses any control character other than tab, CR and LF, so its result never depends on that mode.
+
+  The real makensis 3.04 binary (the one electron-builder downloads, run with `-PPO`) checked these rules. See "Evidence". The per-user block, from `ReadRegStr $perUserInstallationFolder` to `StrCpy $INSTDIR "$0\${APP_FILENAME}"`, must then equal the 18 active instructions of app-builder-lib 26.18.1 exactly. A changed comment still passes. An exact list is used because rules about single lines (call present, no `System::Store`) still let a changed guard or an overwrite of `$0` through. electron-builder is pinned to exactly 26.18.1, so an upgrade must update the list, and that is the point at which the block should be read again. Upstream's block is not identical to our old patch (it also sets `$2` to 0 first and frees the string when the call fails), so 26.8.1 with the old patch fails this test. That setup no longer exists after this change.
 
 ### How the scenario commands read the results
 
@@ -109,10 +117,12 @@ The deleted `patches/app-builder-lib@26.8.1.patch` fixed two bugs. Two test file
 - `--test-reporter=tap` must come before the file names. `node --test <files> --test-reporter=tap` ignores the flag and prints the spec report.
 - `pnpm test:release-helpers` appends extra arguments after the file names, so its scenario sets the reporter with `NODE_OPTIONS=--test-reporter=tap`. If the script ever forces another reporter, the TAP lines are missing and the scenario fails.
 - The release-helper scenario also fails when any line reads `not ok`, so a failing test hidden by `|| true` in the script still fails it.
+- Each command keeps the TAP output in a shell variable: `out=$(node --test ...)`. The `&&` after it passes on node's exit status, because an assignment with a command substitution exits with that command's status. The output never touches a file, so two runs at the same time cannot read each other's output (review fix round 3). There is no temp file to name, share or clean up.
+- The commands do not pipe node straight into grep. Without `pipefail`, a pipe reports only grep's status: a file whose named test passes but whose other test fails makes node exit 1, and `node ... | grep -q ...` still exits 0. `pipefail` is not in every POSIX `sh`. With `pipefail`, `grep -q` can also stop reading early, so the writer gets SIGPIPE and the pipe fails on a correct run. So the commands print the variable into grep, and grep reads all of it with its output sent to `/dev/null` instead of `-q`. The commands exit 0 on a correct run under `sh`, `bash`, `dash` and `zsh`, also with `pipefail` set where the shell supports it.
 
 ### Evidence
 
-Spike 5 (round 1 layout) and the round 2 mutation spikes ran in clones outside the worktree. The fixed clone has app-builder-lib 26.18.1; the unchanged clone has 26.8.1. Each mutation was applied to the clone's `node_modules/app-builder-lib`, its test files or its root `package.json`, and then restored, and `cmp` confirmed each restore. Every result below uses the scenario commands as written in the spec: each was extracted from `spec.md` and is byte-identical to the spiked command.
+Spike 5 (round 1 layout) and the round 2 and round 3 mutation spikes ran in clones outside the worktree. The fixed clone has app-builder-lib 26.18.1; the unchanged clone has 26.8.1. Each mutation was applied to the clone's `node_modules/app-builder-lib`, its test files or its root `package.json`, and then restored, and `cmp` confirmed each restore. Every result below uses the scenario commands as written in the spec: each was extracted from `spec.md` and is byte-identical to the spiked command.
 
 | Setup | Keychain | NSIS | Release helpers |
 | --- | --- | --- | --- |
@@ -147,9 +157,31 @@ Mutations that the round 1 checks passed and the current checks fail (exit 1):
   - A patch test skipped or marked todo.
   - Another failing test, or the keychain bug, hidden by `|| true`.
 
+Mutations that the round 2 checks passed and the current checks fail (exit 1). Each was applied to the real 26.18.1 `multiUser.nsh`:
+
+- A `#` comment ending in `\` before the copy call, with the file saved as CRLF (the reviewer's mutant). The same with only that line ending in CRLF in an LF file.
+- A `#` comment ending in `\` and spaces before the copy call, LF.
+- A `;` comment ending in `\` before the copy call, CRLF.
+- A form feed in a comment (refused).
+
+These also fail (exit 1): the same continued comment in a CR-only file, with an LF CR break, or with LF on that line in a CRLF file; a `${If}` line ending in `\` that swallows the copy, CRLF; a multi-line `/* */` around the copy in a CRLF or CR-only file. All round 1 and round 2 mutations above still fail. The real 26.18.1 file passes as LF, as CRLF and as CR-only; the round 2 test failed the CR-only copy.
+
+The parser was compared with the real makensis 3.04 macOS binary, run with `-PPO` and `NSISDIR` set to the same NSIS 3.0.4.1 bundle. Each of 24 probe scripts puts `!error "ACTIVE"` after a candidate hiding construct, and makensis prints `!error: ACTIVE` only when that line is active. The cases cover all the line endings above, `;` and `#` comments ending in `\` with and without trailing spaces or a tab, chains of continued comments, an empty line after a continued comment, an instruction ending in `\`, `/* */` across CRLF and CR lines, `/*` in the middle of a token, a trailing `;` comment, `#` in the middle of a token, `;` inside a string, `$\"` inside a string, and leading tabs. The parser agreed with makensis in all 24. The round 2 parser disagreed in 9, and in 6 of them it called a hidden line active.
+
+The race in the round 2 commands was reproduced and fixed. Two copies of the fixed clone ran each command at the same time, one healthy and one with both patch tests skipped. A `grep` wrapper held the skipped run's read until the healthy run had finished, as in the review:
+
+| Command | Skipped run, round 2 command | Skipped run, current command | Healthy run |
+| --- | --- | --- | --- |
+| Keychain | exit 0 (read the healthy run's file) | exit 1 | exit 0 |
+| NSIS | exit 0 | exit 1 | exit 0 |
+| Release helpers | exit 0 | exit 1 | exit 0 |
+
+Without the wrapper, 10 free-running parallel pairs of each current command gave exit 1 for every skipped run and exit 0 for every healthy run.
+
 ### Limits
 
 - The NSIS check reads source. It cannot see a change outside the per-user block, such as a redefined `NSIS_MAX_STRLEN`, and it does not run the installer. Running the installer needs Windows.
+- The NSIS parser follows makensis 3.04, the version electron-builder 26.18.1 downloads. It does not expand `!define` values or macros. Inside the block that is covered by the exact list, but a define changed outside the block is not seen.
 - A different test file that registers a passing test under the same name would satisfy the TAP line. That needs a change to the test files themselves. The tasks fix both files by exact content.
 
 ## Scenario coverage
@@ -180,4 +212,4 @@ The patch-fix scenarios read TAP output instead of trusting the exit code alone.
 - Packaged smoke test plus packaged Claude bridge test after packaging: about 10 s.
 - The two packaged-app scenario commands package first, so each takes about 2.5 min.
 - The keychain and NSIS scenario commands take about 0.2-0.4 s each.
-- The release helper scenario command takes about 0.5-0.9 s (29 tests).
+- The release helper scenario command takes about 0.5-1.5 s (29 tests).

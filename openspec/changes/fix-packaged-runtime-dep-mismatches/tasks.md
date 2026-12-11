@@ -381,3 +381,189 @@ Release helpers (root `package.json` `test:release-helpers` in the fixed clone, 
 What remains outside these checks:
 - The NSIS check reads source, so it cannot see changes outside the per-user block, such as a redefined `NSIS_MAX_STRLEN`. Running the installer needs Windows.
 - A different test file that registers a passing test under the same name would satisfy the TAP line. That is a change to the test files themselves, which R2.1 and R2.2 fix by exact content.
+
+## Review fix round 3
+
+Both findings are accepted. None is refuted. `specs/packaged-app-dependencies/spec.md` already carries the new text:
+- The "Verified by" lines of "The macOS signing keychain is unlocked with its own password", "The NSIS per-user install keeps the known folder path" and "The release helper tests run both patch-fix tests" now keep the TAP output in a shell variable instead of a file.
+- The WHEN line of the NSIS scenario now names the makensis 3.04 reading rules.
+- The THEN lines and the two packaged-app scenarios do not change.
+
+Findings:
+- Finding 1 (NSIS parser, accepted): the round 2 parser treats `\` as a continuation only when LF follows it directly. makensis 3.04 strips CR, LF, spaces and tabs from the end of each line before it looks for `\` (`Source/script.cpp` `parseScript`), and ends a line at CR, LF, CR LF or LF CR (`Source/utf.cpp` `ReadLine`). Reproduced: the reviewer's CRLF mutant passes the round 2 command. The same pass found two siblings of the same kind that also pass it: a `#` comment ending in `\` followed by spaces with LF endings, and a `;` comment ending in `\` with CRLF.
+- Finding 2 (shared TAP file, accepted): all three round 2 commands write `/tmp/pi-gui-*.tap` and read it back, so a run can read another run's output. Reproduced for all three commands: with the reviewer's held `grep`, the skipped run exits 0 after a healthy run overwrote the file.
+
+### Fix
+
+- NSIS test: `activeInstructions` follows the makensis 3.04 reading rules listed in design.md ("Coverage of the removed patch"). It splits lines at `\r\n`, `\n\r`, `\r` or `\n` and trims spaces and tabs at both ends. It joins a line that ends with `\` to the next with no separator, also inside a comment. It tokenizes like `LineParser::doline`: quotes and comments count only at the start of a token, `$\` escapes apply inside strings, and `/* */` blocks run across lines. It refuses control characters other than tab, CR and LF. The expected 18-instruction list and the test body do not change.
+- All three commands: `out=$(<test command>) && printf '%s\n' "$out" | grep -Ex "<line>" > /dev/null`. The assignment carries node's (or pnpm's) exit status into `&&`. The output stays in the shell, so there is no shared file. grep reads all of its input, so the writer never gets SIGPIPE, also when a caller sets `pipefail`. design.md ("How the scenario commands read the results") says why a plain pipe is not used.
+- The keychain test file does not change. The root `package.json` does not change.
+
+### Tasks
+
+- [ ] R3.1 Replace `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs` with exactly the content below. Then run the scenario "The NSIS per-user install keeps the known folder path" with its "Verified by" command. It must exit 0. Commit and push.
+- [ ] R3.2 Run the scenarios "The macOS signing keychain is unlocked with its own password" and "The release helper tests run both patch-fix tests" with their "Verified by" commands. Each must exit 0. Commit and push if anything changed.
+
+`apps/desktop/scripts/electron-builder-nsis-fix.test.mjs` (round 3):
+
+```js
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+// Resolve app-builder-lib the way electron-builder does: from electron-builder's own folder.
+const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const electronBuilderPackage = createRequire(path.join(desktopDir, "package.json")).resolve(
+  "electron-builder/package.json",
+);
+const appBuilderLibDir = path.dirname(
+  createRequire(electronBuilderPackage).resolve("app-builder-lib/package.json"),
+);
+
+// The per-user install block of app-builder-lib 26.18.1, one instruction per entry, comments left out.
+const expectedPerUserBlock = [
+  'ReadRegStr $perUserInstallationFolder HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation',
+  '${if} $perUserInstallationFolder != ""',
+  "StrCpy $INSTDIR $perUserInstallationFolder",
+  "${else}",
+  'StrCpy $0 "$LocalAppData\\Programs"',
+  "Push $1",
+  "Push $2",
+  "StrCpy $2 0",
+  `System::Call 'SHELL32::SHGetKnownFolderPath(g "\${FOLDERID_UserProgramFiles}", i \${KF_FLAG_CREATE}, p 0, *p .r2)i.r1'`,
+  "${If} $1 == 0",
+  "System::Call 'KERNEL32::lstrcpynW(w .r0, p r2, i ${NSIS_MAX_STRLEN})p'",
+  "${endif}",
+  "${If} $2 != 0",
+  "System::Call 'OLE32::CoTaskMemFree(p r2)'",
+  "${endif}",
+  "Pop $2",
+  "Pop $1",
+  'StrCpy $INSTDIR "$0\\${APP_FILENAME}"',
+];
+
+// Returns the script's instructions as makensis 3.04 reads them (Source/utf.cpp, script.cpp, lineparse.cpp):
+// - A line ends at CR or LF. CR LF and LF CR each end one line.
+// - Spaces and tabs at both ends of a line are dropped. A line that then ends with a backslash continues:
+//   the backslash is dropped and the next line is appended with no separator, even inside a comment.
+// - A token is a run of characters up to a space or a tab, or a string in "", '' or `` with $\ escapes.
+// - At the start of a token, ; or # comments out the rest of the joined line, and /* comments out
+//   everything up to the next */, across lines. Elsewhere in a token these characters are literal.
+// Each instruction is its tokens joined by one space. Control characters that some makensis modes
+// read as line breaks (form feed, vertical tab) are refused, so the result never depends on the mode.
+function activeInstructions(script) {
+  const control = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.exec(script);
+  assert.equal(control, null, `multiUser.nsh holds control character ${JSON.stringify(control?.[0])}`);
+  const lines = [];
+  let pending = null;
+  for (const physical of script.replace(/^\uFEFF/, "").split(/\r\n|\n\r|\r|\n/)) {
+    const line = (pending ?? "") + physical.replace(/^[ \t]+|[ \t]+$/g, "");
+    if (line.endsWith("\\")) {
+      pending = line.slice(0, -1);
+      continue;
+    }
+    lines.push(line);
+    pending = null;
+  }
+  // makensis never parses a joined line that is still open at the end of the file.
+  const quotes = "\"'`";
+  const instructions = [];
+  let inBlockComment = false;
+  for (const line of lines) {
+    const tokens = [];
+    let i = 0;
+    const skipSpaces = () => {
+      while (line[i] === " " || line[i] === "\t") i += 1;
+    };
+    skipSpaces();
+    while (i < line.length) {
+      if (inBlockComment) {
+        const end = line.indexOf("*/", i);
+        if (end < 0) break;
+        inBlockComment = false;
+        i = end + 2;
+        skipSpaces();
+        continue;
+      }
+      if (line[i] === ";" || line[i] === "#") break;
+      if (line[i] === "/" && line[i + 1] === "*") {
+        inBlockComment = true;
+        i += 2;
+        continue;
+      }
+      const start = i;
+      const quote = quotes.includes(line[i]) ? line[i] : null;
+      if (quote) i += 1;
+      while (i < line.length) {
+        if (line[i] === "$" && line[i + 1] === "\\" && quotes.includes(line[i + 2] ?? "")) {
+          i += 3;
+          continue;
+        }
+        if (quote ? line[i] === quote : line[i] === " " || line[i] === "\t") break;
+        i += 1;
+      }
+      if (quote) {
+        assert.ok(i < line.length, `unterminated string in multiUser.nsh: ${line}`);
+        i += 1;
+      }
+      tokens.push(line.slice(start, i));
+      skipSpaces();
+    }
+    if (tokens.length > 0) instructions.push(tokens.join(" "));
+  }
+  return instructions;
+}
+
+test("the nsis per-user install keeps the known folder path", () => {
+  const template = readFileSync(path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"), "utf8");
+  const instructions = activeInstructions(template);
+  const start = instructions.indexOf(expectedPerUserBlock[0]);
+  assert.ok(start >= 0, "no active per-user install block in multiUser.nsh");
+  const end = instructions.indexOf(expectedPerUserBlock.at(-1), start);
+  assert.ok(end > start, "the per-user install block does not end by setting $INSTDIR from $0");
+  // Comments may change; the active instructions must be exactly the fixed ones.
+  assert.deepEqual(instructions.slice(start, end + 1), expectedPerUserBlock);
+});
+```
+
+### Designer evidence
+
+All runs were in the fixed clone (app-builder-lib 26.18.1) or in copies of it outside the worktree. Every mutated file was restored and checked with `cmp`. "Old" means the round 2 test files and commands; "new" means the round 3 file and the commands now in `spec.md`. The three new lines were extracted from `spec.md`, are byte-identical to the spiked commands, and exit 0 as written: keychain 0.35 s, NSIS 0.18 s, release helpers 1.51 s.
+
+NSIS (`templates/nsis/multiUser.nsh` in 26.18.1):
+
+| Mutation | Old | New |
+| --- | --- | --- |
+| None, saved as LF or as CRLF | exit 0 | exit 0 |
+| None, saved as CR only | exit 1 | exit 0 |
+| Only a comment changed | exit 0 | exit 0 |
+| Reviewer: `#` comment ending in `\` before the copy, CRLF file | exit 0 | exit 1 |
+| Same, LF file with CRLF on that line only | exit 0 | exit 1 |
+| `#` comment ending in `\` and spaces before the copy, LF | exit 0 | exit 1 |
+| `;` comment ending in `\` before the copy, CRLF | exit 0 | exit 1 |
+| Form feed in a comment | exit 0 | exit 1 (refused) |
+| Same continued `#` comment, CR only; LF CR break; CRLF file with LF on that line only | exit 1 | exit 1 |
+| `${If}` line ending in `\` swallows the copy, CRLF | exit 1 | exit 1 |
+| Multi-line `/* */` around the copy, CRLF or CR only | exit 1 | exit 1 |
+| All 14 round 2 NSIS mutations (`#`/`;` comments, `/* */`, call after `;` or `#`, continued LF comment, `!if 0`, `System::Store`, guard, `$0` overwrite, fixed-size read, free commented, end line commented) | exit 1 | exit 1 |
+
+makensis 3.04 comparison: the real makensis 3.04 macOS binary (NSIS 3.0.4.1 bundle, `-PPO`, probe `!error "ACTIVE"`) and the round 3 parser agreed on 24 of 24 probe scripts. The round 2 parser disagreed on 9, and on 6 of those it called a hidden line active. The cases are listed in design.md ("Evidence").
+
+Keychain: all 11 round 2 mutations of `out/codeSign/macCodeSign.js` give exit 1 with the new command, and real 26.18.1 gives exit 0. For both test files, `test.skip`, `test.todo`, no test registered and file absent each give exit 1 with the new commands.
+
+Release helpers: the R1.4 script gives exit 0. Each of these gives exit 1: no patch-fix file, one file only, names in a trailing `#` comment, a name filter, a skip filter, names only echoed, a forced spec reporter, a skipped keychain test, a todo NSIS test, another failing test with `|| true`, and the keychain bug with `|| true`.
+
+Race (two copies of the clone, one healthy, one with both patch tests skipped; a `grep` wrapper held the skipped run's read until the healthy run had finished):
+
+| Command | Skipped run, old | Skipped run, new | Healthy run, old and new |
+| --- | --- | --- | --- |
+| Keychain | exit 0 | exit 1 | exit 0 |
+| NSIS | exit 0 | exit 1 | exit 0 |
+| Release helpers | exit 0 | exit 1 | exit 0 |
+
+Without the wrapper, 10 free-running parallel pairs per new command: every skipped run exited 1 and every healthy run exited 0.
+
+Pipe check: a keychain test file with an extra failing test makes node exit 1. The new command exits 1. `node ... | grep -Eqx ...` exits 0 without `pipefail`. The new commands exit 0 on a correct run under `sh`, `bash`, `dash` and `zsh`, also with `pipefail` set where the shell supports it.
