@@ -32,5 +32,6 @@ None.
 - New `apps/desktop/src/features/conversation/mermaid-block.tsx` and styles in `apps/desktop/src/styles/main.css`.
 - `apps/desktop/src/i18n/messages/en.ts`: three new strings.
 - `apps/desktop/electron/orchestration/orchestration-runtime.ts`: a `before_agent_start` handler that adds the prompt rule.
+- Affected files also include `.pi/task/review-log.md`, where this pull request records its review findings, as earlier pull requests did. It is not product behaviour and has no scenario.
 - The renderer build gains about 5 MB of lazy chunks. The startup chunk does not change.
 - Every surface that uses `MessageMarkdown` gets the rendering: assistant messages, user messages and question card tabs. This costs nothing extra and keeps one markdown path. A scenario covers each surface.
