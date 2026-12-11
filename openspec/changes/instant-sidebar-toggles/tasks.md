@@ -69,3 +69,20 @@ Every core test below runs with the usual core-lane command: `PI_APP_TEST_LANE=c
 - [x] R1.7 Run `instant-layout-toggles.spec.ts`, `responsive-actions.spec.ts` and `apps/desktop/tests/unit/layout-toggles.spec.ts` in full, then `openspec validate instant-sidebar-toggles --strict` and `pnpm check`. Verify all pass. Commit and push. In the pull request description, add one line per finding R1.1 to R1.6 with the probe each test was checked against.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+This is the one finding still open after the second review pass of PR #101 at `1105dbe8` (`.pi/task/review-log.md`, the restart part of the R1.3 finding). I accepted it. The fix is test only. No scenario text and no `Verified by` command changes, so the contract does not change. The reviewer's probe and log are in `/tmp/pi-pr101-r1-review.UCMtmB` (`restart-with-late-read.spec.ts`, `restart.log`).
+
+- [x] R2.1 Make the restart test wait for the side panel save it expects, not for the current call count. Finding: `apps/desktop/tests/core/instant-layout-toggles.spec.ts:392`.
+  - Cause: the reply barrier runs `waitForMainIpcReplies(harness, channel, await readMainIpcCalls(harness, channel))`. When the thread's layout read is still pending at the panel click, `use-workbench.ts` queues the press and sends no save until the read is applied. Then the save count is 0, and the barrier waits for 0 replies. The app quits with the panel change unsaved, against the scenario's WHEN ("main has answered every request"). The reviewer's probe held `getTaskWorkbenchTemplate` from before `createNamedThread`. The test reached quit with 0 saves, and the check after the restart failed.
+  - Fix, test only, in "the newest toggle values survive a restart":
+    1. Right after the existing `hold(harness, [setSidebarCollapsed, setWorkspaceCollapsed, saveTaskWorkbenchTemplate])`, store `const savesBefore = await readMainIpcCalls(harness, desktopIpc.saveTaskWorkbenchTemplate);`.
+    2. After the three presses and their `INSTANT` checks, and before `releaseMainIpc(harness)`, add these calls while the handlers are still held: `await waitForMainIpcCalls(harness, desktopIpc.setWorkspaceCollapsed, 1);`, `await waitForMainIpcCalls(harness, desktopIpc.setSidebarCollapsed, 1);` and `await waitForMainIpcCalls(harness, desktopIpc.saveTaskWorkbenchTemplate, savesBefore + 1);`. Together these show that each request reached main and was held.
+    3. Replace the whole `for (const channel of [...]) { await waitForMainIpcReplies(harness, channel, await readMainIpcCalls(harness, channel)); }` loop with fixed targets: `await waitForMainIpcReplies(harness, desktopIpc.setWorkspaceCollapsed, 1);`, `await waitForMainIpcReplies(harness, desktopIpc.setSidebarCollapsed, 1);` and `await waitForMainIpcReplies(harness, desktopIpc.saveTaskWorkbenchTemplate, savesBefore + 1);`. `readMainIpcCalls` is still used for `savesBefore`, so keep its import.
+    4. Keep the two `expect.poll` checks of main's state and everything after the restart unchanged.
+  - Verify: the test passes with the usual command, `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-layout-toggles.spec.ts -g "the newest toggle values survive a restart"`.
+  - Probe the fixed test must fail, the reviewer's late read: as a temporary edit, add `await hold(harness, [desktopIpc.getTaskWorkbenchTemplate]);` just before `await createNamedThread(window, "Kept thread");`. After it, add `await waitForMainIpcCalls(harness, desktopIpc.getTaskWorkbenchTemplate, 1);`. Never release that channel. The fixed test must now fail at the `savesBefore + 1` call wait of step 2, before the quit. Before this fix, the same probe reached the quit and failed only after the restart. Revert the probe.
+  - Then run `instant-layout-toggles.spec.ts` in full, `openspec validate instant-sidebar-toggles --strict` and `pnpm check`, and verify all pass. Commit and push. Add one line for R2.1 and its probe to the pull request description.
+
+Refuted findings: none.

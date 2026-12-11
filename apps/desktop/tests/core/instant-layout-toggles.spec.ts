@@ -367,6 +367,7 @@ test("the newest toggle values survive a restart", async () => {
       desktopIpc.setWorkspaceCollapsed,
       desktopIpc.saveTaskWorkbenchTemplate,
     ]);
+    const savesBefore = await readMainIpcCalls(harness, desktopIpc.saveTaskWorkbenchTemplate);
 
     await folderSelect(window, workspace.id).click();
     await expect(folderSelect(window, workspace.id)).toHaveAttribute(
@@ -378,19 +379,18 @@ test("the newest toggle values survive a restart", async () => {
     await expect(window.getByTestId("workbench")).toBeVisible(INSTANT);
     await window.keyboard.press(desktopShortcut("B"));
     await expect(window.locator(".sidebar")).toHaveCount(0, INSTANT);
+    await waitForMainIpcCalls(harness, desktopIpc.setWorkspaceCollapsed, 1);
+    await waitForMainIpcCalls(harness, desktopIpc.setSidebarCollapsed, 1);
+    await waitForMainIpcCalls(harness, desktopIpc.saveTaskWorkbenchTemplate, savesBefore + 1);
 
     await releaseMainIpc(harness);
     await expect.poll(async () => (await getDesktopState(window)).sidebarCollapsed).toBe(true);
     await expect
       .poll(async () => (await getDesktopState(window)).collapsedWorkspaceIds)
       .toEqual([workspace.id]);
-    for (const channel of [
-      desktopIpc.setSidebarCollapsed,
-      desktopIpc.setWorkspaceCollapsed,
-      desktopIpc.saveTaskWorkbenchTemplate,
-    ]) {
-      await waitForMainIpcReplies(harness, channel, await readMainIpcCalls(harness, channel));
-    }
+    await waitForMainIpcReplies(harness, desktopIpc.setWorkspaceCollapsed, 1);
+    await waitForMainIpcReplies(harness, desktopIpc.setSidebarCollapsed, 1);
+    await waitForMainIpcReplies(harness, desktopIpc.saveTaskWorkbenchTemplate, savesBefore + 1);
   } finally {
     await harness.close();
   }
