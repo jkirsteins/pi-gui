@@ -418,6 +418,7 @@ export class SessionSupervisor {
   private readonly records = new Map<string, ManagedSessionRecord>();
   /** Latest plan limits a provider reported, shared by every session on that provider. */
   private readonly planLimitsByProvider = new Map<string, SessionPlanLimits>();
+  private readonly planReadingsByProvider = new Map<string, SessionPlanLimits[]>();
   private readonly ensureRecordInFlight = new Map<string, Promise<ManagedSessionRecord>>();
   /** Held while a session is reopened from the catalog or its catalog entry is archived cold. */
   private readonly reopenLocks = new Map<string, Promise<void>>();
@@ -508,6 +509,7 @@ export class SessionSupervisor {
             name: "pi-gui-plan-limits",
             hidden: true,
             factory: createPlanLimitsExtension({
+              readings: this.planReadingsByProvider,
               onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
             }),
           },

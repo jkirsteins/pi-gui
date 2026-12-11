@@ -36,6 +36,8 @@ export interface SessionPlanLimit {
   readonly windowMinutes: number;
   readonly usedPercent: number;
   readonly resetsAt?: Timestamp;
+  /** The oldest reading of the same window from the last hour, for the recent pace. */
+  readonly earlier?: { readonly usedPercent: number; readonly reportedAt: Timestamp };
 }
 
 export interface SessionPlanLimits {
