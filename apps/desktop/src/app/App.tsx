@@ -752,12 +752,9 @@ export default function App() {
   }, [handlePastedClipboardImage, newThread]);
 
   useEffect(() => {
-    // The composer is keyed by session: focus only after its new node commits.
-    // An IPC completion can precede that commit and focus the outgoing node.
-    // The composer is inert while a selection waits for main, so focus once it settles.
-    if (snapshot?.activeView !== "threads" || !selectedSessionKey || desktop.selectionPending) {
+    // Keyed by session: focus after the new node commits, and once the inert pending state ends.
+    if (snapshot?.activeView !== "threads" || !selectedSessionKey || desktop.selectionPending)
       return;
-    }
     if (!restoreTopmostDialogFocus()) composerRef.current?.focus();
   }, [selectedSessionKey, snapshot?.activeView, desktop.selectionPending]);
 
