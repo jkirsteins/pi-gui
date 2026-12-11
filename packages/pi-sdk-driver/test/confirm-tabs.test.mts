@@ -158,7 +158,7 @@ await test("an outline on a tab reaches the question and a malformed outline is 
   }
 });
 
-test("a badge tone reaches the question and an unknown tone is dropped alone", async (t) => {
+await test("a badge tone reaches the question and an unknown tone is dropped alone", async (t) => {
   const { ask } = await setup(t);
   const detail = { title: "Scenario", markdown: "", badge: "Added", badgeTone: "added" };
   const item = {
