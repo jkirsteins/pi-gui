@@ -33,6 +33,7 @@ import type { ResolvedExtensionFlags } from "./extension-flags";
 export interface WorkspaceStateView {
   readonly selectedWorkspaceId?: string;
   readonly selectedSessionId?: string;
+  readonly activeView?: DesktopAppState["activeView"];
   readonly workspaces: DesktopAppState["workspaces"];
   readonly childThreadLinks?: DesktopAppState["childThreadLinks"];
 }
@@ -384,14 +385,17 @@ async function archiveSession(
     const rootWorkspaceId = targetWorkspace?.rootWorkspaceId ?? target.workspaceId;
     // A thread that started others is a finished task: go back to the New thread screen.
     // A thread on its own keeps the usual behaviour of moving to the next thread.
-    return store.refreshState(
+    const selection =
       children.length > 0
         ? selectionAfterArchivingFamily(
             store.workspaceState(),
             [target, ...children],
             rootWorkspaceId,
           )
-        : selectionAfterArchiving(store.workspaceState(), target),
+        : selectionAfterArchiving(store.workspaceState(), target);
+    // Archiving from the sidebar while the New thread screen is shown leaves that screen up.
+    return store.refreshState(
+      before.activeView === "new-thread" ? { ...selection, activeView: "new-thread" } : selection,
     );
   });
 }

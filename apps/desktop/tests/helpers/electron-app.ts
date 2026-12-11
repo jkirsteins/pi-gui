@@ -1489,6 +1489,25 @@ export async function emitTestSessionEvents(
   }, events);
 }
 
+export async function emitTestSessionEventsInOnePublish(
+  harness: DesktopHarness,
+  events: readonly SessionDriverEvent[],
+): Promise<void> {
+  await harness.electronApp.evaluate(async (_, payloads) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          emitSessionEventsInOnePublish?: (events: readonly SessionDriverEvent[]) => Promise<void>;
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.emitSessionEventsInOnePublish) {
+      throw new Error("Test session-event batch hook is unavailable");
+    }
+    await hooks.emitSessionEventsInOnePublish(payloads);
+  }, events);
+}
+
 /**
  * Deterministically drive the main-process window-activation path (the same one
  * the real `focus` event fires), so a test can assert the focus reconcile without

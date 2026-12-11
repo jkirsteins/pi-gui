@@ -5,6 +5,7 @@ import type {
   ThreadGrouping,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
+import { quickAnswerDialog, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
 import {
   compareByRecency,
   RECENCY_BUCKET_LABELS,
@@ -36,6 +37,8 @@ export interface ThreadListEntry {
   readonly children?: readonly ThreadListEntry[];
   /** Set when the thread has a question or prompt open and is waiting for the user. */
   readonly awaitingAnswer?: boolean;
+  /** Set when the thread's one open question can be answered from its sidebar row. */
+  readonly quickAnswer?: QuickAnswerDialog;
   /** Set when the thread is the workflow thread of an epic. */
   readonly isWorkflow?: boolean;
 }
@@ -181,12 +184,19 @@ export function buildThreadSidebarModel(
   const entries = nestThreads(
     collectThreadEntries(state).map((entry) => {
       const key = `${entry.workspaceId}:${entry.session.id}`;
-      const awaiting =
-        threadCards(state, { workspaceId: entry.workspaceId, sessionId: entry.session.id }).length >
-        0;
+      const cards = threadCards(state, {
+        workspaceId: entry.workspaceId,
+        sessionId: entry.session.id,
+      });
+      const awaiting = cards.length > 0;
+      // The row answers for its own thread, so another thread's card never counts as its quick answer.
+      const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
+        ? quickAnswerDialog(cards.map((card) => card.dialog))
+        : undefined;
       return {
         ...entry,
         ...(awaiting ? { awaitingAnswer: true } : {}),
+        ...(quickAnswer ? { quickAnswer } : {}),
         ...(workflowKeys.has(key) ? { isWorkflow: true } : {}),
       };
     }),

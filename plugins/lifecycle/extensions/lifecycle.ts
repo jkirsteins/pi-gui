@@ -387,10 +387,12 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
+    const options: ExtensionUIDialogOptions & { quickAnswer: true } = {
+      signal: card.signal,
+      quickAnswer: true,
+    };
     void ctx.ui
-      .select(body ? questionTitle(heading, body) : heading, ["Merge", "Not yet"], {
-        signal: card.signal,
-      })
+      .select(body ? questionTitle(heading, body) : heading, ["Merge", "Not yet"], options)
       .then(
         (choice) => {
           if (mergeCard === card) mergeCard = undefined;
@@ -710,12 +712,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     archiveCardOpen = true;
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
+    const archiveOptions: ExtensionUIDialogOptions & { quickAnswer: true } = { quickAnswer: true };
     const body = cardBody(pushedPrs, state.summary);
     void ctx.ui
-      .select(body ? questionTitle(ARCHIVE_QUESTION, body) : ARCHIVE_QUESTION, [
-        ARCHIVE_OPTION,
-        KEEP_OPTION,
-      ])
+      .select(
+        body ? questionTitle(ARCHIVE_QUESTION, body) : ARCHIVE_QUESTION,
+        [ARCHIVE_OPTION, KEEP_OPTION],
+        archiveOptions,
+      )
       .then((answer) => {
         if (answer === ARCHIVE_OPTION) {
           pi.events.emit("pi-gui:archive-task", { sessionId });

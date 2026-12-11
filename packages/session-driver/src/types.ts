@@ -364,6 +364,8 @@ export type HostUiRequest =
       readonly title: string;
       readonly options: readonly string[];
       readonly allowMultiple?: boolean;
+      /** The sender marked the card safe to answer from the thread's sidebar row. */
+      readonly quickAnswer?: boolean;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
       readonly timeoutMs?: number;
