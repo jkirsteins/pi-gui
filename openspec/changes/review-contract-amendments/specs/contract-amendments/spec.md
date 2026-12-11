@@ -14,6 +14,7 @@ The system SHALL give the lead a tool, `amend_contract`, that records a change t
 - **AND** the designer changes only the `Verified by` command of the first scenario to `test -f reworded`, deletes the second scenario, adds a scenario "Wave on return" checked by `test -f added`, and leaves the third as it was
 - **AND** the lead calls `amend_contract` with a reason before the files `reworded` and `added` exist in the worktree
 - **AND** after both files are created and every file is committed, the lead calls `amend_contract` with a reason twice, and the user declines the first card and confirms the second
+- **AND** while the model check of the confirmed call runs, the saved copy of the approved specs is overwritten with the current delta spec
 - **THEN** the first call shows no card, is refused, names `test -f reworded` and `test -f added`, and leaves the approved fingerprint and the saved copy unchanged
 - **AND** the check `exit 1` of the unchanged third scenario never runs: no reply names the third scenario, and the confirmed call records the amendment
 - **AND** `openspec validate greeting --strict` ran during each call
@@ -58,10 +59,12 @@ In a Plan task, the system SHALL save a copy of the plan when the user approves 
 
 #### Scenario: The plan diff is shown, not the whole plan
 
-- **WHEN** a Plan task's plan is approved through `set_stage` with stage build and the task is then set to review
+- **WHEN** a Plan task's first `set_stage` with stage build is confirmed on the card but refused, because another session moved the task to build while the card was open, and the task is then set back to design
+- **AND** its plan is then approved through `set_stage` with stage build and the task is set to review
 - **AND** the designer replaces the line under "## Approach" and appends a section "## Review fix round 1" to the plan file
 - **AND** the lead calls `amend_contract` with a reason three times, and the user declines the first card and confirms the second
-- **THEN** the first two cards have the title "Approve plan change: <task name>?", and their message contains the reason, the old line after a "-" and the new line after a "+", and contains neither the line under "## Context" nor "Review fix round"
+- **THEN** the refused call leaves no saved copy of the plan
+- **AND** the two amendment cards have the title "Approve plan change: <task name>?", and their message contains the reason, the old line after a "-" and the new line after a "+", and contains neither the line under "## Context" nor "Review fix round"
 - **AND** the third call shows no card and says there is nothing to amend
 - **AND** the gate model got no prompt from these calls, and the stage is review after each of them
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-amend.test.ts "a Plan task amendment shows only the plan diff"`

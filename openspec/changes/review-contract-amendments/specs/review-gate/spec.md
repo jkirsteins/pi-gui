@@ -7,10 +7,11 @@ The system SHALL refuse to enter the monitor stage while a Spec task's delta spe
 #### Scenario: Changed specs block monitor, archived specs do not
 
 - **WHEN** the design of a Spec task with the change `x` is approved through `set_stage` with stage build, the task is set to review with review clear, and its work is committed and pushed to a pull request that is open and not a draft
-- **AND** the lead calls `set_stage` with stage monitor three times: after one word in `x`'s delta spec was changed and pushed; after that word was restored and the folder `openspec/changes/x/` was deleted and pushed; and after the folder was restored as `openspec/changes/archive/2026-01-01-x/` and pushed
+- **AND** the lead calls `set_stage` with stage monitor four times: after one word in `x`'s delta spec was changed and pushed; after that word was restored and the folder `openspec/changes/x/` was deleted and pushed; after the folder was restored as `openspec/changes/archive/2026-01-01-x/` with that one word changed again, and pushed; and after the word was restored in the archived folder and pushed
 - **THEN** the first call is refused, names `amend_contract`, and leaves the stage at review
 - **AND** the second call is refused, says the change `x` was not found, and leaves the stage at review
-- **AND** the third call passes and moves the task to monitor
+- **AND** the third call is refused, names `amend_contract`, and leaves the stage at review
+- **AND** the fourth call passes and moves the task to monitor
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-monitor.test.ts "set_stage monitor refuses specs that differ from the approved ones, also after archiving"`
 
 ### Requirement: Monitor runs every check on the final code

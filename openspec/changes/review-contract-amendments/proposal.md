@@ -10,7 +10,7 @@ There is also a gap today. Code-only review fixes are never re-checked before th
 
 This change builds on TASK-297 (OpenSpec change `rework-approval-delta`), which is merged into `jk` first. TASK-297 keeps a copy of the approved specs, needs a `reason` to go back to design after approval, and shows the changes since approval on the re-approval card.
 
-- In a Spec task, `amend_contract` uses TASK-297's copy of the approved specs. It trusts the copy only when its fingerprint equals the approved fingerprint in the task state. Approving a plan saves a copy of the plan in `.pi/task/approved-plan.md`.
+- In a Spec task, `amend_contract` uses TASK-297's copy of the approved specs. It trusts the copy only when its fingerprint equals the approved fingerprint in the task state. It reads that copy once per call, so the check and the card compare with the same approved text. Approving a plan saves a copy of the plan in `.pi/task/approved-plan.md`, only once the approval is recorded, so a refused approval leaves no copy.
 - New lead-only tool `amend_contract`, usable only in the review stage. It compares the change's delta specs with the approved copy and keeps the task in review:
   - It runs the design script gate, then one independent model check of the amendment, then only the checks of added and changed scenarios, for fast feedback.
   - The model check gets the proposal, the approved specs and the changes. Besides the design checklist's items on checks and outcomes, it asks whether each added or changed scenario serves the proposal and repeats no approved scenario with a weaker check. If it fails, no card is shown and the lead gets the findings.

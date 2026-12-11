@@ -99,14 +99,14 @@ Rejected: a mode of `set_stage`. `set_stage` moves between stages and runs the g
 
 ### 2. Steps in a Spec task
 
-Each step that fails returns a refusal and writes nothing. The order is cheap checks first, long checks next, the user last, as in `set_stage` into build. Steps 3 to 11 run inside `try { ... } finally { rmSync(snapshot, { recursive: true, force: true }) }`.
+Each step that fails returns a refusal and writes nothing. The order is cheap checks first, long checks next, the user last, as in `set_stage` into build. Steps 2 to 11 run inside `try { ... } finally { rmSync(snapshot, { recursive: true, force: true }) }`.
 
 1. The caller is the lead, the stage is review, and the state has `change` and `approvedSpec`.
-2. The saved copy is trusted only when `folderFingerprint(approvedCopyDir(root, change)) === state.approvedSpec`. Otherwise refuse and tell the lead to call `set_stage` with stage design and a `reason` (TASK-297 requires the reason), then build. This covers a missing copy (a task approved before TASK-297) and an edited copy.
-3. `snapshot = snapshotChange(root, change)` and `shownDir = changeDir(snapshot, change)`. Then `shown = readSpecTexts(snapshot, change)` and `fp = specFingerprint(snapshot, change)`. When `fp === state.approvedSpec`, reply that there is nothing to amend. Every later step reads the snapshot, never the live change folder, except step 9.
+2. `snapshot = snapshotChange(root, change)`, then `snapshotApprovedCopy(root, change, snapshot)`: it copies the saved approved specs, as plain files, to `approvedCopyDir(snapshot, change)`. The copy is trusted only when `folderFingerprint(approvedCopyDir(snapshot, change)) === state.approvedSpec`. Otherwise refuse and tell the lead to call `set_stage` with stage design and a `reason` (TASK-297 requires the reason), then build. This covers a missing copy (a task approved before TASK-297) and an edited copy. Every later step reads this one checked reading of the copy, never the live copy folder. So an edit to the live copy while the call runs cannot change what the model check and the card compare with (review fix round 1, finding 1).
+3. `shownDir = changeDir(snapshot, change)`. Then `shown = readSpecTexts(snapshot, change)` and `fp = specFingerprint(snapshot, change)`. When `fp === state.approvedSpec`, reply that there is nothing to amend. Every later step reads the snapshot, never the live change folder, except step 9.
 4. `designToBuild(snapshot, change, nodeExec)`: strict validation and a `Verified by` line in every scenario, run on the snapshot (spike 15).
-5. `amendment = amendmentChanges(root, change, shownDir)` (decision 4).
-6. `gateAgent(ctx, "amendment", amendmentFiles(root, change, shownDir, amendment.gateText))`: the snapshot's proposal, the approved specs and the changes (decision 6). A failing verdict ends the call here with its findings.
+5. `amendment = amendmentChanges(snapshot, change, shownDir)` (decision 4).
+6. `gateAgent(ctx, "amendment", amendmentFiles(snapshot, change, shownDir, amendment.gateText))`: the snapshot's proposal, the approved specs and the changes (decision 6). A failing verdict ends the call here with its findings.
 7. `runChecks(root, amendment.checked, nodeExec)`: the checks of added and changed scenarios, read from the snapshot. They run against the worktree's code, as every scenario check does, and are recorded in the ledger (decisions 7 and 8).
 8. Refuse without UI. Otherwise always show the card of decision 5, built from `shownDir`. A decline is refused with "The user did not approve the contract change".
 9. When `sameTexts(readSpecTexts(root, change), shown)` is false, refuse: the live specs no longer equal what was checked and shown. TASK-297's `set_stage` keeps the same check after its round 2. The snapshot makes the check, the model check and the card agree with each other. This check makes them agree with the live files that the fingerprint and the monitor gate later read.
@@ -132,7 +132,7 @@ Rejected: approve first, run the new checks later at the monitor gate. It would 
 - Spec task: TASK-297's copy, `approvedCopyDir(root, change)` = `.pi/task/approved/<change>/`, with the spec files under its `specs/`. TASK-297's `set_stage` saves it on every design approval with `saveApprovedCopy(root, change)`. `amend_contract` calls the same function on success. This change adds no other code that writes it.
 - `folderFingerprint` of the copy folder equals the change's fingerprint, because the fingerprint depends only on the paths under `specs/` and the text (spike 5).
 - TASK-297's save also uses `.pi/task/approved-next/` and `.pi/task/approved-prev/`. Nothing in this change reads or writes them. The edit guard protects only `state.json`, `workers.json` and `checks.json`, so none of the three folders changes the guard. The ledger `.pi/task/checks.json` and the plan copy `.pi/task/approved-plan.md` are files beside the folders, not in them, so no rename moves them. `.pi/task/` is outside git, so the folders never make the worktree unclean for the ledger.
-- Plan task: `.pi/task/approved-plan.md`, written by this change in `set_stage` into build (the exact text shown on the card) and by `amend_contract` on success. It sits outside `.pi/task/approved/`, because `saveApprovedCopy` deletes that whole folder before it copies.
+- Plan task: `.pi/task/approved-plan.md`, written by this change in `set_stage` into build (the exact text shown on the card) and by `amend_contract` on success. `set_stage` writes it only after its "task changed while this call was running" check. It removes the old copy, writes the state, then writes the new copy. A refused or failed approval therefore never leaves a copy of a plan the state does not record as approved; at worst the copy is missing, and `amend_contract` then refuses (review fix round 1, finding 3). It sits outside `.pi/task/approved/`, because `saveApprovedCopy` deletes that whole folder before it copies.
 - `.pi/task/` is already kept out of git (`keepOutOfGit`).
 
 Tampering: the edit guard does not cover bash, so any file can be overwritten. TASK-297 accepts that for its copy, because its card only displays the copy. Here the copy decides what the model check and the user are shown and which checks run, so this change keeps its own rule: the Spec copy is trusted only when its fingerprint equals `approvedSpec` in `state.json` (step 2). Editing the copy can only make `amend_contract` refuse. It cannot fake an approval. The plan copy has no fingerprint, because the Plan path always asks the user and no gate reads the plan copy. A wrong plan copy can only show the user a wrong diff. That is the same trust as today, where no gate checks the plan after approval.
@@ -141,7 +141,7 @@ Tampering: the edit guard does not cover bash, so any file can be overwritten. T
 
 ### 4. The changes
 
-The comparison is TASK-297's. A new `amendmentChanges(root, change, current)` in `src/amend.ts` calls `specChanges(approvedCopyDir(root, change), current)`, where `current` is the snapshot's change folder (`shownDir`) and returns `{ groups, checked, gateText }`. It adds no comparison of its own.
+The comparison is TASK-297's. A new `amendmentChanges(root, change, current)` in `src/amend.ts` calls `specChanges(approvedCopyDir(root, change), current)`. `amend_contract` passes the snapshot root as `root` and the snapshot's change folder (`shownDir`) as `current`, so both sides are read from the snapshot and returns `{ groups, checked, gateText }`. It adds no comparison of its own.
 
 TASK-297 matches requirements and scenarios by name, ignoring whitespace, and marks each one Added, Removed or Changed. A changed `Verified by` command makes its scenario Changed. So "stricter check" is dropped: any change to a scenario is a rewording and needs a card. Whether a new command is stricter cannot be read from its text. The common case, a better test behind the same command, is not a contract change at all under the new designer rule.
 
@@ -155,7 +155,7 @@ Every amendment shows the card. The user decided this after the eval: the no-car
 
 The card is TASK-297's re-approval card, cut to the delta:
 
-- `const changes = designChanges(root, change, reason, shownDir)`, where `reason` is the `amend_contract` reason and `shownDir` is the snapshot's change folder. The reason becomes "Why it changes".
+- `const changes = designChanges(snapshot, change, reason, shownDir)`, where `snapshot` is the snapshot root, so the approved side is the checked reading of step 2; `reason` is the `amend_contract` reason and `shownDir` is the snapshot's change folder. The reason becomes "Why it changes".
 - Title: `${DESIGN_APPROVAL_TITLE_PREFIX}${taskName} (changed since approval)`, the same as TASK-297's re-approval title.
 - Message: `changes.tab.markdown`, which is "Why it changes", the reason, "What changed since you approved it" and `changesMarkdown`. TASK-297's `changes.message` also appends the whole `designSummary`, so it is not used.
 - Tabs: `[changes.tab]` only. The Proposal, Specs and Design tabs are left out, so the card shows only the delta.
@@ -190,7 +190,7 @@ The ledger is `.pi/task/checks.json` in the worktree, written only by the plugin
 { "runs": [{ "command": "<command>", "exitCode": 0, "tree": "<sha of HEAD^{tree}>" }] }
 ```
 
-- `codeState(root, exec): Promise<{ tree: string } | undefined>` runs `git status --porcelain` and `git rev-parse HEAD^{tree}`. It returns undefined when the status is not empty, when either command fails, or when the tree is empty. Undefined means "unknown code": nothing is recorded and nothing is skipped. The unit tests' fake exec answers both with empty output, so existing gate tests see unknown code and behave as today.
+- `codeState(root, exec): Promise<{ tree: string } | undefined>` runs `git status --porcelain --untracked-files=all` and `git rev-parse HEAD^{tree}`. The flag overrides a repository's `status.showUntrackedFiles=no`, which would otherwise hide an untracked file (review fix round 1, finding 2). It returns undefined when the status is not empty, when either command fails, or when the tree is empty. Undefined means "unknown code": nothing is recorded and nothing is skipped. The unit tests' fake exec answers both with empty output, so existing gate tests see unknown code and behave as today.
 - `recordRun(root, { command, exitCode, tree })` replaces an entry with the same command and tree, or appends one. It calls `keepOutOfGit(root)`, so the ledger never dirties the worktree (spike 10). Unreadable ledger JSON counts as empty.
 - A run is recorded only when `codeState` gives the same tree both before and after the run. A check that changes tracked files or leaves untracked files behind, or a commit made during the run, records nothing.
 - Failures are recorded too. Only passes are used to skip.

@@ -132,3 +132,133 @@ All scenario commands have the form `node plugins/lifecycle/bin/check.mjs <test 
 
 - [x] 5.1 Run every scenario command of this change and confirm each exits 0.
 - [x] 5.2 Run `pnpm check`.
+
+## Review fix round 1
+
+Findings from `.pi/task/review-log.md`, review of PR #88 at eabff7c0. The reviewer's scratch folder is `/tmp/pi-pr88-review.4zU9OJ`; its `repro.mts`, `mutations.py` and `mutations2.py` are referred to below. Every fix and test below was tried in a scratch copy (`/tmp/rca-eval/rf1`): each new test fails on eabff7c0 and passes with its fix, every mutation of the reviewer fails the new tests, and the whole plugin suite passes (349 tests; `bundle.test.ts` needs `pnpm install`).
+
+R1.1, R1.3 and R1.6 change what three scenarios say. The designer writes those spec edits, and the lead records them with `amend_contract` after these fixes are pushed. Do not edit files under `openspec/changes/review-contract-amendments/specs/`. Write the tests exactly as below.
+
+Fix one finding at a time. Write its test change first, run it, and see it fail before you change the product code. Commit `tasks.md` with each fix. Push after each finding.
+
+- [ ] R1.1 (finding 1: the approved copy is read once). `amend_contract` checks the live copy against `approvedSpec`, but `amendmentChanges`, `amendmentFiles` and `designChanges` later read the live copy again.
+  - Test, in `plugins/lifecycle/test/lifecycle-amend.test.ts`:
+    - In the helper `approved()`, widen the options type to `Options & { answers?: boolean[]; amendment?: string; onAmendmentCheck?: () => void }`. Replace its `gate` option with a function that returns `PASS` when the prompt does not contain "for the amendment of one change". Otherwise it calls `options.onAmendmentCheck?.()` and then returns `options.amendment ?? PASS`.
+    - In "an amendment runs only the checks of added and changed scenarios and asks with the changes", move the `calls` helper and the `edited` constant to the top of the test, before `approved()` is called. Add `const checkSeen: number[] = [];` and `let tamper = false;` there too. Pass `onAmendmentCheck: () => { checkSeen.push(calls(h.openspecCalls()).length); if (tamper) writeFileSync(join(approvedCopyDir(h.root, "greeting"), "specs/greeting/spec.md"), edited); }` next to `answers: [false, true]`.
+    - Set `tamper = true;` right before the confirmed (third) `amend_contract` call.
+    - The existing card assertions then prove the fix. On eabff7c0 the confirmed card compares with the overwritten copy and says "No requirement or scenario changed since you approved it", so `assert.deepEqual(card.options.tabs, [expected])` fails.
+  - Fix:
+    - In `plugins/lifecycle/src/amend.ts`, add `import { mkdirSync } from "node:fs"` to the existing `node:fs` import, and add:
+      ```ts
+      /** Copies the saved approved specs, as plain files, to approvedCopyDir(snapshot, change). */
+      export function snapshotApprovedCopy(root: string, change: string, snapshot: string): void {
+        const from = join(approvedCopyDir(root, change), "specs");
+        const into = join(approvedCopyDir(snapshot, change), "specs");
+        mkdirSync(into, { recursive: true });
+        for (const path of specFiles(from)) {
+          const out = join(into, relative(from, path));
+          mkdirSync(dirname(out), { recursive: true });
+          writeFileSync(out, readFileSync(path, "utf8"));
+        }
+      }
+      ```
+    - In `amendContract()` in `plugins/lifecycle/extensions/lifecycle.ts`, move `const snapshot = snapshotChange(root, change);` and `try {` up, to right after the `if (!change || state.approvedSpec === undefined)` refusal. The first lines inside the `try` become `snapshotApprovedCopy(root, change, snapshot);` and then the existing fingerprint refusal, with `approvedCopyDir(root, change)` replaced by `approvedCopyDir(snapshot, change)`. Keep its text.
+    - In the same function, pass `snapshot` instead of `root` as the first argument of `amendmentChanges`, `amendmentFiles` and `designChanges`. Do not change any other `root` (`runChecks`, `readSpecTexts(root, change)` after the card, `saveApprovedCopy`, `restoreApprovedCopy`, `writeState`).
+    - Import `snapshotApprovedCopy` from `../src/amend.ts`.
+  - Check: run the test above, the whole of `lifecycle-amend.test.ts`, and `node --test --test-name-pattern 'approved baseline changed' /tmp/pi-pr88-review.4zU9OJ/repro.mts` with the reviewer's `repro.mts` copied next to the fixed plugin. That repro asserts the faulty outcome, so it must now fail.
+
+- [ ] R1.2 (finding 2: untracked files hidden by git configuration).
+  - Test: in `plugins/lifecycle/test/gates.test.ts`, in "check runs are recorded with their tree only when the worktree is clean", add `gitIn(t.root, "config", "status.showUntrackedFiles", "no");` right after `const t = gitTask();`. On eabff7c0 the untracked `junk.txt` is hidden, so `true` is skipped and `t.runs` is `["true", "exit 3"]`, not `["true", "exit 3", "true"]`.
+  - Fix: in `codeState()` in `plugins/lifecycle/src/ledger.ts`, change the status call to `exec("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: root })`. Do not change `pushedState()` in `gates.ts`.
+  - Check: run the test above and the whole of `gates.test.ts`.
+
+- [ ] R1.3 (finding 3: the Plan copy is saved before the task-changed check).
+  - Test, in "a Plan task amendment shows only the plan diff" in `lifecycle-amend.test.ts`:
+    - Import `approvedPlanPath` from `../src/amend.ts`.
+    - Add `let refuse = true;`. The `confirm` option becomes: when `refuse` is true, set it to false, call `writeState(h.root, { ...h.state()!, stage: "build" })` (another session moved the task) and return true; otherwise return `answers.shift() ?? true`.
+    - Before the existing approval, call `set_stage` with `{ stage: "build" }` and assert the reply matches `/The task changed while this call was running/`. Then assert `!existsSync(approvedPlanPath(h.root))`, and call `writeState(h.root, { ...h.state()!, stage: "design" })`.
+    - The existing approval call follows unchanged. Change `assert.equal(h.asked.length, 3)` to `4`, and loop over `h.asked.slice(2)` instead of `h.asked.slice(1)`.
+    - On eabff7c0 the refused call has already written `.pi/task/approved-plan.md`, so the `existsSync` assertion fails.
+  - Fix, in `setStage()` in `lifecycle.ts`:
+    - Add `let approvedPlan: string | undefined;` next to `let approvedTexts`.
+    - In the Plan approval branch, replace `saveApprovedPlan(root, shown);` with `approvedPlan = shown;`.
+    - Right before the `try { writeState(root, { ...next, stage: target }); }` block (after the Spec copy save block), add:
+      ```ts
+      if (approvedPlan !== undefined) {
+        try {
+          rmSync(approvedPlanPath(root), { force: true });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return text(
+            `${report.join("\n")}\nThe old approved copy of the plan could not be removed: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
+          );
+        }
+      }
+      ```
+    - Right after that `writeState` try/catch, before `nameLead(place);`, add:
+      ```ts
+      if (approvedPlan !== undefined) {
+        try {
+          saveApprovedPlan(root, approvedPlan);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          report.push(
+            `The approved copy of the plan could not be saved: ${message}. amend_contract refuses in review until the plan is approved again.`,
+          );
+        }
+      }
+      ```
+    - No rollback is needed. A failed `writeState` leaves the task in design without a copy, and nothing reads the copy before review. A failed save leaves the task in build without a copy, and `amend_contract` then refuses and names `set_stage` design.
+  - Check: run the test above, the whole of `lifecycle-amend.test.ts` and `lifecycle-plan-approval.test.ts`. The reviewer's repro "stale Plan approval" asserts the faulty outcome, so it must now fail.
+
+- [ ] R1.4 (finding 4: the first call must also validate, before the model check). In "an amendment runs only the checks of added and changed scenarios and asks with the changes":
+  - Right before the first `amend_contract` call, add `const validatedFirst = calls(h.openspecCalls()).length;` and `const promptsFirst = h.prompts.length;`.
+  - Right after the call, add:
+    - `assert.equal(calls(h.openspecCalls()).length - validatedFirst, 1);`
+    - `assert.equal(h.prompts.length - promptsFirst, 1);`
+    - `assert.deepEqual(checkSeen, [validatedFirst + 1]);`
+
+    The last one proves the validation ran before the model check. `checkSeen` comes from R1.1.
+
+  - Test only. Check: the test passes now. With the reviewer's `mutations2.py` change applied in a scratch copy (script gate moved after `runChecks`) it fails, and with the script gate moved after the model check it fails too.
+
+- [ ] R1.5 (finding 5). In "an amendment is refused for another role, another stage, or a missing or edited approved copy", after `assert.equal(designer.asked.length, 0);`, add `assert.equal(designer.prompts.length, 0);`. Test only. Check: the reviewer's mutation `designer-model-call` makes the test fail.
+
+- [ ] R1.6 (finding 6: a changed archived spec must be refused). In `plugins/lifecycle/test/lifecycle-monitor.test.ts`, replace the last block (from `put("openspec/changes/archive/2026-01-01-x/proposal.md", proposal);` to the end of the test) with:
+
+  ```ts
+  const archived = "openspec/changes/archive/2026-01-01-x/specs/a/spec.md";
+  put("openspec/changes/archive/2026-01-01-x/proposal.md", proposal);
+  put(archived, SPEC.replace("says hello", "says goodbye"));
+  publish("archived with a change");
+  const archivedChanged = await h.call("set_stage", { stage: "monitor", summary: "Done." });
+  assert.match(archivedChanged, /amend_contract/);
+  assert.equal(h.state()!.stage, "review");
+
+  put(archived, SPEC);
+  publish("archived");
+  await h.call("set_stage", { stage: "monitor", summary: "Done." });
+  assert.equal(h.state()!.stage, "monitor");
+  ```
+
+  Test only. Check: the reviewer's mutation `archived-fingerprint` makes the test fail.
+
+- [ ] R1.7 (finding 7). In "after approval the designer may edit the change's specs only in review, and may always write a fix plan" in `plugins/lifecycle/test/guard.test.ts`:
+  - Replace `if (!frozen) continue;` with `if (stage === "discuss" || stage === "design") continue;`, so the four allowed paths are checked at every stage from build to done, review included.
+  - Wrap the following assertion in `if (frozen)`, because in review the designer may edit a change spec under any letter case: the assertion on `"/repo/wt/openspec/CHANGES/x/SPECS/a/spec.md"`.
+
+  Test only. Check: the reviewer's mutation `review-plan-write` makes the test fail.
+
+- [ ] R1.8 (finding 8). In "the lead gives a reason when it takes an approved spec back to design" in `plugins/lifecycle/test/prompts.test.ts`, replace the line `assert.ok(review[0]!.includes("amend_contract"));` with:
+
+  ```ts
+  assert.ok(
+    review[0]!.startsWith("- If `amend_contract` says the approved copy cannot be trusted,"),
+  );
+  ```
+
+  `lead.md` already has this line; do not change it. Test only. Check: the reviewer's mutation `inverted-fallback-condition` makes the test fail.
+
+- [ ] R1.9 Run `node --test "plugins/lifecycle/test/**/*.test.ts"`, every scenario command of this change, and `pnpm check`. Push. Report to the lead that the fixes are pushed, so it can record the scenario changes with `amend_contract`.
+
+Refuted findings: none.
