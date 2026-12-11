@@ -50,6 +50,7 @@ test("the lifecycle loads its assets from the folder it is given", async () => {
     usageWarning(pi);
 
     assert.deepEqual([...tools].sort(), [
+      "amend_contract",
       "ask_user",
       "backlog_init",
       "check_gate",
