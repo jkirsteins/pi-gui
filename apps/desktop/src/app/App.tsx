@@ -18,10 +18,11 @@ import { canTogglePrimarySidebar } from "./app-shell-utils";
 import { useDesktopCommands } from "./use-desktop-commands";
 import { useRunningLabel } from "../features/conversation/hooks/use-running-label";
 import { useTimelineViewport } from "../features/conversation/hooks/use-timeline-viewport";
-import { buildDisplayTimelineItems } from "../features/conversation/timeline-turns";
+import { useTimelineRows } from "../features/conversation/hooks/use-timeline-rows";
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel, RuntimeStatusLine } from "../features/conversation/composer-panel";
+import { TaskSummary } from "../features/task-summary/task-summary";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
@@ -44,6 +45,8 @@ import { useWorkbenchWidth } from "../features/workbench/use-workbench-width";
 import type { WorkspaceFileLine } from "../features/conversation/workspace-file-line";
 import { buildModelOptions } from "../features/conversation/composer-commands";
 import { getDesktopShortcutLabel } from "../../contracts/ipc";
+import { isQuestionDialog } from "../../contracts/question-dialogs";
+import { shownCards, type ThreadCard } from "../../contracts/workflow-cards";
 import { CommandPaletteSurface } from "../features/command-palette/command-palette-surface";
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
@@ -85,6 +88,7 @@ import { useMcpOpenCard } from "../features/conversation/hooks/use-mcp-open-card
 import { useThreadSearch } from "../features/conversation/hooks/use-thread-search";
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
+import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
 import {
@@ -282,7 +286,7 @@ export default function App() {
       selectedSession.id,
       pins.timeline,
     );
-  }, [pins.timeline, selectedSession, selectedWorkspace, snapshot]);
+  }, [pins.timeline, selectedSession?.id, selectedWorkspace?.id, snapshot?.scheduledTasks]);
   const scheduledBinding = selectedSession
     ? nonCompletedBindingForSession(snapshot?.scheduledTasks ?? [], selectedSession.id)
     : undefined;
@@ -297,15 +301,16 @@ export default function App() {
     running: selectedSessionRunning,
     workbench,
   });
-  const timelineRows = useMemo(
-    () =>
-      buildDisplayTimelineItems(pins.timeline, {
-        lastTurnRunning: selectedSessionRunning,
-        runningSince: selectedSessionRunning ? selectedSession?.runningSince : undefined,
-        turnChanges: turnChanges.turns,
-      }),
-    [pins.timeline, selectedSessionRunning, selectedSession?.runningSince, turnChanges.turns],
-  );
+  const selectedExtensionUi = selectedSession
+    ? snapshot?.sessionExtensionUiBySession[selectedSessionKey]
+    : undefined;
+  const timelineRows = useTimelineRows({
+    transcript: pins.timeline,
+    running: selectedSessionRunning,
+    runningSince: selectedSession?.runningSince,
+    turnChanges: turnChanges.turns,
+    dialogs: selectedExtensionUi?.pendingDialogs,
+  });
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
     rows: timelineRows,
@@ -325,9 +330,6 @@ export default function App() {
   const selectedSessionCommands = selectedSession
     ? (snapshot?.sessionCommandsBySession[selectedSessionKey] ?? [])
     : [];
-  const selectedExtensionUi = selectedSession
-    ? snapshot?.sessionExtensionUiBySession[selectedSessionKey]
-    : undefined;
   const selectedWorkspaceCommandCompatibility = selectedWorkspace
     ? (snapshot?.extensionCommandCompatibilityByWorkspace[selectedWorkspace.id] ?? [])
     : [];
@@ -364,10 +366,7 @@ export default function App() {
   const isSelectedExtensionDockExpanded =
     selectedExtensionUiInstance !== undefined &&
     dockExpandedBySession[selectedSessionKey] === selectedExtensionUiInstance;
-  const threadSidebarModel = useMemo(
-    () => (snapshot ? buildThreadSidebarModel(snapshot) : undefined),
-    [snapshot],
-  );
+  const threadSidebarModel = useThreadSidebarModel(snapshot);
   const threadSidebarModelRef = useRef(threadSidebarModel);
   threadSidebarModelRef.current = threadSidebarModel;
   const threadOnScreenKey = snapshot?.activeView === "threads" ? selectedSessionKey : "";
@@ -550,18 +549,9 @@ export default function App() {
     updateSnapshot,
     runStateAction,
   });
-  const openSelectedWorkspaceFolder = useCallback(() => {
-    if (!api || !selectedWorkspace) {
-      return;
-    }
-    void api.openWorkspaceInFinder(selectedWorkspace.id).catch((error: unknown) => {
-      console.error("[renderer] openWorkspaceInFinder failed", error);
-    });
-  }, [api, selectedWorkspace]);
   const openInEditor = useOpenInEditor({
     api,
     workspaceId: selectedWorkspace?.id,
-    onOpenFolder: openSelectedWorkspaceFolder,
   });
   const threadMenu = useThreadActions({
     api,
@@ -849,17 +839,14 @@ export default function App() {
   selectThreadRef.current = handleSelectSession;
 
   const handleRespondToExtensionDialog = (
+    card: ThreadCard,
     response:
       | { readonly requestId: string; readonly value: string }
       | { readonly requestId: string; readonly confirmed: boolean }
       | { readonly requestId: string; readonly cancelled: true },
   ) => {
-    if (!selectedWorkspace || !selectedSession) {
-      return;
-    }
-
     void updateSnapshot(setSnapshot, () =>
-      api.respondToHostUiRequest(selectedWorkspace.id, selectedSession.id, response),
+      api.respondToHostUiRequest(card.owner.workspaceId, card.owner.sessionId, response),
     )
       .then(() => {
         focusComposer();
@@ -868,10 +855,18 @@ export default function App() {
         console.error("[renderer] updateSnapshot failed", error);
       });
   };
+  const threadCardList =
+    snapshot && selectedWorkspace && selectedSession
+      ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
+      : [];
+  const firstQuestionCard = threadCardList.find((card) => isQuestionDialog(card.dialog));
   const extensionDialogs = {
-    dialogs: selectedExtensionUi?.pendingDialogs,
+    cards: threadCardList,
     onRespond: handleRespondToExtensionDialog,
-    canReply: selectedSession?.status === "running",
+    canReply:
+      selectedSession?.status === "running" &&
+      firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&
+      firstQuestionCard?.owner.sessionId === selectedSession?.id,
   };
 
   const handleToggleExtensionDock = () => {
@@ -1052,9 +1047,7 @@ export default function App() {
           panelAvailable={sidePanelAvailable}
           panelVisible={sidePanelVisible}
           editorControl={
-            selectedWorkspace ? (
-              <OpenInEditorButton state={openInEditor} onOpenFolder={openSelectedWorkspaceFolder} />
-            ) : undefined
+            selectedWorkspace ? <OpenInEditorButton state={openInEditor} /> : undefined
           }
           onTogglePanel={commands.toggleSidePanel}
           sessionTitle={
@@ -1071,6 +1064,15 @@ export default function App() {
               threadMenu={threadMenu}
             />
           ) : null}
+          <TaskSummary
+            snapshot={snapshot}
+            selectedWorkspace={selectedWorkspace}
+            selectedWorktree={selectedWorktree}
+            session={selectedSession}
+            transcript={activeTranscript}
+            api={api}
+            workbench={workbench}
+          />
         </Topbar>
         {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
           <ChatHeaderActionError

@@ -1,4 +1,5 @@
 import { sessionKey } from "@pi-gui/session-driver";
+import type { SessionRef } from "@pi-gui/session-driver";
 import type { WorkspaceCatalogEntry, SessionCatalogEntry, WorktreeCatalogEntry } from "../types.js";
 
 export type CatalogFileState = {
@@ -9,6 +10,8 @@ export type CatalogFileState = {
   sessionFiles: Record<string, string>;
   /** stoppedReplyId by session key, kept apart from entries so no entry rewrite drops it. */
   stoppedReplies: Record<string, string>;
+  /** Open question cards by session key; see design.md decision 2 of reask-cards-after-restart. */
+  openQuestions: Record<string, { sessionRef: SessionRef; requestIds: string[] }>;
 };
 
 export function createEmptyState(): CatalogFileState {
@@ -19,6 +22,7 @@ export function createEmptyState(): CatalogFileState {
     worktrees: [],
     sessionFiles: {},
     stoppedReplies: {},
+    openQuestions: {},
   };
 }
 
@@ -59,7 +63,23 @@ export function parseState(raw: string, filePath: string): CatalogFileState {
       parsed.stoppedReplies === undefined
         ? stoppedRepliesFromEntries(sessions)
         : { ...parsed.stoppedReplies },
+    openQuestions: isOpenQuestions(parsed.openQuestions) ? { ...parsed.openQuestions } : {},
   };
+}
+
+function isOpenQuestions(value: unknown): value is CatalogFileState["openQuestions"] {
+  return (
+    isRecord(value) &&
+    Object.values(value).every(
+      (entry) =>
+        isRecord(entry) &&
+        isRecord(entry.sessionRef) &&
+        typeof entry.sessionRef.workspaceId === "string" &&
+        typeof entry.sessionRef.sessionId === "string" &&
+        Array.isArray(entry.requestIds) &&
+        entry.requestIds.every((id) => typeof id === "string"),
+    )
+  );
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {

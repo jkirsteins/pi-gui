@@ -46,11 +46,18 @@ import {
   monitorEntry,
   pushedState,
   planToBuild,
+  reviewClear,
   reviewEntry,
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed, isChangeSpec } from "../src/guard.ts";
+import {
+  cardBody,
+  PULL_REQUESTS_EVENT,
+  pushedPullRequests,
+  type PullRequestLink,
+} from "../src/card-body.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
   createDecision,
@@ -105,6 +112,7 @@ function loadAssets(root: string): Assets {
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
+const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -128,6 +136,9 @@ export interface LifecycleOptions {
 function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: {} };
 }
+
+/** Longest `summary` set_stage stores, counted after trimming. */
+const SUMMARY_LIMIT = 800;
 
 function gateText(title: string, gate: GateResult): string {
   return gate.ok
@@ -181,8 +192,24 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       'Kind of the task a new thread starts: "plan", or anything else for a Spec task. Set by pi-gui.',
     type: "string",
   });
+  pi.registerFlag(WORKFLOW_LEAD_FLAG, {
+    description:
+      "Session id of the epic workflow thread whose subtask this lead runs. Set by pi-gui.",
+    type: "string",
+  });
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
+  /** The workflow thread's session id when this thread leads a workflow subtask, else undefined. */
+  const workflowThread = (): string | undefined => {
+    const value = pi.getFlag(WORKFLOW_LEAD_FLAG);
+    return typeof value === "string" &&
+      value.trim() !== "" &&
+      assignment.kind === "role" &&
+      assignment.role === "lead"
+      ? value.trim()
+      : undefined;
+  };
+  const workflowLead = () => workflowThread() !== undefined;
   let announced = false;
   let backlogRegistered = false;
   /** The open merge card, aborted when a new run starts. */
@@ -344,11 +371,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
    * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
    * until the card is answered. "Merge" starts a turn with a visible `merge-approved` message.
    */
-  function offerMerge(ctx: ExtensionContext, number: number): void {
+  function offerMerge(ctx: ExtensionContext, number: number, body: string): void {
+    const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
     void ctx.ui
-      .select(`PR #${number} is ready. Merge it?`, ["Merge", "Not yet"], { signal: card.signal })
+      .select(body ? questionTitle(heading, body) : heading, ["Merge", "Not yet"], {
+        signal: card.signal,
+      })
       .then(
         (choice) => {
           if (mergeCard === card) mergeCard = undefined;
@@ -369,7 +399,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       );
   }
 
+  // The app pushes the thread's pull requests; the cards link the task's one.
+  let pushedPrs: PullRequestLink[] = [];
+  let ownSessionId: string | undefined;
+  pi.events.on(PULL_REQUESTS_EVENT, (data) => {
+    const list = ownSessionId ? pushedPullRequests(data, ownSessionId) : undefined;
+    if (list) pushedPrs = list;
+  });
+
   pi.on("session_start", async (_event, ctx) => {
+    ownSessionId = ctx.sessionManager.getSessionId();
     place = await locate(ctx);
     restoreAssignment(ctx);
     firstRunDone = ctx.sessionManager
@@ -393,8 +432,27 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       nodeExec,
     );
     if (pi.getSessionName() !== name) pi.setSessionName(name);
-    if (ready && number !== undefined && ctx.hasUI && !mergeCard && run === runs) {
-      offerMerge(ctx, number);
+    const root = place.checkout.root;
+    const latest = readState(root);
+    if (!ready && latest?.autoMergeSent !== undefined) {
+      const { autoMergeSent: _sent, ...rest } = latest;
+      writeState(root, rest);
+    }
+    if (!ready || number === undefined || run !== runs) return;
+    if (workflowLead()) {
+      if (latest && latest.autoMergeSent !== number && reviewClear(root).ok) {
+        writeState(root, { ...latest, autoMergeSent: number });
+        pi.sendMessage(
+          {
+            customType: "merge-approved",
+            content: `The epic workflow merges this task's pull request on the user's standing approval. PR #${number} is open and ready, has no conflicts, every check passed, and the review log has no open blocking finding. Merge it now.`,
+            display: true,
+          },
+          { triggerTurn: true },
+        );
+      }
+    } else if (ctx.hasUI && !mergeCard) {
+      offerMerge(ctx, number, cardBody(pushedPrs, (latest ?? state).summary, number));
     }
   });
 
@@ -566,7 +624,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       const state = stateOf(place);
       add("always");
       if (assignment.kind === "role") add(assignment.role);
+      if (workflowLead()) add("workflow-lead");
       add(backlogPrompt);
+      if (place.hasBacklog && assignment.kind === "role" && assignment.role === "lead")
+        add("lead-backlog");
       const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
       sections.push(
         [
@@ -580,6 +641,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           `- Worktree: ${place.checkout.root}`,
           `- Primary checkout: ${place.checkout.primary}`,
           workersLine(place.checkout.root),
+          ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
           place.base
             ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
             : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
@@ -629,14 +691,19 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       active: place.active,
       assignment,
       state,
+      workflowLead: workflowLead(),
       cardOpen: archiveCardOpen,
     });
     if (!offer) return;
     archiveCardOpen = true;
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
+    const body = cardBody(pushedPrs, state.summary);
     void ctx.ui
-      .select(ARCHIVE_QUESTION, [ARCHIVE_OPTION, KEEP_OPTION])
+      .select(body ? questionTitle(ARCHIVE_QUESTION, body) : ARCHIVE_QUESTION, [
+        ARCHIVE_OPTION,
+        KEEP_OPTION,
+      ])
       .then((answer) => {
         if (answer === ARCHIVE_OPTION) {
           pi.events.emit("pi-gui:archive-task", { sessionId });
@@ -930,8 +997,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       const labels = (options as string[]).map((option) => option.trim());
       const title = questionTitle(question as string, context as string);
       // The signal closes the card when the run is stopped.
-      const answer = await ctx.ui.select(title, labels, { signal });
-      return text(answerText(oneLine(question as string), answer));
+      const answer = await ctx.ui.select(title, labels, {
+        signal,
+        askUser: true,
+      } as ExtensionUIDialogOptions);
+      return text(
+        answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),
+      );
     },
   });
 
@@ -991,6 +1063,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           type: "string",
           description:
             "Why the task ended without merging (required with an outcome), or why an approved spec is reopened (required with stage discuss or design after the user approved the design). The user sees the second kind on the next approval card.",
+        },
+        summary: {
+          type: "string",
+          description:
+            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the archive card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
         },
       },
       required: ["stage"],
@@ -1102,6 +1179,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       backlog_task?: unknown;
       outcome?: unknown;
       reason?: unknown;
+      summary?: unknown;
     };
     if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
     const target = input.stage;
@@ -1132,6 +1210,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     };
     if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
 
+    const summary = typeof input.summary === "string" ? input.summary.trim() : "";
+    const entering = (target === "monitor" || target === "done") && target !== current.stage;
+    if (entering && !summary)
+      return text(
+        `Stage "${target}" needs a "summary": what was achieved, the backlog task and the backlog changes. The task state is unchanged.`,
+      );
+    if (summary.length > SUMMARY_LIMIT)
+      return text(
+        `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
+      );
+    if (summary) next.summary = summary;
+
     const closing = input.outcome !== undefined;
     let endingReason: string | undefined;
     if (closing) {
@@ -1145,11 +1235,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
       next.outcome = input.outcome;
+      next.reason = reason;
       endingReason = reason;
     } else {
       const skip = transitionError(current.stage, target);
       if (skip) return text(skip);
       delete next.outcome;
+      delete next.reason;
     }
 
     if (

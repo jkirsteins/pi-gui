@@ -32,7 +32,21 @@ export function oneLine(text: string): string {
   return text.trim().replace(/\s+/g, " ");
 }
 
-export function answerText(question: string, answer: string | undefined): string {
+export function answerText(
+  question: string,
+  answer: string | undefined,
+  from: "user" | "workflow" = "user",
+): string {
+  if (from === "workflow") {
+    if (answer !== undefined)
+      return `The workflow thread answered "${question}" with: ${answer}. For this task this counts as the user's answer.`;
+    return [
+      `The workflow thread closed the question "${question}" without an answer.`,
+      "If a message from it follows, act on it.",
+      "If none follows, end your turn and wait.",
+      "Do not ask the same question again unless it asks you to.",
+    ].join(" ");
+  }
   if (answer !== undefined) return `The user answered "${question}" with: ${answer}`;
   return [
     `The user closed the question "${question}" without picking an option.`,

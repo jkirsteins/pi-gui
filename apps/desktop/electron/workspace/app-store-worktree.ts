@@ -3,7 +3,7 @@ import { realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import { parseShellCommand } from "@pi-gui/session-driver";
-import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+import type { ExtensionFlagValues, SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 import type {
   CreateWorktreeInput,
   DesktopAppState,
@@ -19,6 +19,7 @@ import {
   fallbackSelectionAfterWorkspaceRemoval,
   type WorkspaceOwnerHost,
 } from "./app-store-workspace";
+import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 
 /* ── Public methods ─────────────────────────────────────── */
@@ -127,6 +128,8 @@ interface ThreadSessionInput extends Omit<StartThreadInput, "attachments"> {
   readonly startPoint?: string;
   /** Replaces the placeholder title. */
   readonly sessionTitle?: string;
+  /** Flags the app sets itself. They reach pi and the saved session flags, never the project's remembered choices. */
+  readonly appFlags?: ExtensionFlagValues;
 }
 
 /** Creates the thread's worktree (for the Worktree environment) and its pi session. Selection is untouched. */
@@ -179,7 +182,7 @@ async function createThreadSession(
       title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
       ...(initialModel ? { initialModel } : {}),
       ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
-      extensionFlagValues: extensionFlags.applied,
+      extensionFlagValues: { ...extensionFlags.applied, ...input.appFlags },
     });
   } catch (error) {
     if (rollbackWorktree) {
@@ -202,7 +205,12 @@ async function createThreadSession(
 /** Starts a thread in a new worktree branched from `startPoint`, without selecting it. */
 export async function startWorktreeThread(
   store: WorkspaceOwnerHost,
-  input: { readonly rootWorkspaceId: string; readonly title: string; readonly startPoint: string },
+  input: {
+    readonly rootWorkspaceId: string;
+    readonly title: string;
+    readonly startPoint: string;
+    readonly appFlags?: ExtensionFlagValues;
+  },
 ): Promise<{ readonly ref: SessionRef; readonly path: string }> {
   await store.initialize();
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
@@ -213,6 +221,7 @@ export async function startWorktreeThread(
     prompt: input.title,
     startPoint: input.startPoint,
     sessionTitle: input.title,
+    ...(input.appFlags ? { appFlags: input.appFlags } : {}),
   });
   await store.refreshState({ refreshWorktrees: true });
   return { ref: session.ref, path: targetWorkspace.path };
@@ -338,7 +347,8 @@ export async function forkThread(
     let session: Awaited<ReturnType<typeof store.driver.forkSession>>["snapshot"];
     let selectedText: Awaited<ReturnType<typeof store.driver.forkSession>>["selectedText"];
     // A fork keeps the flags its source thread started with, as terminal pi keeps them for the process.
-    const extensionFlagValues = store.extensionFlagsForSession(sourceRef) ?? {};
+    const extensionFlagValues =
+      withoutWorkflowLeadFlag(store.extensionFlagsForSession(sourceRef)) ?? {};
     try {
       ({ snapshot: session, selectedText } = await store.driver.forkSession(sourceRef, {
         targetWorkspace,

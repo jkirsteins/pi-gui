@@ -378,6 +378,12 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.selectedTranscriptRequest, (event) =>
     owners.state.getSelectedTranscriptForView(windows.viewForSender(event.sender)),
   );
+  ipcMain.on(desktopIpc.stateResend, (event, afterSeq: unknown) => {
+    if (typeof afterSeq !== "number" || !Number.isSafeInteger(afterSeq) || afterSeq < 1) {
+      return;
+    }
+    windows.resendState(event.sender, afterSeq);
+  });
   ipcMain.on(desktopIpc.selectedTranscriptResend, (event) => {
     windows.resendSelectedTranscript(event.sender);
   });

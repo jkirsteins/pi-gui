@@ -101,6 +101,12 @@ test("a task kept open after the archive offer is remembered in the state", () =
   assert.deepEqual(readState(dir), { stage: "done", taskName: "bump pi", archiveOffer: "kept" });
 });
 
+test("the ending reason is saved and read back", () => {
+  const dir = repo();
+  writeState(dir, { stage: "done", outcome: "closed", reason: "fixed elsewhere" });
+  assert.deepEqual(readState(dir), { stage: "done", outcome: "closed", reason: "fixed elsewhere" });
+});
+
 test("the completed and closed outcomes are saved and read back", () => {
   const dir = repo();
   writeState(dir, { stage: "done", taskName: "look", outcome: "completed" });

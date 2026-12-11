@@ -3015,6 +3015,11 @@
   box-shadow: var(--shadow-md);
 }
 
+.question-card__subtask {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .question-card__title {
   color: var(--text-strong);
   font-size: 15px;

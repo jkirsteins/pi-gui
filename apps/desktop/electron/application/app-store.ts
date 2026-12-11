@@ -1,4 +1,5 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
 import {
   section,
   tagMethodGroupsWhenProbed,
@@ -106,6 +107,7 @@ import {
   type ScheduledTaskRecord,
   type UpdateScheduledTaskInput,
 } from "../../contracts/desktop-state";
+import type { PullRequestRecord } from "../../contracts/pull-requests";
 import {
   applyTimelineEvent,
   appendAssistantDelta,
@@ -200,7 +202,8 @@ import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
-import { flagsForOpening } from "../orchestration/child-parent-flag";
+import { flagsForOpening, workflowLeadFlag } from "../orchestration/child-parent-flag";
+import { workflowLeadOf } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
   createOrchestrationOwner,
@@ -212,8 +215,13 @@ import {
   withoutTasksOfArchivedThreads,
   type ScheduledTaskOwner,
 } from "../scheduled-tasks/app-store-scheduled-tasks";
-import { workflowView, type WorkflowRecord } from "../../contracts/workflows";
-import { createWorkflowOwner } from "../workflows/app-store-workflows";
+import {
+  type PlanChange,
+  type PlanChangeResult,
+  type WorkflowRecord,
+  type WorkflowView,
+} from "../../contracts/workflows";
+import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
 import {
@@ -439,6 +447,7 @@ export class DesktopAppStore {
           this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
           this.state.orchestrationChildren,
           (name) => !this.disabledBuiltinExtensions.has(name),
+          (ref) => workflowLeadOf(this.state.workflows, ref)?.workflow.sessionId,
         ),
       parentOf: (sessionRef) => {
         const link = this.state.orchestrationChildren.find(
@@ -615,12 +624,16 @@ export class DesktopAppStore {
       runtimeForWorkspace: (workspaceId) => this.runtimeByWorkspace.get(workspaceId),
       initialize: () => this.initialize(),
       hasPendingQuestion: (sessionRef) =>
+        !this.isWorkflowLead(sessionRef) &&
         pendingQuestion(
           this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
         ) !== undefined,
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
+      runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
       closePendingQuestions: (sessionRef) =>
-        this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+        this.isWorkflowLead(sessionRef)
+          ? Promise.resolve()
+          : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -889,14 +902,30 @@ export class DesktopAppStore {
         const session = this.sessionFromState(ref);
         return !session || Boolean(session.archivedAt);
       },
+      isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
+      archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
       threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
-      startLead: ({ projectWorkspaceId, title, startPoint }) =>
-        this.workspaceOwner.startWorktreeThread({
+      publishWorkflows: () => {
+        this.state = { ...this.state, workflows: this.workflowOwner.views() };
+        this.emit();
+      },
+      pendingDialogs: (ref) =>
+        this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
+      respond: (ref, response) => this.answerDialog(ref, response),
+      startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
+        const appFlags = workflowLeadFlag(
+          workflowSessionId,
+          (name) => !this.disabledBuiltinExtensions.has(name),
+        );
+        return this.workspaceOwner.startWorktreeThread({
           rootWorkspaceId: projectWorkspaceId,
           title,
           startPoint,
-        }),
-      deliver: (ref, text) => this.conversationOwner.deliverBackgroundInstruction(ref, text),
+          ...(appFlags ? { appFlags } : {}),
+        });
+      },
+      deliver: (ref, text) =>
+        this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true }),
     });
   }
 
@@ -1718,6 +1747,12 @@ export class DesktopAppStore {
     return this.driver.appendThreadNote(sessionRef, { customType: "pi-gui-thread-stopped", text });
   }
 
+  /** The pull requests main knows for the thread's folder; undefined when it knows none yet. */
+  pullRequestsForSession(ref: SessionRef): readonly PullRequestRecord[] | undefined {
+    const workspace = this.state.workspaces.find((entry) => entry.id === ref.workspaceId);
+    return workspace ? this.pullRequests.pullRequestsFor(workspace.path) : undefined;
+  }
+
   async standDownTask(leadRef: SessionRef): Promise<void> {
     await this.initialize();
     const descendants = descendantThreads(this.state.childThreadLinks, leadRef);
@@ -1770,8 +1805,19 @@ export class DesktopAppStore {
     return this.scheduledTaskOwner.beginScheduledTaskInterview();
   }
 
-  hasWorkflow(ref: SessionRef): boolean {
-    return this.workflowOwner.hasWorkflow(ref);
+  workflowOf(ref: SessionRef): WorkflowView | null {
+    return (
+      this.state.workflows.find(
+        (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
+      ) ?? null
+    );
+  }
+
+  async changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {
+    await this.initialize();
+    const result = await this.workflowOwner.changeWorkflow(ref, change);
+    if (result.saved) this.tickWorkflowsInBackground();
+    return result;
   }
 
   /** The project a thread's workspace belongs to: a worktree maps to its primary checkout. */
@@ -1797,6 +1843,15 @@ export class DesktopAppStore {
     return added;
   }
 
+  async answerWorkflowQuestion(
+    caller: SessionRef,
+    questionId: string,
+    answer: string,
+  ): Promise<AnswerResult> {
+    await this.initialize();
+    return this.workflowOwner.answerQuestion(caller, questionId, answer);
+  }
+
   tickWorkflows(): Promise<void> {
     return this.workflowOwner.tick();
   }
@@ -1809,7 +1864,7 @@ export class DesktopAppStore {
 
   private async saveWorkflows(workflows: readonly WorkflowRecord[]): Promise<void> {
     this.workflowRecords = workflows;
-    this.state = { ...this.state, workflows: workflows.map(workflowView) };
+    this.state = { ...this.state, workflows: this.workflowOwner.views() };
     await writeWorkflowsFile(this.workflowsFilePath, workflows);
     this.emit();
   }
@@ -2996,7 +3051,7 @@ export class DesktopAppStore {
 
     try {
       this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);
-      this.state = { ...this.state, workflows: this.workflowRecords.map(workflowView) };
+      this.state = { ...this.state, workflows: this.workflowOwner.views() };
     } catch (error) {
       console.error("[app-store] workflows.json is invalid; workflows disabled", error);
     }
@@ -3050,6 +3105,12 @@ export class DesktopAppStore {
           .filter((entry) => entry.status === "running")
           .map((entry) => entry.sessionRef),
       );
+      const cutOff = await this.catalogStore.sessions
+        .takeOpenQuestions()
+        .catch((error: unknown) => {
+          console.error("[app-store] taking the open question marks failed", error);
+          return [];
+        });
 
       await this.refreshState({
         selectedWorkspaceId: persisted.selectedWorkspaceId,
@@ -3094,6 +3155,9 @@ export class DesktopAppStore {
       this.tickWorkflowsInBackground();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
+      });
+      void this.reaskCutOffQuestions(cutOff).catch((error: unknown) => {
+        console.error("[app-store] asking cut-off questions again failed", error);
       });
       this.publishStartupDiagnostics(startupDiagnostics);
     } catch (error) {
@@ -3606,6 +3670,38 @@ export class DesktopAppStore {
    * Catalog status `running` is written only by a live runtime: main resets it to idle when no
    * runtime can be running the thread (at launch, and after its process was lost).
    */
+  /** The marks were cleared before this runs, so a kill loses a message instead of sending it twice. */
+  private async reaskCutOffQuestions(
+    marks: readonly { sessionRef: SessionRef; requestIds: readonly string[] }[],
+  ): Promise<void> {
+    await Promise.all(
+      marks.map(async ({ sessionRef, requestIds }) => {
+        try {
+          await this.ensureSessionReady(sessionRef);
+          const picked = cutOffQuestions(
+            this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
+            requestIds,
+          );
+          if (picked.length === 0) return;
+          await this.conversationOwner.deliverBackgroundInstruction(
+            sessionRef,
+            cutOffQuestionsNotice(picked),
+            {
+              alwaysQueue: true,
+              stillWanted: () =>
+                cutOffQuestions(
+                  this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
+                  requestIds,
+                ).length > 0,
+            },
+          );
+        } catch (error) {
+          console.error("[app-store] asking cut-off questions again failed", error);
+        }
+      }),
+    );
+  }
+
   private async markCatalogIdle(refs: readonly SessionRef[]): Promise<void> {
     if (refs.length === 0) return;
     const keys = new Set(refs.map(sessionKey));
@@ -3977,11 +4073,19 @@ export class DesktopAppStore {
     this.sessionState.sessionSubscriptions.set(targetKey, unsubscribe);
   }
 
+  private isWorkflowLead(sessionRef: SessionRef): boolean {
+    return workflowLeadOf(this.state.workflows, sessionRef) !== undefined;
+  }
+
   async cancelPendingDialogsForSession(
     sessionRef: SessionRef,
     options: { readonly force?: boolean; readonly questions?: boolean } = {},
   ): Promise<void> {
     if (!options.force && !options.questions && this.shouldKeepSessionDialogs(sessionRef)) {
+      return;
+    }
+    // A lead's prompts are shown in its workflow thread, so leaving the lead's own thread closes none.
+    if (!options.force && !options.questions && this.isWorkflowLead(sessionRef)) {
       return;
     }
     const key = sessionKey(sessionRef);
@@ -4039,6 +4143,13 @@ export class DesktopAppStore {
         this.cancelPendingDialogsForSession(sessionRef, { force: true }),
       ),
     );
+  }
+
+  /** Answers an open card for the workflow owner. A rejected runtime call reaches the caller and the card stays open. */
+  private async answerDialog(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
+    await this.driver.respondToHostUiRequest(sessionRef, response);
+    this.clearExtensionDialogTimeout(sessionRef, response.requestId);
+    this.removePendingExtensionDialog(sessionRef, response.requestId);
   }
 
   async respondToHostUiRequest(
@@ -4306,6 +4417,9 @@ export class DesktopAppStore {
             dialog,
           ];
           this.scheduleExtensionDialogTimeout(event.sessionRef, dialog);
+          this.workflowOwner.relayQuestions().catch((error: unknown) => {
+            console.error("[app-store] relayQuestions failed", error);
+          });
         }
         break;
     }
