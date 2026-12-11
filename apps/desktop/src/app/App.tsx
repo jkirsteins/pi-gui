@@ -572,7 +572,7 @@ export default function App() {
   const newThread = useNewThreadController({
     api,
     snapshot,
-    setSnapshot,
+    desktop,
     rootWorkspace,
     rootWorkspaceOptions,
     visibleWorkspaces,
@@ -1172,7 +1172,7 @@ export default function App() {
                 onEnableMentionExtension={newThread.mentionMenu.enableMentionExtension}
                 onAddAttachments={newThread.addAttachments}
                 onRemoveAttachment={newThread.removeAttachment}
-                onSubmit={newThread.startThread}
+                {...newThread.submitControls}
               />
             ) : (
               <NewThreadNoProjects onAddFolder={commands.addFolder} />

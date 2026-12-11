@@ -21,6 +21,7 @@ export const TURN_SLOT_SETTINGS_KEY = "turn-slot-settings";
 export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
 export const THREAD_GROUPING_KEY = "thread-grouping";
 export const PICK_WORKSPACE_KEY = "pick-workspace";
+export const newThreadStartKey = (generation: number) => `new-thread-start:${generation}`;
 
 export const workspaceRenameKey = (workspaceId: string) => `workspace-rename:${workspaceId}`;
 export const workspaceRemoveKey = (workspaceId: string) => `workspace-remove:${workspaceId}`;
