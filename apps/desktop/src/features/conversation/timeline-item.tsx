@@ -28,6 +28,7 @@ import { McpCardItem, type RunMcpCardAction } from "./mcp-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { ShellCard } from "./shell-card";
 import { MessageMarkdown } from "./message-markdown";
+import { ThreadMessageRow } from "./thread-message-row";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
@@ -47,6 +48,10 @@ export function TimelineItem({
   item,
   expandedToolCallIds,
   onToggleToolCall,
+  expandedThreadMessageIds,
+  onToggleThreadMessage,
+  openableThreadIds,
+  onOpenThread,
   onViewFileInDiff,
   sourceMessageIndex,
   onForkFromMessage,
@@ -62,6 +67,10 @@ export function TimelineItem({
   readonly item: DisplayTimelineItem;
   readonly expandedToolCallIds?: ReadonlySet<string>;
   readonly onToggleToolCall?: (callId: string) => void;
+  readonly expandedThreadMessageIds?: ReadonlySet<string>;
+  readonly onToggleThreadMessage?: (id: string) => void;
+  readonly openableThreadIds?: ReadonlySet<string>;
+  readonly onOpenThread?: (threadId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly sourceMessageIndex?: number;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
@@ -92,6 +101,10 @@ export function TimelineItem({
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
+          threadMessageExpanded={expandedThreadMessageIds?.has(item.id) ?? false}
+          onToggleThreadMessage={onToggleThreadMessage}
+          openableThreadIds={openableThreadIds}
+          onOpenThread={onOpenThread}
         />
       );
     case "activity":
@@ -144,8 +157,16 @@ function TimelineMessage({
   onOpenWorkspaceFileLine,
   annotationMarkers,
   onOpenAnnotation,
+  threadMessageExpanded,
+  onToggleThreadMessage,
+  openableThreadIds,
+  onOpenThread,
 }: {
   readonly item: SessionTranscriptMessage;
+  readonly threadMessageExpanded: boolean;
+  readonly onToggleThreadMessage?: (id: string) => void;
+  readonly openableThreadIds?: ReadonlySet<string>;
+  readonly onOpenThread?: (threadId: string) => void;
   readonly sourceMessageIndex?: number;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly scheduledOrigin?: ScheduledTaskOrigin;
@@ -173,6 +194,17 @@ function TimelineMessage({
       />
     ) : null;
 
+  if (item.role === "user" && crossProject && !scheduledOrigin) {
+    return (
+      <ThreadMessageRow
+        message={crossProject}
+        expanded={threadMessageExpanded}
+        onToggle={() => onToggleThreadMessage?.(item.id)}
+        canOpenThread={openableThreadIds?.has(crossProject.threadId) ?? false}
+        onOpenThread={onOpenThread}
+      />
+    );
+  }
   if (item.role === "user") {
     const body = annotated ? annotated.body : (crossProject?.body ?? item.text);
     return (
@@ -181,13 +213,6 @@ function TimelineMessage({
           {scheduledOrigin ? (
             <div className="timeline-item__scheduled-origin" data-testid="sent-by-scheduled-task">
               Sent by scheduled task
-            </div>
-          ) : null}
-          {crossProject ? (
-            <div className="timeline-item__project-origin" data-testid="message-project-origin">
-              {crossProject.title === undefined
-                ? `From project ${crossProject.project}`
-                : `From thread ${crossProject.title}`}
             </div>
           ) : null}
           <div className="timeline-item__bubble">

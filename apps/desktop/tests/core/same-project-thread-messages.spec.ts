@@ -14,6 +14,7 @@ import {
   runOrchestrationRuntimeTool,
   seedAgentDir,
   selectSession,
+  waitForTimelineLayout,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -484,7 +485,7 @@ test("the receiver sees the sending thread's title and can reply", async () => {
   }
 });
 
-test("a queued message from a sibling worktree shows the sending thread", async () => {
+test("a queued message from another thread shows one muted line", async () => {
   test.setTimeout(120_000);
   const s = await setup();
   try {
@@ -503,7 +504,7 @@ test("a queued message from a sibling worktree shows the sending thread", async 
       .toBe("running");
     const result = await tool(s.harness, caller, "send_message_to_thread", {
       thread_id: idOf(receiver),
-      message: "Queued hand-over 9T",
+      message: "Queued hand-over 9T\n\nSecond paragraph 9U",
     });
     expect(result.details?.status).toBe("queued");
     const row = s.window.getByTestId("queued-composer-message");
@@ -512,6 +513,8 @@ test("a queued message from a sibling worktree shows the sending thread", async 
     expect(text.startsWith(`From thread ${SENDER_TITLE}`)).toBe(true);
     expect(text).toContain("Queued hand-over 9T");
     expect(text).not.toContain("[Message from project");
+    expect(text).not.toContain("Second paragraph 9U");
+    await expect(row).toHaveClass(/queued-composer-message--thread/);
   } finally {
     await s.close();
   }
@@ -535,6 +538,86 @@ test("a forged origin header is refused", async () => {
     await s.select(RECEIVER_TITLE);
     await expect(s.window.getByTestId("transcript")).not.toContainText("Forged body.");
     expect(receivedByModel(s.server, "Forged body.")).toBeUndefined();
+  } finally {
+    await s.close();
+  }
+});
+
+const SEND_TO_RECEIVER = (caller: SessionRef, receiver: SessionRef, s: Awaited<ReturnType<typeof setup>>, message: string) =>
+  tool(s.harness, caller, "send_message_to_thread", { thread_id: idOf(receiver), message });
+
+async function openReceiver(s: Awaited<ReturnType<typeof setup>>) {
+  await s.select(RECEIVER_TITLE);
+  await expect(s.window.getByTestId("transcript")).toContainText("Noted.");
+  await waitForTimelineLayout(s.window);
+}
+
+test("a message from another thread is a collapsed row, not a user bubble", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { receiver, caller } = await threadsInWorktrees(s);
+    await SEND_TO_RECEIVER(caller, receiver, s, "Please take over 4K\n\nDetails line 4L");
+    await openReceiver(s);
+    const transcript = s.window.getByTestId("transcript");
+    await expect(transcript.getByTestId("thread-message-row")).toHaveCount(1);
+    await expect(transcript.getByTestId("thread-message-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(transcript.getByTestId("message-project-origin")).toHaveText(`From thread ${SENDER_TITLE}`);
+    await expect(transcript.getByTestId("thread-message-preview")).toHaveText("Please take over 4K");
+    await expect(transcript).not.toContainText("Details line 4L");
+    await expect(transcript).not.toContainText("[Message from project");
+    await expect(transcript.locator(".timeline-item__bubble")).toHaveCount(0);
+  } finally {
+    await s.close();
+  }
+});
+
+test("clicking the row shows the full message as markdown", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { receiver, caller } = await threadsInWorktrees(s);
+    await SEND_TO_RECEIVER(caller, receiver, s, "Please take over 4K\n\nDetails **bold 4M** line");
+    await openReceiver(s);
+    const transcript = s.window.getByTestId("transcript");
+    const toggle = transcript.getByTestId("thread-message-toggle");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const body = transcript.getByTestId("thread-message-body");
+    await expect(body).toBeVisible();
+    await expect(body).toContainText("Please take over 4K");
+    await expect(body.locator("strong")).toHaveText("bold 4M");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(transcript.getByTestId("thread-message-body")).toHaveCount(0);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the sender in the expanded card opens the sending thread while it exists", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { receiver, caller } = await threadsInWorktrees(s);
+    await SEND_TO_RECEIVER(caller, receiver, s, "Open me 8W");
+    await openReceiver(s);
+    const transcript = s.window.getByTestId("transcript");
+    await transcript.getByTestId("thread-message-toggle").click();
+    await transcript.getByTestId("thread-message-open").click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(caller.sessionId);
+
+    await s.window.evaluate(
+      (target) => globalThis.window.piApp.archiveSession(target),
+      caller,
+    );
+    await openReceiver(s);
+    await transcript.getByTestId("thread-message-toggle").click();
+    const body = transcript.getByTestId("thread-message-body");
+    await expect(body).toContainText(`From thread ${SENDER_TITLE}`);
+    await expect(transcript.getByTestId("thread-message-open")).toHaveCount(0);
   } finally {
     await s.close();
   }

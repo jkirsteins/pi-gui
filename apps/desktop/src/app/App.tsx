@@ -379,6 +379,33 @@ export default function App() {
   const selectThreadRef = useRef<(target: { workspaceId: string; sessionId: string }) => void>(
     () => {},
   );
+  const openableThreadKeys = snapshot
+    ? snapshot.workspaces
+        .flatMap((workspace) =>
+          workspace.sessions
+            .filter((session) => !session.archivedAt)
+            .map((session) => `${workspace.id}:${session.id}`),
+        )
+        .sort()
+        .join("\n")
+    : "";
+  const openableThreadIds = useMemo(
+    () => new Set(openableThreadKeys === "" ? [] : openableThreadKeys.split("\n")),
+    [openableThreadKeys],
+  );
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const handleOpenThread = useCallback((threadId: string) => {
+    for (const workspace of snapshotRef.current?.workspaces ?? []) {
+      const session = workspace.sessions.find(
+        (entry) => !entry.archivedAt && `${workspace.id}:${entry.id}` === threadId,
+      );
+      if (session) {
+        selectThreadRef.current({ workspaceId: workspace.id, sessionId: session.id });
+        return;
+      }
+    }
+  }, []);
   useEffect(() => {
     // Opening a thread is use; sending always happens in the thread on screen.
     if (!threadOnScreenKey) return;
@@ -1206,6 +1233,8 @@ export default function App() {
                       selectedSession.status === "running" ? undefined : openForkModal
                     }
                     scheduledOrigins={scheduledOrigins}
+                    openableThreadIds={openableThreadIds}
+                    onOpenThread={handleOpenThread}
                     annotations={transcriptAnnotations}
                     platform={api?.platform ?? "linux"}
                   />

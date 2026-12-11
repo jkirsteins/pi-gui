@@ -55,6 +55,8 @@ interface ConversationTimelineProps {
   readonly onMcpCardAction?: RunMcpCardAction;
   readonly extensionToolLabels: ExtensionToolLabels;
   readonly scheduledOrigins?: ReadonlyMap<string, ScheduledTaskOrigin>;
+  readonly openableThreadIds?: ReadonlySet<string>;
+  readonly onOpenThread?: (threadId: string) => void;
   readonly workspacePath?: string;
   readonly annotations?: TranscriptAnnotations;
   readonly platform: NodeJS.Platform;
@@ -76,6 +78,8 @@ export function ConversationTimeline({
   onMcpCardAction,
   extensionToolLabels,
   scheduledOrigins,
+  openableThreadIds,
+  onOpenThread,
   workspacePath,
   annotations,
   platform,
@@ -104,6 +108,19 @@ export function ConversationTimeline({
   const toggleToolCall = useCallback(
     (id: string) =>
       setExpandedToolCallIds((current) => {
+        const next = new Set(current);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      }),
+    [],
+  );
+  const [expandedThreadMessageIds, setExpandedThreadMessageIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const toggleThreadMessage = useCallback(
+    (id: string) =>
+      setExpandedThreadMessageIds((current) => {
         const next = new Set(current);
         if (next.has(id)) next.delete(id);
         else next.add(id);
@@ -180,6 +197,10 @@ export function ConversationTimeline({
                     generation={viewport.layoutGeneration}
                     expandedToolCallIds={expandedToolCallIds}
                     onToggleToolCall={toggleToolCall}
+                    expandedThreadMessageIds={expandedThreadMessageIds}
+                    onToggleThreadMessage={toggleThreadMessage}
+                    openableThreadIds={openableThreadIds}
+                    onOpenThread={onOpenThread}
                     onViewFileInDiff={onViewFileInDiff}
                     onOpenTurnChange={onOpenTurnChange}
                     sourceMessageIndex={renderedMessageIndexById.get(item.id)}
@@ -292,6 +313,10 @@ interface MeasuredTimelineItemProps {
   readonly generation: number;
   readonly expandedToolCallIds: ReadonlySet<string>;
   readonly onToggleToolCall: (callId: string) => void;
+  readonly expandedThreadMessageIds: ReadonlySet<string>;
+  readonly onToggleThreadMessage: (id: string) => void;
+  readonly openableThreadIds?: ReadonlySet<string>;
+  readonly onOpenThread?: (threadId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly onOpenTurnChange?: OpenTurnChange;
   readonly sourceMessageIndex?: number;
@@ -314,6 +339,10 @@ function MeasuredTimelineItemBase({
   generation,
   expandedToolCallIds,
   onToggleToolCall,
+  expandedThreadMessageIds,
+  onToggleThreadMessage,
+  openableThreadIds,
+  onOpenThread,
   onViewFileInDiff,
   onOpenTurnChange,
   sourceMessageIndex,
@@ -363,6 +392,10 @@ function MeasuredTimelineItemBase({
           item={item}
           expandedToolCallIds={expandedToolCallIds}
           onToggleToolCall={onToggleToolCall}
+          expandedThreadMessageIds={expandedThreadMessageIds}
+          onToggleThreadMessage={onToggleThreadMessage}
+          openableThreadIds={openableThreadIds}
+          onOpenThread={onOpenThread}
           onViewFileInDiff={onViewFileInDiff}
           onOpenTurnChange={onOpenTurnChange}
           sourceMessageIndex={sourceMessageIndex}
@@ -458,6 +491,10 @@ function areMeasuredTimelineItemPropsEqual(
     prev.onHeightChange === next.onHeightChange &&
     prev.expandedToolCallIds === next.expandedToolCallIds &&
     prev.onToggleToolCall === next.onToggleToolCall &&
+    prev.expandedThreadMessageIds === next.expandedThreadMessageIds &&
+    prev.onToggleThreadMessage === next.onToggleThreadMessage &&
+    prev.openableThreadIds === next.openableThreadIds &&
+    prev.onOpenThread === next.onOpenThread &&
     prev.onViewFileInDiff === next.onViewFileInDiff &&
     prev.onOpenTurnChange === next.onOpenTurnChange &&
     prev.sourceMessageIndex === next.sourceMessageIndex &&

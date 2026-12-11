@@ -3,16 +3,13 @@ import type { ComposerAttachment, QueuedComposerMessage } from "../../../contrac
 import { FileIcon } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
-import { parseThreadMessage } from "../../../contracts/thread-message";
+import { parseThreadMessage, summarizeThreadMessage } from "../../../contracts/thread-message";
 
 function queuedPreview(text: string): string {
-  const crossProject = parseThreadMessage(text);
-  if (crossProject) {
-    const origin =
-      crossProject.title === undefined
-        ? `From project ${crossProject.project}`
-        : `From thread ${crossProject.title}`;
-    return `${origin} · ${crossProject.body.trim()}`;
+  const threadMessage = parseThreadMessage(text);
+  if (threadMessage) {
+    const summary = summarizeThreadMessage(threadMessage);
+    return `${summary.sender} · ${summary.preview}`;
   }
   const annotated = parseAnnotatedPrompt(text);
   if (!annotated) return text;
@@ -54,7 +51,7 @@ export function QueuedComposerMessages({
       ) : null}
       {messages.map((message) => (
         <div
-          className={`queued-composer-message ${message.id === editingQueuedMessageId ? "queued-composer-message--editing" : ""}`}
+          className={`queued-composer-message ${message.id === editingQueuedMessageId ? "queued-composer-message--editing" : ""} ${parseThreadMessage(message.text) ? "queued-composer-message--thread" : ""}`}
           data-testid="queued-composer-message"
           key={message.id}
         >
