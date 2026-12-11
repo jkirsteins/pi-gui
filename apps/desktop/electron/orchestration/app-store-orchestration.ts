@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
-import { sessionKey } from "@pi-gui/session-driver";
+import { sessionKey, shellDraftMode } from "@pi-gui/session-driver";
+import { SHELL_FROM_AGENT_ERROR } from "../conversation/app-store-composer";
 import type {
   CreateSessionOptions,
   SessionConfig,
@@ -12,6 +13,7 @@ import type {
   SessionRef,
   SessionRunOutcome,
   SessionSnapshot,
+  ThreadMessageDetails,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
@@ -28,10 +30,7 @@ import type {
   TimelineToolCall,
   TranscriptMessage,
 } from "../../contracts/desktop-state";
-import {
-  formatCrossProjectMessage,
-  parseCrossProjectMessage,
-} from "../../contracts/thread-message";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import { buildChildCompletionNotice, type ChildRunStatus } from "./child-completion-notice";
@@ -70,6 +69,8 @@ const MAX_EVIDENCE_RECORDS_PER_CHILD = 80;
 const DEFAULT_SUPERVISION_INTERVAL_MS = 60_000;
 const MIN_SUPERVISION_INTERVAL_MS = 250;
 const CHILD_START_TIMEOUT_MS = 10_000;
+const TURN_WAIT_NOTE =
+  "The thread waits for a free turn slot or for the machine load to drop. It starts on its own; do not wait for it in this turn.";
 const CHILD_RUNNING_FAILURE_GRACE_MS = 1_000;
 const pendingCreateChildThreadToolCalls = new Set<string>();
 const launchingChildren = new Set<string>();
@@ -98,6 +99,9 @@ interface OrchestrationOwnerHost {
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
+  /** Saves soon, coalesced with other requests. */
+  schedulePersistUiState(): void;
+  /** Saves now and resolves when the files are durable. */
   persistUiState(): Promise<void>;
   workspaceRefFromState(workspaceId: string): WorkspaceRef | undefined;
   sessionFromState(
@@ -141,13 +145,27 @@ interface OrchestrationOwnerHost {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly import("../../contracts/desktop-state").ComposerAttachment[],
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly allowCommands?: boolean },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly allowCommands?: boolean;
+      readonly startedBy?: "user";
+      readonly onHeld?: () => void;
+    },
   ): Promise<DesktopAppState>;
+  /** True while an agent start for the thread waits at the turn gate. */
+  turnStartPending(sessionRef: SessionRef): boolean;
+  /** Drops the thread's agent starts that wait at the turn gate; true when there were any. */
+  withdrawTurnStart(sessionRef: SessionRef): boolean;
   /** Sends or queues text without touching the receiving thread's draft or queue edit. */
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
     text: string,
-    options: { readonly rollbackOnError: true; readonly deliverAs?: "steer" | "followUp" },
+    options: {
+      readonly rollbackOnError: true;
+      readonly deliverAs?: "steer" | "followUp";
+      readonly threadMessage?: ThreadMessageDetails;
+      readonly onHeld?: () => void;
+    },
   ): Promise<string | undefined>;
 }
 
@@ -167,6 +185,8 @@ export interface OrchestrationOwner {
    * report: the parent asked for it, or is being archived or finished with it.
    */
   dropChildNotice(childRef: SessionRef): Promise<void>;
+  /** Test hook: resolves when every completion notice delivery that has begun is over. */
+  childNoticesSettled(): Promise<void>;
   sendChildThreadFollowUp(input: SendChildThreadFollowUpInput): Promise<DesktopAppState>;
   setChildSupervisionLoopGate(input: SetChildSupervisionLoopInput): Promise<DesktopAppState>;
   hydrateOrchestrationChildren(): Promise<void>;
@@ -213,6 +233,7 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     reportInterruptedChildRuns: () => reportInterruptedChildRuns(store),
     cancelChildRunsForParent: (parentRef) => cancelChildRunsForParent(store, parentRef),
     dropChildNotice: (childRef) => dropChildNotice(store, childRef),
+    childNoticesSettled,
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
     setChildSupervisionLoopGate: (input) => setChildSupervisionLoopGate(store, input),
     hydrateOrchestrationChildren: () =>
@@ -291,7 +312,7 @@ async function createChildThreadRecord(
     await store.ensureSessionReady(childRef);
     return {
       child: existing,
-      deliveryStatus: requireInitialPromptRun(store, childRef, prompt),
+      deliveryStatus: requireInitialPromptRun(store, childRef, isUserPrompt(prompt)),
     };
   }
 
@@ -377,17 +398,23 @@ async function createChildThreadRecord(
     setNoticeDue(store, child.id, { requestedAt: new Date().toISOString(), runSeen: false });
     let deliveryStatus: CreatedChildThreadResult["deliveryStatus"];
     try {
-      deliveryStatus = await launchPromptDelivery(store, childRef, prompt, "child thread", () =>
-        store.submitComposerToSession(childRef, prompt, [], {
-          deliverAs: "followUp",
-          allowCommands: false,
-        }),
+      deliveryStatus = await launchPromptDelivery(
+        store,
+        childRef,
+        isUserPrompt(prompt),
+        "child thread",
+        (onHeld) =>
+          store.submitComposerToSession(childRef, prompt, [], {
+            deliverAs: "followUp",
+            allowCommands: false,
+            onHeld,
+          }),
       );
     } catch (error) {
       launchingChildren.delete(child.id);
       setNoticeDue(store, child.id, undefined);
       markInitialPromptDeliveryFailed(store, child.id, error);
-      await store.persistUiState();
+      store.schedulePersistUiState();
       throw error;
     }
     launchingChildren.delete(child.id);
@@ -398,7 +425,7 @@ async function createChildThreadRecord(
       setNoticeDue(store, child.id, marked.noticeDue);
       checkChildNotice(store, marked);
     }
-    await store.persistUiState();
+    store.schedulePersistUiState();
 
     return {
       child:
@@ -533,9 +560,11 @@ async function sendChildThreadFollowUp(
     return store.withError("Child thread session is no longer available.");
   }
 
+  // The person's own follow-up: it does not wait at the turn gate, but it is not a composer submit.
   await store.submitComposerToSession(childRef, text, [], {
     deliverAs: "followUp",
     allowCommands: false,
+    startedBy: "user",
   });
   updateChildSupervisionLoop(
     store,
@@ -543,7 +572,7 @@ async function sendChildThreadFollowUp(
     "continue",
     "Follow-up sent; monitoring child progress.",
   );
-  await store.persistUiState();
+  store.schedulePersistUiState();
   return store.emit();
 }
 
@@ -573,7 +602,7 @@ async function setChildSupervisionLoopGate(
       ? "Parent stopped app-owned supervision for this child."
       : "Parent continued app-owned supervision.",
   );
-  await store.persistUiState();
+  store.schedulePersistUiState();
   return store.emit();
 }
 
@@ -584,6 +613,8 @@ async function cancelChildRun(
   if (!child.childSessionId) {
     return;
   }
+  // A start still waiting at the turn gate is not in the driver, so it is dropped here.
+  store.withdrawTurnStart(childSessionRef(child));
   await store.driver.cancelCurrentRun(childSessionRef(child)).catch(() => undefined);
 }
 
@@ -613,7 +644,7 @@ async function dropChildNotice(store: OrchestrationOwnerHost, childRef: SessionR
     .filter((child) => child.noticeDue && sessionKey(childSessionRef(child)) === key);
   if (owed.length === 0) return;
   for (const child of owed) setNoticeDue(store, child.id, undefined);
-  await store.persistUiState();
+  store.schedulePersistUiState();
 }
 
 async function createChildThreadToolResult(
@@ -734,7 +765,7 @@ async function archiveChildThreadsToolResult(
     }
   }
   if (archived.length) {
-    await store.persistUiState();
+    store.schedulePersistUiState();
     store.emit();
   }
   return {
@@ -773,7 +804,7 @@ async function stopChildThreadToolResult(
     const parentTitle = store.sessionFromState(parentRef)?.title ?? parentRef.sessionId;
     await store.appendThreadNote(ref, `Stopped by parent thread "${parentTitle}": ${input.reason}`);
     updateChildSupervisionLoop(store, child.id, "stop", `Stopped by parent: ${input.reason}`);
-    await store.persistUiState();
+    store.schedulePersistUiState();
     store.emit();
     return {
       content: [
@@ -942,7 +973,7 @@ async function sendMessageToThreadToolResult(
   if (typeof target === "string") {
     return sendMessageToThreadErrorResult(input.threadId, input.message, target);
   }
-  if (parseCrossProjectMessage(input.message)) {
+  if (parseThreadMessage(input.message)) {
     // Only the app writes this header, so the receiver's "From project" label is trustworthy.
     return sendMessageToThreadErrorResult(
       input.threadId,
@@ -950,12 +981,15 @@ async function sendMessageToThreadToolResult(
       "The message cannot start with a [Message from project ...] header; send only the body.",
     );
   }
+  // The header hides a leading ! from the composer's own check, so the body is checked here.
+  if (shellDraftMode(input.message.trim()) !== undefined) {
+    return sendMessageToThreadErrorResult(input.threadId, input.message, SHELL_FROM_AGENT_ERROR);
+  }
 
   const workspaces = store.orchestrationState().workspaces;
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
   const targetProject = projectOf(workspaces, target.sessionRef.workspaceId);
   const crossProject = senderProject?.id !== targetProject?.id;
-  const outsideListing = target.outsideListing === true;
   const reporterBefore = store
     .orchestrationChildren()
     .find(
@@ -971,37 +1005,49 @@ async function sendMessageToThreadToolResult(
     expectChildNotice(store, target.child.id, false);
     await store.persistUiState();
   }
-  const delivered = outsideListing
-    ? formatCrossProjectMessage(
-        {
-          project: senderProject?.name ?? parentRef.workspaceId,
-          threadId: sessionKey(parentRef),
-          ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
-        },
-        input.message,
-      )
-    : input.message;
+  const threadMessage: ThreadMessageDetails = {
+    id: randomUUID(),
+    kind: "message",
+    senderWorkspaceId: parentRef.workspaceId,
+    senderSessionId: parentRef.sessionId,
+    project: senderProject?.name ?? parentRef.workspaceId,
+    ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
+  };
+  const delivered = formatThreadMessage(
+    {
+      project: senderProject?.name ?? parentRef.workspaceId,
+      threadId: sessionKey(parentRef),
+      ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
+    },
+    input.message,
+  );
   // An urgent message steers a running recipient: pi hands it over once the current tool
   // calls finish, before the next model call. For an idle recipient it makes no difference.
   const deliverAs = input.urgent ? "steer" : "followUp";
-  // A thread outside the caller's worktree may be mid-edit by the user; leave its composer alone.
-  const deliver = () =>
-    outsideListing
-      ? store.deliverBackgroundInstruction(target.sessionRef, delivered, {
-          rollbackOnError: true,
-          deliverAs,
-        })
-      : store.submitComposerToSession(target.sessionRef, input.message, [], {
-          deliverAs,
-          allowCommands: false,
-        });
+  // The receiver may be mid-edit by the user, so its composer is left alone.
+  const deliver = (onHeld: () => void) =>
+    store.deliverBackgroundInstruction(target.sessionRef, delivered, {
+      rollbackOnError: true,
+      deliverAs,
+      threadMessage,
+      onHeld,
+    });
+  let waiting = false;
   try {
     if (store.sessionFromState(target.sessionRef)?.status === "running") {
       // Queued at once; nothing waits on the running turn.
-      await deliver();
+      await deliver(() => undefined);
     } else {
-      // An idle recipient's prompt resolves only when its turn ends, so return once it starts.
-      await launchPromptDelivery(store, target.sessionRef, delivered.trim(), "thread", deliver);
+      // An idle recipient's prompt resolves only when its turn ends, so return once it starts,
+      // or at once when the turn gate holds the start.
+      waiting =
+        (await launchPromptDelivery(
+          store,
+          target.sessionRef,
+          (item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id,
+          "thread",
+          deliver,
+        )) === "waiting";
     }
   } catch (error) {
     setNoticeDue(store, target.child?.id, priorNoticeDue);
@@ -1013,7 +1059,7 @@ async function sendMessageToThreadToolResult(
     const reporter = store.orchestrationChildren().find((child) => child.id === reporterBefore.id);
     if (reporter?.noticeDue?.requestedAt === reporterBefore.noticeDue.requestedAt) {
       setNoticeDue(store, reporter.id, undefined);
-      await store.persistUiState();
+      store.schedulePersistUiState();
     }
   }
   if (target.child) {
@@ -1023,11 +1069,11 @@ async function sendMessageToThreadToolResult(
       "continue",
       "Follow-up sent; monitoring child progress.",
     );
-    await store.persistUiState();
+    store.schedulePersistUiState();
   }
 
   const queuedMessages = store.getQueuedComposerMessages(target.sessionRef);
-  const status = queuedMessages.length > 0 ? "queued" : "sent";
+  const status = waiting ? "waiting" : queuedMessages.length > 0 ? "queued" : "sent";
   const details: SendMessageToThreadToolDetails = {
     action: sendMessageToThreadAction,
     threadId: input.threadId,
@@ -1264,7 +1310,11 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
   const ref = childSessionRef(child);
   const session = store.sessionFromState(ref);
   if (!session) return;
-  if (session.status === "running" || store.getQueuedComposerMessages(ref).length > 0) {
+  if (
+    session.status === "running" ||
+    store.getQueuedComposerMessages(ref).length > 0 ||
+    store.turnStartPending(ref)
+  ) {
     if (!due.runSeen) setNoticeDue(store, child.id, { ...due, runSeen: true });
     return;
   }
@@ -1316,7 +1366,27 @@ function newestReply(
  * Clears the marker and saves before delivering, so a crash between the two loses one notice
  * instead of sending it twice. A parent that is archived or gone gets nothing.
  */
-async function sendChildNotice(
+/** Every notice delivery the app has begun and not finished. */
+const noticeDeliveries = new Set<Promise<void>>();
+
+function sendChildNotice(
+  store: OrchestrationOwnerHost,
+  childThreadId: string,
+  decideStatus: (child: OrchestrationChildThread) => Promise<ChildRunStatus>,
+): Promise<void> {
+  const delivery = deliverChildNotice(store, childThreadId, decideStatus).finally(() => {
+    noticeDeliveries.delete(delivery);
+  });
+  noticeDeliveries.add(delivery);
+  return delivery;
+}
+
+/** Resolves when no notice delivery that has begun is still running. */
+async function childNoticesSettled(): Promise<void> {
+  while (noticeDeliveries.size > 0) await Promise.allSettled([...noticeDeliveries]);
+}
+
+async function deliverChildNotice(
   store: OrchestrationOwnerHost,
   childThreadId: string,
   decideStatus: (child: OrchestrationChildThread) => Promise<ChildRunStatus>,
@@ -1332,14 +1402,32 @@ async function sendChildNotice(
     setNoticeDue(store, child.id, undefined);
     await store.persistUiState();
     const reply = newestReply(store, child);
-    const text = buildChildCompletionNotice({
-      title: child.title,
-      childThreadId: child.id,
-      status,
-      ...(reply && Date.parse(reply.createdAt) >= requestedAt ? { finalReply: reply.text } : {}),
-    });
+    const childRef = childSessionRef(child);
+    const project = projectOf(store.orchestrationState().workspaces, childRef.workspaceId);
+    const text = formatThreadMessage(
+      {
+        project: project?.name ?? childRef.workspaceId,
+        threadId: sessionKey(childRef),
+        title: child.title,
+      },
+      buildChildCompletionNotice({
+        title: child.title,
+        childThreadId: child.id,
+        status,
+        ...(reply && Date.parse(reply.createdAt) >= requestedAt ? { finalReply: reply.text } : {}),
+      }),
+    );
     await store.deliverBackgroundInstruction(parentSessionRef(child), text, {
       rollbackOnError: true,
+      threadMessage: {
+        id: randomUUID(),
+        kind: "run-ended",
+        status,
+        senderWorkspaceId: childRef.workspaceId,
+        senderSessionId: childRef.sessionId,
+        project: project?.name ?? childRef.workspaceId,
+        title: child.title,
+      },
     });
   } catch (error) {
     console.warn(`[orchestration] dropped the notice for child ${childThreadId}:`, error);
@@ -1356,12 +1444,13 @@ function childSessionRef(child: OrchestrationChildThread): SessionRef {
 async function launchPromptDelivery(
   store: OrchestrationOwnerHost,
   childRef: SessionRef,
-  prompt: string,
+  isPrompt: (item: TranscriptMessage) => boolean,
   subject: string,
-  deliver: () => Promise<unknown>,
+  deliver: (onHeld: () => void) => Promise<unknown>,
 ): Promise<CreatedChildThreadResult["deliveryStatus"]> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    let waitingFinished = false;
     let runningTimer: ReturnType<typeof setTimeout> | undefined;
     const timeout = setTimeout(() => {
       finish(
@@ -1398,6 +1487,7 @@ async function launchPromptDelivery(
         return;
       }
       settled = true;
+      waitingFinished = result === "waiting";
       cleanup();
       if (result instanceof Error) {
         reject(result);
@@ -1408,7 +1498,7 @@ async function launchPromptDelivery(
 
     function acknowledgeCurrentState(): void {
       try {
-        const status = initialPromptDeliveryStatus(store, childRef, prompt, subject);
+        const status = initialPromptDeliveryStatus(store, childRef, isPrompt, subject);
         if (status === "responded") {
           finish(status);
         } else if (status === "running" && !runningTimer) {
@@ -1423,7 +1513,7 @@ async function launchPromptDelivery(
     }
 
     // Observed only here, so a late failure can never become an unhandled rejection.
-    const submission = (async () => deliver())();
+    const submission = (async () => deliver(() => finish("waiting")))();
     void submission.then(
       () => {
         if (settled) {
@@ -1438,7 +1528,14 @@ async function launchPromptDelivery(
           );
         }
       },
-      (error) => finish(error instanceof Error ? error : new Error(errorMessage(error))),
+      (error) => {
+        if (settled && waitingFinished) {
+          // The tool call is over; the failure shows in the thread that never started.
+          store.setSessionError(childRef, errorMessage(error));
+          return;
+        }
+        finish(error instanceof Error ? error : new Error(errorMessage(error)));
+      },
     );
   });
 }
@@ -1446,11 +1543,14 @@ async function launchPromptDelivery(
 function requireInitialPromptRun(
   store: OrchestrationOwnerHost,
   childRef: SessionRef,
-  prompt: string,
+  isPrompt: (item: TranscriptMessage) => boolean,
 ): CreatedChildThreadResult["deliveryStatus"] {
-  const status = initialPromptDeliveryStatus(store, childRef, prompt);
+  const status = initialPromptDeliveryStatus(store, childRef, isPrompt);
   if (status) {
     return status;
+  }
+  if (store.turnStartPending(childRef)) {
+    return "waiting";
   }
   throw new Error(
     "Child thread has no evidence that its initial prompt started a run or produced a response.",
@@ -1460,7 +1560,7 @@ function requireInitialPromptRun(
 function initialPromptDeliveryStatus(
   store: OrchestrationOwnerHost,
   childRef: SessionRef,
-  prompt: string,
+  isPrompt: (item: TranscriptMessage) => boolean,
   subject = "child thread",
 ): CreatedChildThreadResult["deliveryStatus"] | undefined {
   const key = sessionKey(childRef);
@@ -1475,9 +1575,7 @@ function initialPromptDeliveryStatus(
   }
 
   const transcript = store.transcriptFor(childRef);
-  const promptIndex = transcript
-    .map((item) => item.kind === "message" && item.role === "user" && item.text === prompt)
-    .lastIndexOf(true);
+  const promptIndex = transcript.map(isPrompt).lastIndexOf(true);
   if (promptIndex < 0) {
     return undefined;
   }
@@ -1485,6 +1583,10 @@ function initialPromptDeliveryStatus(
     return "responded";
   }
   return session?.status === "running" ? "running" : undefined;
+}
+
+function isUserPrompt(prompt: string): (item: TranscriptMessage) => boolean {
+  return (item) => item.kind === "message" && item.role === "user" && item.text === prompt;
 }
 
 function isWorkerResponse(item: TranscriptMessage): boolean {
@@ -1802,8 +1904,6 @@ type ThreadListEntry = OrchestrationThreadListEntry;
 interface ResolvedThreadTarget {
   readonly sessionRef: SessionRef;
   readonly child?: OrchestrationChildThread;
-  /** The thread is not in the caller's own listing, so it gets background delivery and a header. */
-  readonly outsideListing?: boolean;
 }
 
 function createChildThreadErrorResult(
@@ -1905,7 +2005,7 @@ function isFinalThreadToolDetails(details: Record<string, unknown>): boolean {
     return Array.isArray(details.messages);
   }
   if (details.action === sendMessageToThreadAction) {
-    return details.status === "queued" || details.status === "sent";
+    return details.status === "queued" || details.status === "sent" || details.status === "waiting";
   }
   return false;
 }
@@ -2135,10 +2235,7 @@ function resolveOtherProjectThread(
         sessionKey({ workspaceId: workspace.id, sessionId: entry.id }) === threadId,
     );
     if (session) {
-      return {
-        sessionRef: { workspaceId: workspace.id, sessionId: session.id },
-        outsideListing: true,
-      };
+      return { sessionRef: { workspaceId: workspace.id, sessionId: session.id } };
     }
   }
   return `Unknown thread: ${threadId}`;
@@ -2274,11 +2371,19 @@ function formatCreateChildThreadResult(result: CreateChildThreadToolDetails): st
     `childThreadId: ${result.childThreadId ?? ""}\n` +
     `childWorkspaceId: ${result.childWorkspaceId ?? ""}\n` +
     `childSessionId: ${result.childSessionId ?? ""}` +
-    (result.deliveryStatus ? `\ninitialPrompt: ${result.deliveryStatus}` : "")
+    (result.deliveryStatus ? `\ninitialPrompt: ${result.deliveryStatus}` : "") +
+    (result.deliveryStatus === "waiting" ? `\n${TURN_WAIT_NOTE}` : "")
   );
 }
 
 function formatSendMessageToThreadResult(result: SendMessageToThreadToolDetails): string {
+  if (result.status === "waiting") {
+    return (
+      `Waiting to send message to thread ${result.threadId}` +
+      (result.project ? ` in project ${result.project}` : "") +
+      `.\n${TURN_WAIT_NOTE}`
+    );
+  }
   const verb = result.status === "queued" ? "Queued" : "Sent";
   return (
     `${verb} message to thread ${result.threadId}` +
@@ -2678,7 +2783,10 @@ function toOrchestrationStatus(
   sessionRef: SessionRef,
   store: OrchestrationOwnerHost,
 ): OrchestrationChildThreadStatus {
-  if (store.getQueuedComposerMessages(sessionRef).length > 0) {
+  if (
+    store.getQueuedComposerMessages(sessionRef).length > 0 ||
+    store.turnStartPending(sessionRef)
+  ) {
     return "waiting";
   }
   if (status === "failed") {

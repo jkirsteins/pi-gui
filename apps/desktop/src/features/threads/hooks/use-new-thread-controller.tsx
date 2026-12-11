@@ -29,10 +29,10 @@ import {
   usePendingKeys,
   type RunStateAction,
 } from "../../../app/actions/use-desktop-actions";
+import type { SwitchView } from "../../../app/actions/view-switch";
 import {
   extractFilesFromDataTransfer,
   extractImageFilesFromClipboardData,
-  handleClipboardImageShortcut,
   readComposerAttachmentsFromFiles,
 } from "../../conversation/composer-attachments";
 import { buildModelOptions, parseTreeComposerCommand } from "../../conversation/composer-commands";
@@ -55,6 +55,7 @@ interface UseNewThreadControllerParams {
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
   readonly selectedWorkspace: WorkspaceRecord | undefined;
   readonly openSettings: (workspaceId?: string, section?: SettingsSection) => void;
+  readonly switchView: SwitchView;
   readonly flushComposerDraft: () => void;
   readonly runStateAction: RunStateAction;
 }
@@ -70,6 +71,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     visibleWorkspaces,
     selectedWorkspace,
     openSettings,
+    switchView,
     flushComposerDraft,
   } = params;
 
@@ -223,15 +225,9 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setPendingWorkspaceId("");
       resetSurface(workspaceId);
       openedInAppRef.current = true;
-      if (api) {
-        void updateSnapshot(setSnapshot, () => api.setActiveView("new-thread")).catch(
-          (error: unknown) => {
-            console.error("[renderer] setActiveView failed", error);
-          },
-        );
-      }
+      switchView("new-thread");
     },
-    [api, flushComposerDraft, resetSurface, setSnapshot],
+    [flushComposerDraft, resetSurface, switchView],
   );
 
   const selectWorkspace = useCallback((workspaceId: string) => {
@@ -415,17 +411,6 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
 
   const handleComposerKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (
-        handleClipboardImageShortcut(
-          event,
-          api?.readClipboardImage,
-          appendAttachment,
-          setComposerError,
-        )
-      ) {
-        return;
-      }
-
       if (mentionMenu.handleMentionKeyDown(event)) {
         return;
       }

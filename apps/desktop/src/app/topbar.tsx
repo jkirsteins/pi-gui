@@ -2,6 +2,8 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import type { AppView, WorkspaceRecord, WorktreeRecord } from "../../contracts/desktop-state";
 import { getSidePanelToggleShortcutLabel, type PiDesktopApi } from "../../contracts/ipc";
 import { SidePanelIcon } from "../ui/icons";
+import { BaseSyncChip } from "./base-sync-chip";
+import { useBaseSyncChip } from "./base-sync-preference";
 
 interface TopbarProps {
   readonly activeView: AppView;
@@ -31,6 +33,7 @@ export function Topbar({
   editorControl,
   onTogglePanel,
 }: TopbarProps) {
+  const baseSyncChip = useBaseSyncChip();
   const handleDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
     const target = event.target;
     if (!(target instanceof HTMLElement) || target.closest(".topbar__actions")) return;
@@ -69,6 +72,9 @@ export function Topbar({
             <span className="topbar__separator">/</span>
             <span className="topbar__session">New thread</span>
           </>
+        ) : null}
+        {baseSyncChip && rootWorkspace ? (
+          <BaseSyncChip api={api} workspaceId={rootWorkspace.id} />
         ) : null}
       </div>
       <div className="topbar__actions">

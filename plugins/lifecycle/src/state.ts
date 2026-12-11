@@ -19,6 +19,8 @@ export interface TaskState {
   change?: string;
   /** Fingerprint of the change's delta specs when the user approved the design. */
   approvedSpec?: string;
+  /** Why the lead reopened the approved spec. Shown on the next approval card, cleared when the user approves. */
+  reworkReason?: string;
   /** Only "plan" is written; anything else is a Spec task. */
   kind?: "plan";
   /** Set at done when the task ended without a merged pull request. */
@@ -27,6 +29,8 @@ export interface TaskState {
   reason?: string;
   /** The user chose "Keep open" on the archive card; the card is not shown again. */
   archiveOffer?: "kept";
+  /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
+  backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
   mergeReady?: boolean;
   /** The lead's recap for the merge and archive cards. */
@@ -47,6 +51,10 @@ const IGNORE_LINE = ".pi/task/";
 
 export function taskDir(root: string): string {
   return join(root, ".pi", "task");
+}
+
+export function checksPath(root: string): string {
+  return join(taskDir(root), "checks.json");
 }
 
 export function planPath(root: string): string {
@@ -77,10 +85,12 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.backlogTask === "string" ? { backlogTask: raw.backlogTask } : {}),
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
+      ...(typeof raw.reworkReason === "string" ? { reworkReason: raw.reworkReason } : {}),
       ...(raw.kind === "plan" ? { kind: "plan" as const } : {}),
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
       ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
       ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
+      ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
       ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
       ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0

@@ -53,6 +53,7 @@ import type {
   ForkThreadInput,
   ModelSettingsScopeMode,
   NotificationPreferences,
+  TurnSlotSettings,
   RemoveWorktreeInput,
   SendChildThreadFollowUpInput,
   SetChildSupervisionLoopInput,
@@ -316,6 +317,8 @@ export const desktopIpc = {
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
+  setTurnSlotSettings: "pi-gui:set-turn-slot-settings",
+  resumeThreadTurn: "pi-gui:resume-thread-turn",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   terminalEnsurePanel: "pi-gui:terminal-ensure-panel",
@@ -341,7 +344,6 @@ export const desktopIpc = {
   watchBacklog: "pi-gui:watch-backlog",
   backlogChanged: "pi-gui:backlog-changed",
   pickComposerAttachments: "pi-gui:pick-composer-attachments",
-  readClipboardImage: "pi-gui:read-clipboard-image",
   addComposerAttachments: "pi-gui:add-composer-attachments",
   removeComposerAttachment: "pi-gui:remove-composer-attachment",
   editQueuedComposerMessage: "pi-gui:edit-queued-composer-message",
@@ -359,6 +361,7 @@ export const desktopIpc = {
   minimizeWindow: "pi-gui:minimize-window",
   closeWindow: "pi-gui:close-window",
   listWorkspaceFiles: "pi-gui:list-workspace-files",
+  getBaseSync: "pi-gui:get-base-sync",
   readWorkspaceFile: "pi-gui:read-workspace-file",
   revealWorkspaceFile: "pi-gui:reveal-workspace-file",
   getChangedFiles: "pi-gui:get-changed-files",
@@ -560,6 +563,17 @@ export type ChangedFilesResult =
       readonly state: "unavailable";
       readonly error: ChangedFilesError;
     };
+
+export interface BaseSyncStatus {
+  readonly base: string;
+  readonly upstream: string;
+  readonly ahead: number;
+  readonly behind: number;
+  /** Ms since epoch of the last successful fetch in this app run. */
+  readonly fetchedAt?: number;
+  /** Set only when this call fetched and the fetch failed. */
+  readonly fetchError?: string;
+}
 
 export interface WorkspaceFilePreview {
   readonly path: string;
@@ -1026,6 +1040,9 @@ export interface PiDesktopApi {
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState>;
+  /** Changes the fields given; main merges them onto its own settings and validates the result. */
+  setTurnSlotSettings(settings: Partial<TurnSlotSettings>): Promise<DesktopAppState>;
+  resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
   setThemePresetId(presetId: ThemePresetId): Promise<DesktopAppState>;
@@ -1064,7 +1081,6 @@ export interface PiDesktopApi {
     callback: (status: DesktopNotificationPermissionStatus) => void,
   ): () => void;
   pickComposerAttachments(): Promise<DesktopAppState>;
-  readClipboardImage(): ClipboardImageRead;
   addComposerAttachments(attachments: readonly ComposerAttachment[]): Promise<DesktopAppState>;
   removeComposerAttachment(attachmentId: string): Promise<DesktopAppState>;
   editQueuedComposerMessage(messageId: string, currentDraft?: string): Promise<DesktopAppState>;
@@ -1096,6 +1112,7 @@ export interface PiDesktopApi {
     workspaceId: string,
     options?: { readonly force?: boolean },
   ): Promise<string[]>;
+  getBaseSync(workspaceId: string, fetch: boolean): Promise<BaseSyncStatus | null>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
   revealWorkspaceFile(workspaceId: string, filePath: string): Promise<void>;
   getChangedFiles(workspaceId: string): Promise<ChangedFilesResult>;

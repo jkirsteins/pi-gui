@@ -53,7 +53,7 @@ export interface CreateChildThreadToolDetails {
   readonly childWorkspaceId?: string;
   readonly childSessionId?: string;
   readonly title?: string;
-  readonly deliveryStatus?: "running" | "responded";
+  readonly deliveryStatus?: "running" | "responded" | "waiting";
   readonly error?: string;
 }
 
@@ -116,7 +116,7 @@ export interface SendMessageToThreadToolDetails {
   readonly message: string;
   readonly workspaceId?: string;
   readonly sessionId?: string;
-  readonly status?: "queued" | "sent";
+  readonly status?: "queued" | "sent" | "waiting";
   readonly queuedMessageCount?: number;
   /** Display name of the receiving project, set only when it is not the sender's project. */
   readonly project?: string;
@@ -465,6 +465,9 @@ export function createOrchestrationRuntimeTools(
   ];
 }
 
+export const MERMAID_DIAGRAM_GUIDELINE =
+  "When a diagram helps (flowcharts, sequence diagrams, state machines, architecture or data flow), write it as a fenced code block with the language mermaid. pi-gui renders it as a diagram. Do not draw diagrams with ASCII art.";
+
 export function createOrchestrationRuntimeExtension(
   bridge: OrchestrationRuntimeBridge,
 ): ExtensionFactory {
@@ -472,6 +475,9 @@ export function createOrchestrationRuntimeExtension(
     for (const tool of createOrchestrationRuntimeTools(bridge)) {
       pi.registerTool(tool);
     }
+    pi.on("before_agent_start", (event) => {
+      event.systemPromptOptions.promptGuidelines.push(MERMAID_DIAGRAM_GUIDELINE);
+    });
     let threadContext: ExtensionContext | undefined;
     const pushPullRequests = async (ctx: ExtensionContext): Promise<void> => {
       try {

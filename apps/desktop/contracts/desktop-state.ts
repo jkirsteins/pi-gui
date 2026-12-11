@@ -10,7 +10,7 @@ import type {
   RuntimeCommandRecord,
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
-import type { SessionSchemaInfo } from "@pi-gui/session-driver";
+import type { SessionSchemaInfo, ThreadMessageDetails } from "@pi-gui/session-driver";
 import type { PullRequestRecord } from "./pull-requests";
 export type { SessionSchemaInfo } from "@pi-gui/session-driver";
 export type SessionStatus = "idle" | "running" | "failed";
@@ -73,6 +73,48 @@ export interface NotificationPreferences {
   readonly attentionNeeded: boolean;
 }
 
+export interface TurnSlotSettings {
+  readonly capEnabled: boolean;
+  readonly cap: number;
+  readonly loadPauseEnabled: boolean;
+  readonly pauseAbove: number;
+  readonly resumeBelow: number;
+  readonly resumeAfterSeconds: number;
+}
+
+export const DEFAULT_TURN_SLOT_SETTINGS: TurnSlotSettings = {
+  capEnabled: true,
+  cap: 5,
+  loadPauseEnabled: false,
+  pauseAbove: 2.0,
+  resumeBelow: 1.5,
+  resumeAfterSeconds: 60,
+};
+
+/** Returns the reason the settings cannot be saved, or undefined when they are valid. */
+export function validateTurnSlotSettings(value: TurnSlotSettings): string | undefined {
+  if (!Number.isInteger(value.cap) || value.cap < 1 || value.cap > 50) {
+    return "Turns at once must be a whole number from 1 to 50";
+  }
+  if (!Number.isFinite(value.pauseAbove) || value.pauseAbove < 0.1 || value.pauseAbove > 100) {
+    return "Pause above must be from 0.1 to 100";
+  }
+  if (!Number.isFinite(value.resumeBelow) || value.resumeBelow < 0.1 || value.resumeBelow > 100) {
+    return "Resume below must be from 0.1 to 100";
+  }
+  if (value.resumeBelow >= value.pauseAbove) {
+    return "Resume below must be lower than Pause above";
+  }
+  if (
+    !Number.isInteger(value.resumeAfterSeconds) ||
+    value.resumeAfterSeconds < 0 ||
+    value.resumeAfterSeconds > 3600
+  ) {
+    return "Resume after must be a whole number of seconds from 0 to 3600";
+  }
+  return undefined;
+}
+
 export interface ComposerImageAttachment {
   readonly id: string;
   readonly kind: "image";
@@ -99,6 +141,8 @@ export interface QueuedComposerMessage {
   readonly mode: QueuedComposerMessageMode;
   readonly text: string;
   readonly attachments: readonly ComposerAttachment[];
+  /** Set when another thread sent this message; the queue shows it as a thread message. */
+  readonly threadMessage?: ThreadMessageDetails;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -122,6 +166,8 @@ export interface SessionRecord {
   readonly modelProvider?: string;
   /** Set while the pi runtime process of the thread's family is not ready; see RuntimeStatus. */
   readonly runtimeStatus?: RuntimeStatus;
+  /** Set while an agent start for this thread waits at the turn gate. */
+  readonly turnWait?: "slot" | "load";
 }
 
 /**
@@ -530,6 +576,7 @@ export interface DesktopAppState {
   readonly selectedRunId: string;
   readonly workflows: readonly WorkflowView[];
   readonly notificationPreferences: NotificationPreferences;
+  readonly turnSlotSettings: TurnSlotSettings;
   readonly integratedTerminalShell: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
   readonly lastInteractedAtBySession: Readonly<Record<string, string>>;
@@ -593,6 +640,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
       backgroundFailure: true,
       attentionNeeded: true,
     },
+    turnSlotSettings: DEFAULT_TURN_SLOT_SETTINGS,
     integratedTerminalShell: "",
     lastViewedAtBySession: {},
     lastInteractedAtBySession: {},

@@ -106,6 +106,8 @@ import {
   type WorkspaceThreadGroup,
 } from "./thread-groups";
 import { useFolderActivity } from "./folder-activity-preference";
+import { useQuickAnswers } from "./quick-answers-preference";
+import { splitQuestionTitle, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
 import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { ScriptRunRecord } from "../../../contracts/project-runs";
@@ -219,7 +221,8 @@ const ThreadListContext = createContext<
       readonly shortcuts: ReadonlyMap<string, ThreadShortcutBadge> | undefined;
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
-      readonly runViewActive: boolean;
+      readonly threadsViewActive: boolean;
+      readonly answerQuickQuestion: (thread: ThreadListEntry, requestId: string, option: string) => void;
       readonly backlogWorkspaceIds: ReadonlySet<string>;
       readonly openBacklogTask: (workspaceId: string, taskId: string) => void;
       readonly selectedKey: string;
@@ -405,12 +408,26 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     [commandHeld, shortcutKeys, api.platform],
   );
   const selectedKey = `${selectedWorkspace?.id}:${selectedSession?.id}`;
+  const answerQuickQuestion = useCallback(
+    (thread: ThreadListEntry, requestId: string, option: string) => {
+      void updateSnapshot(setSnapshot, () =>
+        api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
+          requestId,
+          value: option,
+        }),
+      ).catch((error: unknown) => {
+        console.error("[renderer] quick answer failed", error);
+      });
+    },
+    [api, setSnapshot, updateSnapshot],
+  );
   const threadListContext = useMemo(
     () => ({
       shortcuts: shortcutByKey,
       expanded: expandedThreads,
       toggle: toggleThread,
-      runViewActive: activeView === "run",
+      threadsViewActive: activeView === "threads",
+      answerQuickQuestion,
       backlogWorkspaceIds: backlog.workspaceIds,
       openBacklogTask: backlog.openTask,
       selectedKey,
@@ -424,6 +441,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expandedThreads,
       toggleThread,
       activeView,
+      answerQuickQuestion,
       backlog.workspaceIds,
       backlog.openTask,
       selectedKey,
@@ -1332,6 +1350,7 @@ function WorkspaceFolderContent(
                 <HistoryThreadRow
                   key={sidebarRowKey(row)}
                   thread={row.entry}
+                  hideQuickAnswer={collapsed}
                   active={isSelectedThread(row.entry, selectedWorkspace, selectedSession)}
                   threadMenu={threadMenu}
                   onArchiveSession={onArchiveSession}
@@ -1426,6 +1445,7 @@ function isSelectedThread(
 function HistoryThreadRow({
   thread,
   showContext = false,
+  hideQuickAnswer = false,
   active,
   threadMenu,
   onArchiveSession,
@@ -1434,6 +1454,7 @@ function HistoryThreadRow({
 }: {
   readonly thread: ThreadListEntry;
   readonly showContext?: boolean;
+  readonly hideQuickAnswer?: boolean;
   readonly active: boolean;
   readonly threadMenu: ThreadMenuState | undefined;
   readonly onArchiveSession: (target: SessionTarget) => void;
@@ -1444,6 +1465,7 @@ function HistoryThreadRow({
     <ThreadSessionRow
       active={active}
       showContext={showContext}
+      hideQuickAnswer={hideQuickAnswer}
       thread={thread}
       threadMenu={threadMenu}
       onAction={onArchiveSession}
@@ -1858,6 +1880,7 @@ interface ThreadSessionRowProps {
   readonly active: boolean;
   readonly archived?: boolean;
   readonly showContext?: boolean;
+  readonly hideQuickAnswer?: boolean;
   readonly overlay?: boolean;
   readonly dragging?: boolean;
   readonly style?: CSSProperties;
@@ -1876,6 +1899,7 @@ const ThreadSessionRow = memo(
       active,
       archived = false,
       showContext = false,
+      hideQuickAnswer = false,
       overlay = false,
       dragging = false,
       style,
@@ -1890,11 +1914,12 @@ const ThreadSessionRow = memo(
     ref,
   ) {
     useRenderCount(overlay ? "row-overlay" : `row:${thread.workspaceId}:${thread.session.id}`);
+    const { t } = useTranslation();
     const indicatorVariant = threadIndicator(thread);
     const tree = useContext(ThreadListContext);
     const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
     const onSelect = () => onSelectSession?.(target);
-    const rowActive = active && !tree?.runViewActive;
+    const rowActive = active && Boolean(tree?.threadsViewActive);
     const actionStatuses = useActionStatuses(
       threadActionKeys(thread.workspaceId, thread.session.id),
     );
@@ -1904,6 +1929,15 @@ const ThreadSessionRow = memo(
     ]);
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
+    const quickAnswersOn = useQuickAnswers();
+    const quickAnswer =
+      quickAnswersOn &&
+      !overlay &&
+      !archived &&
+      !hideQuickAnswer &&
+      !(tree?.threadsViewActive && active)
+        ? thread.quickAnswer
+        : undefined;
     const backlogLinked = Boolean(tree?.backlogWorkspaceIds.has(thread.workspaceId));
     const backlogAnchorStyle = {
       "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
@@ -1990,6 +2024,18 @@ const ThreadSessionRow = memo(
               ) : null}
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
+              ) : null}
+              {indicatorVariant === "slot" ? (
+                <span
+                  className="session-row__status session-row__status--slot"
+                  title={t("turnSlots.waitingForSlot")}
+                />
+              ) : null}
+              {indicatorVariant === "paused" ? (
+                <span
+                  className="session-row__status session-row__status--paused"
+                  title={t("turnSlots.pausedHighLoad")}
+                />
               ) : null}
               {indicatorVariant === "ready" ? (
                 <span
@@ -2127,6 +2173,9 @@ const ThreadSessionRow = memo(
             ) : null}
           </span>
         </div>
+        {quickAnswer ? (
+          <QuickAnswer key={quickAnswer.requestId} thread={thread} dialog={quickAnswer} />
+        ) : null}
         {threadMenu?.renameSessionId === thread.session.id ? (
           <form
             className="workspace-rename session-rename"
@@ -2182,6 +2231,7 @@ const ThreadSessionRow = memo(
                 key={sessionThreadKey(child)}
                 thread={child}
                 showContext={showContext}
+                hideQuickAnswer={hideQuickAnswer}
                 active={tree.selectedKey === sessionThreadKey(child)}
                 threadMenu={tree.threadMenu}
                 onArchiveSession={tree.onArchiveSession}
@@ -2195,6 +2245,44 @@ const ThreadSessionRow = memo(
     );
   }),
 );
+
+function QuickAnswer({
+  thread,
+  dialog,
+}: {
+  readonly thread: ThreadListEntry;
+  readonly dialog: QuickAnswerDialog;
+}) {
+  const tree = useContext(ThreadListContext);
+  const { heading } = splitQuestionTitle(dialog.title);
+  return (
+    <div
+      className="session-row__quick-answer"
+      role="group"
+      aria-label={heading}
+      data-request-id={dialog.requestId}
+    >
+      <span className="session-row__quick-answer-question" title={dialog.title}>
+        {heading}
+      </span>
+      <span className="session-row__quick-answer-options">
+        {dialog.options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="button button--secondary session-row__quick-answer-option"
+            onClick={(event) => {
+              event.stopPropagation();
+              tree?.answerQuickQuestion(thread, dialog.requestId, option);
+            }}
+          >
+            {option}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
 
 /** A lead thread's `[Stage]` tag drawn as a badge. */
 export function StageBadge({ stage }: { readonly stage: ThreadStage }) {

@@ -98,6 +98,8 @@ export function appendQueuedUserMessage(
   sessionRef: SessionRef,
   message: SessionQueuedMessage,
 ): void {
+  // A thread message reaches the transcript only as the driver's custom item.
+  if (message.threadMessage) return;
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
   const existingIndex = transcript.findIndex(

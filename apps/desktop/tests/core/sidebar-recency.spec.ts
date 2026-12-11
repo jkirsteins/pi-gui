@@ -450,8 +450,13 @@ test("caps a long Last 7 Days bucket and sorts the folder by last send", async (
     ).toBe(before);
 
     await expect
-      .poll(async () => readFile(join(userDataDir, "ui-state.json"), "utf8"))
-      .toContain('"threadGrouping": "workspace"');
+      .poll(async () => {
+        const saved = JSON.parse(await readFile(join(userDataDir, "ui-state.json"), "utf8")) as {
+          threadGrouping?: string;
+        };
+        return saved.threadGrouping;
+      })
+      .toBe("workspace");
   } finally {
     await secondRun.close();
   }

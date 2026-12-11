@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { THREAD_MESSAGE_CUSTOM_TYPE, readThreadMessageDetails } from "@pi-gui/session-driver";
 import {
   sessionEntryToContextMessages,
   type CustomEntry,
@@ -72,7 +73,12 @@ export function lastRunOutcome(messages: readonly unknown[]): SessionRunOutcome 
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (!isRecord(message)) continue;
-    if (message.role === "user") unansweredUserMessage = true;
+    if (
+      message.role === "user" ||
+      (message.role === "custom" && message.customType === THREAD_MESSAGE_CUSTOM_TYPE)
+    ) {
+      unansweredUserMessage = true;
+    }
     if (message.role !== "assistant") continue;
     if (unansweredUserMessage) return "incomplete";
     switch (message.stopReason) {
@@ -124,6 +130,26 @@ export function sessionRunOutcome(source: {
   return !branch || newestReplyEntryId(branch) === source.stoppedReplyId ? "stopped" : outcome;
 }
 
+/** The `queuedMessages` field of a snapshot: copies, and absent when the queue is empty. */
+export function snapshotQueuedMessages(messages: readonly SessionQueuedMessage[]): {
+  queuedMessages?: SessionQueuedMessage[];
+} {
+  return messages.length > 0
+    ? {
+        queuedMessages: messages.map((message) => ({
+          ...message,
+          ...(message.attachments
+            ? {
+                attachments: message.attachments.map((attachment: SessionAttachment) => ({
+                  ...attachment,
+                })),
+              }
+            : {}),
+        })),
+      }
+    : {};
+}
+
 export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
   const outcome = source.session
     ? sessionRunOutcome({ session: source.session, stoppedReplyId: source.stoppedReplyId })
@@ -140,20 +166,7 @@ export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
     ...(source.runningRunId !== undefined ? { runningRunId: source.runningRunId } : {}),
     ...(source.usage ? { usage: source.usage } : {}),
     ...(outcome ? { lastRunOutcome: outcome } : {}),
-    ...(source.queuedMessages.length > 0
-      ? {
-          queuedMessages: source.queuedMessages.map((message) => ({
-            ...message,
-            ...(message.attachments
-              ? {
-                  attachments: message.attachments.map((attachment: SessionAttachment) => ({
-                    ...attachment,
-                  })),
-                }
-              : {}),
-          })),
-        }
-      : {}),
+    ...snapshotQueuedMessages(source.queuedMessages),
   };
 }
 
@@ -578,12 +591,17 @@ export function customMessageTranscriptItem(
   if (message.role !== "custom" || message.display !== true) return undefined;
   const text = messageText(message);
   if (!text) return undefined;
+  const threadMessage =
+    message.customType === THREAD_MESSAGE_CUSTOM_TYPE
+      ? readThreadMessageDetails(message.details)
+      : undefined;
   return {
     kind: "custom",
     id,
     createdAt,
     customType: typeof message.customType === "string" ? message.customType : "custom",
     text,
+    ...(threadMessage ? { threadMessage } : {}),
   };
 }
 

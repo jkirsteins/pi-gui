@@ -33,6 +33,8 @@ import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
+import { LOCAL_IMAGE_SCHEME } from "../contracts/local-images";
+import { localImageResponse } from "./conversation/local-images";
 import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
@@ -77,6 +79,7 @@ import { NotificationManager } from "./platform/notification-manager";
 import { NotificationPermissionService } from "./platform/notification-permission";
 import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
 import { ThemeManager } from "./platform/theme-manager";
+import { readBaseSync } from "./platform/files/base-branch-sync";
 import { EditorService } from "./platform/editors/editor-service";
 import { windowBackgroundFor } from "../contracts/theme";
 import { TerminalService } from "./platform/terminal-service";
@@ -115,6 +118,7 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
   { scheme: TOOL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: LOCAL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: WORKSPACE_ICON_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
@@ -1169,6 +1173,10 @@ app
       // including one waiting behind another run's capture in the same checkout.
       recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
+      turnGate: {
+        acquire: (request, signal) => store.acquireTurnSlot(request, signal),
+        release: (sessionRef, messageId) => store.releaseTurnSlot(sessionRef, messageId),
+      },
       views: () => extensionViews,
       orchestration: orchestrationRuntimeBridge,
       scheduledTasks: scheduledTaskRuntimeBridge,
@@ -1211,6 +1219,7 @@ app
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
       pickWorkspaceIconOverride: async (workspace, options) =>
@@ -1227,6 +1236,7 @@ app
       },
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
+    protocol.handle(LOCAL_IMAGE_SCHEME, (request) => localImageResponse(request.url));
     protocol.handle(WORKSPACE_ICON_SCHEME, (request) => store.workspaceIconResponse(request.url));
     windowOwner = new WindowOwner(store, {
       onActiveWindowChanged: (window) => {
@@ -1235,6 +1245,7 @@ app
         notificationPermissionService?.trackWindow(window);
       },
     });
+    store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
     await store.initialize();
     store.subscribeToScriptRunOutput((chunk) => {
       for (const window of windowOwner.allWindows()) {
@@ -1305,7 +1316,7 @@ app
       }
     });
     installApplicationMenu();
-    if (process.env.PI_APP_TEST_MODE) {
+    if (appTestMode) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
           mcpServers: () => sharedMcp.copies(),
@@ -1321,7 +1332,11 @@ app
           },
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
+          emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
+            store.emitTestSessionEvents(events),
           runtimeProcesses: () => store.runtimeProcesses(),
+          feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
           sessionEventsReceived: (sessionRef: SessionRef) =>
@@ -1330,6 +1345,7 @@ app
             releaseSessionEvents = store.holdSessionEventsForTest();
           },
           releaseSessionEvents: () => releaseSessionEvents?.(),
+          holdScheduledUiStateSaves: () => store.holdScheduledUiStateSavesForTest(),
           roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
           runtimeEntry: () => runtimeEntryPath,
           signInUrlsOpened: () => [...signInUrlsOpened],
@@ -1469,6 +1485,7 @@ app
             : "pi desktop ready",
         theme: themeManager,
         editors: editorService,
+        getBaseSync: (path, fetch) => readBaseSync(path, { fetch }),
         openExternal: openExternalLink,
         pickWorkspace: (window) => pickWorkspaceViaDialog(window),
         createLoginCallbacks: (window) => createRuntimeLoginCallbacks(window),
@@ -1516,7 +1533,6 @@ app
           }
           return readComposerAttachmentsFromPaths(result.filePaths, existing);
         },
-        readClipboardImage: readClipboardImageAttachment,
         validateComposerAttachments: (attachments) =>
           attachments.flatMap(validateComposerAttachmentPayload),
         listWorkspaceFiles,

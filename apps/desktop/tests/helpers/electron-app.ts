@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
+import { deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
@@ -1206,6 +1207,60 @@ export async function writeTinyPng(filePath: string): Promise<void> {
   await writeFile(filePath, Buffer.from(TINY_PNG_BASE64, "base64"));
 }
 
+function crc32(bytes: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+
+/** A valid one-colour RGB PNG of the given size. */
+export function solidPng(
+  width: number,
+  height: number,
+  rgb: readonly [number, number, number] = [200, 80, 40],
+): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const row = Buffer.concat([
+    Buffer.from([0]),
+    Buffer.from(Array.from({ length: width }, () => rgb).flat()),
+  ]);
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** Writes a valid one-colour RGB PNG of the given size. */
+export async function writeSolidPng(
+  filePath: string,
+  width: number,
+  height: number,
+  rgb: readonly [number, number, number] = [200, 80, 40],
+): Promise<void> {
+  await writeFile(filePath, solidPng(width, height, rgb));
+}
+
 export async function writeTextFile(filePath: string, contents: string): Promise<void> {
   await writeFile(filePath, contents, "utf8");
 }
@@ -1486,6 +1541,25 @@ export async function emitTestSessionEvents(
     for (const payload of payloads) {
       await hooks.emitSessionEvent(payload);
     }
+  }, events);
+}
+
+export async function emitTestSessionEventsInOnePublish(
+  harness: DesktopHarness,
+  events: readonly SessionDriverEvent[],
+): Promise<void> {
+  await harness.electronApp.evaluate(async (_, payloads) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          emitSessionEventsInOnePublish?: (events: readonly SessionDriverEvent[]) => Promise<void>;
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.emitSessionEventsInOnePublish) {
+      throw new Error("Test session-event batch hook is unavailable");
+    }
+    await hooks.emitSessionEventsInOnePublish(payloads);
   }, events);
 }
 
@@ -2314,6 +2388,7 @@ async function wrapMainIpcChannels(
       type Control = {
         mode: "passthrough" | "reject" | "replace" | "record";
         invokeCount: number;
+        replyCount: number;
         invokeArgs: unknown[][];
         rejectCount: number;
         sentinel: string;
@@ -2352,6 +2427,7 @@ async function wrapMainIpcChannels(
           const created: Control = {
             mode: "passthrough",
             invokeCount: 0,
+            replyCount: 0,
             invokeArgs: [],
             rejectCount: 0,
             sentinel: "",
@@ -2366,38 +2442,45 @@ async function wrapMainIpcChannels(
           controls[name] = created;
           ipcMain.removeHandler(name);
           ipcMain.handle(name, async (...args) => {
-            created.invokeCount += 1;
-            created.invokeArgs.push(args.slice(1));
-            if (created.delayMs > 0) {
-              await new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, created.delayMs);
-                created.delayResolvers.push(() => {
-                  clearTimeout(timer);
-                  resolve();
+            const answer = async () => {
+              created.invokeCount += 1;
+              created.invokeArgs.push(args.slice(1));
+              if (created.delayMs > 0) {
+                await new Promise<void>((resolve) => {
+                  const timer = setTimeout(resolve, created.delayMs);
+                  created.delayResolvers.push(() => {
+                    clearTimeout(timer);
+                    resolve();
+                  });
                 });
-              });
-            }
-            if (created.cleared) {
+              }
+              if (created.cleared) {
+                return created.original(...args);
+              }
+              if (created.hold) {
+                await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
+              }
+              if (created.failWith !== undefined) {
+                created.rejectCount += 1;
+                throw new Error(created.failWith);
+              }
+              if (created.mode === "reject") {
+                created.rejectCount += 1;
+                throw new Error(created.sentinel);
+              }
+              if (created.mode === "replace") {
+                return created.replacement;
+              }
+              if (created.mode === "record") {
+                return undefined;
+              }
               return created.original(...args);
+            };
+            try {
+              return await answer();
+            } finally {
+              created.replyCount += 1;
             }
-            if (created.hold) {
-              await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
-            }
-            if (created.failWith !== undefined) {
-              created.rejectCount += 1;
-              throw new Error(created.failWith);
-            }
-            if (created.mode === "reject") {
-              created.rejectCount += 1;
-              throw new Error(created.sentinel);
-            }
-            if (created.mode === "replace") {
-              return created.replacement;
-            }
-            if (created.mode === "record") {
-              return undefined;
-            }
-            return created.original(...args);
           });
         }
         if (payload.mode !== undefined) {
@@ -2474,6 +2557,34 @@ export async function waitForMainIpcCalls(
   count: number,
 ): Promise<void> {
   await expect.poll(() => readMainIpcCalls(harness, channel)).toBeGreaterThanOrEqual(count);
+}
+
+export async function waitForMainIpcReplies(
+  harness: DesktopHarness,
+  channel: string,
+  count: number,
+): Promise<void> {
+  await expect
+    .poll(() =>
+      harness.electronApp.evaluate((_electron, target) => {
+        const store = globalThis as typeof globalThis & {
+          __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { replyCount: number }>;
+        };
+        return store.__PI_TEST_IPC_INVOKE_CONTROL__?.[target]?.replyCount ?? 0;
+      }, channel),
+    )
+    .toBeGreaterThanOrEqual(count);
+}
+
+/** Main answers in order over one pipe, so its state answer arrives after the earlier ones. */
+export async function waitForRendererToApplyReplies(window: Page): Promise<void> {
+  await getDesktopState(window);
+  await window.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
 }
 
 export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {

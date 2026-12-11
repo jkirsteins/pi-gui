@@ -25,6 +25,16 @@ test("merged tag is split off the title", () => {
   });
 });
 
+test("merge and old monitor tags are split off as merge", () => {
+  expect(splitStageTitle("[Merge] Ship it")).toEqual({ stage: "Merge", title: "Ship it" });
+  expect(splitStageTitle("[Monitor] Ship it")).toEqual({ stage: "Merge", title: "Ship it" });
+  expect(splitStageTitle("[Monitor] TASK-9: Ship it")).toEqual({
+    stage: "Merge",
+    backlogTask: "TASK-9",
+    title: "Ship it",
+  });
+});
+
 test("closed tag is split off the title", () => {
   expect(splitStageTitle("[Closed] Drop it")).toEqual({ stage: "Closed", title: "Drop it" });
   expect(splitStageTitle("[Closed] TASK-9: Drop it")).toEqual({

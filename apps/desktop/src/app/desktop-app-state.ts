@@ -107,6 +107,8 @@ export interface DesktopAppSession {
   readonly view: DesktopAppView;
   readonly snapshot: DesktopAppState | null;
   readonly selectedTranscript: SelectedTranscriptRecord | null;
+  /** True while the shown thread is not yet the thread main has selected. */
+  readonly selectionPending: boolean;
   readonly addOptimistic: (patch: OptimisticPatch) => number;
   readonly settleOptimistic: (id: number, state?: DesktopAppState) => void;
   readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
@@ -188,6 +190,23 @@ export function overlaidSnapshot(model: DesktopHydrationModel): DesktopAppState 
   const result = model.optimistic.reduce((state, entry) => entry.patch(state), live);
   overlayCache = { live, optimistic: model.optimistic, result };
   return result;
+}
+
+/** True while any pending patch moves the shown thread away from the thread main has selected. */
+export function isSelectionPending(model: DesktopHydrationModel): boolean {
+  const live = model.liveSnapshot;
+  if (!live) {
+    return false;
+  }
+  const liveKey = selectedSessionKey(live);
+  let state = live;
+  for (const entry of model.optimistic) {
+    state = entry.patch(state);
+    if (selectedSessionKey(state) !== liveKey) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function selectedSessionKey(snapshot: DesktopAppState | null): string {
@@ -587,6 +606,7 @@ export function useDesktopAppState(): DesktopAppSession {
   );
 
   const view = useMemo(() => deriveDesktopAppView(model), [model]);
+  const selectionPending = useMemo(() => isSelectionPending(model), [model]);
 
   const retry = useCallback(() => {
     const api = window.piApp;
@@ -618,6 +638,7 @@ export function useDesktopAppState(): DesktopAppSession {
     view,
     snapshot: view.kind === "ready" ? view.snapshot : null,
     selectedTranscript: model.transcriptRecord,
+    selectionPending,
     addOptimistic,
     settleOptimistic,
     setSnapshot,

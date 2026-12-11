@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { translate, type MessageKey, type Translate } from "../../i18n";
 import {
   BellIcon,
+  ClockIcon,
   ExtensionIcon,
   KeyboardIcon,
   ModelIcon,
@@ -59,6 +60,15 @@ export const SETTINGS_SECTIONS = [
     needsWorkspace: false,
   },
   {
+    id: "turns",
+    titleKey: "settings.nav.turns",
+    groupKey: "settings.group.app",
+    icon: <ClockIcon />,
+    keywords: ["limit", "slots", "load", "pause", "cpu", "busy", "parallel", "concurrency"],
+    descriptionKey: "settings.section.turns.description",
+    needsWorkspace: false,
+  },
+  {
     id: "shortcuts",
     titleKey: "settings.nav.shortcuts",
     groupKey: "settings.group.app",
@@ -110,6 +120,12 @@ export const SETTINGS_SECTIONS = [
       "folder",
       "collapsed",
       "activity",
+      "quick",
+      "answers",
+      "sync",
+      "origin",
+      "ahead",
+      "behind",
     ],
     descriptionKey: "settings.section.experimental.description",
     needsWorkspace: false,

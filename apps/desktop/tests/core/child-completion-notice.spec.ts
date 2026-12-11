@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
   createNamedThread,
   fireDueScheduledTasks,
@@ -13,6 +14,7 @@ import {
   makeWorkspace,
   runOrchestrationRuntimeTool,
   seedAgentDir,
+  waitForTimelineLayout,
   type DesktopHarness,
 } from "../helpers/electron-app";
 import { startHangingOpenAiServer } from "../helpers/hanging-openai-server";
@@ -29,6 +31,8 @@ process.env.PI_APP_TEST_MODE ??= "background";
 
 const NOTICE = "[Worker run ended]";
 const CHILD = "CHILD:";
+
+const bodyOf = (text: string) => parseThreadMessage(text)?.body ?? text;
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
 
@@ -58,7 +62,7 @@ async function startModelServer(handlers: {
     if (firstUser(request).startsWith(CHILD)) return handlers.child(request);
     const scripted = handlers.parent?.(request);
     if (scripted) return scripted;
-    return { text: lastUser(request).startsWith(NOTICE) ? "Noted." : "ok" };
+    return { text: bodyOf(lastUser(request)).startsWith(NOTICE) ? "Noted." : "ok" };
   });
 }
 
@@ -169,15 +173,13 @@ async function parentTranscript(rig: Rig) {
 
 async function notices(rig: Rig): Promise<string[]> {
   return (await parentTranscript(rig)).flatMap((item) =>
-    item.kind === "message" && item.role === "user" && item.text.startsWith(NOTICE)
-      ? [item.text]
-      : [],
+    item.kind === "custom" && item.threadMessage?.kind === "run-ended" ? [item.text] : [],
   );
 }
 
 async function parentText(rig: Rig): Promise<string> {
   return (await parentTranscript(rig))
-    .flatMap((item) => (item.kind === "message" ? [item.text] : []))
+    .flatMap((item) => (item.kind === "message" || item.kind === "custom" ? [item.text] : []))
     .join("\n");
 }
 
@@ -404,9 +406,9 @@ test("a follow-up sent in answer to the worker's report gets a notice", async ()
           };
     },
     parent: async (request) => {
-      if (firstUser(request) !== "Report R1") return undefined;
+      if (bodyOf(firstUser(request)) !== "Report R1") return undefined;
       if (endsWithToolResult(request)) return { text: "Asked for the fix." };
-      if (lastUser(request) !== "Report R1") return undefined;
+      if (bodyOf(lastUser(request)) !== "Report R1") return undefined;
       await childKnown.promise;
       return {
         tool: "send_message_to_thread",
@@ -560,7 +562,9 @@ test("the notice leaves the parent's draft alone", async () => {
     await rig.window.getByTestId("composer").fill(draft);
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(draft);
     childMayReply.resolve();
-    await expect(rig.window.getByTestId("transcript")).toContainText(NOTICE, { timeout: 30_000 });
+    await expect(rig.window.getByTestId("thread-message-preview")).toHaveText(/^Run ended:/, {
+      timeout: 30_000,
+    });
     await expect(rig.window.getByTestId("composer")).toHaveValue(draft);
     expect((await getDesktopState(rig.window)).composerDraft).toBe(draft);
   } finally {
@@ -599,7 +603,9 @@ test("an archived parent gets no notice", async () => {
     await rig.window.waitForTimeout(5_000);
     expect(await archivedAt()).toBeTruthy();
     expect(
-      server.requests.some((request) => userMessages(request).some((m) => m.startsWith(NOTICE))),
+      server.requests.some((request) =>
+        userMessages(request).some((m) => bodyOf(m).startsWith(NOTICE)),
+      ),
     ).toBe(false);
     await rig.window.evaluate(async (target) => {
       await globalThis.window.piApp?.unarchiveSession(target);
@@ -639,6 +645,77 @@ test("a worker run cut off by quitting is reported after restart", async () => {
     await rig.relaunch();
     await expectOneNoticeWith(rig, "Status: interrupted");
   } finally {
+    await rig.close();
+    await server.close();
+  }
+});
+
+test("the notice starts with the worker's origin header", async () => {
+  test.setTimeout(90_000);
+  const ask = "Delegate the header job 6H.";
+  const brief = `${CHILD} header 6H`;
+  const childMayReply = deferred();
+  const server = await startModelServer({
+    child: async () => {
+      await childMayReply.promise;
+      return { text: "Header reply 6H" };
+    },
+    parent: (request) => {
+      if (firstUser(request) !== ask) return undefined;
+      if (endsWithToolResult(request)) return { text: "Delegated." };
+      if (lastUser(request) === ask) {
+        return { tool: "create_child_thread", args: { prompt: brief } };
+      }
+      return undefined;
+    },
+  });
+  const rig = await startRig(server);
+  try {
+    await rig.window.getByTestId("composer").fill(ask);
+    await rig.window.getByTestId("composer").press("Enter");
+    await expect.poll(() => parentText(rig), { timeout: 30_000 }).toContain("Delegated.");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length)
+      .toBe(1);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(rig.window);
+        return state.workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === rig.parent.sessionId)?.status;
+      })
+      .toBe("idle");
+    const child = await theChild(rig);
+    childMayReply.resolve();
+
+    const text = await expectOneNoticeWith(rig, "Header reply 6H");
+    const state = await getDesktopState(rig.window);
+    const childWorkspace = state.workspaces.find((w) => w.id === child.childWorkspaceId)!;
+    const project = state.workspaces.find(
+      (w) => w.id === (childWorkspace.rootWorkspaceId ?? childWorkspace.id),
+    )!;
+    const header = formatThreadMessage(
+      {
+        project: project.name,
+        threadId: `${child.childWorkspaceId}:${child.childSessionId}`,
+        title: child.title,
+      },
+      "",
+    );
+    expect(text.startsWith(`${header}${NOTICE}`)).toBe(true);
+    await expect
+      .poll(() =>
+        server.requests.some((request) => firstUser(request) === ask && lastUser(request) === text),
+      )
+      .toBe(true);
+
+    await select(rig, rig.parent);
+    await waitForTimelineLayout(rig.window);
+    await expect(
+      rig.window.getByTestId("transcript").getByTestId("thread-message-preview"),
+    ).toHaveText("Run ended: completed");
+  } finally {
+    childMayReply.resolve();
     await rig.close();
     await server.close();
   }

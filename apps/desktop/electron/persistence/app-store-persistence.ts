@@ -11,14 +11,19 @@ import type {
   ThemeMode,
   ThemePresetId,
   ThreadGrouping,
+  TurnSlotSettings,
 } from "../../contracts/desktop-state";
-import { isThemeMode, isThemePresetId, isThreadGrouping } from "../../contracts/desktop-state";
+import {
+  DEFAULT_TURN_SLOT_SETTINGS,
+  isThemeMode,
+  isThemePresetId,
+  isThreadGrouping,
+  validateTurnSlotSettings,
+} from "../../contracts/desktop-state";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
+import { readJsonWithBackup } from "./atomic-file-write";
 import { decodeAttachments } from "./attachment-store";
-import { randomUUID } from "node:crypto";
-import { basename, dirname, join } from "node:path";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 
 export interface PersistedUiState {
@@ -39,6 +44,7 @@ export interface PersistedUiState {
   /** Flag values each thread's pi session started with, by session key. */
   readonly extensionFlagsBySession?: Record<string, ExtensionFlagValues>;
   readonly notificationPreferences?: Partial<NotificationPreferences>;
+  readonly turnSlots?: TurnSlotSettings;
   /** Names of pi-gui built-in extensions the user switched off. */
   readonly disabledBuiltinExtensions?: readonly string[];
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
@@ -108,6 +114,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     extensionFlagsByWorkspace: toExtensionFlagRecords(candidate.extensionFlagsByWorkspace, true),
     extensionFlagsBySession: toExtensionFlagRecords(candidate.extensionFlagsBySession),
     notificationPreferences: toNotificationPreferences(candidate.notificationPreferences),
+    turnSlots: toTurnSlotSettings(candidate.turnSlots),
     disabledBuiltinExtensions: toStringArray(candidate.disabledBuiltinExtensions),
     bundledMcpServerSwitches: toBooleanRecord(candidate.bundledMcpServerSwitches),
     integratedTerminalShell:
@@ -141,31 +148,6 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     composerAttachmentsBySession: toObjectArrayRecord(candidate.composerAttachmentsBySession),
     transcripts: toObjectArrayRecord(candidate.transcripts),
   };
-}
-
-export async function writePersistedUiState(
-  uiStateFilePath: string,
-  payload: PersistedUiState,
-): Promise<void> {
-  const serialized = `${JSON.stringify(
-    {
-      ...payload,
-      version: 19,
-    } satisfies PersistedUiState,
-    null,
-    2,
-  )}\n`;
-  decodePersistedUiState(payload);
-  await writeFileAtomicQueued(uiStateFilePath, serialized, decodePersistedUiState, {
-    preserveExistingAs: (validated) => {
-      const existing = validated as LegacyPersistedUiState;
-      if (existing.version === 19) return undefined;
-      return join(
-        dirname(uiStateFilePath),
-        `${basename(uiStateFilePath, ".json")}.pre-workbench-v${existing.version ?? "legacy"}.${randomUUID()}.json`,
-      );
-    },
-  });
 }
 
 /** Layouts are per-task conveniences: one bad layout must not block the rest of saved UI state. */
@@ -215,6 +197,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "extensionFlagsByWorkspace",
       "extensionFlagsBySession",
       "notificationPreferences",
+      "turnSlots",
       "disabledBuiltinExtensions",
       "bundledMcpServerSwitches",
       "integratedTerminalShell",
@@ -305,6 +288,32 @@ function validateUiState(value: unknown): Record<string, unknown> {
     for (const key of ["backgroundCompletion", "backgroundFailure", "attentionNeeded"])
       optional(preferences, key, boolean, `notificationPreferences.${key}`);
   }
+  if (root.turnSlots !== undefined) {
+    const turnSlots = objectRecord(root.turnSlots) ?? fail("turnSlots");
+    const keys = [
+      "capEnabled",
+      "cap",
+      "loadPauseEnabled",
+      "pauseAbove",
+      "resumeBelow",
+      "resumeAfterSeconds",
+    ];
+    knownKeys(turnSlots, keys, "turnSlots");
+    for (const key of keys)
+      optional(
+        turnSlots,
+        key,
+        key === "capEnabled" || key === "loadPauseEnabled"
+          ? boolean
+          : (v) => typeof v === "number" && Number.isFinite(v),
+        `turnSlots.${key}`,
+      );
+    const problem = validateTurnSlotSettings({
+      ...DEFAULT_TURN_SLOT_SETTINGS,
+      ...(turnSlots as Partial<TurnSlotSettings>),
+    });
+    if (problem) fail(`turnSlots: ${problem}`);
+  }
   if (root.appGlobalModelSettings !== undefined) {
     const settings = objectRecord(root.appGlobalModelSettings) ?? fail("appGlobalModelSettings");
     knownKeys(
@@ -380,154 +389,183 @@ function validateUiState(value: unknown): Record<string, unknown> {
     if (!Array.isArray(root.orchestrationChildren)) fail("orchestrationChildren");
     const children = root.orchestrationChildren as unknown[];
     for (const [index, child] of children.entries()) {
-      const path = `orchestrationChildren[${index}]`;
-      const record = objectRecord(child) ?? fail(path);
-      knownKeys(
-        record,
-        [
-          "id",
-          "sourceToolCallId",
-          "parentWorkspaceId",
-          "parentSessionId",
-          "childWorkspaceId",
-          "childSessionId",
-          "title",
-          "goal",
-          "status",
-          "latestTranscript",
-          "transcript",
-          "evidence",
-          "supervisionLoop",
-          "noticeDue",
-          "createdAt",
-          "updatedAt",
-        ],
-        path,
-      );
-      if (toPersistedOrchestrationChildren([child])?.length !== 1) fail(path);
-      for (const key of [
-        "id",
-        "sourceToolCallId",
-        "parentWorkspaceId",
-        "parentSessionId",
-        "childWorkspaceId",
-        "childSessionId",
-        "title",
-        "goal",
-        "latestTranscript",
-        "createdAt",
-        "updatedAt",
-      ])
-        optional(record, key, string, `${path}.${key}`);
-      optional(
-        record,
-        "status",
-        (v) => toOptionalOrchestrationStatus(v) !== undefined,
-        `${path}.status`,
-      );
-      if (record.transcript !== undefined) {
-        if (!Array.isArray(record.transcript)) fail(`${path}.transcript`);
-        for (const message of record.transcript as unknown[]) {
-          const m = objectRecord(message) ?? fail(`${path}.transcript`);
-          knownKeys(m, ["id", "role", "text", "createdAt"], `${path}.transcript`);
-          if (
-            !["parent", "child", "system"].some((role) => role === m.role) ||
-            ![m.id, m.text, m.createdAt].every(string)
-          )
-            fail(`${path}.transcript`);
-        }
-      }
-      if (record.evidence !== undefined) {
-        if (!Array.isArray(record.evidence)) fail(`${path}.evidence`);
-        for (const entry of record.evidence as unknown[]) {
-          if (toPersistedEvidence([entry], String(record.id)).length !== 1)
-            fail(`${path}.evidence`);
-          const evidence = objectRecord(entry) ?? fail(`${path}.evidence`);
-          knownKeys(
-            evidence,
-            [
-              "id",
-              "childThreadId",
-              "kind",
-              "source",
-              "status",
-              "title",
-              "detail",
-              "command",
-              "toolName",
-              "severity",
-              "parentSessionId",
-              "childSessionId",
-              "git",
-              "createdAt",
-              "updatedAt",
-            ],
-            `${path}.evidence`,
-          );
-          for (const key of [
-            "detail",
-            "command",
-            "toolName",
-            "parentSessionId",
-            "childSessionId",
-            "updatedAt",
-          ])
-            optional(evidence, key, string, `${path}.evidence.${key}`);
-          optional(
-            evidence,
-            "severity",
-            (v) => toEvidenceSeverity(v) !== undefined,
-            `${path}.evidence.severity`,
-          );
-          if (evidence.git !== undefined) {
-            const git = objectRecord(evidence.git) ?? fail(`${path}.evidence.git`);
-            knownKeys(git, ["workspaceId", "branchName", "headSha"], `${path}.evidence.git`);
-            if (!toEvidenceGit(git)) fail(`${path}.evidence.git`);
-            for (const key of ["branchName", "headSha"])
-              optional(git, key, string, `${path}.evidence.git.${key}`);
-          }
-        }
-      }
-      if (
-        record.supervisionLoop !== undefined &&
-        !toPersistedSupervisionLoop(record.supervisionLoop, toOrchestrationStatus(record.status))
-      )
-        fail(`${path}.supervisionLoop`);
-      if (record.noticeDue !== undefined) {
-        const due = objectRecord(record.noticeDue) ?? fail(`${path}.noticeDue`);
-        knownKeys(due, ["requestedAt", "runSeen"], `${path}.noticeDue`);
-        if (!string(due.requestedAt) || typeof due.runSeen !== "boolean") fail(`${path}.noticeDue`);
-      }
-      if (record.supervisionLoop !== undefined) {
-        const loop = objectRecord(record.supervisionLoop) ?? fail(`${path}.supervisionLoop`);
-        knownKeys(
-          loop,
-          [
-            "id",
-            "status",
-            "gate",
-            "intervalMs",
-            "iterationCount",
-            "lastCheckedAt",
-            "nextRunAt",
-            "reason",
-            "lastChildStatus",
-            "stoppedAt",
-          ],
-          `${path}.supervisionLoop`,
-        );
-        for (const key of ["nextRunAt", "stoppedAt"])
-          optional(loop, key, string, `${path}.supervisionLoop.${key}`);
-        optional(
-          loop,
-          "lastChildStatus",
-          (v) => toOptionalOrchestrationStatus(v) !== undefined,
-          `${path}.supervisionLoop.lastChildStatus`,
-        );
-      }
+      validateOrchestrationChild(child, `orchestrationChildren[${index}]`);
     }
   }
   return root;
+}
+
+/** Decodes one orchestration child as stored in ui-state.json or in the child store. */
+export function decodePersistedOrchestrationChild(
+  value: unknown,
+  path: string,
+): OrchestrationChildThread {
+  validateOrchestrationChild(value, path);
+  const [decoded] = toPersistedOrchestrationChildren([value]) ?? [];
+  if (!decoded) throw new Error(`Invalid ui-state field ${path}; original data was retained.`);
+  return decoded;
+}
+
+function validateOrchestrationChild(child: unknown, path: string): void {
+  const fail = (field: string): never => {
+    throw new Error(`Invalid ui-state field ${field}; original data was retained.`);
+  };
+  const knownKeys = (record: Record<string, unknown>, keys: readonly string[], path: string) => {
+    for (const key of Object.keys(record))
+      if (!keys.includes(key)) fail(`${path}.${key} (unsupported field)`);
+  };
+  const optional = (
+    object: Record<string, unknown>,
+    key: string,
+    valid: (v: unknown) => boolean,
+    path = key,
+  ) => {
+    if (object[key] !== undefined && !valid(object[key])) fail(path);
+  };
+  const string = (v: unknown) => typeof v === "string";
+  const record = objectRecord(child) ?? fail(path);
+  knownKeys(
+    record,
+    [
+      "id",
+      "sourceToolCallId",
+      "parentWorkspaceId",
+      "parentSessionId",
+      "childWorkspaceId",
+      "childSessionId",
+      "title",
+      "goal",
+      "status",
+      "latestTranscript",
+      "transcript",
+      "evidence",
+      "supervisionLoop",
+      "noticeDue",
+      "createdAt",
+      "updatedAt",
+    ],
+    path,
+  );
+  if (toPersistedOrchestrationChildren([child])?.length !== 1) fail(path);
+  for (const key of [
+    "id",
+    "sourceToolCallId",
+    "parentWorkspaceId",
+    "parentSessionId",
+    "childWorkspaceId",
+    "childSessionId",
+    "title",
+    "goal",
+    "latestTranscript",
+    "createdAt",
+    "updatedAt",
+  ])
+    optional(record, key, string, `${path}.${key}`);
+  optional(
+    record,
+    "status",
+    (v) => toOptionalOrchestrationStatus(v) !== undefined,
+    `${path}.status`,
+  );
+  if (record.transcript !== undefined) {
+    if (!Array.isArray(record.transcript)) fail(`${path}.transcript`);
+    for (const message of record.transcript as unknown[]) {
+      const m = objectRecord(message) ?? fail(`${path}.transcript`);
+      knownKeys(m, ["id", "role", "text", "createdAt"], `${path}.transcript`);
+      if (
+        !["parent", "child", "system"].some((role) => role === m.role) ||
+        ![m.id, m.text, m.createdAt].every(string)
+      )
+        fail(`${path}.transcript`);
+    }
+  }
+  if (record.evidence !== undefined) {
+    if (!Array.isArray(record.evidence)) fail(`${path}.evidence`);
+    for (const entry of record.evidence as unknown[]) {
+      if (toPersistedEvidence([entry], String(record.id)).length !== 1) fail(`${path}.evidence`);
+      const evidence = objectRecord(entry) ?? fail(`${path}.evidence`);
+      knownKeys(
+        evidence,
+        [
+          "id",
+          "childThreadId",
+          "kind",
+          "source",
+          "status",
+          "title",
+          "detail",
+          "command",
+          "toolName",
+          "severity",
+          "parentSessionId",
+          "childSessionId",
+          "git",
+          "createdAt",
+          "updatedAt",
+        ],
+        `${path}.evidence`,
+      );
+      for (const key of [
+        "detail",
+        "command",
+        "toolName",
+        "parentSessionId",
+        "childSessionId",
+        "updatedAt",
+      ])
+        optional(evidence, key, string, `${path}.evidence.${key}`);
+      optional(
+        evidence,
+        "severity",
+        (v) => toEvidenceSeverity(v) !== undefined,
+        `${path}.evidence.severity`,
+      );
+      if (evidence.git !== undefined) {
+        const git = objectRecord(evidence.git) ?? fail(`${path}.evidence.git`);
+        knownKeys(git, ["workspaceId", "branchName", "headSha"], `${path}.evidence.git`);
+        if (!toEvidenceGit(git)) fail(`${path}.evidence.git`);
+        for (const key of ["branchName", "headSha"])
+          optional(git, key, string, `${path}.evidence.git.${key}`);
+      }
+    }
+  }
+  if (
+    record.supervisionLoop !== undefined &&
+    !toPersistedSupervisionLoop(record.supervisionLoop, toOrchestrationStatus(record.status))
+  )
+    fail(`${path}.supervisionLoop`);
+  if (record.noticeDue !== undefined) {
+    const due = objectRecord(record.noticeDue) ?? fail(`${path}.noticeDue`);
+    knownKeys(due, ["requestedAt", "runSeen"], `${path}.noticeDue`);
+    if (!string(due.requestedAt) || typeof due.runSeen !== "boolean") fail(`${path}.noticeDue`);
+  }
+  if (record.supervisionLoop !== undefined) {
+    const loop = objectRecord(record.supervisionLoop) ?? fail(`${path}.supervisionLoop`);
+    knownKeys(
+      loop,
+      [
+        "id",
+        "status",
+        "gate",
+        "intervalMs",
+        "iterationCount",
+        "lastCheckedAt",
+        "nextRunAt",
+        "reason",
+        "lastChildStatus",
+        "stoppedAt",
+      ],
+      `${path}.supervisionLoop`,
+    );
+    for (const key of ["nextRunAt", "stoppedAt"])
+      optional(loop, key, string, `${path}.supervisionLoop.${key}`);
+    optional(
+      loop,
+      "lastChildStatus",
+      (v) => toOptionalOrchestrationStatus(v) !== undefined,
+      `${path}.supervisionLoop.lastChildStatus`,
+    );
+  }
 }
 
 function toThemeMode(value: unknown): ThemeMode | undefined {
@@ -814,6 +852,24 @@ function numberValue(value: unknown): number | undefined {
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+function toTurnSlotSettings(value: unknown): TurnSlotSettings | undefined {
+  const candidate = objectRecord(value);
+  if (!candidate) {
+    return undefined;
+  }
+  const settings = { ...DEFAULT_TURN_SLOT_SETTINGS };
+  const write = <K extends keyof TurnSlotSettings>(key: K, valid: boolean) => {
+    if (valid) (settings as Record<string, unknown>)[key] = candidate[key];
+  };
+  write("capEnabled", typeof candidate.capEnabled === "boolean");
+  write("cap", typeof candidate.cap === "number");
+  write("loadPauseEnabled", typeof candidate.loadPauseEnabled === "boolean");
+  write("pauseAbove", typeof candidate.pauseAbove === "number");
+  write("resumeBelow", typeof candidate.resumeBelow === "number");
+  write("resumeAfterSeconds", typeof candidate.resumeAfterSeconds === "number");
+  return settings;
 }
 
 function toNotificationPreferences(value: unknown): Partial<NotificationPreferences> | undefined {

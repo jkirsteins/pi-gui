@@ -1,5 +1,5 @@
 import { BrowserWindow, type WebContents } from "electron";
-import type { SessionRef } from "@pi-gui/session-driver";
+import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type {
   AppView,
   DesktopAppState,
@@ -237,6 +237,23 @@ export class WindowOwner {
       }
     }
     return false;
+  }
+
+  /** Keys (`sessionKey`) of the threads selected in an open, visible window's thread view. */
+  visibleSelectedThreads(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    for (const window of this.windows) {
+      if (!canPublishToWindow(window) || window.isMinimized() || !window.isVisible()) {
+        continue;
+      }
+      const view = this.views.get(window.webContents.id);
+      if (view?.activeView === "threads" && view.selectedWorkspaceId && view.selectedSessionId) {
+        keys.add(
+          sessionKey({ workspaceId: view.selectedWorkspaceId, sessionId: view.selectedSessionId }),
+        );
+      }
+    }
+    return keys;
   }
 
   windowShowingSession(sessionRef: SessionRef): BrowserWindow | null {

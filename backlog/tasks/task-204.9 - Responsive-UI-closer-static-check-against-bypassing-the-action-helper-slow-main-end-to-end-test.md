@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T11:15:52Z'
-updated_date: '2026-12-07T11:33:48Z'
+updated_date: '2026-12-11T20:28:08Z'
 labels:
   - desktop
   - renderer
@@ -46,4 +46,6 @@ Closing subtask of TASK-204. Runs after all other TASK-204 subtasks.
 
 <!-- SECTION:NOTES:BEGIN -->
 From TASK-204.2 design: main failures can show both inline (new per-request actionError) and in the global lastError banner in the composer. Decide whether to merge or drop the duplicate banner here.
+
+From TASK-204.6: composer actions now show their errors inline. A send failure that main reports also still shows in the composer-error-banner (lastError), so the same text appears twice. This task decides whether to merge or drop the banner. If it drops it, the 3 lookups in composer-draft-sync.spec.ts that now target the banner need to target the inline alert.
 <!-- SECTION:NOTES:END -->
