@@ -3,9 +3,10 @@ id: TASK-204.3
 title: >-
   Responsive UI: instant view switching (Settings, Skills, Extensions,
   Scheduled)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T11:15:06Z'
+updated_date: '2026-12-11T14:40:48Z'
 labels:
   - desktop
   - renderer
@@ -34,3 +35,9 @@ Today switching view (api.setActiveView, App.tsx:468, :669, :818, use-new-thread
 - [ ] #1 With main slowed by the test hook, opening Settings, Skills, Extensions, Scheduled and going back to threads shows the new view without waiting for main
 - [ ] #2 Main still learns the active view, and a later snapshot does not revert it; multi-window and restart behaviour unchanged
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: instant-view-switching
+<!-- SECTION:NOTES:END -->

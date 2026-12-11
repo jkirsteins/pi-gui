@@ -1218,6 +1218,13 @@
   overflow-y: auto;
 }
 
+.queued-composer-message--thread .queued-composer-message__text {
+  color: var(--muted-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .queued-composer-message__attachments {
   display: flex;
   flex-wrap: wrap;

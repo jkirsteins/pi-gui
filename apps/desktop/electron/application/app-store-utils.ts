@@ -420,6 +420,7 @@ export function toSessionQueuedMessages(
           attachments: toSessionAttachments(message.attachments),
         }
       : {}),
+    ...(message.threadMessage ? { threadMessage: message.threadMessage } : {}),
     createdAt: message.createdAt,
     updatedAt: message.updatedAt,
   }));
@@ -445,6 +446,7 @@ export function mergeQueuedComposerMessages(
         message.attachments,
         message.id,
       ),
+      ...(message.threadMessage ? { threadMessage: message.threadMessage } : {}),
       createdAt: message.createdAt,
       updatedAt: message.updatedAt,
     };

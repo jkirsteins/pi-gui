@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { parseCrossProjectMessage } from "../../contracts/thread-message";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
@@ -153,7 +153,7 @@ test("an agent messages a thread in another project, which shows where it came f
         `[Message from project ${JSON.stringify(basename(alpha))} in thread ${JSON.stringify(`${sender.workspaceId}:${sender.sessionId}`)}]\n\n${CROSS_PROJECT_MESSAGE}`,
       );
       expect(received?.content).not.toContain(' titled "');
-      replyThreadId = parseCrossProjectMessage(received!.content)!.threadId;
+      replyThreadId = parseThreadMessage(received!.content)!.threadId;
     });
 
     await test.step("other projects resolve only by workspaceId:sessionId", async () => {
@@ -191,19 +191,30 @@ test("an agent messages a thread in another project, which shows where it came f
       );
     });
 
-    await test.step("a same-project send arrives unlabelled, exactly as written", async () => {
+    await test.step("a same-project send names the sending thread", async () => {
       await window.getByTestId("composer").fill(SAME_PROJECT_ASK);
       await window.getByTestId("composer").press("Enter");
       await expect(transcript.getByText("Delegated.")).toHaveCount(2);
       await selectSession(window, "Sibling thread");
       await expect(transcript).toContainText("Sibling rebased.");
-      await expect(window.getByTestId("message-project-origin")).toHaveCount(0);
+      await expect(window.getByTestId("message-project-origin")).toHaveText(
+        "From thread Sender thread",
+      );
       const received = server.requests
         .flatMap((request) => request.messages)
         .find(
           (message) => message.role === "user" && message.content.endsWith(SAME_PROJECT_MESSAGE),
         );
-      expect(received?.content).toBe(SAME_PROJECT_MESSAGE);
+      expect(received?.content).toBe(
+        formatThreadMessage(
+          {
+            project: basename(alpha),
+            threadId: `${sender.workspaceId}:${sender.sessionId}`,
+            title: "Sender thread",
+          },
+          SAME_PROJECT_MESSAGE,
+        ),
+      );
     });
   } finally {
     await harness.close();

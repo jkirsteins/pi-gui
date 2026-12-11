@@ -5,7 +5,12 @@ import {
   sessionKey,
   shellDraftMode,
 } from "@pi-gui/session-driver";
-import type { SessionConfig, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
+import type {
+  SessionConfig,
+  SessionQueuedMessage,
+  SessionRef,
+  ThreadMessageDetails,
+} from "@pi-gui/session-driver";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
@@ -231,6 +236,8 @@ export interface ConversationOwner {
       readonly deliverAs?: "steer" | "followUp";
       /** Queue the message even when the thread is idle; it then starts it. */
       readonly alwaysQueue?: boolean;
+      /** Set when another thread sent the text; it is then delivered as a thread message. */
+      readonly threadMessage?: ThreadMessageDetails;
       /** Who starts the turn; a scheduled run is held first when the machine is busy. */
       readonly startedBy?: "agent" | "schedule";
       /** Runs at once when the turn gate holds the start. */
@@ -915,7 +922,7 @@ const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
 
 const SLASH_COMMAND_BEFORE_READY_ERROR = "pi is not ready yet. Send the command again once it is.";
 
-const SHELL_FROM_AGENT_ERROR =
+export const SHELL_FROM_AGENT_ERROR =
   "A message that starts with ! runs as a shell command, so only the person typing in the composer can send one. Start the message with other text.";
 
 async function deliverBackgroundInstruction(
@@ -926,6 +933,7 @@ async function deliverBackgroundInstruction(
     readonly rollbackOnError?: boolean;
     readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
+    readonly threadMessage?: ThreadMessageDetails;
     readonly startedBy?: "agent" | "schedule";
     readonly onHeld?: () => void;
     /** Checked after the thread is ready, right before the message is sent or queued. */
@@ -965,6 +973,7 @@ async function deliverBackgroundInstruction(
         text: instruction,
         attachments: [],
         mode: options.deliverAs ?? "followUp",
+        ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
       });
       const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
       store.noteQueuedTurn(nextMessage.id, startedBy);
@@ -986,6 +995,22 @@ async function deliverBackgroundInstruction(
   }
 
   const key = sessionKey(sessionRef);
+  if (options.threadMessage) {
+    // The driver records it as a thread message and the transcript shows it from there, so
+    // there is no optimistic user row to add or roll back.
+    store.conversationState.sessionErrorsBySession.delete(key);
+    try {
+      await store.driver.sendUserMessage(sessionRef, {
+        text: instruction,
+        attachments: [],
+        threadMessage: options.threadMessage,
+      });
+    } catch (error) {
+      if (passedTurnGate) store.releaseTurn(sessionRef);
+      throw error;
+    }
+    return undefined;
+  }
   const optimisticMessageId = appendUserMessage(
     store.conversationState.transcriptCache,
     sessionRef,
@@ -1086,6 +1111,7 @@ function buildQueuedComposerMessage(options: {
   readonly text: string;
   readonly attachments: readonly ComposerAttachment[];
   readonly mode: "steer" | "followUp";
+  readonly threadMessage?: ThreadMessageDetails;
   readonly existing?: QueuedComposerMessage;
 }): QueuedComposerMessage {
   const timestamp = new Date().toISOString();
@@ -1094,6 +1120,7 @@ function buildQueuedComposerMessage(options: {
     text: options.text,
     mode: options.mode,
     attachments: cloneComposerAttachments(options.attachments),
+    ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
     createdAt: options.existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
   };

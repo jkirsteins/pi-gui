@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
-import { sessionKey } from "@pi-gui/session-driver";
+import { sessionKey, shellDraftMode } from "@pi-gui/session-driver";
+import { SHELL_FROM_AGENT_ERROR } from "../conversation/app-store-composer";
 import type {
   CreateSessionOptions,
   SessionConfig,
@@ -12,6 +13,7 @@ import type {
   SessionRef,
   SessionRunOutcome,
   SessionSnapshot,
+  ThreadMessageDetails,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
@@ -28,10 +30,7 @@ import type {
   TimelineToolCall,
   TranscriptMessage,
 } from "../../contracts/desktop-state";
-import {
-  formatCrossProjectMessage,
-  parseCrossProjectMessage,
-} from "../../contracts/thread-message";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import { buildChildCompletionNotice, type ChildRunStatus } from "./child-completion-notice";
@@ -164,6 +163,7 @@ interface OrchestrationOwnerHost {
     options: {
       readonly rollbackOnError: true;
       readonly deliverAs?: "steer" | "followUp";
+      readonly threadMessage?: ThreadMessageDetails;
       readonly onHeld?: () => void;
     },
   ): Promise<string | undefined>;
@@ -312,7 +312,7 @@ async function createChildThreadRecord(
     await store.ensureSessionReady(childRef);
     return {
       child: existing,
-      deliveryStatus: requireInitialPromptRun(store, childRef, prompt),
+      deliveryStatus: requireInitialPromptRun(store, childRef, isUserPrompt(prompt)),
     };
   }
 
@@ -401,7 +401,7 @@ async function createChildThreadRecord(
       deliveryStatus = await launchPromptDelivery(
         store,
         childRef,
-        prompt,
+        isUserPrompt(prompt),
         "child thread",
         (onHeld) =>
           store.submitComposerToSession(childRef, prompt, [], {
@@ -973,7 +973,7 @@ async function sendMessageToThreadToolResult(
   if (typeof target === "string") {
     return sendMessageToThreadErrorResult(input.threadId, input.message, target);
   }
-  if (parseCrossProjectMessage(input.message)) {
+  if (parseThreadMessage(input.message)) {
     // Only the app writes this header, so the receiver's "From project" label is trustworthy.
     return sendMessageToThreadErrorResult(
       input.threadId,
@@ -981,12 +981,15 @@ async function sendMessageToThreadToolResult(
       "The message cannot start with a [Message from project ...] header; send only the body.",
     );
   }
+  // The header hides a leading ! from the composer's own check, so the body is checked here.
+  if (shellDraftMode(input.message.trim()) !== undefined) {
+    return sendMessageToThreadErrorResult(input.threadId, input.message, SHELL_FROM_AGENT_ERROR);
+  }
 
   const workspaces = store.orchestrationState().workspaces;
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
   const targetProject = projectOf(workspaces, target.sessionRef.workspaceId);
   const crossProject = senderProject?.id !== targetProject?.id;
-  const outsideListing = target.outsideListing === true;
   const reporterBefore = store
     .orchestrationChildren()
     .find(
@@ -1002,32 +1005,33 @@ async function sendMessageToThreadToolResult(
     expectChildNotice(store, target.child.id, false);
     await store.persistUiState();
   }
-  const delivered = outsideListing
-    ? formatCrossProjectMessage(
-        {
-          project: senderProject?.name ?? parentRef.workspaceId,
-          threadId: sessionKey(parentRef),
-          ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
-        },
-        input.message,
-      )
-    : input.message;
+  const threadMessage: ThreadMessageDetails = {
+    id: randomUUID(),
+    kind: "message",
+    senderWorkspaceId: parentRef.workspaceId,
+    senderSessionId: parentRef.sessionId,
+    project: senderProject?.name ?? parentRef.workspaceId,
+    ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
+  };
+  const delivered = formatThreadMessage(
+    {
+      project: senderProject?.name ?? parentRef.workspaceId,
+      threadId: sessionKey(parentRef),
+      ...(crossProject ? {} : { title: store.sessionFromState(parentRef)?.title ?? "" }),
+    },
+    input.message,
+  );
   // An urgent message steers a running recipient: pi hands it over once the current tool
   // calls finish, before the next model call. For an idle recipient it makes no difference.
   const deliverAs = input.urgent ? "steer" : "followUp";
-  // A thread outside the caller's worktree may be mid-edit by the user; leave its composer alone.
+  // The receiver may be mid-edit by the user, so its composer is left alone.
   const deliver = (onHeld: () => void) =>
-    outsideListing
-      ? store.deliverBackgroundInstruction(target.sessionRef, delivered, {
-          rollbackOnError: true,
-          deliverAs,
-          onHeld,
-        })
-      : store.submitComposerToSession(target.sessionRef, input.message, [], {
-          deliverAs,
-          allowCommands: false,
-          onHeld,
-        });
+    store.deliverBackgroundInstruction(target.sessionRef, delivered, {
+      rollbackOnError: true,
+      deliverAs,
+      threadMessage,
+      onHeld,
+    });
   let waiting = false;
   try {
     if (store.sessionFromState(target.sessionRef)?.status === "running") {
@@ -1040,7 +1044,7 @@ async function sendMessageToThreadToolResult(
         (await launchPromptDelivery(
           store,
           target.sessionRef,
-          delivered.trim(),
+          (item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id,
           "thread",
           deliver,
         )) === "waiting";
@@ -1398,14 +1402,32 @@ async function deliverChildNotice(
     setNoticeDue(store, child.id, undefined);
     await store.persistUiState();
     const reply = newestReply(store, child);
-    const text = buildChildCompletionNotice({
-      title: child.title,
-      childThreadId: child.id,
-      status,
-      ...(reply && Date.parse(reply.createdAt) >= requestedAt ? { finalReply: reply.text } : {}),
-    });
+    const childRef = childSessionRef(child);
+    const project = projectOf(store.orchestrationState().workspaces, childRef.workspaceId);
+    const text = formatThreadMessage(
+      {
+        project: project?.name ?? childRef.workspaceId,
+        threadId: sessionKey(childRef),
+        title: child.title,
+      },
+      buildChildCompletionNotice({
+        title: child.title,
+        childThreadId: child.id,
+        status,
+        ...(reply && Date.parse(reply.createdAt) >= requestedAt ? { finalReply: reply.text } : {}),
+      }),
+    );
     await store.deliverBackgroundInstruction(parentSessionRef(child), text, {
       rollbackOnError: true,
+      threadMessage: {
+        id: randomUUID(),
+        kind: "run-ended",
+        status,
+        senderWorkspaceId: childRef.workspaceId,
+        senderSessionId: childRef.sessionId,
+        project: project?.name ?? childRef.workspaceId,
+        title: child.title,
+      },
     });
   } catch (error) {
     console.warn(`[orchestration] dropped the notice for child ${childThreadId}:`, error);
@@ -1422,7 +1444,7 @@ function childSessionRef(child: OrchestrationChildThread): SessionRef {
 async function launchPromptDelivery(
   store: OrchestrationOwnerHost,
   childRef: SessionRef,
-  prompt: string,
+  isPrompt: (item: TranscriptMessage) => boolean,
   subject: string,
   deliver: (onHeld: () => void) => Promise<unknown>,
 ): Promise<CreatedChildThreadResult["deliveryStatus"]> {
@@ -1476,7 +1498,7 @@ async function launchPromptDelivery(
 
     function acknowledgeCurrentState(): void {
       try {
-        const status = initialPromptDeliveryStatus(store, childRef, prompt, subject);
+        const status = initialPromptDeliveryStatus(store, childRef, isPrompt, subject);
         if (status === "responded") {
           finish(status);
         } else if (status === "running" && !runningTimer) {
@@ -1521,9 +1543,9 @@ async function launchPromptDelivery(
 function requireInitialPromptRun(
   store: OrchestrationOwnerHost,
   childRef: SessionRef,
-  prompt: string,
+  isPrompt: (item: TranscriptMessage) => boolean,
 ): CreatedChildThreadResult["deliveryStatus"] {
-  const status = initialPromptDeliveryStatus(store, childRef, prompt);
+  const status = initialPromptDeliveryStatus(store, childRef, isPrompt);
   if (status) {
     return status;
   }
@@ -1538,7 +1560,7 @@ function requireInitialPromptRun(
 function initialPromptDeliveryStatus(
   store: OrchestrationOwnerHost,
   childRef: SessionRef,
-  prompt: string,
+  isPrompt: (item: TranscriptMessage) => boolean,
   subject = "child thread",
 ): CreatedChildThreadResult["deliveryStatus"] | undefined {
   const key = sessionKey(childRef);
@@ -1553,9 +1575,7 @@ function initialPromptDeliveryStatus(
   }
 
   const transcript = store.transcriptFor(childRef);
-  const promptIndex = transcript
-    .map((item) => item.kind === "message" && item.role === "user" && item.text === prompt)
-    .lastIndexOf(true);
+  const promptIndex = transcript.map(isPrompt).lastIndexOf(true);
   if (promptIndex < 0) {
     return undefined;
   }
@@ -1563,6 +1583,10 @@ function initialPromptDeliveryStatus(
     return "responded";
   }
   return session?.status === "running" ? "running" : undefined;
+}
+
+function isUserPrompt(prompt: string): (item: TranscriptMessage) => boolean {
+  return (item) => item.kind === "message" && item.role === "user" && item.text === prompt;
 }
 
 function isWorkerResponse(item: TranscriptMessage): boolean {
@@ -1880,8 +1904,6 @@ type ThreadListEntry = OrchestrationThreadListEntry;
 interface ResolvedThreadTarget {
   readonly sessionRef: SessionRef;
   readonly child?: OrchestrationChildThread;
-  /** The thread is not in the caller's own listing, so it gets background delivery and a header. */
-  readonly outsideListing?: boolean;
 }
 
 function createChildThreadErrorResult(
@@ -2213,10 +2235,7 @@ function resolveOtherProjectThread(
         sessionKey({ workspaceId: workspace.id, sessionId: entry.id }) === threadId,
     );
     if (session) {
-      return {
-        sessionRef: { workspaceId: workspace.id, sessionId: session.id },
-        outsideListing: true,
-      };
+      return { sessionRef: { workspaceId: workspace.id, sessionId: session.id } };
     }
   }
   return `Unknown thread: ${threadId}`;
