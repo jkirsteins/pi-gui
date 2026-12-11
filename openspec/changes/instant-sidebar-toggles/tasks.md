@@ -66,6 +66,6 @@ Every core test below runs with the usual core-lane command: `PI_APP_TEST_LANE=c
   - Check while held: right after the existing time-section check, add `await expect(groupedThread).toBeVisible({ timeout: 1000 });`.
   - Check after the releases: at the end of the test, after the `workspace-list` check, add `await expect(groupedThread).toBeVisible();`.
   - Verify: the test passes. Then, as a probe, add `display: none` for `.workspace-group .session-row` to `apps/desktop/src/styles/sidebar.css`. Check that the test fails at the held check, and revert the probe.
-- [ ] R1.7 Run `instant-layout-toggles.spec.ts`, `responsive-actions.spec.ts` and `apps/desktop/tests/unit/layout-toggles.spec.ts` in full, then `openspec validate instant-sidebar-toggles --strict` and `pnpm check`. Verify all pass. Commit and push. In the pull request description, add one line per finding R1.1 to R1.6 with the probe each test was checked against.
+- [x] R1.7 Run `instant-layout-toggles.spec.ts`, `responsive-actions.spec.ts` and `apps/desktop/tests/unit/layout-toggles.spec.ts` in full, then `openspec validate instant-sidebar-toggles --strict` and `pnpm check`. Verify all pass. Commit and push. In the pull request description, add one line per finding R1.1 to R1.6 with the probe each test was checked against.
 
 Refuted findings: none.
