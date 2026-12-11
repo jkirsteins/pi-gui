@@ -1220,6 +1220,7 @@ export default function App() {
               <RuntimeStatusLine ws={selectedWorkspace.id} session={selectedSession} api={api} />
               <ComposerPanel
                 key={selectedSessionKey}
+                workspaceId={selectedWorkspace.id}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}

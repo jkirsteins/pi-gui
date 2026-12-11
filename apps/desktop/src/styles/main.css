@@ -158,6 +158,29 @@
   overflow-y: auto;
 }
 
+.composer__action-errors {
+  margin-bottom: 12px;
+  max-height: min(160px, 20vh);
+  overflow-y: auto;
+}
+
+.composer__action-errors .action-error,
+.queued-composer-messages > .action-error {
+  margin: 0;
+}
+
+.composer-attachment--image .action-indicator {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  background: var(--surface);
+  border-radius: 50%;
+}
+
+.composer-attachment--image .composer-attachment__remove[aria-busy="true"] {
+  opacity: 1;
+}
+
 /* Diff review panel */
 
 .diff-panel {
