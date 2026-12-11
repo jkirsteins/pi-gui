@@ -595,6 +595,8 @@ export default function App() {
     api,
     snapshot,
     setSnapshot,
+    runStateAction,
+    workspaceId: selectedWorkspace?.id,
     selectedSession,
     composerDraft,
     setComposerDraft,
