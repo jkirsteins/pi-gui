@@ -24,3 +24,59 @@
 - [x] 4.1 Run `pnpm lint`, `pnpm check:architecture`, `pnpm typecheck` and `pnpm test:baseline`, and confirm they pass.
 - [x] 4.2 Run `pnpm --filter @pi-gui/desktop run package:dir`, then `node apps/desktop/scripts/assert-packaged-runtime-deps.mjs`, and confirm it reports no mismatch beyond those it reports on the base branch.
 - [x] 4.3 Run every scenario's `Verified by` command and report each result in the PR.
+
+## Review fix round 1
+
+All six findings are accepted. The contract changed: scenarios 1, 3, 4, 5 and 6 of `specs/bundled-cli-tools/spec.md` are reworded (their `Verified by` commands and test names did not change). Design D5 now says the launchers are written only after the single-instance lock. Commit those spec and design edits together with R1.2 to R1.6.
+
+- [x] R1.1 Only the instance that holds the single-instance lock writes the launchers (finding 1, `main.ts`).
+  - Cause: in `apps/desktop/electron/main.ts`, the block that starts `let bundledTools: BundledTools | undefined;` writes the launchers and changes `PATH` before `const hasSingleInstanceLock = app.requestSingleInstanceLock();`. A second launch on the same profile rewrites the running app's launchers, then exits.
+  - Fix: move the whole `bundledTools` block so it comes directly after the `if (!hasSingleInstanceLock) { ... app.exit(0); }` block. Change its condition to `if (hasSingleInstanceLock && (!process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_BUNDLED_TOOLS === "1"))`. Change nothing else in it. `bundledTools` stays `undefined` in a duplicate, which never reaches the `whenReady` work that reads it.
+  - Test: new file `apps/desktop/tests/core/bundled-tools-launchers.spec.ts` with the test "a second launch leaves the running app's launchers alone". Follow `apps/desktop/tests/core/settings-general.spec.ts` ("ignores persisted multiple app instance opt-in ..."):
+    1. `launchDesktop(userDataDir, { initialWorkspaces: [workspace], testMode: "background", envOverrides: { PI_APP_TEST_BUNDLED_TOOLS: "1" } })`, then wait for the window and poll `app.hasSingleInstanceLock()` until it is true.
+    2. Check that `<userDataDir>/bin/openspec` and `<userDataDir>/bin/backlog` exist. Overwrite both with `#!/bin/sh\necho sentinel\n`.
+    3. `spawnDesktopProcess(userDataDir, ...)` with the same options, and wait for it to exit with `{ code: 0, signal: null }` (use the `waitForProcessExit` pattern of that file).
+    4. Read both files and expect each still to be `#!/bin/sh\necho sentinel\n`.
+  - Why it fails before the fix: the second process writes the launchers before it asks for the lock, so both files hold launcher text again.
+  - Add `"test:core:bundled-tools-launchers": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/bundled-tools-launchers.spec.ts"` to `apps/desktop/package.json`. Verify with `pnpm --filter @pi-gui/desktop run test:core:bundled-tools-launchers -g "a second launch leaves the running app's launchers alone"`. This is a regression test, not a scenario.
+
+- [x] R1.2 The packaging check runs the packaged files (finding 2, `packaged-bundled-tools.spec.ts`).
+  - In "the packaged app carries the pinned openspec and backlog for its platform", extend the `electronApp.evaluate` callback. Require `node:child_process` through `process.mainModule!.require`, as `fs` is required there. Then also return:
+    - `openspecRuns`: `execFileSync(process.execPath, [path.join(modules, "@fission-ai", "openspec", "bin", "openspec.js"), "--version"], { encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", OPENSPEC_NO_UPDATE_CHECK: "1" } }).trim()`
+    - `backlogRuns`: `execFileSync(path.join(modules, \`backlog.md-${os}-${process.arch}\`, process.platform === "win32" ? "backlog.exe" : "backlog"), ["--version"], { encoding: "utf8" }).trim()`, with `os` computed inside the callback as `process.platform === "win32" ? "windows" : process.platform`.
+  - Expect `openspecRuns` to be `openspecPin` and `backlogRuns` to be `backlogPin`. Keep the existing assertions.
+  - Why it now catches the bug: with only manifests in the folder, `execFileSync` throws ENOENT and the test fails. Do not run a mutation for this one: it would need a second packaging run. Verify with the scenario 1 command.
+
+- [x] R1.3 to R1.6 share one test helper. Add to `apps/desktop/tests/helpers/electron-app.ts`:
+
+  ```ts
+  /** Replaces the app's `<userData>/bin` launchers with the given scripts, so a bare tool name runs them. */
+  export async function replaceToolLaunchers(
+    harness: DesktopHarness,
+    scripts: { readonly openspec?: string; readonly backlog?: string },
+  ): Promise<void>
+  ```
+
+  It reads the profile with `harness.electronApp.evaluate(({ app }) => app.getPath("userData"))`. For each given name it throws `Error("No <name> launcher at <file>")` when `<userData>/bin/<name>` does not exist. Otherwise it writes the script and runs `chmod 0o755`. Call it after the first window is up and before the step under test. The launchers are written before any window opens, so nothing rewrites them later.
+
+- [x] R1.3 Setup-card check (finding 3, `lifecycle-setup-offer.spec.ts`).
+  - In "setup from the card runs the bundled openspec", call `replaceToolLaunchers(harness, { openspec: <the same logging stand-in text written to stand-ins/openspec> })` before the option is clicked. Keep every existing assertion. The empty log now means no stand-in ran, the launcher included.
+  - Prove it: temporarily change `createLifecycleBuiltin(..., bundledTools)` in `main.ts` to pass `undefined`, so setup runs a bare `openspec`. Run the scenario 3 command and see it fail. Restore it, and see it pass.
+
+- [x] R1.4 Leading backlog arguments (finding 4, `plugins/lifecycle/test/lifecycle-tools.test.ts`).
+  - Set `TOOLS.backlog.args` to `["--bundled-backlog-arg"]`.
+  - Change `assert.deepEqual(mcp.args, ["mcp", "start"])` to `assert.deepEqual(mcp.args, ["--bundled-backlog-arg", "mcp", "start"])`.
+  - Change the two `call.args[0] === "init"` and `call.args[0] === "config"` checks to `call.args[1]`.
+  - In the final `for (const call of backlogCalls)` loop, also `assert.equal(call.args[0], "--bundled-backlog-arg")`.
+  - The `recorder` stand-in keys on `args.includes("init")`, so it needs no change.
+  - Prove it: temporarily make `withTools` in `plugins/lifecycle/src/exec.ts` pass `args` instead of `[...tool.args, ...args]`, and see the test fail. Restore it. Then temporarily set the `leadingArgs = tools.backlog.args` line in `registerBacklog` (`plugins/lifecycle/extensions/lifecycle.ts`) to `[]`, and see the test fail. Restore it.
+
+- [x] R1.5 Backlog view check (finding 5, `backlog-viewer.spec.ts`).
+  - In "the backlog view runs the bundled backlog", before `openBacklog(window)`, call `replaceToolLaunchers(harness, { backlog: await readFile(join(fixture.fakeBinDir, "backlog"), "utf8") })`. The fake logs to `PI_FAKE_BACKLOG_LOG` and fails with `failWith`, so the existing `readFakeBacklogCalls(fixture)` assertion now covers the launcher too.
+  - Prove it: temporarily remove `command: bundledTools?.backlog,` from the `BacklogOwner` options in `main.ts`, so the view runs a bare `backlog`. Run the scenario 5 command and see it fail. Restore it.
+
+- [x] R1.6 MCP check (finding 6, `shared-mcp-servers.spec.ts`).
+  - In "a thread's backlog tools run the bundled backlog", right after `await harness.firstWindow()` and before `createNamedThread`, call `replaceToolLaunchers(harness, { backlog: <the same logging stand-in text written to stand-ins/backlog> })`. The hub starts the backlog server only when the thread uses it, so a bare `backlog` resolves to the replaced launcher then. Keep the existing assertions.
+  - Prove it: temporarily set `resolveBacklog: async () => "backlog"` in `main.ts`. Run the scenario 6 command and see it fail. Restore it.
+
+- [x] R1.7 Run the six scenario commands, the R1.1 command, `pnpm --dir plugins/lifecycle test`, `pnpm lint` and `pnpm typecheck`. Commit the spec and design edits with these fixes, push, and report each result.

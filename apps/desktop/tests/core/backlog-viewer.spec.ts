@@ -15,6 +15,7 @@ import {
   createPermanentWorktreeFromSidebar,
   createSessionViaIpc,
   getDesktopState,
+  replaceToolLaunchers,
   makeGitWorkspace,
   waitForWorkspaceByPath,
   type DesktopHarness,
@@ -653,6 +654,9 @@ test("the backlog view runs the bundled backlog", async () => {
     failWith: "stand-in backlog was run",
   });
   try {
+    await replaceToolLaunchers(harness, {
+      backlog: await readFile(join(fixture.fakeBinDir, "backlog"), "utf8"),
+    });
     await openBacklog(window);
     await expect(window.getByTestId("backlog-list")).toBeVisible();
     await expect(window.locator(".backlog-row", { hasText: "Bundled task" })).toBeVisible();

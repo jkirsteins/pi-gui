@@ -991,9 +991,19 @@ const reportClaudeCodeCheckFailure = (error: unknown) =>
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
 
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  // app.quit() before ready can leave a windowless macOS process alive.
+  // Duplicate instances have no store or windows, so exit immediately.
+  app.exit(0);
+}
+
 // The pinned openspec and backlog stay out of tests, which keep the stand-ins on their PATH, unless one asks for them.
 let bundledTools: BundledTools | undefined;
-if (!process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_BUNDLED_TOOLS === "1") {
+if (
+  hasSingleInstanceLock &&
+  (!process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_BUNDLED_TOOLS === "1")
+) {
   bundledTools = resolveBundledTools({
     isPackaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
@@ -1009,13 +1019,6 @@ if (!process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_BUNDLED_TOOLS === "
   } else {
     console.warn("[main] Bundled openspec and backlog not found; using the ones on PATH.");
   }
-}
-
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
-if (!hasSingleInstanceLock) {
-  // app.quit() before ready can leave a windowless macOS process alive.
-  // Duplicate instances have no store or windows, so exit immediately.
-  app.exit(0);
 }
 
 app.on("second-instance", () => {

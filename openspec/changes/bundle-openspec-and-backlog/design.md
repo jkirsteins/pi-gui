@@ -102,7 +102,7 @@ export function writeToolLaunchers(dir: string, tools: BundledTools, platform: N
 
 ### D5. Threads find the tools through launchers first on PATH
 
-Right after `configuredUserDataDir` is known, and before any window, session or MCP hub starts, main runs:
+Right after main has the single-instance lock, and before any window, session or MCP hub starts, main runs the steps below. A second launch that does not get the lock exits without writing anything, so it cannot point a running instance's launchers at another copy of the app (review round 1):
 
 1. `bundledTools = resolveBundledTools(...)`, following the test-mode rule in D6.
 2. When `bundledTools` is set: `writeToolLaunchers(<userData>/bin, bundledTools, process.platform)` and `process.env.PATH = <userData>/bin + delimiter + process.env.PATH`.

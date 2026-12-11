@@ -7,6 +7,7 @@ import {
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
+  replaceToolLaunchers,
   seedAgentDir,
   startThreadFromSurface,
   waitForWorkspaceByPath,
@@ -151,7 +152,8 @@ test("setup from the card runs the bundled openspec", async () => {
   const standIns = join(userDataDir, "stand-ins");
   const log = join(userDataDir, "stand-in.log");
   await mkdir(standIns, { recursive: true });
-  await writeFile(join(standIns, "openspec"), `#!/bin/sh\necho "$@" >> '${log}'\nexit 1\n`);
+  const standIn = `#!/bin/sh\necho "$@" >> '${log}'\nexit 1\n`;
+  await writeFile(join(standIns, "openspec"), standIn);
   await chmod(join(standIns, "openspec"), 0o755);
   const { harness, card, repo, primaryHead, head } = await launchUnsetProject({
     PATH: [standIns, process.env.PATH ?? ""].join(delimiter),
@@ -159,6 +161,7 @@ test("setup from the card runs the bundled openspec", async () => {
     PI_APP_TEST_BUNDLED_TOOLS: "1",
   });
   try {
+    await replaceToolLaunchers(harness, { openspec: standIn });
     await card.locator(".question-card__option", { hasText: SETUP_OPTION }).click();
     await expect.poll(head, { timeout: 60_000 }).not.toBe(primaryHead);
     const added = (

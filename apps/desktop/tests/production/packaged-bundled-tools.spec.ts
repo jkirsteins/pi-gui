@@ -44,7 +44,28 @@ test("the packaged app carries the pinned openspec and backlog for its platform"
             version: string;
           }
         ).version;
+      const { execFileSync } = process.mainModule!.require(
+        "node:child_process",
+      ) as typeof import("node:child_process");
+      const os = process.platform === "win32" ? "windows" : process.platform;
       return {
+        openspecRuns: execFileSync(
+          process.execPath,
+          [path.join(modules, "@fission-ai", "openspec", "bin", "openspec.js"), "--version"],
+          {
+            encoding: "utf8",
+            env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", OPENSPEC_NO_UPDATE_CHECK: "1" },
+          },
+        ).trim(),
+        backlogRuns: execFileSync(
+          path.join(
+            modules,
+            `backlog.md-${os}-${process.arch}`,
+            process.platform === "win32" ? "backlog.exe" : "backlog",
+          ),
+          ["--version"],
+          { encoding: "utf8" },
+        ).trim(),
         openspec: version("@fission-ai", "openspec"),
         backlog: version("backlog.md"),
         platformPackages: fs.readdirSync(modules).filter((name) => name.startsWith("backlog.md-")),
@@ -52,6 +73,8 @@ test("the packaged app carries the pinned openspec and backlog for its platform"
         arch: process.arch,
       };
     });
+    expect(packaged.openspecRuns).toBe(openspecPin);
+    expect(packaged.backlogRuns).toBe(backlogPin);
     expect(packaged.openspec).toBe(openspecPin);
     expect(packaged.backlog).toBe(backlogPin);
     const os = packaged.platform === "win32" ? "windows" : packaged.platform;

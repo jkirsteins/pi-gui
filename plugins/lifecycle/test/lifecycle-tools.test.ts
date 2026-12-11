@@ -18,7 +18,11 @@ const TOOLS: Tools = {
     args: ["/tools/openspec.js"],
     env: { ELECTRON_RUN_AS_NODE: "1" },
   },
-  backlog: { command: "/tools/backlog-binary", args: [], env: { BACKLOG_TEST: "1" } },
+  backlog: {
+    command: "/tools/backlog-binary",
+    args: ["--bundled-backlog-arg"],
+    env: { BACKLOG_TEST: "1" },
+  },
 };
 
 interface Call {
@@ -121,7 +125,7 @@ test("the lifecycle runs openspec and backlog through the commands it is given",
     env: Record<string, string>;
   };
   assert.equal(mcp.command, TOOLS.backlog.command);
-  assert.deepEqual(mcp.args, ["mcp", "start"]);
+  assert.deepEqual(mcp.args, ["--bundled-backlog-arg", "mcp", "start"]);
   assert.equal(mcp.env.BACKLOG_TEST, "1");
 
   // Lifecycle setup in a project without OpenSpec.
@@ -141,13 +145,16 @@ test("the lifecycle runs openspec and backlog through the commands it is given",
   assert.ok(openspecCalls.some((call) => call.args.includes("validate")));
   assert.ok(openspecCalls.some((call) => call.args.includes("--version")));
   assert.ok(openspecCalls.some((call) => call.args.includes("init")));
-  assert.ok(backlogCalls.some((call) => call.args[0] === "init"));
-  assert.ok(backlogCalls.some((call) => call.args[0] === "config"));
+  assert.ok(backlogCalls.some((call) => call.args[1] === "init"));
+  assert.ok(backlogCalls.some((call) => call.args[1] === "config"));
   for (const call of openspecCalls) {
     assert.equal(call.args[0], "/tools/openspec.js");
     assert.equal(call.env?.ELECTRON_RUN_AS_NODE, "1");
   }
-  for (const call of backlogCalls) assert.equal(call.env?.BACKLOG_TEST, "1");
+  for (const call of backlogCalls) {
+    assert.equal(call.args[0], "--bundled-backlog-arg");
+    assert.equal(call.env?.BACKLOG_TEST, "1");
+  }
   assert.deepEqual(
     calls.filter((call) => ![TOOLS.openspec.command, TOOLS.backlog.command].includes(call.cmd)),
     [],

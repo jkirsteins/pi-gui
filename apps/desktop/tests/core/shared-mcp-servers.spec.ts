@@ -13,6 +13,7 @@ import {
   makeGitWorkspace,
   makeUserDataDir,
   makeWorkspace,
+  replaceToolLaunchers,
   runOrchestrationRuntimeTool,
   seedAgentDir,
   type DesktopHarness,
@@ -838,7 +839,8 @@ test("a thread's backlog tools run the bundled backlog", async () => {
   const standIns = join(scratch, "stand-ins");
   const log = join(scratch, "stand-in.log");
   await mkdir(standIns, { recursive: true });
-  await writeFile(join(standIns, "backlog"), `#!/bin/sh\necho "$@" >> '${log}'\nexit 1\n`);
+  const standIn = `#!/bin/sh\necho "$@" >> '${log}'\nexit 1\n`;
+  await writeFile(join(standIns, "backlog"), standIn);
   await chmod(join(standIns, "backlog"), 0o755);
 
   const marker = "list the backlog";
@@ -864,6 +866,7 @@ test("a thread's backlog tools run the bundled backlog", async () => {
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
+    await replaceToolLaunchers(harness, { backlog: standIn });
     await createNamedThread(window, "Backlog thread", { workspaceName: basename(repo) });
     await send(window, marker);
     await expect

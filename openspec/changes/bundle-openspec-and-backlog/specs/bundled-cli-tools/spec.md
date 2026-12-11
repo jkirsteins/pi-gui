@@ -7,7 +7,7 @@ The system SHALL package exactly the `@fission-ai/openspec` and `backlog.md` ver
 #### Scenario: Packaged app on its platform
 
 - **WHEN** the app is packaged
-- **THEN** the app's `tools/node_modules` resources folder holds `@fission-ai/openspec` and `backlog.md` at exactly the pinned versions, and exactly one `backlog.md-<platform>-<arch>` package, which matches the app's platform and CPU
+- **THEN** the app's `tools/node_modules` resources folder holds `@fission-ai/openspec` and `backlog.md` at exactly the pinned versions, and exactly one `backlog.md-<platform>-<arch>` package, which matches the app's platform and CPU; the OpenSpec entry point in that folder, run by the app's own executable as Node, prints the pinned OpenSpec version, and the Backlog.md binary in that package prints the pinned Backlog.md version
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:prod:packaged-bundled-tools -g "the packaged app carries the pinned openspec and backlog for its platform"`
 
 ### Requirement: Threads run the bundled copies first
@@ -26,24 +26,24 @@ The system SHALL run the bundled `openspec` and `backlog` by absolute path for i
 
 #### Scenario: Lifecycle setup from the card
 
-- **WHEN** the app starts with a stand-in `openspec` that exits 1 first on its `PATH`, a thread starts in a task worktree of a git repository without OpenSpec, and the user picks "Set up OpenSpec and the lifecycle (recommended)" on the setup card
-- **THEN** the primary checkout gets one new commit that adds `openspec/config.yaml`, and the stand-in was never run
+- **WHEN** the app starts with the bundled tools on, every `openspec` a bare name can reach on its `PATH` (the launcher in `<userData>/bin` included) is a stand-in that logs its run and exits 1, a thread starts in a task worktree of a git repository without OpenSpec, and the user picks "Set up OpenSpec and the lifecycle (recommended)" on the setup card
+- **THEN** the primary checkout gets one new commit that adds `openspec/config.yaml`, and no stand-in was run
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:lifecycle-setup-offer -g "setup from the card runs the bundled openspec"`
 
 #### Scenario: Every lifecycle call uses the commands it is given
 
 - **WHEN** the lifecycle plugin is created with an `openspec` command and a `backlog` command (each a program, leading arguments and environment), and it runs the design gate, lifecycle setup, backlog setup, and registers the backlog MCP server for a project that has a backlog
-- **THEN** every `openspec` and `backlog` process it starts runs the given program with the given leading arguments and environment, the backlog MCP definition uses the given `backlog` program, and no process runs a bare `openspec`, a bare `backlog` or `bash -lc`
+- **THEN** every `openspec` and `backlog` process it starts runs the given program with the given leading arguments, in front of its own arguments, and the given environment; the backlog MCP definition runs the given `backlog` program with its leading arguments in front of `mcp start`; and no process runs a bare `openspec`, a bare `backlog` or `bash -lc`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-tools.test.ts "the lifecycle runs openspec and backlog through the commands it is given"`
 
 #### Scenario: Backlog view
 
-- **WHEN** the app starts with a stand-in `backlog` that exits 1 first on its `PATH`, a repository has a backlog made by Backlog.md with a task titled "Bundled task", and the user opens the Backlog view
-- **THEN** the view lists "Bundled task" and shows no error
+- **WHEN** the app starts with the bundled tools on, every `backlog` a bare name can reach on its `PATH` (the launcher in `<userData>/bin` included) is a stand-in that logs its run and exits 1, a repository has a backlog made by Backlog.md with a task titled "Bundled task", and the user opens the Backlog view
+- **THEN** the view lists "Bundled task", shows no error, and no stand-in was run
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer -g "the backlog view runs the bundled backlog"`
 
 #### Scenario: Backlog MCP server
 
-- **WHEN** the app starts with a stand-in `backlog` that exits 1 first on its `PATH`, a repository has a backlog made by Backlog.md with a task titled "Bundled task", and a thread in that repository calls the backlog server's `task_list` tool
-- **THEN** the tool result contains "Bundled task", and the stand-in was never run
+- **WHEN** the app starts with the bundled tools on, every `backlog` a bare name can reach on its `PATH` (the launcher in `<userData>/bin` included) is a stand-in that logs its run and exits 1, a repository has a backlog made by Backlog.md with a task titled "Bundled task", and a thread in that repository calls the backlog server's `task_list` tool
+- **THEN** the tool result contains "Bundled task", and no stand-in was run
 - **Verified by:** `pnpm --dir apps/desktop run test:core:shared-mcp -g "a thread's backlog tools run the bundled backlog"`
