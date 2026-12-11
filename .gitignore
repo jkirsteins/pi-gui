@@ -13,6 +13,7 @@ release-*/
 /.pnpm-store/
 playwright-report/
 test-results/
+/apps/desktop/lag-results/
 .claude/worktrees/
 .codex/worktrees/
 .DS_Store

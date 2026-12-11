@@ -1,10 +1,10 @@
 ---
 id: TASK-62
 title: Desktop app quits promptly while provider HTTP connections are open
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T10:41:19Z'
-updated_date: '2026-12-06T10:59:08Z'
+updated_date: '2026-12-11T07:27:48Z'
 labels:
   - desktop
   - tests
@@ -40,4 +40,6 @@ Slow quits make the e2e lane slow and flaky, and a real user whose provider conn
 
 <!-- SECTION:NOTES:BEGIN -->
 Also seen without any provider connection, in apps/desktop/tests/core/sidebar-stage-badge.spec.ts (change fix-stage-badge-contrast, PR #5): 2 of 5 light-mode runs were killed at the 30 s quit limit. Logs reach `[test quit] before-quit` and `will-quit`, then the main process never exits, with only the GPU and NetworkService helpers left, no renderer and no child processes. The flush before quit had already finished. It mostly reproduced under heavy machine load (one burst of 20 parallel runs hung 19/20 at close), but later 20-parallel batches at even higher load passed 20/20, and sequential runs passed 10/10. Host: macOS 27 beta. So the hang may be a general Electron exit hang after will-quit, and the provider connection may not be the only trigger.
+
+OpenSpec change: quit-promptly-with-open-connections (epic workflow subtask of TASK-281).
 <!-- SECTION:NOTES:END -->

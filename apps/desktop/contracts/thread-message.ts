@@ -1,5 +1,7 @@
+import type { ThreadMessageDetails } from "@pi-gui/session-driver";
+
 /** Where a message that another project's thread sent came from. */
-export interface CrossProjectMessageOrigin {
+export interface ThreadMessageOrigin {
   /** Display name of the sending project. */
   readonly project: string;
   /** Thread id the receiver can pass to send_message_to_thread to answer. */
@@ -8,7 +10,7 @@ export interface CrossProjectMessageOrigin {
   readonly title?: string;
 }
 
-export interface CrossProjectMessage extends CrossProjectMessageOrigin {
+export interface ThreadMessage extends ThreadMessageOrigin {
   readonly body: string;
 }
 
@@ -17,13 +19,13 @@ export interface CrossProjectMessage extends CrossProjectMessageOrigin {
 const HEADER =
   /^\[Message from project ("(?:[^"\\\n]|\\.)*") in thread ("(?:[^"\\\n]|\\.)*")(?: titled ("(?:[^"\\\n]|\\.)*"))?\]\n\n/;
 
-export function formatCrossProjectMessage(origin: CrossProjectMessageOrigin, body: string): string {
+export function formatThreadMessage(origin: ThreadMessageOrigin, body: string): string {
   const titled = origin.title === undefined ? "" : ` titled ${JSON.stringify(origin.title)}`;
   return `[Message from project ${JSON.stringify(origin.project)} in thread ${JSON.stringify(origin.threadId)}${titled}]\n\n${body}`;
 }
 
 /** Reads the origin header of a user message; null when the message has none. */
-export function parseCrossProjectMessage(text: string): CrossProjectMessage | null {
+export function parseThreadMessage(text: string): ThreadMessage | null {
   const match = HEADER.exec(text);
   if (!match) return null;
   try {
@@ -36,4 +38,46 @@ export function parseCrossProjectMessage(text: string): CrossProjectMessage | nu
   } catch {
     return null;
   }
+}
+
+export const WORKER_RUN_ENDED_PREFIX = "[Worker run ended]";
+
+export interface ThreadMessageSummary {
+  /** "From thread <title>" or "From project <project>". */
+  readonly sender: string;
+  /** One line: the body's first non-blank line, or "Run ended: <status>" for a run-ended notice. */
+  readonly preview: string;
+}
+
+/** The message text after its origin header; the whole text when it does not start with it. */
+export function threadMessageBody(details: ThreadMessageDetails, text: string): string {
+  const prefix = formatThreadMessage(
+    {
+      project: details.project,
+      threadId: `${details.senderWorkspaceId}:${details.senderSessionId}`,
+      ...(details.title === undefined ? {} : { title: details.title }),
+    },
+    "",
+  );
+  return text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
+export function summarizeThreadMessage(
+  details: ThreadMessageDetails,
+  text: string,
+): ThreadMessageSummary {
+  const sender =
+    details.title !== undefined
+      ? `From thread ${details.title}`
+      : `From project ${details.project}`;
+  if (details.kind === "run-ended") {
+    return {
+      sender,
+      preview: details.status === undefined ? "Run ended" : `Run ended: ${details.status}`,
+    };
+  }
+  const first = threadMessageBody(details, text)
+    .split("\n")
+    .find((line) => line.trim().length > 0);
+  return { sender, preview: first?.trim() ?? "" };
 }

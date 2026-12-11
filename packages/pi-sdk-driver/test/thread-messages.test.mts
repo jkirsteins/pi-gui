@@ -1,0 +1,381 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
+import type { AgentSessionRuntime, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { SessionDriverEvent } from "@pi-gui/session-driver";
+import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
+import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
+
+// An agent thread sets these; with them the catalog store refuses to write.
+delete process.env.PI_GUI_PROCESS_ROLE;
+delete process.env.PI_GUI_RUNTIME_CONFIG;
+
+type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
+
+/** While set, model calls wait for it, so a test can queue messages during a running turn. */
+let modelGate: Promise<void> | undefined;
+
+const requests: { role: string; text: string }[][] = [];
+
+const streamFunction: StreamFunction = (model, context) => {
+  requests.push(
+    context.messages.map((message) => ({
+      role: message.role,
+      text:
+        typeof message.content === "string"
+          ? message.content
+          : message.content.map((part) => ("text" in part ? part.text : "")).join(""),
+    })),
+  );
+  const stream = createAssistantMessageEventStream();
+  const message: AssistantMessage = {
+    role: "assistant",
+    content: [{ type: "text", text: "ANSWER" }],
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "stop",
+    timestamp: Date.now(),
+  };
+  (modelGate ?? Promise.resolve())
+    .then(() =>
+      setTimeout(() => {
+        stream.push({ type: "start", partial: { ...message, content: [] } });
+        stream.push({ type: "done", reason: "stop", message });
+      }, 10),
+    )
+    .catch(() => undefined);
+  return stream;
+};
+
+async function setUp(t: TestContext, extensionFactories: ExtensionFactory[] = []) {
+  const root = await mkdtemp(join(tmpdir(), "pi-gui-thread-messages-"));
+  const agentDir = join(root, "agent");
+  const cwd = join(root, "workspace");
+  await mkdir(agentDir);
+  await mkdir(cwd);
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  t.after(() => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+  });
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("This test must never use the network");
+  });
+  await writeFile(join(agentDir, "auth.json"), "{}");
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ packages: [], compaction: { enabled: false }, cacheWarming: "off" }),
+  );
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        "queue-test": {
+          baseUrl: "http://127.0.0.1:9/never-contact",
+          apiKey: "LOCAL_TEST_CANARY",
+          api: "openai-completions",
+          models: [{ id: "scripted", input: ["text"], contextWindow: 128000, maxTokens: 4096 }],
+        },
+      },
+    }),
+  );
+
+  let runtime!: AgentSessionRuntime;
+  const driver = new PiSdkDriver({
+    agentDir,
+    catalogFilePath: join(root, "catalogs.json"),
+    createAgentSessionRuntimeImpl: async (runtimeOptions) => {
+      runtime = await createAgentSessionRuntimeWithNpmFallback({
+        ...runtimeOptions,
+        tools: [],
+        resourceLoaderOptions: {
+          ...runtimeOptions.resourceLoaderOptions,
+          extensionFactories: [
+            ...(runtimeOptions.resourceLoaderOptions?.extensionFactories ?? []),
+            ...extensionFactories,
+          ],
+        },
+      });
+      runtime.session.agent.streamFunction = streamFunction;
+      return runtime;
+    },
+  });
+  const { ref } = await driver.createSession(
+    { workspaceId: "queue-workspace", path: cwd },
+    { initialModel: { provider: "queue-test", modelId: "scripted" } },
+  );
+
+  // The driver awaits listeners, so holding the first run's completion holds every event after
+  // it: the app still sees that run as running, as it does when its events lag behind pi.
+  let holdCompletion = false;
+  let releaseCompletion!: () => void;
+  const completionHeld = new Promise<void>((resolve) => {
+    releaseCompletion = resolve;
+  });
+  const events: SessionDriverEvent[] = [];
+  let lastSnapshot: Extract<SessionDriverEvent, { type: "sessionUpdated" }>["snapshot"] | undefined;
+  const unsubscribe = driver.subscribe(ref, async (event) => {
+    events.push(event);
+    if (event.type === "sessionUpdated") lastSnapshot = event.snapshot;
+    if (holdCompletion && event.type === "runCompleted") await completionHeld;
+  });
+  t.after(async () => {
+    unsubscribe();
+    await driver.closeSession(ref);
+  });
+
+  const count = (type: SessionDriverEvent["type"]) =>
+    events.filter((event) => event.type === type).length;
+  return {
+    driver,
+    ref,
+    runtime: () => runtime,
+    events,
+    lastSnapshot: () => lastSnapshot,
+    holdCompletion: () => {
+      holdCompletion = true;
+    },
+    releaseCompletion: () => {
+      holdCompletion = false;
+      releaseCompletion();
+    },
+    queue: (...texts: string[]) => {
+      const now = new Date().toISOString();
+      return driver.replaceQueuedMessages(
+        ref,
+        texts.map((text, index) => ({
+          // Stable across calls; a repeated text gets its own id.
+          id: `${text}#${texts.slice(0, index).filter((other) => other === text).length}`,
+          mode: "followUp" as const,
+          text,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
+    },
+    async waitForRuns(runs: number) {
+      const deadline = Date.now() + 5_000;
+      while (count("runCompleted") < runs && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await runtime.session.waitForIdle();
+      // Anything still on its way would show here.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    },
+    close: () => driver.closeSession(ref),
+    root,
+    turns: () =>
+      runtime.session.messages.flatMap((message) =>
+        message.role === "user"
+          ? [
+              typeof message.content === "string"
+                ? message.content
+                : message.content.map((part) => ("text" in part ? part.text : "")).join(""),
+            ]
+          : message.role === "assistant"
+            ? ["-"]
+            : [],
+      ),
+    started: () =>
+      events.flatMap((event) =>
+        event.type === "queuedMessageStarted" ? [event.message.text] : [],
+      ),
+    count,
+    agentDir,
+    catalogFilePath: join(root, "catalogs.json"),
+  };
+}
+
+const details = (id: string) => ({
+  id,
+  kind: "message" as const,
+  senderWorkspaceId: "w-1",
+  senderSessionId: "s-1",
+  project: "proj",
+  title: "Sender",
+});
+const header = '[Message from project "proj" in thread "w-1:s-1" titled "Sender"]\n\n';
+const textOf = (body: string) => `${header}${body}`;
+
+const messagesOf = (transcript: readonly { kind: string }[]) =>
+  transcript.flatMap((item) =>
+    item.kind === "custom"
+      ? [item as unknown as { customType: string; text: string; threadMessage?: unknown }]
+      : [],
+  );
+
+const lastRequest = () => requests.at(-1) ?? [];
+
+await test("a thread message to an idle thread starts a turn and keeps its sender after reopening", async (t) => {
+  requests.length = 0;
+  const app = await setUp(t);
+  const t1 = textOf("Body 1A");
+  const d1 = details("m1");
+  await app.driver.sendUserMessage(app.ref, { text: t1, threadMessage: d1 });
+  await app.waitForRuns(1);
+  assert.deepEqual(lastRequest().at(-1), { role: "user", text: t1 });
+  let transcript = await app.driver.getTranscript(app.ref);
+  let custom = messagesOf(transcript);
+  assert.equal(custom.length, 1);
+  assert.equal(custom[0]!.customType, "pi-gui.thread-message");
+  assert.equal(custom[0]!.text, t1);
+  assert.deepEqual(custom[0]!.threadMessage, d1);
+  assert.equal(
+    transcript.some((item) => item.kind === "message" && item.role === "user"),
+    false,
+    "no user message item",
+  );
+
+  app.holdCompletion();
+  await app.driver.sendUserMessage(app.ref, { text: "first" });
+  assert.equal(app.runtime().session.isStreaming, false, "pi has settled");
+  const t2 = textOf("Body 2B");
+  const now = new Date().toISOString();
+  await app.driver.replaceQueuedMessages(app.ref, [
+    {
+      id: "q2",
+      mode: "followUp",
+      text: t2,
+      threadMessage: { ...d1, id: "q2" },
+      createdAt: now,
+      updatedAt: now,
+    },
+  ]);
+  setTimeout(app.releaseCompletion, 50);
+  await app.waitForRuns(3);
+  const startedIds = app.events.flatMap((event) =>
+    event.type === "queuedMessageStarted" ? [event.message.id] : [],
+  );
+  assert.deepEqual(startedIds, ["q2"]);
+  assert.deepEqual(lastRequest().at(-1), { role: "user", text: t2 });
+  transcript = await app.driver.getTranscript(app.ref);
+  const expected = [
+    { customType: "pi-gui.thread-message", text: t1, threadMessage: d1 },
+    { customType: "pi-gui.thread-message", text: t2, threadMessage: { ...d1, id: "q2" } },
+  ];
+  const projected = (items: ReturnType<typeof messagesOf>) =>
+    items.map(({ customType, text, threadMessage }) => ({ customType, text, threadMessage }));
+  custom = messagesOf(transcript);
+  assert.deepEqual(projected(custom), expected);
+  assert.equal(
+    transcript.some((item) => item.kind === "message" && item.role === "user" && item.text === t2),
+    false,
+  );
+
+  await app.close();
+  const reopened = new PiSdkDriver({
+    agentDir: app.agentDir,
+    catalogFilePath: app.catalogFilePath,
+    createAgentSessionRuntimeImpl: async (runtimeOptions) => {
+      const runtime = await createAgentSessionRuntimeWithNpmFallback({
+        ...runtimeOptions,
+        tools: [],
+      });
+      runtime.session.agent.streamFunction = streamFunction;
+      return runtime;
+    },
+  });
+  t.after(() => reopened.closeSession(app.ref));
+  await reopened.openSession(app.ref);
+  const reloaded = messagesOf(await reopened.getTranscript(app.ref));
+  assert.deepEqual(projected(reloaded), expected);
+});
+
+await test("a running thread takes thread messages as steer and follow-up, each once", async (t) => {
+  requests.length = 0;
+  const app = await setUp(t);
+  let open!: () => void;
+  modelGate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  t.after(() => {
+    modelGate = undefined;
+  });
+  const sending = app.driver.sendUserMessage(app.ref, { text: "first" });
+  sending.catch(() => undefined);
+  const deadline = Date.now() + 5_000;
+  while (!app.runtime().session.isStreaming && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(app.runtime().session.isStreaming, true);
+
+  const now = new Date().toISOString();
+  const follow = {
+    id: "f",
+    mode: "followUp" as const,
+    text: textOf("Follow 3F"),
+    threadMessage: details("f"),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const steer = {
+    id: "s",
+    mode: "steer" as const,
+    text: textOf("Steer 4S"),
+    threadMessage: details("s"),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const plain = {
+    id: "u",
+    mode: "followUp" as const,
+    text: "after",
+    createdAt: now,
+    updatedAt: now,
+  };
+  await app.driver.replaceQueuedMessages(app.ref, [follow, steer]);
+  await app.driver.replaceQueuedMessages(app.ref, [follow, steer, plain]);
+  open();
+  await sending;
+  await app.waitForRuns(1);
+
+  const texts = lastRequest()
+    .filter((message) => message.role !== "system")
+    .map((message) => message.text);
+  assert.deepEqual(texts, [
+    "first",
+    "ANSWER",
+    steer.text,
+    "ANSWER",
+    follow.text,
+    "ANSWER",
+    "after",
+  ]);
+  assert.equal(texts.filter((text) => text === steer.text).length, 1);
+  assert.equal(texts.filter((text) => text === follow.text).length, 1);
+  assert.equal(app.count("runCompleted"), 1);
+  assert.deepEqual(
+    app.events
+      .flatMap((event) => (event.type === "queuedMessageStarted" ? [event.message.id] : []))
+      .sort(),
+    ["f", "s", "u"],
+  );
+  assert.deepEqual(app.lastSnapshot()?.queuedMessages ?? [], []);
+  const transcript = await app.driver.getTranscript(app.ref);
+  assert.deepEqual(
+    messagesOf(transcript).map((item) => (item.threadMessage as { id: string }).id),
+    ["s", "f"],
+  );
+  assert.equal(
+    transcript.some(
+      (item) =>
+        item.kind === "message" &&
+        item.role === "user" &&
+        (item.text === steer.text || item.text === follow.text),
+    ),
+    false,
+  );
+});

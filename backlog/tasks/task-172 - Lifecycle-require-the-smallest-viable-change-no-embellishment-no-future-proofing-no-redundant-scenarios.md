@@ -3,13 +3,14 @@ id: TASK-172
 title: >-
   Lifecycle: require the smallest viable change - no embellishment, no
   future-proofing, no redundant scenarios
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T22:15:25Z'
-updated_date: '2026-12-06T22:16:07Z'
+updated_date: '2026-12-11T16:16:36Z'
 labels:
   - lifecycle
 dependencies: []
+parent_task_id: TASK-305
 priority: high
 type: enhancement
 ordinal: 170000
@@ -37,3 +38,9 @@ OpenSpec changes produced under the lifecycle plugin tend to grow beyond what th
 - [ ] #3 A change with redundant scenarios or requirements beyond its stated intent is caught before build is approved
 - [ ] #4 Tests cover the new rules
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: designer-defaults-to-mvp-scope (draft PR #93). Decisions: binding scope = user's words + backlog AC; designer cuts the rest and lists the cuts; lead shows the cuts before approval; backlog filing keeps AC to the MVP; soft size note above SIZE_NOTE_THRESHOLD = 12 scenarios (justify, or propose vertical epic slices; the user decides); two judgement items added to the design checklist. No hard numeric limits.
+<!-- SECTION:NOTES:END -->

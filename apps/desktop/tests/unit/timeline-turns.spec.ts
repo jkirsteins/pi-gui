@@ -156,3 +156,57 @@ test("the working line follows the running turn's newest row and carries the run
   expect(grown.map((item) => item.id)).toEqual(["u1", "a1", "t1", "t2", "working-indicator"]);
   expect(ids(transcript)).not.toContain("working-indicator");
 });
+
+test("a message from another thread starts its own Worked for turn", () => {
+  const fromWorker: TranscriptMessage = {
+    kind: "custom",
+    id: "c1",
+    customType: "pi-gui.thread-message",
+    text: "report",
+    createdAt: at(20),
+    threadMessage: {
+      id: "m",
+      kind: "message",
+      senderWorkspaceId: "w",
+      senderSessionId: "s",
+      project: "p",
+      title: "Worker",
+    },
+  };
+  const transcript = [
+    message("u1", "user", 0),
+    message("a1", "assistant", 5),
+    fromWorker,
+    tool("t1", 23),
+    message("a2", "assistant", 30),
+  ];
+  expect(ids(transcript)).toEqual([
+    "u1",
+    "turn-marker:u1",
+    "a1",
+    "c1",
+    "t1",
+    "turn-marker:c1",
+    "a2",
+  ]);
+});
+
+test("a question record is not drawn while its card is still open", () => {
+  const transcript: TranscriptMessage[] = [
+    message("u1", "user", 0),
+    message("a1", "assistant", 2),
+    {
+      kind: "question",
+      id: "question:r1",
+      requestId: "r1",
+      createdAt: at(3),
+      question: { kind: "select", title: "Q", options: ["A"] },
+      outcome: { type: "picked", option: "A" },
+    },
+  ];
+  const kinds = (items: readonly { kind: string }[]) => items.map((item) => item.kind);
+  expect(
+    kinds(buildDisplayTimelineItems(transcript, { openQuestionIds: new Set(["r1"]) })),
+  ).not.toContain("question");
+  expect(kinds(buildDisplayTimelineItems(transcript))).toContain("question");
+});

@@ -107,12 +107,12 @@ When a lead's task enters done, the system SHALL, without any agent tool call, s
 
 ### Requirement: A ready pull request is offered for merging
 
-When a lead's turn settles in the monitor stage, the thread has a UI, and the merge readiness check finds the task's pull request ready, the system SHALL show a question card "PR #<number> is ready. Merge it?" with the options "Merge" and "Not yet", without waiting for the answer and without the lead being told to ask. "Merge" SHALL add a displayed `merge-approved` message naming the pull request and start a turn with it; "Not yet" and closing the card SHALL do nothing.
+When a lead's turn settles in monitor with a UI and a ready pull request, the system SHALL show a question card whose title's first line is "PR #<number> is ready. Merge it?", with the options "Merge" and "Not yet", without waiting and without the lead being told to ask. "Merge" SHALL add a displayed `merge-approved` message naming the pull request and start a turn; "Not yet" and closing SHALL do nothing.
 
 #### Scenario: A ready monitor lead is offered the merge card
 
 - **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree in the monitor stage, the session holds the lead role, the context has a UI, a fake `gh` first on `PATH` prints a ready pull request numbered 21, and `agent_settled` is fired while the fake `select` never answers
-- **THEN** the `agent_settled` handler returns, and `select` was called once with the title "PR #21 is ready. Merge it?" and the options "Merge" and "Not yet"
+- **THEN** the `agent_settled` handler returns, and `select` was called once with a title whose first line is "PR #21 is ready. Merge it?" and the options "Merge" and "Not yet"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "a ready monitor lead is offered the merge card without waiting for the answer"`
 
 #### Scenario: No merge card when it does not apply
@@ -148,20 +148,20 @@ The system SHALL keep at most one merge card open per thread, SHALL close it una
 
 ### Requirement: A task can end without merging, as completed or closed
 
-The lead SHALL be able to move a task from any stage to done without a merged pull request by calling `set_stage` with `stage: "done"`, `outcome: "completed"` or `outcome: "closed"`, and a reason. No confirm card SHALL be shown. The task then records the outcome, the lead is named "[Done] <task>" for completed and "[Closed] <task>" for closed, the reply contains the reason, and the task-done signal is sent once.
+The lead SHALL be able to move a task from any stage to done without a merged pull request by calling `set_stage` with `stage: "done"`, `outcome: "completed"` or `outcome: "closed"`, and a reason. No confirm card SHALL be shown. The task then records the outcome and the reason in its task state, the lead is named "[Done] <task>" for completed and "[Closed] <task>" for closed, the reply contains the reason, and the task-done signal is sent once.
 
 #### Scenario: Completing a task moves it to Done without a card
 
 - **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree whose task state is in the build stage with task name "look into it", the session holds the lead role, a fake `gh` first on `PATH` reports that the branch has no pull request, the fake UI records every `confirm` call, and `set_stage` is called with `stage: "done"`, `outcome: "completed"` and `reason: "root cause found"`
 - **THEN** no `confirm` call was made
-- **AND** the saved task state has stage done and outcome completed, the session name is "[Done] look into it", the reply contains "root cause found", and the task-done signal was emitted exactly once with the lead's session id
+- **AND** the saved task state has stage done, outcome completed and reason "root cause found", the session name is "[Done] look into it", the reply contains "root cause found", and the task-done signal was emitted exactly once with the lead's session id
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "completing a task without merging moves it to done without a card"`
 
 #### Scenario: Closing a task moves it to Done without a card
 
 - **WHEN** the same setup is used with task name "drop it" and `set_stage` is called with `stage: "done"`, `outcome: "closed"` and `reason: "fixed elsewhere"`
 - **THEN** no `confirm` call was made
-- **AND** the saved task state has stage done and outcome closed, the session name is "[Closed] drop it", the reply contains "fixed elsewhere", and the task-done signal was emitted exactly once with the lead's session id
+- **AND** the saved task state has stage done, outcome closed and reason "fixed elsewhere", the session name is "[Closed] drop it", the reply contains "fixed elsewhere", and the task-done signal was emitted exactly once with the lead's session id
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "closing a task without merging moves it to done without a card"`
 
 #### Scenario: A closed pull request may be left behind

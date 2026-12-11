@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
-import { parseChange } from "./spec.ts";
+import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
+import { parseChange, specFiles, type Scenario } from "./spec.ts";
 import { planPath, taskDir } from "./state.ts";
 
 export interface GateResult {
@@ -18,16 +19,31 @@ export function changeDir(root: string, change: string): string {
   return join(root, "openspec", "changes", change);
 }
 
-/** Identifies the exact delta specs of a change, so a later edit to an approved spec is noticed. */
-export function specFingerprint(root: string, change: string): string {
-  const dir = changeDir(root, change);
+/** Identifies every delta spec file of a change folder, so a later edit to an approved spec is noticed. */
+export function folderFingerprint(dir: string): string {
   const hash = createHash("sha256");
-  const files = [...new Set(parseChange(dir).requirements.map((r) => r.file))].sort();
-  for (const file of files) {
-    const text = readFileSync(join(dir, file), "utf8").replace(/\s+/g, " ").trim();
-    hash.update(`${file}\n${text}\n`);
+  for (const path of specFiles(join(dir, "specs")).sort()) {
+    const text = readFileSync(path, "utf8").replace(/\s+/g, " ").trim();
+    hash.update(`${relative(dir, path)}\n${text}\n`);
   }
   return hash.digest("hex");
+}
+
+export function specFingerprint(root: string, change: string): string {
+  return folderFingerprint(changeDir(root, change));
+}
+
+/** The live change folder, or the newest archived one once `openspec archive` moved it. */
+export function findChangeDir(root: string, change: string): string | undefined {
+  const live = changeDir(root, change);
+  if (existsSync(live)) return live;
+  const archive = join(root, "openspec", "changes", "archive");
+  if (!existsSync(archive)) return undefined;
+  const found = readdirSync(archive)
+    .filter((name) => /^\d{4}-\d{2}-\d{2}-/.test(name) && name.slice(11) === change)
+    .sort()
+    .pop();
+  return found ? join(archive, found) : undefined;
 }
 
 function prDraft(stdout: string): boolean | undefined {
@@ -133,6 +149,44 @@ export async function pushedState(root: string, exec: Exec): Promise<GateResult>
   return result(failures);
 }
 
+/**
+ * Runs each distinct check command once and returns one failure per failing scenario. A command
+ * that passed on the same code is skipped, and a run on clean code is recorded in the ledger.
+ */
+export async function runChecks(
+  root: string,
+  scenarios: Scenario[],
+  exec: Exec,
+): Promise<string[]> {
+  const failures: string[] = [];
+  const seen = new Map<string, ExecResult>();
+  for (const s of scenarios) {
+    if (!s.verifiedBy) {
+      failures.push(`${s.file}:${s.line} scenario "${s.name}" has no check.`);
+      continue;
+    }
+    let run = seen.get(s.verifiedBy);
+    if (!run) {
+      const before = await codeState(root, exec);
+      if (before && (await passedOnSameCode(root, s.verifiedBy, before.tree, exec))) {
+        run = { code: 0, stdout: "", stderr: "" };
+      } else {
+        run = await exec("bash", ["-lc", s.verifiedBy], { cwd: root, timeoutMs: 30 * 60 * 1000 });
+        const after = before ? await codeState(root, exec) : undefined;
+        if (before && after && after.tree === before.tree)
+          recordRun(root, { command: s.verifiedBy, exitCode: run.code, tree: before.tree });
+      }
+      seen.set(s.verifiedBy, run);
+    }
+    if (run.code !== 0) {
+      failures.push(
+        `Scenario "${s.name}" fails: \`${s.verifiedBy}\` exited ${run.code}.\n${tail(run)}`,
+      );
+    }
+  }
+  return failures;
+}
+
 /** Build is finished when everything is pushed and every scenario's check passes when run now. */
 export async function buildToPr(
   root: string,
@@ -152,23 +206,7 @@ export async function buildToPr(
       "The change's specs changed after the design was approved. Go back to design (set_stage design) and get the changed spec approved again.",
     );
   }
-  const seen = new Map<string, ExecResult>();
-  for (const s of scenarios) {
-    if (!s.verifiedBy) {
-      failures.push(`${s.file}:${s.line} scenario "${s.name}" has no check.`);
-      continue;
-    }
-    let run = seen.get(s.verifiedBy);
-    if (!run) {
-      run = await exec("bash", ["-lc", s.verifiedBy], { cwd: root, timeoutMs: 30 * 60 * 1000 });
-      seen.set(s.verifiedBy, run);
-    }
-    if (run.code !== 0) {
-      failures.push(
-        `Scenario "${s.name}" fails: \`${s.verifiedBy}\` exited ${run.code}.\n${tail(run)}`,
-      );
-    }
-  }
+  failures.push(...(await runChecks(root, scenarios, exec)));
   return result(failures);
 }
 
@@ -188,8 +226,15 @@ export async function reviewEntry(root: string, exec: Exec): Promise<GateResult>
   return result(failures);
 }
 
-/** Monitor needs a clear review, everything pushed and a pull request that is marked ready. */
-export async function monitorEntry(root: string, exec: Exec): Promise<GateResult> {
+/**
+ * Monitor needs a clear review, everything pushed and a pull request that is marked ready. For a
+ * Spec task it also needs the approved specs and every scenario check passing on the final code.
+ */
+export async function monitorEntry(
+  root: string,
+  exec: Exec,
+  spec?: { change: string; approvedSpec?: string },
+): Promise<GateResult> {
   const failures = [...reviewClear(root).failures, ...(await pushedState(root, exec)).failures];
   const pr = await exec("gh", ["pr", "view", "--json", "isDraft"], { cwd: root });
   const draft = pr.code === 0 ? prDraft(pr.stdout) : undefined;
@@ -199,6 +244,26 @@ export async function monitorEntry(root: string, exec: Exec): Promise<GateResult
     );
   } else if (draft) {
     failures.push("The pull request is still a draft. Run: gh pr ready");
+  }
+  if (spec) {
+    const dir = findChangeDir(root, spec.change);
+    if (!dir) {
+      failures.push(
+        `The change ${spec.change} was not found in openspec/changes/ or its archive, so its specs and checks cannot be read.`,
+      );
+    } else {
+      if (spec.approvedSpec !== undefined && folderFingerprint(dir) !== spec.approvedSpec)
+        failures.push(
+          "The change's specs differ from the ones the user approved. Have the designer write the intended text, then call amend_contract.",
+        );
+      failures.push(
+        ...(await runChecks(
+          root,
+          parseChange(dir).requirements.flatMap((r) => r.scenarios),
+          exec,
+        )),
+      );
+    }
   }
   return result(failures);
 }

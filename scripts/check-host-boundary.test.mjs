@@ -82,3 +82,35 @@ test("package source cannot reach the desktop host", () => {
     /Package source cannot depend on app implementation/,
   );
 });
+
+const rawWriters = {
+  "apps/desktop/electron/persistence/ui-state-file.ts":
+    "export async function writePersistedUiState() {}",
+  "apps/desktop/electron/persistence/orchestration-child-store.ts":
+    "export class OrchestrationChildStore {}",
+};
+for (const [name, form] of [
+  ["ui-state-file", 'import { writePersistedUiState } from "./persistence/ui-state-file";'],
+  [
+    "orchestration-child-store",
+    'import type { OrchestrationChildStore } from "./persistence/orchestration-child-store";',
+  ],
+  ["orchestration-child-store", 'void import("./persistence/orchestration-child-store");'],
+]) {
+  test(`only the UI state owner may import ${name}: ${form}`, () => {
+    assert.match(
+      fixture(form, rawWriters)[0] ?? "",
+      /Only the UI state owner \(persistence\/ui-state-persistence\.ts\) may import/,
+    );
+    assert.deepEqual(
+      fixture("export {};", {
+        ...rawWriters,
+        "apps/desktop/electron/persistence/ui-state-persistence.ts": form.replaceAll(
+          "./persistence/",
+          "./",
+        ),
+      }),
+      [],
+    );
+  });
+}

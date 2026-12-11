@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:52:13Z'
+updated_date: '2026-12-11T13:18:12Z'
 labels:
   - lifecycle
   - plugin
@@ -27,3 +28,15 @@ Why: review note on PR #12 (change drop-verifier-role, 2026-12-06). specFingerpr
 - [ ] #2 Blank lines, trailing spaces and line wrapping outside backtick spans still do not change it
 - [ ] #3 Named tests in plugins/lifecycle/test/gates.test.ts cover both
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-11T13:18:12Z
+
+---
+
+Also raised in the PR #88 review (TASK-305.1), `plugins/lifecycle/src/gates.ts:27`: with `amend_contract`, a Verified by command changed only in whitespace (for example a meaning change like `exit 1` -> `exit  0` spacing variants) gets "nothing to amend", so it is not shown to the user or re-checked at once. The monitor gate still runs it on the final code.
+
+---
+<!-- COMMENTS:END -->

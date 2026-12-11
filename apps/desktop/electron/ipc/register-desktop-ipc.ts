@@ -57,6 +57,7 @@ import {
   expectNavigateSessionTreeOptions,
   expectNonEmptyString,
   expectNotificationPreferences,
+  expectTurnSlotSettings,
   expectOptionalDeliverOptions,
   expectOptionalString,
   expectOptionalThinkingLevel,
@@ -112,6 +113,7 @@ type WorkspaceOwner = Pick<
 type ConversationOwner = Pick<
   DesktopAppStore,
   | "reorderPinnedSessions"
+  | "resumeThreadTurn"
   | "selectSession"
   | "renameSession"
   | "archiveSession"
@@ -147,6 +149,17 @@ type OrchestrationOwner = Pick<
   "sendChildThreadFollowUp" | "setChildSupervisionLoop"
 >;
 
+type ScriptRunsOwner = Pick<
+  DesktopAppStore,
+  | "listProjectScripts"
+  | "startScriptRun"
+  | "stopScriptRun"
+  | "setScriptRunArchived"
+  | "selectScriptRun"
+  | "setProjectScriptPinned"
+  | "getScriptRunOutput"
+>;
+
 type ScheduledTaskOwner = Pick<
   DesktopAppStore,
   | "createScheduledTask"
@@ -178,6 +191,7 @@ type SettingsOwner = Pick<
   | "setBundledMcpServerEnabled"
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
+  | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
   | "getSkillFilePath"
@@ -198,6 +212,7 @@ export interface DesktopIpcOwners {
   readonly conversation: ConversationOwner;
   readonly orchestration: OrchestrationOwner;
   readonly scheduledTasks: ScheduledTaskOwner;
+  readonly scriptRuns: ScriptRunsOwner;
   readonly settings: SettingsOwner;
   readonly mcp: McpOwner;
   readonly mcpCards: McpCardOwner;
@@ -366,6 +381,12 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.selectedTranscriptRequest, (event) =>
     owners.state.getSelectedTranscriptForView(windows.viewForSender(event.sender)),
   );
+  ipcMain.on(desktopIpc.stateResend, (event, afterSeq: unknown) => {
+    if (typeof afterSeq !== "number" || !Number.isSafeInteger(afterSeq) || afterSeq < 1) {
+      return;
+    }
+    windows.resendState(event.sender, afterSeq);
+  });
   ipcMain.on(desktopIpc.selectedTranscriptResend, (event) => {
     windows.resendSelectedTranscript(event.sender);
   });
@@ -469,6 +490,51 @@ export function registerDesktopIpc({
     const pinned = expectBoolean(rawPinned, "pinned");
     // Pin metadata has an explicit target and must not wait for an active prompt to finish.
     return immediate(event, () => owners.conversation.setSessionPinned(target, pinned));
+  });
+  ipcMain.handle(desktopIpc.listProjectScripts, (event, rawWorkspaceId: unknown) => {
+    windows.windowForSender(event.sender);
+    return owners.scriptRuns.listProjectScripts(
+      expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+    );
+  });
+  ipcMain.handle(
+    desktopIpc.startScriptRun,
+    (event, rawWorkspaceId: unknown, rawScriptId: unknown) => {
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const scriptId = expectNonEmptyString(rawScriptId, "scriptId");
+      return immediate(event, () => owners.scriptRuns.startScriptRun(workspaceId, scriptId));
+    },
+  );
+  ipcMain.handle(desktopIpc.stopScriptRun, (event, rawRunId: unknown) => {
+    const runId = expectNonEmptyString(rawRunId, "runId");
+    return immediate(event, () => owners.scriptRuns.stopScriptRun(runId));
+  });
+  ipcMain.handle(
+    desktopIpc.setScriptRunArchived,
+    (event, rawRunId: unknown, rawArchived: unknown) => {
+      const runId = expectNonEmptyString(rawRunId, "runId");
+      const archived = expectBoolean(rawArchived, "archived");
+      return immediate(event, () => owners.scriptRuns.setScriptRunArchived(runId, archived));
+    },
+  );
+  ipcMain.handle(desktopIpc.selectScriptRun, (event, rawRunId: unknown) => {
+    const runId = expectNonEmptyString(rawRunId, "runId");
+    return run(event, () => owners.scriptRuns.selectScriptRun(runId));
+  });
+  ipcMain.handle(
+    desktopIpc.setProjectScriptPinned,
+    (event, rawWorkspaceId: unknown, rawScriptId: unknown, rawPinned: unknown) => {
+      windows.windowForSender(event.sender);
+      return owners.scriptRuns.setProjectScriptPinned(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectNonEmptyString(rawScriptId, "scriptId"),
+        expectBoolean(rawPinned, "pinned"),
+      );
+    },
+  );
+  ipcMain.handle(desktopIpc.getScriptRunOutput, (event, rawRunId: unknown) => {
+    windows.windowForSender(event.sender);
+    return owners.scriptRuns.getScriptRunOutput(expectNonEmptyString(rawRunId, "runId"));
   });
   ipcMain.handle(desktopIpc.setActiveView, (event, rawView: unknown) => {
     const view = expectAppView(rawView);
@@ -782,6 +848,13 @@ export function registerDesktopIpc({
       owners.settings.setNotificationPreferences(expectNotificationPreferences(rawPreferences)),
     ),
   );
+  ipcMain.handle(desktopIpc.setTurnSlotSettings, (event, rawSettings: unknown) =>
+    run(event, () => owners.settings.setTurnSlotSettings(expectTurnSlotSettings(rawSettings))),
+  );
+  ipcMain.handle(desktopIpc.resumeThreadTurn, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.resumeThreadTurn(target));
+  });
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),
