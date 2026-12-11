@@ -1,3 +1,18 @@
+55fee258bc276ccf004edd85441922a3fddf026b
+
+PR #99: Offer a backlog task when work has none
+
+Second pass, round 1: 22461ac40f75b00d12e9ea279ad51d91d84627f4. All 6 blockers fixed; no new findings. Repeated the inline `node --input-type=module` probe: the full heading renders on one line, `TASK-77` survives the stale call, and a retry reaches design without a second card (exit 0). The changed checks now assert the first design write and card, the dismissal instructions and card, successful closure under a fake no-PR response, and different backlog locations for the primary and worktree fixtures. No gate checks rerun.
+
+- [x] BLOCKING: plugins/lifecycle/extensions/lifecycle.ts:1158 The new card can erase a backlog link saved while it is open. Ran an inline `node --input-type=module` probe with two lifecycle sessions in one scratch worktree: B successfully recorded `TASK-77` while A's card was open; A chose Continue, moved to design, and dropped `TASK-77` from state (exit 1). Recheck the backlog link after the card resolves instead of writing `next` from the stale snapshot.
+- [x] BLOCKING: plugins/lifecycle/extensions/lifecycle.ts:1159 The heading interpolates a task name without flattening line breaks, so the first line no longer matches the specified title for an accepted multiline name. The same `node --input-type=module` probe passed `Fix check\nfirst run` as `task_name`; the renderer's `splitQuestionTitle` returned `File a backlog task for "Fix check` as its heading. Use `questionTitle` to keep the full title on one line.
+- [x] BLOCKING: plugins/lifecycle/test/backlog-offer.test.ts:124 The decline check does not verify that the first card was shown on the first call or that the first call wrote `stage: "design"`. If that call writes the decline but leaves discuss and prints the success reply, the next call to discuss is a no-op and the final design call can still pass. Assert one card and persisted design before returning to discuss. Reasoned from the assertions; no reproduction run.
+- [x] BLOCKING: plugins/lifecycle/test/backlog-offer.test.ts:135 The closed-card test never asserts that `select` was called, and `/following|wait/` passes even if the reply only contains `wait` without saying to act on a following reply. Verify the card was shown and that both parts of the instruction are present. Reasoned from the stub and assertions; no reproduction run.
+- [x] BLOCKING: plugins/lifecycle/test/backlog-offer.test.ts:156 The closing case only checks for zero cards, but its no-remote fixture never reaches a successful close. Ran `gh pr view --json state` in an equivalent scratch worktree: it exits 1 with `no git remotes found`, which `closable` rejects. Give the fixture a deterministic passing close gate and assert the stage actually becomes done.
+- [x] BLOCKING: plugins/lifecycle/test/backlog-offer.test.ts:161 The fixture gives the primary checkout and the task worktree identical backlog presence, so substituting `hasBacklog(root)` for `hasBacklog(place.checkout.primary)` would pass every check, including the no-backlog scenario whose WHEN specifically names the primary checkout. Put a backlog only in the task worktree for the no-backlog case, or otherwise make the two locations differ. Reasoned from the fixture; no reproduction run.
+
+Previous review history:
+
 b3261869475542b87457c4f4fac1903de8b5f013
 
 PR #58: Model icon alignment
