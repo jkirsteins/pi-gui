@@ -61,6 +61,14 @@ When the user opens another thread or project, the draft typed in the open threa
 - **AND** after release, the composer shows "saved alpha draft", the composer area is no longer busy, and main's draft is "saved alpha draft"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a click back to the open thread keeps the composer busy until main settles"`
 
+#### Scenario: A failed click back to the open thread restores its draft
+
+- **WHEN** a project has the threads "Draft Alpha" and "Draft Bravo", main has saved the draft "saved alpha draft" for Draft Alpha, Draft Alpha is open, the select-thread handler is held and set to fail with "forced thread failure", the user clicks Draft Bravo and then Draft Alpha in the sidebar, and the handler is released
+- **THEN** while the handler was held, the composer was empty and the composer area had `aria-busy="true"`
+- **AND** after release, an alert containing "forced thread failure" is shown, the header title is "Draft Alpha", and main's thread is Draft Alpha
+- **AND** the composer shows "saved alpha draft", the composer area is no longer busy, and main's draft is "saved alpha draft"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a failed click back to the open thread restores its draft"`
+
 ### Requirement: A project click selects the project at once
 
 When the user selects a project from its sidebar folder row or from the command palette, the window SHALL at once mark that project's folder row as active and show the project in the top bar, before main answers. The window SHALL still send the selection to main.
