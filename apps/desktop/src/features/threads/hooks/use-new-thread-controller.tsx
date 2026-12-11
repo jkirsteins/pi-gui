@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type Dispatch,
   type DragEvent,
   type KeyboardEvent,
   type SetStateAction,
@@ -27,7 +26,8 @@ import {
   dismissAction,
   logUnexpectedActionError,
   usePendingKeys,
-  type RunStateAction,
+  useStateActionRunner,
+  type StateActionDeps,
 } from "../../../app/actions/use-desktop-actions";
 import type { SwitchView } from "../../../app/actions/view-switch";
 import {
@@ -49,7 +49,8 @@ import { showsTaskKindChoice, type TaskKind } from "../task-kind-choice";
 interface UseNewThreadControllerParams {
   readonly api: PiDesktopApi | undefined;
   readonly snapshot: DesktopAppState | null;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
+  /** The app's state and optimistic updates, for the start action's runner. */
+  readonly desktop: StateActionDeps;
   readonly rootWorkspace: WorkspaceRecord | undefined;
   readonly rootWorkspaceOptions: readonly WorkspaceRecord[];
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
@@ -57,15 +58,13 @@ interface UseNewThreadControllerParams {
   readonly openSettings: (workspaceId?: string, section?: SettingsSection) => void;
   readonly switchView: SwitchView;
   readonly flushComposerDraft: () => void;
-  readonly runStateAction: RunStateAction;
 }
 
 export function useNewThreadController(params: UseNewThreadControllerParams) {
   const {
     api,
     snapshot,
-    setSnapshot,
-    runStateAction,
+    desktop,
     rootWorkspace,
     rootWorkspaceOptions,
     visibleWorkspaces,
@@ -74,6 +73,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     switchView,
     flushComposerDraft,
   } = params;
+  const setSnapshot = desktop.setSnapshot;
+  const runStateAction = useStateActionRunner(desktop);
 
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState("");
   const [rootWorkspaceId, setRootWorkspaceId] = useState("");
@@ -495,11 +496,15 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
 
   const startKey = newThreadStartKey(surfaceGenerationRef.current);
   const starting = usePendingKeys([startKey]).has(startKey);
+  const submitControls = useMemo(
+    () => ({ onSubmit: startThread, starting }),
+    [startThread, starting],
+  );
 
   return useMemo(
     () => ({
       composerRef,
-      starting,
+      submitControls,
       workspace,
       runtime,
       rootWorkspaceId,
@@ -534,7 +539,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setComposerError,
     }),
     [
-      starting,
+      submitControls,
       workspace,
       runtime,
       rootWorkspaceId,
