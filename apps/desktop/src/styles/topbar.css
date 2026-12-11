@@ -4,6 +4,7 @@
  * ========================================================================== */
 
 .topbar {
+  position: relative;
   -webkit-app-region: drag;
   height: 48px;
   min-width: 0;

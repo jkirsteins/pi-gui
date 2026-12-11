@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -50,6 +51,8 @@ type OpenThreadMenu =
 export interface ThreadMenuState {
   readonly platform: NodeJS.Platform;
   readonly openMenu: OpenThreadMenu | null;
+  /** The thread of the open sidebar menu has a scheduled task. A data field so that memoized rows see the change and the open menu shows the right action. */
+  readonly openMenuHasScheduledTask: boolean;
   readonly renameSessionId: string | null;
   readonly renameDraft: string;
   readonly setRenameDraft: Dispatch<SetStateAction<string>>;
@@ -186,9 +189,13 @@ export function useThreadActions({
     },
   };
 
-  return {
+  const openMenuHasScheduledTask =
+    openMenu?.surface === "sidebar" &&
+    Boolean(nonCompletedBindingForSession(scheduledTasks, openMenu.sessionId));
+  const current: ThreadMenuState = {
     platform,
     openMenu,
+    openMenuHasScheduledTask,
     renameSessionId,
     renameDraft,
     setRenameDraft,
@@ -234,4 +241,28 @@ export function useThreadActions({
     restore,
     setPinned,
   };
+  const latest = useRef(current);
+  latest.current = current;
+  // Rows keep this object until a menu or rename changes; its functions call the latest ones.
+  return useMemo<ThreadMenuState>(
+    () => ({
+      platform,
+      openMenu,
+      openMenuHasScheduledTask,
+      renameSessionId,
+      renameDraft,
+      setRenameDraft,
+      menuWrapRef,
+      renamePanelRef,
+      openSidebarMenu: (sessionId) => latest.current.openSidebarMenu(sessionId),
+      toggleHeaderMenu: () => latest.current.toggleHeaderMenu(),
+      submitRename: (subject) => latest.current.submitRename(subject),
+      cancelRename: () => latest.current.cancelRename(),
+      actionsFor: (subject) => latest.current.actionsFor(subject),
+      archive: (target) => latest.current.archive(target),
+      restore: (target) => latest.current.restore(target),
+      setPinned: (target, pinned) => latest.current.setPinned(target, pinned),
+    }),
+    [platform, openMenu, openMenuHasScheduledTask, renameSessionId, renameDraft],
+  );
 }

@@ -1,4 +1,5 @@
 import type {
+  AppView,
   DesktopAppState,
   SessionRecord,
   WorkspaceRecord,
@@ -77,4 +78,8 @@ export function pinSessionPatch(target: WorkspaceSessionTarget, pinned: boolean)
 
 export function renameWorkspacePatch(workspaceId: string, name: string): StatePatch {
   return patchWorkspace(workspaceId, (workspace) => ({ ...workspace, name }));
+}
+
+export function activeViewPatch(view: AppView): StatePatch {
+  return (state) => (state.activeView === view ? state : { ...state, activeView: view });
 }

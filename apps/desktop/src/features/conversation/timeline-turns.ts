@@ -7,8 +7,12 @@ import type {
 
 const MIN_WORKED_DURATION_MS = 1_000;
 
-function isUserMessage(item: TimelineTranscriptItem | undefined): boolean {
-  return item?.kind === "message" && item.role === "user";
+/** A turn starts at a user message, or at a message another thread sent. */
+function startsTurn(item: TimelineTranscriptItem | undefined): boolean {
+  return (
+    (item?.kind === "message" && item.role === "user") ||
+    (item?.kind === "custom" && item.threadMessage !== undefined)
+  );
 }
 
 /**
@@ -31,26 +35,34 @@ function isUserMessage(item: TimelineTranscriptItem | undefined): boolean {
  * where the newest output appears.
  */
 export function buildDisplayTimelineItems(
-  transcript: readonly TimelineTranscriptItem[],
+  fullTranscript: readonly TimelineTranscriptItem[],
   options: {
     readonly lastTurnRunning?: boolean;
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
+    /** Questions whose card is still open in this render; their record waits for the card. */
+    readonly openQuestionIds?: ReadonlySet<string>;
   } = {},
 ): readonly DisplayTimelineItem[] {
+  // A question with no outcome, or whose card is still open, is drawn as the live card only.
+  const hidden = (item: TimelineTranscriptItem) =>
+    item.kind === "question" && (!item.outcome || options.openQuestionIds?.has(item.requestId));
+  const transcript = fullTranscript.some(hidden)
+    ? fullTranscript.filter((item) => !hidden(item))
+    : fullTranscript;
   // Marker to emit immediately before the transcript item at that index.
   // Index `transcript.length` means "after the last item".
   const markersBefore = new Map<number, TimelineTurnMarker>();
 
   for (let start = 0; start < transcript.length; start += 1) {
     const prompt = transcript[start];
-    if (!prompt || !isUserMessage(prompt)) {
+    if (!prompt || !startsTurn(prompt)) {
       continue;
     }
 
     let end = start + 1;
-    while (end < transcript.length && !isUserMessage(transcript[end])) {
+    while (end < transcript.length && !startsTurn(transcript[end])) {
       end += 1;
     }
     if (end === transcript.length && options.lastTurnRunning) {
@@ -78,6 +90,7 @@ export function buildDisplayTimelineItems(
       if (
         item.kind === "custom" ||
         item.kind === "card" ||
+        item.kind === "question" ||
         item.kind === "shell" ||
         item.kind === "mcp-card"
       ) {
@@ -156,6 +169,7 @@ function turnChangeCardPositions(
     if (
       item?.kind === "custom" ||
       item?.kind === "card" ||
+      item?.kind === "question" ||
       item?.kind === "shell" ||
       item?.kind === "mcp-card"
     ) {

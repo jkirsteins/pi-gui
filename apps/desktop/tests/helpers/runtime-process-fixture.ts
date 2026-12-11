@@ -60,9 +60,20 @@ export default function fixture(pi) {
     while (!existsSync(go)) await new Promise((resolve) => setTimeout(resolve, 20));
     process.abort();
   });
+  // While the file hold-runtime exists, this process's event loop is blocked, so main's calls wait.
   tool("pick_color", {}, async (_params, ctx) => {
-    const answer = await ctx.ui.select("Pick a color", ["red", "blue"]);
-    return text(String(answer));
+    const hold = dir && join(dir, "hold-runtime");
+    const timer = setInterval(() => {
+      if (!hold || !existsSync(hold)) return;
+      record("holds.log", "hold " + process.pid);
+      while (existsSync(hold)) { /* busy */ }
+    }, 20);
+    try {
+      const answer = await ctx.ui.select("Pick a color", ["red", "blue"]);
+      return text(String(answer));
+    } finally {
+      clearInterval(timer);
+    }
   });
   tool("set_env", { name: { type: "string" }, value: { type: "string" } }, ({ name, value }) => {
     process.env[name] = value;

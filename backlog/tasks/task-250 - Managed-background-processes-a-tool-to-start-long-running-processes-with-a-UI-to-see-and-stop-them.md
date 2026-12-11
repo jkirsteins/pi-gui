@@ -6,13 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-08T17:29:43Z'
-updated_date: '2026-12-08T19:50:24Z'
+updated_date: '2026-12-09T20:29:21Z'
 labels:
   - desktop
   - runtime
   - ux
   - tools
-dependencies: []
+dependencies:
+  - TASK-283
 references:
   - https://github.com/jkirsteins/pi-gui/pull/49
   - apps/desktop/electron/runtime/runtime-families.ts
@@ -48,4 +49,6 @@ Until this lands, a background process started with `&` dies about 60 s after it
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-08: TASK-147 dropped the 60 s idle stop. A family's pi process now lives until its task is archived or done, or the app quits, so background processes started with `&` survive while their task is open. This task is still useful for visibility and explicit stop, but no longer urgent for dev servers.
+
+2026-12-09: TASK-283 (project actions, user-run scripts) builds the run owner, run records, sidebar run rows nested under the project, and the main-area run view, all outside the pi runtime processes. This task should reuse them: an agent-started process is the same run object with "started by <thread>" in its header, so this task mainly adds the agent tool. Consider TASK-283 a prerequisite.
 <!-- SECTION:NOTES:END -->

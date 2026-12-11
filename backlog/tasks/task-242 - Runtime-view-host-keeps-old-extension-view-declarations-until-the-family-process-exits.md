@@ -14,6 +14,7 @@ dependencies: []
 references:
   - packages/pi-sdk-driver/src/process/runtime-view-host.ts
   - https://github.com/jkirsteins/pi-gui/pull/49
+parent_task_id: TASK-281
 priority: low
 type: bug
 ordinal: 249000

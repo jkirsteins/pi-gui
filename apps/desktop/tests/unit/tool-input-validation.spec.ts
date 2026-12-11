@@ -58,6 +58,7 @@ function recordingTools() {
     muteNotifications: () => undefined,
     archiveTask: async () => undefined,
     standDownTask: async () => undefined,
+    pullRequests: async () => undefined,
     createChildThread: async (_ctx, input) => (calls.createChildThread.push(input.prompt), done),
     listThreads: async (_ctx, input) => (calls.listThreads.push(input), done),
     readThread: async (_ctx, threadId) => (calls.readThread.push(threadId), done),

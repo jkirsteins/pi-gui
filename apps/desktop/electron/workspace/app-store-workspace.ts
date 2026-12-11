@@ -33,6 +33,7 @@ import type { ResolvedExtensionFlags } from "./extension-flags";
 export interface WorkspaceStateView {
   readonly selectedWorkspaceId?: string;
   readonly selectedSessionId?: string;
+  readonly activeView?: DesktopAppState["activeView"];
   readonly workspaces: DesktopAppState["workspaces"];
   readonly childThreadLinks?: DesktopAppState["childThreadLinks"];
 }
@@ -134,6 +135,8 @@ export interface WorkspaceOwner {
   archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   /** Archives every thread `lead` started, children first, leaving `lead` and the selection alone. */
   archiveDescendants(lead: WorkspaceSessionTarget): Promise<void>;
+  /** Archives a finished lead's workers, then the lead only if it is idle. Never stops a run; throws on failure. */
+  archiveFinishedLead(lead: SessionRef): Promise<void>;
   /** Archives only if the driver confirms nothing is in flight; throws instead of reporting. */
   archiveIdleSession(sessionRef: SessionRef): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
@@ -142,6 +145,12 @@ export interface WorkspaceOwner {
   createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
+  startWorktreeThread: (input: {
+    readonly rootWorkspaceId: string;
+    readonly title: string;
+    readonly startPoint: string;
+    readonly appFlags?: ExtensionFlagValues;
+  }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
   syncAndListWorktrees(
@@ -163,6 +172,10 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     renameSession: (target, title) => renameSession(store, target, title),
     archiveSession: (target) => archiveSession(store, target),
     archiveDescendants: (lead) => archiveDescendants(store, lead),
+    archiveFinishedLead: async (lead) => {
+      await archiveDescendants(store, lead);
+      await archiveIdleSession(store, lead);
+    },
     archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),
@@ -170,6 +183,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
+    startWorktreeThread: (input) => worktree.startWorktreeThread(store, input),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
     syncAndListWorktrees: (workspaces) =>
@@ -371,14 +385,17 @@ async function archiveSession(
     const rootWorkspaceId = targetWorkspace?.rootWorkspaceId ?? target.workspaceId;
     // A thread that started others is a finished task: go back to the New thread screen.
     // A thread on its own keeps the usual behaviour of moving to the next thread.
-    return store.refreshState(
+    const selection =
       children.length > 0
         ? selectionAfterArchivingFamily(
             store.workspaceState(),
             [target, ...children],
             rootWorkspaceId,
           )
-        : selectionAfterArchiving(store.workspaceState(), target),
+        : selectionAfterArchiving(store.workspaceState(), target);
+    // Archiving from the sidebar while the New thread screen is shown leaves that screen up.
+    return store.refreshState(
+      before.activeView === "new-thread" ? { ...selection, activeView: "new-thread" } : selection,
     );
   });
 }
