@@ -267,6 +267,13 @@ test("a child started over the limit waits visibly and starts when a slot frees"
         { timeout: 30_000 },
       )
       .toBe(1);
+    // Every notice delivery the app has begun is over, including the turn each one starts.
+    await rig.harness.electronApp.evaluate(async () => {
+      const hooks = (
+        globalThis as { __PI_APP_TEST_HOOKS?: { childNoticesSettled?: () => Promise<void> } }
+      ).__PI_APP_TEST_HOOKS;
+      await hooks?.childNoticesSettled?.();
+    });
     // A notice is sent only while the child's marker is set, so none can follow once it is clear
     // and A has finished the turn the notice started.
     await expect

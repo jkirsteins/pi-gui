@@ -180,6 +180,8 @@ export interface OrchestrationOwner {
    * report: the parent asked for it, or is being archived or finished with it.
    */
   dropChildNotice(childRef: SessionRef): Promise<void>;
+  /** Test hook: resolves when every completion notice delivery that has begun is over. */
+  childNoticesSettled(): Promise<void>;
   sendChildThreadFollowUp(input: SendChildThreadFollowUpInput): Promise<DesktopAppState>;
   setChildSupervisionLoopGate(input: SetChildSupervisionLoopInput): Promise<DesktopAppState>;
   hydrateOrchestrationChildren(): Promise<void>;
@@ -226,6 +228,7 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     reportInterruptedChildRuns: () => reportInterruptedChildRuns(store),
     cancelChildRunsForParent: (parentRef) => cancelChildRunsForParent(store, parentRef),
     dropChildNotice: (childRef) => dropChildNotice(store, childRef),
+    childNoticesSettled,
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
     setChildSupervisionLoopGate: (input) => setChildSupervisionLoopGate(store, input),
     hydrateOrchestrationChildren: () =>
@@ -1352,7 +1355,27 @@ function newestReply(
  * Clears the marker and saves before delivering, so a crash between the two loses one notice
  * instead of sending it twice. A parent that is archived or gone gets nothing.
  */
-async function sendChildNotice(
+/** Every notice delivery the app has begun and not finished. */
+const noticeDeliveries = new Set<Promise<void>>();
+
+function sendChildNotice(
+  store: OrchestrationOwnerHost,
+  childThreadId: string,
+  decideStatus: (child: OrchestrationChildThread) => Promise<ChildRunStatus>,
+): Promise<void> {
+  const delivery = deliverChildNotice(store, childThreadId, decideStatus).finally(() => {
+    noticeDeliveries.delete(delivery);
+  });
+  noticeDeliveries.add(delivery);
+  return delivery;
+}
+
+/** Resolves when no notice delivery that has begun is still running. */
+async function childNoticesSettled(): Promise<void> {
+  while (noticeDeliveries.size > 0) await Promise.allSettled([...noticeDeliveries]);
+}
+
+async function deliverChildNotice(
   store: OrchestrationOwnerHost,
   childThreadId: string,
   decideStatus: (child: OrchestrationChildThread) => Promise<ChildRunStatus>,

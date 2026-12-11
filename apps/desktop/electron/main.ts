@@ -1320,6 +1320,7 @@ app
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
           runtimeProcesses: () => store.runtimeProcesses(),
           feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
           sessionEventsReceived: (sessionRef: SessionRef) =>

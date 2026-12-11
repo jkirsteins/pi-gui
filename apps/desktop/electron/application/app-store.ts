@@ -5583,6 +5583,11 @@ export class DesktopAppStore {
   private sessionEventHold: Promise<void> = Promise.resolve();
 
   /** Test mode: how many events reached the store's listener for a thread. */
+  /** Test hook: resolves when every completion notice delivery that has begun is over. */
+  childNoticesSettled(): Promise<void> {
+    return this.orchestrationOwner.childNoticesSettled();
+  }
+
   sessionEventsReceivedForTest(sessionRef: SessionRef): number {
     return this.sessionEventsReceived.get(sessionKey(sessionRef)) ?? 0;
   }
