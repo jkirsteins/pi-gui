@@ -18,7 +18,7 @@ All core commands below build first through `test:e2e:runner`. Run `pnpm install
 
 ## 4. Multiple windows
 
-- [ ] 4.1 Add "a view switch in one window leaves the other window's view" to `apps/desktop/tests/core/multi-window.spec.ts`, using its `openWindowViaShortcut` helper and the held view channel. Verify it passes, and that the rest of `multi-window.spec.ts` still passes.
+- [x] 4.1 Add "a view switch in one window leaves the other window's view" to `apps/desktop/tests/core/multi-window.spec.ts`, using its `openWindowViaShortcut` helper and the held view channel. Verify it passes, and that the rest of `multi-window.spec.ts` still passes.
 
 ## 5. Integration
 
