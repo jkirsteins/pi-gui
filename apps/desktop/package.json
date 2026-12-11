@@ -8,7 +8,8 @@
   "homepage": "https://github.com/minghinmatthewlam/pi-gui",
   "main": "out/main/main.js",
   "scripts": {
-    "build:deps": "pnpm --dir ../.. --filter @pi-gui/session-driver --filter @pi-gui/pi-sdk-driver --filter @pi-gui/extension-ui --filter @pi-gui/catalogs run build",
+    "build:deps": "pnpm --dir ../.. --filter @pi-gui/session-driver --filter @pi-gui/pi-sdk-driver --filter @pi-gui/extension-ui --filter @pi-gui/catalogs run build && pnpm run build:bundled-tools",
+    "build:bundled-tools": "pnpm --dir bundled-tools install --ignore-workspace --frozen-lockfile",
     "build:notification-helper": "node scripts/build-notification-status-helper.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "pnpm run build:deps && pnpm run build:notification-helper && electron-vite build",
@@ -91,6 +92,7 @@
     "test:core:auth-contract": "pnpm build && cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/real-auth-contract.spec.ts",
     "test:prod:packaged-smoke": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-smoke.spec.ts",
     "test:prod:packaged-mcp-status": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-mcp-status.spec.ts",
+    "test:prod:packaged-bundled-tools": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-bundled-tools.spec.ts",
     "test:prod:packaged-claude-bridge": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-claude-bridge.spec.ts",
     "test:prod:packaged-lifecycle": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-lifecycle.spec.ts",
     "test:prod:packaged-lag-probe": "pnpm run package:dir && cross-env PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-lag-probe.spec.ts",
