@@ -1001,6 +1001,12 @@ if (augmentedPath.changed && !(appTestMode && process.env.PI_APP_TEST_EXACT_PATH
 }
 
 app.setName("pi");
+// Chromium writes its bounce-tracking database last at shutdown; under load that held quit for up to a minute.
+const disabledFeatures = app.commandLine.getSwitchValue("disable-features");
+app.commandLine.appendSwitch(
+  "disable-features",
+  disabledFeatures ? `${disabledFeatures},DIPS` : "DIPS",
+);
 
 // The bundled Claude bridge stays out of tests, which keep their model lists, unless one asks for it.
 const claudeBridgeBundled =
