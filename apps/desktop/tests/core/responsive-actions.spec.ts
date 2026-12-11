@@ -569,11 +569,20 @@ test("grouping and open folder show progress on their controls and run once", as
   const second = await makeWorkspace("responsive-controls-second");
   const { harness, window } = await launchWith([first]);
   try {
-    await waitForWorkspaceByPath(window, first);
+    const firstWorkspace = await waitForWorkspaceByPath(window, first);
     await createNamedThread(window, "Grouped thread");
     const before = (await getDesktopState(window)).threadGrouping;
     const target = before === "time" ? "workspace" : "time";
     const timeSections = window.locator(".recency-thread-group");
+    const groupedThread =
+      target === "workspace"
+        ? window.locator(
+            `.workspace-group[data-workspace-id="${firstWorkspace.id}"] .session-row`,
+            {
+              hasText: "Grouped thread",
+            },
+          )
+        : timeSections.locator(".session-row", { hasText: "Grouped thread" });
 
     const threadsControls = window.locator(".section__head .section__tools");
     await hold(harness, desktopIpc.setThreadGrouping);
@@ -588,6 +597,7 @@ test("grouping and open folder show progress on their controls and run once", as
     } else {
       await expect(timeSections).toHaveCount(0, { timeout: 1000 });
     }
+    await expect(groupedThread).toBeVisible({ timeout: 1000 });
     await expect(threadsControls.getByRole("button", { name: "Customize Sidebar" })).toBeDisabled();
     await expect(threadsControls.getByRole("status", { name: /^Changing grouping/ })).toBeVisible();
     await release(harness, desktopIpc.setThreadGrouping);
@@ -614,6 +624,7 @@ test("grouping and open folder show progress on their controls and run once", as
     await expect(openFolder).toBeEnabled();
     await expect(window.getByTestId("workspace-list")).toContainText("responsive-controls-second");
     expect((await getDesktopState(window)).threadGrouping).toBe(target);
+    await expect(groupedThread).toBeVisible();
   } finally {
     await harness.close();
   }

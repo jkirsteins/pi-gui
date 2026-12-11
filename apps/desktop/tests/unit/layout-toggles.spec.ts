@@ -112,10 +112,12 @@ test("answers to older presses do not undo the newest press", async () => {
   h.sidebarRequests[1]!.resolve(stateAt(3, false));
   await h.flush();
   expect(h.shown().sidebarCollapsed).toBe(true);
+  expect(h.shown().collapsedWorkspaceIds).toEqual([]);
 
   h.sidebarRequests[2]!.resolve(stateAt(4, true));
   await h.flush();
   expect(h.shown().sidebarCollapsed).toBe(true);
+  expect(h.shown().collapsedWorkspaceIds).toEqual([]);
   expect(h.tracker.status(SIDEBAR_COLLAPSED_KEY).phase).toBe("idle");
   // Only the two folder presses are still pending, so no sidebar overlay is left.
   expect(h.optimisticCount()).toBe(2);
