@@ -1,10 +1,10 @@
 ---
 id: TASK-280
 title: Questions left open when the app quits come back after restart
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-09T17:22:27Z'
-updated_date: '2026-12-10T16:51:04Z'
+updated_date: '2026-12-11T07:31:15Z'
 labels:
   - question-cards
   - lifecycle
@@ -38,10 +38,10 @@ Related: TASK-85 (nudge a stalled lead, also after restart) covers only build, p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A question card open in a thread when the app quits is asked again in that thread after the app restarts, without user input
-- [ ] #2 An answer to the re-asked question reaches the thread's agent and the thread continues its work
-- [ ] #3 A set_stage approval card open at quit is never treated as approved after restart unless the user approves a newly shown card
-- [ ] #4 A question closed by the user, by Stop, by archiving or by its extension before the quit is not asked again
+- [x] #1 A question card open in a thread when the app quits is asked again in that thread after the app restarts, without user input
+- [x] #2 An answer to the re-asked question reaches the thread's agent and the thread continues its work
+- [x] #3 A set_stage approval card open at quit is never treated as approved after restart unless the user approves a newly shown card
+- [x] #4 A question closed by the user, by Stop, by archiving or by its extension before the quit is not asked again
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -49,3 +49,9 @@ Related: TASK-85 (nudge a stalled lead, also after restart) covers only build, p
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: reask-cards-after-restart. Builds on PR #63 (merged 2026-12-10, ec87d767). Trigger incident: the TASK-281 epic stalled after an app restart at 13:28 UTC closed the open cards of the TASK-275, TASK-257 and TASK-279 leads; the workflow kept showing them as Running.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #81 (merge commit e285c2bb). When a question card opens, the driver marks it open in catalogs.json, written together with PR #63's question record. Every normal close clears the mark: an option, Confirm or Cancel, Dismiss, a typed reply, Stop, archive, an extension abort or a timeout. A session that closes with the card still open keeps the mark, so a quit, a kill and a crash all leave it. At launch, pi-gui reads and clears the marks in one write. It sends each marked thread one message, but only if the thread has no later user message, and it checks that again just before queueing. The message lists each cut-off question and its options as quoted strings and tells the agent to ask again, or to call set_stage again for an approval. pi-gui never answers a card, so a restart never counts as an approval. If the marks cannot be taken, the error is logged and startup goes on. Tests: a driver test for the marks, e2e tests for kill -9 and for a graceful quit with an approval open, a macOS e2e for a catalog that cannot be written, and unit tests for the cut-off filter and the delivery recheck. Follow-up: TASK-317.
+<!-- SECTION:FINAL_SUMMARY:END -->
