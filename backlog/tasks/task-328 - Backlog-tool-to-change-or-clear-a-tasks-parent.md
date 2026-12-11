@@ -1,9 +1,10 @@
 ---
 id: TASK-328
 title: Backlog tool to change or clear a task's parent
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-11T15:44:53Z'
+updated_date: '2026-12-11T15:48:54Z'
 labels:
   - backlog
   - lifecycle
@@ -29,3 +30,9 @@ Add a pi-gui tool, in the lifecycle plugin next to `backlog_init`, that sets or 
 - [ ] #3 The change is committed in the primary checkout when the backlog auto-commits, touching only the changed task files
 - [ ] #4 Backlog.md lists the moved tasks as subtasks of the new parent
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-11: picked up as OpenSpec change backlog-set-parent-tool (thread our-backlog-mcp-se-a8af00).
+<!-- SECTION:NOTES:END -->
