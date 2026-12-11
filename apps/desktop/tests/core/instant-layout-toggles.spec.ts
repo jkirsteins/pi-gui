@@ -11,12 +11,14 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcCallArgs,
   readMainIpcCalls,
   releaseMainIpc,
   selectSession,
   slowMainIpc,
   waitForMainIpcCalls,
   waitForMainIpcReplies,
+  waitForRendererToApplyReplies,
   waitForWorkspaceByPath,
   type DesktopHarness,
   type PiAppWindow,
@@ -84,6 +86,17 @@ test("sidebar and folder toggles apply at once on every press while main is held
     expect(held.sidebarCollapsed).toBe(false);
     expect(held.collapsedWorkspaceIds).toEqual([]);
 
+    expect(await readMainIpcCallArgs(harness, desktopIpc.setSidebarCollapsed)).toEqual([
+      [true],
+      [false],
+      [true],
+    ]);
+    expect(await readMainIpcCallArgs(harness, desktopIpc.setWorkspaceCollapsed)).toEqual([
+      [workspace.id, true],
+      [workspace.id, false],
+      [workspace.id, true],
+    ]);
+
     await releaseMainIpc(harness);
     await expect.poll(async () => (await getDesktopState(window)).sidebarCollapsed).toBe(true);
     await expect
@@ -91,6 +104,9 @@ test("sidebar and folder toggles apply at once on every press while main is held
       .toEqual([workspace.id]);
     expect(await readMainIpcCalls(harness, desktopIpc.setSidebarCollapsed)).toBe(3);
     expect(await readMainIpcCalls(harness, desktopIpc.setWorkspaceCollapsed)).toBe(3);
+    await waitForMainIpcReplies(harness, desktopIpc.setSidebarCollapsed, 3);
+    await waitForMainIpcReplies(harness, desktopIpc.setWorkspaceCollapsed, 3);
+    await waitForRendererToApplyReplies(window);
     await expect(sidebar).toHaveCount(0);
   } finally {
     await harness.close();
@@ -134,9 +150,18 @@ test("the sidebar button and the narrow-window drawer apply at once while main i
     await expect(backdrop).toHaveCount(0, INSTANT);
 
     expect((await getDesktopState(window)).sidebarCollapsed).toBe(false);
+    expect(await readMainIpcCallArgs(harness, desktopIpc.setSidebarCollapsed)).toEqual([
+      [true],
+      [false],
+      [true],
+      [false],
+      [true],
+    ]);
     await releaseMainIpc(harness);
     await expect.poll(async () => (await getDesktopState(window)).sidebarCollapsed).toBe(true);
     expect(await readMainIpcCalls(harness, desktopIpc.setSidebarCollapsed)).toBe(5);
+    await waitForMainIpcReplies(harness, desktopIpc.setSidebarCollapsed, 5);
+    await waitForRendererToApplyReplies(window);
     await expect(sidebar).toHaveCount(0);
   } finally {
     await harness.close();
@@ -356,7 +381,13 @@ test("the newest toggle values survive a restart", async () => {
     await expect
       .poll(async () => (await getDesktopState(window)).collapsedWorkspaceIds)
       .toEqual([workspace.id]);
-    await waitForMainIpcReplies(harness, desktopIpc.saveTaskWorkbenchTemplate, 1);
+    for (const channel of [
+      desktopIpc.setSidebarCollapsed,
+      desktopIpc.setWorkspaceCollapsed,
+      desktopIpc.saveTaskWorkbenchTemplate,
+    ]) {
+      await waitForMainIpcReplies(harness, channel, await readMainIpcCalls(harness, channel));
+    }
   } finally {
     await harness.close();
   }
