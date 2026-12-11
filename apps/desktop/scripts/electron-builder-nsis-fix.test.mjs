@@ -36,46 +36,76 @@ const expectedPerUserBlock = [
   'StrCpy $INSTDIR "$0\\${APP_FILENAME}"',
 ];
 
-// Returns the script's instructions without comments: `/* ... */` blocks, and `;` or `#` where a word
-// starts outside quotes, up to the end of the line (or further, when the line ends with a backslash).
-// Joins lines that end with a backslash. Collapses spaces.
+// Returns the script's instructions as makensis 3.04 reads them (Source/utf.cpp, script.cpp, lineparse.cpp):
+// - A line ends at CR or LF. CR LF and LF CR each end one line.
+// - Spaces and tabs at both ends of a line are dropped. A line that then ends with a backslash continues:
+//   the backslash is dropped and the next line is appended with no separator, even inside a comment.
+// - A token is a run of characters up to a space or a tab, or a string in "", '' or `` with $\ escapes.
+// - At the start of a token, ; or # comments out the rest of the joined line, and /* comments out
+//   everything up to the next */, across lines. Elsewhere in a token these characters are literal.
+// Each instruction is its tokens joined by one space. Control characters that some makensis modes
+// read as line breaks (form feed, vertical tab) are refused, so the result never depends on the mode.
 function activeInstructions(script) {
+  const control = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.exec(script);
+  assert.equal(control, null, `multiUser.nsh holds control character ${JSON.stringify(control?.[0])}`);
   const lines = [];
-  let line = "";
-  let quote = null;
-  for (let i = 0; i < script.length; i += 1) {
-    const char = script[i];
-    if (quote) {
-      line += char;
-      if (char === quote) quote = null;
+  let pending = null;
+  for (const physical of script.replace(/^\uFEFF/, "").split(/\r\n|\n\r|\r|\n/)) {
+    const line = (pending ?? "") + physical.replace(/^[ \t]+|[ \t]+$/g, "");
+    if (line.endsWith("\\")) {
+      pending = line.slice(0, -1);
       continue;
     }
-    if (char === "/" && script[i + 1] === "*") {
-      const end = script.indexOf("*/", i + 2);
-      i = end < 0 ? script.length : end + 1;
-      line += " ";
-      continue;
-    }
-    if ((char === ";" || char === "#") && (line.length === 0 || /\s$/.test(line))) {
-      // A comment that ends with a backslash continues on the next line.
-      while (i + 1 < script.length && (script[i + 1] !== "\n" || script[i] === "\\")) i += 1;
-      continue;
-    }
-    if (char === "\\" && script[i + 1] === "\n") {
-      i += 1;
-      line += " ";
-      continue;
-    }
-    if (char === "\n") {
-      lines.push(line);
-      line = "";
-      continue;
-    }
-    if (char === "'" || char === '"' || char === "`") quote = char;
-    line += char;
+    lines.push(line);
+    pending = null;
   }
-  lines.push(line);
-  return lines.map((entry) => entry.replace(/\s+/g, " ").trim()).filter((entry) => entry.length > 0);
+  // makensis never parses a joined line that is still open at the end of the file.
+  const quotes = "\"'`";
+  const instructions = [];
+  let inBlockComment = false;
+  for (const line of lines) {
+    const tokens = [];
+    let i = 0;
+    const skipSpaces = () => {
+      while (line[i] === " " || line[i] === "\t") i += 1;
+    };
+    skipSpaces();
+    while (i < line.length) {
+      if (inBlockComment) {
+        const end = line.indexOf("*/", i);
+        if (end < 0) break;
+        inBlockComment = false;
+        i = end + 2;
+        skipSpaces();
+        continue;
+      }
+      if (line[i] === ";" || line[i] === "#") break;
+      if (line[i] === "/" && line[i + 1] === "*") {
+        inBlockComment = true;
+        i += 2;
+        continue;
+      }
+      const start = i;
+      const quote = quotes.includes(line[i]) ? line[i] : null;
+      if (quote) i += 1;
+      while (i < line.length) {
+        if (line[i] === "$" && line[i + 1] === "\\" && quotes.includes(line[i + 2] ?? "")) {
+          i += 3;
+          continue;
+        }
+        if (quote ? line[i] === quote : line[i] === " " || line[i] === "\t") break;
+        i += 1;
+      }
+      if (quote) {
+        assert.ok(i < line.length, `unterminated string in multiUser.nsh: ${line}`);
+        i += 1;
+      }
+      tokens.push(line.slice(start, i));
+      skipSpaces();
+    }
+    if (tokens.length > 0) instructions.push(tokens.join(" "));
+  }
+  return instructions;
 }
 
 test("the nsis per-user install keeps the known folder path", () => {

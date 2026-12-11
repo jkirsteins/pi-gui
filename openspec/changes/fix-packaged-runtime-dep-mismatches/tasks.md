@@ -401,7 +401,7 @@ Findings:
 
 ### Tasks
 
-- [ ] R3.1 Replace `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs` with exactly the content below. Then run the scenario "The NSIS per-user install keeps the known folder path" with its "Verified by" command. It must exit 0. Commit and push.
+- [x] R3.1 Replace `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs` with exactly the content below. Then run the scenario "The NSIS per-user install keeps the known folder path" with its "Verified by" command. It must exit 0. Commit and push.
 - [ ] R3.2 Run the scenarios "The macOS signing keychain is unlocked with its own password" and "The release helper tests run both patch-fix tests" with their "Verified by" commands. Each must exit 0. Commit and push if anything changed.
 
 `apps/desktop/scripts/electron-builder-nsis-fix.test.mjs` (round 3):
