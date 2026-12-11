@@ -1,0 +1,371 @@
+import { basename } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
+import {
+  chooseThreadGrouping,
+  clickSession,
+  createNamedThread,
+  getDesktopState,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  readMainIpcCallArgs,
+  readMainIpcCalls,
+  releaseMainIpc,
+  selectSession,
+  sessionRowSelect,
+  slowMainIpc,
+  streamAssistantDeltas,
+  waitForMainIpcCalls,
+  waitForWorkspaceByPath,
+  type DesktopHarness,
+} from "../helpers/electron-app";
+
+const SELECT_THREAD = desktopIpc.selectSession;
+const SELECT_PROJECT = desktopIpc.selectWorkspace;
+const VIEW = desktopIpc.setActiveView;
+
+async function launchSingle(name: string): Promise<{
+  harness: DesktopHarness;
+  window: Page;
+}> {
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace(name);
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  const window = await harness.firstWindow();
+  await waitForWorkspaceByPath(window, workspacePath);
+  return { harness, window };
+}
+
+async function launchPair(name: string): Promise<{
+  harness: DesktopHarness;
+  window: Page;
+  alphaPath: string;
+  betaPath: string;
+  betaId: string;
+}> {
+  const userDataDir = await makeUserDataDir();
+  const alphaPath = await makeWorkspace(`${name}-red`);
+  const betaPath = await makeWorkspace(`${name}-blue`);
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [alphaPath, betaPath],
+    testMode: "background",
+  });
+  const window = await harness.firstWindow();
+  await waitForWorkspaceByPath(window, alphaPath);
+  await waitForWorkspaceByPath(window, betaPath);
+  const state = await getDesktopState(window);
+  await chooseThreadGrouping(window, "workspace");
+  const betaId = state.workspaces.find((workspace) => workspace.path === betaPath)!.id;
+  return { harness, window, alphaPath, betaPath, betaId };
+}
+
+async function sessionIds(
+  window: Page,
+  title: string,
+): Promise<{
+  workspaceId: string;
+  sessionId: string;
+}> {
+  const state = await getDesktopState(window);
+  for (const workspace of state.workspaces) {
+    const session = workspace.sessions.find((entry) => entry.title === title);
+    if (session) {
+      return { workspaceId: workspace.id, sessionId: session.id };
+    }
+  }
+  throw new Error(`No thread titled ${title}`);
+}
+
+async function expectMainThread(window: Page, title: string): Promise<void> {
+  const ids = await sessionIds(window, title);
+  await expect
+    .poll(async () => {
+      const state = await getDesktopState(window);
+      return state.selectedSessionId;
+    })
+    .toBe(ids.sessionId);
+}
+
+function activeRows(window: Page) {
+  return window.locator(".session-row--active");
+}
+
+test("a slowed thread click switches at once and loads its history", async () => {
+  test.setTimeout(120_000);
+  const { harness, window } = await launchSingle("instant-thread");
+  try {
+    await createNamedThread(window, "Alpha");
+    await streamAssistantDeltas(harness, window, ["alpha reply"]);
+    await createNamedThread(window, "Bravo");
+    await streamAssistantDeltas(harness, window, ["bravo reply"]);
+    await selectSession(window, "Alpha");
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript).toContainText("alpha reply");
+    const alphaIds = await sessionIds(window, "Alpha");
+    const bravoIds = await sessionIds(window, "Bravo");
+
+    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
+    await clickSession(window, "Bravo");
+
+    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
+    await expect(activeRows(window)).toHaveCount(1);
+    await expect(activeRows(window)).toContainText("Bravo");
+    await expect(transcript.getByRole("status", { name: "Loading history..." })).toBeVisible();
+    await expect(transcript).not.toContainText("alpha reply");
+    expect((await getDesktopState(window)).selectedSessionId).toBe(alphaIds.sessionId);
+
+    await waitForMainIpcCalls(harness, SELECT_THREAD, 1);
+    expect(await readMainIpcCalls(harness, SELECT_THREAD)).toBe(1);
+    expect(await readMainIpcCallArgs(harness, SELECT_THREAD)).toEqual([[bravoIds]]);
+
+    await releaseMainIpc(harness, SELECT_THREAD);
+    await expect(transcript).toContainText("bravo reply");
+    await expect(transcript.getByRole("status", { name: "Loading history..." })).toHaveCount(0);
+    await expectMainThread(window, "Bravo");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("rapid thread clicks end on the last one without flipping back", async () => {
+  test.setTimeout(120_000);
+  const { harness, window } = await launchSingle("rapid-thread");
+  try {
+    for (const title of ["One", "Two", "Three", "Four"]) {
+      await createNamedThread(window, title);
+    }
+    await selectSession(window, "One");
+    const ids = {
+      two: await sessionIds(window, "Two"),
+      three: await sessionIds(window, "Three"),
+      four: await sessionIds(window, "Four"),
+    };
+
+    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
+    for (const title of ["Two", "Three", "Four", "Four"]) {
+      await clickSession(window, title);
+      await expect(window.locator(".chat-header__title")).toHaveText(title);
+    }
+
+    await window.evaluate(() => {
+      const log: Array<[string, string]> = [];
+      (window as unknown as { __selectionLog: Array<[string, string]> }).__selectionLog = log;
+      new MutationObserver(() => {
+        log.push([
+          document.querySelector(".chat-header__title")?.textContent ?? "",
+          document.querySelector(".session-row--active .session-row__title")?.textContent ?? "",
+        ]);
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
+    });
+    await releaseMainIpc(harness, SELECT_THREAD);
+    await expectMainThread(window, "Four");
+    await expect(window.getByTestId("composer")).toBeVisible();
+    await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
+    await window.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+
+    const log = await window.evaluate(
+      () => (window as unknown as { __selectionLog: Array<[string, string]> }).__selectionLog,
+    );
+    expect(log.length).toBeGreaterThan(0);
+    for (const entry of log) {
+      expect(entry).toEqual(["Four", "Four"]);
+    }
+    await expect(window.locator(".chat-header__title")).toHaveText("Four");
+    await expect(activeRows(window)).toContainText("Four");
+    expect(await readMainIpcCalls(harness, SELECT_THREAD)).toBe(3);
+    expect(await readMainIpcCallArgs(harness, SELECT_THREAD)).toEqual([
+      [ids.two],
+      [ids.three],
+      [ids.four],
+    ]);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("drafts stay with their own thread across a slowed switch", async () => {
+  test.setTimeout(120_000);
+  const { harness, window } = await launchSingle("draft-thread");
+  try {
+    await createNamedThread(window, "Draft Alpha");
+    await createNamedThread(window, "Draft Bravo");
+    const composer = window.getByTestId("composer");
+    await composer.fill("bravo draft");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("bravo draft");
+    await selectSession(window, "Draft Alpha");
+    await composer.fill("alpha draft");
+
+    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
+    await clickSession(window, "Draft Bravo");
+
+    await expect(window.locator(".chat-header__title")).toHaveText("Draft Bravo");
+    await expect(composer).toHaveValue("");
+    await expect(window.locator("footer.composer")).toHaveAttribute("aria-busy", "true");
+    await composer.evaluate((el) => (el as HTMLElement).focus());
+    await window.keyboard.type("stray");
+    await expect(composer).toHaveValue("");
+
+    await releaseMainIpc(harness, SELECT_THREAD);
+    await expect(composer).toHaveValue("bravo draft");
+    await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
+
+    await selectSession(window, "Draft Alpha");
+    await expect(composer).toHaveValue("alpha draft");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("alpha draft");
+
+    await selectSession(window, "Draft Bravo");
+    await expect(composer).toHaveValue("bravo draft");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("bravo draft");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a slowed project click selects the project at once", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, alphaPath, betaPath, betaId } = await launchPair("project-click");
+  try {
+    await createNamedThread(window, "Alpha thread", { workspaceName: basename(alphaPath) });
+    const state = await getDesktopState(window);
+    const alphaId = state.workspaces.find((workspace) => workspace.path === alphaPath)!.id;
+    const row = (id: string) =>
+      window.locator(`.workspace-group[data-workspace-id="${id}"] .workspace-row`);
+
+    await slowMainIpc(harness, { channels: [SELECT_PROJECT], hold: true });
+    await window
+      .locator(`.workspace-group[data-workspace-id="${betaId}"] .workspace-row__select`)
+      .click();
+
+    await expect(row(betaId)).toHaveClass(/workspace-row--active/);
+    await expect(row(alphaId)).not.toHaveClass(/workspace-row--active/);
+    await expect(window.locator(".topbar__workspace")).toHaveText(basename(betaPath));
+    expect((await getDesktopState(window)).selectedWorkspaceId).toBe(alphaId);
+    await waitForMainIpcCalls(harness, SELECT_PROJECT, 1);
+    expect(await readMainIpcCalls(harness, SELECT_PROJECT)).toBe(1);
+    expect(await readMainIpcCallArgs(harness, SELECT_PROJECT)).toEqual([[betaId]]);
+
+    await releaseMainIpc(harness, SELECT_PROJECT);
+    await expect.poll(async () => (await getDesktopState(window)).selectedWorkspaceId).toBe(betaId);
+    await expect(row(betaId)).toHaveClass(/workspace-row--active/);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a failed thread or project click goes back and shows the error", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, alphaPath, betaId } = await launchPair("failed-click");
+  try {
+    await createNamedThread(window, "Alpha", { workspaceName: basename(alphaPath) });
+    await createNamedThread(window, "Bravo", { workspaceName: basename(alphaPath) });
+    await selectSession(window, "Alpha");
+    const state = await getDesktopState(window);
+    const alphaId = state.workspaces.find((workspace) => workspace.path === alphaPath)!.id;
+    const row = (id: string) =>
+      window.locator(`.workspace-group[data-workspace-id="${id}"] .workspace-row`);
+    const alphaIds = await sessionIds(window, "Alpha");
+
+    await slowMainIpc(harness, {
+      channels: [SELECT_THREAD],
+      hold: true,
+      failWith: "forced thread failure",
+    });
+    await clickSession(window, "Bravo");
+    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
+    await waitForMainIpcCalls(harness, SELECT_THREAD, 1);
+    await releaseMainIpc(harness, SELECT_THREAD);
+
+    await expect(window.locator(".chat-header__title")).toHaveText("Alpha");
+    await expect(activeRows(window)).toContainText("Alpha");
+    expect((await getDesktopState(window)).selectedSessionId).toBe(alphaIds.sessionId);
+    const alert = window.getByRole("alert");
+    await expect(alert).toContainText("forced thread failure");
+    await expect(alert).not.toContainText("Error invoking remote method");
+    await alert.getByRole("button", { name: "Dismiss" }).click();
+    await expect(window.getByRole("alert")).toHaveCount(0);
+
+    await slowMainIpc(harness, {
+      channels: [SELECT_PROJECT],
+      hold: true,
+      failWith: "forced project failure",
+    });
+    await window
+      .locator(`.workspace-group[data-workspace-id="${betaId}"] .workspace-row__select`)
+      .click();
+    await expect(row(betaId)).toHaveClass(/workspace-row--active/);
+    await waitForMainIpcCalls(harness, SELECT_PROJECT, 1);
+    await releaseMainIpc(harness, SELECT_PROJECT);
+
+    await expect(row(alphaId)).toHaveClass(/workspace-row--active/);
+    await expect(row(betaId)).not.toHaveClass(/workspace-row--active/);
+    await expect(window.locator(".chat-header__title")).toHaveText("Alpha");
+    expect((await getDesktopState(window)).selectedWorkspaceId).toBe(alphaId);
+    await expect(window.getByRole("alert")).toContainText("forced project failure");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a thread click replaces a pending view switch", async () => {
+  test.setTimeout(120_000);
+  const { harness, window } = await launchSingle("replace-view");
+  try {
+    await createNamedThread(window, "Alpha");
+    await createNamedThread(window, "Bravo");
+    await selectSession(window, "Alpha");
+    const alphaIds = await sessionIds(window, "Alpha");
+    const bravoIds = await sessionIds(window, "Bravo");
+
+    await slowMainIpc(harness, { channels: [VIEW, SELECT_THREAD], delayMs: 8000 });
+    const scheduled = window.getByTestId("scheduled-tasks-view");
+    await window.getByTestId("sidebar-scheduled").click();
+    await expect(scheduled).toBeVisible();
+
+    await clickSession(window, "Bravo");
+    await expect(scheduled).toHaveCount(0);
+    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
+    await expect(window.getByTestId("composer")).toBeVisible();
+    await expect(activeRows(window)).toContainText("Bravo");
+
+    await window.getByTestId("sidebar-scheduled").click();
+    await expect(scheduled).toBeVisible();
+    const early = await getDesktopState(window);
+    expect(early.activeView).toBe("threads");
+    expect(early.selectedSessionId).toBe(alphaIds.sessionId);
+
+    await expect
+      .poll(
+        async () => {
+          const current = await getDesktopState(window);
+          return [current.activeView, current.selectedSessionId];
+        },
+        { timeout: 60_000 },
+      )
+      .toEqual(["scheduled", bravoIds.sessionId]);
+    expect(await readMainIpcCallArgs(harness, VIEW)).toEqual([["scheduled"], ["scheduled"]]);
+    expect(await readMainIpcCallArgs(harness, SELECT_THREAD)).toEqual([[bravoIds]]);
+    await expect(scheduled).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});

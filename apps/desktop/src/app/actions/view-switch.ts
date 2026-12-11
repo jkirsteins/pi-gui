@@ -1,31 +1,41 @@
 import { useMemo } from "react";
-import type { AppView, DesktopAppState } from "../../../contracts/desktop-state";
+import type {
+  AppView,
+  DesktopAppState,
+  WorkspaceSessionTarget,
+} from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { ACTIVE_VIEW_KEY } from "./action-keys";
-import { activeViewPatch } from "./state-patches";
+import { activeViewPatch, selectThreadPatch, selectWorkspacePatch } from "./state-patches";
 import { logUnexpectedActionError, type RunStateAction } from "./use-desktop-actions";
 
 export type SwitchView = (view: AppView) => void;
 
-export function createViewSwitch(deps: {
+export interface Navigation {
+  readonly switchView: SwitchView;
+  readonly selectThread: (target: WorkspaceSessionTarget) => void;
+  readonly selectWorkspace: (workspaceId: string) => void;
+}
+
+export function createNavigation(deps: {
   readonly runStateAction: RunStateAction;
   readonly setActiveView: (view: AppView) => Promise<DesktopAppState>;
-}): SwitchView {
-  let newest: { readonly view: AppView } | undefined;
-  return (view) => {
-    if (newest?.view === view) {
+  readonly selectSession: (target: WorkspaceSessionTarget) => Promise<DesktopAppState>;
+  readonly selectWorkspace: (workspaceId: string) => Promise<DesktopAppState>;
+}): Navigation {
+  let newest: { readonly id: string } | undefined;
+  const navigate = (
+    id: string,
+    optimistic: Parameters<RunStateAction>[0]["optimistic"],
+    run: () => Promise<DesktopAppState>,
+  ) => {
+    if (newest?.id === id) {
       return;
     }
-    const mine = { view };
+    const mine = { id };
     newest = mine;
     deps
-      .runStateAction({
-        key: ACTIVE_VIEW_KEY,
-        label: "",
-        replacePending: true,
-        optimistic: activeViewPatch(view),
-        run: () => deps.setActiveView(view),
-      })
+      .runStateAction({ key: ACTIVE_VIEW_KEY, label: "", replacePending: true, optimistic, run })
       .then(() => {
         if (newest === mine) {
           newest = undefined;
@@ -33,17 +43,40 @@ export function createViewSwitch(deps: {
       })
       .catch(logUnexpectedActionError);
   };
+  return {
+    switchView: (view) =>
+      navigate(`view:${view}`, activeViewPatch(view), () => deps.setActiveView(view)),
+    selectThread: (target) =>
+      navigate(`thread:${target.workspaceId}:${target.sessionId}`, selectThreadPatch(target), () =>
+        deps.selectSession(target),
+      ),
+    selectWorkspace: (workspaceId) =>
+      navigate(`workspace:${workspaceId}`, selectWorkspacePatch(workspaceId), () =>
+        deps.selectWorkspace(workspaceId),
+      ),
+  };
 }
 
-export function useViewSwitch(
+const noopNavigation: Navigation = {
+  switchView: () => undefined,
+  selectThread: () => undefined,
+  selectWorkspace: () => undefined,
+};
+
+export function useNavigation(
   api: PiDesktopApi | undefined,
   runStateAction: RunStateAction,
-): SwitchView {
+): Navigation {
   return useMemo(
     () =>
       api
-        ? createViewSwitch({ runStateAction, setActiveView: (view) => api.setActiveView(view) })
-        : () => undefined,
+        ? createNavigation({
+            runStateAction,
+            setActiveView: (view) => api.setActiveView(view),
+            selectSession: (target) => api.selectSession(target),
+            selectWorkspace: (workspaceId) => api.selectWorkspace(workspaceId),
+          })
+        : noopNavigation,
     [api, runStateAction],
   );
 }

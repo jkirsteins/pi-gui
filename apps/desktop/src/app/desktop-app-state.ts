@@ -107,6 +107,8 @@ export interface DesktopAppSession {
   readonly view: DesktopAppView;
   readonly snapshot: DesktopAppState | null;
   readonly selectedTranscript: SelectedTranscriptRecord | null;
+  /** True while the shown thread is not yet the thread main has selected. */
+  readonly selectionPending: boolean;
   readonly addOptimistic: (patch: OptimisticPatch) => number;
   readonly settleOptimistic: (id: number, state?: DesktopAppState) => void;
   readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
@@ -618,6 +620,8 @@ export function useDesktopAppState(): DesktopAppSession {
     view,
     snapshot: view.kind === "ready" ? view.snapshot : null,
     selectedTranscript: model.transcriptRecord,
+    selectionPending:
+      selectedSessionKey(overlaidSnapshot(model)) !== selectedSessionKey(model.liveSnapshot),
     addOptimistic,
     settleOptimistic,
     setSnapshot,

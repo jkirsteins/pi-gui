@@ -256,7 +256,12 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
 
 function TranscriptSkeleton() {
   return (
-    <div className="transcript-skeleton" data-testid="transcript-skeleton" aria-hidden="true">
+    <div
+      className="transcript-skeleton"
+      data-testid="transcript-skeleton"
+      role="status"
+      aria-label="Loading history..."
+    >
       <div className="transcript-skeleton__row transcript-skeleton__row--user">
         <span className="skeleton-line" style={{ width: "42%" }} />
       </div>
@@ -272,7 +277,6 @@ function TranscriptSkeleton() {
         <span className="skeleton-line" style={{ width: "80%" }} />
         <span className="skeleton-line" style={{ width: "72%" }} />
       </div>
-      <span className="sr-only">Loading transcript…</span>
     </div>
   );
 }

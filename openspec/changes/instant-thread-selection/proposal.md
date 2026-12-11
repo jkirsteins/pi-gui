@@ -1,0 +1,30 @@
+## Why
+
+Today the app shows a newly clicked thread or project only after Electron's main process answers the selection request. When main is busy, a click on a thread seems to do nothing, and the app feels frozen. This is backlog task TASK-204.4, part of the epic TASK-281 (pi-gui stays responsive).
+
+## What Changes
+
+- A thread click marks the thread's sidebar row as active and shows its title in the header at once. The renderer tells main afterwards, through the shared action helper from TASK-204.2.
+- Until main's state and history for the new thread arrive, the transcript shows a "Loading history..." status. The old thread's messages are not shown under the new thread's title.
+- A project click (a folder row with no threads, or "open project" in the command palette) selects the project at once in the same way.
+- When the user clicks several threads quickly, the window shows the last one at once and keeps it. A state from main for an older click does not bring an older thread back. A second click on the thread of the newest pending selection sends nothing.
+- A draft typed in a thread is saved to that thread before the switch, as today. Until main's state for the new thread arrives, the composer is empty, marked busy, and takes no input. Then it shows the new thread's own draft. So no draft can leak into another thread.
+- A thread click while a view switch (for example to Scheduled) waits for main replaces that view switch. The window shows the thread at once, and a later click on the same view shows it and sends it again.
+- A failed selection goes back to main's thread and shows its error in the alert at the top of the window that view switches already use.
+- Main does not change. It still owns the selection, and still uses it for drafts, notifications and last-viewed times.
+
+## Capabilities
+
+### New Capabilities
+
+- `thread-selection`: how the window shows a clicked thread or project at once, shows a loading state for the history, ends on the last click, keeps drafts with their own thread, and replaces a pending view switch.
+
+### Modified Capabilities
+
+None. The `view-switching` rule "a click on the view of the newest pending switch sends nothing" still holds. A thread or project click now also counts as a newer switch.
+
+## Impact
+
+- Renderer: `apps/desktop/src/app/actions/view-switch.ts` (one navigation helper for views, threads and projects), `apps/desktop/src/app/actions/state-patches.ts` (selection patches), `apps/desktop/src/app/desktop-app-state.ts` (`selectionPending`), `apps/desktop/src/app/App.tsx` (thread click, loading state, composer busy), `apps/desktop/src/features/threads/hooks/use-workspace-menu.tsx` (project click), `apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx` (takes the view switcher from the helper), `apps/desktop/src/features/conversation/composer-panel.tsx` (busy while a thread loads), `apps/desktop/src/features/conversation/conversation-timeline.tsx` ("Loading history..." status).
+- Main, preload and IPC contracts: no change. Main's own wait for the thread's history (TASK-281.8) is out of scope.
+- Tests: new core spec `apps/desktop/tests/core/instant-thread-selection.spec.ts`. Small updates to `apps/desktop/tests/unit/view-switch.spec.ts` (new helper name), `apps/desktop/tests/core/navigation.spec.ts` and `apps/desktop/tests/production/release-zip-reopen-new-thread.spec.ts` (old loading text).

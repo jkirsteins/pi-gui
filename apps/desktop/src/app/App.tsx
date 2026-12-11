@@ -12,7 +12,7 @@ import {
 } from "../../contracts/scheduled-tasks";
 import { updateSnapshot, useDesktopAppState } from "./desktop-app-state";
 import { useStateActionRunner } from "./actions/use-desktop-actions";
-import { useViewSwitch } from "./actions/view-switch";
+import { useNavigation } from "./actions/view-switch";
 import { ViewSwitchErrorAlert } from "./actions/view-switch-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
 import { buildFileWorkbenchContexts } from "./file-workbench-contexts";
@@ -137,7 +137,8 @@ export default function App() {
   } | null>(null);
   const [scheduledEditor, setScheduledEditor] = useState<ScheduledEditorState | null>(null);
   const api = window.piApp;
-  const switchView = useViewSwitch(api, runStateAction);
+  const navigation = useNavigation(api, runStateAction);
+  const switchView = navigation.switchView;
 
   useEffect(() => {
     const piApi = window.piApp;
@@ -296,9 +297,13 @@ export default function App() {
     ? nonCompletedBindingForSession(snapshot?.scheduledTasks ?? [], selectedSession.id)
     : undefined;
   const transcriptHydration = desktop.view.kind === "ready" ? desktop.view.transcript : undefined;
-  const transcriptFailed = transcriptHydration?.kind === "failed" ? transcriptHydration : null;
+  const transcriptFailed =
+    !desktop.selectionPending && transcriptHydration?.kind === "failed"
+      ? transcriptHydration
+      : null;
   const isTranscriptLoading =
-    Boolean(selectedSession) && !selectedTranscriptForSession && !transcriptFailed;
+    Boolean(selectedSession) &&
+    (desktop.selectionPending || (!selectedTranscriptForSession && !transcriptFailed));
   const selectedSessionRunning = selectedSession?.status === "running";
   const turnChanges = useTurnChanges({
     api,
@@ -550,6 +555,7 @@ export default function App() {
     setSnapshot,
     updateSnapshot,
     runStateAction,
+    selectWorkspace: navigation.selectWorkspace,
   });
   const openInEditor = useOpenInEditor({
     api,
@@ -826,9 +832,7 @@ export default function App() {
     viewport.savePosition();
     if (target.workspaceId === selectedWorkspace?.id && target.sessionId === selectedSession?.id)
       focusComposer();
-    void updateSnapshot(setSnapshot, () => api.selectSession(target)).catch((error: unknown) => {
-      console.error("[renderer] selectSession failed", error);
-    });
+    navigation.selectThread(target);
   };
   selectThreadRef.current = handleSelectSession;
 
@@ -1219,6 +1223,7 @@ export default function App() {
               <ComposerPanel
                 key={selectedSessionKey}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
+                loadingThread={desktop.selectionPending}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
                 attachments={composerAttachments}
