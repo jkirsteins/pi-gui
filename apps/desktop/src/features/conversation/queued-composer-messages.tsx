@@ -3,10 +3,10 @@ import type { ComposerAttachment, QueuedComposerMessage } from "../../../contrac
 import { FileIcon } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
-import { parseCrossProjectMessage } from "../../../contracts/thread-message";
+import { parseThreadMessage } from "../../../contracts/thread-message";
 
 function queuedPreview(text: string): string {
-  const crossProject = parseCrossProjectMessage(text);
+  const crossProject = parseThreadMessage(text);
   if (crossProject) {
     const origin =
       crossProject.title === undefined
@@ -71,7 +71,7 @@ export function QueuedComposerMessages({
               ) : null}
               {/* Annotations cannot be reattached, and an origin header must stay intact. */}
               {parseAnnotatedPrompt(message.text) ||
-              parseCrossProjectMessage(message.text) ? null : (
+              parseThreadMessage(message.text) ? null : (
                 <button type="button" onClick={() => onEditMessage(message.id)}>
                   Edit
                 </button>

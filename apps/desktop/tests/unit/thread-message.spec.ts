@@ -1,41 +1,67 @@
 import { expect, test } from "@playwright/test";
+import { buildChildCompletionNotice } from "../../electron/orchestration/child-completion-notice";
 import {
-  formatCrossProjectMessage,
-  parseCrossProjectMessage,
+  formatThreadMessage,
+  parseThreadMessage,
+  summarizeThreadMessage,
 } from "../../contracts/thread-message";
 
 test("reads back the project and thread a cross-project message came from", () => {
   const origin = { project: 'odd "name"\nwith a line', threadId: "ws-1:session-1" };
-  const text = formatCrossProjectMessage(origin, "Run the checks.\n\nThen report.");
-  expect(parseCrossProjectMessage(text)).toEqual({
+  const text = formatThreadMessage(origin, "Run the checks.\n\nThen report.");
+  expect(parseThreadMessage(text)).toEqual({
     ...origin,
     body: "Run the checks.\n\nThen report.",
   });
 });
 
 test("ordinary messages carry no project origin", () => {
-  expect(parseCrossProjectMessage("Run the checks.")).toBeNull();
-  expect(parseCrossProjectMessage('[Message from project "x"]\n\nhello')).toBeNull();
+  expect(parseThreadMessage("Run the checks.")).toBeNull();
+  expect(parseThreadMessage('[Message from project "x"]\n\nhello')).toBeNull();
   expect(
-    parseCrossProjectMessage('Quote: [Message from project "a" in thread "b"]\n\nhi'),
+    parseThreadMessage('Quote: [Message from project "a" in thread "b"]\n\nhi'),
   ).toBeNull();
 });
 
 test("origin header round-trips with and without a title", () => {
   const plain = { project: "pi-gui", threadId: "ws-1:session-1" };
-  expect(formatCrossProjectMessage(plain, "Body.")).toBe(
+  expect(formatThreadMessage(plain, "Body.")).toBe(
     '[Message from project "pi-gui" in thread "ws-1:session-1"]\n\nBody.',
   );
-  expect(parseCrossProjectMessage(formatCrossProjectMessage(plain, "Body."))).toEqual({
+  expect(parseThreadMessage(formatThreadMessage(plain, "Body."))).toEqual({
     ...plain,
     body: "Body.",
   });
 
   const titled = { ...plain, title: 'Odd "title" \\ with\na line' };
-  const text = formatCrossProjectMessage(titled, "Body.\n\nMore.");
+  const text = formatThreadMessage(titled, "Body.\n\nMore.");
   expect(
     text.startsWith('[Message from project "pi-gui" in thread "ws-1:session-1" titled "'),
   ).toBe(true);
-  expect(parseCrossProjectMessage(text)).toEqual({ ...titled, body: "Body.\n\nMore." });
-  expect(parseCrossProjectMessage(text)?.title).toBe(titled.title);
+  expect(parseThreadMessage(text)).toEqual({ ...titled, body: "Body.\n\nMore." });
+  expect(parseThreadMessage(text)?.title).toBe(titled.title);
+});
+
+test("the row summary names the sender and the first line", () => {
+  const titled = summarizeThreadMessage({
+    project: "alpha",
+    threadId: "a:b",
+    title: "Sender",
+    body: "\n\n  First line  \nSecond line",
+  });
+  expect(titled).toEqual({ sender: "From thread Sender", preview: "First line" });
+  expect(summarizeThreadMessage({ project: "beta", threadId: "a:b", body: "" })).toEqual({
+    sender: "From project beta",
+    preview: "",
+  });
+  const notice = buildChildCompletionNotice({
+    title: "Worker 2",
+    childThreadId: "c-1",
+    status: "failed",
+    finalReply: "Done.\nStatus: completed",
+  });
+  expect(summarizeThreadMessage({ project: "p", threadId: "c:1", title: "Worker 2", body: notice })).toEqual({
+    sender: "From thread Worker 2",
+    preview: "Run ended: failed",
+  });
 });

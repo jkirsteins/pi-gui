@@ -12,7 +12,7 @@ import type {
   TimelineWorkingIndicator,
 } from "../../../contracts/timeline-types";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
-import { parseCrossProjectMessage } from "../../../contracts/thread-message";
+import { parseThreadMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
 import { useRunningLabel } from "./hooks/use-running-label";
@@ -156,7 +156,7 @@ function TimelineMessage({
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
   const crossProject = useMemo(
-    () => (item.role === "user" ? parseCrossProjectMessage(item.text) : null),
+    () => (item.role === "user" ? parseThreadMessage(item.text) : null),
     [item.role, item.text],
   );
   const annotated = useMemo(

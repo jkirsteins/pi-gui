@@ -29,8 +29,8 @@ import type {
   TranscriptMessage,
 } from "../../contracts/desktop-state";
 import {
-  formatCrossProjectMessage,
-  parseCrossProjectMessage,
+  formatThreadMessage,
+  parseThreadMessage,
 } from "../../contracts/thread-message";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
@@ -942,7 +942,7 @@ async function sendMessageToThreadToolResult(
   if (typeof target === "string") {
     return sendMessageToThreadErrorResult(input.threadId, input.message, target);
   }
-  if (parseCrossProjectMessage(input.message)) {
+  if (parseThreadMessage(input.message)) {
     // Only the app writes this header, so the receiver's "From project" label is trustworthy.
     return sendMessageToThreadErrorResult(
       input.threadId,
@@ -972,7 +972,7 @@ async function sendMessageToThreadToolResult(
     await store.persistUiState();
   }
   const delivered = outsideListing
-    ? formatCrossProjectMessage(
+    ? formatThreadMessage(
         {
           project: senderProject?.name ?? parentRef.workspaceId,
           threadId: sessionKey(parentRef),
