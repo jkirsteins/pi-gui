@@ -197,7 +197,9 @@ test("reports a recipient that cannot start its turn", async () => {
       params: { thread_id: recipient.sessionId, message: "Start working." },
     });
 
-    expect(String(result.details?.error)).toMatch(/API key|authentication|credential|Unknown provider/i);
+    expect(String(result.details?.error)).toMatch(
+      /API key|authentication|credential|Unknown provider/i,
+    );
     expect(result.content[0]?.text).toMatch(/API key|authentication|credential|Unknown provider/i);
     expect(result.content[0]?.text).not.toMatch(/^Sent message/);
     expect(result.details?.status).toBeUndefined();
