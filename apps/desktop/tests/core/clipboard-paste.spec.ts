@@ -20,15 +20,21 @@ async function launchWithWorkspace(name: string) {
 }
 
 test("paste shortcut attaches a clipboard image once in the thread composer", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(30_000);
   const harness = await launchWithWorkspace("clipboard-paste-thread-workspace");
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Clipboard paste session");
 
     const observed = await pasteTinyPngViaClipboard(harness, window);
-    expect(observed).toEqual({ mainImageSends: 1, rendererKeyDowns: 0, rendererPastes: 0 });
-    expect(await window.locator(".composer-attachment").count()).toBe(1);
+    expect(observed).toEqual({
+      keyHandled: { sends: 1, canceled: true },
+      mainImageSends: 1,
+      composerAttachmentsInMain: 1,
+      chips: 1,
+      rendererKeyDowns: 0,
+      rendererPastes: 0,
+    });
     await expect(window.getByRole("button", { name: "View pasted-image.png" })).toBeVisible();
     await expect(window.getByTestId("composer")).toHaveValue("");
   } finally {
@@ -37,15 +43,21 @@ test("paste shortcut attaches a clipboard image once in the thread composer", as
 });
 
 test("paste shortcut attaches a clipboard image once in the new-thread composer", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(30_000);
   const harness = await launchWithWorkspace("clipboard-paste-new-thread-workspace");
   try {
     const window = await harness.firstWindow();
     await openNewThread(window);
 
     const observed = await pasteTinyPngViaClipboard(harness, window, "new-thread-composer");
-    expect(observed).toEqual({ mainImageSends: 1, rendererKeyDowns: 0, rendererPastes: 0 });
-    expect(await window.locator(".composer-attachment").count()).toBe(1);
+    expect(observed).toEqual({
+      keyHandled: { sends: 1, canceled: true },
+      mainImageSends: 1,
+      composerAttachmentsInMain: 0,
+      chips: 1,
+      rendererKeyDowns: 0,
+      rendererPastes: 0,
+    });
     await expect(window.getByRole("button", { name: "View pasted-image.png" })).toBeVisible();
     await expect(window.getByTestId("new-thread-composer")).toHaveValue("");
   } finally {

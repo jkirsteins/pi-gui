@@ -1,6 +1,6 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, extname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
+import { basename, extname } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import type { DesktopHarness } from "./electron-app";
 
@@ -13,54 +13,49 @@ export function desktopShortcut(keyChord: string): string {
   return `${desktopModifierKey}+${keyChord}`;
 }
 
-const CLIPBOARD_LOCK = join(tmpdir(), "pi-gui-test-clipboard.lock");
+// Test apps on one machine or display share one clipboard. Only one process can listen on
+// this port, and the OS frees it when the process dies, so a crashed worker leaves no lock.
+const CLIPBOARD_LOCK_PORT = 47_823;
 
-function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
+function tryListenOnLockPort(): Promise<Server | undefined> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "EADDRINUSE") resolve(undefined);
+      else reject(error);
+    });
+    server.listen({ host: "127.0.0.1", port: CLIPBOARD_LOCK_PORT, exclusive: true }, () =>
+      resolve(server),
+    );
+  });
 }
 
-// Test apps on one machine or display share one clipboard, so every write-then-use
-// section takes this lock across Playwright workers.
 export async function withDesktopClipboard<T>(run: () => Promise<T>): Promise<T> {
   const deadline = Date.now() + 60_000;
-  for (;;) {
-    try {
-      await mkdir(CLIPBOARD_LOCK);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const owner = Number(await readFile(join(CLIPBOARD_LOCK, "pid"), "utf8").catch(() => ""));
-      if (owner > 0 && !processIsAlive(owner)) {
-        await rm(CLIPBOARD_LOCK, { recursive: true, force: true });
-        continue;
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`Clipboard lock ${CLIPBOARD_LOCK} was held for 60 s`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50));
+  let server = await tryListenOnLockPort();
+  while (!server) {
+    if (Date.now() > deadline) {
+      throw new Error(`Clipboard lock port ${CLIPBOARD_LOCK_PORT} was held for 60 s`);
     }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    server = await tryListenOnLockPort();
   }
-  await writeFile(join(CLIPBOARD_LOCK, "pid"), String(process.pid));
+  const held = server;
   try {
     return await run();
   } finally {
-    await rm(CLIPBOARD_LOCK, { recursive: true, force: true });
+    await new Promise<void>((resolve) => held.close(() => resolve()));
   }
 }
 
 export interface PasteShortcutObservation {
+  readonly keyHandled: { readonly sends: number; readonly canceled: boolean } | undefined;
   readonly mainImageSends: number;
+  readonly composerAttachmentsInMain: number;
+  readonly chips: number;
   readonly rendererKeyDowns: number;
   readonly rendererPastes: number;
 }
-
-// A late second attachment shows up within this window; a correct build never fails it.
-const PASTE_SETTLE_MS = 2_000;
 
 async function installRendererPasteProbe(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -103,6 +98,15 @@ async function writeClipboardAndSendPasteShortcut(
       const counter = globalThis as { __piClipboardImageSends?: number };
       counter.__piClipboardImageSends = 0;
       const send = webContents.send.bind(webContents);
+      const keyProbe = globalThis as { __piPasteKeyHandled?: { sends: number; canceled: boolean } };
+      keyProbe.__piPasteKeyHandled = undefined;
+      // Added after main's own listener, so it runs once main's handler for this key has returned.
+      webContents.once("before-input-event", (event) => {
+        keyProbe.__piPasteKeyHandled = {
+          sends: counter.__piClipboardImageSends ?? 0,
+          canceled: event.defaultPrevented,
+        };
+      });
       webContents.send = (channel: string, ...args: unknown[]) => {
         if (channel === "pi-gui:clipboard-image-pasted") {
           counter.__piClipboardImageSends = (counter.__piClipboardImageSends ?? 0) + 1;
@@ -123,6 +127,24 @@ async function writeClipboardAndSendPasteShortcut(
       webContents.sendInputEvent({ type: "keyUp", keyCode: "V", modifiers: [modifier] });
     },
     { platform: process.platform, content },
+  );
+}
+
+async function readMainState(page: Page): Promise<{ composerAttachments: readonly unknown[] }> {
+  return page.evaluate(() => {
+    const app = globalThis.window.piApp;
+    if (!app) throw new Error("piApp IPC bridge is unavailable");
+    return app.getState();
+  });
+}
+
+async function readKeyHandled(
+  harness: DesktopHarness,
+): Promise<{ sends: number; canceled: boolean } | undefined> {
+  return harness.electronApp.evaluate(
+    () =>
+      (globalThis as { __piPasteKeyHandled?: { sends: number; canceled: boolean } })
+        .__piPasteKeyHandled,
   );
 }
 
@@ -147,10 +169,16 @@ export async function pasteTinyPngViaClipboard(
     await expect(
       window.getByRole("button", { name: "View pasted-image.png" }).first(),
     ).toBeVisible();
-    await window.waitForTimeout(PASTE_SETTLE_MS);
+    // Round trip renderer -> main -> renderer: main answers after the IPC this renderer sent
+    // earlier, and the answer arrives after every message main sent earlier.
+    const state = await readMainState(window);
+    const keyHandled = await readKeyHandled(harness);
     const renderer = await readRendererPasteProbe(window);
     return {
+      keyHandled,
       mainImageSends: await takeMainImageSends(harness),
+      composerAttachmentsInMain: state.composerAttachments.length,
+      chips: await window.locator(".composer-attachment").count(),
       rendererKeyDowns: renderer.keyDowns,
       rendererPastes: renderer.pastes,
     };
@@ -171,12 +199,20 @@ export async function sendTextPasteShortcut(
     await writeClipboardAndSendPasteShortcut(harness, { text });
     await expect.poll(async () => (await readRendererPasteProbe(window)).keyDowns).toBe(1);
     const renderer = await readRendererPasteProbe(window);
+    const keyHandled = await readKeyHandled(harness);
     const mainImageSends = await takeMainImageSends(harness);
     // On Linux the native Ctrl+V also pastes; on macOS the Edit menu owns Cmd+V.
     await composer.fill("");
     await composer.press(desktopShortcut("V"));
     await expect(composer).toHaveValue(text);
-    return { mainImageSends, rendererKeyDowns: renderer.keyDowns, rendererPastes: renderer.pastes };
+    return {
+      keyHandled,
+      mainImageSends,
+      composerAttachmentsInMain: 0,
+      chips: await window.locator(".composer-attachment").count(),
+      rendererKeyDowns: renderer.keyDowns,
+      rendererPastes: renderer.pastes,
+    };
   });
 }
 
