@@ -1,3 +1,17 @@
+# Review of PR #97 at 91ed9a8b28f3815bbc9075d40c2826c54d176d94
+
+- [x] BLOCKING: apps/desktop/tests/core/sidebar-nav.spec.ts:140 The non-thread scenario does not prove that the highlight clears while the last thread is still selected, as the requirement specifies. A change that clears selection on Scheduled or Backlog would also give zero active rows, and each next iteration reselects the thread. Capture the selected thread ID before navigation and assert it is unchanged on each non-thread view. Reasoned from the assertions; no reproduction run. -- Fixed at `796a21a2`: each iteration requires a nonempty selected ID before navigation and compares it with a fresh desktop state read after the target view is visible and has no active row.
+- [x] BLOCKING: apps/desktop/tests/core/sidebar-nav.spec.ts:156 The new direct `piApp.setSessionPinned` call bypasses a visible action, contrary to `apps/desktop/tests/AGENTS.md:18` (do not add IPC shortcuts when a product surface exists). Use the existing Thread actions > Pin thread UI, as `responsive-actions.spec.ts:375` does, and wait for the row under Pinned threads. Reasoned from the test and existing UI; no reproduction run. -- Fixed at `796a21a2`: the test clicks the header menu and its Pin thread action, then waits for and reuses the named row under Pinned threads. The direct IPC call is gone.
+- [ ] NOTE: openspec/changes/sidebar-highlight-only-on-thread-view/tasks.md:43 says `pnpm check` passes. It was run but its format step has a known, accepted failure on the base as well. Record the exception rather than a clean pass; no product or baseline format change requested. -- Still open at `796a21a2`: the new round 1 checklist repeats the same clean-pass claim at `tasks.md:67`, while the PR description still records the accepted format failure.
+
+The full `gh pr diff 97` matches `git diff origin/jk...HEAD` apart from index hash widths. `git diff --check origin/jk...HEAD` passed. Folder and time history, nested children, pinned and archived threads, and the pinned drag overlay all use `ThreadSessionRow` under the same context provider. `runViewActive` has no remaining consumers. Script run rows, the CSS, and quick-answer gating are unchanged; no other active-class consumer appeared to depend on a thread highlight outside the threads view after the model-scope locator change.
+
+On static review, reverting the fix would fail the zero-count assertion on New thread. The folder/pinned check is a compatibility guard, so it is expected to pass before and after the fix. The design records fixture-backed Electron spike results; I did not rerun the PR gate or the scenario commands. Model: `openai-codex/gpt-6.2-sol`, medium effort.
+
+## Second pass at 796a21a293134f8c513e41eef27346733325c351
+
+Both blockers fixed; no new findings. The documentation note remains. Reviewed only `git diff 91ed9a8b..796a21a2`; the GitHub head matched and `git diff --check 91ed9a8b..796a21a2` passed. The implementer reported both Verified-by checks passed and the whole sidebar spec passed 7/7. I did not rerun them. Model: `openai-codex/gpt-6.2-sol`, medium effort.
+
 # Review of PR #96 at ef706db7deb6f0814822ba8cffa94474a3fff7ce
 
 Full pass: 3 blocking findings and 1 note. Fetched `origin/jk` (`14f89c04`), confirmed it is an ancestor, and reviewed the full three-dot diff. It matches `gh pr diff 96` after ignoring index hash widths. `git diff --check origin/jk...HEAD` passed. No GitHub checks were reported when queried.
