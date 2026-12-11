@@ -7,7 +7,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   seedAgentDir,
-  startThreadViaIpc,
+  startThreadFromSurface,
   type DesktopHarness,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
@@ -69,11 +69,7 @@ test("quitting with an open provider connection exits within 5 s", async () => {
   let closed = false;
   try {
     const window = await harness.firstWindow();
-    await startThreadViaIpc(window, {
-      prompt: "Say something",
-      provider: "scripted-test",
-      modelId: "scripted",
-    });
+    await startThreadFromSurface(window, { prompt: "Say something" });
     await expect(window.getByTestId("transcript")).toContainText("Quit test reply");
     await expect.poll(() => server.openConnectionCount()).toBeGreaterThan(0);
     const started = Date.now();
