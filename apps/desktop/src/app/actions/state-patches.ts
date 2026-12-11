@@ -84,10 +84,15 @@ export function activeViewPatch(view: AppView): StatePatch {
   return (state) => (state.activeView === view ? state : { ...state, activeView: view });
 }
 
+// Main's nonces are never negative, so the draft hook reloads main's draft once this overlay is gone.
+const OPTIMISTIC_DRAFT_SYNC_NONCE = -1;
+
 function clearedThreadFields(state: DesktopAppState): DesktopAppState {
   return {
     ...state,
     composerDraft: "",
+    composerDraftSyncNonce: OPTIMISTIC_DRAFT_SYNC_NONCE,
+    composerDraftSyncSource: "selection",
     composerAttachments: [],
     queuedComposerMessages: [],
     editingQueuedMessageId: undefined,

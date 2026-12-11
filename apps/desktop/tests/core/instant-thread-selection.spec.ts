@@ -98,6 +98,11 @@ async function expectMainThread(window: Page, title: string): Promise<void> {
     .toBe(ids.sessionId);
 }
 
+async function openThread(window: Page, title: string): Promise<void> {
+  await selectSession(window, title);
+  await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
+}
+
 function activeRows(window: Page) {
   return window.locator(".session-row--active");
 }
@@ -110,7 +115,7 @@ test("a slowed thread click switches at once and loads its history", async () =>
     await streamAssistantDeltas(harness, window, ["alpha reply"]);
     await createNamedThread(window, "Bravo");
     await streamAssistantDeltas(harness, window, ["bravo reply"]);
-    await selectSession(window, "Alpha");
+    await openThread(window, "Alpha");
     const transcript = window.getByTestId("transcript");
     await expect(transcript).toContainText("alpha reply");
     const alphaIds = await sessionIds(window, "Alpha");
@@ -150,7 +155,7 @@ test("rapid thread clicks end on the last one without flipping back", async () =
     for (const title of ["One", "Two", "Three", "Four"]) {
       await createNamedThread(window, title);
     }
-    await selectSession(window, "One");
+    await openThread(window, "One");
     const ids = {
       two: await sessionIds(window, "Two"),
       three: await sessionIds(window, "Three"),
@@ -220,7 +225,7 @@ test("drafts stay with their own thread across a slowed switch", async () => {
     await expect
       .poll(async () => (await getDesktopState(window)).composerDraft)
       .toBe("bravo draft");
-    await selectSession(window, "Draft Alpha");
+    await openThread(window, "Draft Alpha");
     await composer.fill("alpha draft");
 
     await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
@@ -237,17 +242,58 @@ test("drafts stay with their own thread across a slowed switch", async () => {
     await expect(composer).toHaveValue("bravo draft");
     await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
 
-    await selectSession(window, "Draft Alpha");
+    await openThread(window, "Draft Alpha");
     await expect(composer).toHaveValue("alpha draft");
     await expect
       .poll(async () => (await getDesktopState(window)).composerDraft)
       .toBe("alpha draft");
 
-    await selectSession(window, "Draft Bravo");
+    await openThread(window, "Draft Bravo");
     await expect(composer).toHaveValue("bravo draft");
     await expect
       .poll(async () => (await getDesktopState(window)).composerDraft)
       .toBe("bravo draft");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a failed click back to the open thread restores its draft", async () => {
+  test.setTimeout(TEST_TIMEOUT_MS);
+  const { harness, window } = await launchSingle("return-failure");
+  try {
+    await createNamedThread(window, "Draft Alpha");
+    await createNamedThread(window, "Draft Bravo");
+    await openThread(window, "Draft Alpha");
+    const composer = window.getByTestId("composer");
+    await composer.fill("saved alpha draft");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("saved alpha draft");
+    const alphaIds = await sessionIds(window, "Draft Alpha");
+
+    await slowMainIpc(harness, {
+      channels: [SELECT_THREAD],
+      hold: true,
+      failWith: "forced thread failure",
+    });
+    await clickSession(window, "Draft Bravo");
+    await expect(window.locator(".chat-header__title")).toHaveText("Draft Bravo");
+    await clickSession(window, "Draft Alpha");
+    await expect(window.locator(".chat-header__title")).toHaveText("Draft Alpha");
+    await expect(composer).toHaveValue("");
+    await expect(window.locator("footer.composer")).toHaveAttribute("aria-busy", "true");
+    await waitForMainIpcCalls(harness, SELECT_THREAD, 2);
+    await releaseMainIpc(harness, SELECT_THREAD);
+
+    await expect(window.getByRole("alert")).toContainText("forced thread failure");
+    await expect(window.locator(".chat-header__title")).toHaveText("Draft Alpha");
+    expect((await getDesktopState(window)).selectedSessionId).toBe(alphaIds.sessionId);
+    await expect(composer).toHaveValue("saved alpha draft");
+    await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("saved alpha draft");
   } finally {
     await harness.close();
   }
@@ -306,7 +352,7 @@ test("a draft typed just before a project click stays with its thread", async ()
 
     await releaseMainIpc(harness, SELECT_PROJECT);
     await expect.poll(async () => (await getDesktopState(window)).selectedWorkspaceId).toBe(betaId);
-    await selectSession(window, "Draft Alpha");
+    await openThread(window, "Draft Alpha");
     await expect(composer).toHaveValue("unsaved alpha edit");
     await expect
       .poll(async () => (await getDesktopState(window)).composerDraft)
@@ -322,7 +368,7 @@ test("a click back to the open thread keeps the composer busy until main settles
   try {
     await createNamedThread(window, "Draft Alpha");
     await createNamedThread(window, "Draft Bravo");
-    await selectSession(window, "Draft Alpha");
+    await openThread(window, "Draft Alpha");
     const composer = window.getByTestId("composer");
     await composer.fill("saved alpha draft");
     await expect
@@ -361,7 +407,7 @@ test("a failed thread or project click goes back and shows the error", async () 
   try {
     await createNamedThread(window, "Alpha", { workspaceName: basename(alphaPath) });
     await createNamedThread(window, "Bravo", { workspaceName: basename(alphaPath) });
-    await selectSession(window, "Alpha");
+    await openThread(window, "Alpha");
     const state = await getDesktopState(window);
     const alphaId = state.workspaces.find((workspace) => workspace.path === alphaPath)!.id;
     const row = (id: string) =>
@@ -415,7 +461,7 @@ test("a thread click replaces a pending view switch", async () => {
   try {
     await createNamedThread(window, "Alpha");
     await createNamedThread(window, "Bravo");
-    await selectSession(window, "Alpha");
+    await openThread(window, "Alpha");
     const alphaIds = await sessionIds(window, "Alpha");
     const bravoIds = await sessionIds(window, "Bravo");
 
