@@ -219,7 +219,7 @@ For `native`, rerun the targeted native spec by default and expand to `test:e2e:
 pnpm --filter @pi-gui/desktop run test:core:worktrees
 pnpm --filter @pi-gui/desktop run test:core:persistence
 pnpm --filter @pi-gui/desktop run test:live:tool-calls
-pnpm --filter @pi-gui/desktop run test:native:paste
+pnpm --filter @pi-gui/desktop run test:core:clipboard-paste
 pnpm --filter @pi-gui/desktop run test:native:open-folder
 pnpm --filter @pi-gui/desktop run test:core:attach-image
 pnpm --filter @pi-gui/desktop run test:core:auth-contract
@@ -257,7 +257,7 @@ That spec launches the app in development mode, edits isolated probe modules for
 - Prefer real clicks, typing, keyboard shortcuts, and visible assertions.
 - Avoid direct IPC shortcuts for visible behavior unless the user surface does not exist yet. If you must use one, document why the surface gap exists.
 - `pasteTinyPng()` drives the renderer paste handler directly and is appropriate for background-safe coverage.
-- `pasteTinyPngViaClipboard()` writes an image to the Electron clipboard and presses the platform paste shortcut. It belongs in foreground/native coverage.
+- `pasteTinyPngViaClipboard()` writes an image to the Electron clipboard and sends the platform paste shortcut through main with `webContents.sendInputEvent`, so main's `before-input-event` handles it. It runs in background core coverage. Playwright `press` does not reach that handler.
 - `tests/production/real-auth-contract.spec.ts` proves the default non-real-auth path still seeds a temporary fake-auth agent dir and keeps real-auth coverage opt-in.
 - `tests/production/packaged-smoke.spec.ts` proves the packaged `.app` bundle launches and can start a thread through the real UI.
 - `tests/core/mcp-sign-in.spec.ts` runs a local OAuth MCP server and a stub browser (`open` and `xdg-open` scripts first on PATH) against the real app: Settings state, Sign in, Cancel, Sign out and the sidebar badge, with no network.

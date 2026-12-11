@@ -1521,7 +1521,6 @@ app
           }
           return readComposerAttachmentsFromPaths(result.filePaths, existing);
         },
-        readClipboardImage: readClipboardImageAttachment,
         validateComposerAttachments: (attachments) =>
           attachments.flatMap(validateComposerAttachmentPayload),
         listWorkspaceFiles,

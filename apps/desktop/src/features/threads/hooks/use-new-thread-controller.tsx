@@ -26,7 +26,6 @@ import type { SwitchView } from "../../../app/actions/view-switch";
 import {
   extractFilesFromDataTransfer,
   extractImageFilesFromClipboardData,
-  handleClipboardImageShortcut,
   readComposerAttachmentsFromFiles,
 } from "../../conversation/composer-attachments";
 import { buildModelOptions, parseTreeComposerCommand } from "../../conversation/composer-commands";
@@ -408,17 +407,6 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
 
   const handleComposerKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (
-        handleClipboardImageShortcut(
-          event,
-          api?.readClipboardImage,
-          appendAttachment,
-          setComposerError,
-        )
-      ) {
-        return;
-      }
-
       if (mentionMenu.handleMentionKeyDown(event)) {
         return;
       }
