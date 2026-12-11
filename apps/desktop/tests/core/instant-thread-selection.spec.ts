@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { mkdir } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { desktopIpc } from "../../contracts/ipc";
 import {
@@ -20,6 +21,8 @@ import {
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
+
+const proofDir = process.env.PI_APP_THREAD_SELECTION_PROOF_DIR;
 
 const SELECT_THREAD = desktopIpc.selectSession;
 const SELECT_PROJECT = desktopIpc.selectWorkspace;
@@ -116,6 +119,10 @@ test("a slowed thread click switches at once and loads its history", async () =>
     await expect(activeRows(window)).toContainText("Bravo");
     await expect(transcript.getByRole("status", { name: "Loading history..." })).toBeVisible();
     await expect(transcript).not.toContainText("alpha reply");
+    if (proofDir) {
+      await mkdir(proofDir, { recursive: true });
+      await window.screenshot({ path: join(proofDir, "loading-history-while-main-held.png") });
+    }
     expect((await getDesktopState(window)).selectedSessionId).toBe(alphaIds.sessionId);
 
     await waitForMainIpcCalls(harness, SELECT_THREAD, 1);

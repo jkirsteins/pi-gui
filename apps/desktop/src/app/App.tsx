@@ -754,9 +754,12 @@ export default function App() {
   useEffect(() => {
     // The composer is keyed by session: focus only after its new node commits.
     // An IPC completion can precede that commit and focus the outgoing node.
-    if (snapshot?.activeView !== "threads" || !selectedSessionKey) return;
+    // The composer is inert while a selection waits for main, so focus once it settles.
+    if (snapshot?.activeView !== "threads" || !selectedSessionKey || desktop.selectionPending) {
+      return;
+    }
     if (!restoreTopmostDialogFocus()) composerRef.current?.focus();
-  }, [selectedSessionKey, snapshot?.activeView]);
+  }, [selectedSessionKey, snapshot?.activeView, desktop.selectionPending]);
 
   const backlog = useBacklogIntegration(api, snapshot, selectedWorkspace, selectedSession, {
     newThread,
