@@ -8,8 +8,9 @@ When the limit is on, a gate SHALL count turns running at once across all projec
 
 - **WHEN** the limit is 2, thread A runs, thread B runs with a question open, thread C is idle, and agent starts are requested for D, then E, then D again
 - **THEN** the first start for D is granted at once and holds a slot before D runs, the start for E is held with the reason "slot", and the second start for D waits without a reason and passes without a slot once D runs
-- **AND** after B's question closes while B's turn still runs, A's turn ending leaves E held, and D's turn ending then grants E
-- **AND** while E is held, a start for a message the user queued in C is granted at once and holds a slot
+- **AND** while E is held, a start for a message the user queued in C is granted at once
+- **AND** after B's question closes while B's turn still runs, the ends of A's and D's turns leave E held, because B and C's granted start hold both slots before C runs
+- **AND** after C runs and its turn ends, E is granted
 - **AND** no thread's status or queued messages changed when a start was held or granted
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/turn-gate.spec.ts -g "the gate counts running turns without an open question and grants held starts in order"`
 
@@ -56,7 +57,7 @@ When a thread is idle and has a queued message, the session driver SHALL ask the
 
 - **WHEN** an idle session has a slot gate that the test controls, and a message is queued for it
 - **THEN** the gate is asked once, with the session and the message's id, and the message does not start a turn until the test grants the slot, after which it starts exactly once
-- **AND** when another message is then queued and the queue is emptied while its request is pending, the request is aborted, no turn starts, and the gate is not asked again
+- **AND** when another message is then queued and the queue is emptied while its request is pending, the request is aborted, no turn starts, and the gate's next request is for the next message queued, not for the withdrawn one
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/queued-start-gate.test.mts "a queued message starts only after its slot is granted"'`
 
 ### Requirement: Agent turns are configured in Settings
