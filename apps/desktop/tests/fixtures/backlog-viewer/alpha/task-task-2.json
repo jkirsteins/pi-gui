@@ -11,19 +11,12 @@
     "project": null,
     "assignees": [],
     "reporter": null,
-    "labels": [
-      "ui",
-      "sidebar",
-      "a11y"
-    ],
+    "labels": ["ui", "sidebar", "a11y"],
     "milestone": null,
     "parentTaskId": null,
     "acceptanceCriteriaCompleted": 1,
     "acceptanceCriteriaCount": 3,
-    "dependencies": [
-      "TASK-1",
-      "TASK-6"
-    ],
+    "dependencies": ["TASK-1", "TASK-6"],
     "references": [],
     "modifiedFiles": [],
     "ordinal": 2000,
@@ -78,9 +71,7 @@
     "readiness": {
       "isReady": false,
       "isBlocked": true,
-      "blockingDependencies": [
-        "TASK-1"
-      ],
+      "blockingDependencies": ["TASK-1"],
       "missingDependencies": []
     },
     "documentation": [],

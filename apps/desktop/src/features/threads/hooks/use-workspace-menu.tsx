@@ -34,6 +34,7 @@ interface UseWorkspaceMenuParams {
     action: () => Promise<DesktopAppState>,
   ) => Promise<DesktopAppState>;
   readonly runStateAction: RunStateAction;
+  readonly selectWorkspace: (workspaceId: string) => void;
 }
 
 export interface WorkspaceMenuState {
@@ -66,7 +67,7 @@ export interface WorkspaceMenuState {
 }
 
 export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuState {
-  const { api, setSnapshot, updateSnapshot, runStateAction } = params;
+  const { api, setSnapshot, updateSnapshot, runStateAction, selectWorkspace } = params;
 
   const [workspaceMenuId, setWorkspaceMenuId] = useState<string | null>(null);
   const [workspaceRenameId, setWorkspaceRenameId] = useState<string | null>(null);
@@ -222,17 +223,6 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       label: "Removing worktree...",
       run: () => api.removeWorktree({ workspaceId, worktreeId: worktree.id }),
     }).catch(logUnexpectedActionError);
-  };
-
-  const selectWorkspace = (workspaceId: string) => {
-    if (!api) {
-      return;
-    }
-    void updateSnapshot(setSnapshot, () => api.selectWorkspace(workspaceId)).catch(
-      (error: unknown) => {
-        console.error("[renderer] selectWorkspace failed", error);
-      },
-    );
   };
 
   const runWorkspaceMenuAction = (event: ReactMouseEvent<HTMLElement>, action: () => void) => {

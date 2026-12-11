@@ -14,7 +14,7 @@ dependencies:
   - TASK-204.2
 references:
   - apps/desktop/src/app/secondary-surfaces.tsx
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: medium
 type: enhancement
 ordinal: 208000

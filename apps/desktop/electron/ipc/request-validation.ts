@@ -23,6 +23,7 @@ import {
   type ThemeMode,
   type ThemePresetId,
   type ThreadGrouping,
+  type TurnSlotSettings,
   type WorkspaceSessionTarget,
   isThreadGrouping,
 } from "../../contracts/desktop-state";
@@ -332,6 +333,25 @@ export function expectNotificationPreferences(value: unknown): Partial<Notificat
     }
   }
   return preferences;
+}
+
+export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings> {
+  const record = expectRecord(value, "settings");
+  const number = (key: string): number => {
+    const field = record[key];
+    if (typeof field !== "number" || !Number.isFinite(field)) {
+      throw new TypeError(`settings.${key} must be a number`);
+    }
+    return field;
+  };
+  const settings: Partial<Record<keyof TurnSlotSettings, boolean | number>> = {};
+  for (const key of ["capEnabled", "loadPauseEnabled"] as const) {
+    if (Object.hasOwn(record, key)) settings[key] = expectBoolean(record[key], `settings.${key}`);
+  }
+  for (const key of ["cap", "pauseAbove", "resumeBelow", "resumeAfterSeconds"] as const) {
+    if (Object.hasOwn(record, key)) settings[key] = number(key);
+  }
+  return settings as Partial<TurnSlotSettings>;
 }
 
 export function expectCustomProviderConfig(value: unknown): CustomProviderConfig {

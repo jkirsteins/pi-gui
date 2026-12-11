@@ -5,7 +5,6 @@ import type { PiDesktopApi } from "../../../../contracts/ipc";
 interface UseOpenInEditorParams {
   readonly api: PiDesktopApi | undefined;
   readonly workspaceId: string | undefined;
-  readonly onOpenFolder: () => void;
 }
 
 export interface OpenInEditorState {
@@ -21,6 +20,8 @@ export interface OpenInEditorState {
   readonly wrapRef: RefObject<HTMLDivElement | null>;
   readonly toggleMenu: () => void;
   readonly openIn: () => void;
+  /** Reveals the workspace folder in the file manager. */
+  readonly openFolder: () => void;
   /** Changes the main button's target without launching anything. */
   readonly selectEditor: (editorId: string) => void;
 }
@@ -30,7 +31,13 @@ export interface OpenInEditorState {
  * list comes from main, so this never decides on its own which IDEs exist.
  */
 export function useOpenInEditor(params: UseOpenInEditorParams): OpenInEditorState {
-  const { api, workspaceId, onOpenFolder } = params;
+  const { api, workspaceId } = params;
+  const onOpenFolder = useCallback(() => {
+    if (!api || !workspaceId) return;
+    void api.openWorkspaceInFinder(workspaceId).catch((error: unknown) => {
+      console.error("[renderer] openWorkspaceInFinder failed", error);
+    });
+  }, [api, workspaceId]);
   const [list, setList] = useState<DesktopEditorList>({ editors: [] });
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -185,6 +192,7 @@ export function useOpenInEditor(params: UseOpenInEditorParams): OpenInEditorStat
     wrapRef,
     toggleMenu,
     openIn,
+    openFolder: onOpenFolder,
     selectEditor,
   };
 }

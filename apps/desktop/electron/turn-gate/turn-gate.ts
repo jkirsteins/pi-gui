@@ -1,0 +1,274 @@
+import type { TurnSlotSettings } from "../../contracts/desktop-state";
+import { DEFAULT_TURN_SLOT_SETTINGS } from "../../contracts/desktop-state";
+
+export type TurnStarter = "user" | "agent" | "schedule";
+type Priority = "user" | "normal" | "low";
+export type TurnWaitReason = "slot" | "load";
+
+export interface TurnGateFacts {
+  isRunning(key: string): boolean;
+  hasOpenDialog(key: string): boolean;
+  isViewed(key: string): boolean;
+  isLowPriorityChild(key: string): boolean;
+  runningKeys(): Iterable<string>;
+}
+
+interface StartRequest {
+  readonly key: string;
+  readonly source: "main" | "driver";
+  /** The queued message a driver request asks for. */
+  readonly messageId?: string;
+  readonly order: number;
+  priority: Priority;
+  readonly exempt: boolean;
+  readonly resolve: () => void;
+  readonly reject: (error: Error) => void;
+}
+
+const MAX_NOTED_MESSAGES = 1000;
+
+/**
+ * Decides when an agent-started turn may begin. It reads facts about the threads and
+ * never writes them; a held start waits here and the thread's own status and queue stay as they are.
+ */
+export class TurnGate {
+  private settings: TurnSlotSettings = DEFAULT_TURN_SLOT_SETTINGS;
+  private loadHigh = false;
+  private nextOrder = 0;
+  private requests: StartRequest[] = [];
+  /** Thread key -> the driver message of the grant, undefined for a main grant. */
+  private readonly reservations = new Map<string, string | undefined>();
+  private reasons = new Map<string, TurnWaitReason>();
+  private readonly starters = new Map<string, TurnStarter>();
+
+  constructor(
+    private readonly facts: TurnGateFacts,
+    private readonly onChange: () => void,
+  ) {}
+
+  request(key: string, starter: "agent" | "schedule"): { held: boolean; ready: Promise<void> } {
+    let request!: StartRequest;
+    const ready = new Promise<void>((resolve, reject) => {
+      request = this.createRequest(key, "main", starter, resolve, reject);
+    });
+    this.requests.push(request);
+    this.walk();
+    const held = this.requests.includes(request);
+    if (held) {
+      this.onChange();
+    }
+    return { held, ready };
+  }
+
+  acquire(key: string, messageId: string, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) {
+      return Promise.reject(abortError());
+    }
+    const starter = this.starters.get(messageId) ?? "agent";
+    return new Promise<void>((resolve, reject) => {
+      const request = this.createRequest(key, "driver", starter, resolve, reject, messageId);
+      this.requests.push(request);
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (!this.requests.includes(request)) {
+            return;
+          }
+          this.requests = this.requests.filter((candidate) => candidate !== request);
+          reject(abortError());
+          this.walk();
+          this.onChange();
+        },
+        { once: true },
+      );
+      this.walk();
+      if (this.requests.includes(request)) {
+        this.onChange();
+      }
+    });
+  }
+
+  /** Ends the thread's reservation; a driver grant is ended only by its own message. */
+  release(key: string, messageId?: string): void {
+    if (!this.reservations.has(key)) {
+      return;
+    }
+    if (messageId !== undefined && this.reservations.get(key) !== messageId) {
+      return;
+    }
+    if (this.reservations.delete(key)) {
+      this.walk();
+      this.onChange();
+    }
+  }
+
+  resume(key: string): void {
+    const own = this.requests.filter((request) => request.key === key);
+    if (own.length === 0) {
+      return;
+    }
+    for (const request of own) {
+      request.priority = "user";
+    }
+    this.walk();
+    this.onChange();
+  }
+
+  /** Rejects the thread's waiting main starts; driver requests withdraw themselves. */
+  withdraw(key: string): boolean {
+    const own = this.requests.filter((request) => request.key === key && request.source === "main");
+    if (own.length === 0) {
+      return false;
+    }
+    this.requests = this.requests.filter((request) => !own.includes(request));
+    for (const request of own) {
+      const error = new Error("The thread was stopped before its turn started.");
+      error.name = "TurnStartWithdrawn";
+      request.reject(error);
+    }
+    this.walk();
+    this.onChange();
+    return true;
+  }
+
+  noteQueued(messageId: string, starter: TurnStarter): void {
+    this.starters.delete(messageId);
+    this.starters.set(messageId, starter);
+    if (this.starters.size > MAX_NOTED_MESSAGES) {
+      const oldest = this.starters.keys().next().value;
+      if (oldest !== undefined) {
+        this.starters.delete(oldest);
+      }
+    }
+  }
+
+  pending(key: string): boolean {
+    return this.requests.some((request) => request.key === key);
+  }
+
+  hasWaiting(): boolean {
+    return this.reasons.size > 0;
+  }
+
+  waitReason(key: string): TurnWaitReason | undefined {
+    return this.reasons.get(key);
+  }
+
+  setSettings(settings: TurnSlotSettings, notify = true): void {
+    this.settings = settings;
+    this.walk();
+    if (notify) this.onChange();
+  }
+
+  setLoadHigh(high: boolean): void {
+    if (this.loadHigh === high) {
+      return;
+    }
+    this.loadHigh = high;
+    this.walk();
+    this.onChange();
+  }
+
+  /** Re-reads the facts and grants what can start. Never calls `onChange`. */
+  update(): void {
+    this.walk();
+  }
+
+  private createRequest(
+    key: string,
+    source: "main" | "driver",
+    starter: TurnStarter,
+    resolve: () => void,
+    reject: (error: Error) => void,
+    messageId?: string,
+  ): StartRequest {
+    const priority: Priority =
+      starter === "user"
+        ? "user"
+        : starter === "schedule" || this.facts.isLowPriorityChild(key)
+          ? "low"
+          : "normal";
+    return {
+      key,
+      source,
+      order: this.nextOrder++,
+      priority,
+      exempt: this.facts.isViewed(key),
+      resolve,
+      reject,
+      ...(messageId !== undefined ? { messageId } : {}),
+    };
+  }
+
+  private used(): number {
+    const keys = new Set<string>(this.reservations.keys());
+    for (const key of this.facts.runningKeys()) {
+      if (!this.facts.hasOpenDialog(key)) {
+        keys.add(key);
+      }
+    }
+    return keys.size;
+  }
+
+  private walk(): void {
+    if (this.requests.length === 0 && this.reservations.size === 0) {
+      this.reasons = new Map();
+      return;
+    }
+    for (const key of [...this.reservations.keys()]) {
+      if (this.facts.isRunning(key)) {
+        this.reservations.delete(key);
+      }
+    }
+    const reasons = new Map<string, TurnWaitReason>();
+    const seen = new Set<string>();
+    let used = this.used();
+    for (const request of [...this.requests].sort((a, b) => a.order - b.order)) {
+      // Later requests of a thread wait behind its first, except the user's own start.
+      if (seen.has(request.key) && request.priority !== "user") {
+        continue;
+      }
+      seen.add(request.key);
+      if (this.facts.isRunning(request.key)) {
+        if (request.source === "main") {
+          this.requests = this.requests.filter((candidate) => candidate !== request);
+          request.resolve();
+        }
+        continue;
+      }
+      if (this.reservations.has(request.key)) {
+        continue;
+      }
+      if (this.loadHigh && !request.exempt && request.priority === "low") {
+        reasons.set(request.key, "load");
+        continue;
+      }
+      if (request.priority === "user" || !this.settings.capEnabled || used < this.settings.cap) {
+        this.requests = this.requests.filter((candidate) => candidate !== request);
+        this.reservations.set(request.key, request.messageId);
+        reasons.delete(request.key);
+        used += 1;
+        request.resolve();
+        continue;
+      }
+      reasons.set(request.key, "slot");
+    }
+    this.reasons = reasons;
+  }
+}
+
+export function isTurnStartWithdrawn(error: unknown): boolean {
+  return error instanceof Error && error.name === "TurnStartWithdrawn";
+}
+
+function abortError(): Error {
+  const error = new Error("The turn start was withdrawn");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Mirrors `parseBrief` in plugins/lifecycle/src/roles.ts: the brief's first line names the role. */
+export function isLowPriorityBrief(goal: string): boolean {
+  const firstLine = goal.split("\n", 1)[0] ?? "";
+  return /^Role:\s*(reviewer|babysitter)\b/i.test(firstLine.replace(/^[>*_`#\- ]+/, ""));
+}

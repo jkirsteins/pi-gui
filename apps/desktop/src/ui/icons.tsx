@@ -158,6 +158,21 @@ export function CloseIcon() {
   );
 }
 
+export function ArrowDownIcon() {
+  return (
+    <Icon>
+      <path d="M10 4.8v10.4" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
+      <path
+        d="M5.8 11 10 15.2 14.2 11"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </Icon>
+  );
+}
+
 export function ArrowUpIcon() {
   return (
     <Icon>
@@ -181,6 +196,17 @@ export function PiLogoMark() {
       <path fill="#f1f3f6" d="M11.75 21h23.5v5H32v17h-5V26h-7v17h-7.5v-2.5H15V26h-3.25z" />
       <rect x="39.25" y="38" width="13" height="5" fill="#ffb224" />
     </svg>
+  );
+}
+
+export function PlayIcon() {
+  return (
+    <Icon>
+      <path
+        d="M6.4 4.6v10.8a.6.6 0 0 0 .92.5l8.4-5.4a.6.6 0 0 0 0-1L7.32 4.1a.6.6 0 0 0-.92.5Z"
+        fill="currentColor"
+      />
+    </Icon>
   );
 }
 
@@ -741,6 +767,28 @@ export function MinusIcon() {
   return (
     <Icon>
       <path d="M4.25 10h11.5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7" />
+    </Icon>
+  );
+}
+
+export function TaskSummaryIcon() {
+  return (
+    <Icon>
+      <rect
+        x="3.5"
+        y="3.5"
+        width="13"
+        height="13"
+        rx="3.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M7 8h6M7 10.5h6M7 13h3.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.4"
+      />
     </Icon>
   );
 }

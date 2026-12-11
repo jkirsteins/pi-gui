@@ -10,6 +10,7 @@ import {
 import {
   buildThreadSidebarModel,
   flattenThreadTrees,
+  folderActivity,
   recencyHistoryExpansionKey,
   sessionThreadKey,
   threadIndicator,
@@ -756,4 +757,121 @@ test("a finished task's row is never marked waiting", () => {
     indicators.mergedParent,
     indicators.monitor,
   ]).toEqual(["none", "none", "unseen", "none", "none", "none", "waiting"]);
+});
+
+test("the shortcut order skips threads a newer run pushes out of the preview", () => {
+  const threads = Array.from({ length: 5 }, (_, index) =>
+    session(`t-${index}`, `Thread ${index}`, {
+      updatedAt: isoDaysAgo(0, 12 - index),
+      lastInteractedAt: isoDaysAgo(0, 12 - index),
+    }),
+  );
+  const run = {
+    id: "run-newest-000000",
+    workspaceId: "alpha",
+    folderPath: "/tmp/Alpha",
+    scriptId: "root:x",
+    scriptName: "x",
+    argv: ["npm", "run", "x"],
+    startedAt: isoDaysAgo(0, 14),
+    endedAt: isoDaysAgo(0, 14),
+    state: "succeeded" as const,
+    exitCode: 0,
+  };
+  const model = buildThreadSidebarModel(
+    state([workspace("alpha", "Alpha", threads)], { scriptRuns: [run] }),
+    nowMs,
+  );
+  expect(
+    visibleThreadShortcutOrder({ grouping: "workspace", model, expandedThreadKeys: new Set() }).map(
+      (thread) => thread.session.title,
+    ),
+  ).toEqual(["Thread 0", "Thread 1", "Thread 2", "Thread 3"]);
+});
+
+test("folder activity counts waiting and running threads", () => {
+  const activityFor = (
+    sessions: readonly SessionRecord[],
+    links: readonly ChildThreadLink[],
+    askingIds: readonly string[],
+  ) => {
+    const model = buildThreadSidebarModel(
+      state([workspace("ws", "Main", sessions)], {
+        childThreadLinks: links,
+        sessionExtensionUiBySession: Object.fromEntries(
+          askingIds.map((id) => [
+            `ws:${id}`,
+            {
+              statuses: [],
+              widgets: [],
+              notices: [],
+              pendingDialogs: [{ kind: "select", requestId: "q", title: "Which?", options: ["A"] }],
+            },
+          ]),
+        ),
+      }),
+      nowMs,
+    );
+    return folderActivity(model.workspaceGroups[0]!.threads);
+  };
+  const updatedAt = isoDaysAgo(0);
+
+  expect(
+    activityFor(
+      [
+        session("asker", "Asker", { updatedAt }),
+        session("runner", "Runner", { updatedAt, status: "running" }),
+        session("lead", "Lead", { updatedAt }),
+        session("worker", "Worker", { updatedAt, status: "running" }),
+        session("done", "[Done] Ship it", { updatedAt }),
+        session("failed", "Failed", { updatedAt, status: "failed" }),
+        session("unseen", "Unseen", { updatedAt, hasUnseenUpdate: true }),
+        session("ready", "[Ready] Land it", { updatedAt }),
+        session("idle", "Idle", { updatedAt }),
+      ],
+      [link("l", "lead", "worker")],
+      ["asker", "done"],
+    ),
+  ).toEqual({ waiting: true, running: true, count: 3 });
+
+  expect(activityFor([session("idle", "Idle", { updatedAt })], [], [])).toEqual({
+    waiting: false,
+    running: false,
+    count: 0,
+  });
+  expect(activityFor([session("asker", "Asker", { updatedAt })], [], ["asker"])).toEqual({
+    waiting: true,
+    running: false,
+    count: 1,
+  });
+});
+
+test("a changed quick answer is not served from the cached row", () => {
+  const workspaces = [
+    workspace("ws", "Main", [session("lead", "Lead", { updatedAt: isoDaysAgo(0) })]),
+  ];
+  const snapshot = (requestId: string) =>
+    state(workspaces, {
+      sessionExtensionUiBySession: {
+        "ws:lead": {
+          statuses: [],
+          widgets: [],
+          notices: [],
+          pendingDialogs: [
+            {
+              kind: "select",
+              title: "Merge it?",
+              options: ["Merge", "Not yet"],
+              quickAnswer: true,
+              requestId,
+            },
+          ],
+        },
+      },
+    });
+  const old = buildThreadSidebarModel(snapshot("old"), nowMs);
+  const next = buildThreadSidebarModel(snapshot("replacement"), nowMs, old);
+  expect(next.recencyOrder[0]?.session).toBe(old.recencyOrder[0]?.session);
+  expect(next.recencyOrder[0]?.awaitingAnswer).toBe(true);
+  expect(next.recencyOrder[0]?.quickAnswer?.requestId).toBe("replacement");
 });

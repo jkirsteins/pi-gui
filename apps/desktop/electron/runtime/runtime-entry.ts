@@ -65,6 +65,13 @@ startRuntimeHost({
       onSharedMcpServersLost: services.config.onSharedMcpServersLost,
       desktopExtensions: views.observer,
       openUrl: (url) => services.notifyMain("openUrl", [url]),
+      queuedStartGate: {
+        acquire: async (request, signal) => {
+          await services.callMain("turnGate.acquire", [request], { signal });
+        },
+        release: (sessionRef, messageId) =>
+          services.notifyMain("turnGate.release", [sessionRef, messageId]),
+      },
       onTurnCaptureBoundary: async (boundary, signal) => {
         await services.callMain("turnCapture.boundary", [boundary], { signal });
       },

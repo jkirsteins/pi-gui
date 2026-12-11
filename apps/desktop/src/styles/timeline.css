@@ -887,6 +887,55 @@
   text-decoration: underline;
 }
 
+.message__mermaid {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.message__mermaid-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.message__mermaid-toolbar button {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted-strong);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.message__mermaid-toolbar button:hover,
+.message__mermaid-toolbar button[aria-pressed="true"] {
+  background: var(--code-inline-bg);
+  color: var(--code-ink);
+}
+
+.message__mermaid-diagram {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.message__mermaid-diagram svg {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: none;
+}
+
+.message__mermaid-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+}
+
 .message__table-scroll {
   width: max-content;
   max-width: 100%;
@@ -1303,4 +1352,157 @@
   color: var(--muted-soft);
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+
+/* Question record: a closed question card kept in the thread, collapsed to its outcome */
+.question-record {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-3xl);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.question-record__toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.question-record__toggle:hover {
+  background: var(--overlay-hover);
+}
+
+.question-record__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.question-record__heading {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.question-record__outcome {
+  flex-shrink: 0;
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.question-record__body {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted-strong);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.question-record__options {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.question-record__option {
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.question-record__option[aria-current="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.question-record__chosen {
+  color: var(--muted-soft);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.timeline-item--thread-message {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  gap: 6px;
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.thread-message__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thread-message__sender {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 560;
+}
+
+.thread-message__preview {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-message__card {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.thread-message__card-header {
+  margin-bottom: 6px;
+  color: var(--muted-soft);
+  font-size: 11px;
+  font-weight: 560;
+  letter-spacing: 0.04em;
+}
+
+.thread-message__open {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

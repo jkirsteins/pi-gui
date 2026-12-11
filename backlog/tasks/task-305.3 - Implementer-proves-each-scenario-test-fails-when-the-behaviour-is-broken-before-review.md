@@ -1,0 +1,37 @@
+---
+id: TASK-305.3
+title: >-
+  Implementer proves each scenario test fails when the behaviour is broken,
+  before review
+status: To Do
+assignee: []
+created_date: '2026-12-10T13:05:35Z'
+labels:
+  - lifecycle
+dependencies: []
+parent_task_id: TASK-305
+priority: medium
+type: enhancement
+ordinal: 323000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+## Why
+In "Recap on merge and archive cards" (PR #73), 4 of 12 BLOCKING findings were tests that still passed with the behaviour broken: a fake that returned the same JSON for every call, a check that imported the constant under test, checks that never observed `gh` calls, and a wrong-stage case masked by another guard. The implementer only showed each test failing before the code existed. The reviewer found them by breaking the code on purpose (mutation). That costs a whole review round each time.
+
+## Direction
+- implementer.md: for each scenario test, after the code passes, break the behaviour once in a throwaway change (remove the guard, return a wrong value, skip the call) and confirm the test fails, then restore. Report the mutation and the failing assertion per scenario in the report and the PR description.
+- Keep it cheap: one mutation per scenario, chosen by the implementer; no mutation framework.
+- reviewer.md keeps its own mutation checks.
+
+Related: TASK-105 (reviewer.md blocking criteria for weak checks).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 implementer.md tells the implementer to break each scenario's behaviour once and confirm its test fails before reporting
+- [ ] #2 The implementer's report and PR description list the mutation and the failing assertion per scenario
+- [ ] #3 No mutation is left in a commit
+<!-- AC:END -->

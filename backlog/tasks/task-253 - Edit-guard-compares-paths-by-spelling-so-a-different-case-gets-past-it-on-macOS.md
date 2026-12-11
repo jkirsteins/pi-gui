@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-08T18:00:56Z'
+updated_date: '2026-12-11T13:18:11Z'
 labels: []
 dependencies: []
 references:
@@ -27,3 +28,15 @@ Found during the review of PR #57 (designer-triages-review-findings). On a case-
 - [ ] #2 The openspec/ prefix checks treat paths that differ only in letter case the same way
 - [ ] #3 A guard unit test covers a mixed-case spelling for each protected path
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-11T13:18:11Z
+
+---
+
+Also seen in the PR #88 review (TASK-305.1): the new protected file `.pi/task/checks.json` (check ledger) is matched case-sensitively in `plugins/lifecycle/src/guard.ts:37`, so `CHECKS.JSON` gets past the guard on macOS, the same as state.json and workers.json.
+
+---
+<!-- COMMENTS:END -->

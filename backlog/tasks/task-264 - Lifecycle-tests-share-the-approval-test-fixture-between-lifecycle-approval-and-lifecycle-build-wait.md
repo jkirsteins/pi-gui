@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T10:28:20Z'
+updated_date: '2026-12-09T11:21:52Z'
 labels:
   - lifecycle
   - testing
@@ -27,3 +28,9 @@ Review note on PR #59 (TASK-219, epic workflow). plugins/lifecycle/test/lifecycl
 - [ ] #1 The build-wait and approval tests use one shared fixture for worktree setup, mock OpenSpec and the fake extension host
 - [ ] #2 The lifecycle test suite still passes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-09: probably obsolete. lifecycle-build-wait.test.ts was deleted from PR #59 when the user cut order-only edges (now TASK-266). If TASK-266 brings the build hold back, apply this note there.
+<!-- SECTION:NOTES:END -->

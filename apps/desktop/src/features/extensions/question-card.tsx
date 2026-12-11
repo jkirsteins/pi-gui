@@ -1,38 +1,45 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import type { HostUiResponse, HostUiTab } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../../contracts/desktop-state";
-import {
-  pendingModalDialog,
-  pendingQuestion,
-  splitQuestionTitle,
-} from "../../../contracts/question-dialogs";
+import { isQuestionDialog, splitQuestionTitle } from "../../../contracts/question-dialogs";
+import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { MessageMarkdown } from "../conversation/message-markdown";
+import { FoldedOutline, OutlinePanes, useShowsPanes } from "./tab-outline";
 import { ExtensionDialog } from "./extension-session-ui";
 
 interface PendingDialogsProps {
-  readonly dialogs: readonly SessionExtensionDialogRecord[] | undefined;
-  readonly onRespond: (response: HostUiResponse) => void;
+  readonly cards: readonly ThreadCard[];
+  readonly onRespond: (card: ThreadCard, response: HostUiResponse) => void;
   /** The thread is running, so a typed reply answers its question. */
   readonly canReply?: boolean;
 }
 
 /** The thread's oldest open question, as a card. Nothing when there is none. */
-export function PendingQuestionCard({ dialogs, onRespond, canReply }: PendingDialogsProps) {
-  const dialog = pendingQuestion(dialogs);
-  return dialog ? (
+export function PendingQuestionCard({ cards, onRespond, canReply }: PendingDialogsProps) {
+  const card = cards.find((entry) => isQuestionDialog(entry.dialog));
+  return card ? (
     <QuestionCard
-      key={dialog.requestId}
-      dialog={dialog}
-      onRespond={onRespond}
+      key={card.dialog.requestId}
+      dialog={card.dialog}
+      subtask={card.subtask}
+      onRespond={(response) => onRespond(card, response)}
       canReply={canReply}
     />
   ) : null;
 }
 
 /** The thread's oldest open text prompt, as a modal. Nothing when there is none. */
-export function ModalPrompt({ dialogs, onRespond }: PendingDialogsProps) {
-  const dialog = pendingModalDialog(dialogs);
-  return dialog ? <ExtensionDialog dialog={dialog} onRespond={onRespond} /> : null;
+export function ModalPrompt({ cards, onRespond }: PendingDialogsProps) {
+  const card = cards.find((entry) => !isQuestionDialog(entry.dialog));
+  return card ? (
+    // One instance per request: a state update hands over a new but equal dialog, which must keep the typed text.
+    <ExtensionDialog
+      key={`${card.owner.workspaceId}:${card.owner.sessionId}:${card.dialog.requestId}`}
+      dialog={card.dialog}
+      subtask={card.subtask}
+      onRespond={(response) => onRespond(card, response)}
+    />
+  ) : null;
 }
 
 /**
@@ -41,10 +48,12 @@ export function ModalPrompt({ dialogs, onRespond }: PendingDialogsProps) {
  */
 export function QuestionCard({
   dialog,
+  subtask,
   onRespond,
   canReply = false,
 }: {
   readonly dialog: SessionExtensionDialogRecord;
+  readonly subtask?: ThreadCard["subtask"];
   readonly onRespond: (response: HostUiResponse) => void;
   readonly canReply?: boolean;
 }) {
@@ -64,6 +73,11 @@ export function QuestionCard({
       data-testid="extension-dialog"
       data-question-card={dialog.kind}
     >
+      {subtask ? (
+        <div className="question-card__subtask" data-testid="question-card-subtask">
+          {subtask.taskId} {subtask.title}
+        </div>
+      ) : null}
       <div className="question-card__title" id={titleId}>
         {heading}
       </div>
@@ -103,7 +117,14 @@ export function QuestionCard({
           className="button button--ghost question-card__dismiss"
           data-testid="extension-dialog-cancel"
           type="button"
-          onClick={() => onRespond({ requestId: dialog.requestId, cancelled: true })}
+          // Cancel is the "no" answer, which the record shows as "Cancel".
+          onClick={() =>
+            onRespond(
+              dialog.kind === "confirm"
+                ? { requestId: dialog.requestId, confirmed: false }
+                : { requestId: dialog.requestId, cancelled: true },
+            )
+          }
         >
           {dialog.kind === "confirm" ? "Cancel" : "Dismiss"}
         </button>
@@ -117,6 +138,8 @@ function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
   const baseId = useId();
   const [selected, setSelected] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const outline = tabs[selected]?.outline;
+  const { bodyRef, panes } = useShowsPanes(outline !== undefined);
 
   const select = (index: number) => {
     setSelected(index);
@@ -163,13 +186,22 @@ function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
       </div>
       <div
         aria-labelledby={`${baseId}-tab-${selected}`}
-        className="question-card__body"
+        className={`question-card__body${panes ? " question-card__body--panes" : ""}`}
         data-testid="question-card-body"
         id={`${baseId}-panel`}
         key={selected}
+        ref={bodyRef}
         role="tabpanel"
       >
-        <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />
+        {outline ? (
+          panes ? (
+            <OutlinePanes outline={outline} />
+          ) : (
+            <FoldedOutline outline={outline} />
+          )
+        ) : (
+          <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />
+        )}
       </div>
     </>
   );

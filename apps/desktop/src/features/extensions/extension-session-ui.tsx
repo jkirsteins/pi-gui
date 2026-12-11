@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { HostUiResponse } from "@pi-gui/session-driver";
+import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { trapDialogFocus } from "../../ui/dialog-focus";
 import { focusComposerAfter } from "./focus-composer";
 import { ChevronDownIcon, ChevronRightIcon, CloseIcon } from "../../ui/icons";
@@ -151,29 +152,21 @@ export function ExtensionDock({
 
 export function ExtensionDialog({
   dialog,
+  subtask,
   onRespond,
 }: {
   readonly dialog: SessionExtensionDialogRecord;
+  readonly subtask?: ThreadCard["subtask"];
   readonly onRespond: (response: HostUiResponse) => void;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() =>
+    dialog.kind === "input" || dialog.kind === "editor" ? (dialog.initialValue ?? "") : "",
+  );
   const titleId = useId();
   const bodyId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstOptionButtonRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (dialog.kind === "input") {
-      setDraft(dialog.initialValue ?? "");
-      return;
-    }
-    if (dialog.kind === "editor") {
-      setDraft(dialog.initialValue ?? "");
-      return;
-    }
-    setDraft("");
-  }, [dialog]);
 
   useEffect(() => {
     if (dialog.kind === "confirm") {
@@ -183,7 +176,7 @@ export function ExtensionDialog({
     if (dialog.kind === "select") {
       firstOptionButtonRef.current?.focus();
     }
-  }, [dialog]);
+  }, [dialog.kind, dialog.requestId]);
 
   const respondWithCancel = () => onRespond({ requestId: dialog.requestId, cancelled: true });
   const respondWithSubmit = () => {
@@ -226,6 +219,11 @@ export function ExtensionDialog({
         onKeyDown={handleKeyDown}
       >
         <div className="extension-dialog__content">
+          {subtask ? (
+            <div className="question-card__subtask" data-testid="question-card-subtask">
+              {subtask.taskId} {subtask.title}
+            </div>
+          ) : null}
           <div className="extension-dialog__title" id={titleId}>
             {dialog.title}
           </div>

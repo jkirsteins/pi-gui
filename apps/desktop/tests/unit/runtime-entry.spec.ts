@@ -29,12 +29,14 @@ test("the runtime builds pi-gui's built-ins from its configuration", () => {
   expect(withBridge.map((builtin) => builtin.name)).toEqual([
     "pi-gui-thread-orchestration",
     "pi-gui-scheduled-tasks",
+    "pi-gui-workflows",
     "pi-gui-lifecycle",
     "pi-gui-claude-bridge",
   ]);
   expect(without.map((builtin) => builtin.name)).toEqual([
     "pi-gui-thread-orchestration",
     "pi-gui-scheduled-tasks",
+    "pi-gui-workflows",
     "pi-gui-lifecycle",
   ]);
 });

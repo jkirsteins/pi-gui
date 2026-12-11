@@ -13,9 +13,19 @@ import type {
   BacklogTaskDetail,
   BacklogTaskList,
 } from "../contracts/backlog";
+import type {
+  ProjectScriptCatalog,
+  ScriptRunOutputChunk,
+  ScriptRunOutputSnapshot,
+} from "../contracts/project-runs";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+
+const composerSendPage = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+let composerSendOrder = 0;
+const composerSendStamp = () => ({ page: composerSendPage, order: ++composerSendOrder });
 import { PRELOAD_DEV_RELOAD_MARKER } from "./dev-reload-preload-probe";
 import { installPreloadLagProbe } from "./diagnostics/lag-probe-preload";
+import { RENDER_COUNTS_ARGUMENT } from "../contracts/render-counts";
 import {
   createDesktopCommandSubscription,
   desktopIpc,
@@ -39,6 +49,7 @@ import {
   type PiDesktopStateListener,
   type PiDesktopStatePush,
   type PiDesktopSelectedTranscriptListener,
+  type BaseSyncStatus,
   type TerminalDataEvent,
   type TerminalErrorEvent,
   type TerminalExitEvent,
@@ -53,6 +64,8 @@ import type {
   TurnChangesInput,
   TurnChangesResult,
   GetReviewInput,
+  TaskChangesInput,
+  TaskChangesResult,
   ReviewResult,
   ReviewFileInput,
   ReviewFileResult,
@@ -77,6 +90,7 @@ import type {
   DesktopAppState,
   ForkThreadInput,
   NotificationPreferences,
+  TurnSlotSettings,
   RemoveWorktreeInput,
   SendChildThreadFollowUpInput,
   SetChildSupervisionLoopInput,
@@ -137,6 +151,7 @@ contextBridge.exposeInMainWorld("piApp", {
   ...(lagProbe ? { lagProbe } : {}),
   platform: process.platform,
   drawsWindowControls: process.argv.includes(drawWindowControlsArgument),
+  ...(process.argv.includes(RENDER_COUNTS_ARGUMENT) ? { renderCounts: true } : {}),
   versions: process.versions,
   ping: () => ipcRenderer.invoke(desktopIpc.ping) as Promise<string>,
   getPupSkillsStatus: () =>
@@ -186,6 +201,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.watchBacklog, input) as Promise<void>,
   onBacklogChanged: (listener: (event: BacklogChange) => void) =>
     subscribeIpc(desktopIpc.backlogChanged, listener),
+  getTaskChanges: (input: TaskChangesInput) =>
+    ipcRenderer.invoke(desktopIpc.getTaskChanges, input) as Promise<TaskChangesResult>,
   getReview: (input: GetReviewInput) =>
     ipcRenderer.invoke(desktopIpc.getReview, input) as Promise<ReviewResult>,
   getReviewFile: (input: ReviewFileInput) =>
@@ -201,14 +218,15 @@ contextBridge.exposeInMainWorld("piApp", {
       input,
     ) as Promise<ChangeReviewFileStageResult>,
   onStateChanged: (listener: PiDesktopStateListener) => {
-    const handle = (_event: Electron.IpcRendererEvent, state: PiDesktopStatePush) => {
-      listener(state);
+    const handle = (_event: Electron.IpcRendererEvent, push: PiDesktopStatePush) => {
+      listener(push);
     };
     ipcRenderer.on(desktopIpc.stateChanged, handle);
     return () => {
       ipcRenderer.removeListener(desktopIpc.stateChanged, handle);
     };
   },
+  resendState: (afterSeq: number) => ipcRenderer.send(desktopIpc.stateResend, afterSeq),
   getSelectedTranscript: () =>
     ipcRenderer.invoke(
       desktopIpc.selectedTranscriptRequest,
@@ -330,6 +348,35 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.deleteScheduledTask, id) as Promise<DesktopAppState>,
   beginScheduledTaskInterview: () =>
     ipcRenderer.invoke(desktopIpc.beginScheduledTaskInterview) as Promise<DesktopAppState>,
+  listProjectScripts: (workspaceId: string) =>
+    ipcRenderer.invoke(desktopIpc.listProjectScripts, workspaceId) as Promise<ProjectScriptCatalog>,
+  startScriptRun: (workspaceId: string, scriptId: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.startScriptRun,
+      workspaceId,
+      scriptId,
+    ) as Promise<DesktopAppState>,
+  stopScriptRun: (runId: string) =>
+    ipcRenderer.invoke(desktopIpc.stopScriptRun, runId) as Promise<DesktopAppState>,
+  setScriptRunArchived: (runId: string, archived: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.setScriptRunArchived,
+      runId,
+      archived,
+    ) as Promise<DesktopAppState>,
+  selectScriptRun: (runId: string) =>
+    ipcRenderer.invoke(desktopIpc.selectScriptRun, runId) as Promise<DesktopAppState>,
+  setProjectScriptPinned: (workspaceId: string, scriptId: string, pinned: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.setProjectScriptPinned,
+      workspaceId,
+      scriptId,
+      pinned,
+    ) as Promise<ProjectScriptCatalog>,
+  getScriptRunOutput: (runId: string) =>
+    ipcRenderer.invoke(desktopIpc.getScriptRunOutput, runId) as Promise<ScriptRunOutputSnapshot>,
+  onScriptRunOutput: (listener: (chunk: ScriptRunOutputChunk) => void) =>
+    subscribeIpc(desktopIpc.scriptRunOutput, listener),
   cancelCurrentRun: () =>
     ipcRenderer.invoke(desktopIpc.cancelCurrentRun) as Promise<DesktopAppState>,
   restartRuntime: (target: WorkspaceSessionTarget) =>
@@ -531,6 +578,10 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.setNotificationPreferences,
       preferences,
     ) as Promise<DesktopAppState>,
+  setTurnSlotSettings: (settings: Partial<TurnSlotSettings>) =>
+    ipcRenderer.invoke(desktopIpc.setTurnSlotSettings, settings) as Promise<DesktopAppState>,
+  resumeThreadTurn: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.resumeThreadTurn, target) as Promise<DesktopAppState>,
   setIntegratedTerminalShell: (shellPath: string) =>
     ipcRenderer.invoke(
       desktopIpc.setIntegratedTerminalShell,
@@ -624,8 +675,6 @@ contextBridge.exposeInMainWorld("piApp", {
   },
   pickComposerAttachments: () =>
     ipcRenderer.invoke(desktopIpc.pickComposerAttachments) as Promise<DesktopAppState>,
-  readClipboardImage: () =>
-    ipcRenderer.sendSync(desktopIpc.readClipboardImage) as ClipboardImageRead,
   addComposerAttachments: (attachments: readonly ComposerAttachment[]) =>
     ipcRenderer.invoke(desktopIpc.addComposerAttachments, attachments) as Promise<DesktopAppState>,
   removeComposerAttachment: (attachmentId: string) =>
@@ -658,6 +707,7 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.updateComposerDraft,
       composerDraft,
       target,
+      composerSendStamp(),
     ) as Promise<DesktopAppState>,
   onPendingComposerDraftFlush: (handler: () => Promise<void>) => {
     pendingDraftFlushHandlers.add(handler);
@@ -666,7 +716,12 @@ contextBridge.exposeInMainWorld("piApp", {
     };
   },
   submitComposer: (text: string, options?: { readonly deliverAs?: "steer" | "followUp" }) =>
-    ipcRenderer.invoke(desktopIpc.submitComposer, text, options) as Promise<DesktopAppState>,
+    ipcRenderer.invoke(
+      desktopIpc.submitComposer,
+      text,
+      options,
+      composerSendStamp(),
+    ) as Promise<DesktopAppState>,
   getSessionTree: (target: WorkspaceSessionTarget) =>
     ipcRenderer.invoke(desktopIpc.getSessionTree, target) as Promise<SessionTreeSnapshot>,
   navigateSessionTree: (
@@ -678,6 +733,8 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly state: DesktopAppState;
       readonly result: NavigateSessionTreeResult;
     }>,
+  getBaseSync: (workspaceId: string, fetch: boolean) =>
+    ipcRenderer.invoke(desktopIpc.getBaseSync, workspaceId, fetch) as Promise<BaseSyncStatus | null>,
   listWorkspaceFiles: (workspaceId: string, options?: { readonly force?: boolean }) =>
     ipcRenderer.invoke(desktopIpc.listWorkspaceFiles, workspaceId, options) as Promise<string[]>,
   readWorkspaceFile: (workspaceId: string, filePath: string) =>

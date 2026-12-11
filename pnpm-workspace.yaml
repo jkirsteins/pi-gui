@@ -13,5 +13,7 @@ onlyBuiltDependencies:
   - sharp
 
 patchedDependencies:
-  app-builder-lib@26.8.1: patches/app-builder-lib@26.8.1.patch
   pi-claude-bridge@0.13.2: patches/pi-claude-bridge@0.13.2.patch
+
+overrides:
+  extract-zip>yauzl: 3.4.0

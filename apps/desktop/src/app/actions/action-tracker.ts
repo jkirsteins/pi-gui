@@ -21,7 +21,12 @@ export interface ActionTimers {
 }
 
 export interface ActionTracker {
-  begin(key: string, label: string): ActionTicket | null;
+  /** With `replacePending`, a pending ticket for the key is replaced; only the newest settles the key. */
+  begin(
+    key: string,
+    label: string,
+    options?: { readonly replacePending?: boolean },
+  ): ActionTicket | null;
   settle(ticket: ActionTicket, result: ActionResult): void;
   status(key: string): ActionStatus;
   /** The keys that are pending or failed now. */
@@ -62,9 +67,13 @@ export function createActionTracker(
   };
 
   return {
-    begin(key, label) {
-      if (tickets.has(key)) {
-        return null;
+    begin(key, label, beginOptions) {
+      const pending = tickets.get(key);
+      if (pending) {
+        if (!beginOptions?.replacePending) {
+          return null;
+        }
+        timers.clear(pending.timer);
       }
       const id = nextId++;
       const timer = timers.set(() => {

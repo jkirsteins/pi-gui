@@ -5,7 +5,7 @@ const STAGES = [
   "Build",
   "PR",
   "Review",
-  "Monitor",
+  "Merge",
   "Ready",
   "Done",
   "Merged",
@@ -13,7 +13,9 @@ const STAGES = [
 ] as const;
 export type ThreadStage = (typeof STAGES)[number];
 
-const TAGGED = new RegExp(`^\\[(${STAGES.join("|")})\\] (.+)$`);
+const LEGACY: Record<string, ThreadStage> = { Monitor: "Merge" };
+
+const TAGGED = new RegExp(`^\\[(${[...STAGES, ...Object.keys(LEGACY)].join("|")})\\] (.+)$`);
 const BACKLOG_TASK = /^(?:([^:]+): )?([A-Z][A-Z0-9]*-\d+(?:\.\d+)*): (.+)$/;
 
 /**
@@ -31,7 +33,7 @@ export function splitStageTitle(title: string): {
   const withTask = BACKLOG_TASK.exec(rest);
   const [, label, backlogTask, task] = withTask ?? [];
   return {
-    ...(stage && afterStage ? { stage: stage as ThreadStage } : {}),
+    ...(stage && afterStage ? { stage: LEGACY[stage] ?? (stage as ThreadStage) } : {}),
     ...(backlogTask && task ? { backlogTask } : {}),
     title: backlogTask && task ? (label ? `${label}: ${task}` : task) : rest,
   };
