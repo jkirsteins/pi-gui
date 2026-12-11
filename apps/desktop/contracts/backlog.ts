@@ -18,6 +18,7 @@ export interface BacklogTaskSummary {
   readonly labels: readonly string[];
   readonly milestone?: string;
   readonly dependencies: readonly string[];
+  readonly parentTaskId?: string;
   readonly acceptanceCriteriaCompleted: number;
   readonly acceptanceCriteriaCount: number;
   /** Backlog.md's own readiness: not done and no unfinished dependency. */

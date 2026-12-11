@@ -56,7 +56,7 @@ The system SHALL allow the implementer, the reviewer, the PR babysitter and a th
 
 ### Requirement: The task state file is protected
 
-The system SHALL refuse direct edits to `.pi/task/state.json` and `.pi/task/workers.json` at every stage, so the stage changes only through its gate and the worker record changes only through the plugin, while other files under `.pi/task/` stay editable.
+The system SHALL refuse direct edits to `.pi/task/state.json`, `.pi/task/workers.json` and `.pi/task/checks.json` at every stage, so the stage changes only through its gate, the worker record changes only through the plugin, and the check ledger holds only runs the plugin made, while other files under `.pi/task/` stay editable.
 
 #### Scenario: Direct edit of the state file
 
@@ -69,6 +69,12 @@ The system SHALL refuse direct edits to `.pi/task/state.json` and `.pi/task/work
 - **WHEN** `.pi/task/workers.json` is edited directly at any stage
 - **THEN** the edit is not allowed
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "the worker record can never be edited directly, at any stage"`
+
+#### Scenario: Direct edit of the check ledger
+
+- **WHEN** `.pi/task/checks.json` is edited directly at any stage, by any role or a thread with no role
+- **THEN** the edit is not allowed
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "the check ledger can never be edited directly, at any stage"`
 
 ### Requirement: The lead edits nothing
 
@@ -88,7 +94,7 @@ The system SHALL refuse every `edit` and `write` call from the lead, at every st
 
 ### Requirement: The designer edits only the spec
 
-The system SHALL let the designer edit files under `openspec/` in the worktree and files outside it, and refuse its edits to every other file in the worktree. In a Plan task, the designer SHALL also be allowed to edit the plan file (`plan.md` in the task folder). From build onwards, the system SHALL refuse the designer's edits to a change's delta specs (`openspec/changes/<name>/specs/`), because the user approved them.
+The system SHALL let the designer edit files under `openspec/` in the worktree and files outside it, and refuse its edits to every other file in the worktree. In a Plan task, the designer SHALL also be allowed to edit the plan file (`plan.md` in the task folder). From build onwards, except in review, the system SHALL refuse the designer's edits to a change's delta specs (`openspec/changes/<name>/specs/`), because the user approved them.
 
 #### Scenario: Designer edit rules
 
@@ -117,7 +123,7 @@ The system SHALL let the designer edit files under `openspec/` in the worktree a
 #### Scenario: Approved specs are frozen for the designer
 
 - **WHEN** the designer edits `openspec/changes/x/specs/a/spec.md` at each stage from discuss to done
-- **THEN** the edit is allowed at discuss and design, and refused at build, pr, review, monitor and done
+- **THEN** the edit is allowed at discuss, design and review, and refused at build, pr, monitor and done
 - **AND** at every stage from build to done, the designer may edit `openspec/changes/x/tasks.md`, `openspec/changes/x/design.md` and `openspec/changes/archive/2026-01-01-x/specs/a/spec.md`, and in a Plan task the plan file
 - **AND** at review, the implementer, the reviewer, the babysitter and a thread with no role may still edit `openspec/changes/x/specs/a/spec.md`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "after approval the designer may not edit the change's specs but may write a fix plan"`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/guard.test.ts "after approval the designer may edit the change's specs only in review, and may always write a fix plan"`

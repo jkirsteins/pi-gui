@@ -4,8 +4,10 @@ import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
   getDesktopState,
+  getSelectedTranscript,
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
@@ -13,6 +15,7 @@ import {
   runOrchestrationRuntimeTool,
   seedAgentDir,
   selectSession,
+  waitForTimelineLayout,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -67,7 +70,13 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
           baseUrl: server.baseUrl,
           api: "openai-completions",
           apiKey: "unused",
-          models: [{ id: "scripted" }],
+          // Pi then names the session on every request, so a test can tell whose request it is.
+          models: [
+            {
+              id: "scripted",
+              compat: { sendSessionAffinityHeaders: true, sessionAffinityFormat: "openrouter" },
+            },
+          ],
         },
       },
     }),
@@ -102,7 +111,11 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
   };
   const select = (title: string) => selectSession(window, title);
   const archive = async (title: string) => {
-    const row = window.locator(".session-row").filter({ hasText: title }).first();
+    // The sidebar shows a role-prefixed title in parts, so find the row by its Archive button.
+    const row = window
+      .locator(".session-row")
+      .filter({ has: window.getByLabel(`Archive ${title}`) })
+      .first();
     await row.hover();
     await row.getByLabel(`Archive ${title}`).click();
   };
@@ -134,7 +147,14 @@ const tool = (
   sessionRef: SessionRef,
   toolName: string,
   params: Record<string, unknown>,
-): Promise<ToolResult> => runOrchestrationRuntimeTool(harness, { toolName, sessionRef, params });
+  toolCallId?: string,
+): Promise<ToolResult> =>
+  runOrchestrationRuntimeTool(harness, {
+    toolName,
+    sessionRef,
+    params,
+    ...(toolCallId ? { toolCallId } : {}),
+  });
 
 const listed = (result: ToolResult): readonly ListedThread[] =>
   (result.details?.threads ?? []) as readonly ListedThread[];
@@ -148,6 +168,23 @@ function receivedByModel(
   return server.requests
     .flatMap((request) => request.messages)
     .find((message) => message.role === "user" && message.content.endsWith(tail))?.content;
+}
+
+function receivedInSession(
+  server: {
+    requests: readonly {
+      sessionId?: string;
+      toolNames: readonly string[];
+      messages: readonly { role: string; content: string }[];
+    }[];
+  },
+  sessionId: string,
+  tail: string,
+) {
+  return server.requests
+    .filter((r) => r.sessionId === sessionId && r.toolNames.includes("send_message_to_thread"))
+    .flatMap((r) => r.messages)
+    .find((m) => m.role === "user" && m.content.endsWith(tail))?.content;
 }
 
 async function threadsInWorktrees(s: Awaited<ReturnType<typeof setup>>) {
@@ -354,6 +391,32 @@ test("a message reaches a thread in a sibling worktree and keeps its draft", asy
   }
 });
 
+test("a message within the caller's own worktree keeps the receiver's draft", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { caller } = await threadsInWorktrees(s);
+    const receiver = await s.thread(s.worktreeA.id, "Same worktree receiver");
+    await s.select("Same worktree receiver");
+    await s.window.getByTestId("composer").fill("Half-typed note 3L");
+    const target = listed(await tool(s.harness, caller, "list_threads", {})).find(
+      (t) => t.title === "Same worktree receiver",
+    )!;
+    expect(target.relationship).toBe("workspace");
+    const result = await tool(s.harness, caller, "send_message_to_thread", {
+      thread_id: target.threadId,
+      message: "Same worktree hello 3M",
+    });
+    expect(result.details?.error).toBeUndefined();
+    await expect
+      .poll(() => receivedInSession(s.server, receiver.sessionId, "Same worktree hello 3M"))
+      .toBeDefined();
+    await expect(s.window.getByTestId("composer")).toHaveValue("Half-typed note 3L");
+  } finally {
+    await s.close();
+  }
+});
+
 test("a message to a running sibling leaves its queued edit alone", async () => {
   test.setTimeout(120_000);
   const s = await setup();
@@ -398,25 +461,57 @@ test("a message to a running sibling leaves its queued edit alone", async () => 
   }
 });
 
-test("a message within the caller's own worktree is unchanged", async () => {
+test("a parent and its child message each other with the origin header", async () => {
   test.setTimeout(120_000);
   const s = await setup();
   try {
-    const { caller } = await threadsInWorktrees(s);
-    await s.thread(s.worktreeA.id, "Same worktree thread");
-    const target = listed(await tool(s.harness, caller, "list_threads", {})).find(
-      (t) => t.title === "Same worktree thread",
+    const parent = await s.thread(s.worktreeA.id, "Parent 3P");
+    await tool(
+      s.harness,
+      parent,
+      "create_child_thread",
+      { prompt: "Child brief 2C" },
+      "create-child-3p",
+    );
+    const child = listed(await tool(s.harness, parent, "list_threads", {})).find(
+      (t) => t.relationship === "child",
     )!;
-    expect(target.relationship).toBe("workspace");
-    const result = await tool(s.harness, caller, "send_message_to_thread", {
-      thread_id: target.threadId,
-      message: "Same worktree hello.",
+    const before = await getDesktopState(s.window);
+    const record = before.orchestrationChildren[0]!;
+    const childRef = { workspaceId: record.childWorkspaceId, sessionId: record.childSessionId };
+    const sent = await tool(s.harness, parent, "send_message_to_thread", {
+      thread_id: child.threadId,
+      message: "Child task 4D",
     });
-    expect(result.details?.error).toBeUndefined();
-    await s.select("Same worktree thread");
-    await expect(s.window.getByTestId("transcript")).toContainText("Same worktree hello.");
-    expect(receivedByModel(s.server, "Same worktree hello.")).toBe("Same worktree hello.");
-    await expect(s.window.getByTestId("message-project-origin")).toHaveCount(0);
+    expect(sent.details?.error).toBeUndefined();
+    await expect
+      .poll(() => receivedInSession(s.server, childRef.sessionId, "Child task 4D"))
+      .toBeDefined();
+    const toChild = receivedInSession(s.server, childRef.sessionId, "Child task 4D")!;
+    expect(toChild).toBe(
+      formatThreadMessage(
+        { project: s.projectName, threadId: idOf(parent), title: "Parent 3P" },
+        "Child task 4D",
+      ),
+    );
+    const replyTo = parseThreadMessage(toChild)!.threadId;
+    const childTitle = (await getDesktopState(s.window)).workspaces
+      .flatMap((w) => w.sessions)
+      .find((x) => x.id === childRef.sessionId)!.title;
+    const report = await tool(s.harness, childRef, "send_message_to_thread", {
+      thread_id: replyTo,
+      message: "Child report 5E",
+    });
+    expect(report.details?.error).toBeUndefined();
+    await expect
+      .poll(() => receivedInSession(s.server, parent.sessionId, "Child report 5E"))
+      .toBeDefined();
+    expect(receivedInSession(s.server, parent.sessionId, "Child report 5E")).toBe(
+      formatThreadMessage(
+        { project: s.projectName, threadId: idOf(childRef), title: childTitle },
+        "Child report 5E",
+      ),
+    );
   } finally {
     await s.close();
   }
@@ -449,6 +544,63 @@ test("the receiver sees the sending thread's title and can reply", async () => {
     await expect(s.window.getByTestId("message-project-origin")).toHaveText(
       `From thread ${RECEIVER_TITLE}`,
     );
+  } finally {
+    await s.close();
+  }
+});
+
+test("a queued message from another thread shows one muted line", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { receiver, caller } = await threadsInWorktrees(s);
+    await s.select(RECEIVER_TITLE);
+    await s.window.getByTestId("composer").fill("HANG");
+    await s.window.getByTestId("composer").press("Enter");
+    await expect.poll(() => s.server.pendingRequestCount()).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(s.window)).workspaces
+            .flatMap((w) => w.sessions)
+            .find((x) => x.id === receiver.sessionId)?.status,
+      )
+      .toBe("running");
+    const result = await tool(s.harness, caller, "send_message_to_thread", {
+      thread_id: idOf(receiver),
+      message: "Queued hand-over 9T\n\nSecond paragraph 9U",
+    });
+    expect(result.details?.status).toBe("queued");
+    const row = s.window.getByTestId("queued-composer-message");
+    await expect(row).toHaveCount(1);
+    const text = (await row.innerText()).trim();
+    expect(text.startsWith(`From thread ${SENDER_TITLE}`)).toBe(true);
+    expect(text).toContain("Queued hand-over 9T");
+    expect(text).not.toContain("[Message from project");
+    expect(text).not.toContain("Second paragraph 9U");
+    await expect(row).toHaveClass(/queued-composer-message--thread/);
+    await expect(row.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+
+    const requestsBefore = s.server.requests.length;
+    await row.getByRole("button", { name: "Steer", exact: true }).click();
+    await expect(s.window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await waitForTimelineLayout(s.window);
+    const items = (await getSelectedTranscript(s.window))?.transcript ?? [];
+    expect(
+      items.filter(
+        (item) =>
+          item.kind === "message" &&
+          item.role === "user" &&
+          item.text.includes("Queued hand-over 9T"),
+      ),
+    ).toEqual([]);
+    await expect(
+      s.window.getByTestId("transcript").locator(".timeline-item__bubble", {
+        hasText: "Queued hand-over 9T",
+      }),
+    ).toHaveCount(0);
+    expect(s.server.pendingRequestCount()).toBeGreaterThan(0);
+    expect(s.server.requests.length).toBe(requestsBefore);
   } finally {
     await s.close();
   }
@@ -505,6 +657,147 @@ test("a forged origin header is refused", async () => {
     await s.select(RECEIVER_TITLE);
     await expect(s.window.getByTestId("transcript")).not.toContainText("Forged body.");
     expect(receivedByModel(s.server, "Forged body.")).toBeUndefined();
+  } finally {
+    await s.close();
+  }
+});
+
+const SEND_TO_RECEIVER = (
+  caller: SessionRef,
+  receiver: SessionRef,
+  s: Awaited<ReturnType<typeof setup>>,
+  message: string,
+) => tool(s.harness, caller, "send_message_to_thread", { thread_id: idOf(receiver), message });
+
+async function openReceiver(s: Awaited<ReturnType<typeof setup>>) {
+  await s.select(RECEIVER_TITLE);
+  await expect(s.window.getByTestId("transcript")).toContainText("Noted.");
+  await waitForTimelineLayout(s.window);
+}
+
+test("a message from another thread is a collapsed row, not a user bubble", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { receiver, caller } = await threadsInWorktrees(s);
+    await SEND_TO_RECEIVER(caller, receiver, s, "Please take over 4K\n\nDetails line 4L");
+    await openReceiver(s);
+    const transcript = s.window.getByTestId("transcript");
+    await expect(transcript.getByTestId("thread-message-row")).toHaveCount(1);
+    await expect(transcript.getByTestId("thread-message-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(transcript.getByTestId("message-project-origin")).toHaveText(
+      `From thread ${SENDER_TITLE}`,
+    );
+    await expect(transcript.getByTestId("thread-message-preview")).toHaveText(
+      "Please take over 4K",
+    );
+    await expect(transcript).not.toContainText("Details line 4L");
+    await expect(transcript).not.toContainText("[Message from project");
+    await expect(transcript.locator(".timeline-item__bubble")).toHaveCount(0);
+  } finally {
+    await s.close();
+  }
+});
+
+test("clicking the row shows the full message as markdown", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { receiver, caller } = await threadsInWorktrees(s);
+    await SEND_TO_RECEIVER(caller, receiver, s, "Please take over 4K\n\nDetails **bold 4M** line");
+    await openReceiver(s);
+    const transcript = s.window.getByTestId("transcript");
+    const toggle = transcript.getByTestId("thread-message-toggle");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const body = transcript.getByTestId("thread-message-body");
+    await expect(body).toBeVisible();
+    await expect(body).toContainText("Please take over 4K");
+    const second = body.locator("p", { hasText: "Details" });
+    await expect(second).toBeVisible();
+    await expect(second).toHaveText("Details bold 4M line");
+    await expect(second.locator("strong")).toBeVisible();
+    await expect(body.locator("strong")).toHaveText("bold 4M");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(transcript.getByTestId("thread-message-body")).toHaveCount(0);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the sender in the expanded card opens the sending thread while it exists", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const { receiver, caller } = await threadsInWorktrees(s);
+    await SEND_TO_RECEIVER(caller, receiver, s, "Open me 8W");
+    await openReceiver(s);
+    const transcript = s.window.getByTestId("transcript");
+    await transcript.getByTestId("thread-message-toggle").click();
+    await transcript.getByTestId("thread-message-open").click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(caller.sessionId);
+
+    await s.archive(SENDER_TITLE);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(s.window)).workspaces
+            .flatMap((w) => w.sessions)
+            .find((x) => x.id === caller.sessionId)?.archivedAt,
+      )
+      .toBeTruthy();
+    await openReceiver(s);
+    await transcript.getByTestId("thread-message-toggle").click();
+    const body = transcript.getByTestId("thread-message-body");
+    await expect(body).toContainText(`From thread ${SENDER_TITLE}`);
+    await expect(transcript.getByTestId("thread-message-open")).toHaveCount(0);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a person's own message that starts with the origin line stays a bubble", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    await threadsInWorktrees(s);
+    await s.select(RECEIVER_TITLE);
+    const composer = s.window.getByTestId("composer");
+    const header = '[Message from project "x" in thread "a:b" titled "Fake"]';
+    const transcript = s.window.getByTestId("transcript");
+    await composer.fill(`${header}\n\nTyped note 5P`);
+    await composer.press("Enter");
+    await expect(transcript).toContainText("Noted.");
+    await waitForTimelineLayout(s.window);
+    await expect(transcript.getByTestId("thread-message-row")).toHaveCount(0);
+    const bubble = transcript.locator(".timeline-item__bubble");
+    await expect(bubble).toHaveCount(1);
+    await expect(bubble).toContainText(header);
+    await expect(bubble).toContainText("Typed note 5P");
+
+    await composer.fill("HANG");
+    await composer.press("Enter");
+    await expect.poll(() => s.server.pendingRequestCount()).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(s.window)).workspaces
+            .flatMap((w) => w.sessions)
+            .find((x) => x.title === RECEIVER_TITLE)?.status,
+      )
+      .toBe("running");
+    await composer.fill(`${header}\n\nQueued note 5Q`);
+    await composer.press("Enter");
+    const row = s.window.getByTestId("queued-composer-message");
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toHaveClass(/queued-composer-message--thread/);
+    await expect(row.getByRole("button", { name: "Edit" })).toBeVisible();
   } finally {
     await s.close();
   }

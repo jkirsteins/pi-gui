@@ -14,6 +14,10 @@ export const threadActionKeys = (workspaceId: string, sessionId: string): readon
   threadReadKey(workspaceId, sessionId),
 ];
 
+export const turnResumeKey = (workspaceId: string, sessionId: string) =>
+  `turn-resume:${workspaceId}:${sessionId}`;
+export const TURN_SLOT_SETTINGS_KEY = "turn-slot-settings";
+
 export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
 export const THREAD_GROUPING_KEY = "thread-grouping";
 export const PICK_WORKSPACE_KEY = "pick-workspace";
@@ -34,3 +38,9 @@ export const workspaceActionKeys = (
   worktreeCreateKey(workspaceId),
   ...(worktreeId ? [worktreeRemoveKey(worktreeId)] : []),
 ];
+
+export const scriptRunKey = (runId: string) => `script-run:${runId}`;
+export const projectScriptKey = (workspaceId: string, scriptId: string) =>
+  `project-script:${workspaceId}:${scriptId}`;
+
+export const ACTIVE_VIEW_KEY = "active-view";

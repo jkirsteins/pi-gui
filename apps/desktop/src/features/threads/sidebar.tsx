@@ -1,15 +1,21 @@
 import {
   createContext,
   forwardRef,
+  memo,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
   type MutableRefObject,
 } from "react";
 import { useRenderSection } from "../../lib/lag-probe";
+import { useRenderCount } from "../../lib/render-counts";
+import { RelativeTime } from "../../lib/relative-time";
+import { useStableList, useStableProps } from "../../lib/stable-props";
 import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "./model-mark-logos";
 import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
 import { createPortal } from "react-dom";
@@ -69,7 +75,13 @@ import {
   THREAD_SHORTCUT_SLOT_COUNT,
   type PiDesktopApi,
 } from "../../../contracts/ipc";
-import { formatRelativeTime } from "../../lib/string-utils";
+import { RunMenuButton } from "../project-runs/run-menu";
+import {
+  ScriptRunActionsContext,
+  ScriptRunRow,
+  type ScriptRunActions,
+} from "../project-runs/run-row";
+import { scriptRunKey } from "../../app/actions/action-keys";
 import { PaneResizeHandle, type PaneWidthBounds } from "../../ui/pane-resize-handle";
 import { usePersistedPaneWidth } from "../../ui/use-persisted-pane-width";
 import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
@@ -79,18 +91,26 @@ import { archiveThreadShortcut, ThreadActionsMenu } from "./thread-actions";
 import {
   recencyHistoryExpansionKey,
   flattenThreadTrees,
+  folderActivity,
   sessionThreadKey,
+  sidebarRowKey,
   threadIndicator,
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
   type RecencyThreadSection,
+  type ScriptRunListEntry,
+  type SidebarListRow,
   type ThreadSidebarModel,
   type ThreadListEntry,
   type WorkspaceThreadGroup,
 } from "./thread-groups";
+import { useFolderActivity } from "./folder-activity-preference";
+import { useQuickAnswers } from "./quick-answers-preference";
+import { splitQuestionTitle, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
 import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
+import type { ScriptRunRecord } from "../../../contracts/project-runs";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
 import { applySnapshotIfNewer } from "../../app/desktop-app-state";
 import {
@@ -121,6 +141,8 @@ import {
 
 interface SidebarProps {
   readonly activeView: AppView;
+  readonly selectedRunId: string;
+  readonly scriptRuns: readonly ScriptRunRecord[];
   readonly selectedWorkspace: WorkspaceRecord | undefined;
   readonly selectedSession: SessionRecord | undefined;
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
@@ -190,20 +212,62 @@ interface ThreadShortcutBadge {
   readonly label: string;
 }
 
+const NO_SHORTCUT_KEYS: readonly string[] = [];
+
+type SessionTarget = { workspaceId: string; sessionId: string };
+
 const ThreadListContext = createContext<
   | {
       readonly shortcuts: ReadonlyMap<string, ThreadShortcutBadge> | undefined;
-      readonly props: SidebarProps;
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
+      readonly threadsViewActive: boolean;
+      readonly answerQuickQuestion: (thread: ThreadListEntry, requestId: string, option: string) => void;
+      readonly backlogWorkspaceIds: ReadonlySet<string>;
+      readonly openBacklogTask: (workspaceId: string, taskId: string) => void;
+      readonly selectedKey: string;
+      readonly threadMenu: ThreadMenuState;
+      readonly onSelectSession: (target: SessionTarget) => void;
+      readonly onSetSessionPinned: (target: SessionTarget, pinned: boolean) => void;
+      readonly onArchiveSession: (target: SessionTarget) => void;
     }
   | undefined
 >(undefined);
 
+type SidebarBodyProps = Omit<
+  SidebarProps,
+  "expandedThreads" | "wsMenu" | "threadMenu" | "backlog"
+> & {
+  readonly wsMenu: WorkspaceMenuState;
+  readonly threadMenu: ThreadMenuState;
+  readonly backlog: SidebarProps["backlog"];
+  readonly expanded: ReadonlySet<string>;
+  readonly setExpanded: Dispatch<SetStateAction<ReadonlySet<string>>>;
+};
+
+/**
+ * App rebuilds most of these props on every render (a key press in the composer), so the body
+ * sees forwarders for functions and re-renders only when data changes.
+ */
 export function Sidebar(props: SidebarProps) {
+  const wsMenu = useStableProps(props.wsMenu);
+  const threadMenu = useStableProps(props.threadMenu);
+  const backlog = useStableProps(props.backlog);
+  const {
+    expandedThreads: [expanded, setExpanded],
+    ...rest
+  } = props;
+  const stable = useStableProps({ ...rest, wsMenu, threadMenu, backlog, expanded, setExpanded });
+  return <SidebarBody {...stable} />;
+}
+
+const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
   useRenderSection("render:sidebar");
+  useRenderCount("sidebar");
   const {
     activeView,
+    selectedRunId,
+    scriptRuns,
     selectedWorkspace,
     selectedSession,
     visibleWorkspaces,
@@ -225,9 +289,40 @@ export function Sidebar(props: SidebarProps) {
     onSetSessionPinned,
     onUnarchiveSession,
     threadShortcutOrderRef,
-    expandedThreads: [expandedThreads, setExpandedThreads],
+    expanded: expandedThreads,
+    setExpanded: setExpandedThreads,
     runStateAction,
+    backlog,
   } = props;
+
+  const scriptRunActions: ScriptRunActions = {
+    api,
+    runStateAction,
+    runs: scriptRuns,
+    activeView,
+    selectedRunId,
+    select: (runId) => {
+      runStateAction({
+        key: scriptRunKey(runId),
+        label: "Opening run...",
+        run: () => api.selectScriptRun(runId),
+      }).catch(logUnexpectedActionError);
+    },
+    stop: (runId) => {
+      runStateAction({
+        key: scriptRunKey(runId),
+        label: "Stopping...",
+        run: () => api.stopScriptRun(runId),
+      }).catch(logUnexpectedActionError);
+    },
+    setArchived: (runId, archived) => {
+      runStateAction({
+        key: scriptRunKey(runId),
+        label: archived ? "Archiving..." : "Restoring...",
+        run: () => api.setScriptRunArchived(runId, archived),
+      }).catch(logUnexpectedActionError);
+    },
+  };
 
   const { t } = useTranslation();
   const mcpWorkspaceId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
@@ -253,12 +348,15 @@ export function Sidebar(props: SidebarProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [expandedHistory, setExpandedHistory] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleThread = (key: string) =>
-    setExpandedThreads((current) => {
-      const next = new Set(current);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const toggleThread = useCallback(
+    (key: string) =>
+      setExpandedThreads((current) => {
+        const next = new Set(current);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+    [setExpandedThreads],
+  );
   const commandHeld = useThreadShortcutHintsVisible(api.platform);
   const collapsedFolderIds = new Set(collapsedWorkspaceIds);
   const groupingStatuses = useActionStatuses([THREAD_GROUPING_KEY]);
@@ -289,17 +387,70 @@ export function Sidebar(props: SidebarProps) {
     expandedThreadKeys: expandedThreads,
   });
   threadShortcutOrderRef.current = shortcutOrder;
-  const shortcutByKey = commandHeld
-    ? new Map(
-        shortcutOrder.slice(0, THREAD_SHORTCUT_SLOT_COUNT).map((thread, index) => {
-          const slot = index + 1;
-          return [
-            sessionThreadKey(thread),
-            { slot, label: getDesktopShortcutLabel(api.platform, String(slot)) },
-          ] as const;
+  const shortcutKeys = useStableList(
+    commandHeld
+      ? shortcutOrder.slice(0, THREAD_SHORTCUT_SLOT_COUNT).map(sessionThreadKey)
+      : NO_SHORTCUT_KEYS,
+  );
+  const shortcutByKey = useMemo(
+    () =>
+      commandHeld
+        ? new Map(
+            shortcutKeys.map((key, index) => {
+              const slot = index + 1;
+              return [
+                key,
+                { slot, label: getDesktopShortcutLabel(api.platform, String(slot)) },
+              ] as const;
+            }),
+          )
+        : undefined,
+    [commandHeld, shortcutKeys, api.platform],
+  );
+  const selectedKey = `${selectedWorkspace?.id}:${selectedSession?.id}`;
+  const answerQuickQuestion = useCallback(
+    (thread: ThreadListEntry, requestId: string, option: string) => {
+      void updateSnapshot(setSnapshot, () =>
+        api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
+          requestId,
+          value: option,
         }),
-      )
-    : undefined;
+      ).catch((error: unknown) => {
+        console.error("[renderer] quick answer failed", error);
+      });
+    },
+    [api, setSnapshot, updateSnapshot],
+  );
+  const threadListContext = useMemo(
+    () => ({
+      shortcuts: shortcutByKey,
+      expanded: expandedThreads,
+      toggle: toggleThread,
+      threadsViewActive: activeView === "threads",
+      answerQuickQuestion,
+      backlogWorkspaceIds: backlog.workspaceIds,
+      openBacklogTask: backlog.openTask,
+      selectedKey,
+      threadMenu,
+      onSelectSession,
+      onSetSessionPinned,
+      onArchiveSession,
+    }),
+    [
+      shortcutByKey,
+      expandedThreads,
+      toggleThread,
+      activeView,
+      answerQuickQuestion,
+      backlog.workspaceIds,
+      backlog.openTask,
+      selectedKey,
+      threadMenu,
+      onSelectSession,
+      onSetSessionPinned,
+      onArchiveSession,
+    ],
+  );
 
   useEffect(() => {
     return () => {
@@ -647,166 +798,160 @@ export function Sidebar(props: SidebarProps) {
             <ActionPendingIndicator statuses={pickFolderStatuses} />
           </div>
         ) : (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={headerCollision}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-          >
-            <ThreadListContext.Provider
-              value={{
-                shortcuts: shortcutByKey,
-                props,
-                expanded: expandedThreads,
-                toggle: toggleThread,
-              }}
+          <ScriptRunActionsContext.Provider value={scriptRunActions}>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={headerCollision}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
             >
-              <div className="workspace-list" data-testid="workspace-list">
-                <SortableContext items={rootGroupIds} strategy={verticalListSortingStrategy}>
-                  {rootGroups.map((group) => (
-                    <SortableWorkspaceFolder
-                      key={group.workspace.id}
-                      workspace={group.workspace}
-                      threads={threadGrouping === "workspace" ? group.threads : undefined}
-                      historyExpanded={expandedHistory.has(
-                        workspaceHistoryExpansionKey(group.workspace.id),
-                      )}
-                      onToggleHistory={() =>
-                        toggleHistoryExpanded(workspaceHistoryExpansionKey(group.workspace.id))
-                      }
-                      collapsed={collapsedFolderIds.has(group.workspace.id)}
-                      onToggleCollapsed={() =>
-                        setFolderCollapsed(
-                          group.workspace.id,
-                          !collapsedFolderIds.has(group.workspace.id),
-                        )
-                      }
-                      canDrag={canDrag}
-                      selectedWorkspace={selectedWorkspace}
-                      selectedSession={selectedSession}
-                      linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
-                      wsMenu={wsMenu}
-                      api={api}
-                      threadMenu={threadMenu}
-                      onNewThread={onNewThread}
-                      onArchiveSession={onArchiveSession}
-                      onSelectSession={onSelectSession}
-                      onSetSessionPinned={onSetSessionPinned}
-                    />
-                  ))}
-                </SortableContext>
-                {orphanGroups.map((group) => (
-                  <section
-                    key={group.workspace.id}
-                    className="workspace-group"
-                    data-workspace-id={group.workspace.id}
-                  >
-                    <WorkspaceFolderContent
-                      workspace={group.workspace}
-                      threads={threadGrouping === "workspace" ? group.threads : undefined}
-                      historyExpanded={expandedHistory.has(
-                        workspaceHistoryExpansionKey(group.workspace.id),
-                      )}
-                      onToggleHistory={() =>
-                        toggleHistoryExpanded(workspaceHistoryExpansionKey(group.workspace.id))
-                      }
-                      collapsed={collapsedFolderIds.has(group.workspace.id)}
-                      onToggleCollapsed={() =>
-                        setFolderCollapsed(
-                          group.workspace.id,
-                          !collapsedFolderIds.has(group.workspace.id),
-                        )
-                      }
-                      canDrag={false}
-                      selectedWorkspace={selectedWorkspace}
-                      selectedSession={selectedSession}
-                      linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
-                      wsMenu={wsMenu}
-                      api={api}
-                      threadMenu={threadMenu}
-                      onNewThread={onNewThread}
-                      onArchiveSession={onArchiveSession}
-                      onSelectSession={onSelectSession}
-                      onSetSessionPinned={onSetSessionPinned}
-                    />
-                  </section>
-                ))}
-                {pinnedThreads.length > 0 ? (
-                  <PinnedThreadsSection
-                    pinnedThreads={pinnedThreads}
-                    sortableIds={pinnedSortableIds}
-                    sortableIdForThread={pinnedSortableId}
-                    selectedWorkspace={selectedWorkspace}
-                    selectedSession={selectedSession}
-                    threadMenu={threadMenu}
-                    onArchiveSession={onArchiveSession}
-                    onSelectSession={onSelectSession}
-                    onSetSessionPinned={onSetSessionPinned}
-                  />
-                ) : null}
-                {threadGrouping === "time"
-                  ? threadSidebarModel.recencySections.map((section) => (
-                      <RecencyThreadSectionView
-                        key={section.bucket}
-                        section={section}
+              <ThreadListContext.Provider value={threadListContext}>
+                <div className="workspace-list" data-testid="workspace-list">
+                  <SortableContext items={rootGroupIds} strategy={verticalListSortingStrategy}>
+                    {rootGroups.map((group) => (
+                      <SortableWorkspaceFolder
+                        key={group.workspace.id}
+                        workspace={group.workspace}
+                        rows={threadGrouping === "workspace" ? group.rows : undefined}
                         historyExpanded={expandedHistory.has(
-                          recencyHistoryExpansionKey(section.bucket),
+                          workspaceHistoryExpansionKey(group.workspace.id),
                         )}
                         onToggleHistory={() =>
-                          toggleHistoryExpanded(recencyHistoryExpansionKey(section.bucket))
+                          toggleHistoryExpanded(workspaceHistoryExpansionKey(group.workspace.id))
                         }
+                        collapsed={collapsedFolderIds.has(group.workspace.id)}
+                        onToggleCollapsed={() =>
+                          setFolderCollapsed(
+                            group.workspace.id,
+                            !collapsedFolderIds.has(group.workspace.id),
+                          )
+                        }
+                        canDrag={canDrag}
                         selectedWorkspace={selectedWorkspace}
                         selectedSession={selectedSession}
+                        linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
+                        wsMenu={wsMenu}
+                        api={api}
                         threadMenu={threadMenu}
+                        onNewThread={onNewThread}
                         onArchiveSession={onArchiveSession}
                         onSelectSession={onSelectSession}
                         onSetSessionPinned={onSetSessionPinned}
                       />
-                    ))
-                  : null}
-                {threadSidebarModel.archivedThreads.length > 0 ? (
-                  <ArchivedThreadsSection
-                    archivedThreads={threadSidebarModel.archivedThreads}
-                    open={archivedOpen}
-                    onToggle={() => setArchivedOpen((current) => !current)}
-                    selectedWorkspace={selectedWorkspace}
-                    selectedSession={selectedSession}
-                    threadMenu={threadMenu}
-                    onUnarchiveSession={onUnarchiveSession}
-                    onSelectSession={onSelectSession}
-                    onSetSessionPinned={onSetSessionPinned}
-                  />
-                ) : null}
-              </div>
-              <DragOverlay>
-                {activePinnedThread ? (
-                  <ThreadSessionRow
-                    active={
-                      activePinnedThread.workspaceId === selectedWorkspace?.id &&
-                      activePinnedThread.session.id === selectedSession?.id
-                    }
-                    thread={activePinnedThread}
-                    showContext
-                    overlay
-                    onAction={() => undefined}
-                    onSelect={() => undefined}
-                    onTogglePinned={() => undefined}
-                  />
-                ) : activeFolder ? (
-                  <div className="workspace-group workspace-group--overlay">
-                    <WorkspaceFolderContent
-                      workspace={activeFolder}
-                      canDrag={false}
+                    ))}
+                  </SortableContext>
+                  {orphanGroups.map((group) => (
+                    <section
+                      key={group.workspace.id}
+                      className="workspace-group"
+                      data-workspace-id={group.workspace.id}
+                    >
+                      <WorkspaceFolderContent
+                        workspace={group.workspace}
+                        rows={threadGrouping === "workspace" ? group.rows : undefined}
+                        historyExpanded={expandedHistory.has(
+                          workspaceHistoryExpansionKey(group.workspace.id),
+                        )}
+                        onToggleHistory={() =>
+                          toggleHistoryExpanded(workspaceHistoryExpansionKey(group.workspace.id))
+                        }
+                        collapsed={collapsedFolderIds.has(group.workspace.id)}
+                        onToggleCollapsed={() =>
+                          setFolderCollapsed(
+                            group.workspace.id,
+                            !collapsedFolderIds.has(group.workspace.id),
+                          )
+                        }
+                        canDrag={false}
+                        selectedWorkspace={selectedWorkspace}
+                        selectedSession={selectedSession}
+                        linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
+                        wsMenu={wsMenu}
+                        api={api}
+                        threadMenu={threadMenu}
+                        onNewThread={onNewThread}
+                        onArchiveSession={onArchiveSession}
+                        onSelectSession={onSelectSession}
+                        onSetSessionPinned={onSetSessionPinned}
+                      />
+                    </section>
+                  ))}
+                  {pinnedThreads.length > 0 ? (
+                    <PinnedThreadsSection
+                      pinnedThreads={pinnedThreads}
+                      sortableIds={pinnedSortableIds}
+                      sortableIdForThread={pinnedSortableId}
                       selectedWorkspace={selectedWorkspace}
-                      linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
-                      wsMenu={wsMenu}
-                      api={api}
+                      selectedSession={selectedSession}
+                      threadMenu={threadMenu}
+                      onArchiveSession={onArchiveSession}
+                      onSelectSession={onSelectSession}
+                      onSetSessionPinned={onSetSessionPinned}
                     />
-                  </div>
-                ) : null}
-              </DragOverlay>
-            </ThreadListContext.Provider>
-          </DndContext>
+                  ) : null}
+                  {threadGrouping === "time"
+                    ? threadSidebarModel.recencySections.map((section) => (
+                        <RecencyThreadSectionView
+                          key={section.bucket}
+                          section={section}
+                          historyExpanded={expandedHistory.has(
+                            recencyHistoryExpansionKey(section.bucket),
+                          )}
+                          onToggleHistory={() =>
+                            toggleHistoryExpanded(recencyHistoryExpansionKey(section.bucket))
+                          }
+                          selectedWorkspace={selectedWorkspace}
+                          selectedSession={selectedSession}
+                          threadMenu={threadMenu}
+                          onArchiveSession={onArchiveSession}
+                          onSelectSession={onSelectSession}
+                          onSetSessionPinned={onSetSessionPinned}
+                        />
+                      ))
+                    : null}
+                  {threadSidebarModel.archivedThreads.length > 0 ||
+                  threadSidebarModel.archivedRuns.length > 0 ? (
+                    <ArchivedThreadsSection
+                      archivedThreads={threadSidebarModel.archivedThreads}
+                      archivedRuns={threadSidebarModel.archivedRuns}
+                      open={archivedOpen}
+                      onToggle={() => setArchivedOpen((current) => !current)}
+                      selectedWorkspace={selectedWorkspace}
+                      selectedSession={selectedSession}
+                      threadMenu={threadMenu}
+                      onUnarchiveSession={onUnarchiveSession}
+                      onSelectSession={onSelectSession}
+                      onSetSessionPinned={onSetSessionPinned}
+                    />
+                  ) : null}
+                </div>
+                <DragOverlay>
+                  {activePinnedThread ? (
+                    <ThreadSessionRow
+                      active={
+                        activePinnedThread.workspaceId === selectedWorkspace?.id &&
+                        activePinnedThread.session.id === selectedSession?.id
+                      }
+                      thread={activePinnedThread}
+                      showContext
+                      overlay
+                    />
+                  ) : activeFolder ? (
+                    <div className="workspace-group workspace-group--overlay">
+                      <WorkspaceFolderContent
+                        workspace={activeFolder}
+                        canDrag={false}
+                        selectedWorkspace={selectedWorkspace}
+                        linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
+                        wsMenu={wsMenu}
+                        api={api}
+                      />
+                    </div>
+                  ) : null}
+                </DragOverlay>
+              </ThreadListContext.Provider>
+            </DndContext>
+          </ScriptRunActionsContext.Provider>
         )}
       </div>
       {mcpAttentionCount > 0 || pupNeedsAttention || claudeCodeAttention ? (
@@ -848,13 +993,13 @@ export function Sidebar(props: SidebarProps) {
       ) : null}
     </aside>
   );
-}
+});
 
 /* ── Sortable workspace folder ─────────────────────────── */
 
 interface WorkspaceFolderProps {
   readonly workspace: WorkspaceRecord;
-  readonly threads?: readonly ThreadListEntry[];
+  readonly rows?: readonly SidebarListRow[];
   readonly historyExpanded?: boolean;
   readonly onToggleHistory?: () => void;
   readonly collapsed?: boolean;
@@ -914,7 +1059,7 @@ function WorkspaceFolderContent(
 ) {
   const {
     workspace,
-    threads,
+    rows,
     historyExpanded = false,
     onToggleHistory,
     collapsed = false,
@@ -933,27 +1078,28 @@ function WorkspaceFolderContent(
   } = props;
   // Folder grouping lists threads under each folder, so the row folds them
   // like Codex; with no threads to fold, the row just selects the folder.
-  const toggleCollapsed = threads?.length ? onToggleCollapsed : undefined;
+  const toggleCollapsed = rows?.length ? onToggleCollapsed : undefined;
   const collapsible = toggleCollapsed !== undefined;
   // A thread whose action shows progress or an error stays listed, even in a collapsed folder
   // or beyond the history preview, so its feedback row is reachable.
   const activeActionKeys = useActiveActionKeys();
-  const hasActionFeedback = (thread: ThreadListEntry) =>
-    threadActionKeys(thread.workspaceId, thread.session.id).some((key) =>
+  const hasActionFeedback = (row: SidebarListRow) =>
+    row.kind === "thread" &&
+    threadActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
       activeActionKeys.has(key),
     );
-  const history = threads
+  const history = rows
     ? (() => {
         const preview = collapsed
-          ? { visible: [] as readonly ThreadListEntry[], overflow: false }
-          : threadHistoryPreview(threads, historyExpanded);
+          ? { visible: [] as readonly SidebarListRow[], overflow: false }
+          : threadHistoryPreview(rows, historyExpanded);
         const shown = new Set(preview.visible);
-        const extra = threads.filter((thread) => !shown.has(thread) && hasActionFeedback(thread));
+        const extra = rows.filter((row) => !shown.has(row) && hasActionFeedback(row));
         if (collapsed && extra.length === 0) return undefined;
         const visible =
           extra.length === 0
             ? preview.visible
-            : threads.filter((thread) => shown.has(thread) || extra.includes(thread));
+            : rows.filter((row) => shown.has(row) || extra.includes(row));
         return { visible, overflow: preview.overflow };
       })()
     : undefined;
@@ -967,12 +1113,19 @@ function WorkspaceFolderContent(
   const folderActionKeys = workspaceActionKeys(workspace.id, linkedWorktree?.id);
   const folderStatuses = useActionStatuses(folderActionKeys);
   const pendingFolderActions = usePendingKeys(folderActionKeys);
+  const folderActivityOn = useFolderActivity();
+  const activity =
+    folderActivityOn && collapsed && rows !== undefined
+      ? folderActivity(rows.flatMap((row) => (row.kind === "thread" ? [row.entry] : [])))
+      : undefined;
 
   return (
     <>
       <div
         className={`workspace-row ${workspaceActive ? "workspace-row--active" : ""}`}
         data-project-icon={projectIconState}
+        data-folder-waiting={activity?.waiting ? "true" : undefined}
+        data-folder-running={activity?.running ? "true" : undefined}
         aria-busy={isActionBusy(folderStatuses) ? true : undefined}
       >
         <button
@@ -1009,9 +1162,15 @@ function WorkspaceFolderContent(
             />
           ) : null}
           <span className="workspace-row__name">{workspace.name}</span>
+          {activity && activity.count > 0 ? (
+            <span className="workspace-row__activity-count">{activity.count}</span>
+          ) : null}
         </button>
         <span className="workspace-row__actions">
           <ActionPendingIndicator statuses={folderStatuses} />
+          {onNewThread && workspace.kind === "primary" ? (
+            <RunMenuButton workspace={workspace} />
+          ) : null}
           {onNewThread ? (
             <button
               aria-label={`New thread in ${workspace.name}`}
@@ -1022,7 +1181,7 @@ function WorkspaceFolderContent(
                 // The new thread lands in this folder, so open it to keep the row in view.
                 // Gate on folder grouping, not on toggleCollapsed: a folder saved as
                 // folded may be empty now, and its new thread would land hidden.
-                if (collapsed && threads) onToggleCollapsed?.();
+                if (collapsed && rows) onToggleCollapsed?.();
                 onNewThread(workspace.id);
               }}
             >
@@ -1184,18 +1343,22 @@ function WorkspaceFolderContent(
       {history && onSelectSession && onArchiveSession && onSetSessionPinned ? (
         <>
           <div className="session-list session-list--history">
-            {history.visible.map((thread) => (
-              <HistoryThreadRow
-                key={`${thread.workspaceId}:${thread.session.id}`}
-                thread={thread}
-                selectedWorkspace={selectedWorkspace}
-                selectedSession={selectedSession}
-                threadMenu={threadMenu}
-                onArchiveSession={onArchiveSession}
-                onSelectSession={onSelectSession}
-                onSetSessionPinned={onSetSessionPinned}
-              />
-            ))}
+            {history.visible.map((row) =>
+              row.kind === "run" ? (
+                <ScriptRunRow key={sidebarRowKey(row)} run={row.run} />
+              ) : (
+                <HistoryThreadRow
+                  key={sidebarRowKey(row)}
+                  thread={row.entry}
+                  hideQuickAnswer={collapsed}
+                  active={isSelectedThread(row.entry, selectedWorkspace, selectedSession)}
+                  threadMenu={threadMenu}
+                  onArchiveSession={onArchiveSession}
+                  onSelectSession={onSelectSession}
+                  onSetSessionPinned={onSetSessionPinned}
+                />
+              ),
+            )}
           </div>
           {history.overflow && onToggleHistory ? (
             <HistoryToggle
@@ -1234,7 +1397,7 @@ function RecencyThreadSectionView({
     pinned: boolean,
   ) => void;
 }) {
-  const history = threadHistoryPreview(section.threads, historyExpanded);
+  const history = threadHistoryPreview(section.rows, historyExpanded);
   return (
     <section
       className="recency-thread-group"
@@ -1243,19 +1406,22 @@ function RecencyThreadSectionView({
     >
       <div className="recency-thread-group__head">{section.label}</div>
       <div className="session-list session-list--history">
-        {history.visible.map((thread) => (
-          <HistoryThreadRow
-            key={`${thread.workspaceId}:${thread.session.id}`}
-            showContext
-            thread={thread}
-            selectedWorkspace={selectedWorkspace}
-            selectedSession={selectedSession}
-            threadMenu={threadMenu}
-            onArchiveSession={onArchiveSession}
-            onSelectSession={onSelectSession}
-            onSetSessionPinned={onSetSessionPinned}
-          />
-        ))}
+        {history.visible.map((row) =>
+          row.kind === "run" ? (
+            <ScriptRunRow key={sidebarRowKey(row)} run={row.run} />
+          ) : (
+            <HistoryThreadRow
+              key={sidebarRowKey(row)}
+              showContext
+              thread={row.entry}
+              active={isSelectedThread(row.entry, selectedWorkspace, selectedSession)}
+              threadMenu={threadMenu}
+              onArchiveSession={onArchiveSession}
+              onSelectSession={onSelectSession}
+              onSetSessionPinned={onSetSessionPinned}
+            />
+          ),
+        )}
       </div>
       {history.overflow ? (
         <HistoryToggle
@@ -1268,11 +1434,19 @@ function RecencyThreadSectionView({
   );
 }
 
+function isSelectedThread(
+  thread: ThreadListEntry,
+  selectedWorkspace: WorkspaceRecord | undefined,
+  selectedSession: SessionRecord | undefined,
+): boolean {
+  return thread.workspaceId === selectedWorkspace?.id && thread.session.id === selectedSession?.id;
+}
+
 function HistoryThreadRow({
   thread,
   showContext = false,
-  selectedWorkspace,
-  selectedSession,
+  hideQuickAnswer = false,
+  active,
   threadMenu,
   onArchiveSession,
   onSelectSession,
@@ -1280,42 +1454,23 @@ function HistoryThreadRow({
 }: {
   readonly thread: ThreadListEntry;
   readonly showContext?: boolean;
-  readonly selectedWorkspace: WorkspaceRecord | undefined;
-  readonly selectedSession: SessionRecord | undefined;
+  readonly hideQuickAnswer?: boolean;
+  readonly active: boolean;
   readonly threadMenu: ThreadMenuState | undefined;
-  readonly onArchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
-  readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
-  readonly onSetSessionPinned: (
-    target: { workspaceId: string; sessionId: string },
-    pinned: boolean,
-  ) => void;
+  readonly onArchiveSession: (target: SessionTarget) => void;
+  readonly onSelectSession: (target: SessionTarget) => void;
+  readonly onSetSessionPinned: (target: SessionTarget, pinned: boolean) => void;
 }) {
-  const active =
-    thread.workspaceId === selectedWorkspace?.id && thread.session.id === selectedSession?.id;
   return (
     <ThreadSessionRow
       active={active}
       showContext={showContext}
+      hideQuickAnswer={hideQuickAnswer}
       thread={thread}
       threadMenu={threadMenu}
-      onAction={() =>
-        onArchiveSession({
-          workspaceId: thread.workspaceId,
-          sessionId: thread.session.id,
-        })
-      }
-      onSelect={() =>
-        onSelectSession({
-          workspaceId: thread.workspaceId,
-          sessionId: thread.session.id,
-        })
-      }
-      onTogglePinned={() =>
-        onSetSessionPinned(
-          { workspaceId: thread.workspaceId, sessionId: thread.session.id },
-          !thread.session.pinnedAt,
-        )
-      }
+      onAction={onArchiveSession}
+      onSelectSession={onSelectSession}
+      onSetSessionPinned={onSetSessionPinned}
     />
   );
 }
@@ -1556,6 +1711,7 @@ function ThreadGroupingControl({
 
 function ArchivedThreadsSection({
   archivedThreads,
+  archivedRuns,
   open,
   onToggle,
   selectedWorkspace,
@@ -1566,6 +1722,7 @@ function ArchivedThreadsSection({
   onSetSessionPinned,
 }: {
   readonly archivedThreads: readonly ThreadListEntry[];
+  readonly archivedRuns: readonly ScriptRunListEntry[];
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly selectedWorkspace: WorkspaceRecord | undefined;
@@ -1593,43 +1750,28 @@ function ArchivedThreadsSection({
           <ChevronDownIcon />
         </span>
         <span>Archived</span>
-        <span className="archived-thread-group__count">{archivedThreads.length}</span>
+        <span className="archived-thread-group__count">
+          {archivedThreads.length + archivedRuns.length}
+        </span>
       </button>
       {open ? (
         <div className="session-list session-list--archived">
-          {archivedThreads.map((thread) => {
-            const active =
-              thread.workspaceId === selectedWorkspace?.id &&
-              thread.session.id === selectedSession?.id;
-            return (
-              <ThreadSessionRow
-                key={`${thread.workspaceId}:${thread.session.id}`}
-                active={active}
-                archived
-                thread={thread}
-                showContext
-                threadMenu={threadMenu}
-                onAction={() =>
-                  onUnarchiveSession({
-                    workspaceId: thread.workspaceId,
-                    sessionId: thread.session.id,
-                  })
-                }
-                onSelect={() =>
-                  onSelectSession({
-                    workspaceId: thread.workspaceId,
-                    sessionId: thread.session.id,
-                  })
-                }
-                onTogglePinned={() =>
-                  onSetSessionPinned(
-                    { workspaceId: thread.workspaceId, sessionId: thread.session.id },
-                    !thread.session.pinnedAt,
-                  )
-                }
-              />
-            );
-          })}
+          {archivedRuns.map((entry) => (
+            <ScriptRunRow key={sidebarRowKey(entry)} run={entry.run} archived />
+          ))}
+          {archivedThreads.map((thread) => (
+            <ThreadSessionRow
+              key={`${thread.workspaceId}:${thread.session.id}`}
+              active={isSelectedThread(thread, selectedWorkspace, selectedSession)}
+              archived
+              thread={thread}
+              showContext
+              threadMenu={threadMenu}
+              onAction={onUnarchiveSession}
+              onSelectSession={onSelectSession}
+              onSetSessionPinned={onSetSessionPinned}
+            />
+          ))}
         </div>
       ) : null}
     </div>
@@ -1668,35 +1810,18 @@ function PinnedThreadsSection({
       </div>
       <SortableContext items={[...sortableIds]} strategy={verticalListSortingStrategy}>
         <div className="session-list session-list--pinned">
-          {pinnedThreads.map((thread) => {
-            const active =
-              thread.workspaceId === selectedWorkspace?.id &&
-              thread.session.id === selectedSession?.id;
-            return (
-              <SortablePinnedThreadRow
-                key={`${thread.workspaceId}:${thread.session.id}`}
-                id={sortableIdForThread(thread)}
-                active={active}
-                thread={thread}
-                threadMenu={threadMenu}
-                onAction={() =>
-                  onArchiveSession({
-                    workspaceId: thread.workspaceId,
-                    sessionId: thread.session.id,
-                  })
-                }
-                onSelect={() =>
-                  onSelectSession({ workspaceId: thread.workspaceId, sessionId: thread.session.id })
-                }
-                onTogglePinned={() =>
-                  onSetSessionPinned(
-                    { workspaceId: thread.workspaceId, sessionId: thread.session.id },
-                    !thread.session.pinnedAt,
-                  )
-                }
-              />
-            );
-          })}
+          {pinnedThreads.map((thread) => (
+            <SortablePinnedThreadRow
+              key={`${thread.workspaceId}:${thread.session.id}`}
+              id={sortableIdForThread(thread)}
+              active={isSelectedThread(thread, selectedWorkspace, selectedSession)}
+              thread={thread}
+              threadMenu={threadMenu}
+              onAction={onArchiveSession}
+              onSelectSession={onSelectSession}
+              onSetSessionPinned={onSetSessionPinned}
+            />
+          ))}
         </div>
       </SortableContext>
     </section>
@@ -1711,25 +1836,28 @@ function SortablePinnedThreadRow({
   thread,
   threadMenu,
   onAction,
-  onSelect,
-  onTogglePinned,
+  onSelectSession,
+  onSetSessionPinned,
 }: {
   readonly id: string;
   readonly active: boolean;
   readonly thread: ThreadListEntry;
   readonly threadMenu: ThreadMenuState;
-  readonly onAction: () => void;
-  readonly onSelect: () => void;
-  readonly onTogglePinned: () => void;
+  readonly onAction: (target: SessionTarget) => void;
+  readonly onSelectSession: (target: SessionTarget) => void;
+  readonly onSetSessionPinned: (target: SessionTarget, pinned: boolean) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.3 : undefined,
-  };
+  const style = useMemo(
+    () => ({
+      transform: CSS.Transform.toString(transform),
+      transition,
+      opacity: isDragging ? 0.3 : undefined,
+    }),
+    [transform, transition, isDragging],
+  );
   return (
     <ThreadSessionRow
       ref={setNodeRef}
@@ -1742,8 +1870,8 @@ function SortablePinnedThreadRow({
       dragAttributes={attributes}
       dragListeners={listeners}
       onAction={onAction}
-      onSelect={onSelect}
-      onTogglePinned={onTogglePinned}
+      onSelectSession={onSelectSession}
+      onSetSessionPinned={onSetSessionPinned}
     />
   );
 }
@@ -1752,6 +1880,7 @@ interface ThreadSessionRowProps {
   readonly active: boolean;
   readonly archived?: boolean;
   readonly showContext?: boolean;
+  readonly hideQuickAnswer?: boolean;
   readonly overlay?: boolean;
   readonly dragging?: boolean;
   readonly style?: CSSProperties;
@@ -1759,17 +1888,18 @@ interface ThreadSessionRowProps {
   readonly dragListeners?: DraggableSyntheticListeners;
   readonly thread: ThreadListEntry;
   readonly threadMenu?: ThreadMenuState;
-  readonly onAction: () => void;
-  readonly onSelect: () => void;
-  readonly onTogglePinned: () => void;
+  readonly onAction?: (target: SessionTarget) => void;
+  readonly onSelectSession?: (target: SessionTarget) => void;
+  readonly onSetSessionPinned?: (target: SessionTarget, pinned: boolean) => void;
 }
 
-const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
-  function ThreadSessionRow(
+const ThreadSessionRow = memo(
+  forwardRef<HTMLDivElement, ThreadSessionRowProps>(function ThreadSessionRow(
     {
       active,
       archived = false,
       showContext = false,
+      hideQuickAnswer = false,
       overlay = false,
       dragging = false,
       style,
@@ -1778,12 +1908,18 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
       thread,
       threadMenu,
       onAction,
-      onSelect,
-      onTogglePinned,
+      onSelectSession,
+      onSetSessionPinned,
     },
     ref,
   ) {
+    useRenderCount(overlay ? "row-overlay" : `row:${thread.workspaceId}:${thread.session.id}`);
+    const { t } = useTranslation();
     const indicatorVariant = threadIndicator(thread);
+    const tree = useContext(ThreadListContext);
+    const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
+    const onSelect = () => onSelectSession?.(target);
+    const rowActive = active && Boolean(tree?.threadsViewActive);
     const actionStatuses = useActionStatuses(
       threadActionKeys(thread.workspaceId, thread.session.id),
     );
@@ -1793,8 +1929,16 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     ]);
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
-    const tree = useContext(ThreadListContext);
-    const backlogLinked = Boolean(tree?.props.backlog.workspaceIds.has(thread.workspaceId));
+    const quickAnswersOn = useQuickAnswers();
+    const quickAnswer =
+      quickAnswersOn &&
+      !overlay &&
+      !archived &&
+      !hideQuickAnswer &&
+      !(tree?.threadsViewActive && active)
+        ? thread.quickAnswer
+        : undefined;
+    const backlogLinked = Boolean(tree?.backlogWorkspaceIds.has(thread.workspaceId));
     const backlogAnchorStyle = {
       "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
     } as CSSProperties;
@@ -1814,7 +1958,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
       threadMenu.openMenu.sessionId === thread.session.id;
     const classes = [
       "session-row",
-      active ? "session-row--active" : "",
+      rowActive ? "session-row--active" : "",
       pinned ? "session-row--pinned" : "",
       dragging ? "session-row--dragging" : "",
       overlay ? "session-row--overlay" : "",
@@ -1881,6 +2025,18 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
               ) : null}
+              {indicatorVariant === "slot" ? (
+                <span
+                  className="session-row__status session-row__status--slot"
+                  title={t("turnSlots.waitingForSlot")}
+                />
+              ) : null}
+              {indicatorVariant === "paused" ? (
+                <span
+                  className="session-row__status session-row__status--paused"
+                  title={t("turnSlots.pausedHighLoad")}
+                />
+              ) : null}
               {indicatorVariant === "ready" ? (
                 <span
                   className="session-row__status session-row__status--ready"
@@ -1922,6 +2078,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}
             </span>
+            {thread.isWorkflow ? <span className="session-row__workflow">Workflow</span> : null}
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
             {mark ? (
               <span
@@ -1942,7 +2099,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               aria-label={`Open ${stageTitle.backlogTask} in Backlog`}
               onClick={(event) => {
                 event.stopPropagation();
-                tree?.props.backlog.openTask(thread.workspaceId, stageTitle.backlogTask!);
+                tree?.openBacklogTask(thread.workspaceId, stageTitle.backlogTask!);
               }}
             >
               {stageTitle.backlogTask}
@@ -1963,7 +2120,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 (status) => status.phase === "pending" && status.indicatorVisible,
               ) ? null : (
               <span className="session-row__time">
-                {formatRelativeTime(sessionLastInteractedAt(thread.session))}
+                <RelativeTime value={sessionLastInteractedAt(thread.session)} />
               </span>
             )}
             {showActionFeedback ? <ActionPendingIndicator statuses={actionStatuses} /> : null}
@@ -1977,7 +2134,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onTogglePinned();
+                    onSetSessionPinned?.(target, !pinned);
                   }}
                 >
                   <PinIcon filled={pinned} />
@@ -1993,7 +2150,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onAction();
+                    onAction?.(target);
                   }}
                 >
                   {archived ? <RestoreIcon /> : <ArchiveIcon />}
@@ -2016,6 +2173,9 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             ) : null}
           </span>
         </div>
+        {quickAnswer ? (
+          <QuickAnswer key={quickAnswer.requestId} thread={thread} dialog={quickAnswer} />
+        ) : null}
         {threadMenu?.renameSessionId === thread.session.id ? (
           <form
             className="workspace-rename session-rename"
@@ -2071,20 +2231,58 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 key={sessionThreadKey(child)}
                 thread={child}
                 showContext={showContext}
-                selectedWorkspace={tree.props.selectedWorkspace}
-                selectedSession={tree.props.selectedSession}
-                threadMenu={tree.props.threadMenu}
-                onArchiveSession={tree.props.onArchiveSession}
-                onSelectSession={tree.props.onSelectSession}
-                onSetSessionPinned={tree.props.onSetSessionPinned}
+                hideQuickAnswer={hideQuickAnswer}
+                active={tree.selectedKey === sessionThreadKey(child)}
+                threadMenu={tree.threadMenu}
+                onArchiveSession={tree.onArchiveSession}
+                onSelectSession={tree.onSelectSession}
+                onSetSessionPinned={tree.onSetSessionPinned}
               />
             ))}
           </div>
         ) : null}
       </>
     );
-  },
+  }),
 );
+
+function QuickAnswer({
+  thread,
+  dialog,
+}: {
+  readonly thread: ThreadListEntry;
+  readonly dialog: QuickAnswerDialog;
+}) {
+  const tree = useContext(ThreadListContext);
+  const { heading } = splitQuestionTitle(dialog.title);
+  return (
+    <div
+      className="session-row__quick-answer"
+      role="group"
+      aria-label={heading}
+      data-request-id={dialog.requestId}
+    >
+      <span className="session-row__quick-answer-question" title={dialog.title}>
+        {heading}
+      </span>
+      <span className="session-row__quick-answer-options">
+        {dialog.options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="button button--secondary session-row__quick-answer-option"
+            onClick={(event) => {
+              event.stopPropagation();
+              tree?.answerQuickQuestion(thread, dialog.requestId, option);
+            }}
+          >
+            {option}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
 
 /** A lead thread's `[Stage]` tag drawn as a badge. */
 export function StageBadge({ stage }: { readonly stage: ThreadStage }) {

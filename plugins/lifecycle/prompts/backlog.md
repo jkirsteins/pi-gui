@@ -7,3 +7,4 @@ Ideas, follow-ups, review notes and anything outside the current change go to th
 - Before your first backlog change in a thread, read the resource `backlog://workflow/overview` from the `backlog` server.
 - Picking a backlog task up means starting its work in the right kind of task: an OpenSpec change in a Spec task (put the change name in the task's notes), or a plan in a Plan task.
 - When the work you are doing comes from a backlog task, pass its ID as `backlog_task` to `set_stage` (for example `TASK-77`), so the thread title and the sidebar show which task it is.
+- A new task's acceptance criteria hold only the MVP of what the user asked. Mention extras to the user as possible separate tasks, and file them only if the user says so.

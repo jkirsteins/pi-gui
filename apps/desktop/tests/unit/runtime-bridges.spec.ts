@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import {
   createOrchestrationHostHandlers,
+  createRuntimeWorkflowBridge,
+  createWorkflowHostHandlers,
+  workflowCallerOf,
   createRuntimeOrchestrationBridge,
   createRuntimeScheduledTaskBridge,
   createScheduledTaskHostHandlers,
@@ -9,6 +12,9 @@ import {
 import { createScheduledTaskRuntimeTools } from "../../electron/scheduled-tasks/scheduled-task-runtime";
 import type { OrchestrationRuntimeBridge } from "../../electron/orchestration/orchestration-runtime";
 import type { ScheduledTaskRuntimeBridge } from "../../electron/scheduled-tasks/scheduled-task-runtime";
+import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
+import { createProposeEpicPlanTool } from "../../electron/workflows/workflow-runtime";
+import type { WorkflowRecord } from "../../contracts/workflows";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ScheduledTaskSchedule } from "../../contracts/scheduled-tasks";
 
@@ -54,6 +60,7 @@ test("every orchestration and scheduled-task call reaches main's handler for the
     },
     archiveTask: record("archiveTask"),
     standDownTask: record("standDownTask"),
+    pullRequests: async () => undefined,
     archiveChildThreads: record("archiveChildThreads"),
     createChildThread: record("createChildThread"),
     listThreads: record("listThreads"),
@@ -164,4 +171,79 @@ test("a schedule update from a runtime keeps the fields the tool did not change"
     threadContext("/work/project", "session-7"),
   );
   expect(updated).toEqual({ ...existing, hour: 21, minute: 0 });
+});
+
+test("two plans proposed at once through the runtime bridge store one workflow", async () => {
+  const saved: WorkflowRecord[] = [];
+  const owner = createWorkflowOwner({
+    workflows: () => saved,
+    saveWorkflows: async (next) => {
+      saved.splice(0, saved.length, ...next);
+      await Promise.resolve();
+    },
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    pendingDialogs: () => [],
+    respond: async () => undefined,
+    threadTitle: () => "",
+    startLead: () => Promise.reject(new Error("unused")),
+    deliver: () => Promise.resolve(undefined),
+  });
+  const backlog = {
+    statuses: ["To Do", "Done"],
+    tasks: [
+      { id: "TASK-1", title: "Epic", status: "To Do", labels: [], dependencies: [] },
+      {
+        id: "TASK-1.1",
+        title: "A",
+        status: "To Do",
+        parentTaskId: "TASK-1",
+        labels: [],
+        dependencies: [],
+      },
+    ],
+  };
+  const link = channel(
+    createWorkflowHostHandlers(
+      {
+        loadBacklog: async () => backlog as never,
+        workflowOf: () => null,
+        changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+        answerQuestion: async () => ({ answered: false, reason: "not expected" }),
+        // main's `addWorkflow` awaits initialization, then checks and saves in one step
+        approve: async (caller, workflow) => {
+          await Promise.resolve();
+          return owner.addWorkflow({
+            ...workflow,
+            ...caller,
+            projectWorkspaceId: caller.workspaceId,
+          });
+        },
+      },
+      () => "workspace-1",
+    ),
+  );
+  const tool = createProposeEpicPlanTool({
+    callerOf: workflowCallerOf,
+    ...createRuntimeWorkflowBridge(link.callMain),
+  });
+  const cards: ((answer: boolean) => void)[] = [];
+  const ctx = {
+    ...threadContext("/work/project", "session-7"),
+    ui: { confirm: () => new Promise<boolean>((resolve) => cards.push(resolve)) },
+  } as unknown as ExtensionContext;
+  const calls = [1, 2].map(() =>
+    tool.execute("call", { parent_task: "TASK-1" }, undefined, undefined, ctx),
+  );
+  await expect.poll(() => cards.length).toBe(2);
+  for (const answer of cards) answer(true);
+  const replies = (await Promise.all(calls)).map(
+    (result) => (result.content[0] as { text: string }).text,
+  );
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ workspaceId: "workspace-1", sessionId: "session-7" });
+  expect(replies.filter((text) => text.includes("already runs a workflow"))).toHaveLength(1);
 });

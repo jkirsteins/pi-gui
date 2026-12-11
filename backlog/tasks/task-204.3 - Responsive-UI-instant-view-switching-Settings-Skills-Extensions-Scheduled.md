@@ -3,9 +3,10 @@ id: TASK-204.3
 title: >-
   Responsive UI: instant view switching (Settings, Skills, Extensions,
   Scheduled)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T11:15:06Z'
+updated_date: '2026-12-11T16:25:47Z'
 labels:
   - desktop
   - renderer
@@ -15,7 +16,7 @@ dependencies:
 references:
   - apps/desktop/src/app/App.tsx
   - apps/desktop/electron/application/app-store.ts
-parent_task_id: TASK-204
+parent_task_id: TASK-281
 priority: high
 type: feature
 ordinal: 204000
@@ -31,6 +32,18 @@ Today switching view (api.setActiveView, App.tsx:468, :669, :818, use-new-thread
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With main slowed by the test hook, opening Settings, Skills, Extensions, Scheduled and going back to threads shows the new view without waiting for main
-- [ ] #2 Main still learns the active view, and a later snapshot does not revert it; multi-window and restart behaviour unchanged
+- [x] #1 With main slowed by the test hook, opening Settings, Skills, Extensions, Scheduled and going back to threads shows the new view without waiting for main
+- [x] #2 Main still learns the active view, and a later snapshot does not revert it; multi-window and restart behaviour unchanged
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: instant-view-switching
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #89 (change instant-view-switching, archived as 2026-12-11-instant-view-switching, new spec openspec/specs/view-switching). View switches (Settings, Skills, Extensions, Scheduled, Backlog, New thread, back to threads) go through runStateAction with an optimistic activeView patch and a new `replacePending` ("latest wins") tracker option, in src/app/actions/view-switch.ts. The screen changes at once and main is told afterwards. Stale snapshots cannot flip the view back. A failed switch reverts to main's view and shows a dismissable alert below the title bar. Multi-window and restart behaviour are unchanged. Main, preload and IPC are untouched. 7 scenarios are covered by unit and core e2e tests. Review fix round 1 closed 3 findings. Follow-up: TASK-329.
+<!-- SECTION:FINAL_SUMMARY:END -->

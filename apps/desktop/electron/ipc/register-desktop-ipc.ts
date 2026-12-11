@@ -8,10 +8,7 @@ import type {
   DesktopAppState,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
-import {
-  ComposerAttachmentLimitError,
-  type ClipboardImageRead,
-} from "../../contracts/composer-attachments";
+import { ComposerAttachmentLimitError } from "../../contracts/composer-attachments";
 import {
   desktopIpc,
   type ChangedFilesResult,
@@ -30,6 +27,8 @@ import type { ThemeManager } from "../platform/theme-manager";
 import type { WindowOwner } from "../windows/window-owner";
 import type { PendingComposerDraftFlusher } from "../windows/pending-draft-flush";
 import { WorkbenchRequests, type WorkbenchOwner } from "./workbench-requests";
+import { ComposerSendOrder, expectOptionalComposerSendStamp } from "./composer-send-order";
+import { sessionKey } from "@pi-gui/session-driver";
 import type { DesktopExtensionViewOwner } from "../extensions/extension-view-owner";
 import { registerExtensionViewRequests } from "./extension-view-requests";
 import { registerBacklogRequests, type BacklogRequestsOwner } from "./backlog-requests";
@@ -55,6 +54,7 @@ import {
   expectNavigateSessionTreeOptions,
   expectNonEmptyString,
   expectNotificationPreferences,
+  expectTurnSlotSettings,
   expectOptionalDeliverOptions,
   expectOptionalString,
   expectOptionalThinkingLevel,
@@ -110,6 +110,7 @@ type WorkspaceOwner = Pick<
 type ConversationOwner = Pick<
   DesktopAppStore,
   | "reorderPinnedSessions"
+  | "resumeThreadTurn"
   | "selectSession"
   | "renameSession"
   | "archiveSession"
@@ -145,6 +146,17 @@ type OrchestrationOwner = Pick<
   "sendChildThreadFollowUp" | "setChildSupervisionLoop"
 >;
 
+type ScriptRunsOwner = Pick<
+  DesktopAppStore,
+  | "listProjectScripts"
+  | "startScriptRun"
+  | "stopScriptRun"
+  | "setScriptRunArchived"
+  | "selectScriptRun"
+  | "setProjectScriptPinned"
+  | "getScriptRunOutput"
+>;
+
 type ScheduledTaskOwner = Pick<
   DesktopAppStore,
   | "createScheduledTask"
@@ -176,6 +188,7 @@ type SettingsOwner = Pick<
   | "setBundledMcpServerEnabled"
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
+  | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
   | "getSkillFilePath"
@@ -196,6 +209,7 @@ export interface DesktopIpcOwners {
   readonly conversation: ConversationOwner;
   readonly orchestration: OrchestrationOwner;
   readonly scheduledTasks: ScheduledTaskOwner;
+  readonly scriptRuns: ScriptRunsOwner;
   readonly settings: SettingsOwner;
   readonly mcp: McpOwner;
   readonly mcpCards: McpCardOwner;
@@ -227,7 +241,6 @@ export interface DesktopIpcCapabilities {
     window: BrowserWindow,
     existing?: readonly ComposerAttachment[],
   ) => Promise<readonly ComposerAttachment[] | undefined>;
-  readonly readClipboardImage: () => ClipboardImageRead;
   readonly validateComposerAttachments: (
     attachments: readonly ComposerAttachment[],
   ) => readonly ComposerAttachment[];
@@ -364,6 +377,12 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.selectedTranscriptRequest, (event) =>
     owners.state.getSelectedTranscriptForView(windows.viewForSender(event.sender)),
   );
+  ipcMain.on(desktopIpc.stateResend, (event, afterSeq: unknown) => {
+    if (typeof afterSeq !== "number" || !Number.isSafeInteger(afterSeq) || afterSeq < 1) {
+      return;
+    }
+    windows.resendState(event.sender, afterSeq);
+  });
   ipcMain.on(desktopIpc.selectedTranscriptResend, (event) => {
     windows.resendSelectedTranscript(event.sender);
   });
@@ -467,6 +486,51 @@ export function registerDesktopIpc({
     const pinned = expectBoolean(rawPinned, "pinned");
     // Pin metadata has an explicit target and must not wait for an active prompt to finish.
     return immediate(event, () => owners.conversation.setSessionPinned(target, pinned));
+  });
+  ipcMain.handle(desktopIpc.listProjectScripts, (event, rawWorkspaceId: unknown) => {
+    windows.windowForSender(event.sender);
+    return owners.scriptRuns.listProjectScripts(
+      expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+    );
+  });
+  ipcMain.handle(
+    desktopIpc.startScriptRun,
+    (event, rawWorkspaceId: unknown, rawScriptId: unknown) => {
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const scriptId = expectNonEmptyString(rawScriptId, "scriptId");
+      return immediate(event, () => owners.scriptRuns.startScriptRun(workspaceId, scriptId));
+    },
+  );
+  ipcMain.handle(desktopIpc.stopScriptRun, (event, rawRunId: unknown) => {
+    const runId = expectNonEmptyString(rawRunId, "runId");
+    return immediate(event, () => owners.scriptRuns.stopScriptRun(runId));
+  });
+  ipcMain.handle(
+    desktopIpc.setScriptRunArchived,
+    (event, rawRunId: unknown, rawArchived: unknown) => {
+      const runId = expectNonEmptyString(rawRunId, "runId");
+      const archived = expectBoolean(rawArchived, "archived");
+      return immediate(event, () => owners.scriptRuns.setScriptRunArchived(runId, archived));
+    },
+  );
+  ipcMain.handle(desktopIpc.selectScriptRun, (event, rawRunId: unknown) => {
+    const runId = expectNonEmptyString(rawRunId, "runId");
+    return run(event, () => owners.scriptRuns.selectScriptRun(runId));
+  });
+  ipcMain.handle(
+    desktopIpc.setProjectScriptPinned,
+    (event, rawWorkspaceId: unknown, rawScriptId: unknown, rawPinned: unknown) => {
+      windows.windowForSender(event.sender);
+      return owners.scriptRuns.setProjectScriptPinned(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectNonEmptyString(rawScriptId, "scriptId"),
+        expectBoolean(rawPinned, "pinned"),
+      );
+    },
+  );
+  ipcMain.handle(desktopIpc.getScriptRunOutput, (event, rawRunId: unknown) => {
+    windows.windowForSender(event.sender);
+    return owners.scriptRuns.getScriptRunOutput(expectNonEmptyString(rawRunId, "runId"));
   });
   ipcMain.handle(desktopIpc.setActiveView, (event, rawView: unknown) => {
     const view = expectAppView(rawView);
@@ -780,6 +844,13 @@ export function registerDesktopIpc({
       owners.settings.setNotificationPreferences(expectNotificationPreferences(rawPreferences)),
     ),
   );
+  ipcMain.handle(desktopIpc.setTurnSlotSettings, (event, rawSettings: unknown) =>
+    run(event, () => owners.settings.setTurnSlotSettings(expectTurnSlotSettings(rawSettings))),
+  );
+  ipcMain.handle(desktopIpc.resumeThreadTurn, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.resumeThreadTurn(target));
+  });
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),
@@ -906,10 +977,6 @@ export function registerDesktopIpc({
       );
     }),
   );
-  ipcMain.on(desktopIpc.readClipboardImage, (event) => {
-    windows.windowForSender(event.sender);
-    event.returnValue = capabilities.readClipboardImage();
-  });
   ipcMain.handle(desktopIpc.addComposerAttachments, (event, rawAttachments: unknown) =>
     runCatchingLimits(event, () => {
       const target = windows.targetForSender(event.sender);
@@ -998,28 +1065,47 @@ export function registerDesktopIpc({
     },
     (requestId, { contents }) => owners.composerDraftFlush.acknowledge(contents, requestId),
   );
-  ipcMain.handle(desktopIpc.updateComposerDraft, (event, rawDraft: unknown, rawTarget: unknown) => {
-    // A debounced write can arrive after the window selected another task, so it names its own.
-    const target = expectSessionTarget(rawTarget);
-    return run(event, () =>
-      windows.withComposerDraftPersistOrigin(event.sender, () =>
-        owners.conversation.updateComposerDraft(target, expectString(rawDraft, "composerDraft")),
-      ),
-    );
-  });
-  ipcMain.handle(desktopIpc.submitComposer, (event, rawText: unknown, rawOptions: unknown) => {
-    const target = windows.targetForSender(event.sender);
-    const text = expectString(rawText, "text");
-    const options = expectOptionalDeliverOptions(rawOptions);
-    // Ordinary prompts, skills and prompt templates target a captured session and may await
-    // the entire turn. Keep that wait outside the window queue so selection and other windows
-    // stay usable. Local and extension commands can change selection (for example an
-    // extension creating a child session), so retain their serialized sender-view context.
-    const dispatch = owners.conversation.composerSubmitNeedsSenderView(target, text)
-      ? run
-      : immediate;
-    return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
-  });
+  const composerSendOrder = new ComposerSendOrder();
+  ipcMain.handle(
+    desktopIpc.updateComposerDraft,
+    (event, rawDraft: unknown, rawTarget: unknown, rawStamp: unknown) => {
+      // A debounced write can arrive after the window selected another task, so it names its own.
+      const target = expectSessionTarget(rawTarget);
+      const stamp = expectOptionalComposerSendStamp(rawStamp);
+      return run(event, () =>
+        composerSendOrder.sentBeforeSend(event.sender, stamp, sessionKey(target))
+          ? owners.state.getStateForView(windows.viewForSender(event.sender))
+          : windows.withComposerDraftPersistOrigin(event.sender, () =>
+              owners.conversation.updateComposerDraft(
+                target,
+                expectString(rawDraft, "composerDraft"),
+              ),
+            ),
+      );
+    },
+  );
+  ipcMain.handle(
+    desktopIpc.submitComposer,
+    (event, rawText: unknown, rawOptions: unknown, rawStamp: unknown) => {
+      const target = windows.targetForSender(event.sender);
+      const text = expectString(rawText, "text");
+      const options = expectOptionalDeliverOptions(rawOptions);
+      if (target)
+        composerSendOrder.noteSend(
+          event.sender,
+          expectOptionalComposerSendStamp(rawStamp),
+          sessionKey(target),
+        );
+      // Ordinary prompts, skills and prompt templates target a captured session and may await
+      // the entire turn. Keep that wait outside the window queue so selection and other windows
+      // stay usable. Local and extension commands can change selection (for example an
+      // extension creating a child session), so retain their serialized sender-view context.
+      const dispatch = owners.conversation.composerSubmitNeedsSenderView(target, text)
+        ? run
+        : immediate;
+      return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
+    },
+  );
   // Card buttons carry extension-authored data, so only the app's own frame may send them.
   handleMainFrame(
     desktopIpc.runExtensionAction,

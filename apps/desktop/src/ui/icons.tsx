@@ -184,6 +184,17 @@ export function PiLogoMark() {
   );
 }
 
+export function PlayIcon() {
+  return (
+    <Icon>
+      <path
+        d="M6.4 4.6v10.8a.6.6 0 0 0 .92.5l8.4-5.4a.6.6 0 0 0 0-1L7.32 4.1a.6.6 0 0 0-.92.5Z"
+        fill="currentColor"
+      />
+    </Icon>
+  );
+}
+
 export function StopSquareIcon() {
   return (
     <Icon>
@@ -741,6 +752,28 @@ export function MinusIcon() {
   return (
     <Icon>
       <path d="M4.25 10h11.5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7" />
+    </Icon>
+  );
+}
+
+export function TaskSummaryIcon() {
+  return (
+    <Icon>
+      <rect
+        x="3.5"
+        y="3.5"
+        width="13"
+        height="13"
+        rx="3.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M7 8h6M7 10.5h6M7 13h3.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.4"
+      />
     </Icon>
   );
 }

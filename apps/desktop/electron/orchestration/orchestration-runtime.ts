@@ -5,6 +5,7 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import type { PullRequestRecord } from "../../contracts/pull-requests";
 
 export const createChildThreadToolName = "create_child_thread";
 export const createChildThreadAction = "pi_gui_create_child_thread";
@@ -52,7 +53,7 @@ export interface CreateChildThreadToolDetails {
   readonly childWorkspaceId?: string;
   readonly childSessionId?: string;
   readonly title?: string;
-  readonly deliveryStatus?: "running" | "responded";
+  readonly deliveryStatus?: "running" | "responded" | "waiting";
   readonly error?: string;
 }
 
@@ -115,7 +116,7 @@ export interface SendMessageToThreadToolDetails {
   readonly message: string;
   readonly workspaceId?: string;
   readonly sessionId?: string;
-  readonly status?: "queued" | "sent";
+  readonly status?: "queued" | "sent" | "waiting";
   readonly queuedMessageCount?: number;
   /** Display name of the receiving project, set only when it is not the sender's project. */
   readonly project?: string;
@@ -133,6 +134,11 @@ export const notificationsMutedEvent = "pi-gui:notifications-muted";
  * started and their scheduled tasks stand down.
  */
 export const taskDoneEvent = "pi-gui:task-done";
+/**
+ * Pushed by this extension at session start and at the end of each run: the thread folder's pull
+ * requests, `{ sessionId, pullRequests }`, for extensions such as the lifecycle plugin's cards.
+ */
+export const pullRequestsEvent = "pi-gui:pull-requests";
 
 export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
@@ -143,6 +149,11 @@ export interface OrchestrationRuntimeBridge {
    * down, and completes the scheduled tasks created by or targeting it or them.
    */
   readonly standDownTask: (ctx: ExtensionContext) => Promise<void>;
+  /** The pull requests main knows for the thread's folder; undefined when it knows none yet. */
+  readonly pullRequests: (
+    ctx: ExtensionContext,
+    signal: AbortSignal,
+  ) => Promise<readonly PullRequestRecord[] | undefined>;
   readonly archiveChildThreads: (
     ctx: ExtensionContext,
     threadIds: readonly string[],
@@ -468,9 +479,24 @@ export function createOrchestrationRuntimeExtension(
       event.systemPromptOptions.promptGuidelines.push(MERMAID_DIAGRAM_GUIDELINE);
     });
     let threadContext: ExtensionContext | undefined;
+    const pushPullRequests = async (ctx: ExtensionContext): Promise<void> => {
+      try {
+        const pullRequests = await bridge.pullRequests(ctx, AbortSignal.timeout(2_000));
+        if (pullRequests)
+          pi.events.emit(pullRequestsEvent, {
+            sessionId: ctx.sessionManager.getSessionId(),
+            pullRequests,
+          });
+      } catch {
+        // No list: the cards show no pull request line.
+      }
+    };
     pi.on("session_start", (_event, ctx) => {
       threadContext = ctx;
+      pushPullRequests(ctx).catch(() => undefined);
     });
+    // pi awaits this before `agent_settled`, so the cards raised then see the latest list.
+    pi.on("agent_end", (_event, ctx) => pushPullRequests(ctx));
     // The bus is shared by the session's extensions; only this thread's own requests count.
     const ownContext = (data: unknown) => {
       const ctx = threadContext;

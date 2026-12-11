@@ -12,6 +12,7 @@ dependencies:
 references:
   - apps/desktop/electron/diagnostics/lag-report.ts
   - apps/desktop/scripts/lag-probe/workload-cli.ts
+parent_task_id: TASK-281
 priority: medium
 type: enhancement
 ordinal: 257000

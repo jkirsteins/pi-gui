@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
-import type { Exec, ExecResult } from "../src/exec.ts";
-import { planPath } from "../src/state.ts";
+import { nodeExec, type Exec, type ExecResult } from "../src/exec.ts";
+import { readLedger } from "../src/ledger.ts";
+import { parseChange } from "../src/spec.ts";
+import { keepOutOfGit, planPath } from "../src/state.ts";
 import {
   buildToPr,
   designToBuild,
+  SIZE_NOTE_THRESHOLD,
   merged,
   monitorEntry,
   planToBuild,
   pushedState,
   reviewClear,
   reviewEntry,
+  runChecks,
   specFingerprint,
 } from "../src/gates.ts";
 
@@ -329,4 +334,164 @@ test("any written plan passes the plan gate", () => {
   mkdirSync(join(planPath(root), ".."), { recursive: true });
   writeFileSync(planPath(root), "Delete the flaky retry helper.\n");
   assert.deepEqual(planToBuild(root), { ok: true, failures: [] });
+});
+
+function manyScenarios(n: number): string {
+  const body = Array.from(
+    { length: n },
+    (_, i) => `#### Scenario: s${i}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- s${i}\`\n`,
+  ).join("\n");
+  return `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${body}`;
+}
+
+test("design fails above the size threshold when design.md has no Size section", async () => {
+  const r = await designToBuild(worktree(manyScenarios(SIZE_NOTE_THRESHOLD + 1)), "c1", fake({}));
+  assert.equal(r.ok, false);
+  assert.equal(r.failures.length, 1);
+  assert.match(r.failures[0], new RegExp(`${SIZE_NOTE_THRESHOLD + 1} scenarios`));
+  assert.ok(r.failures[0].includes(`more than ${SIZE_NOTE_THRESHOLD}`));
+  assert.ok(r.failures[0].includes("Add a `## Size` section to design.md"));
+});
+
+test("design passes above the size threshold with a Size section, and at the threshold without one", async () => {
+  const above = worktree(manyScenarios(SIZE_NOTE_THRESHOLD + 1));
+  writeFileSync(join(above, "openspec/changes/c1/design.md"), "## Size\nOne change.\n");
+  assert.equal((await designToBuild(above, "c1", fake({}))).ok, true);
+  const at = worktree(manyScenarios(SIZE_NOTE_THRESHOLD));
+  assert.equal((await designToBuild(at, "c1", fake({}))).ok, true);
+});
+
+const gitIn = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+    cwd,
+    stdio: "pipe",
+    encoding: "utf8",
+  }).trim();
+
+const oneScenario = (...checks: string[]) =>
+  `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${checks
+    .map(
+      (check, i) =>
+        `#### Scenario: ${i === 0 ? "still holds" : `other ${i}`}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`${check}\`\n`,
+    )
+    .join("\n")}`;
+
+/** A pushed git repository with a bare remote, whose fake `gh` reports an open pull request. */
+function gitTask() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-ledger-")));
+  const remote = `${root}-origin`;
+  gitIn(root, "init", "-q", "-b", "main");
+  gitIn(root, "init", "-q", "--bare", remote);
+  gitIn(root, "remote", "add", "origin", remote);
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src", "a.ts"), "ok\n");
+  gitIn(root, "add", "-A");
+  gitIn(root, "commit", "-q", "-m", "a");
+  gitIn(root, "push", "-q", "-u", "origin", "HEAD");
+  keepOutOfGit(root);
+  mkdirSync(join(root, ".pi", "task"), { recursive: true });
+  writeFileSync(join(root, ".pi", "task", "review-log.md"), "- [x] BLOCKING: done\n");
+  const pr = { draft: true };
+  const runs: string[] = [];
+  const exec: Exec = async (cmd, args, options) => {
+    if (cmd === "gh")
+      return {
+        code: 0,
+        stdout: JSON.stringify({ number: 7, state: "OPEN", isDraft: pr.draft }),
+        stderr: "",
+      };
+    if (cmd === "bash") runs.push(args[1] ?? "");
+    return nodeExec(cmd, args, options);
+  };
+  const write = (rel: string, text: string) => {
+    mkdirSync(join(root, rel, ".."), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  const commit = (message: string) => {
+    gitIn(root, "add", "-A");
+    gitIn(root, "commit", "-q", "-m", message);
+    gitIn(root, "push", "-q");
+  };
+  return { root, exec, runs, pr, write, commit };
+}
+
+test("a check that passed on the same tree is not run again by the pr or monitor gate", async () => {
+  const t = gitTask();
+  t.write("openspec/changes/x/specs/a/spec.md", oneScenario("grep -q ok src/a.ts"));
+  t.commit("spec");
+  assert.equal((await buildToPr(t.root, "x", t.exec)).ok, true);
+  assert.equal((await buildToPr(t.root, "x", t.exec)).ok, true);
+  t.pr.draft = false;
+  assert.deepEqual(await monitorEntry(t.root, t.exec, { change: "x" }), { ok: true, failures: [] });
+  gitIn(t.root, "mv", "openspec/changes/x", "openspec/changes/x-moved");
+  mkdirSync(join(t.root, "openspec/changes/archive"), { recursive: true });
+  gitIn(t.root, "mv", "openspec/changes/x-moved", "openspec/changes/archive/2026-01-01-x");
+  t.commit("archive");
+  assert.deepEqual(await monitorEntry(t.root, t.exec, { change: "x" }), { ok: true, failures: [] });
+  assert.deepEqual(t.runs, ["grep -q ok src/a.ts"]);
+});
+
+test("check runs are recorded with their tree only when the worktree is clean", async () => {
+  const t = gitTask();
+  gitIn(t.root, "config", "status.showUntrackedFiles", "no");
+  t.write("openspec/changes/x/specs/a/spec.md", oneScenario("true", "exit 3"));
+  t.commit("spec");
+  const scenarios = parseChange(join(t.root, "openspec/changes/x")).requirements.flatMap(
+    (r) => r.scenarios,
+  );
+  const tree = gitIn(t.root, "rev-parse", "HEAD^{tree}");
+  const failures = await runChecks(t.root, scenarios, t.exec);
+  assert.equal(failures.length, 1);
+  assert.deepEqual(readLedger(t.root), [
+    { command: "true", exitCode: 0, tree },
+    { command: "exit 3", exitCode: 3, tree },
+  ]);
+  const recorded = readLedger(t.root);
+  writeFileSync(join(t.root, "junk.txt"), "x\n");
+  await runChecks(t.root, scenarios.slice(0, 1), t.exec);
+  assert.deepEqual(t.runs, ["true", "exit 3", "true"]);
+  assert.deepEqual(readLedger(t.root), recorded);
+  rmSync(join(t.root, "junk.txt"));
+  const late = [{ ...scenarios[0]!, verifiedBy: "touch late.txt" }];
+  await runChecks(t.root, late, t.exec);
+  assert.deepEqual(readLedger(t.root), recorded);
+});
+
+test("monitor runs every check again after the code changed", async () => {
+  const t = gitTask();
+  t.write(
+    "openspec/changes/x/specs/a/spec.md",
+    oneScenario("grep -q ok src/a.ts", "grep -q ok src/a.ts", "test -f src/a.ts"),
+  );
+  t.commit("spec");
+  assert.equal((await buildToPr(t.root, "x", t.exec)).ok, true);
+  t.runs.length = 0;
+  t.write("src/a.ts", "ok again\n");
+  t.commit("fix");
+  t.pr.draft = false;
+  assert.deepEqual(await monitorEntry(t.root, t.exec, { change: "x" }), { ok: true, failures: [] });
+  assert.deepEqual(t.runs, ["grep -q ok src/a.ts", "test -f src/a.ts"]);
+  const tree = gitIn(t.root, "rev-parse", "HEAD^{tree}");
+  const latest = readLedger(t.root).filter((r) => r.tree === tree);
+  assert.deepEqual(
+    latest.map((r) => [r.command, r.exitCode]),
+    [
+      ["grep -q ok src/a.ts", 0],
+      ["test -f src/a.ts", 0],
+    ],
+  );
+});
+
+test("monitor refuses when an unchanged scenario's check now fails", async () => {
+  const t = gitTask();
+  t.write("openspec/changes/x/specs/a/spec.md", oneScenario("grep -q ok src/a.ts"));
+  t.commit("spec");
+  assert.equal((await buildToPr(t.root, "x", t.exec)).ok, true);
+  t.write("src/a.ts", "bad\n");
+  t.commit("fix");
+  t.pr.draft = false;
+  const gate = await monitorEntry(t.root, t.exec, { change: "x" });
+  assert.equal(gate.ok, false);
+  assert.match(gate.failures.join("\n"), /still holds/);
+  assert.match(gate.failures.join("\n"), /grep -q ok src\/a\.ts/);
 });

@@ -1,5 +1,5 @@
 import { BrowserWindow, type WebContents } from "electron";
-import type { SessionRef } from "@pi-gui/session-driver";
+import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type {
   AppView,
   DesktopAppState,
@@ -11,11 +11,13 @@ import { selectedTranscriptPatch } from "../../contracts/desktop-state";
 import { desktopIpc } from "../../contracts/ipc";
 import { SerializedActionQueue } from "./action-queue";
 import { section } from "../diagnostics/lag-probe-active";
+import { StatePushScheduler } from "./state-push-scheduler";
 
 interface WindowViewState {
   readonly selectedWorkspaceId: string;
   readonly selectedSessionId: string;
   readonly activeView: AppView;
+  readonly selectedRunId: string;
   readonly sidebarCollapsed: boolean;
 }
 
@@ -51,6 +53,7 @@ function viewFromState(state: DesktopAppState): WindowViewState {
     selectedWorkspaceId: state.selectedWorkspaceId,
     selectedSessionId: state.selectedSessionId,
     activeView: state.activeView,
+    selectedRunId: state.selectedRunId,
     sidebarCollapsed: state.sidebarCollapsed,
   };
 }
@@ -74,9 +77,7 @@ function canPublishToWindow(window: BrowserWindow): boolean {
 
 export class WindowOwner {
   private readonly lastPublishedTranscript = new Map<number, SelectedTranscriptRecord | null>();
-  // The model catalog each window last received. It is large and rarely changes, so pushes
-  // leave it out while it is the same object.
-  private readonly lastPublishedCatalog = new Map<number, DesktopAppState["runtimeByWorkspace"]>();
+  private readonly schedulers = new Map<number, StatePushScheduler>();
   private readonly windows = new Set<BrowserWindow>();
   private readonly windowIds = new WeakMap<BrowserWindow, number>();
   private readonly views = new Map<number, WindowViewState>();
@@ -100,6 +101,16 @@ export class WindowOwner {
     this.windows.add(window);
     this.windowIds.set(window, webContentsId);
     this.views.set(webContentsId, this.resolveView(sourceView));
+    this.schedulers.set(
+      webContentsId,
+      new StatePushScheduler({
+        send: (push) => {
+          if (canPublishToWindow(window)) {
+            section("state.push", () => window.webContents.send(desktopIpc.stateChanged, push));
+          }
+        },
+      }),
+    );
     this.setActiveWindow(window);
     this.attachStatePublisher(window);
     this.attachActivationTracking(window);
@@ -122,7 +133,8 @@ export class WindowOwner {
     this.windowIds.delete(window);
     this.views.delete(webContentsId);
     this.lastPublishedTranscript.delete(webContentsId);
-    this.lastPublishedCatalog.delete(webContentsId);
+    this.schedulers.get(webContentsId)?.dispose();
+    this.schedulers.delete(webContentsId);
 
     if (this.activeWindow === window) {
       this.activeWindow = [...this.windows].find((candidate) => !candidate.isDestroyed()) ?? null;
@@ -227,6 +239,23 @@ export class WindowOwner {
     return false;
   }
 
+  /** Keys (`sessionKey`) of the threads selected in an open, visible window's thread view. */
+  visibleSelectedThreads(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    for (const window of this.windows) {
+      if (!canPublishToWindow(window) || window.isMinimized() || !window.isVisible()) {
+        continue;
+      }
+      const view = this.views.get(window.webContents.id);
+      if (view?.activeView === "threads" && view.selectedWorkspaceId && view.selectedSessionId) {
+        keys.add(
+          sessionKey({ workspaceId: view.selectedWorkspaceId, sessionId: view.selectedSessionId }),
+        );
+      }
+    }
+    return keys;
+  }
+
   windowShowingSession(sessionRef: SessionRef): BrowserWindow | null {
     for (const window of this.windows) {
       const view = this.views.get(window.webContents.id);
@@ -313,8 +342,7 @@ export class WindowOwner {
     }
     const projected = section("state.push", () => {
       const next = this.projectAndRemember(window.webContents.id, state);
-      this.lastPublishedCatalog.set(window.webContents.id, next.runtimeByWorkspace);
-      window.webContents.send(desktopIpc.stateChanged, stateForPush(next));
+      this.schedulers.get(window.webContents.id)?.update(stateForPush(next));
       return next;
     });
     this.publishTranscriptSoon(window);
@@ -382,14 +410,7 @@ export class WindowOwner {
         : (this.views.get(webContentsId) ?? viewFromState(state));
     const projected = this.projectState(webContentsId, state, view);
     this.views.set(webContentsId, viewFromState(projected));
-    const pushed = stateForPush(projected);
-    if (this.lastPublishedCatalog.get(webContentsId) === projected.runtimeByWorkspace) {
-      const { runtimeByWorkspace: _unchanged, ...withoutCatalog } = pushed;
-      window.webContents.send(desktopIpc.stateChanged, withoutCatalog);
-      return;
-    }
-    this.lastPublishedCatalog.set(webContentsId, projected.runtimeByWorkspace);
-    window.webContents.send(desktopIpc.stateChanged, pushed);
+    this.schedulers.get(webContentsId)?.update(stateForPush(projected));
   }
 
   private async publishTranscript(window: BrowserWindow): Promise<void> {
@@ -447,6 +468,16 @@ export class WindowOwner {
     }
     this.lastPublishedTranscript.delete(window.webContents.id);
     this.publishTranscriptSoon(window);
+  }
+
+  // The window could not apply a change (it reloaded or missed a push), so send it a full state.
+  resendState(sender: WebContents, afterSeq: number): void {
+    const window = BrowserWindow.fromWebContents(sender);
+    if (!window || !this.windows.has(window)) {
+      return;
+    }
+    this.schedulers.get(window.webContents.id)?.requestFull(afterSeq);
+    this.publishState(window);
   }
 
   private publishTranscriptSoon(window: BrowserWindow): void {
@@ -556,6 +587,7 @@ export class WindowOwner {
         this.stateOwner.subscribeToExtensionUi((update) => {
           if (canPublishToWindow(window)) {
             window.webContents.send(desktopIpc.extensionUiChanged, update);
+            this.schedulers.get(webContentsId)?.foldExtensionUi(update);
           }
         }),
       );
@@ -585,12 +617,14 @@ export class WindowOwner {
     window.webContents.on("render-process-gone", () => {
       recovering = true;
       stopPublishing();
+      this.schedulers.get(webContentsId)?.reset();
     });
     window.webContents.on("did-finish-load", () => {
       if (!recovering) {
         return;
       }
       recovering = false;
+      this.schedulers.get(webContentsId)?.reset();
       startPublishing();
       this.publishState(window);
       this.publishTranscriptSoon(window);

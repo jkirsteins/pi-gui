@@ -8,6 +8,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   persistedSessionDataPaths,
+  withDesktopClipboard,
 } from "../helpers/electron-app";
 import { appendMessagesToSessionFile, sessionFilePathFromCatalog } from "../helpers/session-file";
 
@@ -94,10 +95,12 @@ test("right-click thread menu supports rename, archive/restore, mark read, and c
     ]);
     await captureProof(window, "01-open-menu.png");
 
-    await menu.getByRole("button", { name: "Copy session ID" }).click();
-    await expect
-      .poll(() => window.evaluate(() => navigator.clipboard.readText()))
-      .toBe(target!.sessionId);
+    await withDesktopClipboard(async () => {
+      await menu.getByRole("button", { name: "Copy session ID" }).click();
+      await expect
+        .poll(() => window.evaluate(() => navigator.clipboard.readText()))
+        .toBe(target!.sessionId);
+    });
 
     await row.click({ button: "right" });
     await row.getByRole("menu").getByRole("button", { name: "Mark as read" }).click();
@@ -234,6 +237,44 @@ test("header and right-click menus match, show shortcuts, and Shift chords renam
     // Archiving moves to the next thread; one press archives only one.
     await expect(window.locator(".chat-header__title")).toHaveText(keptTitle);
     await expect(window.locator(".session-row", { hasText: keptTitle })).toHaveCount(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an open sidebar menu follows a scheduled task created while it is open", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("thread-menu-scheduled");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Scheduled subject");
+    const state = await getDesktopState(window);
+    const target = {
+      kind: "existing-thread" as const,
+      workspaceId: state.selectedWorkspaceId,
+      sessionId: state.selectedSessionId,
+    };
+    await window
+      .locator(".session-row__select")
+      .filter({ hasText: "Scheduled subject" })
+      .click({ button: "right" });
+    const menu = window.locator(".session-row__menu");
+    await expect(menu.getByText("Add scheduled task")).toBeVisible();
+    await window.evaluate(async (scheduleTarget) => {
+      await globalThis.window.piApp!.createScheduledTask({
+        title: "Scheduled via IPC",
+        instruction: "Fixture only",
+        schedule: { kind: "interval", everyMs: 600_000 },
+        target: scheduleTarget,
+      });
+    }, target);
+    await expect(menu.getByText("Edit scheduled task")).toBeVisible();
+    await expect(menu.getByText("Add scheduled task")).toHaveCount(0);
   } finally {
     await harness.close();
   }

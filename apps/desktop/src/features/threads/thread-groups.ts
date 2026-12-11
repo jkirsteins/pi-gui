@@ -5,6 +5,7 @@ import type {
   ThreadGrouping,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
+import { quickAnswerDialog, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
 import {
   compareByRecency,
   RECENCY_BUCKET_LABELS,
@@ -13,6 +14,8 @@ import {
   sessionLastInteractedAt,
   type RecencyBucketId,
 } from "../../../contracts/thread-recency";
+import { scriptRunActivityAt, type ScriptRunRecord } from "../../../contracts/project-runs";
+import { threadCards } from "../../../contracts/workflow-cards";
 import { splitStageTitle } from "./stage-title";
 
 export interface ThreadEnvironmentMeta {
@@ -34,9 +37,14 @@ export interface ThreadListEntry {
   readonly children?: readonly ThreadListEntry[];
   /** Set when the thread has a question or prompt open and is waiting for the user. */
   readonly awaitingAnswer?: boolean;
+  /** Set when the thread's one open question can be answered from its sidebar row. */
+  readonly quickAnswer?: QuickAnswerDialog;
+  /** Set when the thread is the workflow thread of an epic. */
+  readonly isWorkflow?: boolean;
 }
 
-export type ThreadIndicator = "waiting" | "running" | "ready" | "failed" | "unseen" | "none";
+export type ThreadIndicator =
+  "waiting" | "running" | "slot" | "paused" | "ready" | "failed" | "unseen" | "none";
 
 function anyNested(
   thread: ThreadListEntry,
@@ -47,7 +55,8 @@ function anyNested(
 
 /**
  * The one status mark a thread's row shows. First match wins: own question, nested
- * question (not for a "[Done]", "[Merged]" or "[Closed]" row), own run, a "[Ready]" title, nested run, own failure, own unseen update.
+ * question (not for a "[Done]", "[Merged]" or "[Closed]" row), own run, a start waiting at the
+ * turn gate, a "[Ready]" title, nested run, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   const stage = splitStageTitle(thread.session.title).stage;
@@ -57,6 +66,7 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
     if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
   }
   if (thread.session.status === "running") return "running";
+  if (thread.session.turnWait) return thread.session.turnWait === "load" ? "paused" : "slot";
   if (stage === "Ready") return "ready";
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
   if (thread.session.status === "failed") return "failed";
@@ -64,9 +74,61 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   return "none";
 }
 
+export interface ScriptRunListEntry {
+  readonly kind: "run";
+  readonly folderId: string;
+  readonly run: ScriptRunRecord;
+}
+
+export type SidebarListRow =
+  { readonly kind: "thread"; readonly entry: ThreadListEntry } | ScriptRunListEntry;
+
+export interface FolderActivity {
+  readonly waiting: boolean;
+  readonly running: boolean;
+  readonly count: number;
+}
+
+export function folderActivity(threads: readonly ThreadListEntry[]): FolderActivity {
+  let waiting = false;
+  let running = false;
+  let count = 0;
+  for (const thread of threads) {
+    const indicator = threadIndicator(thread);
+    if (indicator === "waiting") waiting = true;
+    else if (indicator === "running") running = true;
+    else continue;
+    count += 1;
+  }
+  return { waiting, running, count };
+}
+
 export interface WorkspaceThreadGroup {
   readonly workspace: WorkspaceRecord;
   readonly threads: readonly ThreadListEntry[];
+  /** The unarchived top-level threads and runs of the folder, newest activity first. */
+  readonly rows: readonly SidebarListRow[];
+}
+
+export function sidebarRowKey(row: SidebarListRow): string {
+  return row.kind === "run" ? `run:${row.run.id}` : sessionThreadKey(row.entry);
+}
+
+function rowActivityAt(row: SidebarListRow): string {
+  return row.kind === "run"
+    ? scriptRunActivityAt(row.run)
+    : sessionLastInteractedAt(row.entry.session);
+}
+
+function rowTitle(row: SidebarListRow): string {
+  return row.kind === "run" ? row.run.scriptName : row.entry.session.title;
+}
+
+function compareRows(left: SidebarListRow, right: SidebarListRow): number {
+  const leftAt = rowActivityAt(left);
+  const rightAt = rowActivityAt(right);
+  if (leftAt !== rightAt) return rightAt.localeCompare(leftAt);
+  return rowTitle(left).localeCompare(rowTitle(right));
 }
 
 export const THREAD_HISTORY_PREVIEW_LIMIT = 5;
@@ -86,6 +148,7 @@ export interface RecencyThreadSection {
   readonly bucket: RecencyBucketId;
   readonly label: string;
   readonly threads: readonly ThreadListEntry[];
+  readonly rows: readonly SidebarListRow[];
 }
 
 export interface ThreadSidebarModel {
@@ -94,21 +157,60 @@ export interface ThreadSidebarModel {
   readonly pinnedThreads: readonly ThreadListEntry[];
   readonly recencySections: readonly RecencyThreadSection[];
   readonly archivedThreads: readonly ThreadListEntry[];
+  readonly archivedRuns: readonly ScriptRunListEntry[];
   readonly recencyOrder: readonly ThreadListEntry[];
 }
 
 export function buildThreadSidebarModel(
   state: DesktopAppState,
   nowMs: number = Date.now(),
+  previous?: ThreadSidebarModel,
 ): ThreadSidebarModel {
-  const entries = nestThreads(
-    collectThreadEntries(state).map((entry) =>
-      (state.sessionExtensionUiBySession[`${entry.workspaceId}:${entry.session.id}`]?.pendingDialogs
-        .length ?? 0) > 0
-        ? { ...entry, awaitingAnswer: true }
-        : entry,
+  const workflowKeys = new Set(
+    state.workflows.map((workflow) => `${workflow.workspaceId}:${workflow.sessionId}`),
+  );
+  // Leads are top-level threads; a workflow only nests them in this view.
+  const workflowLinks = state.workflows.flatMap((workflow) =>
+    workflow.nodes.flatMap((node) =>
+      node.lead
+        ? [
+            {
+              parentWorkspaceId: workflow.workspaceId,
+              parentSessionId: workflow.sessionId,
+              childWorkspaceId: node.lead.workspaceId,
+              childSessionId: node.lead.sessionId,
+            },
+          ]
+        : [],
     ),
-    state.childThreadLinks,
+  );
+  const entries = nestThreads(
+    collectThreadEntries(state).map((entry) => {
+      const key = `${entry.workspaceId}:${entry.session.id}`;
+      const cards = threadCards(state, {
+        workspaceId: entry.workspaceId,
+        sessionId: entry.session.id,
+      });
+      const awaiting = cards.length > 0;
+      // The row answers for its own thread, so another thread's card never counts as its quick answer.
+      const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
+        ? quickAnswerDialog(cards.map((card) => card.dialog))
+        : undefined;
+      return {
+        ...entry,
+        ...(awaiting ? { awaitingAnswer: true } : {}),
+        ...(quickAnswer ? { quickAnswer } : {}),
+        ...(workflowKeys.has(key) ? { isWorkflow: true } : {}),
+      };
+    }),
+    [...state.childThreadLinks, ...workflowLinks],
+    previous
+      ? new Map(
+          [...previous.recencyOrder, ...previous.archivedThreads].map(
+            (entry) => [sessionThreadKey(entry), entry] as const,
+          ),
+        )
+      : undefined,
   );
   const pinnedThreads = entries
     .filter((entry) => !entry.session.archivedAt && Boolean(entry.session.pinnedAt))
@@ -123,34 +225,92 @@ export function buildThreadSidebarModel(
     .filter((entry) => !entry.session.archivedAt)
     .sort((left, right) => compareByRecency(left.session, right.session));
 
-  // Bucket each thread once, in recency order, instead of re-checking every thread per bucket.
+  const folders = listFolders(state);
+  const folderIds = new Set(folders.map((folder) => folder.id));
+  const runEntries = state.scriptRuns
+    .filter((run) => folderIds.has(run.workspaceId))
+    .map((run): ScriptRunListEntry => ({ kind: "run", folderId: run.workspaceId, run }));
+  const liveRuns = runEntries.filter((entry) => !entry.run.archivedAt);
+  const archivedRuns = runEntries
+    .filter((entry) => Boolean(entry.run.archivedAt))
+    .sort((left, right) => compareRows(left, right));
+  const rowsOf = (threads: readonly ThreadListEntry[], runs: readonly ScriptRunListEntry[]) =>
+    [...threads.map((entry): SidebarListRow => ({ kind: "thread", entry })), ...runs].sort(
+      compareRows,
+    );
+
+  // Bucket each row once, in recency order, instead of re-checking every row per bucket.
   const bucketOf = recencyBucketer(nowMs);
-  const historyByBucket = new Map<RecencyBucketId, ThreadListEntry[]>();
-  for (const entry of historyThreads) {
-    const bucket = bucketOf(sessionLastInteractedAt(entry.session));
-    const threads = historyByBucket.get(bucket);
-    if (threads) {
-      threads.push(entry);
-    } else {
-      historyByBucket.set(bucket, [entry]);
+  const historyByBucket = new Map<
+    RecencyBucketId,
+    { threads: ThreadListEntry[]; runs: ScriptRunListEntry[] }
+  >();
+  const bucketHolder = (bucket: RecencyBucketId) => {
+    let holder = historyByBucket.get(bucket);
+    if (!holder) {
+      holder = { threads: [], runs: [] };
+      historyByBucket.set(bucket, holder);
     }
+    return holder;
+  };
+  for (const entry of historyThreads) {
+    bucketHolder(bucketOf(sessionLastInteractedAt(entry.session))).threads.push(entry);
+  }
+  for (const entry of liveRuns) {
+    bucketHolder(bucketOf(scriptRunActivityAt(entry.run))).runs.push(entry);
   }
 
-  const folders = listFolders(state);
   return {
     folders,
-    workspaceGroups: folders.map((workspace) => ({
-      workspace,
-      threads: historyThreads.filter((entry) => entry.folderId === workspace.id),
-    })),
+    workspaceGroups: folders.map((workspace) => {
+      const threads = historyThreads.filter((entry) => entry.folderId === workspace.id);
+      return {
+        workspace,
+        threads,
+        rows: rowsOf(
+          threads,
+          liveRuns.filter((entry) => entry.folderId === workspace.id),
+        ),
+      };
+    }),
     pinnedThreads,
     recencySections: RECENCY_BUCKET_ORDER.flatMap((bucket) => {
-      const threads = historyByBucket.get(bucket);
-      return threads ? [{ bucket, label: RECENCY_BUCKET_LABELS[bucket], threads }] : [];
+      const holder = historyByBucket.get(bucket);
+      return holder
+        ? [
+            {
+              bucket,
+              label: RECENCY_BUCKET_LABELS[bucket],
+              threads: holder.threads,
+              rows: rowsOf(holder.threads, holder.runs),
+            },
+          ]
+        : [];
     }),
     archivedThreads,
+    archivedRuns,
     recencyOrder,
   };
+}
+
+function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
+  const aChildren = a.children ?? [];
+  const bChildren = b.children ?? [];
+  return (
+    a.folderId === b.folderId &&
+    a.workspaceId === b.workspaceId &&
+    a.session === b.session &&
+    a.environment.kind === b.environment.kind &&
+    a.environment.label === b.environment.label &&
+    a.environment.branchName === b.environment.branchName &&
+    a.environment.detached === b.environment.detached &&
+    a.contextLabel === b.contextLabel &&
+    a.parentKey === b.parentKey &&
+    a.awaitingAnswer === b.awaitingAnswer &&
+    a.isWorkflow === b.isWorkflow &&
+    aChildren.length === bChildren.length &&
+    aChildren.every((child, index) => child === bChildren[index])
+  );
 }
 
 /**
@@ -160,7 +320,11 @@ export function buildThreadSidebarModel(
  */
 function nestThreads(
   entries: readonly ThreadListEntry[],
-  links: readonly ChildThreadLink[],
+  links: readonly Pick<
+    ChildThreadLink,
+    "parentWorkspaceId" | "parentSessionId" | "childWorkspaceId" | "childSessionId"
+  >[],
+  previous?: ReadonlyMap<string, ThreadListEntry>,
 ): ThreadListEntry[] {
   const byKey = new Map(entries.map((entry) => [sessionThreadKey(entry), entry]));
   const parentOf = new Map<string, string>();
@@ -204,8 +368,10 @@ function nestThreads(
       ...(parentKey ? { parentKey } : {}),
       ...(children.length ? { children } : {}),
     };
-    built.set(key, next);
-    return next;
+    const reused = previous?.get(key);
+    const result = reused && sameEntry(reused, next) ? reused : next;
+    built.set(key, result);
+    return result;
   };
   return entries.map((entry) => build(sessionThreadKey(entry)));
 }
@@ -345,23 +511,25 @@ export function visibleThreadShortcutOrder(
 ): readonly ThreadListEntry[] {
   const expandedHistory = options.expandedHistory ?? EMPTY_EXPANDED_HISTORY;
   const collapsedWorkspaceIds = new Set(options.collapsedWorkspaceIds ?? []);
+  const previewThreads = (rows: readonly SidebarListRow[], expanded: boolean) =>
+    threadHistoryPreview(rows, expanded).visible.flatMap((row) =>
+      row.kind === "thread" ? [row.entry] : [],
+    );
   const unpinned =
     options.grouping === "workspace"
       ? options.model.workspaceGroups
           .filter((group) => !collapsedWorkspaceIds.has(group.workspace.id))
-          .flatMap(
-            (group) =>
-              threadHistoryPreview(
-                group.threads,
-                expandedHistory.has(workspaceHistoryExpansionKey(group.workspace.id)),
-              ).visible,
+          .flatMap((group) =>
+            previewThreads(
+              group.rows,
+              expandedHistory.has(workspaceHistoryExpansionKey(group.workspace.id)),
+            ),
           )
-      : options.model.recencySections.flatMap(
-          (section) =>
-            threadHistoryPreview(
-              section.threads,
-              expandedHistory.has(recencyHistoryExpansionKey(section.bucket)),
-            ).visible,
+      : options.model.recencySections.flatMap((section) =>
+          previewThreads(
+            section.rows,
+            expandedHistory.has(recencyHistoryExpansionKey(section.bucket)),
+          ),
         );
   return flattenThreadTrees(
     [
