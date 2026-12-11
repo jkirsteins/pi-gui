@@ -77,6 +77,7 @@ function fixture(options: FixtureOptions = {}) {
     getQueuedComposerMessages: () =>
       Array.from({ length: options.queuedMessages ?? 0 }, (_, index) => ({ id: `q${index}` })),
     transcriptFor: () => options.transcript ?? workerReply,
+    schedulePersistUiState: () => undefined,
     persistUiState: async () => undefined,
     emit: () => undefined,
   };

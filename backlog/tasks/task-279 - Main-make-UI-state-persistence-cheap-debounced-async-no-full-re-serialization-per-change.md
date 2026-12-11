@@ -3,10 +3,10 @@ id: TASK-279
 title: >-
   Main: make UI state persistence cheap (debounced, async, no full
   re-serialization per change)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-09T17:21:04Z'
-updated_date: '2026-12-10T10:28:55Z'
+updated_date: '2026-12-11T14:39:02Z'
 labels:
   - desktop
   - performance
@@ -45,4 +45,6 @@ Direction: route every caller through one debounced scheduler (for example 250-5
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-10: Picked up as OpenSpec change `cheap-ui-state-persistence`. Finding: the real ui-state.json is 17.6 MB, 15.3 MB of it orchestrationChildren (evidence 13.6 MB); drafts are 171 bytes. User chose to move orchestration children to their own store (one file per child) and write only changed children; no evidence cap. User approved replacing AC #4 (lag probe 10x per hour) with two automated checks: typing 50 characters causes at most 2 saves, and with 270 real-size children a save rewrites only the children that changed. Reason: the scripted workload has no orchestration children, so its ui-state file is a few KB and the 45 ms per save never happens there. Follow-ups filed: TASK-281.5 (structuredClone of all children per projection), TASK-281.6 (children show as queued after restart, supervision loops never stop).
+
+2026-12-11: PR #77 ready (head f984ac1f); OpenSpec change archived as openspec/changes/archive/2026-12-11-cheap-ui-state-persistence/. Three review fix rounds (third allowed by the user). The last two check gaps (a plain fs write to ui-state.json; the owner's own code handing out its writer) were closed by the user as accepted limits of the check: no app bug, the private writer in UiStatePersistence is the real protection. Which callers use flushNow() is design policy (design D4), not checked, by the user's choice. Review notes filed as TASK-302 and TASK-303.
 <!-- SECTION:NOTES:END -->
