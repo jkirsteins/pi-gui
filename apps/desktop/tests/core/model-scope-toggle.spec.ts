@@ -111,7 +111,11 @@ test("switches between app-global and per-repo model scope while worktrees inher
       visibleModelLabels: ["GPT-4o", "GPT-4.1"],
       hiddenModelLabels: ["GPT-5"],
     });
-    await window.locator(".session-row--active .session-row__select").first().click();
+    const { selectedSessionId } = await getDesktopState(window);
+    await window
+      .locator(`.sidebar .session-row[data-session-id="${selectedSessionId}"] .session-row__select`)
+      .first()
+      .click();
     await expect(window.getByTestId("new-thread-composer")).toHaveCount(0);
 
     await selectComposerModel(window, "GPT-4.1");
