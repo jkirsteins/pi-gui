@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { translate, type MessageKey, type Translate } from "../../i18n";
 import {
   BellIcon,
+  ClockIcon,
   ExtensionIcon,
   KeyboardIcon,
   ModelIcon,
@@ -56,6 +57,15 @@ export const SETTINGS_SECTIONS = [
     icon: <BellIcon />,
     keywords: ["alerts", "background", "completion", "failures", "approval", "macos"],
     descriptionKey: "settings.section.notifications.description",
+    needsWorkspace: false,
+  },
+  {
+    id: "turns",
+    titleKey: "settings.nav.turns",
+    groupKey: "settings.group.app",
+    icon: <ClockIcon />,
+    keywords: ["limit", "slots", "load", "pause", "cpu", "busy", "parallel", "concurrency"],
+    descriptionKey: "settings.section.turns.description",
     needsWorkspace: false,
   },
   {

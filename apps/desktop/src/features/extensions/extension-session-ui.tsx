@@ -159,24 +159,14 @@ export function ExtensionDialog({
   readonly subtask?: ThreadCard["subtask"];
   readonly onRespond: (response: HostUiResponse) => void;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() =>
+    dialog.kind === "input" || dialog.kind === "editor" ? (dialog.initialValue ?? "") : "",
+  );
   const titleId = useId();
   const bodyId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstOptionButtonRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (dialog.kind === "input") {
-      setDraft(dialog.initialValue ?? "");
-      return;
-    }
-    if (dialog.kind === "editor") {
-      setDraft(dialog.initialValue ?? "");
-      return;
-    }
-    setDraft("");
-  }, [dialog]);
 
   useEffect(() => {
     if (dialog.kind === "confirm") {
@@ -186,7 +176,7 @@ export function ExtensionDialog({
     if (dialog.kind === "select") {
       firstOptionButtonRef.current?.focus();
     }
-  }, [dialog]);
+  }, [dialog.kind, dialog.requestId]);
 
   const respondWithCancel = () => onRespond({ requestId: dialog.requestId, cancelled: true });
   const respondWithSubmit = () => {

@@ -124,6 +124,26 @@ export function sessionRunOutcome(source: {
   return !branch || newestReplyEntryId(branch) === source.stoppedReplyId ? "stopped" : outcome;
 }
 
+/** The `queuedMessages` field of a snapshot: copies, and absent when the queue is empty. */
+export function snapshotQueuedMessages(messages: readonly SessionQueuedMessage[]): {
+  queuedMessages?: SessionQueuedMessage[];
+} {
+  return messages.length > 0
+    ? {
+        queuedMessages: messages.map((message) => ({
+          ...message,
+          ...(message.attachments
+            ? {
+                attachments: message.attachments.map((attachment: SessionAttachment) => ({
+                  ...attachment,
+                })),
+              }
+            : {}),
+        })),
+      }
+    : {};
+}
+
 export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
   const outcome = source.session
     ? sessionRunOutcome({ session: source.session, stoppedReplyId: source.stoppedReplyId })
@@ -140,20 +160,7 @@ export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
     ...(source.runningRunId !== undefined ? { runningRunId: source.runningRunId } : {}),
     ...(source.usage ? { usage: source.usage } : {}),
     ...(outcome ? { lastRunOutcome: outcome } : {}),
-    ...(source.queuedMessages.length > 0
-      ? {
-          queuedMessages: source.queuedMessages.map((message) => ({
-            ...message,
-            ...(message.attachments
-              ? {
-                  attachments: message.attachments.map((attachment: SessionAttachment) => ({
-                    ...attachment,
-                  })),
-                }
-              : {}),
-          })),
-        }
-      : {}),
+    ...snapshotQueuedMessages(source.queuedMessages),
   };
 }
 
