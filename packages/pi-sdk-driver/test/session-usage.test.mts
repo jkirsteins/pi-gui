@@ -8,7 +8,7 @@ import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
-import { parsePlanLimitHeaders } from "../dist/session-usage.js";
+import { parsePlanLimitHeaders, recordPlanReading } from "../dist/session-usage.js";
 
 type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
 
@@ -200,4 +200,46 @@ await test("Claude unified limit headers parse as percentages", () => {
 
 await test("responses without plan headers report nothing", () => {
   assert.deepEqual(parsePlanLimitHeaders({ "content-type": "text/event-stream" }), []);
+});
+
+await test("a rejected status marks the claimed window as reached", () => {
+  const limits = parsePlanLimitHeaders({
+    "anthropic-ratelimit-unified-status": "rejected",
+    "anthropic-ratelimit-unified-representative-claim": "seven_day",
+    "anthropic-ratelimit-unified-reset": "1790500000",
+    "anthropic-ratelimit-unified-5h-utilization": "0.4",
+    "anthropic-ratelimit-unified-5h-reset": "1790416878",
+  });
+  assert.equal(limits.length, 2);
+  assert.equal(limits[0]?.windowMinutes, 300);
+  assert.ok(Math.abs((limits[0]?.usedPercent ?? 0) - 40) < 1e-9);
+  assert.equal(limits[0]?.resetsAt, new Date(1790416878 * 1000).toISOString());
+  assert.deepEqual(limits[1], {
+    windowMinutes: 10080,
+    usedPercent: 100,
+    resetsAt: new Date(1790500000 * 1000).toISOString(),
+  });
+});
+
+await test("a rejected status without a claim gives no reading", () => {
+  assert.deepEqual(
+    parsePlanLimitHeaders({ "anthropic-ratelimit-unified-status": "rejected" }),
+    [],
+  );
+});
+
+await test("each limit carries the oldest reading of the last hour", () => {
+  const at = (minutesAgo: number) => new Date(Date.parse("2026-09-24T13:00:00.000Z") - minutesAgo * 60_000).toISOString();
+  const weekly = (usedPercent: number) => ({ windowMinutes: 10080, usedPercent });
+  let history: ReturnType<typeof recordPlanReading>["history"] = [];
+  for (const [ago, pct] of [[70, 90], [50, 96], [10, 98]] as const) {
+    history = recordPlanReading(history, { provider: "anthropic", limits: [weekly(pct)], reportedAt: at(ago) }).history;
+  }
+  const { latest } = recordPlanReading(history, {
+    provider: "anthropic",
+    limits: [{ windowMinutes: 300, usedPercent: 10 }, weekly(99)],
+    reportedAt: at(0),
+  });
+  assert.equal(latest.limits[0]?.earlier, undefined);
+  assert.deepEqual(latest.limits[1]?.earlier, { usedPercent: 96, reportedAt: at(50) });
 });

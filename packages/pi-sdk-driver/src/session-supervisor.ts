@@ -142,7 +142,7 @@ import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
-import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
+import { createPlanLimitsExtension, readSessionUsage, recordPlanReading } from "./session-usage.js";
 import {
   createDesktopExtensionBridge,
   type PiDesktopExtensionObserver,
@@ -418,6 +418,7 @@ export class SessionSupervisor {
   private readonly records = new Map<string, ManagedSessionRecord>();
   /** Latest plan limits a provider reported, shared by every session on that provider. */
   private readonly planLimitsByProvider = new Map<string, SessionPlanLimits>();
+  private readonly planReadingsByProvider = new Map<string, SessionPlanLimits[]>();
   private readonly ensureRecordInFlight = new Map<string, Promise<ManagedSessionRecord>>();
   /** Held while a session is reopened from the catalog or its catalog entry is archived cold. */
   private readonly reopenLocks = new Map<string, Promise<void>>();
@@ -508,7 +509,14 @@ export class SessionSupervisor {
             name: "pi-gui-plan-limits",
             hidden: true,
             factory: createPlanLimitsExtension({
-              onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
+              onPlanLimits: (reading) => {
+                const { history, latest } = recordPlanReading(
+                  this.planReadingsByProvider.get(reading.provider) ?? [],
+                  reading,
+                );
+                this.planReadingsByProvider.set(reading.provider, history);
+                this.planLimitsByProvider.set(reading.provider, latest);
+              },
             }),
           },
           {
