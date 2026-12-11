@@ -768,12 +768,14 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       reason:
         rel === join(".pi", "task", "state.json")
           ? "The task state file changes only through the set_stage tool."
-          : rel === join(".pi", "task", "workers.json")
+          : rel === join(".pi", "task", "checks.json")
+            ? "The check ledger is written only by the lifecycle plugin, when a gate runs scenario checks."
+            : rel === join(".pi", "task", "workers.json")
             ? "The worker record changes only through the lifecycle plugin, when a worker thread is created or can no longer be reached."
             : role === "lead"
               ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
               : role === "designer" && isChangeSpec(rel)
-                ? 'The user approved this change\'s specs, so from build onwards they change only back in design. Report the spec change to the lead: it calls set_stage with stage "design" and sends the work back to you.'
+                ? "The user approved this change's specs. They change only in the review stage, where the lead records the change with amend_contract, or back in design. Report the spec change to the lead."
                 : role === "designer"
                   ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
                   : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
