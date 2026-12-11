@@ -3,7 +3,7 @@ import type { AppView, DesktopAppState } from "../../../contracts/desktop-state"
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { ACTIVE_VIEW_KEY } from "./action-keys";
 import { activeViewPatch } from "./state-patches";
-import type { RunStateAction } from "./use-desktop-actions";
+import { logUnexpectedActionError, type RunStateAction } from "./use-desktop-actions";
 
 export type SwitchView = (view: AppView) => void;
 
@@ -18,7 +18,7 @@ export function createViewSwitch(deps: {
     }
     const mine = { view };
     newest = mine;
-    void deps
+    deps
       .runStateAction({
         key: ACTIVE_VIEW_KEY,
         label: "",
@@ -30,7 +30,8 @@ export function createViewSwitch(deps: {
         if (newest === mine) {
           newest = undefined;
         }
-      });
+      })
+      .catch(logUnexpectedActionError);
   };
 }
 
