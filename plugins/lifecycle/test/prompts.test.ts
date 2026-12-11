@@ -67,6 +67,13 @@ test("the lead's Done step leaves archiving to the app", () => {
   assert.match(done, /do not ask (the user )?about archiving/i);
 });
 
+test("the lead is told that done updates the linked backlog task", () => {
+  const done = section(read("lead.md"), "Done");
+  assert.match(done, /set_stage/);
+  assert.match(done, /backlog task/i);
+  assert.match(done, /by hand/);
+});
+
 test("the lead is told to record the backlog task id with set_stage", () => {
   const discuss = section(read("lead.md"), "Discuss");
   assert.match(discuss, /`backlog_task`/);
