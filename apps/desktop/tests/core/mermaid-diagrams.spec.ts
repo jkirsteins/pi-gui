@@ -213,14 +213,14 @@ test("mermaid loads only when a thread shows a diagram", async () => {
 
 test("invalid mermaid shows its source and a short error", async () => {
   test.setTimeout(90_000);
+  const sources = [
+    ["flowchart TD", "A-->"].join("\n"),
+    ["flowchart TD", "A[Start] --> B[Done]", "classDef 1 fill:red", "class A 1"].join("\n"),
+  ];
   const text = [
     "Broken diagram",
     "",
-    "```mermaid",
-    "flowchart TD",
-    "A-->",
-    "```",
-    "",
+    ...sources.flatMap((source) => ["```mermaid", source, "```", ""]),
     "After the diagram",
   ].join("\n");
   const { harness, window } = await launchSeeded("mermaid-invalid", [
@@ -228,12 +228,20 @@ test("invalid mermaid shows its source and a short error", async () => {
   ]);
   try {
     const row = window.locator(".timeline-item--assistant", { hasText: "Broken diagram" });
-    const block = diagramBlocks(row);
-    await expect(block).toHaveAttribute("data-state", "error", { timeout: 30_000 });
-    await expect(block.locator("pre > code")).toContainText("flowchart TD");
-    const error = block.locator(".message__mermaid-error");
-    await expect(error).toHaveCount(1);
-    await expect(error).toHaveText(/^Diagram could not be rendered:/);
+    const blocks = diagramBlocks(row);
+    await expect(blocks).toHaveCount(sources.length);
+    for (const [index, source] of sources.entries()) {
+      const block = blocks.nth(index);
+      await expect(block).toHaveAttribute("data-state", "error", { timeout: 30_000 });
+      await expect(block.locator("pre > code")).toHaveText(source);
+      const error = block.locator(".message__mermaid-error");
+      await expect(error).toHaveCount(1);
+      await expect(error).toBeVisible();
+      await expect(error).toHaveText(/^Diagram could not be rendered: \S/);
+      expect(await error.evaluate((element) => (element as HTMLElement).innerText)).not.toContain(
+        "\n",
+      );
+    }
     await expect(row.getByText("After the diagram")).toBeVisible();
     await expect(window.locator('[id^="dmermaid-"]')).toHaveCount(0);
   } finally {

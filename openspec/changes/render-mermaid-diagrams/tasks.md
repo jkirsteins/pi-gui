@@ -73,7 +73,7 @@ Tasks R1.3, R1.4 and R1.5 implement scenario wording that changed in this round:
      Why this works: mdast-util-from-markdown 2.0.3 has no default handler for `codeFencedFenceSequence`. Its `codeFencedFence` exit handler sets `flowCodeInside` only after the opening fence. So the handler sees `flowCodeInside === true` only for a closing fence that micromark accepted, under its own container, indent, tab and newline rules. The designer's spike `/tmp/mermaid-fix-spike/fences2.mjs` passes all 16 cases with this code.
   4. The unit test passes. `apps/desktop/tests/core/message-markdown.spec.ts` and every test in `mermaid-diagrams.spec.ts` still pass.
 
-- [ ] R1.2 (finding 4) Always remove Mermaid's temporary render element. In `MermaidBlock`'s effect in `mermaid-block.tsx`:
+- [x] R1.2 (finding 4) Always remove Mermaid's temporary render element. In `MermaidBlock`'s effect in `mermaid-block.tsx`:
   1. After `await mermaid.parse(source)`, return when `cancelled` is true.
   2. Compute `const renderId = \`${idBase}-${renderCounter++}\`` and call `mermaid.render(renderId, source)` inside `try { ... } finally { document.getElementById(\`d${renderId}\`)?.remove(); }`. The outer `catch` that sets the error state stays as it is.
   The `finally` runs on success, on failure, and after an unmount, because the async function finishes even when the effect was cleaned up. On success, mermaid has already removed the element, so the call does nothing.
@@ -95,7 +95,7 @@ Tasks R1.3, R1.4 and R1.5 implement scenario wording that changed in this round:
   - Assert that block 3's `svg` has a `width` attribute matching `/^\d+(\.\d+)?$/`, and that its bounding width is greater than the row's `.message__content` `clientWidth`.
   Run it before the `SECURE_KEYS` change and see it fail on the fill and the width.
 
-- [ ] R1.4 (findings 4 and 7) Strengthen "invalid mermaid shows its source and a short error" to the new scenario wording:
+- [x] R1.4 (findings 4 and 7) Strengthen "invalid mermaid shows its source and a short error" to the new scenario wording:
   - Seed two blocks before "After the diagram": block 1 is `flowchart TD` / `A-->`; block 2 is `flowchart TD` / `A[Start] --> B[Done]` / `classDef 1 fill:red` / `class A 1`.
   - For each block, assert `data-state="error"`, and `toHaveText` on `pre > code` with its exact source lines joined with `\n`.
   - For each block, assert that `.message__mermaid-error` has count 1 and is visible. Its text must match `/^Diagram could not be rendered: \S/`. Its `innerText` must contain no `\n`.

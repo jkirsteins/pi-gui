@@ -66,8 +66,15 @@ export const MermaidBlock = memo(function MermaidBlock({ source }: { readonly so
           ...NO_MAX_WIDTH,
         });
         await mermaid.parse(source);
-        const { svg } = await mermaid.render(`${idBase}-${renderCounter++}`, source);
-        if (!cancelled) setState({ status: "diagram", svg });
+        if (cancelled) return;
+        const renderId = `${idBase}-${renderCounter++}`;
+        try {
+          const { svg } = await mermaid.render(renderId, source);
+          if (!cancelled) setState({ status: "diagram", svg });
+        } finally {
+          // A render that fails after a successful parse leaves this element in the body.
+          document.getElementById(`d${renderId}`)?.remove();
+        }
       } catch (error) {
         if (!cancelled) setState({ status: "error", message: firstLine(error) });
       }
