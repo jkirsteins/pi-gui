@@ -25,6 +25,10 @@ Read `design.md` first. It names every file, function, name and string. Run `pnp
 - [x] 4.3 Write the test "opening the popover fetches and shows the diverged state". Verify the scenario's command passes.
 - [x] 4.4 Write the test "a failed refresh shows git's message and keeps the counts". Verify the scenario's command passes.
 
-## 5. Close out
+## 5. Sidebar quick answer bug fix
 
-- [ ] 5.1 Run `pnpm --filter @pi-gui/desktop run typecheck`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/base-branch-sync.spec.ts apps/desktop/tests/unit/base-sync-text.spec.ts apps/desktop/tests/unit/i18n.spec.ts`, and the core e2e files `apps/desktop/tests/core/base-sync-chip.spec.ts` and `apps/desktop/tests/core/sidebar-quick-answers.spec.ts` with the runner command the scenarios use. All must pass.
+- [ ] 5.1 Run the scenario command of "The sidebar quick answer follows the replacement card" and see it fail at the `data-request-id` check. In `sameEntry` in `apps/desktop/src/features/threads/thread-groups.ts`, add `a.quickAnswer === b.quickAnswer &&` right after the `a.awaitingAnswer === b.awaitingAnswer &&` line. `quickAnswerDialog` returns the dialog object itself, so identity comparison is correct. Verify the scenario's command passes, and that `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts` still passes.
+
+## 6. Close out
+
+- [ ] 6.1 Run `pnpm --filter @pi-gui/desktop run typecheck`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/base-branch-sync.spec.ts apps/desktop/tests/unit/base-sync-text.spec.ts apps/desktop/tests/unit/i18n.spec.ts apps/desktop/tests/unit/thread-groups.spec.ts apps/desktop/tests/unit/workflow-runner.spec.ts`, and the core e2e files `apps/desktop/tests/core/base-sync-chip.spec.ts` and `apps/desktop/tests/core/sidebar-quick-answers.spec.ts` with the runner command the scenarios use. All must pass.

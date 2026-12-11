@@ -13,6 +13,8 @@ The user wants to see at a glance whether the selected project's base branch mat
 - The chip is hidden when the project is not a git repository, has no base branch, or the base branch has no upstream.
 - The existing fetch of the base branch in epic workflows moves to a shared module and gets a timeout and the isolated git environment. A hung remote now fails the subtask with a message instead of blocking the lead start forever.
 
+- Included bug fix, requested by the user: the sidebar quick answer kept the old card after a card replaced it, so a press could target a card that is gone. `sameEntry` in `apps/desktop/src/features/threads/thread-groups.ts` now also compares `quickAnswer`. This makes the failing core test "a press on a quick answer does not answer the card that replaces it" pass.
+
 Out of scope: pull, push, merge, rebase, conflict handling, status for other projects in the sidebar, and automatic or periodic fetch.
 
 ## Capabilities
@@ -23,7 +25,9 @@ Out of scope: pull, push, merge, rebase, conflict handling, status for other pro
 
 ### Modified Capabilities
 
-None. Epic workflows still fetch the base branch with the same refspec before they start a lead. The new timeout is covered by a scenario in `base-branch-sync`.
+- `sidebar-quick-answers`: a new requirement that a replaced card replaces the sidebar quick answer (bug fix).
+
+Otherwise none. Epic workflows still fetch the base branch with the same refspec before they start a lead. The new timeout is covered by a scenario in `base-branch-sync`.
 
 ## Impact
 
@@ -33,3 +37,4 @@ None. Epic workflows still fetch the base branch with the same refspec before th
 - New renderer files under `apps/desktop/src/app/`: the chip, its preference and its wording. `apps/desktop/src/app/topbar.tsx` renders the chip.
 - Settings: `settings-experimental-section.tsx`, `settings-sections.tsx` (search words), `i18n/messages/en.ts` and `zh-CN.ts`.
 - `apps/desktop/src/ui/icons.tsx`: an `ArrowDownIcon`.
+- `apps/desktop/src/features/threads/thread-groups.ts`: one line in `sameEntry`.
