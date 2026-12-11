@@ -407,9 +407,9 @@ test("a follow-up sent in answer to the worker's report gets a notice", async ()
           };
     },
     parent: async (request) => {
-      if (firstUser(request) !== "Report R1") return undefined;
+      if (bodyOf(firstUser(request)) !== "Report R1") return undefined;
       if (endsWithToolResult(request)) return { text: "Asked for the fix." };
-      if (lastUser(request) !== "Report R1") return undefined;
+      if (bodyOf(lastUser(request)) !== "Report R1") return undefined;
       await childKnown.promise;
       return {
         tool: "send_message_to_thread",

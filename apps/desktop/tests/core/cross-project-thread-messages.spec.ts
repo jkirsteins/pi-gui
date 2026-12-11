@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { parseThreadMessage } from "../../contracts/thread-message";
+import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
