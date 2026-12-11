@@ -104,6 +104,8 @@ const lastLine = (o: ToolOutcome) =>
     .filter(Boolean)
     .at(-1) ?? "";
 
+const hasLine = (text: string, line: string) => text.split("\n").some((l) => l.trim() === line);
+
 async function summaryFor(finish: BacklogFinish, exec: Exec): Promise<string> {
   if (finish.ending === "completed") return `Completed without a merge: ${finish.reason}`;
   const fallback = "Merged in this task's pull request.";
@@ -149,7 +151,7 @@ export async function finishBacklogTask(
     let done: string;
     if (finish.ending === "closed") {
       const note = `Lifecycle task "${finish.taskName}" was dropped: ${finish.reason}`;
-      if (viewText.includes(note))
+      if (hasLine(viewText, note))
         return `Backlog task ${id}: left open, the drop note is already there, left unchanged.`;
       edit = await caller.executeTool(EDIT_TOOL, { id, notesAppend: [note] }, { signal });
       done = `Backlog task ${id}: left open, note added.`;

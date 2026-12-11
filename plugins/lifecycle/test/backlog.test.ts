@@ -93,6 +93,8 @@ function caller(answers: Record<string, ReturnType<typeof reply>>, tools: string
     tools: tools.map((name) => ({ name })),
     executeTool: async (name, args) => {
       calls.push({ name, args });
+      const id = (args as { id?: unknown }).id;
+      if (name === VIEW && id !== "TASK-77") return reply(`Task ${String(id)} not found.`, true);
       return answers[name] ?? reply(`Tool ${name} not found`, true);
     },
   };
@@ -124,6 +126,7 @@ test("a merged task sets its backlog task to done with the pull request in the f
   const line = await finishBacklogTask(finish("merged"), c, ghFake(gh));
   assert.equal(line, "Backlog task TASK-77: set to Done with a final summary.");
   assert.deepEqual(gh, ["gh pr view --json number,url"]);
+  assert.deepEqual(calls[0], { name: VIEW, args: { id: "TASK-77" } });
   assert.deepEqual(calls[1], {
     name: EDIT,
     args: {
@@ -156,6 +159,26 @@ test("a closed task leaves its backlog task open and appends a drop note", async
   );
   assert.equal(line, "Backlog task TASK-77: left open, note added.");
   assert.deepEqual(calls[1], {
+    name: EDIT,
+    args: {
+      id: "TASK-77",
+      notesAppend: ['Lifecycle task "Fix pnpm check" was dropped: The approach failed'],
+    },
+  });
+
+  const longer = caller({
+    [VIEW]: reply(
+      viewText("To Do", 'Lifecycle task "Fix pnpm check" was dropped: The approach failed first'),
+    ),
+    [EDIT]: reply("ok"),
+  });
+  const again = await finishBacklogTask(
+    finish("closed", { reason: "The approach failed" }),
+    longer.c,
+    ghFake(),
+  );
+  assert.equal(again, "Backlog task TASK-77: left open, note added.");
+  assert.deepEqual(longer.calls[1], {
     name: EDIT,
     args: {
       id: "TASK-77",
@@ -197,8 +220,12 @@ test("backlog problems are reported as skipped and never thrown", async () => {
   assert.match(c, skipped);
   assert.match(c, /Task TASK-77 not found\./);
 
-  const noStatus = caller({ [VIEW]: reply("Task TASK-77 - Thing\n") });
-  assert.match(await finishBacklogTask(finish("merged"), noStatus.c, ghFake()), skipped);
+  const noStatus = caller({ [VIEW]: reply("Task TASK-77 - Thing\n"), [EDIT]: reply("ok") });
+  assert.equal(
+    await finishBacklogTask(finish("merged"), noStatus.c, ghFake()),
+    "Backlog task TASK-77: skipped, its status could not be read.",
+  );
+  assert.deepEqual(noStatus.calls, [{ name: VIEW, args: { id: "TASK-77" } }]);
 
   const editFails = caller({
     [VIEW]: reply(viewText("To Do")),
