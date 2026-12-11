@@ -102,7 +102,7 @@ How drafts stay with their thread: `handleSelectSession` still flushes the open 
 
 - `App.tsx`: `const navigation = useNavigation(api, runStateAction); const switchView = navigation.switchView;` replaces `useViewSwitch` (:140). `handleSelectSession` keeps its first three steps and calls `navigation.selectThread(target)` in place of `updateSnapshot(...)`. `useWorkspaceMenu` gets `selectWorkspace: navigation.selectWorkspace` in its params.
 - `use-workspace-menu.tsx`: `UseWorkspaceMenuParams` gains `readonly selectWorkspace: (workspaceId: string) => void`. The local `selectWorkspace` function is removed, and the hook returns the given one as `selectWorkspace`, so the sidebar and command palette callers do not change.
-- `use-new-thread-controller.tsx` keeps its `switchView: SwitchView` input. Only the import of the type stays in `view-switch.ts`.
+- `use-new-thread-controller.tsx` does not change. It keeps its `switchView: SwitchView` input, and the `SwitchView` type stays in `view-switch.ts`.
 
 After this, `rg -n "api\.(selectSession|selectWorkspace|setActiveView)" apps/desktop/src` lists only `view-switch.ts`.
 
