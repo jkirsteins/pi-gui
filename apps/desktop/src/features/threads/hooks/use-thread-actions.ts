@@ -15,12 +15,12 @@ import {
 } from "../../../../contracts/scheduled-tasks";
 import type { ScheduledEditorState } from "../../scheduled-tasks/scheduled-task-editor";
 import {
-  SIDEBAR_COLLAPSED_KEY,
   threadArchiveKey,
   threadPinKey,
   threadReadKey,
   threadRenameKey,
 } from "../../../app/actions/action-keys";
+import { sidebarCollapsedRequest } from "../../../app/actions/layout-toggles";
 import { pinSessionPatch, renameSessionPatch } from "../../../app/actions/state-patches";
 import {
   desktopActionTracker,
@@ -151,7 +151,9 @@ export function useThreadActions({
     startRename: (subject) => {
       // The rename field lives in the sidebar row, so show the sidebar first.
       if (sidebarCollapsed) {
-        run(SIDEBAR_COLLAPSED_KEY, "", (desktopApi) => desktopApi.setSidebarCollapsed(false));
+        if (api) {
+          void runStateAction(sidebarCollapsedRequest(api, false)).catch(logUnexpectedActionError);
+        }
       }
       setRenameSessionId(subject.session.id);
       setRenameDraft(subject.session.title);

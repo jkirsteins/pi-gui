@@ -54,6 +54,8 @@ import {
   isEventInsideTerminal,
 } from "./app-shell-utils";
 import { updateSnapshot } from "./desktop-app-state";
+import { sidebarCollapsedRequest } from "./actions/layout-toggles";
+import { logUnexpectedActionError, type RunStateAction } from "./actions/use-desktop-actions";
 
 /** Returns false when the command could not act, so its key event is left alone. */
 type CommandHandler = (source: ChordSource) => boolean | void;
@@ -88,6 +90,7 @@ interface DesktopCommandsInput {
   readonly openSkills: (workspaceId?: string) => void;
   readonly openExtensions: (workspaceId?: string) => void;
   readonly setActiveView: (view: AppView) => void;
+  readonly runStateAction: RunStateAction;
 }
 
 /**
@@ -112,11 +115,13 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
   } = input;
   const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null);
   const sidebarToggleStateRef = useRef({
+    runStateAction: input.runStateAction,
     api,
     activeView: undefined as AppView | undefined,
     sidebarCollapsed: false,
   });
   sidebarToggleStateRef.current = {
+    runStateAction: input.runStateAction,
     api,
     activeView: snapshot?.activeView,
     sidebarCollapsed: snapshot?.sidebarCollapsed ?? false,
@@ -181,11 +186,9 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
     if (!sidebarApi || !canTogglePrimarySidebar(sidebarState.activeView)) {
       return false;
     }
-    void updateSnapshot(setSnapshot, () => sidebarApi.setSidebarCollapsed(collapsed)).catch(
-      (error: unknown) => {
-        console.error("[renderer] updateSnapshot failed", error);
-      },
-    );
+    void sidebarState
+      .runStateAction(sidebarCollapsedRequest(sidebarApi, collapsed))
+      .catch(logUnexpectedActionError);
     return true;
   }, []);
   const togglePrimarySidebar = useCallback(
