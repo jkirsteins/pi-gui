@@ -3,9 +3,10 @@ id: TASK-333
 title: >-
   Base branch sync status: topbar chip showing ahead/behind origin, with
   fast-forward Pull and Push (experimental flag)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-11T16:26:56Z'
+updated_date: '2026-12-11T16:31:04Z'
 labels:
   - desktop
   - git
@@ -67,3 +68,9 @@ Out of scope (possible follow-ups): merge or rebase, conflict handling, status f
 - [ ] #9 The chip is hidden for a non-git project, a base branch with no upstream, or a detached HEAD
 - [ ] #10 Each state is conveyed by text or an accessible label, not by colour or icon alone
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: base-branch-sync-chip. Scope decision (2026-12-11, user): show counts only; Pull and Push buttons removed from scope (AC #4/#5 become explanation-only).
+<!-- SECTION:NOTES:END -->
