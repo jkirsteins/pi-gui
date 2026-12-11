@@ -15,9 +15,13 @@ import {
   createEmptyDesktopAppState,
   selectedTranscriptPatch,
   type DesktopAppState,
+  type SessionRecord,
+  type WorkspaceRecord,
   type SelectedTranscriptPatch,
   type SelectedTranscriptRecord,
 } from "../../contracts/desktop-state";
+import type { DesktopStateDelta } from "../../contracts/desktop-state-delta";
+import type { PiDesktopStatePush } from "../../contracts/ipc";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 
 const SENTINEL = "secret-token=/private/path";
@@ -32,6 +36,10 @@ function stateHarness(initial: DesktopAppState) {
 
 function snapshot(revision: number, extra: Partial<DesktopAppState> = {}): DesktopAppState {
   return { ...createEmptyDesktopAppState(), revision, ...extra };
+}
+
+function full(state: DesktopAppState, seq = 1): PiDesktopStatePush {
+  return { kind: "full", seq, state };
 }
 
 function reduceAll(
@@ -178,7 +186,7 @@ test("stale pull attempts and older revisions do not replace live state", () => 
     { type: "state-pull-started", attemptId: 1 },
     { type: "state-pull-started", attemptId: 2 },
     { type: "state-pull-succeeded", attemptId: 1, state: first },
-    { type: "state-pushed", state: pushed },
+    { type: "state-pushed", push: full(pushed) },
     { type: "state-pull-succeeded", attemptId: 2, state: stale },
   ]);
 
@@ -210,7 +218,7 @@ test("a transcript push after pull start wins over the later pull result", () =>
   });
   const ready = reduceDesktopHydration(model, {
     type: "state-pushed",
-    state: snapshot(1),
+    push: full(snapshot(1)),
   });
   expect(deriveDesktopAppView(ready)).toEqual({
     kind: "ready",
@@ -222,7 +230,7 @@ test("a transcript push after pull start wins over the later pull result", () =>
 test("a failed state pull does not clear a snapshot that a push already provided", () => {
   const live = snapshot(8, { composerDraft: "keep me" });
   const model = reduceAll([
-    { type: "state-pushed", state: live },
+    { type: "state-pushed", push: full(live) },
     { type: "state-pull-started", attemptId: 1 },
     { type: "state-pull-failed", attemptId: 1 },
   ]);
@@ -244,7 +252,7 @@ test("a late transcript pull failure does not hide a pushed transcript", () => {
   };
   const live = snapshot(1, { selectedWorkspaceId: "ws", selectedSessionId: "live" });
   const model = reduceAll([
-    { type: "state-pushed", state: live },
+    { type: "state-pushed", push: full(live) },
     { type: "transcript-pull-started", attemptId: 1 },
     { type: "transcript-pushed", record: pushed },
     { type: "transcript-pull-failed", attemptId: 1 },
@@ -264,7 +272,7 @@ test("switching sessions clears a transcript failure for the previous thread", (
   const first = snapshot(1, { selectedWorkspaceId: "ws", selectedSessionId: "a" });
   const next = snapshot(2, { selectedWorkspaceId: "ws", selectedSessionId: "b" });
   let model = reduceAll([
-    { type: "state-pushed", state: first },
+    { type: "state-pushed", push: full(first) },
     { type: "transcript-pull-started", attemptId: 1 },
     { type: "transcript-pull-failed", attemptId: 1 },
   ]);
@@ -318,9 +326,9 @@ test("a session switch keeps a transcript that already matches the new selection
     transcript: [],
   };
   const model = reduceAll([
-    { type: "state-pushed", state: first },
+    { type: "state-pushed", push: full(first) },
     { type: "transcript-pushed", record },
-    { type: "state-pushed", state: next },
+    { type: "state-pushed", push: full(next) },
   ]);
 
   expect(model.transcriptInFlightId).toBeNull();
@@ -402,7 +410,7 @@ test("an extension UI update patches only that session's UI and ignores stale on
     title,
   });
   const base = snapshot(5, { sessionExtensionUiBySession: { "w:other": ui("other") } });
-  const ready = reduceAll([{ type: "state-pushed", state: base }]);
+  const ready = reduceAll([{ type: "state-pushed", push: full(base) }]);
 
   const patched = reduceDesktopHydration(ready, {
     type: "extension-ui-pushed",
@@ -428,28 +436,6 @@ test("an extension UI update patches only that session's UI and ignores stale on
   expect(beforeState.liveSnapshot).toBeNull();
 });
 
-test("a state push without the model catalog keeps the catalog the window has", () => {
-  const runtimeByWorkspace = { ws: {} } as unknown as DesktopAppState["runtimeByWorkspace"];
-  const first = snapshot(1, { runtimeByWorkspace });
-  const { runtimeByWorkspace: _omitted, ...withoutCatalog } = snapshot(2, {
-    composerDraft: "next",
-  });
-
-  // Before the window has any state, such a push is ignored: the state pull brings it all.
-  expect(reduceAll([{ type: "state-pushed", state: withoutCatalog }]).liveSnapshot).toBeNull();
-
-  const model = reduceAll([
-    { type: "state-pushed", state: first },
-    { type: "state-pushed", state: withoutCatalog },
-  ]);
-  expect(model.liveSnapshot?.composerDraft).toBe("next");
-  expect(model.liveSnapshot?.runtimeByWorkspace).toBe(runtimeByWorkspace);
-
-  const replaced = snapshot(3);
-  const updated = reduceDesktopHydration(model, { type: "state-pushed", state: replaced });
-  expect(updated.liveSnapshot).toBe(replaced);
-});
-
 const retitle = (title: string) => (state: DesktopAppState) => ({ ...state, lastError: title });
 
 test("a newer state from main does not undo a pending optimistic change", () => {
@@ -458,7 +444,7 @@ test("a newer state from main does not undo a pending optimistic change", () => 
     { type: "optimistic-added", id: 1, patch: retitle("new title") },
     {
       type: "state-pushed",
-      state: snapshot(2, { lastError: "old title", composerDraft: "typed" }),
+      push: full(snapshot(2, { lastError: "old title", composerDraft: "typed" })),
     },
   ]);
   const shown = overlaidSnapshot(model);
@@ -496,4 +482,96 @@ test("settling an optimistic action replaces or drops its change", () => {
   );
   expect(stale.liveSnapshot?.lastError).toBe("main one");
   expect(stale.optimistic).toEqual([]);
+});
+
+test("changes keep the revision guard and pending optimistic changes", () => {
+  const session = (id: string, extra: Partial<SessionRecord> = {}): SessionRecord => ({
+    id,
+    title: `Title ${id}`,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    preview: `old ${id}`,
+    status: "idle",
+    hasUnseenUpdate: false,
+    ...extra,
+  });
+  const workspace = (id: string, sessions: SessionRecord[]): WorkspaceRecord => ({
+    id,
+    name: id,
+    path: `/tmp/${id}`,
+    lastOpenedAt: "2026-01-01T00:00:00.000Z",
+    kind: "primary",
+    isGitRepository: false,
+    usesOpenSpec: false,
+    sessions,
+  });
+  const first = snapshot(5, {
+    workspaces: [
+      workspace("wa", [session("A")]),
+      workspace("wb", [session("B")]),
+      workspace("wc", [session("C")]),
+    ],
+  });
+  const setTitleA = (state: DesktopAppState): DesktopAppState => ({
+    ...state,
+    workspaces: state.workspaces.map((w) =>
+      w.id === "wa"
+        ? { ...w, sessions: w.sessions.map((s) => (s.id === "A" ? { ...s, title: "Pending" } : s)) }
+        : w,
+    ),
+  });
+  const bSession = (state: DesktopAppState | null) =>
+    state?.workspaces.find((w) => w.id === "wb")?.sessions[0];
+  const titleOfA = (state: DesktopAppState | null) => state?.workspaces[0]?.sessions[0]?.title;
+  const change = (seq: number, baseSeq: number, delta: DesktopStateDelta): PiDesktopStatePush => ({
+    kind: "delta",
+    seq,
+    baseSeq,
+    delta,
+  });
+  const updateB = (extra: Partial<SessionRecord>): DesktopStateDelta["workspaces"] => ({
+    changed: [{ id: "wb", sessions: [session("B", extra)] }],
+  });
+
+  let model = reduceAll([
+    { type: "state-pushed", push: full(first, 1) },
+    { type: "optimistic-added", id: 1, patch: setTitleA },
+  ]);
+  const wcAfterFull = first.workspaces[2];
+  expect(titleOfA(overlaidSnapshot(model))).toBe("Pending");
+
+  model = reduceDesktopHydration(model, {
+    type: "state-pushed",
+    push: change(2, 1, { set: { revision: 7 }, workspaces: updateB({ preview: "New preview" }) }),
+  });
+  expect(overlaidSnapshot(model)?.revision).toBe(7);
+  expect(titleOfA(overlaidSnapshot(model))).toBe("Pending");
+
+  model = reduceDesktopHydration(model, {
+    type: "action-settled",
+    id: 99,
+    state: snapshot(6, { workspaces: first.workspaces }),
+  });
+  expect(overlaidSnapshot(model)?.revision).toBe(7);
+  expect(bSession(overlaidSnapshot(model))?.preview).toBe("New preview");
+  expect(titleOfA(overlaidSnapshot(model))).toBe("Pending");
+
+  const before = model;
+  model = reduceDesktopHydration(model, {
+    type: "state-pushed",
+    push: change(4, 3, { set: { revision: 20 } }),
+  });
+  expect(model).toBe(before);
+
+  model = reduceDesktopHydration(model, {
+    type: "state-pushed",
+    push: change(3, 2, {
+      set: { revision: 8 },
+      workspaces: updateB({ preview: "New preview", status: "running" }),
+    }),
+  });
+  const shown = overlaidSnapshot(model);
+  expect(shown?.revision).toBe(8);
+  expect(bSession(shown)?.status).toBe("running");
+  expect(titleOfA(shown)).toBe("Pending");
+  expect(shown?.workspaces[2]).toBe(wcAfterFull);
 });

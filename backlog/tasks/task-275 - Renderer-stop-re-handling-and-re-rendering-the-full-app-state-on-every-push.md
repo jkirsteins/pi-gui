@@ -1,9 +1,10 @@
 ---
 id: TASK-275
 title: 'Renderer: stop re-handling and re-rendering the full app state on every push'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T17:21:04Z'
+updated_date: '2026-12-10T15:03:55Z'
 labels:
   - desktop
   - renderer
@@ -45,8 +46,22 @@ Direction (to decide in an OpenSpec change):
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 During streaming in one thread, a push that changes only that thread does not re-render the sidebar rows of other threads, checked by a render-count test
-- [ ] #2 Main sends at most one state push per animation frame (or a set interval) while streaming, checked by a core test that counts pushes for a burst of events
-- [ ] #3 In the scripted lag workload, renderer state-changed own time per hour drops by at least half against the current jk baseline report
-- [ ] #4 Typing in the composer while two threads stream records no slow keydown caused by a state push in the lag workload
+- [x] #1 During streaming in one thread, a push that changes only that thread does not re-render the sidebar rows of other threads, checked by a render-count test
+- [x] #2 Main sends at most one state push per animation frame (or a set interval) while streaming, checked by a core test that counts pushes for a burst of events
+- [x] #3 In the scripted lag workload, renderer state-changed own time per hour drops by at least half against the current jk baseline report
+- [x] #4 Typing in the composer while two threads stream records no slow keydown caused by a state push in the lag workload
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: delta-state-pushes (archived as openspec/changes/archive/2026-12-10-delta-state-pushes; new specs render-scope and state-pushes). PR #78, merged as 42a583b7.
+
+Criteria #3 and #4 are gated by deterministic count tests, as the user decided: each push while streaming is under 10% of the full state, and while two threads stream and the user types, the timeline and idle rows render 0 times and pushes for both threads arrive during typing. The timing evidence is the smoke lag workload with --force on a busy machine (load 21-38): renderer ipc:pi-gui:state-changed own time was about 88 s/h on jk (77532f58) and about 4.8 s/h on the branch, with no slow key presses on the branch. Both reports are in the PR #78 description.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Main batches state pushes per window (at most one per 50 ms, leading and trailing edge) and sends sequence-numbered changes instead of the full state. A window gets a full push when it is new, after its renderer crashes, and when it asks for one after a missed push (pi-gui:state-resend). The renderer merges each change so unchanged objects keep their identity, and the sidebar, thread rows and timeline are memoized. A push for one thread now re-renders only that thread's row and its parents' rows. Smoke lag workload: renderer state-push time fell from about 88 s/h to about 4.8 s/h. Review: 10 blocking findings in 2 fix rounds, 9 fixed and 1 refuted. Follow-up TASK-281.7: the lag probe's state.push section does not cover batched trailing flushes.
+<!-- SECTION:FINAL_SUMMARY:END -->

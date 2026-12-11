@@ -72,6 +72,8 @@ function fixture(options: FixtureOptions = {}) {
         archiveWrites.push(sessionKey(ref));
         archivedAt.set(ref.sessionId, timestamp);
       }),
+    turnStartPending: () => false,
+    withdrawTurnStart: () => false,
     getQueuedComposerMessages: () =>
       Array.from({ length: options.queuedMessages ?? 0 }, (_, index) => ({ id: `q${index}` })),
     transcriptFor: () => options.transcript ?? workerReply,
@@ -206,6 +208,7 @@ function tools() {
     muteNotifications: () => undefined,
     archiveTask: async () => undefined,
     standDownTask: async () => undefined,
+    pullRequests: async () => undefined,
     createChildThread: async () => done,
     listThreads: async () => done,
     readThread: async () => done,

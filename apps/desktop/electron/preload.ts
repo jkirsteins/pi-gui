@@ -25,6 +25,7 @@ let composerSendOrder = 0;
 const composerSendStamp = () => ({ page: composerSendPage, order: ++composerSendOrder });
 import { PRELOAD_DEV_RELOAD_MARKER } from "./dev-reload-preload-probe";
 import { installPreloadLagProbe } from "./diagnostics/lag-probe-preload";
+import { RENDER_COUNTS_ARGUMENT } from "../contracts/render-counts";
 import {
   createDesktopCommandSubscription,
   desktopIpc,
@@ -88,6 +89,7 @@ import type {
   DesktopAppState,
   ForkThreadInput,
   NotificationPreferences,
+  TurnSlotSettings,
   RemoveWorktreeInput,
   SendChildThreadFollowUpInput,
   SetChildSupervisionLoopInput,
@@ -148,6 +150,7 @@ contextBridge.exposeInMainWorld("piApp", {
   ...(lagProbe ? { lagProbe } : {}),
   platform: process.platform,
   drawsWindowControls: process.argv.includes(drawWindowControlsArgument),
+  ...(process.argv.includes(RENDER_COUNTS_ARGUMENT) ? { renderCounts: true } : {}),
   versions: process.versions,
   ping: () => ipcRenderer.invoke(desktopIpc.ping) as Promise<string>,
   getPupSkillsStatus: () =>
@@ -214,14 +217,15 @@ contextBridge.exposeInMainWorld("piApp", {
       input,
     ) as Promise<ChangeReviewFileStageResult>,
   onStateChanged: (listener: PiDesktopStateListener) => {
-    const handle = (_event: Electron.IpcRendererEvent, state: PiDesktopStatePush) => {
-      listener(state);
+    const handle = (_event: Electron.IpcRendererEvent, push: PiDesktopStatePush) => {
+      listener(push);
     };
     ipcRenderer.on(desktopIpc.stateChanged, handle);
     return () => {
       ipcRenderer.removeListener(desktopIpc.stateChanged, handle);
     };
   },
+  resendState: (afterSeq: number) => ipcRenderer.send(desktopIpc.stateResend, afterSeq),
   getSelectedTranscript: () =>
     ipcRenderer.invoke(
       desktopIpc.selectedTranscriptRequest,
@@ -573,6 +577,10 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.setNotificationPreferences,
       preferences,
     ) as Promise<DesktopAppState>,
+  setTurnSlotSettings: (settings: Partial<TurnSlotSettings>) =>
+    ipcRenderer.invoke(desktopIpc.setTurnSlotSettings, settings) as Promise<DesktopAppState>,
+  resumeThreadTurn: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.resumeThreadTurn, target) as Promise<DesktopAppState>,
   setIntegratedTerminalShell: (shellPath: string) =>
     ipcRenderer.invoke(
       desktopIpc.setIntegratedTerminalShell,

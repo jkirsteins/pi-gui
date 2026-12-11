@@ -1,5 +1,6 @@
 ---
 id: TASK-236
+parent_task_id: TASK-305
 title: Gates run scenario and plan checks only for the approved version
 status: To Do
 assignee: []

@@ -32,7 +32,9 @@ export function PendingQuestionCard({ cards, onRespond, canReply }: PendingDialo
 export function ModalPrompt({ cards, onRespond }: PendingDialogsProps) {
   const card = cards.find((entry) => !isQuestionDialog(entry.dialog));
   return card ? (
+    // One instance per request: a state update hands over a new but equal dialog, which must keep the typed text.
     <ExtensionDialog
+      key={`${card.owner.workspaceId}:${card.owner.sessionId}:${card.dialog.requestId}`}
       dialog={card.dialog}
       subtask={card.subtask}
       onRespond={(response) => onRespond(card, response)}
@@ -115,7 +117,14 @@ export function QuestionCard({
           className="button button--ghost question-card__dismiss"
           data-testid="extension-dialog-cancel"
           type="button"
-          onClick={() => onRespond({ requestId: dialog.requestId, cancelled: true })}
+          // Cancel is the "no" answer, which the record shows as "Cancel".
+          onClick={() =>
+            onRespond(
+              dialog.kind === "confirm"
+                ? { requestId: dialog.requestId, confirmed: false }
+                : { requestId: dialog.requestId, cancelled: true },
+            )
+          }
         >
           {dialog.kind === "confirm" ? "Cancel" : "Dismiss"}
         </button>

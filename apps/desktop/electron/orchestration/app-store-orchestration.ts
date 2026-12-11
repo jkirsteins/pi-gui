@@ -69,6 +69,8 @@ const MAX_EVIDENCE_RECORDS_PER_CHILD = 80;
 const DEFAULT_SUPERVISION_INTERVAL_MS = 60_000;
 const MIN_SUPERVISION_INTERVAL_MS = 250;
 const CHILD_START_TIMEOUT_MS = 10_000;
+const TURN_WAIT_NOTE =
+  "The thread waits for a free turn slot or for the machine load to drop. It starts on its own; do not wait for it in this turn.";
 const CHILD_RUNNING_FAILURE_GRACE_MS = 1_000;
 const pendingCreateChildThreadToolCalls = new Set<string>();
 const launchingChildren = new Set<string>();
@@ -140,8 +142,17 @@ interface OrchestrationOwnerHost {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly import("../../contracts/desktop-state").ComposerAttachment[],
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly allowCommands?: boolean },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly allowCommands?: boolean;
+      readonly startedBy?: "user";
+      readonly onHeld?: () => void;
+    },
   ): Promise<DesktopAppState>;
+  /** True while an agent start for the thread waits at the turn gate. */
+  turnStartPending(sessionRef: SessionRef): boolean;
+  /** Drops the thread's agent starts that wait at the turn gate; true when there were any. */
+  withdrawTurnStart(sessionRef: SessionRef): boolean;
   /** Sends or queues text without touching the receiving thread's draft or queue edit. */
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
@@ -150,6 +161,7 @@ interface OrchestrationOwnerHost {
       readonly rollbackOnError: true;
       readonly deliverAs?: "steer" | "followUp";
       readonly threadMessage?: ThreadMessageDetails;
+      readonly onHeld?: () => void;
     },
   ): Promise<string | undefined>;
 }
@@ -170,6 +182,8 @@ export interface OrchestrationOwner {
    * report: the parent asked for it, or is being archived or finished with it.
    */
   dropChildNotice(childRef: SessionRef): Promise<void>;
+  /** Test hook: resolves when every completion notice delivery that has begun is over. */
+  childNoticesSettled(): Promise<void>;
   sendChildThreadFollowUp(input: SendChildThreadFollowUpInput): Promise<DesktopAppState>;
   setChildSupervisionLoopGate(input: SetChildSupervisionLoopInput): Promise<DesktopAppState>;
   hydrateOrchestrationChildren(): Promise<void>;
@@ -216,6 +230,7 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     reportInterruptedChildRuns: () => reportInterruptedChildRuns(store),
     cancelChildRunsForParent: (parentRef) => cancelChildRunsForParent(store, parentRef),
     dropChildNotice: (childRef) => dropChildNotice(store, childRef),
+    childNoticesSettled,
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
     setChildSupervisionLoopGate: (input) => setChildSupervisionLoopGate(store, input),
     hydrateOrchestrationChildren: () =>
@@ -385,10 +400,11 @@ async function createChildThreadRecord(
         childRef,
         isUserPrompt(prompt),
         "child thread",
-        () =>
+        (onHeld) =>
           store.submitComposerToSession(childRef, prompt, [], {
             deliverAs: "followUp",
             allowCommands: false,
+            onHeld,
           }),
       );
     } catch (error) {
@@ -541,9 +557,11 @@ async function sendChildThreadFollowUp(
     return store.withError("Child thread session is no longer available.");
   }
 
+  // The person's own follow-up: it does not wait at the turn gate, but it is not a composer submit.
   await store.submitComposerToSession(childRef, text, [], {
     deliverAs: "followUp",
     allowCommands: false,
+    startedBy: "user",
   });
   updateChildSupervisionLoop(
     store,
@@ -592,6 +610,8 @@ async function cancelChildRun(
   if (!child.childSessionId) {
     return;
   }
+  // A start still waiting at the turn gate is not in the driver, so it is dropped here.
+  store.withdrawTurnStart(childSessionRef(child));
   await store.driver.cancelCurrentRun(childSessionRef(child)).catch(() => undefined);
 }
 
@@ -1002,25 +1022,29 @@ async function sendMessageToThreadToolResult(
   // calls finish, before the next model call. For an idle recipient it makes no difference.
   const deliverAs = input.urgent ? "steer" : "followUp";
   // The receiver may be mid-edit by the user, so its composer is left alone.
-  const deliver = () =>
+  const deliver = (onHeld: () => void) =>
     store.deliverBackgroundInstruction(target.sessionRef, delivered, {
       rollbackOnError: true,
       deliverAs,
       threadMessage,
+      onHeld,
     });
+  let waiting = false;
   try {
     if (store.sessionFromState(target.sessionRef)?.status === "running") {
       // Queued at once; nothing waits on the running turn.
-      await deliver();
+      await deliver(() => undefined);
     } else {
-      // An idle recipient's prompt resolves only when its turn ends, so return once it starts.
-      await launchPromptDelivery(
-        store,
-        target.sessionRef,
-        (item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id,
-        "thread",
-        deliver,
-      );
+      // An idle recipient's prompt resolves only when its turn ends, so return once it starts,
+      // or at once when the turn gate holds the start.
+      waiting =
+        (await launchPromptDelivery(
+          store,
+          target.sessionRef,
+          (item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id,
+          "thread",
+          deliver,
+        )) === "waiting";
     }
   } catch (error) {
     setNoticeDue(store, target.child?.id, priorNoticeDue);
@@ -1046,7 +1070,7 @@ async function sendMessageToThreadToolResult(
   }
 
   const queuedMessages = store.getQueuedComposerMessages(target.sessionRef);
-  const status = queuedMessages.length > 0 ? "queued" : "sent";
+  const status = waiting ? "waiting" : queuedMessages.length > 0 ? "queued" : "sent";
   const details: SendMessageToThreadToolDetails = {
     action: sendMessageToThreadAction,
     threadId: input.threadId,
@@ -1283,7 +1307,11 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
   const ref = childSessionRef(child);
   const session = store.sessionFromState(ref);
   if (!session) return;
-  if (session.status === "running" || store.getQueuedComposerMessages(ref).length > 0) {
+  if (
+    session.status === "running" ||
+    store.getQueuedComposerMessages(ref).length > 0 ||
+    store.turnStartPending(ref)
+  ) {
     if (!due.runSeen) setNoticeDue(store, child.id, { ...due, runSeen: true });
     return;
   }
@@ -1335,7 +1363,27 @@ function newestReply(
  * Clears the marker and saves before delivering, so a crash between the two loses one notice
  * instead of sending it twice. A parent that is archived or gone gets nothing.
  */
-async function sendChildNotice(
+/** Every notice delivery the app has begun and not finished. */
+const noticeDeliveries = new Set<Promise<void>>();
+
+function sendChildNotice(
+  store: OrchestrationOwnerHost,
+  childThreadId: string,
+  decideStatus: (child: OrchestrationChildThread) => Promise<ChildRunStatus>,
+): Promise<void> {
+  const delivery = deliverChildNotice(store, childThreadId, decideStatus).finally(() => {
+    noticeDeliveries.delete(delivery);
+  });
+  noticeDeliveries.add(delivery);
+  return delivery;
+}
+
+/** Resolves when no notice delivery that has begun is still running. */
+async function childNoticesSettled(): Promise<void> {
+  while (noticeDeliveries.size > 0) await Promise.allSettled([...noticeDeliveries]);
+}
+
+async function deliverChildNotice(
   store: OrchestrationOwnerHost,
   childThreadId: string,
   decideStatus: (child: OrchestrationChildThread) => Promise<ChildRunStatus>,
@@ -1395,10 +1443,11 @@ async function launchPromptDelivery(
   childRef: SessionRef,
   isPrompt: (item: TranscriptMessage) => boolean,
   subject: string,
-  deliver: () => Promise<unknown>,
+  deliver: (onHeld: () => void) => Promise<unknown>,
 ): Promise<CreatedChildThreadResult["deliveryStatus"]> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    let waitingFinished = false;
     let runningTimer: ReturnType<typeof setTimeout> | undefined;
     const timeout = setTimeout(() => {
       finish(
@@ -1435,6 +1484,7 @@ async function launchPromptDelivery(
         return;
       }
       settled = true;
+      waitingFinished = result === "waiting";
       cleanup();
       if (result instanceof Error) {
         reject(result);
@@ -1460,7 +1510,7 @@ async function launchPromptDelivery(
     }
 
     // Observed only here, so a late failure can never become an unhandled rejection.
-    const submission = (async () => deliver())();
+    const submission = (async () => deliver(() => finish("waiting")))();
     void submission.then(
       () => {
         if (settled) {
@@ -1475,7 +1525,14 @@ async function launchPromptDelivery(
           );
         }
       },
-      (error) => finish(error instanceof Error ? error : new Error(errorMessage(error))),
+      (error) => {
+        if (settled && waitingFinished) {
+          // The tool call is over; the failure shows in the thread that never started.
+          store.setSessionError(childRef, errorMessage(error));
+          return;
+        }
+        finish(error instanceof Error ? error : new Error(errorMessage(error)));
+      },
     );
   });
 }
@@ -1488,6 +1545,9 @@ function requireInitialPromptRun(
   const status = initialPromptDeliveryStatus(store, childRef, isPrompt);
   if (status) {
     return status;
+  }
+  if (store.turnStartPending(childRef)) {
+    return "waiting";
   }
   throw new Error(
     "Child thread has no evidence that its initial prompt started a run or produced a response.",
@@ -1942,7 +2002,7 @@ function isFinalThreadToolDetails(details: Record<string, unknown>): boolean {
     return Array.isArray(details.messages);
   }
   if (details.action === sendMessageToThreadAction) {
-    return details.status === "queued" || details.status === "sent";
+    return details.status === "queued" || details.status === "sent" || details.status === "waiting";
   }
   return false;
 }
@@ -2308,11 +2368,19 @@ function formatCreateChildThreadResult(result: CreateChildThreadToolDetails): st
     `childThreadId: ${result.childThreadId ?? ""}\n` +
     `childWorkspaceId: ${result.childWorkspaceId ?? ""}\n` +
     `childSessionId: ${result.childSessionId ?? ""}` +
-    (result.deliveryStatus ? `\ninitialPrompt: ${result.deliveryStatus}` : "")
+    (result.deliveryStatus ? `\ninitialPrompt: ${result.deliveryStatus}` : "") +
+    (result.deliveryStatus === "waiting" ? `\n${TURN_WAIT_NOTE}` : "")
   );
 }
 
 function formatSendMessageToThreadResult(result: SendMessageToThreadToolDetails): string {
+  if (result.status === "waiting") {
+    return (
+      `Waiting to send message to thread ${result.threadId}` +
+      (result.project ? ` in project ${result.project}` : "") +
+      `.\n${TURN_WAIT_NOTE}`
+    );
+  }
   const verb = result.status === "queued" ? "Queued" : "Sent";
   return (
     `${verb} message to thread ${result.threadId}` +
@@ -2712,7 +2780,10 @@ function toOrchestrationStatus(
   sessionRef: SessionRef,
   store: OrchestrationOwnerHost,
 ): OrchestrationChildThreadStatus {
-  if (store.getQueuedComposerMessages(sessionRef).length > 0) {
+  if (
+    store.getQueuedComposerMessages(sessionRef).length > 0 ||
+    store.turnStartPending(sessionRef)
+  ) {
     return "waiting";
   }
   if (status === "failed") {
@@ -2786,10 +2857,12 @@ function transcriptText(message: TranscriptMessage): string {
       return message.detail ? `${message.label}: ${message.detail}` : message.label;
     case "summary":
       return message.metadata ? `${message.label}: ${message.metadata}` : message.label;
-    // A pin is extension state above the composer, and the MCP card is app state placed in at
-    // publish time, so neither is something the thread said.
+    // A pin is extension state above the composer, the MCP card is app state placed in at publish
+    // time, and a question record is the app's note of a card it showed, so none is something the
+    // thread said.
     case "pin":
     case "mcp-card":
+    case "question":
       return "";
     default: {
       const unhandled: never = message;

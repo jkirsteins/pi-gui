@@ -1597,7 +1597,7 @@ test("new thread shows Starting pi and starts the thread once pi is ready", asyn
   }
 });
 
-test("a slash command sent while pi starts runs once it is ready", async () => {
+test("a slash command sent while pi starts is kept until pi is ready", async () => {
   test.setTimeout(150_000);
   const first = await setUp();
   const { userDataDir, dir, workspacePath } = first;
@@ -1620,16 +1620,48 @@ test("a slash command sent while pi starts runs once it is ready", async () => {
       .filter(Boolean).length;
   try {
     await expect(rig.window.locator(".chat-header__title")).toHaveText("Command A");
+    const aId = await sessionIdOf(rig.window, "Command A");
     const composer = rig.window.getByTestId("composer");
     await composer.fill("/record-run");
     await composer.press("Enter");
     await expect(status(rig.window)).toContainText("Starting pi...");
+    await expect(composer).toHaveValue("/record-run");
+    await expect(rig.window.getByTestId("composer-error-banner")).toContainText(
+      "Send the command again",
+    );
+    await rig.window.keyboard.press(desktopShortcut(","));
+    await expect(rig.window.getByTestId("settings-surface")).toBeVisible({ timeout: 5_000 });
+    await rig.window.keyboard.press("Escape");
+    expect(existsSync(startGate)).toBe(true);
     expect(await runs()).toBe(0);
     await rm(startGate);
-    await expect.poll(runs).toBe(1);
-    await expect(composer).toHaveValue("");
     await expect(status(rig.window)).toHaveCount(0);
-    expect(await runs()).toBe(1);
+    // pi is ready and its commands are loaded; nothing runs until the user sends again.
+    const commandsKey = `${(await getDesktopState(rig.window)).selectedWorkspaceId}:${aId}`;
+    await expect
+      .poll(async () =>
+        ((await getDesktopState(rig.window)).sessionCommandsBySession[commandsKey] ?? []).map(
+          (command) => command.name,
+        ),
+      )
+      .toContain("record-run");
+    await rig.window.waitForTimeout(1_000);
+    expect(await runs()).toBe(0);
+    // A's commands are loaded, so the slash menu opens; Enter on it only picks the command.
+    await composer.focus();
+    const slashMenu = rig.window.getByTestId("slash-menu");
+    await expect(slashMenu).toBeVisible();
+    await composer.press("Enter");
+    await expect(slashMenu).toHaveCount(0);
+    await expect(composer).toHaveValue("/record-run ");
+    await composer.press("Enter");
+    await expect.poll(runs).toBe(1);
+    const aPid = (await processes(rig.harness)).find(
+      (entry) => entry.kind === "family" && entry.family.endsWith(`::${aId}`),
+    )?.pid;
+    expect(aPid).toBeGreaterThan(0);
+    expect((await readFile(rig.file("command-runs.log"), "utf8")).trim()).toBe(`run ${aPid}`);
+    await expect(composer).toHaveValue("");
   } finally {
     await rm(startGate, { force: true });
     await tearDown(rig);

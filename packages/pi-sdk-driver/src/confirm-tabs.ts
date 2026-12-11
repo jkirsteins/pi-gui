@@ -1,4 +1,5 @@
 import type {
+  HostUiBadgeTone,
   HostUiOutline,
   HostUiOutlineDetail,
   HostUiOutlineGroup,
@@ -38,6 +39,9 @@ const isRec = (value: unknown): value is Rec =>
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
 
+const toneOf = (value: unknown): HostUiBadgeTone | undefined =>
+  value === "added" || value === "removed" || value === "changed" ? value : undefined;
+
 /** A malformed outline is dropped alone: the tab's markdown is a full fallback. */
 function outlineOf(value: unknown): HostUiOutline | undefined {
   if (!isRec(value) || !isRec(value.detailNoun)) return undefined;
@@ -71,10 +75,28 @@ function itemOf(value: unknown): HostUiOutlineItem | undefined {
   if (!Array.isArray(value.details)) return undefined;
   const details: HostUiOutlineDetail[] = [];
   for (const detail of value.details as unknown[]) {
-    if (!isRec(detail) || !isText(detail.title) || typeof detail.markdown !== "string")
-      return undefined;
-    details.push({ title: detail.title, markdown: detail.markdown });
+    const checked = detailOf(detail);
+    if (!checked) return undefined;
+    details.push(checked);
   }
-  const base = { title: value.title, markdown: value.markdown, details };
-  return value.badge === undefined ? base : { ...base, badge: value.badge };
+  const tone = toneOf(value.badgeTone);
+  return {
+    title: value.title,
+    markdown: value.markdown,
+    details,
+    ...(value.badge === undefined ? {} : { badge: value.badge }),
+    ...(tone ? { badgeTone: tone } : {}),
+  };
+}
+
+function detailOf(value: unknown): HostUiOutlineDetail | undefined {
+  if (!isRec(value) || !isText(value.title) || typeof value.markdown !== "string") return undefined;
+  if (value.badge !== undefined && !isText(value.badge)) return undefined;
+  const tone = toneOf(value.badgeTone);
+  return {
+    title: value.title,
+    markdown: value.markdown,
+    ...(value.badge === undefined ? {} : { badge: value.badge }),
+    ...(tone ? { badgeTone: tone } : {}),
+  };
 }

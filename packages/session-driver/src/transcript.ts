@@ -1,5 +1,6 @@
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type { ExtensionAction } from "./extension-actions.js";
+import type { HostUiRequest } from "./types.js";
 
 export interface SessionTranscriptImageAttachment {
   readonly kind: "image";
@@ -143,13 +144,59 @@ export interface SessionTranscriptShell {
   readonly fullOutputPath?: string;
 }
 
+/** The custom entry type pi-gui writes for every question card, asked and answered. */
+export const QUESTION_RECORD_CUSTOM_TYPE = "pi-gui.question";
+
+export type QuestionRecordQuestion =
+  | { readonly kind: "select"; readonly title: string; readonly options: readonly string[] }
+  | { readonly kind: "confirm"; readonly title: string; readonly message: string };
+
+export type QuestionRecordOutcome =
+  { readonly type: "picked"; readonly option: string } | { readonly type: "closed" };
+
+/** A question card kept in the transcript. It has no outcome while the card is still open. */
+export interface SessionTranscriptQuestion {
+  readonly kind: "question";
+  /** `question:<requestId>` */
+  readonly id: string;
+  readonly requestId: string;
+  readonly createdAt: string;
+  readonly question: QuestionRecordQuestion;
+  readonly outcome?: QuestionRecordOutcome;
+}
+
+/** The only definition of a question card: a request the user answers by picking or confirming. */
+export function questionOf(request: HostUiRequest): QuestionRecordQuestion | undefined {
+  switch (request.kind) {
+    case "confirm":
+      return { kind: "confirm", title: request.title, message: request.message };
+    case "select":
+      return { kind: "select", title: request.title, options: [...request.options] };
+    case "input":
+    case "editor":
+    case "notify":
+    case "status":
+    case "widget":
+    case "title":
+    case "editorText":
+    case "reset":
+    case "dismiss":
+      return undefined;
+    default: {
+      const unclassified: never = request;
+      return unclassified;
+    }
+  }
+}
+
 export type SessionTranscriptItem =
   | SessionTranscriptMessage
   | SessionTranscriptToolCall
   | SessionTranscriptShell
   | SessionTranscriptCustomMessage
   | SessionTranscriptCard
-  | SessionTranscriptPin;
+  | SessionTranscriptPin
+  | SessionTranscriptQuestion;
 
 /**
  * A card, or the row that says why a `pi-gui.card` or `pi-gui.pin` entry could not be drawn.
@@ -158,6 +205,7 @@ export type SessionTranscriptItem =
 export function isCardEntryItem(item: SessionTranscriptItem): boolean {
   return (
     item.kind === "card" ||
+    item.kind === "question" ||
     (item.kind === "custom" &&
       (item.customType === EXTENSION_CARD_CUSTOM_TYPE ||
         item.customType === EXTENSION_PIN_CUSTOM_TYPE))

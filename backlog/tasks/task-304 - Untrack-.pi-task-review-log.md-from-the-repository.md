@@ -1,5 +1,6 @@
 ---
 id: TASK-304
+parent_task_id: TASK-305
 title: Untrack .pi/task/review-log.md from the repository
 status: To Do
 assignee: []

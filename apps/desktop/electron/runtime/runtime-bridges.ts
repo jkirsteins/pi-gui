@@ -21,7 +21,11 @@ export interface CallerThread {
 /** Stands in for the calling thread's workspace id, which only main can resolve. */
 export const CALLER_WORKSPACE = "@caller";
 
-export type CallMain = (method: string, params: unknown[]) => Promise<unknown>;
+export type CallMain = (
+  method: string,
+  params: unknown[],
+  options?: { signal?: AbortSignal },
+) => Promise<unknown>;
 export type NotifyMain = (method: string, params: unknown[]) => void;
 export type BridgeHandler = (params: unknown[]) => unknown;
 
@@ -64,6 +68,8 @@ export function createRuntimeOrchestrationBridge(
       notifyMain("orchestration.muteNotifications", [callerThreadOf(ctx)]),
     archiveTask: call("archiveTask"),
     standDownTask: call("standDownTask"),
+    pullRequests: (ctx, signal) =>
+      callMain("orchestration.pullRequests", [callerThreadOf(ctx)], { signal }) as never,
     archiveChildThreads: call("archiveChildThreads"),
     createChildThread: call("createChildThread"),
     listThreads: call("listThreads"),
@@ -112,6 +118,8 @@ export function createOrchestrationHostHandlers(
       bridge.muteNotifications(contextOf(caller as CallerThread)),
     "orchestration.archiveTask": run(bridge.archiveTask),
     "orchestration.standDownTask": run(bridge.standDownTask),
+    "orchestration.pullRequests": ([caller]) =>
+      bridge.pullRequests(contextOf(caller as CallerThread), new AbortController().signal),
     "orchestration.archiveChildThreads": run(bridge.archiveChildThreads),
     "orchestration.createChildThread": run(bridge.createChildThread),
     "orchestration.listThreads": run(bridge.listThreads),

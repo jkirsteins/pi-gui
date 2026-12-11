@@ -158,6 +158,13 @@ test("parallel children: main-process event-loop lag while N children stream", a
     await expect
       .poll(async () => (await getDesktopState(window)).selectedSessionId)
       .toBe(parent.sessionId);
+    // The benchmark starts every child at once, so the default turn limit is off.
+    await window.evaluate(async () => {
+      const app = globalThis.window.piApp;
+      const state = await app?.getState();
+      if (!app || !state) throw new Error("piApp IPC bridge is unavailable");
+      await app.setTurnSlotSettings({ ...state.turnSlotSettings, capEnabled: false });
+    });
     const parentRef = { workspaceId: workspacePath, sessionId: parent.sessionId };
     for (let index = 0; index < CHILDREN; index++) {
       await runOrchestrationRuntimeTool(harness, {

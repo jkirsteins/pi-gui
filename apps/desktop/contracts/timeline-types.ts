@@ -3,6 +3,7 @@ import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptMessage,
   SessionTranscriptPin,
+  SessionTranscriptQuestion,
   SessionTranscriptRole,
   SessionTranscriptShell,
 } from "@pi-gui/session-driver";
@@ -83,6 +84,7 @@ export type TranscriptMessage =
   | SessionTranscriptCustomMessage
   | SessionTranscriptCard
   | SessionTranscriptPin
+  | SessionTranscriptQuestion
   | SessionTranscriptShell
   | TimelineMcpCard
   | TimelineActivity

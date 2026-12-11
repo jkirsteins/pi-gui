@@ -28,6 +28,8 @@ export interface Options {
   designer?: boolean;
   /** The branch has a commit pushed to a local remote, and a fake `gh` reports an open draft pull request. */
   pushed?: boolean;
+  /** With `pushed`, the fake `gh` reports a pull request that is marked ready instead of a draft. */
+  ready?: boolean;
   plan?: string;
   /** Files written into the worktree, by relative path. */
   files?: Record<string, string>;
@@ -102,7 +104,7 @@ export function harness(options: Options = {}) {
   chmodSync(join(bin, "openspec"), 0o755);
   writeFileSync(
     join(bin, "gh"),
-    `#!/bin/sh\necho '{"number":7,"state":"OPEN","isDraft":true,"url":"u"}'\n`,
+    `#!/bin/sh\necho '{"number":7,"state":"OPEN","isDraft":${options.ready ? "false" : "true"},"url":"u"}'\n`,
   );
   chmodSync(join(bin, "gh"), 0o755);
 
@@ -113,7 +115,7 @@ export function harness(options: Options = {}) {
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { emit: () => true, on: () => {} },
+    events: { emit: () => true, on: () => () => {} },
     getSessionName: () => undefined,
     setSessionName: () => {},
     appendEntry: () => {},

@@ -141,15 +141,24 @@ function latestCacheTouchMs(
  * (pi's default) never reports them.
  */
 export function createPlanLimitsExtension(options: {
+  readonly readings: Map<string, SessionPlanLimits[]>;
   readonly onPlanLimits: (limits: SessionPlanLimits) => void;
+  readonly now?: () => number;
 }): ExtensionFactory {
   return (pi) => {
     pi.on("after_provider_response", (event, context) => {
       const provider = context.model?.provider;
-      if (!provider || event.status < 200 || event.status >= 300) return;
+      if (!provider) return;
       const limits = parsePlanLimitHeaders(event.headers);
       if (limits.length === 0) return;
-      options.onPlanLimits({ provider, limits, reportedAt: new Date().toISOString() });
+      const reportedAt = new Date((options.now ?? Date.now)()).toISOString();
+      const { history, latest } = recordPlanReading(options.readings.get(provider) ?? [], {
+        provider,
+        limits,
+        reportedAt,
+      });
+      options.readings.set(provider, history);
+      options.onPlanLimits(latest);
     });
   };
 }
@@ -169,7 +178,7 @@ export function parsePlanLimitHeaders(
   };
   const epochSeconds = (name: string): string | undefined => {
     const value = number(name);
-    return value !== undefined && value > 0 ? new Date(value * 1000).toISOString() : undefined;
+    return value !== undefined && value > 0 ? isoTime(value * 1000) : undefined;
   };
 
   const limits: SessionPlanLimit[] = [];
@@ -182,12 +191,12 @@ export function parsePlanLimitHeaders(
     const resetAfter = number(`x-codex-${slot}-reset-after-seconds`);
     const resetsAt =
       epochSeconds(`x-codex-${slot}-reset-at`) ??
-      (resetAfter ? new Date(nowMs + resetAfter * 1000).toISOString() : undefined);
+      (resetAfter ? isoTime(nowMs + resetAfter * 1000) : undefined);
     limits.push({ windowMinutes, usedPercent, ...(resetsAt ? { resetsAt } : {}) });
   }
 
   // Claude subscription unified limits: utilization is a 0-1 fraction.
-  // Not yet checked against a live response.
+  // Captured responses: plugins/lifecycle/test/usage.test.ts.
   for (const [slot, windowMinutes] of [
     ["5h", 5 * 60],
     ["7d", 7 * 24 * 60],
@@ -202,5 +211,66 @@ export function parsePlanLimitHeaders(
     });
   }
 
+  const claimed =
+    headers.get("anthropic-ratelimit-unified-status")?.trim() === "rejected"
+      ? claimWindowMinutes(headers.get("anthropic-ratelimit-unified-representative-claim")?.trim())
+      : undefined;
+  if (claimed !== undefined) {
+    const unifiedReset = epochSeconds("anthropic-ratelimit-unified-reset");
+    const index = limits.findIndex((limit) => limit.windowMinutes === claimed);
+    const existing = index >= 0 ? limits[index] : undefined;
+    const resetsAt =
+      unifiedReset ??
+      epochSeconds(`anthropic-ratelimit-unified-${claimed === 300 ? "5h" : "7d"}-reset`);
+    const reached: SessionPlanLimit = {
+      windowMinutes: claimed,
+      usedPercent: Math.max(existing?.usedPercent ?? 0, 100),
+      ...(resetsAt ? { resetsAt } : {}),
+    };
+    if (index >= 0) limits[index] = reached;
+    else if (claimed === 300) limits.unshift(reached);
+    else limits.push(reached);
+  }
+
   return limits;
+}
+
+function isoTime(ms: number): string | undefined {
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function claimWindowMinutes(claim: string | undefined): number | undefined {
+  if (claim === "five_hour") return 5 * 60;
+  if (claim?.startsWith("seven_day")) return 7 * 24 * 60;
+  return undefined;
+}
+
+const READINGS_WINDOW_MS = 60 * 60_000;
+
+/** Adds a reading to a provider's history and tags each limit with the oldest reading of the last hour. */
+function recordPlanReading(
+  history: readonly SessionPlanLimits[],
+  reading: SessionPlanLimits,
+): { history: SessionPlanLimits[]; latest: SessionPlanLimits } {
+  const readingMs = Date.parse(reading.reportedAt);
+  const kept = history.filter(
+    (entry) => readingMs - Date.parse(entry.reportedAt) <= READINGS_WINDOW_MS,
+  );
+  const before = kept.filter((entry) => Date.parse(entry.reportedAt) < readingMs);
+  const limits = reading.limits.map((limit) => {
+    for (const entry of before) {
+      const match = entry.limits.find(
+        (candidate) => candidate.windowMinutes === limit.windowMinutes,
+      );
+      if (match) {
+        return {
+          ...limit,
+          earlier: { usedPercent: match.usedPercent, reportedAt: entry.reportedAt },
+        };
+      }
+    }
+    return limit;
+  });
+  return { history: [...kept, reading], latest: { ...reading, limits } };
 }

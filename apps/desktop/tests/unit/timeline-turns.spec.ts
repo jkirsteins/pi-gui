@@ -190,3 +190,23 @@ test("a message from another thread starts its own Worked for turn", () => {
     "a2",
   ]);
 });
+
+test("a question record is not drawn while its card is still open", () => {
+  const transcript: TranscriptMessage[] = [
+    message("u1", "user", 0),
+    message("a1", "assistant", 2),
+    {
+      kind: "question",
+      id: "question:r1",
+      requestId: "r1",
+      createdAt: at(3),
+      question: { kind: "select", title: "Q", options: ["A"] },
+      outcome: { type: "picked", option: "A" },
+    },
+  ];
+  const kinds = (items: readonly { kind: string }[]) => items.map((item) => item.kind);
+  expect(
+    kinds(buildDisplayTimelineItems(transcript, { openQuestionIds: new Set(["r1"]) })),
+  ).not.toContain("question");
+  expect(kinds(buildDisplayTimelineItems(transcript))).toContain("question");
+});

@@ -56,6 +56,7 @@ import { lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
+import { RENDER_COUNTS_ARGUMENT } from "../contracts/render-counts";
 import { lagProbeWindowArguments, startLagProbe } from "./diagnostics/lag-probe";
 import { installLagProbeIpc } from "./diagnostics/lag-probe-ipc";
 import {
@@ -120,6 +121,8 @@ protocol.registerSchemesAsPrivileged([
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
 const appTestMode = resolveAppTestMode(process.env.PI_APP_TEST_MODE);
 const windowTestMode = appTestMode ?? "foreground";
+if (process.platform === "darwin" && appTestMode === "background") app.dock?.hide();
+let dockVisibleAtReady: boolean | undefined;
 const devReloadMarkersEnabled = process.env.PI_APP_DEV_RELOAD_MARKERS === "1";
 const TURN_CAPTURE_BACKSTOP_MS = 10_000;
 let store: DesktopAppStore;
@@ -237,6 +240,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     standDownTask: async (ctx) => {
       await store.initialize();
       await store.standDownTask(sessionRefFromExtensionContext(ctx));
+    },
+    pullRequests: async (ctx) => {
+      await store.initialize();
+      return store.pullRequestsForSession(sessionRefFromExtensionContext(ctx));
     },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
@@ -548,6 +555,7 @@ function createWindow(): BrowserWindow {
       additionalArguments: [
         ...windowChromeArguments(process.platform),
         ...lagProbeWindowArguments(),
+        ...(process.env.PI_APP_TEST_RENDER_COUNTS === "1" ? [RENDER_COUNTS_ARGUMENT] : []),
       ],
     },
   });
@@ -1025,6 +1033,7 @@ app
     if (!hasSingleInstanceLock) {
       return;
     }
+    dockVisibleAtReady = app.dock?.isVisible();
     startLagProbe();
 
     // On macOS, packaged builds already render the dock icon from `icon.icns`
@@ -1154,6 +1163,10 @@ app
       // including one waiting behind another run's capture in the same checkout.
       recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
+      turnGate: {
+        acquire: (request, signal) => store.acquireTurnSlot(request, signal),
+        release: (sessionRef, messageId) => store.releaseTurnSlot(sessionRef, messageId),
+      },
       views: () => extensionViews,
       orchestration: orchestrationRuntimeBridge,
       scheduledTasks: scheduledTaskRuntimeBridge,
@@ -1196,6 +1209,7 @@ app
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
       pickWorkspaceIconOverride: async (workspace, options) =>
@@ -1220,6 +1234,7 @@ app
         notificationPermissionService?.trackWindow(window);
       },
     });
+    store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
     await store.initialize();
     store.subscribeToScriptRunOutput((chunk) => {
       for (const window of windowOwner.allWindows()) {
@@ -1290,7 +1305,7 @@ app
       }
     });
     installApplicationMenu();
-    if (process.env.PI_APP_TEST_MODE) {
+    if (appTestMode) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
           mcpServers: () => sharedMcp.copies(),
@@ -1306,7 +1321,11 @@ app
           },
           releaseHubRestarts: () => releaseHubRestarts(),
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
+          emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
+            store.emitTestSessionEvents(events),
           runtimeProcesses: () => store.runtimeProcesses(),
+          feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
           sessionEventsReceived: (sessionRef: SessionRef) =>
@@ -1318,6 +1337,7 @@ app
           roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
           runtimeEntry: () => runtimeEntryPath,
           signInUrlsOpened: () => [...signInUrlsOpened],
+          dockVisibleAtReady: () => dockVisibleAtReady,
           notificationsMuted: (sessionId: string) =>
             notificationManager?.isMuted(sessionId) ?? silentSessionIds.has(sessionId),
           handleWindowActivation: () => {
