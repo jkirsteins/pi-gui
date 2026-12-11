@@ -8,7 +8,7 @@ import {
   ActionPendingIndicator,
   isActionBusy,
 } from "../../app/actions/action-feedback";
-import { SIDEBAR_COLLAPSED_KEY, threadActionKeys } from "../../app/actions/action-keys";
+import { threadActionKeys } from "../../app/actions/action-keys";
 import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 
 interface ChatHeaderActionsProps {
@@ -70,10 +70,7 @@ export function ChatHeaderActionError({
   readonly workspaceId: string;
   readonly sessionId: string;
 }) {
-  const statuses = useActionStatuses([
-    ...threadActionKeys(workspaceId, sessionId),
-    SIDEBAR_COLLAPSED_KEY,
-  ]);
+  const statuses = useActionStatuses(threadActionKeys(workspaceId, sessionId));
   return (
     <div className="action-error-stack--header" data-testid="header-action-errors">
       <ActionErrorAlert className="action-error--header" statuses={statuses} />

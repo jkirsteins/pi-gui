@@ -2,6 +2,7 @@ import type {
   AppView,
   DesktopAppState,
   SessionRecord,
+  ThreadGrouping,
   WorkspaceRecord,
   WorkspaceSessionTarget,
 } from "../../../contracts/desktop-state";
@@ -139,4 +140,26 @@ export function selectWorkspacePatch(workspaceId: string): StatePatch {
       activeView: "threads",
     };
   };
+}
+
+export function sidebarCollapsedPatch(collapsed: boolean): StatePatch {
+  return (state) => (state.sidebarCollapsed === collapsed ? state : { ...state, sidebarCollapsed: collapsed });
+}
+
+export function workspaceCollapsedPatch(workspaceId: string, collapsed: boolean): StatePatch {
+  return (state) => {
+    if (state.collapsedWorkspaceIds.includes(workspaceId) === collapsed) {
+      return state;
+    }
+    return {
+      ...state,
+      collapsedWorkspaceIds: collapsed
+        ? [...state.collapsedWorkspaceIds, workspaceId]
+        : state.collapsedWorkspaceIds.filter((id) => id !== workspaceId),
+    };
+  };
+}
+
+export function threadGroupingPatch(grouping: ThreadGrouping): StatePatch {
+  return (state) => (state.threadGrouping === grouping ? state : { ...state, threadGrouping: grouping });
 }
