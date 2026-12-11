@@ -161,6 +161,17 @@ await test("lastRunOutcome reports how the newest assistant reply ended", () => 
   assert.equal(lastRunOutcome(reply("toolUse")), "incomplete");
   assert.equal(lastRunOutcome([...reply("aborted"), { role: "toolResult" }]), "stopped");
   assert.equal(lastRunOutcome([...reply("stop"), { role: "user", content: "and?" }]), "incomplete");
+  assert.equal(
+    lastRunOutcome([
+      ...reply("stop"),
+      { role: "custom", customType: "pi-gui.thread-message", content: "from a worker" },
+    ]),
+    "incomplete",
+  );
+  assert.equal(
+    lastRunOutcome([...reply("stop"), { role: "custom", customType: "other", content: "card" }]),
+    "completed",
+  );
 });
 
 await test("a session stopped after partial text snapshots as stopped, not completed", () => {

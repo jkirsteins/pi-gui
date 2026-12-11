@@ -32,7 +32,21 @@ export function oneLine(text: string): string {
   return text.trim().replace(/\s+/g, " ");
 }
 
-export function answerText(question: string, answer: string | undefined): string {
+export function answerText(
+  question: string,
+  answer: string | undefined,
+  from: "user" | "workflow" = "user",
+): string {
+  if (from === "workflow") {
+    if (answer !== undefined)
+      return `The workflow thread answered "${question}" with: ${answer}. For this task this counts as the user's answer.`;
+    return [
+      `The workflow thread closed the question "${question}" without an answer.`,
+      "If a message from it follows, act on it.",
+      "If none follows, end your turn and wait.",
+      "Do not ask the same question again unless it asks you to.",
+    ].join(" ");
+  }
   if (answer !== undefined) return `The user answered "${question}" with: ${answer}`;
   return [
     `The user closed the question "${question}" without picking an option.`,
@@ -71,6 +85,8 @@ function section(markdown: string, heading: string): string {
   return (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
 }
 
+export type BadgeTone = "added" | "removed" | "changed";
+
 export interface DesignOutline {
   detailNoun: { one: string; other: string };
   groups: {
@@ -79,8 +95,9 @@ export interface DesignOutline {
     items: {
       title: string;
       badge?: string;
+      badgeTone?: BadgeTone;
       markdown: string;
-      details: { title: string; markdown: string }[];
+      details: { title: string; markdown: string; badge?: string; badgeTone?: BadgeTone }[];
     }[];
   }[];
 }
@@ -115,19 +132,28 @@ export function specOutline(changeDir: string): DesignOutline {
           fence = undefined;
         }
         if (fence === undefined) {
-          if (!titleSeen && line.startsWith("# ")) {
+          if (!titleSeen && /^#[ \t]/.test(line)) {
             titleSeen = true;
             continue;
           }
-          if (line.startsWith("## ")) {
+          if (/^##[ \t]/.test(line)) {
             open = undefined;
-            const op = /^## (ADDED|MODIFIED|REMOVED) Requirements\s*$/.exec(line);
-            section = op?.[1] ?? "";
-            if (op || /^## Purpose\s*$/.test(line)) continue;
+            const op = /^##\s+(ADDED|MODIFIED|REMOVED)\s+Requirements(?:[ \t]+#+)?\s*$/i.exec(line);
+            section = op?.[1]?.toUpperCase() ?? "";
+            if (op || /^##[ \t]+Purpose\s*$/i.test(line)) continue;
             group.text.push(line);
             continue;
           }
-          const requirement = /^### Requirement:\s*(.*?)\s*$/.exec(line);
+          const bullet =
+            section === "REMOVED"
+              ? /^\s*[-*+]\s*`?###\s*Requirement:\s*(.+?)`?\s*$/i.exec(line)
+              : null;
+          if (bullet) {
+            group.items.push({ title: bullet[1]!.trim(), badge: "Removed", text: [], details: [] });
+            open = undefined;
+            continue;
+          }
+          const requirement = /^###\s*Requirement:\s*(.*?)\s*$/i.exec(line);
           if (requirement) {
             const badge = { MODIFIED: "Modified", REMOVED: "Removed" }[section];
             open = { title: requirement[1]!, badge, text: [], details: [] };

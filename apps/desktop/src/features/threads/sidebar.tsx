@@ -1,15 +1,21 @@
 import {
   createContext,
   forwardRef,
+  memo,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
   type MutableRefObject,
 } from "react";
 import { useRenderSection } from "../../lib/lag-probe";
+import { useRenderCount } from "../../lib/render-counts";
+import { RelativeTime } from "../../lib/relative-time";
+import { useStableList, useStableProps } from "../../lib/stable-props";
 import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "./model-mark-logos";
 import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
 import { createPortal } from "react-dom";
@@ -69,7 +75,6 @@ import {
   THREAD_SHORTCUT_SLOT_COUNT,
   type PiDesktopApi,
 } from "../../../contracts/ipc";
-import { formatRelativeTime } from "../../lib/string-utils";
 import { RunMenuButton } from "../project-runs/run-menu";
 import {
   ScriptRunActionsContext,
@@ -101,6 +106,8 @@ import {
   type WorkspaceThreadGroup,
 } from "./thread-groups";
 import { useFolderActivity } from "./folder-activity-preference";
+import { useQuickAnswers } from "./quick-answers-preference";
+import { splitQuestionTitle, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
 import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { ScriptRunRecord } from "../../../contracts/project-runs";
@@ -205,18 +212,59 @@ interface ThreadShortcutBadge {
   readonly label: string;
 }
 
+const NO_SHORTCUT_KEYS: readonly string[] = [];
+
+type SessionTarget = { workspaceId: string; sessionId: string };
+
 const ThreadListContext = createContext<
   | {
       readonly shortcuts: ReadonlyMap<string, ThreadShortcutBadge> | undefined;
-      readonly props: SidebarProps;
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
+      readonly runViewActive: boolean;
+      readonly threadsViewActive: boolean;
+      readonly answerQuickQuestion: (thread: ThreadListEntry, requestId: string, option: string) => void;
+      readonly backlogWorkspaceIds: ReadonlySet<string>;
+      readonly openBacklogTask: (workspaceId: string, taskId: string) => void;
+      readonly selectedKey: string;
+      readonly threadMenu: ThreadMenuState;
+      readonly onSelectSession: (target: SessionTarget) => void;
+      readonly onSetSessionPinned: (target: SessionTarget, pinned: boolean) => void;
+      readonly onArchiveSession: (target: SessionTarget) => void;
     }
   | undefined
 >(undefined);
 
+type SidebarBodyProps = Omit<
+  SidebarProps,
+  "expandedThreads" | "wsMenu" | "threadMenu" | "backlog"
+> & {
+  readonly wsMenu: WorkspaceMenuState;
+  readonly threadMenu: ThreadMenuState;
+  readonly backlog: SidebarProps["backlog"];
+  readonly expanded: ReadonlySet<string>;
+  readonly setExpanded: Dispatch<SetStateAction<ReadonlySet<string>>>;
+};
+
+/**
+ * App rebuilds most of these props on every render (a key press in the composer), so the body
+ * sees forwarders for functions and re-renders only when data changes.
+ */
 export function Sidebar(props: SidebarProps) {
+  const wsMenu = useStableProps(props.wsMenu);
+  const threadMenu = useStableProps(props.threadMenu);
+  const backlog = useStableProps(props.backlog);
+  const {
+    expandedThreads: [expanded, setExpanded],
+    ...rest
+  } = props;
+  const stable = useStableProps({ ...rest, wsMenu, threadMenu, backlog, expanded, setExpanded });
+  return <SidebarBody {...stable} />;
+}
+
+const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
   useRenderSection("render:sidebar");
+  useRenderCount("sidebar");
   const {
     activeView,
     selectedRunId,
@@ -242,8 +290,10 @@ export function Sidebar(props: SidebarProps) {
     onSetSessionPinned,
     onUnarchiveSession,
     threadShortcutOrderRef,
-    expandedThreads: [expandedThreads, setExpandedThreads],
+    expanded: expandedThreads,
+    setExpanded: setExpandedThreads,
     runStateAction,
+    backlog,
   } = props;
 
   const scriptRunActions: ScriptRunActions = {
@@ -299,12 +349,15 @@ export function Sidebar(props: SidebarProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [expandedHistory, setExpandedHistory] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleThread = (key: string) =>
-    setExpandedThreads((current) => {
-      const next = new Set(current);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const toggleThread = useCallback(
+    (key: string) =>
+      setExpandedThreads((current) => {
+        const next = new Set(current);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+    [setExpandedThreads],
+  );
   const commandHeld = useThreadShortcutHintsVisible(api.platform);
   const collapsedFolderIds = new Set(collapsedWorkspaceIds);
   const groupingStatuses = useActionStatuses([THREAD_GROUPING_KEY]);
@@ -335,17 +388,71 @@ export function Sidebar(props: SidebarProps) {
     expandedThreadKeys: expandedThreads,
   });
   threadShortcutOrderRef.current = shortcutOrder;
-  const shortcutByKey = commandHeld
-    ? new Map(
-        shortcutOrder.slice(0, THREAD_SHORTCUT_SLOT_COUNT).map((thread, index) => {
-          const slot = index + 1;
-          return [
-            sessionThreadKey(thread),
-            { slot, label: getDesktopShortcutLabel(api.platform, String(slot)) },
-          ] as const;
+  const shortcutKeys = useStableList(
+    commandHeld
+      ? shortcutOrder.slice(0, THREAD_SHORTCUT_SLOT_COUNT).map(sessionThreadKey)
+      : NO_SHORTCUT_KEYS,
+  );
+  const shortcutByKey = useMemo(
+    () =>
+      commandHeld
+        ? new Map(
+            shortcutKeys.map((key, index) => {
+              const slot = index + 1;
+              return [
+                key,
+                { slot, label: getDesktopShortcutLabel(api.platform, String(slot)) },
+              ] as const;
+            }),
+          )
+        : undefined,
+    [commandHeld, shortcutKeys, api.platform],
+  );
+  const selectedKey = `${selectedWorkspace?.id}:${selectedSession?.id}`;
+  const answerQuickQuestion = useCallback(
+    (thread: ThreadListEntry, requestId: string, option: string) => {
+      void updateSnapshot(setSnapshot, () =>
+        api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
+          requestId,
+          value: option,
         }),
-      )
-    : undefined;
+      ).catch((error: unknown) => {
+        console.error("[renderer] quick answer failed", error);
+      });
+    },
+    [api, setSnapshot, updateSnapshot],
+  );
+  const threadListContext = useMemo(
+    () => ({
+      shortcuts: shortcutByKey,
+      expanded: expandedThreads,
+      toggle: toggleThread,
+      runViewActive: activeView === "run",
+      threadsViewActive: activeView === "threads",
+      answerQuickQuestion,
+      backlogWorkspaceIds: backlog.workspaceIds,
+      openBacklogTask: backlog.openTask,
+      selectedKey,
+      threadMenu,
+      onSelectSession,
+      onSetSessionPinned,
+      onArchiveSession,
+    }),
+    [
+      shortcutByKey,
+      expandedThreads,
+      toggleThread,
+      activeView,
+      answerQuickQuestion,
+      backlog.workspaceIds,
+      backlog.openTask,
+      selectedKey,
+      threadMenu,
+      onSelectSession,
+      onSetSessionPinned,
+      onArchiveSession,
+    ],
+  );
 
   useEffect(() => {
     return () => {
@@ -700,14 +807,7 @@ export function Sidebar(props: SidebarProps) {
               onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
             >
-              <ThreadListContext.Provider
-                value={{
-                  shortcuts: shortcutByKey,
-                  props,
-                  expanded: expandedThreads,
-                  toggle: toggleThread,
-                }}
-              >
+              <ThreadListContext.Provider value={threadListContext}>
                 <div className="workspace-list" data-testid="workspace-list">
                   <SortableContext items={rootGroupIds} strategy={verticalListSortingStrategy}>
                     {rootGroups.map((group) => (
@@ -837,9 +937,6 @@ export function Sidebar(props: SidebarProps) {
                       thread={activePinnedThread}
                       showContext
                       overlay
-                      onAction={() => undefined}
-                      onSelect={() => undefined}
-                      onTogglePinned={() => undefined}
                     />
                   ) : activeFolder ? (
                     <div className="workspace-group workspace-group--overlay">
@@ -898,7 +995,7 @@ export function Sidebar(props: SidebarProps) {
       ) : null}
     </aside>
   );
-}
+});
 
 /* ── Sortable workspace folder ─────────────────────────── */
 
@@ -1255,8 +1352,8 @@ function WorkspaceFolderContent(
                 <HistoryThreadRow
                   key={sidebarRowKey(row)}
                   thread={row.entry}
-                  selectedWorkspace={selectedWorkspace}
-                  selectedSession={selectedSession}
+                  hideQuickAnswer={collapsed}
+                  active={isSelectedThread(row.entry, selectedWorkspace, selectedSession)}
                   threadMenu={threadMenu}
                   onArchiveSession={onArchiveSession}
                   onSelectSession={onSelectSession}
@@ -1319,8 +1416,7 @@ function RecencyThreadSectionView({
               key={sidebarRowKey(row)}
               showContext
               thread={row.entry}
-              selectedWorkspace={selectedWorkspace}
-              selectedSession={selectedSession}
+              active={isSelectedThread(row.entry, selectedWorkspace, selectedSession)}
               threadMenu={threadMenu}
               onArchiveSession={onArchiveSession}
               onSelectSession={onSelectSession}
@@ -1340,11 +1436,19 @@ function RecencyThreadSectionView({
   );
 }
 
+function isSelectedThread(
+  thread: ThreadListEntry,
+  selectedWorkspace: WorkspaceRecord | undefined,
+  selectedSession: SessionRecord | undefined,
+): boolean {
+  return thread.workspaceId === selectedWorkspace?.id && thread.session.id === selectedSession?.id;
+}
+
 function HistoryThreadRow({
   thread,
   showContext = false,
-  selectedWorkspace,
-  selectedSession,
+  hideQuickAnswer = false,
+  active,
   threadMenu,
   onArchiveSession,
   onSelectSession,
@@ -1352,42 +1456,23 @@ function HistoryThreadRow({
 }: {
   readonly thread: ThreadListEntry;
   readonly showContext?: boolean;
-  readonly selectedWorkspace: WorkspaceRecord | undefined;
-  readonly selectedSession: SessionRecord | undefined;
+  readonly hideQuickAnswer?: boolean;
+  readonly active: boolean;
   readonly threadMenu: ThreadMenuState | undefined;
-  readonly onArchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
-  readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
-  readonly onSetSessionPinned: (
-    target: { workspaceId: string; sessionId: string },
-    pinned: boolean,
-  ) => void;
+  readonly onArchiveSession: (target: SessionTarget) => void;
+  readonly onSelectSession: (target: SessionTarget) => void;
+  readonly onSetSessionPinned: (target: SessionTarget, pinned: boolean) => void;
 }) {
-  const active =
-    thread.workspaceId === selectedWorkspace?.id && thread.session.id === selectedSession?.id;
   return (
     <ThreadSessionRow
       active={active}
       showContext={showContext}
+      hideQuickAnswer={hideQuickAnswer}
       thread={thread}
       threadMenu={threadMenu}
-      onAction={() =>
-        onArchiveSession({
-          workspaceId: thread.workspaceId,
-          sessionId: thread.session.id,
-        })
-      }
-      onSelect={() =>
-        onSelectSession({
-          workspaceId: thread.workspaceId,
-          sessionId: thread.session.id,
-        })
-      }
-      onTogglePinned={() =>
-        onSetSessionPinned(
-          { workspaceId: thread.workspaceId, sessionId: thread.session.id },
-          !thread.session.pinnedAt,
-        )
-      }
+      onAction={onArchiveSession}
+      onSelectSession={onSelectSession}
+      onSetSessionPinned={onSetSessionPinned}
     />
   );
 }
@@ -1676,39 +1761,19 @@ function ArchivedThreadsSection({
           {archivedRuns.map((entry) => (
             <ScriptRunRow key={sidebarRowKey(entry)} run={entry.run} archived />
           ))}
-          {archivedThreads.map((thread) => {
-            const active =
-              thread.workspaceId === selectedWorkspace?.id &&
-              thread.session.id === selectedSession?.id;
-            return (
-              <ThreadSessionRow
-                key={`${thread.workspaceId}:${thread.session.id}`}
-                active={active}
-                archived
-                thread={thread}
-                showContext
-                threadMenu={threadMenu}
-                onAction={() =>
-                  onUnarchiveSession({
-                    workspaceId: thread.workspaceId,
-                    sessionId: thread.session.id,
-                  })
-                }
-                onSelect={() =>
-                  onSelectSession({
-                    workspaceId: thread.workspaceId,
-                    sessionId: thread.session.id,
-                  })
-                }
-                onTogglePinned={() =>
-                  onSetSessionPinned(
-                    { workspaceId: thread.workspaceId, sessionId: thread.session.id },
-                    !thread.session.pinnedAt,
-                  )
-                }
-              />
-            );
-          })}
+          {archivedThreads.map((thread) => (
+            <ThreadSessionRow
+              key={`${thread.workspaceId}:${thread.session.id}`}
+              active={isSelectedThread(thread, selectedWorkspace, selectedSession)}
+              archived
+              thread={thread}
+              showContext
+              threadMenu={threadMenu}
+              onAction={onUnarchiveSession}
+              onSelectSession={onSelectSession}
+              onSetSessionPinned={onSetSessionPinned}
+            />
+          ))}
         </div>
       ) : null}
     </div>
@@ -1747,35 +1812,18 @@ function PinnedThreadsSection({
       </div>
       <SortableContext items={[...sortableIds]} strategy={verticalListSortingStrategy}>
         <div className="session-list session-list--pinned">
-          {pinnedThreads.map((thread) => {
-            const active =
-              thread.workspaceId === selectedWorkspace?.id &&
-              thread.session.id === selectedSession?.id;
-            return (
-              <SortablePinnedThreadRow
-                key={`${thread.workspaceId}:${thread.session.id}`}
-                id={sortableIdForThread(thread)}
-                active={active}
-                thread={thread}
-                threadMenu={threadMenu}
-                onAction={() =>
-                  onArchiveSession({
-                    workspaceId: thread.workspaceId,
-                    sessionId: thread.session.id,
-                  })
-                }
-                onSelect={() =>
-                  onSelectSession({ workspaceId: thread.workspaceId, sessionId: thread.session.id })
-                }
-                onTogglePinned={() =>
-                  onSetSessionPinned(
-                    { workspaceId: thread.workspaceId, sessionId: thread.session.id },
-                    !thread.session.pinnedAt,
-                  )
-                }
-              />
-            );
-          })}
+          {pinnedThreads.map((thread) => (
+            <SortablePinnedThreadRow
+              key={`${thread.workspaceId}:${thread.session.id}`}
+              id={sortableIdForThread(thread)}
+              active={isSelectedThread(thread, selectedWorkspace, selectedSession)}
+              thread={thread}
+              threadMenu={threadMenu}
+              onAction={onArchiveSession}
+              onSelectSession={onSelectSession}
+              onSetSessionPinned={onSetSessionPinned}
+            />
+          ))}
         </div>
       </SortableContext>
     </section>
@@ -1790,25 +1838,28 @@ function SortablePinnedThreadRow({
   thread,
   threadMenu,
   onAction,
-  onSelect,
-  onTogglePinned,
+  onSelectSession,
+  onSetSessionPinned,
 }: {
   readonly id: string;
   readonly active: boolean;
   readonly thread: ThreadListEntry;
   readonly threadMenu: ThreadMenuState;
-  readonly onAction: () => void;
-  readonly onSelect: () => void;
-  readonly onTogglePinned: () => void;
+  readonly onAction: (target: SessionTarget) => void;
+  readonly onSelectSession: (target: SessionTarget) => void;
+  readonly onSetSessionPinned: (target: SessionTarget, pinned: boolean) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.3 : undefined,
-  };
+  const style = useMemo(
+    () => ({
+      transform: CSS.Transform.toString(transform),
+      transition,
+      opacity: isDragging ? 0.3 : undefined,
+    }),
+    [transform, transition, isDragging],
+  );
   return (
     <ThreadSessionRow
       ref={setNodeRef}
@@ -1821,8 +1872,8 @@ function SortablePinnedThreadRow({
       dragAttributes={attributes}
       dragListeners={listeners}
       onAction={onAction}
-      onSelect={onSelect}
-      onTogglePinned={onTogglePinned}
+      onSelectSession={onSelectSession}
+      onSetSessionPinned={onSetSessionPinned}
     />
   );
 }
@@ -1831,6 +1882,7 @@ interface ThreadSessionRowProps {
   readonly active: boolean;
   readonly archived?: boolean;
   readonly showContext?: boolean;
+  readonly hideQuickAnswer?: boolean;
   readonly overlay?: boolean;
   readonly dragging?: boolean;
   readonly style?: CSSProperties;
@@ -1838,17 +1890,18 @@ interface ThreadSessionRowProps {
   readonly dragListeners?: DraggableSyntheticListeners;
   readonly thread: ThreadListEntry;
   readonly threadMenu?: ThreadMenuState;
-  readonly onAction: () => void;
-  readonly onSelect: () => void;
-  readonly onTogglePinned: () => void;
+  readonly onAction?: (target: SessionTarget) => void;
+  readonly onSelectSession?: (target: SessionTarget) => void;
+  readonly onSetSessionPinned?: (target: SessionTarget, pinned: boolean) => void;
 }
 
-const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
-  function ThreadSessionRow(
+const ThreadSessionRow = memo(
+  forwardRef<HTMLDivElement, ThreadSessionRowProps>(function ThreadSessionRow(
     {
       active,
       archived = false,
       showContext = false,
+      hideQuickAnswer = false,
       overlay = false,
       dragging = false,
       style,
@@ -1857,14 +1910,18 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
       thread,
       threadMenu,
       onAction,
-      onSelect,
-      onTogglePinned,
+      onSelectSession,
+      onSetSessionPinned,
     },
     ref,
   ) {
+    useRenderCount(overlay ? "row-overlay" : `row:${thread.workspaceId}:${thread.session.id}`);
+    const { t } = useTranslation();
     const indicatorVariant = threadIndicator(thread);
     const tree = useContext(ThreadListContext);
-    const rowActive = active && tree?.props.activeView !== "run";
+    const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
+    const onSelect = () => onSelectSession?.(target);
+    const rowActive = active && !tree?.runViewActive;
     const actionStatuses = useActionStatuses(
       threadActionKeys(thread.workspaceId, thread.session.id),
     );
@@ -1874,7 +1931,16 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     ]);
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
-    const backlogLinked = Boolean(tree?.props.backlog.workspaceIds.has(thread.workspaceId));
+    const quickAnswersOn = useQuickAnswers();
+    const quickAnswer =
+      quickAnswersOn &&
+      !overlay &&
+      !archived &&
+      !hideQuickAnswer &&
+      !(tree?.threadsViewActive && active)
+        ? thread.quickAnswer
+        : undefined;
+    const backlogLinked = Boolean(tree?.backlogWorkspaceIds.has(thread.workspaceId));
     const backlogAnchorStyle = {
       "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
     } as CSSProperties;
@@ -1961,6 +2027,18 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               {indicatorVariant === "running" ? (
                 <span className="session-row__status session-row__status--running" />
               ) : null}
+              {indicatorVariant === "slot" ? (
+                <span
+                  className="session-row__status session-row__status--slot"
+                  title={t("turnSlots.waitingForSlot")}
+                />
+              ) : null}
+              {indicatorVariant === "paused" ? (
+                <span
+                  className="session-row__status session-row__status--paused"
+                  title={t("turnSlots.pausedHighLoad")}
+                />
+              ) : null}
               {indicatorVariant === "ready" ? (
                 <span
                   className="session-row__status session-row__status--ready"
@@ -2023,7 +2101,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
               aria-label={`Open ${stageTitle.backlogTask} in Backlog`}
               onClick={(event) => {
                 event.stopPropagation();
-                tree?.props.backlog.openTask(thread.workspaceId, stageTitle.backlogTask!);
+                tree?.openBacklogTask(thread.workspaceId, stageTitle.backlogTask!);
               }}
             >
               {stageTitle.backlogTask}
@@ -2044,7 +2122,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 (status) => status.phase === "pending" && status.indicatorVisible,
               ) ? null : (
               <span className="session-row__time">
-                {formatRelativeTime(sessionLastInteractedAt(thread.session))}
+                <RelativeTime value={sessionLastInteractedAt(thread.session)} />
               </span>
             )}
             {showActionFeedback ? <ActionPendingIndicator statuses={actionStatuses} /> : null}
@@ -2058,7 +2136,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onTogglePinned();
+                    onSetSessionPinned?.(target, !pinned);
                   }}
                 >
                   <PinIcon filled={pinned} />
@@ -2074,7 +2152,7 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onAction();
+                    onAction?.(target);
                   }}
                 >
                   {archived ? <RestoreIcon /> : <ArchiveIcon />}
@@ -2097,6 +2175,9 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
             ) : null}
           </span>
         </div>
+        {quickAnswer ? (
+          <QuickAnswer key={quickAnswer.requestId} thread={thread} dialog={quickAnswer} />
+        ) : null}
         {threadMenu?.renameSessionId === thread.session.id ? (
           <form
             className="workspace-rename session-rename"
@@ -2152,20 +2233,58 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 key={sessionThreadKey(child)}
                 thread={child}
                 showContext={showContext}
-                selectedWorkspace={tree.props.selectedWorkspace}
-                selectedSession={tree.props.selectedSession}
-                threadMenu={tree.props.threadMenu}
-                onArchiveSession={tree.props.onArchiveSession}
-                onSelectSession={tree.props.onSelectSession}
-                onSetSessionPinned={tree.props.onSetSessionPinned}
+                hideQuickAnswer={hideQuickAnswer}
+                active={tree.selectedKey === sessionThreadKey(child)}
+                threadMenu={tree.threadMenu}
+                onArchiveSession={tree.onArchiveSession}
+                onSelectSession={tree.onSelectSession}
+                onSetSessionPinned={tree.onSetSessionPinned}
               />
             ))}
           </div>
         ) : null}
       </>
     );
-  },
+  }),
 );
+
+function QuickAnswer({
+  thread,
+  dialog,
+}: {
+  readonly thread: ThreadListEntry;
+  readonly dialog: QuickAnswerDialog;
+}) {
+  const tree = useContext(ThreadListContext);
+  const { heading } = splitQuestionTitle(dialog.title);
+  return (
+    <div
+      className="session-row__quick-answer"
+      role="group"
+      aria-label={heading}
+      data-request-id={dialog.requestId}
+    >
+      <span className="session-row__quick-answer-question" title={dialog.title}>
+        {heading}
+      </span>
+      <span className="session-row__quick-answer-options">
+        {dialog.options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="button button--secondary session-row__quick-answer-option"
+            onClick={(event) => {
+              event.stopPropagation();
+              tree?.answerQuickQuestion(thread, dialog.requestId, option);
+            }}
+          >
+            {option}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
 
 /** A lead thread's `[Stage]` tag drawn as a badge. */
 export function StageBadge({ stage }: { readonly stage: ThreadStage }) {

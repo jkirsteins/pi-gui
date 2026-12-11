@@ -57,6 +57,7 @@ import {
   expectNavigateSessionTreeOptions,
   expectNonEmptyString,
   expectNotificationPreferences,
+  expectTurnSlotSettings,
   expectOptionalDeliverOptions,
   expectOptionalString,
   expectOptionalThinkingLevel,
@@ -112,6 +113,7 @@ type WorkspaceOwner = Pick<
 type ConversationOwner = Pick<
   DesktopAppStore,
   | "reorderPinnedSessions"
+  | "resumeThreadTurn"
   | "selectSession"
   | "renameSession"
   | "archiveSession"
@@ -189,6 +191,7 @@ type SettingsOwner = Pick<
   | "setBundledMcpServerEnabled"
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
+  | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
   | "getSkillFilePath"
@@ -378,6 +381,12 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.selectedTranscriptRequest, (event) =>
     owners.state.getSelectedTranscriptForView(windows.viewForSender(event.sender)),
   );
+  ipcMain.on(desktopIpc.stateResend, (event, afterSeq: unknown) => {
+    if (typeof afterSeq !== "number" || !Number.isSafeInteger(afterSeq) || afterSeq < 1) {
+      return;
+    }
+    windows.resendState(event.sender, afterSeq);
+  });
   ipcMain.on(desktopIpc.selectedTranscriptResend, (event) => {
     windows.resendSelectedTranscript(event.sender);
   });
@@ -839,6 +848,13 @@ export function registerDesktopIpc({
       owners.settings.setNotificationPreferences(expectNotificationPreferences(rawPreferences)),
     ),
   );
+  ipcMain.handle(desktopIpc.setTurnSlotSettings, (event, rawSettings: unknown) =>
+    run(event, () => owners.settings.setTurnSlotSettings(expectTurnSlotSettings(rawSettings))),
+  );
+  ipcMain.handle(desktopIpc.resumeThreadTurn, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.resumeThreadTurn(target));
+  });
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),

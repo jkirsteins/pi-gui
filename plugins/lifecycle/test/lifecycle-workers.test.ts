@@ -47,7 +47,7 @@ async function threadIn(cwd: string, sessionId: string) {
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
-    events: { emit: () => {} },
+    events: { on: () => () => {}, emit: () => {} },
   };
   const ctx = {
     cwd,

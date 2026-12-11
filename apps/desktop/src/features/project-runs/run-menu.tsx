@@ -36,7 +36,38 @@ function matches(script: ProjectScript, query: string): boolean {
 
 export function RunMenuButton({ workspace }: RunMenuProps) {
   const [open, setOpen] = useState(false);
+  const [hasScripts, setHasScripts] = useState<boolean | undefined>();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const api = useContext(ScriptRunActionsContext)?.api;
+
+  useEffect(() => {
+    if (!api) return;
+    let latest = 0;
+    let disposed = false;
+    const check = () => {
+      const id = ++latest;
+      api
+        .listProjectScripts(workspace.id)
+        .then((catalog) => {
+          if (disposed || id !== latest) return;
+          const found = catalog.groups.some((group) => group.scripts.length > 0);
+          setHasScripts(found);
+          if (!found) setOpen(false);
+        })
+        .catch(() => {
+          if (disposed || id !== latest) return;
+          setHasScripts(undefined);
+        });
+    };
+    check();
+    const unsubscribe = api.onWindowFocused(check);
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [api, workspace.id]);
+
+  const noScripts = hasScripts === false;
   return (
     <>
       <button
@@ -45,7 +76,8 @@ export function RunMenuButton({ workspace }: RunMenuProps) {
         aria-haspopup="menu"
         aria-expanded={open}
         className="icon-button workspace-row__action-button workspace-row__run-button"
-        title="Run a script"
+        disabled={noScripts}
+        title={noScripts ? "No scripts found in package.json or Makefile" : "Run a script"}
         type="button"
         onClick={() => setOpen((current) => !current)}
       >

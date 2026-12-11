@@ -79,10 +79,24 @@ export async function refreshMergeReady(
     { cwd: root, timeoutMs: 30_000 },
   );
   const ready = result.code === 0 && isMergeReady(result.stdout);
-  if (state.mergeReady !== ready) writeState(root, { ...state, mergeReady: ready });
+  // Read again: set_stage may have written the state while `gh` ran.
+  const latest = readState(root) ?? state;
+  // The task left monitor while `gh` ran: this result no longer applies.
+  if (latest.stage !== "monitor") {
+    const name = sessionName(
+      "lead",
+      latest.taskName ?? task,
+      latest.stage,
+      latest.backlogTask,
+      latest.mergeReady,
+      latest.outcome,
+    );
+    return { name, ready: false };
+  }
+  if (latest.mergeReady !== ready) writeState(root, { ...latest, mergeReady: ready });
   const number = result.code === 0 ? prNumber(result.stdout) : undefined;
   return {
-    name: sessionName("lead", task, stage, state.backlogTask, ready),
+    name: sessionName("lead", latest.taskName ?? task, stage, latest.backlogTask, ready),
     ready,
     ...(number === undefined ? {} : { number }),
   };

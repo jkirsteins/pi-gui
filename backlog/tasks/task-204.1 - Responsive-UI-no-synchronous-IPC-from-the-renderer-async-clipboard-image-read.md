@@ -3,10 +3,10 @@ id: TASK-204.1
 title: >-
   Responsive UI: no synchronous IPC from the renderer (async clipboard image
   read)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T11:14:48Z'
-updated_date: '2026-12-07T11:14:58Z'
+updated_date: '2026-12-11T13:51:30Z'
 labels:
   - desktop
   - renderer
@@ -34,3 +34,9 @@ readClipboardImage uses ipcRenderer.sendSync (apps/desktop/electron/preload.ts:6
 - [ ] #1 The renderer and preload make no ipcRenderer.sendSync calls, enforced by an automated check
 - [ ] #2 Pasting an image into the thread composer and the new-thread composer still attaches it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: remove-renderer-sync-clipboard-read. Decision (workflow user): remove the renderer's sync clipboard image read instead of making it async; main's before-input-event Cmd/Ctrl+V path stays the only clipboard image read.
+<!-- SECTION:NOTES:END -->

@@ -1,11 +1,10 @@
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import fsp, { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import {
-  readPersistedUiState,
-  writePersistedUiState,
-} from "../../electron/persistence/app-store-persistence";
+import { readPersistedUiState } from "../../electron/persistence/app-store-persistence";
+import { writePersistedUiState } from "../../electron/persistence/ui-state-file";
 import { AttachmentStore } from "../../electron/persistence/attachment-store";
 
 for (const invalid of [
@@ -176,4 +175,36 @@ test("unknown attachment fields survive rejected replacement and pruning", async
   await expect(store.write("session", [])).rejects.toThrow(/unsupported field/);
   await expect(store.remove("session")).rejects.toThrow(/unsupported field/);
   expect(await readFile(path, "utf8")).toBe(original);
+});
+
+test("ui-state is compact and later writes do not read the saved file", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "ui-state-compact-")), "ui-state.json");
+  await writeFile(path, JSON.stringify({ version: 19, composerDraft: "zero" }));
+  const original = fsp.readFile;
+  let reads = 0;
+  (fsp as { readFile: unknown }).readFile = (file: unknown, ...rest: unknown[]) => {
+    if (String(file) === path || String(file) === `${path}.bak`) reads += 1;
+    return (original as (...args: unknown[]) => Promise<unknown>)(file, ...rest);
+  };
+  syncBuiltinESMExports();
+  let firstReads: number;
+  let laterReads: number;
+  try {
+    await writePersistedUiState(path, { composerDraft: "first" });
+    firstReads = reads;
+    await writePersistedUiState(path, { composerDraft: "second" });
+    await writePersistedUiState(path, { composerDraft: "third" });
+    laterReads = reads - firstReads;
+  } finally {
+    (fsp as { readFile: unknown }).readFile = original;
+    syncBuiltinESMExports();
+  }
+  expect(firstReads).toBeGreaterThanOrEqual(1);
+  expect(laterReads).toBe(0);
+  const text = await readFile(path, "utf8");
+  expect(text.endsWith("\n")).toBe(true);
+  expect(text.slice(0, -1)).not.toContain("\n");
+  const parsed = JSON.parse(text) as { version: number; composerDraft: string };
+  expect(parsed.version).toBe(19);
+  expect(parsed.composerDraft).toBe("third");
 });

@@ -3,9 +3,10 @@ id: TASK-276
 title: >-
   Spike: why session events and state pushes went up several times after
   TASK-147
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T17:21:04Z'
+updated_date: '2026-12-10T10:04:52Z'
 labels:
   - desktop
   - performance
@@ -43,6 +44,29 @@ Find out: count sessionUpdated events per streamed token or turn on jk before an
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The task records sessionUpdated events, state pushes and UI state writes per streamed turn on the commit before 9f78a651 and on jk, from the scripted lag workload with the same size and input
-- [ ] #2 If the counts differ by more than 20%, the cause is named with the code location and a fix task is filed; otherwise the task records that the rise came from workload
+- [x] #1 The task records sessionUpdated events, state pushes and UI state writes per streamed turn on the commit before 9f78a651 and on jk, from the scripted lag workload with the same size and input
+- [x] #2 If the counts differ by more than 20%, the cause is named with the code location and a fix task is filed; otherwise the task records that the rise came from workload
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Spike result (2026-12-10). Scripted lag workload, size full, 3 runs per commit, 19 model requests and 2,400 streamed chunks per run. Before = 0e63c1c8 (9f78a651^1), after = 77532f58 (jk).
+
+| Per turn (median) | Before | After | Diff |
+| --- | --- | --- | --- |
+| sessionUpdated events | 136.8 | 136.8 | 0% |
+| state.push | 20.8 | 23.1 | +11% |
+| ui-state.write | 1.89 | 2.74 | +47% |
+
+Raw per run: sessionUpdated calls 5200/5200/5200 vs 5198/5202/5200 (each event is timed twice, so events = calls / 2); state.push 394/398/395 vs 436/439/439; ui-state.write 36/36/36 vs 54/52/52.
+
+Findings:
+- TASK-147 does not duplicate, echo or un-coalesce session events. The 6x rise in the real recordings is mostly workload: the after session did about 4x more work per hour (assistantDelta 4.1x, runCompleted 3.5x, tool events 4.6x).
+- ui-state.write +47%: each thread is its own runtime family, so a first open starts a utility process (about 500 ms; runtime-families.ts ensureProcess :397 -> startProcess :517 at 77532f58). The open-long-threads phase went 0.97 s -> 6.48 s, and the two 250 ms debounced writes per open no longer merge. Fix: TASK-281.1.
+- state.push +11% (below 20%): RuntimeFamilies.setState (runtime-families.ts:597-601) -> onStatusChanged emit (app-store.ts:470), about 2 pushes per process start. Fix: TASK-281.4.
+- In real use about 93% of sessionUpdated come from thinking and tool-call argument deltas, each a full snapshot with no coalescing (session-supervisor.ts:3308). Not a regression, but the biggest lever. Fix: TASK-281.2.
+- The full-size workload fails on jk when the thread list arrives late. Fix: TASK-281.3.
+
+Raw recordings and instrumentation patches: /tmp/t276-out/ (temporary).
+<!-- SECTION:FINAL_SUMMARY:END -->

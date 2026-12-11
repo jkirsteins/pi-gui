@@ -1,0 +1,46 @@
+/** The app pushes each thread's pull requests on this event; see `task-pull-requests`. */
+export const PULL_REQUESTS_EVENT = "pi-gui:pull-requests";
+
+export interface PullRequestLink {
+  readonly number: number;
+  readonly url: string;
+}
+
+const GITHUB_URL = /^https:\/\/github\.com\/[^\s()<>\\]+$/;
+
+/** The pull requests in an app push for `sessionId`; undefined for another thread or no list. */
+export function pushedPullRequests(
+  data: unknown,
+  sessionId: string,
+): PullRequestLink[] | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const push = data as { sessionId?: unknown; pullRequests?: unknown };
+  if (push.sessionId !== sessionId || !Array.isArray(push.pullRequests)) return undefined;
+  const links: PullRequestLink[] = [];
+  for (const item of push.pullRequests as unknown[]) {
+    if (!item || typeof item !== "object") continue;
+    const { number, url } = item as { number?: unknown; url?: unknown };
+    if (typeof number !== "number" || !Number.isInteger(number) || number <= 0) continue;
+    if (typeof url !== "string" || !GITHUB_URL.test(url)) continue;
+    links.push({ number, url });
+  }
+  return links;
+}
+
+/** A card's body: the task's pull request as a link, then the summary. Empty when both are missing. */
+export function cardBody(
+  pullRequests: readonly PullRequestLink[],
+  summary: string | undefined,
+  number?: number,
+): string {
+  const pr =
+    number === undefined
+      ? pullRequests.reduce<PullRequestLink | undefined>(
+          (best, item) => (!best || item.number > best.number ? item : best),
+          undefined,
+        )
+      : pullRequests.find((item) => item.number === number);
+  return [pr ? `[#${pr.number}](${pr.url})` : "", summary?.trim() ?? ""]
+    .filter(Boolean)
+    .join("\n\n");
+}
