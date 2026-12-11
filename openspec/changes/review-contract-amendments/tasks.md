@@ -172,7 +172,7 @@ Fix one finding at a time. Write its test change first, run it, and see it fail 
   - Fix: in `codeState()` in `plugins/lifecycle/src/ledger.ts`, change the status call to `exec("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: root })`. Do not change `pushedState()` in `gates.ts`.
   - Check: run the test above and the whole of `gates.test.ts`.
 
-- [ ] R1.3 (finding 3: the Plan copy is saved before the task-changed check).
+- [x] R1.3 (finding 3: the Plan copy is saved before the task-changed check).
   - Test, in "a Plan task amendment shows only the plan diff" in `lifecycle-amend.test.ts`:
     - Import `approvedPlanPath` from `../src/amend.ts`.
     - Add `let refuse = true;`. The `confirm` option becomes: when `refuse` is true, set it to false, call `writeState(h.root, { ...h.state()!, stage: "build" })` (another session moved the task) and return true; otherwise return `answers.shift() ?? true`.

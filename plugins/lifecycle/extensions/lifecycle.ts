@@ -1454,6 +1454,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const report: string[] = [];
     let approvedChange: string | undefined;
     let approvedTexts: Map<string, string> | undefined;
+    let approvedPlan: string | undefined;
     if (forward) {
       const gate = await scriptGate(place, target, next);
       if (gate) {
@@ -1470,7 +1471,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           return text(
             `${report.join("\n")}\nThe user did not approve the plan. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
           );
-        saveApprovedPlan(root, shown);
+        approvedPlan = shown;
         report.push("The user approved the plan.");
       } else if (target === "build" && next.change) {
         // One reading of the change feeds the fingerprint, the design check, the card and the
@@ -1558,6 +1559,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         );
       }
     }
+    if (approvedPlan !== undefined) {
+      try {
+        rmSync(approvedPlanPath(root), { force: true });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return text(
+          `${report.join("\n")}\nThe old approved copy of the plan could not be removed: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
+        );
+      }
+    }
     try {
       writeState(root, { ...next, stage: target });
     } catch (error) {
@@ -1576,6 +1587,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       return text(
         `${report.join("\n")}\nThe task state could not be written: ${message}.${restored} Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
       );
+    }
+    if (approvedPlan !== undefined) {
+      try {
+        saveApprovedPlan(root, approvedPlan);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        report.push(
+          `The approved copy of the plan could not be saved: ${message}. amend_contract refuses in review until the plan is approved again.`,
+        );
+      }
     }
     nameLead(place);
     showStage(ctx, target);

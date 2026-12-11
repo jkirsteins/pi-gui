@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { approvedPlanPath } from "../src/amend.ts";
 import { designChanges, approvedCopyDir } from "../src/design-changes.ts";
 import { folderFingerprint, specFingerprint } from "../src/gates.ts";
 import { readLedger } from "../src/ledger.ts";
@@ -259,11 +260,25 @@ test("an amendment is refused for another role, another stage, or a missing or e
 
 test("a Plan task amendment shows only the plan diff", async () => {
   const answers = [true, false, true];
+  let refuse = true;
   const h = harness({
     state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
     plan: goodPlan(),
-    confirm: () => answers.shift() ?? true,
+    confirm: () => {
+      if (refuse) {
+        refuse = false;
+        writeState(h.root, { ...h.state()!, stage: "build" });
+        return true;
+      }
+      return answers.shift() ?? true;
+    },
   });
+  assert.match(
+    await h.call("set_stage", { stage: "build" }),
+    /The task changed while this call was running/,
+  );
+  assert.ok(!existsSync(approvedPlanPath(h.root)));
+  writeState(h.root, { ...h.state()!, stage: "design" });
   assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
   writeState(h.root, { ...h.state()!, stage: "review" });
   const planFile = join(h.root, ".pi/task/plan.md");
@@ -279,8 +294,8 @@ test("a Plan task amendment shows only the plan diff", async () => {
   const again = await h.call("amend_contract", { reason: "Shard the files" });
   assert.match(again, /nothing to amend/i);
 
-  assert.equal(h.asked.length, 3);
-  for (const card of h.asked.slice(1)) {
+  assert.equal(h.asked.length, 4);
+  for (const card of h.asked.slice(2)) {
     assert.equal(card.title, "Approve plan change: Fix flaky tests?");
     assert.ok(card.message.includes("Shard the files"));
     assert.ok(card.message.includes("-Parallelise the slow files."));
