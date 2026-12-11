@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { desktopIpc } from "../../contracts/ipc";
 import {
   chooseThreadGrouping,
@@ -21,6 +23,14 @@ import {
 } from "../helpers/electron-app";
 
 const INSTANT = { timeout: 1000 };
+
+const proofDir = process.env.PI_APP_RESPONSIVE_PROOF_DIR;
+
+async function captureProof(window: Page, filename: string): Promise<void> {
+  if (!proofDir) return;
+  await mkdir(proofDir, { recursive: true });
+  await window.screenshot({ path: join(proofDir, filename) });
+}
 
 async function launchWith(workspaces: readonly string[]) {
   const harness = await launchDesktop(await makeUserDataDir(), {
@@ -69,6 +79,7 @@ test("sidebar and folder toggles apply at once on every press while main is held
     await window.keyboard.press(desktopShortcut("B"));
     await expect(sidebar).toHaveCount(0, INSTANT);
 
+    await captureProof(window, "instant-toggles-held-folded-hidden.png");
     const held = await getDesktopState(window);
     expect(held.sidebarCollapsed).toBe(false);
     expect(held.collapsedWorkspaceIds).toEqual([]);
@@ -270,6 +281,7 @@ test("failed toggles go back and show their errors", async () => {
     const windowErrors = window.getByTestId("window-action-errors");
     const alert = windowErrors.getByRole("alert");
     await expect(alert).toContainText("forced sidebar failure");
+    await captureProof(window, "instant-toggles-sidebar-failure.png");
     await expect(alert).not.toContainText("Error invoking remote method");
     await alert.getByRole("button", { name: "Dismiss" }).click();
     await expect(windowErrors).toHaveCount(0);
