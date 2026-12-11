@@ -117,7 +117,14 @@ export function QuestionCard({
           className="button button--ghost question-card__dismiss"
           data-testid="extension-dialog-cancel"
           type="button"
-          onClick={() => onRespond({ requestId: dialog.requestId, cancelled: true })}
+          // Cancel is the "no" answer, which the record shows as "Cancel".
+          onClick={() =>
+            onRespond(
+              dialog.kind === "confirm"
+                ? { requestId: dialog.requestId, confirmed: false }
+                : { requestId: dialog.requestId, cancelled: true },
+            )
+          }
         >
           {dialog.kind === "confirm" ? "Cancel" : "Dismiss"}
         </button>

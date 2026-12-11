@@ -3,9 +3,10 @@ id: TASK-305.1
 title: >-
   Amend the contract in review: delta approval card, check ledger, full re-check
   before ready
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-10T13:05:35Z'
+updated_date: '2026-12-11T07:42:53Z'
 labels:
   - lifecycle
 dependencies:
@@ -38,3 +39,9 @@ OpenSpec change `review-contract-amendments`, designed in the pi-gui worktree ta
 - [ ] #3 A check that passed on the same code is not run again
 - [ ] #4 Edited specs that were not amended block the monitor gate
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change `review-contract-amendments`, worktree task "Faster review fix rounds". Design approved 2026-12-10 (23 scenarios). Build waits for TASK-297 (PR #74) to merge into jk.
+<!-- SECTION:NOTES:END -->

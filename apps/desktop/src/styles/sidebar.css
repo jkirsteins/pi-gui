@@ -677,6 +677,34 @@
   overflow: visible;
 }
 
+.session-row__quick-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px 6px calc(var(--thread-row-inset) + var(--thread-disclosure-width));
+}
+
+.session-row__quick-answer-question {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.session-row__quick-answer-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.session-row__quick-answer-option {
+  padding: 2px 8px;
+  font-size: 12px;
+  min-height: 24px;
+}
+
 .session-list--pinned .session-row {
   cursor: grab;
 }

@@ -73,6 +73,7 @@ interface ConversationOwnerHost {
   hasPendingQuestion(sessionRef: SessionRef): boolean;
   /** Why the thread's MCP card keeps its composer from sending, if it does. */
   mcpSendBlock(sessionRef: SessionRef): string | undefined;
+  runtimeAcceptsCommands(sessionRef: SessionRef): boolean;
   closePendingQuestions(sessionRef: SessionRef): Promise<void>;
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
@@ -234,6 +235,8 @@ export interface ConversationOwner {
       readonly startedBy?: "agent" | "schedule";
       /** Runs at once when the turn gate holds the start. */
       readonly onHeld?: () => void;
+      /** Checked after the thread is ready, right before the message is sent or queued. */
+      readonly stillWanted?: () => boolean;
     },
   ): Promise<string | undefined>;
 }
@@ -530,6 +533,12 @@ async function submitComposer(
   if (blocked) {
     store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
     return store.withSessionError(sessionRef, blocked);
+  }
+  // A slash command needs the thread's commands from a ready pi. Refuse it instead of waiting,
+  // so it never holds the window queue; the text stays for the user to send again.
+  if (text.startsWith("/") && !store.runtimeAcceptsCommands(sessionRef)) {
+    store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
+    return store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
   }
 
   return submitComposerToSession(store, sessionRef, textInput, attachments, {
@@ -904,6 +913,8 @@ async function cancelCurrentRun(
 
 const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
 
+const SLASH_COMMAND_BEFORE_READY_ERROR = "pi is not ready yet. Send the command again once it is.";
+
 const SHELL_FROM_AGENT_ERROR =
   "A message that starts with ! runs as a shell command, so only the person typing in the composer can send one. Start the message with other text.";
 
@@ -917,6 +928,8 @@ async function deliverBackgroundInstruction(
     readonly alwaysQueue?: boolean;
     readonly startedBy?: "agent" | "schedule";
     readonly onHeld?: () => void;
+    /** Checked after the thread is ready, right before the message is sent or queued. */
+    readonly stillWanted?: () => boolean;
   } = {},
 ): Promise<string | undefined> {
   const instruction = text.trim();
@@ -938,6 +951,10 @@ async function deliverBackgroundInstruction(
     await store.passTurnGate(sessionRef, startedBy, options.onHeld);
     passedTurnGate = true;
     session = store.sessionFromState(sessionRef) ?? session;
+  }
+  if (options.stillWanted && !options.stillWanted()) {
+    if (passedTurnGate) store.releaseTurn(sessionRef);
+    return undefined;
   }
 
   store.recordUserMessageRecency(sessionRef);

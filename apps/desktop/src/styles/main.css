@@ -3150,6 +3150,21 @@
   font-weight: var(--font-medium, 500);
 }
 
+.tab-outline__badge--added {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success-ink);
+}
+
+.tab-outline__badge--removed {
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--error-ink);
+}
+
+.tab-outline__badge--changed {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning-ink);
+}
+
 .tab-outline__fold {
   display: inline-flex;
   align-items: center;
