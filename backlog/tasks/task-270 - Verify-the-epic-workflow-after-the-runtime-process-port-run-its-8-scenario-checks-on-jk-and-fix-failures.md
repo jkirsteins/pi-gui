@@ -3,9 +3,10 @@ id: TASK-270
 title: >-
   Verify the epic workflow after the runtime-process port: run its 8 scenario
   checks on jk and fix failures
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T11:46:44Z'
+updated_date: '2026-12-10T05:04:31Z'
 labels:
   - orchestration
   - desktop
@@ -29,7 +30,18 @@ To do: run all 8 `Verified by` commands from openspec/specs/epic-workflow/spec.m
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 All 8 Verified by commands in openspec/specs/epic-workflow/spec.md exit 0 on jk
-- [ ] #2 Two parallel propose_epic_plan calls in one thread save exactly one workflow when the tool runs in the runtime process
-- [ ] #3 pnpm lint, pnpm check:architecture, pnpm typecheck and pnpm test:baseline pass on jk
+- [x] #1 All 8 Verified by commands in openspec/specs/epic-workflow/spec.md exit 0 on jk
+- [x] #2 Two parallel propose_epic_plan calls in one thread save exactly one workflow when the tool runs in the runtime process
+- [x] #3 pnpm lint, pnpm check:architecture, pnpm typecheck and pnpm test:baseline pass on jk
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed in PR #65 (merged into jk as 731c2343), together with TASK-282. OpenSpec change verify-epic-workflow-runtime-port, now archived.
+
+- The port itself was fine. The pre-merge e2e failure came from PI_GUI_PROCESS_ROLE=runtime leaking into the app under test. It failed the same way before the port, and jk commit 6194bdfd had already fixed it.
+- pnpm lint failed on jk because the port merge left App.tsx at 1441 lines, over the 1440 limit. The schema-skew notice moved to apps/desktop/src/features/conversation/schema-skew-notice.tsx, and App.tsx is now 1425 lines. The limit is unchanged.
+- Parallel calls: the guarantee already held. A new e2e test, "two parallel plan calls in one thread save one workflow", now proves it across the runtime process boundary. It fails if the check is removed from addWorkflow or an await is put between the check and the save.
+- All 10 epic-workflow Verified by commands (the 8 old ones plus 2 new) exit 0. pnpm lint, check:architecture, typecheck and test:baseline (746 passed) exit 0.
+<!-- SECTION:FINAL_SUMMARY:END -->

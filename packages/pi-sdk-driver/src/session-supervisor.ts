@@ -54,7 +54,14 @@ import type {
 import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types";
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
-import { parseShellCommand, SESSION_BUSY_ERROR_CODE, sessionKey } from "@pi-gui/session-driver";
+import {
+  parseShellCommand,
+  QUESTION_RECORD_CUSTOM_TYPE,
+  questionOf,
+  SESSION_BUSY_ERROR_CODE,
+  sessionKey,
+} from "@pi-gui/session-driver";
+import type { QuestionRecordOutcome, QuestionRecordQuestion } from "@pi-gui/session-driver";
 import type { ParsedShellCommand } from "@pi-gui/session-driver";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
@@ -112,6 +119,7 @@ import {
   messageText,
   nowIso,
   persistedToolOutput,
+  questionOutcome,
   previewFromSessionInfo,
   shouldPersistSnapshotForAgentEvent,
   shouldTailFromDisk,
@@ -410,6 +418,7 @@ export class SessionSupervisor {
   private readonly records = new Map<string, ManagedSessionRecord>();
   /** Latest plan limits a provider reported, shared by every session on that provider. */
   private readonly planLimitsByProvider = new Map<string, SessionPlanLimits>();
+  private readonly planReadingsByProvider = new Map<string, SessionPlanLimits[]>();
   private readonly ensureRecordInFlight = new Map<string, Promise<ManagedSessionRecord>>();
   /** Held while a session is reopened from the catalog or its catalog entry is archived cold. */
   private readonly reopenLocks = new Map<string, Promise<void>>();
@@ -500,6 +509,7 @@ export class SessionSupervisor {
             name: "pi-gui-plan-limits",
             hidden: true,
             factory: createPlanLimitsExtension({
+              readings: this.planReadingsByProvider,
               onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
             }),
           },
@@ -772,10 +782,20 @@ export class SessionSupervisor {
       });
       if (tail) {
         record.transcriptDiskMtimeMs = diskMtimeMs;
-        return [...(await this.readTranscriptFromDisk(sessionRef)), ...liveShellItems(record)];
+        return [
+          ...(await this.readTranscriptFromDisk(
+            sessionRef,
+            new Set(record.pendingHostUiRequests.keys()),
+          )),
+          ...liveShellItems(record),
+        ];
       }
       return [
-        ...transcriptFromSession(record.session.sessionManager, record.updatedAt),
+        ...transcriptFromSession(
+          record.session.sessionManager,
+          record.updatedAt,
+          new Set(record.pendingHostUiRequests.keys()),
+        ),
         ...liveShellItems(record),
       ];
     }
@@ -787,7 +807,10 @@ export class SessionSupervisor {
    * an agent runtime. Pi's file is the source of truth for closed sessions, so
    * this can never serve a stale view.
    */
-  private async readTranscriptFromDisk(sessionRef: SessionRef): Promise<SessionTranscriptItem[]> {
+  private async readTranscriptFromDisk(
+    sessionRef: SessionRef,
+    openQuestionIds?: ReadonlySet<string>,
+  ): Promise<SessionTranscriptItem[]> {
     const sessionEntry = await this.catalogs.sessions.getSession(sessionRef);
     const sessionFile = await this.resolveSessionFilePath(sessionRef, sessionEntry);
     if (!sessionFile) {
@@ -795,7 +818,7 @@ export class SessionSupervisor {
     }
 
     const sessionManager = SessionManager.open(sessionFile);
-    return transcriptFromSession(sessionManager, sessionEntry?.updatedAt);
+    return transcriptFromSession(sessionManager, sessionEntry?.updatedAt, openQuestionIds);
   }
 
   private async resolveSessionFilePath(
@@ -2678,6 +2701,9 @@ export class SessionSupervisor {
       }
 
       const requestId = crypto.randomUUID();
+      const request = createRequest(requestId);
+      const question = questionOf(request);
+      const recorder = question ? this.questionRecorder(record, requestId, question) : undefined;
       return new Promise((resolve, reject) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -2695,6 +2721,7 @@ export class SessionSupervisor {
           // pi closed the dialog itself (MCP sign-in aborts its "paste the URL" input once the
           // browser callback arrives), so the host has to take it down too.
           this.emitHostUiRequest(record, { kind: "dismiss", requestId });
+          recorder?.closed({ type: "closed" });
         };
 
         opts?.signal?.addEventListener("abort", onAbort, { once: true });
@@ -2704,6 +2731,7 @@ export class SessionSupervisor {
           timeoutId = setTimeout(() => {
             cleanup();
             resolve(defaultValue);
+            recorder?.closed({ type: "closed" });
           }, timeoutMs);
         }
 
@@ -2711,11 +2739,13 @@ export class SessionSupervisor {
           resolve: (response) => {
             cleanup();
             resolve(parseResponse(response));
+            recorder?.closed(questionOutcome(response));
           },
           reject,
         });
 
-        this.emitHostUiRequest(record, createRequest(requestId));
+        this.emitHostUiRequest(record, request);
+        recorder?.asked();
       });
     };
 
@@ -2731,6 +2761,9 @@ export class SessionSupervisor {
             options,
             ...((opts as { readonly quickAnswer?: unknown } | undefined)?.quickAnswer === true
               ? { quickAnswer: true }
+              : {}),
+            ...((opts as { askUser?: unknown } | undefined)?.askUser === true
+              ? { askUser: true }
               : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
@@ -2937,6 +2970,80 @@ export class SessionSupervisor {
       return;
     }
     await emitModelSelect.call(session, model, previousModel, "set");
+  }
+
+  /**
+   * Writes a question's record: the answer always settles first, and a failed write is only
+   * logged, so it can never block the answer.
+   */
+  private questionRecorder(
+    record: ManagedSessionRecord,
+    requestId: string,
+    question: QuestionRecordQuestion,
+  ): { asked(): void; closed(outcome: QuestionRecordOutcome): void } {
+    const manager = this.requireSession(record).sessionManager;
+    let askedAt = nowIso();
+    let recorded = false;
+    return {
+      asked: () => {
+        try {
+          askedAt =
+            this.recordQuestion(record, manager, requestId, question, askedAt, undefined) ??
+            askedAt;
+          recorded = true;
+        } catch (error) {
+          console.warn("[pi-sdk-driver] question record failed:", error);
+        }
+      },
+      closed: (outcome) => {
+        if (!recorded) return;
+        try {
+          this.recordQuestion(record, manager, requestId, question, askedAt, outcome);
+        } catch (error) {
+          console.warn("[pi-sdk-driver] question record failed:", error);
+        }
+      },
+    };
+  }
+
+  /** Writes one half of a question's record to the session that asked, and shows it live. */
+  private recordQuestion(
+    record: ManagedSessionRecord,
+    manager: SessionManager,
+    requestId: string,
+    question: QuestionRecordQuestion,
+    askedAt: string,
+    outcome: QuestionRecordOutcome | undefined,
+  ): string | undefined {
+    if (record.closed) return undefined;
+    const entryId = manager.appendCustomEntry(
+      QUESTION_RECORD_CUSTOM_TYPE,
+      outcome ? { requestId, outcome } : { requestId, question },
+    );
+    void this.catalogs.sessions
+      .setQuestionOpen(record.ref, requestId, outcome === undefined)
+      .catch((error: unknown) => console.warn("[pi-sdk-driver] question mark failed:", error));
+    // The asked entry's own time is the item's place in the transcript, live and reloaded.
+    const entryTime = outcome ? undefined : manager.getEntry(entryId)?.timestamp;
+    const createdAt = entryTime ?? askedAt;
+    if (record.session?.sessionManager !== manager) return entryTime;
+    this.queueDriverEvents(record, [
+      {
+        type: "transcriptItemAppended",
+        sessionRef: record.ref,
+        timestamp: nowIso(),
+        item: {
+          kind: "question",
+          id: `question:${requestId}`,
+          requestId,
+          createdAt,
+          question,
+          ...(outcome ? { outcome } : {}),
+        },
+        ...(record.runningRunId ? { runId: record.runningRunId } : {}),
+      },
+    ]);
+    return entryTime;
   }
 
   private emitHostUiRequest(

@@ -3,10 +3,10 @@ id: TASK-283
 title: >-
   Project actions: run a repo's scripts without an agent, shown as run rows
   under the project in the sidebar
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T20:29:14Z'
-updated_date: '2026-12-09T21:06:40Z'
+updated_date: '2026-12-10T04:54:32Z'
 labels:
   - desktop
   - ux
@@ -127,13 +127,13 @@ Two kinds of run must both work:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The project header in the sidebar shows a Run button next to + and ...; its menu lists the primary checkout's package.json scripts (root and workspace packages) and Makefile targets, with search, and pinned scripts first
-- [ ] #2 Choosing a script in the menu starts it in the primary checkout's root folder with no git command run, and a run row appears nested under that project
-- [ ] #3 A run row shows the script name, checkout branch, state (running, succeeded, failed, stopped) and elapsed time or age; selecting it opens a main-area run view that streams the output with colours
-- [ ] #4 Stop, from the menu, the run row or the run view, ends the whole process group of the run (SIGTERM, then SIGKILL after 5 s) and the run shows as stopped
-- [ ] #5 A run keeps running when the window is closed or an agent runtime process restarts or crashes; quitting pi-gui with active runs asks first and then stops them
-- [ ] #6 When a run ends, a desktop notification reports success or the exit code, and the run's output and result are still shown after an app restart
-- [ ] #7 A script that is already active in the same checkout cannot be started a second time from the menu; the menu shows Stop and Show for it instead
+- [x] #1 The project header in the sidebar shows a Run button next to + and ...; its menu lists the primary checkout's package.json scripts (root and workspace packages) and Makefile targets, with search, and pinned scripts first
+- [x] #2 Choosing a script in the menu starts it in the primary checkout's root folder with no git command run, and a run row appears nested under that project
+- [x] #3 A run row shows the script name, checkout branch, state (running, succeeded, failed, stopped) and elapsed time or age; selecting it opens a main-area run view that streams the output with colours
+- [x] #4 Stop, from the menu, the run row or the run view, ends the whole process group of the run (SIGTERM, then SIGKILL after 5 s) and the run shows as stopped
+- [x] #5 A run keeps running when the window is closed or an agent runtime process restarts or crashes; quitting pi-gui with active runs asks first and then stops them
+- [x] #6 When a run ends, a desktop notification reports success or the exit code, and the run's output and result are still shown after an app restart
+- [x] #7 A script that is already active in the same checkout cannot be started a second time from the menu; the menu shows Stop and Show for it instead
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -141,3 +141,9 @@ Two kinds of run must both work:
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-09: the user cut TASK-283 to an MVP. Acceptance criterion 8 (view type) and these UX spec items moved to TASK-288: view types, progress bar, run view buttons other than Stop (open address, copy, open folder, jump to end), Run again, the always-visible Run button with the active count, yarn/bun and the `workspaces` field, opening the run from the notification, and the owning-thread field. Scripts in direct subfolders (the ~/Projects/prototypes layout) are skipped for now. OpenSpec change: project-actions.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #67 (merge commit befa4f14 on jk). Strict MVP: a Run button on the sidebar project header lists the primary checkout's package.json scripts (root and pnpm workspace packages) and Makefile targets, with search and pins. Runs are owned by Electron main and have rows in the sidebar, a run view with coloured output, and Stop (SIGTERM to the process group, SIGKILL after 5 s). They survive window close and runtime crashes. Quit asks first. A notification reports how a run ended, and runs are kept after a restart in bounded storage. pi-gui runs no git command for a run. OpenSpec capability: openspec/specs/project-runs. Follow-ups: TASK-284 (worktree runs), TASK-285 (orphans and removed projects), TASK-286 (Time grouping entry point), TASK-287 (Windows check), TASK-288 (post-MVP extras), TASK-289 (flaky sidebar-hierarchy test).
+<!-- SECTION:FINAL_SUMMARY:END -->

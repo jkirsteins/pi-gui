@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -25,6 +25,13 @@ import {
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
+import {
+  designChanges,
+  readSpecTexts,
+  restoreApprovedCopy,
+  saveApprovedCopy,
+  snapshotChange,
+} from "../src/design-changes.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
@@ -39,11 +46,18 @@ import {
   monitorEntry,
   pushedState,
   planToBuild,
+  reviewClear,
   reviewEntry,
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
 import { editAllowed, isChangeSpec } from "../src/guard.ts";
+import {
+  cardBody,
+  PULL_REQUESTS_EVENT,
+  pushedPullRequests,
+  type PullRequestLink,
+} from "../src/card-body.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
   createDecision,
@@ -98,6 +112,7 @@ function loadAssets(root: string): Assets {
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
+const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
@@ -121,6 +136,9 @@ export interface LifecycleOptions {
 function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: {} };
 }
+
+/** Longest `summary` set_stage stores, counted after trimming. */
+const SUMMARY_LIMIT = 800;
 
 function gateText(title: string, gate: GateResult): string {
   return gate.ok
@@ -174,8 +192,24 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       'Kind of the task a new thread starts: "plan", or anything else for a Spec task. Set by pi-gui.',
     type: "string",
   });
+  pi.registerFlag(WORKFLOW_LEAD_FLAG, {
+    description:
+      "Session id of the epic workflow thread whose subtask this lead runs. Set by pi-gui.",
+    type: "string",
+  });
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
+  /** The workflow thread's session id when this thread leads a workflow subtask, else undefined. */
+  const workflowThread = (): string | undefined => {
+    const value = pi.getFlag(WORKFLOW_LEAD_FLAG);
+    return typeof value === "string" &&
+      value.trim() !== "" &&
+      assignment.kind === "role" &&
+      assignment.role === "lead"
+      ? value.trim()
+      : undefined;
+  };
+  const workflowLead = () => workflowThread() !== undefined;
   let announced = false;
   let backlogRegistered = false;
   /** The open merge card, aborted when a new run starts. */
@@ -337,7 +371,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
    * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
    * until the card is answered. "Merge" starts a turn with a visible `merge-approved` message.
    */
-  function offerMerge(ctx: ExtensionContext, number: number): void {
+  function offerMerge(ctx: ExtensionContext, number: number, body: string): void {
+    const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
     const options: ExtensionUIDialogOptions & { quickAnswer: true } = {
@@ -345,7 +380,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       quickAnswer: true,
     };
     void ctx.ui
-      .select(`PR #${number} is ready. Merge it?`, ["Merge", "Not yet"], options)
+      .select(body ? questionTitle(heading, body) : heading, ["Merge", "Not yet"], options)
       .then(
         (choice) => {
           if (mergeCard === card) mergeCard = undefined;
@@ -366,7 +401,16 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       );
   }
 
+  // The app pushes the thread's pull requests; the cards link the task's one.
+  let pushedPrs: PullRequestLink[] = [];
+  let ownSessionId: string | undefined;
+  pi.events.on(PULL_REQUESTS_EVENT, (data) => {
+    const list = ownSessionId ? pushedPullRequests(data, ownSessionId) : undefined;
+    if (list) pushedPrs = list;
+  });
+
   pi.on("session_start", async (_event, ctx) => {
+    ownSessionId = ctx.sessionManager.getSessionId();
     place = await locate(ctx);
     restoreAssignment(ctx);
     firstRunDone = ctx.sessionManager
@@ -390,8 +434,27 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       nodeExec,
     );
     if (pi.getSessionName() !== name) pi.setSessionName(name);
-    if (ready && number !== undefined && ctx.hasUI && !mergeCard && run === runs) {
-      offerMerge(ctx, number);
+    const root = place.checkout.root;
+    const latest = readState(root);
+    if (!ready && latest?.autoMergeSent !== undefined) {
+      const { autoMergeSent: _sent, ...rest } = latest;
+      writeState(root, rest);
+    }
+    if (!ready || number === undefined || run !== runs) return;
+    if (workflowLead()) {
+      if (latest && latest.autoMergeSent !== number && reviewClear(root).ok) {
+        writeState(root, { ...latest, autoMergeSent: number });
+        pi.sendMessage(
+          {
+            customType: "merge-approved",
+            content: `The epic workflow merges this task's pull request on the user's standing approval. PR #${number} is open and ready, has no conflicts, every check passed, and the review log has no open blocking finding. Merge it now.`,
+            display: true,
+          },
+          { triggerTurn: true },
+        );
+      }
+    } else if (ctx.hasUI && !mergeCard) {
+      offerMerge(ctx, number, cardBody(pushedPrs, (latest ?? state).summary, number));
     }
   });
 
@@ -563,7 +626,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       const state = stateOf(place);
       add("always");
       if (assignment.kind === "role") add(assignment.role);
+      if (workflowLead()) add("workflow-lead");
       add(backlogPrompt);
+      if (place.hasBacklog && assignment.kind === "role" && assignment.role === "lead")
+        add("lead-backlog");
       const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
       sections.push(
         [
@@ -577,6 +643,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           `- Worktree: ${place.checkout.root}`,
           `- Primary checkout: ${place.checkout.primary}`,
           workersLine(place.checkout.root),
+          ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
           place.base
             ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
             : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
@@ -626,6 +693,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       active: place.active,
       assignment,
       state,
+      workflowLead: workflowLead(),
       cardOpen: archiveCardOpen,
     });
     if (!offer) return;
@@ -633,8 +701,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
     const archiveOptions: ExtensionUIDialogOptions & { quickAnswer: true } = { quickAnswer: true };
+    const body = cardBody(pushedPrs, state.summary);
     void ctx.ui
-      .select(ARCHIVE_QUESTION, [ARCHIVE_OPTION, KEEP_OPTION], archiveOptions)
+      .select(
+        body ? questionTitle(ARCHIVE_QUESTION, body) : ARCHIVE_QUESTION,
+        [ARCHIVE_OPTION, KEEP_OPTION],
+        archiveOptions,
+      )
       .then((answer) => {
         if (answer === ARCHIVE_OPTION) {
           pi.events.emit("pi-gui:archive-task", { sessionId });
@@ -928,8 +1001,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       const labels = (options as string[]).map((option) => option.trim());
       const title = questionTitle(question as string, context as string);
       // The signal closes the card when the run is stopped.
-      const answer = await ctx.ui.select(title, labels, { signal });
-      return text(answerText(oneLine(question as string), answer));
+      const answer = await ctx.ui.select(title, labels, {
+        signal,
+        askUser: true,
+      } as ExtensionUIDialogOptions);
+      return text(
+        answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),
+      );
     },
   });
 
@@ -987,7 +1065,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         },
         reason: {
           type: "string",
-          description: "Why the task ended without merging. Required with an outcome.",
+          description:
+            "Why the task ended without merging (required with an outcome), or why an approved spec is reopened (required with stage discuss or design after the user approved the design). The user sees the second kind on the next approval card.",
+        },
+        summary: {
+          type: "string",
+          description:
+            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the archive card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
         },
       },
       required: ["stage"],
@@ -1068,7 +1152,13 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const latest = stateOf(place);
     if ((latest.kind === "plan") !== !toPlan || !beforeBuild(latest.stage))
       return text("The task changed while the card was open. The task state is unchanged.");
-    const { change: _change, approvedSpec: _spec, kind: _kind, ...kept } = latest;
+    const {
+      change: _change,
+      approvedSpec: _spec,
+      reworkReason: _reason,
+      kind: _kind,
+      ...kept
+    } = latest;
     writeState(root, toPlan ? { ...kept, kind: "plan" } : kept);
     const designer = readWorkers(root).designer;
     const reuse = designer
@@ -1093,6 +1183,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       backlog_task?: unknown;
       outcome?: unknown;
       reason?: unknown;
+      summary?: unknown;
     };
     if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
     const target = input.stage;
@@ -1123,6 +1214,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     };
     if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
 
+    const summary = typeof input.summary === "string" ? input.summary.trim() : "";
+    const entering = (target === "monitor" || target === "done") && target !== current.stage;
+    if (entering && !summary)
+      return text(
+        `Stage "${target}" needs a "summary": what was achieved, the backlog task and the backlog changes. The task state is unchanged.`,
+      );
+    if (summary.length > SUMMARY_LIMIT)
+      return text(
+        `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
+      );
+    if (summary) next.summary = summary;
+
     const closing = input.outcome !== undefined;
     let endingReason: string | undefined;
     if (closing) {
@@ -1136,11 +1239,26 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
       next.outcome = input.outcome;
+      next.reason = reason;
       endingReason = reason;
     } else {
       const skip = transitionError(current.stage, target);
       if (skip) return text(skip);
       delete next.outcome;
+      delete next.reason;
+    }
+
+    if (
+      !closing &&
+      (target === "discuss" || target === "design") &&
+      current.approvedSpec !== undefined
+    ) {
+      const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+      if (!reason)
+        return text(
+          `The user approved this spec. Going back to ${target} needs a "reason": why the approved spec must change. The user sees it on the next approval card. The task state is unchanged.`,
+        );
+      next.reworkReason = reason;
     }
 
     // A finished task with an outcome needs the merged gate to become a merged one.
@@ -1148,6 +1266,8 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     const forward =
       reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
     const report: string[] = [];
+    let approvedChange: string | undefined;
+    let approvedTexts: Map<string, string> | undefined;
     if (forward) {
       const gate = await scriptGate(place, target, next);
       if (gate) {
@@ -1167,33 +1287,47 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
           );
         report.push("The user approved the plan.");
       } else if (target === "build" && next.change) {
-        const dir = changeDir(root, next.change);
-        // Fingerprinted before the checks, so what the user approves is exactly what was checked.
-        const fingerprint = specFingerprint(root, next.change);
-        const verdict = await gateAgent(ctx, "design", readTree(dir, root));
-        report.push(verdictText("Independent design check", verdict));
-        if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
-        // The signal closes the card when the run is stopped. pi passes the options through to
-        // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
-        const options: ExtensionUIDialogOptions & { tabs: unknown } = {
-          signal,
-          tabs: designTabs(dir),
-        };
-        const approved = await ctx.ui.confirm(
-          `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
-          designSummary(dir, next.change),
-          options,
-        );
-        if (!approved)
-          return text(
-            `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+        // One reading of the change feeds the fingerprint, the design check, the card and the
+        // saved copy, so what the user approves is exactly what was checked and what is kept.
+        const snapshot = snapshotChange(root, next.change);
+        const shownDir = changeDir(snapshot, next.change);
+        try {
+          const fingerprint = specFingerprint(snapshot, next.change);
+          const shown = readSpecTexts(snapshot, next.change);
+          const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot));
+          report.push(verdictText("Independent design check", verdict));
+          if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+          // The signal closes the card when the run is stopped. pi passes the options through to
+          // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
+          const changes = designChanges(root, next.change, next.reworkReason, shownDir);
+          const tabs = designTabs(shownDir);
+          const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+            signal,
+            tabs: changes ? [changes.tab, ...tabs] : tabs,
+          };
+          const approved = await ctx.ui.confirm(
+            changes
+              ? `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName} (changed since approval)`
+              : `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
+            changes ? changes.message : designSummary(shownDir, next.change),
+            options,
           );
-        if (specFingerprint(root, next.change) !== fingerprint)
-          return text(
-            `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
-          );
-        next.approvedSpec = fingerprint;
-        report.push("The user approved the design.");
+          if (!approved)
+            return text(
+              `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
+            );
+          if (!sameTexts(readSpecTexts(root, next.change), shown))
+            return text(
+              `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
+            );
+          next.approvedSpec = fingerprint;
+          delete next.reworkReason;
+          approvedChange = next.change;
+          approvedTexts = shown;
+          report.push("The user approved the design.");
+        } finally {
+          rmSync(snapshot, { recursive: true, force: true });
+        }
       }
       if (target === "pr" && next.kind !== "plan" && next.change) {
         const diff = await nodeExec(
@@ -1228,7 +1362,35 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       return text(
         `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
       );
-    writeState(root, { ...next, stage: target });
+    if (approvedChange) {
+      try {
+        saveApprovedCopy(root, approvedChange, approvedTexts);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return text(
+          `${report.join("\n")}\nThe approved copy of the specs could not be saved: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
+        );
+      }
+    }
+    try {
+      writeState(root, { ...next, stage: target });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      let restored = "";
+      if (approvedChange) {
+        try {
+          restoreApprovedCopy(root);
+          restored = " The earlier approved copy was put back.";
+        } catch (restoreError) {
+          const restoreMessage =
+            restoreError instanceof Error ? restoreError.message : String(restoreError);
+          restored = ` The earlier approved copy could not be put back: ${restoreMessage}.`;
+        }
+      }
+      return text(
+        `${report.join("\n")}\nThe task state could not be written: ${message}.${restored} Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
+      );
+    }
     nameLead(place);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
@@ -1240,6 +1402,10 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     }
     return text(report.join("\n"));
   }
+}
+
+function sameTexts(a: Map<string, string>, b: Map<string, string>): boolean {
+  return JSON.stringify([...a]) === JSON.stringify([...b]);
 }
 
 /** Creates the lifecycle extension reading its prompts and roles table from `root`. */

@@ -166,6 +166,15 @@ export function useTimelineViewport({
       ? Math.max(0, totalHeight - current.height)
       : (resolveAnchor(layout, position.anchor) ?? 0);
   const placements = searchMode ? layout : visibleRows(layout, target, current.height || 800);
+  // The layout effect below re-runs on every render because `placements` is new each time, so
+  // the timeline gets its own array: the same rows in the same order keep the same array.
+  const placementsRef = useRef(placements);
+  const shownPlacements =
+    placementsRef.current.length === placements.length &&
+    placementsRef.current.every((row, index) => row === placements[index])
+      ? placementsRef.current
+      : placements;
+  placementsRef.current = shownPlacements;
   const placedFromEstimates = placements.some((row) => !current.heights.has(row.item.id));
 
   useLayoutEffect(() => {
@@ -437,7 +446,7 @@ export function useTimelineViewport({
   );
   return {
     totalHeight,
-    visibleRows: placements,
+    visibleRows: shownPlacements,
     layoutGeneration: current.generation,
     showJumpToLatest,
     attachPane,

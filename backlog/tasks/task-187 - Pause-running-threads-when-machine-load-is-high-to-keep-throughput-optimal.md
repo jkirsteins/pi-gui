@@ -1,10 +1,10 @@
 ---
 id: TASK-187
 title: Pause running threads when machine load is high to keep throughput optimal
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T23:31:26Z'
-updated_date: '2026-12-07T11:06:28Z'
+updated_date: '2026-12-10T16:50:49Z'
 labels:
   - scheduling
   - performance
@@ -58,4 +58,6 @@ Open questions for whoever picks this up:
 - Load signal: count the descendant processes pi-gui started (tool children), not only pi's own processes, plus system load from outside pi-gui as the description already says.
 - UI rule from the user: 'blocked' means freeze (never acceptable) or wait (acceptable only with a visible indicator such as 'Waiting for a free slot' or 'Paused - high load'). Never leave a queued or paused thread looking idle.
 - Checks: no wall-clock or real-load thresholds, since they flake under exactly the load this task handles. Inject the load signal and the slot count through a test hook, and assert queue, pause and resume states deterministically.
+
+2026-12-10: picked up by the TASK-281 epic workflow as OpenSpec change `turn-slots-and-load-pause`. User decisions: a message the user sends from the composer (and a manual 'resume anyway') always starts at once, even over the cap, but its turn counts toward the cap. Defaults: turn cap on at 5; load pause shipped but off by default (when turned on: pause above 2.0 load per core, resume after 60 s below 1.5 per core). Memory pressure left out of this version.
 <!-- SECTION:NOTES:END -->

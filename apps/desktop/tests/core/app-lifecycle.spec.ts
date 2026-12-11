@@ -108,3 +108,39 @@ test.describe("macOS last-window lifecycle", () => {
     });
   }
 });
+
+test.describe("macOS dock icon", () => {
+  test.skip(process.platform !== "darwin", "The Dock only exists on macOS.");
+
+  test("hides the dock icon in background test mode", async () => {
+    test.setTimeout(30_000);
+    const harness = await launchLifecycleApp("background");
+    try {
+      const state = await harness.electronApp.evaluate(({ app }) => ({
+        atReady: (
+          globalThis as { __PI_APP_TEST_HOOKS?: { dockVisibleAtReady(): boolean | undefined } }
+        ).__PI_APP_TEST_HOOKS?.dockVisibleAtReady(),
+        now: app.dock?.isVisible(),
+      }));
+      expect(state).toEqual({ atReady: false, now: false });
+    } finally {
+      await quitDesktop(harness);
+    }
+  });
+
+  for (const { label, value } of [
+    { label: "foreground", value: "foreground" },
+    { label: "unset", value: undefined },
+    { label: "invalid", value: "unsupported" },
+  ] as const) {
+    test(`keeps the dock icon when PI_APP_TEST_MODE is ${label}`, async () => {
+      test.setTimeout(30_000);
+      const harness = await launchLifecycleApp(value);
+      try {
+        expect(await harness.electronApp.evaluate(({ app }) => app.dock?.isVisible())).toBe(true);
+      } finally {
+        await quitDesktop(harness);
+      }
+    });
+  }
+});

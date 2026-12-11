@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 const dir = new URL("../prompts/", import.meta.url);
@@ -220,7 +221,10 @@ test("the lead picks one of three endings and moves to done without asking", asy
   assert.match(lead, /never to get past a failing gate/);
   const tools = new Map<string, { description: string; parameters: any }>();
   const fakePi = new Proxy(
-    { registerTool: (tool: any) => tools.set(tool.name, tool) },
+    {
+      registerTool: (tool: any) => tools.set(tool.name, tool),
+      events: { on: () => () => {}, emit: () => {} },
+    },
     { get: (target, key) => (key in target ? (target as any)[key] : () => undefined) },
   );
   const { default: lifecycle } = await import("../extensions/lifecycle.ts");
@@ -464,7 +468,7 @@ test("the designer checks each review finding and writes a decision-complete fix
 
 test("a review fix that changes a scenario goes back through design", () => {
   hasLines(section(read("lead.md"), "Review"), [
-    '- If the designer reports that a fix changes what a scenario says (in a Plan task, what the approved plan does), the approved contract must change before any fix is built. Call `set_stage` with `stage: "design"` and tell the designer to change the contract. Send the implementer the fixes only after the user approves the changed contract with `set_stage` with `stage: "build"`. When the implementer reports, call `set_stage` with `stage: "pr"` and then `stage: "review"` before the second pass. This stays the same fix round.',
+    '- If the designer reports that a fix changes what a scenario says (in a Plan task, what the approved plan does), the approved contract must change before any fix is built. Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change; the user sees it on the next approval card. Then tell the designer to change the contract. Send the implementer the fixes only after the user approves the changed contract with `set_stage` with `stage: "build"`. When the implementer reports, call `set_stage` with `stage: "pr"` and then `stage: "review"` before the second pass. This stays the same fix round.',
   ]);
   hasLines(section(read("designer.md"), "Review findings"), [
     '- If a fix changes what a scenario says (in a Plan task, what the approved plan does), do not edit the specs. The user approved them, and from build onwards the edit guard refuses the edit. Report the scenario and its new wording. The lead takes the task back to design and asks you to change the contract. Give every new or changed scenario a "Verified by" line.',
@@ -493,4 +497,93 @@ test("the designer writes a minimum viable contract in simplified technical Engl
     "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios, and in a Plan task the plan file. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
   assert.doesNotMatch(text, /\u2014/);
+});
+
+test("the lead gives a reason when it takes an approved spec back to design", () => {
+  const review = section(read("lead.md"), "Review");
+  const lines = review
+    .split("\n")
+    .filter(
+      (line) =>
+        line.includes(
+          'Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change',
+        ) && line.includes("the user sees it on the next approval card"),
+    );
+  assert.equal(lines.length, 1);
+});
+
+test("the lead keeps the backlog in step with the task", async () => {
+  const upkeep = read("lead-backlog.md");
+  assert.equal(upkeep.split("\n")[0], "# Backlog upkeep");
+  for (const word of [
+    "task_search",
+    "backlog_task",
+    "In Progress",
+    "ask the user when you find it",
+    "Done",
+    "finalSummary",
+    "Duplicate of",
+    "commentsAppend",
+    "task_archive",
+    "read-only",
+    "same outcome",
+    "To Do",
+  ])
+    assert.ok(upkeep.includes(word), `lead-backlog.md lacks ${word}`);
+  const closedLine = upkeep
+    .split("\n")
+    .find((line) => line.startsWith("- When the task ends as `closed`"));
+  assert.ok(closedLine, "closed-ending line");
+  assert.doesNotMatch(closedLine, /\bask\b/i);
+
+  const lead = read("lead.md");
+  assert.ok(!lead.includes("\n## Backlog\n"), "lead.md has no Backlog section");
+  assert.ok(section(lead, "Review").includes("turn it into a backlog task"));
+
+  const { harness } = await import("./support/harness.ts");
+  const systemPrompt = async (role: "lead" | "implementer", backlog: boolean) => {
+    const h = harness({ role, state: { stage: "discuss" } });
+    if (backlog) {
+      mkdirSync(join(h.main, "backlog"), { recursive: true });
+      writeFileSync(join(h.main, "backlog", "config.yml"), "project_name: x\n");
+    }
+    return (await h.beforeAgentStart()).systemPrompt ?? "";
+  };
+  const hasUpkeep = (text: string) => text.split("\n").includes("# Backlog upkeep");
+  assert.ok(hasUpkeep(await systemPrompt("lead", true)), "lead with a backlog");
+  assert.ok(!hasUpkeep(await systemPrompt("lead", false)), "lead without a backlog");
+  assert.ok(!hasUpkeep(await systemPrompt("implementer", true)), "implementer with a backlog");
+});
+
+test("the lead passes a short summary at monitor and done", async () => {
+  const lead = read("lead.md");
+  assert.match(section(lead, "Review"), /`stage: "monitor"` and a `summary`/);
+  const monitor = section(lead, "Monitor");
+  for (const word of [
+    "already shows the pull request",
+    "one or two sentences",
+    "the backlog task",
+    "No backlog changes.",
+    "800 characters",
+    "another `set_stage` call",
+  ])
+    assert.ok(monitor.includes(word), `Monitor lacks ${word}`);
+  assert.doesNotMatch(monitor, /The card already shows the task name/);
+  assert.match(monitor, /`stage: "done"`[^\n]*a `summary`/);
+  const ending = section(lead, "Ending without merging");
+  assert.match(ending, /outcome: "completed"[^\n]*a `summary`/);
+  assert.match(ending, /outcome: "closed"[^\n]*a `summary`/);
+  const tools = new Map<string, { parameters: any }>();
+  const fakePi = new Proxy(
+    {
+      registerTool: (tool: any) => tools.set(tool.name, tool),
+      events: { on: () => () => {}, emit: () => {} },
+    },
+    { get: (target, key) => (key in target ? (target as any)[key] : () => undefined) },
+  );
+  const { default: lifecycle } = await import("../extensions/lifecycle.ts");
+  lifecycle(fakePi as never);
+  const description = tools.get("set_stage")?.parameters.properties.summary?.description ?? "";
+  for (const word of ["monitor", "done", "800"])
+    assert.ok(description.includes(word), `summary description lacks ${word}`);
 });

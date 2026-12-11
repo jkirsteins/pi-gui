@@ -1,0 +1,55 @@
+import { expect, test } from "@playwright/test";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { WorkflowView } from "../../contracts/workflows";
+import { createWorkflowRuntimeExtension } from "../../electron/workflows/workflow-runtime";
+
+type Handler = (
+  event: { systemPrompt: string },
+  ctx: ExtensionContext,
+) => Promise<{ systemPrompt?: string } | undefined>;
+
+test("the workflow agent instructions load only in workflow threads", async () => {
+  const handlers = new Map<string, Handler>();
+  const pi = {
+    on: (name: string, handler: Handler) => handlers.set(name, handler),
+    registerTool: () => undefined,
+    sendMessage: () => undefined,
+  };
+  let calls = 0;
+  const workflow = {
+    id: "w",
+    workspaceId: "ws",
+    sessionId: "wf",
+    parentTask: "TASK-1",
+    parentTitle: "Epic",
+    concurrency: 3,
+    nodes: [],
+  } as WorkflowView;
+  await createWorkflowRuntimeExtension({
+    callerOf: () => ({ workspaceId: "ws", sessionId: "wf" }),
+    workflowOf: () => (calls++ === 0 ? workflow : null),
+    loadBacklog: async () => {
+      throw new Error("unused");
+    },
+    changeWorkflow: async () => ({ saved: false, reason: "unused" }),
+    answerQuestion: async () => ({ answered: false, reason: "unused" }),
+    approve: async () => true,
+  })(pi as unknown as ExtensionAPI);
+
+  const handler = handlers.get("before_agent_start")!;
+  const first = await handler({ systemPrompt: "BASE" }, {} as ExtensionContext);
+  expect(first?.systemPrompt?.startsWith("BASE")).toBe(true);
+  for (const text of [
+    "You run an epic workflow",
+    "TASK-1",
+    "backlog task",
+    "acceptance criteria",
+    "small pull request",
+    "ask_user",
+    "answer_subtask_question",
+  ])
+    expect(first?.systemPrompt, text).toContain(text);
+
+  const second = await handler({ systemPrompt: "BASE" }, {} as ExtensionContext);
+  expect(second).toBeUndefined();
+});

@@ -7,15 +7,44 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
-import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
+import type { AnswerResult } from "./app-store-workflows";
+import { workflowAgentInstructions } from "./workflow-agent-prompt";
+import {
+  changePlan,
+  hasCycle,
+  type PlanChange,
+  type PlanChangeResult,
+  type PlanEdge,
+  type WorkflowNode,
+  type WorkflowRecord,
+  type WorkflowView,
+} from "../../contracts/workflows";
 
 export const proposeEpicPlanToolName = "propose_epic_plan";
+export const updateEpicPlanToolName = "update_epic_plan";
+export const answerSubtaskQuestionToolName = "answer_subtask_question";
 const DEFAULT_CONCURRENCY = 3;
 
 /** What main answers: the caller is the calling thread's ref, `ctx` is the tool's own context. */
 export interface WorkflowRuntimeBridge {
   readonly loadBacklog: (caller: SessionRef, ctx: ExtensionContext) => Promise<BacklogTaskList>;
-  readonly hasWorkflow: (caller: SessionRef, ctx: ExtensionContext) => boolean | Promise<boolean>;
+  /** The workflow the caller's thread runs, or null. */
+  readonly workflowOf: (
+    caller: SessionRef,
+    ctx: ExtensionContext,
+  ) => WorkflowView | null | Promise<WorkflowView | null>;
+  /** Checks the change again against the saved workflow and saves it in one step. */
+  readonly changeWorkflow: (
+    caller: SessionRef,
+    change: PlanChange,
+    ctx: ExtensionContext,
+  ) => Promise<PlanChangeResult>;
+  /** Answers an open ask_user question of a lead of the caller's workflow. */
+  readonly answerQuestion: (
+    caller: SessionRef,
+    input: { questionId: string; answer: string },
+    ctx: ExtensionContext,
+  ) => Promise<AnswerResult>;
   /** Saves the approved workflow; the caller's thread becomes its workflow thread. */
   readonly approve: (
     caller: SessionRef,
@@ -26,11 +55,6 @@ export interface WorkflowRuntimeBridge {
 
 export interface WorkflowToolDeps extends WorkflowRuntimeBridge {
   readonly callerOf: (ctx: ExtensionContext) => SessionRef | undefined;
-}
-
-interface PlanEdge {
-  readonly task: string;
-  readonly waitsOn: string;
 }
 
 function reply(text: string) {
@@ -49,20 +73,10 @@ function parseEdges(value: unknown): PlanEdge[] | string {
   return edges;
 }
 
-function hasCycle(ids: readonly string[], edges: readonly PlanEdge[]): boolean {
-  const state = new Map<string, "open" | "done">();
-  const visit = (id: string): boolean => {
-    if (state.get(id) === "done") return false;
-    if (state.get(id) === "open") return true;
-    state.set(id, "open");
-    const cyclic = edges.filter((edge) => edge.task === id).some((edge) => visit(edge.waitsOn));
-    state.set(id, "done");
-    return cyclic;
-  };
-  return ids.some(visit);
-}
-
-function cardMessage(concurrency: number, nodes: readonly WorkflowNode[]): string {
+function cardMessage(
+  concurrency: number,
+  nodes: readonly Pick<WorkflowNode, "taskId" | "title" | "status" | "waitsOn">[],
+): string {
   const open = nodes.filter((node) => node.status !== "merged");
   const done = nodes.filter((node) => node.status === "merged");
   // Titles are free text, so they stay out of the table: only IDs go in cells.
@@ -115,7 +129,8 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const caller = deps.callerOf(ctx);
       if (!caller) return reply("This thread cannot start a workflow.");
-      if (await deps.hasWorkflow(caller, ctx)) return reply("This thread already runs a workflow.");
+      if ((await deps.workflowOf(caller, ctx)) !== null)
+        return reply("This thread already runs a workflow. Use update_epic_plan to change it.");
       const input = (params ?? {}) as Record<string, unknown>;
       const parentTask = typeof input.parent_task === "string" ? input.parent_task.trim() : "";
       const concurrency = input.concurrency ?? DEFAULT_CONCURRENCY;
@@ -174,7 +189,10 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
         },
         ctx,
       );
-      if (!stored) return reply("This thread already runs a workflow. Nothing was stored.");
+      if (!stored)
+        return reply(
+          "This thread already runs a workflow. Nothing was stored. Use update_epic_plan to change it.",
+        );
       return reply(
         `The user approved the plan. This thread is now the workflow thread of ${parent.id}; pi-gui starts the leads and shows the board. Tell the user and end your turn.`,
       );
@@ -182,6 +200,189 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
   };
 }
 
+function parseIds(value: unknown, name: string): string[] | string {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string"))
+    return `${name} must be a list of subtask IDs. Nothing was changed.`;
+  return (value as string[]).map((entry) => entry.trim());
+}
+
+export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition<any, object> {
+  return {
+    name: updateEpicPlanToolName,
+    label: "Update epic plan",
+    description:
+      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state.",
+    promptSnippet:
+      "update_epic_plan: change this thread's epic workflow after the user decided how.",
+    parameters: {
+      type: "object",
+      properties: {
+        satisfied: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Failed subtasks to count as done, so the subtasks waiting on them may start.",
+        },
+        drop: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Waiting subtasks to remove from the workflow. Subtasks waiting on them stop waiting on them.",
+        },
+        edges: {
+          type: "array",
+          description:
+            "The full new list of dependencies of the subtasks that have not started. Leave it out to keep the current ones.",
+          items: {
+            type: "object",
+            properties: {
+              task: { type: "string", description: "The subtask that waits." },
+              waits_on: { type: "string", description: "The subtask it waits for." },
+            },
+            required: ["task", "waits_on"],
+          },
+        },
+      },
+    },
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const caller = deps.callerOf(ctx);
+      if (!caller) return reply("This thread cannot change a workflow.");
+      const workflow = await deps.workflowOf(caller, ctx);
+      if (!workflow)
+        return reply("This thread runs no workflow. Use propose_epic_plan to start one.");
+      const input = (params ?? {}) as Record<string, unknown>;
+      const satisfied = parseIds(input.satisfied, "satisfied");
+      if (typeof satisfied === "string") return reply(satisfied);
+      const drop = parseIds(input.drop, "drop");
+      if (typeof drop === "string") return reply(drop);
+      let edges: PlanEdge[] | undefined;
+      if (input.edges !== undefined) {
+        const parsed = parseEdges(input.edges);
+        if (typeof parsed === "string") return reply(`${parsed} Nothing was changed.`);
+        edges = parsed;
+      }
+      const seen = Object.fromEntries(workflow.nodes.map((node) => [node.taskId, node.status]));
+      const change: PlanChange = { satisfied, drop, seen, ...(edges ? { edges } : {}) };
+      const nodes = changePlan(workflow.nodes, change);
+      if (typeof nodes === "string") return reply(`${nodes} Nothing was changed.`);
+      const list = (ids: readonly string[]) => ids.join(", ") || "-";
+      const approved = await ctx.ui.confirm(
+        `Change the ${workflow.parentTask} workflow?`,
+        [
+          cardMessage(workflow.concurrency, nodes),
+          "",
+          `Count as done: ${list(satisfied)}.`,
+          `Drop: ${list(drop)}.`,
+        ].join("\n"),
+        { signal },
+      );
+      if (!approved)
+        return reply(
+          "The user did not approve the change. Nothing was changed. If a reply from them follows as a message, act on it. Otherwise ask what to change.",
+        );
+      const result = await deps.changeWorkflow(caller, change, ctx);
+      if (!result.saved)
+        return reply(
+          `${result.reason} The workflow changed while the card was open. Nothing was changed. Look at the board and ask the user again.`,
+        );
+      return reply(
+        "The user approved the change. pi-gui starts the subtasks that may start now. Tell the user and end your turn.",
+      );
+    },
+  };
+}
+
+const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+
+export function answerRecord(
+  result: { taskId: string; title: string; question: string },
+  answer: string,
+  decidedBy: "workflow" | "user",
+  reason: string,
+): string {
+  return [
+    `Answered a question from ${result.taskId} (${result.title}): ${result.question}`,
+    `Answer: ${answer}`,
+    `Decided by: ${decidedBy === "workflow" ? "the workflow agent" : "the user"}`,
+    `Reason: ${oneLine(reason)}`,
+  ].join("\n");
+}
+
+export function createAnswerSubtaskQuestionTool(
+  deps: WorkflowToolDeps,
+  record: (text: string) => void,
+): ToolDefinition<any, object> {
+  return {
+    name: answerSubtaskQuestionToolName,
+    label: "Answer subtask question",
+    description:
+      "Answer a question that a subtask lead of the epic workflow this thread runs asked with ask_user. pi-gui sends each such question to this thread as a message with its question id. Answer it yourself only when the epic and what you know make the answer clear. Otherwise ask the user with ask_user first and pass on their answer. Every answer is shown in this thread with your reason. Design approvals, plan approvals and other cards wait for the user, who answers them in this thread; this tool cannot answer them.",
+    promptSnippet:
+      "answer_subtask_question: answer a subtask lead's ask_user question, with who decided and why.",
+    parameters: {
+      type: "object",
+      properties: {
+        question_id: {
+          type: "string",
+          description: "The question id from the workflow's message.",
+        },
+        answer: {
+          type: "string",
+          description: "The answer: one of the options, or your own text.",
+        },
+        decided_by: {
+          type: "string",
+          enum: ["workflow", "user"],
+          description: "workflow when you decided, user when you pass on the user's answer.",
+        },
+        reason: { type: "string", description: "Why, in one line." },
+      },
+      required: ["question_id", "answer", "decided_by", "reason"],
+    },
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const caller = deps.callerOf(ctx);
+      if (!caller) return reply("This thread cannot answer a subtask question.");
+      const input = (params ?? {}) as Record<string, unknown>;
+      const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+      const questionId = text(input.question_id);
+      const answer = text(input.answer);
+      const reason = text(input.reason);
+      const decidedBy = input.decided_by;
+      if (!questionId || !answer || !reason || (decidedBy !== "workflow" && decidedBy !== "user"))
+        return reply(
+          "Give the question id, the answer, decided_by (workflow or user) and a one-line reason. Nothing was answered.",
+        );
+      const result = await deps.answerQuestion(caller, { questionId, answer }, ctx);
+      if (!result.answered) return reply(result.reason);
+      record(answerRecord(result, answer, decidedBy, reason));
+      return reply(`The answer went to the lead of ${result.taskId}. It is shown in this thread.`);
+    },
+  };
+}
+
 export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): ExtensionFactory {
-  return (pi: ExtensionAPI) => pi.registerTool(createProposeEpicPlanTool(deps));
+  return (pi: ExtensionAPI) => {
+    pi.registerTool(createProposeEpicPlanTool(deps));
+    pi.registerTool(createUpdateEpicPlanTool(deps));
+    pi.registerTool(
+      createAnswerSubtaskQuestionTool(deps, (text) =>
+        pi.sendMessage({ customType: "workflow-answer", content: text, display: true }),
+      ),
+    );
+    pi.on("before_agent_start", async (event, ctx) => {
+      const caller = deps.callerOf(ctx);
+      if (!caller) return undefined;
+      try {
+        const workflow = await deps.workflowOf(caller, ctx);
+        if (!workflow) return undefined;
+        return {
+          systemPrompt: `${event.systemPrompt}\n\n${workflowAgentInstructions(workflow)}`,
+        };
+      } catch (error) {
+        console.error("[workflows] could not look up the workflow of a thread", error);
+        return undefined;
+      }
+    });
+  };
 }

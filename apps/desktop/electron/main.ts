@@ -56,6 +56,7 @@ import { lifecycleRoot } from "./extensions/lifecycle-builtin";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
+import { RENDER_COUNTS_ARGUMENT } from "../contracts/render-counts";
 import { lagProbeWindowArguments, startLagProbe } from "./diagnostics/lag-probe";
 import { installLagProbeIpc } from "./diagnostics/lag-probe-ipc";
 import {
@@ -120,6 +121,8 @@ protocol.registerSchemesAsPrivileged([
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
 const appTestMode = resolveAppTestMode(process.env.PI_APP_TEST_MODE);
 const windowTestMode = appTestMode ?? "foreground";
+if (process.platform === "darwin" && appTestMode === "background") app.dock?.hide();
+let dockVisibleAtReady: boolean | undefined;
 const devReloadMarkersEnabled = process.env.PI_APP_DEV_RELOAD_MARKERS === "1";
 const TURN_CAPTURE_BACKSTOP_MS = 10_000;
 let store: DesktopAppStore;
@@ -213,6 +216,8 @@ const sidePanelFocusedWebContentsIds = new Set<number>();
 const surfaceCloseShortcutIds = new Set<number>();
 // "flushing" while quit saves drafts and the store; "done" once quit may proceed.
 let quitFlush: "idle" | "flushing" | "done" = "idle";
+// "asking" while the stop-the-runs prompt is open; "stopped" once the user chose Quit.
+let quitRuns: "idle" | "asking" | "stopping" | "stopped" = "idle";
 
 const SUPPORTED_IMAGE_TYPES = SUPPORTED_COMPOSER_IMAGE_TYPES;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
@@ -235,6 +240,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     standDownTask: async (ctx) => {
       await store.initialize();
       await store.standDownTask(sessionRefFromExtensionContext(ctx));
+    },
+    pullRequests: async (ctx) => {
+      await store.initialize();
+      return store.pullRequestsForSession(sessionRefFromExtensionContext(ctx));
     },
     archiveChildThreads: async (ctx, threadIds) => {
       await store.initialize();
@@ -546,6 +555,7 @@ function createWindow(): BrowserWindow {
       additionalArguments: [
         ...windowChromeArguments(process.platform),
         ...lagProbeWindowArguments(),
+        ...(process.env.PI_APP_TEST_RENDER_COUNTS === "1" ? [RENDER_COUNTS_ARGUMENT] : []),
       ],
     },
   });
@@ -1023,6 +1033,7 @@ app
     if (!hasSingleInstanceLock) {
       return;
     }
+    dockVisibleAtReady = app.dock?.isVisible();
     startLagProbe();
 
     // On macOS, packaged builds already render the dock icon from `icon.icns`
@@ -1163,7 +1174,10 @@ app
           if (!result.ok) throw new Error(result.message);
           return result.value;
         },
-        hasWorkflow: (caller) => store.hasWorkflow(caller),
+        workflowOf: (caller) => store.workflowOf(caller),
+        changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        answerQuestion: (caller, input) =>
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>
@@ -1216,6 +1230,13 @@ app
       },
     });
     await store.initialize();
+    store.subscribeToScriptRunOutput((chunk) => {
+      for (const window of windowOwner.allWindows()) {
+        if (canPublishToWindow(window)) {
+          window.webContents.send(desktopIpc.scriptRunOutput, chunk);
+        }
+      }
+    });
     mcpStatusOwner = new McpStatusOwner(
       {
         runMcp: (workspaceId, args, options) => store.runMcpCli(workspaceId, args, options),
@@ -1297,6 +1318,8 @@ app
           emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
             store.emitTestSessionEvents(events),
           runtimeProcesses: () => store.runtimeProcesses(),
+          scriptRunNotificationsSettled: () =>
+            notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
           sessionEventsReceived: (sessionRef: SessionRef) =>
             store.sessionEventsReceivedForTest(sessionRef),
           holdSessionEvents: () => {
@@ -1306,6 +1329,7 @@ app
           roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
           runtimeEntry: () => runtimeEntryPath,
           signInUrlsOpened: () => [...signInUrlsOpened],
+          dockVisibleAtReady: () => dockVisibleAtReady,
           notificationsMuted: (sessionId: string) =>
             notificationManager?.isMuted(sessionId) ?? silentSessionIds.has(sessionId),
           handleWindowActivation: () => {
@@ -1404,6 +1428,15 @@ app
           checkpoints,
           userDataDir: app.getPath("userData"),
           resolveCheckoutPath: (checkoutId) => store.getWorkspacePath(checkoutId),
+          isTaskCheckout: (checkoutId) =>
+            store
+              .snapshot()
+              .workspaces.some(
+                (workspace) =>
+                  workspace.id === checkoutId &&
+                  workspace.kind === "worktree" &&
+                  workspace.usesOpenSpec,
+              ),
           validateTask: (target) =>
             store
               .snapshot()
@@ -1417,6 +1450,7 @@ app
         conversation: store,
         orchestration: store,
         scheduledTasks: store,
+        scriptRuns: store,
         settings: store,
         mcp: mcpStatusOwner,
         mcpCards: store,
@@ -1520,6 +1554,11 @@ app.on("window-all-closed", () => {
   // Electron harness closes windows to end each isolated run, so let explicit
   // test-mode launches quit instead of leaving their process behind forever.
   if (process.platform !== "darwin" || appTestMode !== undefined) {
+    // Quitting may still be cancelled, so keep the services until it goes ahead.
+    if (store && quitRuns !== "stopped" && store.activeScriptRunCount() > 0) {
+      app.quit();
+      return;
+    }
     stopNotifications?.();
     stopNotifications = undefined;
     notificationManager = undefined;
@@ -1541,7 +1580,72 @@ function mcpStaleAfterMs(): number {
   return Number.isFinite(configured) && configured >= 0 ? configured : 30_000;
 }
 
+function scriptRunsQuitMessage(count: number): string {
+  return count === 1
+    ? "1 run is still running. Quit and stop it?"
+    : `${count} runs are still running. Quit and stop them?`;
+}
+
+async function askToStopScriptRuns(quittingStore: DesktopAppStore): Promise<void> {
+  const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
+  const options = {
+    type: "warning" as const,
+    message: scriptRunsQuitMessage(quittingStore.activeScriptRunCount()),
+    buttons: ["Quit", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  try {
+    const { response } = await (window
+      ? dialog.showMessageBox(window, options)
+      : dialog.showMessageBox(options));
+    if (response === 0) {
+      quitRuns = "stopping";
+      try {
+        await quittingStore.stopScriptRunsForQuit();
+      } catch (error) {
+        console.error("[main] Stopping script runs for quit failed", error);
+      }
+      quitRuns = "stopped";
+      app.quit();
+      return;
+    }
+  } catch (error) {
+    console.error("[main] The quit prompt for script runs failed", error);
+  }
+  quitRuns = "idle";
+  if (windowOwner.allWindows().length === 0) {
+    createAppWindow();
+  }
+}
+
 app.on("before-quit", (event) => {
+  if (quitRuns === "asking" || quitRuns === "stopping") {
+    event.preventDefault();
+    return;
+  }
+  if (store && quitRuns !== "stopped" && store.activeScriptRunCount() > 0) {
+    event.preventDefault();
+    quitRuns = "asking";
+    askToStopScriptRuns(store).catch((error: unknown) => {
+      console.error("[main] The quit prompt for script runs failed", error);
+    });
+    return;
+  }
+  if (store && quitRuns === "idle" && store.scriptRunGroupsStopping()) {
+    event.preventDefault();
+    quitRuns = "stopping";
+    store
+      .stopScriptRunsForQuit()
+      .catch((error: unknown) =>
+        console.error("[main] Stopping script runs for quit failed", error),
+      )
+      .finally(() => {
+        quitRuns = "stopped";
+        app.quit();
+      });
+    return;
+  }
   sharedMcpServers?.dispose();
   mcpStatusOwner?.dispose();
   stopNotifications?.();
