@@ -72,7 +72,10 @@ export function createNavigation(deps: {
   readonly selectSession: (target: WorkspaceSessionTarget) => Promise<DesktopAppState>;
   readonly selectWorkspace: (workspaceId: string) => Promise<DesktopAppState>;
 }): Navigation;
-export function useNavigation(api: PiDesktopApi | undefined, runStateAction: RunStateAction): Navigation;
+export function useNavigation(
+  api: PiDesktopApi | undefined,
+  runStateAction: RunStateAction,
+): Navigation;
 ```
 
 `createViewSwitch` and `useViewSwitch` are removed. The helper keeps one `newest: { readonly id: string } | undefined`, shared by all three. The id is `view:<view>`, `thread:<workspaceId>:<sessionId>` or `workspace:<workspaceId>`. Each call works like today's switcher: when `newest?.id` equals its id it returns at once and sends nothing. Otherwise it sets `newest` to a new object, calls `runStateAction({ key: ACTIVE_VIEW_KEY, label: "", replacePending: true, optimistic, run })`, and clears `newest` when that promise settles and `newest` is still its object. The patches are `activeViewPatch(view)`, `selectThreadPatch(target)` and `selectWorkspacePatch(workspaceId)`. `useNavigation` returns `useMemo(() => api ? createNavigation({ runStateAction, setActiveView: (v) => api.setActiveView(v), selectSession: (t) => api.selectSession(t), selectWorkspace: (id) => api.selectWorkspace(id) }) : noop navigation, [api, runStateAction])`.
