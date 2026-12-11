@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-11T22:10:13Z'
+updated_date: '2026-12-11T22:18:56Z'
 labels:
   - desktop
   - ux
@@ -40,3 +41,9 @@ To do if it shows up again: use the start-call count from the failing run to tel
 - [ ] #1 A failing New thread start always shows its error or opens the thread, never neither
 - [ ] #2 The cause of the seen case (lost click or lost error) is named, or the task is closed after it does not recur
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Seen again by the PR #85 reviewer in fix round 2 (TASK-62). The new test new-thread-start.spec.ts:175 ("startThreadFromSurface reports a rejected start as a failed start") failed once with zero start calls in main: the Start thread click completed, but main never saw the request. The cause was not found. Evidence: /tmp/pi-pr85-r2.8h5MGO. So the 'lost click' case (0 calls) has now been seen, not a lost error.
+<!-- SECTION:NOTES:END -->
