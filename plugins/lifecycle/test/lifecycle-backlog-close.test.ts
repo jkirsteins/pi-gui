@@ -54,7 +54,7 @@ async function setup(backlogTask?: string) {
     unregisterMcpServer: () => {},
     registerFlag: () => {},
     getFlag: () => undefined,
-    events: { emit: () => {} },
+    events: { on: () => () => {}, emit: () => {} },
   };
   const executed: { name: string; args: unknown }[] = [];
   const ctx = {
@@ -93,7 +93,7 @@ async function setup(backlogTask?: string) {
 test("set_stage done still ends the task when the backlog task cannot be updated", async () => {
   const t = await setup("TASK-77");
   try {
-    const reply = await t.call({ stage: "done" });
+    const reply = await t.call({ stage: "done", summary: "Merged." });
     assert.equal(readState(t.wt)?.stage, "done");
     assert.match(reply, /Stage is now done\./);
     assert.match(reply, /^Backlog task TASK-77: skipped,/m);
@@ -109,7 +109,7 @@ test("set_stage done still ends the task when the backlog task cannot be updated
 test("set_stage done with no linked backlog task calls no backlog tool", async () => {
   const t = await setup();
   try {
-    const reply = await t.call({ stage: "done" });
+    const reply = await t.call({ stage: "done", summary: "Merged." });
     assert.equal(readState(t.wt)?.stage, "done");
     assert.deepEqual(t.executed, []);
     assert.match(reply, /No backlog task is linked, so no backlog task was changed\./);
