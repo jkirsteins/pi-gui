@@ -8,6 +8,7 @@ import { planPath } from "../src/state.ts";
 import {
   buildToPr,
   designToBuild,
+  SIZE_NOTE_THRESHOLD,
   merged,
   monitorEntry,
   planToBuild,
@@ -329,4 +330,29 @@ test("any written plan passes the plan gate", () => {
   mkdirSync(join(planPath(root), ".."), { recursive: true });
   writeFileSync(planPath(root), "Delete the flaky retry helper.\n");
   assert.deepEqual(planToBuild(root), { ok: true, failures: [] });
+});
+
+function manyScenarios(n: number): string {
+  const body = Array.from(
+    { length: n },
+    (_, i) => `#### Scenario: s${i}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- s${i}\`\n`,
+  ).join("\n");
+  return `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${body}`;
+}
+
+test("design fails above the size threshold when design.md has no Size section", async () => {
+  const r = await designToBuild(worktree(manyScenarios(SIZE_NOTE_THRESHOLD + 1)), "c1", fake({}));
+  assert.equal(r.ok, false);
+  assert.equal(r.failures.length, 1);
+  assert.match(r.failures[0], new RegExp(`${SIZE_NOTE_THRESHOLD + 1} scenarios`));
+  assert.ok(r.failures[0].includes(`more than ${SIZE_NOTE_THRESHOLD}`));
+  assert.ok(r.failures[0].includes("## Size"));
+});
+
+test("design passes above the size threshold with a Size section, and at the threshold without one", async () => {
+  const above = worktree(manyScenarios(SIZE_NOTE_THRESHOLD + 1));
+  writeFileSync(join(above, "openspec/changes/c1/design.md"), "## Size\nOne change.\n");
+  assert.equal((await designToBuild(above, "c1", fake({}))).ok, true);
+  const at = worktree(manyScenarios(SIZE_NOTE_THRESHOLD));
+  assert.equal((await designToBuild(at, "c1", fake({}))).ok, true);
 });
