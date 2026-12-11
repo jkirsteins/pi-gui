@@ -2312,6 +2312,7 @@ async function wrapMainIpcChannels(
       type Control = {
         mode: "passthrough" | "reject" | "replace" | "record";
         invokeCount: number;
+        replyCount: number;
         invokeArgs: unknown[][];
         rejectCount: number;
         sentinel: string;
@@ -2350,6 +2351,7 @@ async function wrapMainIpcChannels(
           const created: Control = {
             mode: "passthrough",
             invokeCount: 0,
+            replyCount: 0,
             invokeArgs: [],
             rejectCount: 0,
             sentinel: "",
@@ -2364,38 +2366,45 @@ async function wrapMainIpcChannels(
           controls[name] = created;
           ipcMain.removeHandler(name);
           ipcMain.handle(name, async (...args) => {
-            created.invokeCount += 1;
-            created.invokeArgs.push(args.slice(1));
-            if (created.delayMs > 0) {
-              await new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, created.delayMs);
-                created.delayResolvers.push(() => {
-                  clearTimeout(timer);
-                  resolve();
+            const answer = async () => {
+              created.invokeCount += 1;
+              created.invokeArgs.push(args.slice(1));
+              if (created.delayMs > 0) {
+                await new Promise<void>((resolve) => {
+                  const timer = setTimeout(resolve, created.delayMs);
+                  created.delayResolvers.push(() => {
+                    clearTimeout(timer);
+                    resolve();
+                  });
                 });
-              });
-            }
-            if (created.cleared) {
+              }
+              if (created.cleared) {
+                return created.original(...args);
+              }
+              if (created.hold) {
+                await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
+              }
+              if (created.failWith !== undefined) {
+                created.rejectCount += 1;
+                throw new Error(created.failWith);
+              }
+              if (created.mode === "reject") {
+                created.rejectCount += 1;
+                throw new Error(created.sentinel);
+              }
+              if (created.mode === "replace") {
+                return created.replacement;
+              }
+              if (created.mode === "record") {
+                return undefined;
+              }
               return created.original(...args);
+            };
+            try {
+              return await answer();
+            } finally {
+              created.replyCount += 1;
             }
-            if (created.hold) {
-              await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
-            }
-            if (created.failWith !== undefined) {
-              created.rejectCount += 1;
-              throw new Error(created.failWith);
-            }
-            if (created.mode === "reject") {
-              created.rejectCount += 1;
-              throw new Error(created.sentinel);
-            }
-            if (created.mode === "replace") {
-              return created.replacement;
-            }
-            if (created.mode === "record") {
-              return undefined;
-            }
-            return created.original(...args);
           });
         }
         if (payload.mode !== undefined) {
@@ -2472,6 +2481,34 @@ export async function waitForMainIpcCalls(
   count: number,
 ): Promise<void> {
   await expect.poll(() => readMainIpcCalls(harness, channel)).toBeGreaterThanOrEqual(count);
+}
+
+export async function waitForMainIpcReplies(
+  harness: DesktopHarness,
+  channel: string,
+  count: number,
+): Promise<void> {
+  await expect
+    .poll(() =>
+      harness.electronApp.evaluate((_electron, target) => {
+        const store = globalThis as typeof globalThis & {
+          __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { replyCount: number }>;
+        };
+        return store.__PI_TEST_IPC_INVOKE_CONTROL__?.[target]?.replyCount ?? 0;
+      }, channel),
+    )
+    .toBeGreaterThanOrEqual(count);
+}
+
+/** Main answers in order over one pipe, so its state answer arrives after the earlier ones. */
+export async function waitForRendererToApplyReplies(window: Page): Promise<void> {
+  await getDesktopState(window);
+  await window.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
 }
 
 export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {

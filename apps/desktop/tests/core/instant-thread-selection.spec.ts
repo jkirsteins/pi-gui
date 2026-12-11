@@ -18,6 +18,8 @@ import {
   slowMainIpc,
   streamAssistantDeltas,
   waitForMainIpcCalls,
+  waitForMainIpcReplies,
+  waitForRendererToApplyReplies,
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -443,6 +445,9 @@ test("a thread click replaces a pending view switch", async () => {
         { timeout: 60_000 },
       )
       .toEqual(["scheduled", bravoIds.sessionId]);
+    await waitForMainIpcReplies(harness, VIEW, 2);
+    await waitForMainIpcReplies(harness, SELECT_THREAD, 1);
+    await waitForRendererToApplyReplies(window);
     expect(await readMainIpcCallArgs(harness, VIEW)).toEqual([["scheduled"], ["scheduled"]]);
     expect(await readMainIpcCallArgs(harness, SELECT_THREAD)).toEqual([[bravoIds]]);
     await expect(scheduled).toBeVisible();
