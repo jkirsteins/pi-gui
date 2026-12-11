@@ -9,6 +9,10 @@ import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
 
+// An agent thread sets these; with them the catalog store refuses to write.
+delete process.env.PI_GUI_PROCESS_ROLE;
+delete process.env.PI_GUI_RUNTIME_CONFIG;
+
 type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
 
 /** While set, model calls wait for it, so a test can queue messages during a running turn. */
