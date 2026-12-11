@@ -499,10 +499,11 @@ test("the lead gives a reason when it takes an approved spec back to design", ()
   const review = section(read("lead.md"), "Review");
   const lines = review
     .split("\n")
-    .filter((line) =>
-      /`set_stage` with `stage: "design"` and a `reason`.*approved contract.*next approval card/.test(
-        line,
-      ),
+    .filter(
+      (line) =>
+        line.includes(
+          'Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change',
+        ) && line.includes("the user sees it on the next approval card"),
     );
   assert.equal(lines.length, 1);
 });

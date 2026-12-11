@@ -125,6 +125,16 @@ test("a re-approval asks with the reason and the changes before the usual tabs",
     markdown: "Review found a missing case",
     items: [],
   });
+  const changed = tabs[0]!.outline?.groups[1];
+  assert.equal(changed?.title, "greeting");
+  assert.deepEqual(
+    changed?.items.map((i) => [i.title, i.badge, i.badgeTone]),
+    [["Greeting", "Changed", "changed"]],
+  );
+  assert.deepEqual(
+    changed?.items[0]!.details.map((d) => [d.title, d.badge, d.badgeTone]),
+    [["Unknown user", "Added", "added"]],
+  );
   assert.deepEqual(tabs.slice(1), designTabs(dir));
   assert.equal(h.state()?.stage, "build");
   assert.equal(h.state()?.reworkReason, undefined);
