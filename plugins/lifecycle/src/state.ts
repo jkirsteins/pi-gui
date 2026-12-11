@@ -51,6 +51,10 @@ export function taskDir(root: string): string {
   return join(root, ".pi", "task");
 }
 
+export function checksPath(root: string): string {
+  return join(taskDir(root), "checks.json");
+}
+
 export function planPath(root: string): string {
   return join(taskDir(root), "plan.md");
 }
