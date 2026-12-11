@@ -17,6 +17,12 @@ Review evidence (all experiments in `/tmp/pi-pr81-review.FRjKHy`, a copy of the 
 
 Fix round 1 at `c2e023a80651933fb560034312c7b215b37feb0d`: all four blockers closed; no new findings. The cost note's documentation was corrected. Reviewed `git diff 3177cc7d..c2e023a8`; `git diff --check` passed and the scenario file is unchanged. Reran the same four reproduction commands above in `/tmp/pi-pr81-r1.sfytqW`: `catalog-fault-r1.log` (exit 0), `reask-send-race-r1.log` (exit 0), `notice-framing-r1.log` (exit 0), and `kill-mutant-r1.log` (expected exit 1). The latter run had only the fixture mutation, not the separate send-race latch. Both tool requests are in `/var/folders/rv/dqk6jtx96153x987fl6416s40000gn/T/reask-log-NfEQ5V/requests.jsonl`. No gate rerun. Model: `openai-codex/gpt-6.2-sol`, high effort, no fallback.
 
+# Review of PR #83 at 427b4c7bf6ee385e8280f6038f0e1a97eae421d9
+
+- [ ] NOTE: openspec/changes/hide-dock-icon-in-background-tests/design.md:47 says pushes run the macOS shards, but `.github/workflows/ci.yml` only triggers push CI on `main`, not on `jk` or the PR branch. Both Dock checks skip in Linux PR CI; the local macOS checks are the evidence for this PR.
+
+Reviewed the full `gh pr diff 83` and both Verified-by commands against their WHEN/THEN. Ran `gh pr view 83 --json headRefOid`, `git rev-parse HEAD`, stable patch ID comparison against `git diff origin/jk...HEAD` (matches), and `git diff --check origin/jk...HEAD` (passed). Traced first-window readiness and launch environment overrides in the shared test harness. No gate checks rerun. Model: `openai-codex/gpt-6.2-sol`, medium effort, no fallback.
+
 # Review of draft PR #80 at ac19c9957b9c6f28d113ed0254a3612229ed711f
 
 Model: `openai-codex/gpt-6.2-sol`, high effort, no fallback. Scratch evidence: `/tmp/pi-pr80-review.gOGNYp`.
