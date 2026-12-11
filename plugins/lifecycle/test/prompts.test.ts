@@ -2,10 +2,19 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { marked } from "marked";
 import { SIZE_NOTE_THRESHOLD } from "../src/gates.ts";
 
 const dir = new URL("../prompts/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
+
+function headings(text: string): { depth: number; text: string }[] {
+  const found: { depth: number; text: string }[] = [];
+  marked.walkTokens(marked.lexer(text), (token) => {
+    if (token.type === "heading") found.push({ depth: token.depth, text: token.text.trim() });
+  });
+  return found;
+}
 
 function section(text: string, heading: string): string {
   const start = text.indexOf(`## ${heading}\n`);
@@ -648,8 +657,10 @@ test("the lead passes a short summary at monitor and done", async () => {
 
 test("the lead's prompts call the monitor stage Merge", () => {
   const lead = read("lead.md");
-  assert.match(lead, /^## Merge$/m);
-  assert.doesNotMatch(lead, /^#{1,6}[ \t]+Monitor\b/m);
+  const leadHeadings = headings(lead);
+  assert.equal(leadHeadings.filter((h) => h.depth === 2 && h.text === "Merge").length, 1);
+  assert.deepEqual(leadHeadings.filter((h) => h.text === "Merge" && h.depth !== 2), []);
+  assert.deepEqual(leadHeadings.filter((h) => /^Monitor\b/.test(h.text)), []);
   const merge = section(lead, "Merge");
   assert.match(merge, /called Merge/);
   assert.match(merge, /`set_stage` id stays `monitor`/);

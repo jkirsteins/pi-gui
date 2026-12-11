@@ -34,3 +34,30 @@
 - [x] R1.3 Check real level-two headings. In `plugins/lifecycle/test/prompts.test.ts`, test "the lead's prompts call the monitor stage Merge", replace `assert.ok(lead.includes("## Merge\n"));` with `assert.match(lead, /^## Merge$/m);` and replace `assert.ok(!lead.includes("## Monitor\n"));` with `assert.doesNotMatch(lead, /^#{1,6}[ \t]+Monitor\b/m);`. Change nothing else. Why it failed before: `includes("## Merge\n")` also matches `### Merge`, and `includes("## Monitor\n")` misses `## Monitor ##`. `/^## Merge$/m` matches only an exact level-two heading line, and the second regex rejects a Monitor heading at any level or with closing hashes. Run `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's prompts call the monitor stage Merge"`.
 
 No finding was refuted. No fix changes a scenario's WHEN, THEN or Verified by command; all three change only test code.
+
+## Review fix round 2
+
+- [x] R2.1 Check headings with a real Markdown parser, not with line patterns. This closes the whole class: indented headings, setext headings (`Monitor` over `-------`), closing hashes, and headings nested in quotes or lists.
+  1. Declare the parser. In the root `package.json` `devDependencies`, add `"marked": "18.0.11"`. This is the version `pnpm-lock.yaml` already resolves; today it reaches `node_modules/marked` only through another package (`.npmrc` has `node-linker=hoisted`). Run `pnpm install` and commit `package.json` and `pnpm-lock.yaml`.
+  2. In `plugins/lifecycle/test/prompts.test.ts`, add `import { marked } from "marked";` next to the other imports. Add this helper below `section()`:
+     ```ts
+     function headings(text: string): { depth: number; text: string }[] {
+       const found: { depth: number; text: string }[] = [];
+       marked.walkTokens(marked.lexer(text), (token) => {
+         if (token.type === "heading") found.push({ depth: token.depth, text: token.text.trim() });
+       });
+       return found;
+     }
+     ```
+  3. In the test "the lead's prompts call the monitor stage Merge", replace the two lines `assert.match(lead, /^## Merge$/m);` and `assert.doesNotMatch(lead, /^#{1,6}[ \t]+Monitor\b/m);` with:
+     ```ts
+     const leadHeadings = headings(lead);
+     assert.equal(leadHeadings.filter((h) => h.depth === 2 && h.text === "Merge").length, 1);
+     assert.deepEqual(leadHeadings.filter((h) => h.text === "Merge" && h.depth !== 2), []);
+     assert.deepEqual(leadHeadings.filter((h) => /^Monitor\b/.test(h.text)), []);
+     ```
+     Keep the rest of the test (`section(lead, "Merge")` and the `workflow-lead.md` checks) unchanged.
+  - Why it fails before the fix: the current regex needs `#` at the start of the line, so `  ## Monitor` and a setext `Monitor` heading pass. Spike (`/tmp/mdspike/s.mjs`, marked 18.0.11): `marked.lexer` + `walkTokens` gives a depth-2 heading "Monitor" for `## Monitor ##`, `  ## Monitor`, `Monitor\n-------`, `> ## Monitor` and a heading inside a list item; it gives depth 3 for `### Merge`; it gives no heading for a 4-space indented code line or a fenced block. So each reviewer variant fails the new assertions, and code samples do not cause false failures.
+  - Run `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's prompts call the monitor stage Merge"` on the unchanged prompt (passes). Then insert each of `  ## Monitor\n` and `Monitor\n-------\n` before `## Discuss` in `lead.md` in turn (it fails each time), and revert.
+
+No finding was refuted. No scenario's WHEN, THEN or Verified by command changes. The fix changes test code and adds a dev dependency.
