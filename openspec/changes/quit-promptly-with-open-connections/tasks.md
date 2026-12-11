@@ -256,7 +256,7 @@ Designer spike: a throwaway worktree at `6c941c01` ran the tests and fixes below
     - The failed run's trace does not show whether the start reached main.
     - If it happens again, the test now fails with "No start error was shown; main received N start call(s)". 0 calls means the click never sent a start. 1 call means the answer's error was lost on the way to the surface.
 
-- [ ] R2.3 Verify.
+- [x] R2.3 Verify.
   - Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts --repeat-each 3 --workers 3` and confirm 0 failures.
   - Run the Verified-by commands of all three scenarios (two in `specs/app-quit/spec.md`, one in `specs/action-feedback/spec.md`).
   - Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-project-picker.spec.ts apps/desktop/tests/core/new-thread-composer.spec.ts apps/desktop/tests/core/new-thread-environment.spec.ts`.
