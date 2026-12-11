@@ -122,7 +122,7 @@ The product gap this exposes is real and deterministic (T6). A start in progress
   - The helper's separate `ActionPendingIndicator` is not used: the button itself is the indicator.
 - **Errors.** Errors keep today's place, the New thread composer error.
   - A rejected start sets `composerError` and keeps the prompt, as today.
-  - A start whose state carries `actionError` clears the surface, as today's resolved path did.
+  - A start whose state carries `actionError` keeps the prompt and shows that error in the composer error too. Review fix round 2 corrected this line: it first said such a start clears the surface, as the code before R1.3 did. That broke the requirement that the prompt stays until the thread opens. Main answers a failed start with a state, for example when `git worktree add` fails.
   - In both cases the helper's failed status is dismissed, so no second error shows.
   - One difference: today a rejection also set the snapshot's `lastError`. The helper does not, so the error shows only next to the control, as `action-feedback` asks.
 - **The test helper.** This is test infrastructure: how the tests use the new pending state. It is not product behaviour, so no scenario covers it. Tasks R1.3 steps 6 and 8 build and exercise it. After the click, `startThreadFromSurface` waits, with Playwright's default expect timeout, for either the "Starting thread..." button or the composer:

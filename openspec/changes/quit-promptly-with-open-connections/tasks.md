@@ -159,3 +159,72 @@ Both Verified-by commands stay the same. Only these lines in `specs/app-quit/spe
 R1.2 changes no scenario text. The GIVEN line "a thread got its reply from a scripted provider server" does not say how the thread starts.
 
 R1.3 adds the requirement "Starting a thread shows its progress until the thread opens" with the scenario "A start held while pi starts shows its progress, then the thread opens" in `specs/action-feedback/spec.md`.
+
+## Review fix round 2
+
+Both BLOCKING findings from the second review pass of PR #85 at `6c941c01` are accepted. No scenario text and no Verified-by command changes. The new tests are regression tests for the approved requirement "Starting a thread shows its progress until the thread opens" (`specs/action-feedback/spec.md`) and for the shared test helper.
+
+Designer spike: a throwaway worktree at `6c941c01` ran the tests and fixes below exactly as written.
+- Without the fixes, both new tests failed. The failed-start test got `""` for the prompt. The helper test got "The Start thread click did not register".
+- With the fixes, all 3 tests in `new-thread-start.spec.ts` passed in 9 of 9 runs (`--repeat-each 3 --workers 3`).
+- `new-thread-project-picker.spec.ts` and `app-quit.spec.ts` passed (11 of 11).
+
+- [x] R2.0 Test setup shared by R2.1 and R2.2. In `apps/desktop/tests/core/new-thread-start.spec.ts`:
+  - Add the imports `desktopIpc` from `../../contracts/ipc`, and `getDesktopState`, `makeGitWorkspace`, `readMainIpcCalls`, `slowMainIpc`, `startThreadFromSurface`, `waitForWorkspaceByPath` from `../helpers/electron-app`.
+  - Add `async function launchWithScriptedModel(workspace: string)` below the existing test. It does the existing test's setup without the start gate:
+    - a scripted server with `{ text: "Start test reply" }`, `makeUserDataDir()` and `agentDir`;
+    - the same `seedAgentDir`, `settings.json` and `models.json`;
+    - `launchDesktop(userDataDir, { agentDir, initialWorkspaces: [workspace], scrubProviderEnv: true, testMode: "background" })`.
+  - It returns `{ server, harness }`. Leave the existing test unchanged.
+
+- [ ] R2.1 A failed start that main answers with a state clears the prompt (finding 1, `use-new-thread-controller.tsx:359`).
+  - **Confirmed.** Main's `startThread` catches the failure in `withErrorHandling` and returns a state with `lastError`, and with `actionError` through the IPC error scope. The runner then returns `{ kind: "failed", state }`. The code only returns early when there is no state, so it falls through to the success reset and clears the prompt. The New thread surface shows only `composerError`, so the error is not shown either.
+  - **The code before R1.3 did the same.** At `d8b761bd`, `updateSnapshot(...).then(...)` resolved with that state and ran the same reset. So this bug is older than R1.3, but it breaks the approved requirement. design.md had wrongly described it as intended; that line is now corrected.
+  - **Test first.** In `new-thread-start.spec.ts`, add the test "a start that main reports as failed keeps the prompt and shows the error", with `test.setTimeout(120_000)`:
+    - `const workspace = await makeGitWorkspace("new-thread-start-failure"); const { server, harness } = await launchWithScriptedModel(workspace);`
+    - In `try`: `const window = await harness.firstWindow(); await openNewThread(window); await waitForWorkspaceByPath(window, workspace);`. Expect the button `{ name: "Worktree", exact: true }` to be enabled, then click it.
+    - Then `await writeFile(join(workspace, ".git", "worktrees"), "blocks worktree creation", { flag: "wx" });`, with the comment `// A file where git worktree add needs a folder makes main's real start fail and return a state.`
+    - Fill "New thread prompt" with "Say something" and click `{ name: "Start thread", exact: true }`.
+    - `await expect.poll(async () => (await getDesktopState(window)).lastError).toContain("worktree add");` (main has answered).
+    - Then expect: the prompt has the value "Say something"; `getByTestId("composer-error-banner")` contains the text "worktree add"; `getByTestId("composer")` has count 0; the Start thread button is enabled.
+    - In `finally`: `await harness.close(); await server.close();`.
+    - Run it and confirm it fails on the current code: the prompt is `""`.
+  - **Fix.** In `use-new-thread-controller.tsx`, in `startThread`, change the failed branch to:
+    ```ts
+    if (outcome.kind === "failed") {
+      // The thread did not open: keep what the user typed and show why next to it.
+      dismissAction(key);
+      setComposerError(outcome.error);
+      return;
+    }
+    ```
+    Run the test and confirm it passes.
+
+- [ ] R2.2 `startThreadFromSurface` reports a fast failed start as a click that did not register (finding 2, `electron-app.ts:2035`).
+  - **Confirmed.** When the start fails fast, the pending button is gone before the poll sees it. No composer opens, so `pending.or(composer)` never becomes visible. The error is shown in `composer-error-banner`, which the helper does not look at.
+  - **Test first.** In `new-thread-start.spec.ts`, add the test "startThreadFromSurface reports a rejected start as a failed start", with `test.setTimeout(120_000)`:
+    - `const workspace = await makeWorkspace("new-thread-start-rejected"); const { server, harness } = await launchWithScriptedModel(workspace);`
+    - In `try`: `const window = await harness.firstWindow(); await slowMainIpc(harness, { channels: [desktopIpc.startThread], failWith: "start fixture rejected" });`
+    - `const failure = await startThreadFromSurface(window, { prompt: "Say something" }).then(() => "the start succeeded", (error: unknown) => String(error));`
+    - Expect `await readMainIpcCalls(harness, desktopIpc.startThread)` to be 1, and expect `failure` to contain "The thread start failed: start fixture rejected".
+    - In `finally`: close the harness and the server.
+    - Run it and confirm it fails on the current helper with "The Start thread click did not register".
+  - **Fix.** In `apps/desktop/tests/helpers/electron-app.ts`, `startThreadFromSurface`:
+    - add `const startError = window.getByTestId("composer-error-banner");` after `composer`;
+    - change the comment to `// A registered click shows the start as pending, opens the thread, or shows why it failed.`;
+    - change `pending.or(composer)` to `pending.or(composer).or(startError)`, keeping its message;
+    - in the `try`, change `expect(composer).toBeVisible({ timeout: 15_000 })` to `expect(composer.or(startError)).toBeVisible({ timeout: 15_000 })`, keeping the `catch` as it is;
+    - after the `try`/`catch` and before `toBeFocused`, add:
+      ```ts
+      if (!(await composer.isVisible())) {
+        throw new Error(`The thread start failed: ${(await startError.innerText()).trim()}`);
+      }
+      ```
+    Run the test and confirm it passes.
+
+- [ ] R2.3 Verify.
+  - Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts --repeat-each 3 --workers 3` and confirm 0 failures.
+  - Run the Verified-by commands of all three scenarios (two in `specs/app-quit/spec.md`, one in `specs/action-feedback/spec.md`).
+  - Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-project-picker.spec.ts apps/desktop/tests/core/new-thread-composer.spec.ts apps/desktop/tests/core/new-thread-environment.spec.ts`.
+  - Then run `pnpm check`.
+  - Commit this tasks.md and design.md with the fixes.

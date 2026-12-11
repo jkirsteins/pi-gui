@@ -357,11 +357,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       .then((outcome) => {
         if (outcome.kind === "skipped") return;
         if (outcome.kind === "failed") {
+          // The thread did not open: keep what the user typed and show why next to it.
           dismissAction(key);
-          if (!outcome.state) {
-            setComposerError(outcome.error);
-            return;
-          }
+          setComposerError(outcome.error);
+          return;
         }
         if (surfaceGenerationRef.current !== generation) return;
         setPrompt("");

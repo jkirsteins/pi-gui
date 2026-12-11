@@ -1,12 +1,19 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
 import {
+  getDesktopState,
   launchDesktop,
+  makeGitWorkspace,
   makeUserDataDir,
   makeWorkspace,
   openNewThread,
+  readMainIpcCalls,
   seedAgentDir,
+  slowMainIpc,
+  startThreadFromSurface,
+  waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -70,6 +77,97 @@ test("a start held while pi starts shows its progress, then the thread opens", a
     await expect(pending).toHaveCount(0);
   } finally {
     await rm(gate, { force: true });
+    await harness.close();
+    await server.close();
+  }
+});
+
+async function launchWithScriptedModel(workspace: string) {
+  const server = await startScriptedOpenAiServer(() => ({ text: "Start test reply" }));
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir, {
+    withOpenAiAuth: false,
+    withDefaultModel: false,
+    enabledModels: ["scripted-test/scripted"],
+  });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "scripted-test",
+      defaultModel: "scripted",
+      enabledModels: ["scripted-test/scripted"],
+    }),
+  );
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        "scripted-test": {
+          baseUrl: server.baseUrl,
+          api: "openai-completions",
+          apiKey: "unused",
+          models: [{ id: "scripted" }],
+        },
+      },
+    }),
+  );
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspace],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  return { server, harness };
+}
+
+test("a start that main reports as failed keeps the prompt and shows the error", async () => {
+  test.setTimeout(120_000);
+  const workspace = await makeGitWorkspace("new-thread-start-failure");
+  const { server, harness } = await launchWithScriptedModel(workspace);
+  try {
+    const window = await harness.firstWindow();
+    await openNewThread(window);
+    await waitForWorkspaceByPath(window, workspace);
+    const worktree = window.getByRole("button", { name: "Worktree", exact: true });
+    await expect(worktree).toBeEnabled();
+    await worktree.click();
+    // A file where git worktree add needs a folder makes main's real start fail and return a state.
+    await writeFile(join(workspace, ".git", "worktrees"), "blocks worktree creation", {
+      flag: "wx",
+    });
+    await window.getByLabel("New thread prompt").fill("Say something");
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).lastError)
+      .toContain("worktree add");
+    await expect(window.getByLabel("New thread prompt")).toHaveValue("Say something");
+    await expect(window.getByTestId("composer-error-banner")).toContainText("worktree add");
+    await expect(window.getByTestId("composer")).toHaveCount(0);
+    await expect(window.getByRole("button", { name: "Start thread", exact: true })).toBeEnabled();
+  } finally {
+    await harness.close();
+    await server.close();
+  }
+});
+
+test("startThreadFromSurface reports a rejected start as a failed start", async () => {
+  test.setTimeout(120_000);
+  const workspace = await makeWorkspace("new-thread-start-rejected");
+  const { server, harness } = await launchWithScriptedModel(workspace);
+  try {
+    const window = await harness.firstWindow();
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.startThread],
+      failWith: "start fixture rejected",
+    });
+    const failure = await startThreadFromSurface(window, { prompt: "Say something" }).then(
+      () => "the start succeeded",
+      (error: unknown) => String(error),
+    );
+    expect(await readMainIpcCalls(harness, desktopIpc.startThread)).toBe(1);
+    expect(failure).toContain("The thread start failed: start fixture rejected");
+  } finally {
     await harness.close();
     await server.close();
   }
