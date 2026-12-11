@@ -17,6 +17,7 @@ interface Change {
   title: string;
   oldText?: string;
   newText?: string;
+  note?: string;
   scenarios: Change[];
 }
 
@@ -92,6 +93,26 @@ function byTitle<T extends { title: string }>(current: T[], approved: T[]) {
   return { current: current.map((x) => [x, old.get(x.title)] as const), gone };
 }
 
+function sectionOf(item: Item): "ADDED" | "MODIFIED" | "REMOVED" {
+  return item.badge === "Removed" ? "REMOVED" : item.badge === "Modified" ? "MODIFIED" : "ADDED";
+}
+
+function goneRequirement(req: Item): Change {
+  if (sectionOf(req) === "REMOVED")
+    return {
+      kind: "Changed",
+      title: req.title,
+      note: "No longer under REMOVED: this change no longer deletes it.",
+      scenarios: [],
+    };
+  return {
+    kind: "Removed",
+    title: req.title,
+    oldText: req.markdown,
+    scenarios: req.details.map(whole("Removed")),
+  };
+}
+
 function compare(approvedDir: string, current: string): Compared {
   const before = specOutline(approvedDir).groups;
   const after = specOutline(current).groups;
@@ -105,12 +126,22 @@ function compare(approvedDir: string, current: string): Compared {
     const found: Change[] = [];
     for (const [req, prior] of items.current) {
       if (!prior) {
-        found.push({
-          kind: "Added",
-          title: req.title,
-          newText: req.markdown,
-          scenarios: req.details.map(whole("Added")),
-        });
+        found.push(
+          sectionOf(req) === "REMOVED"
+            ? {
+                kind: "Removed",
+                title: req.title,
+                newText: req.markdown,
+                note: "New under REMOVED: this change now deletes it.",
+                scenarios: req.details.map(whole("Removed")),
+              }
+            : {
+                kind: "Added",
+                title: req.title,
+                newText: req.markdown,
+                scenarios: req.details.map(whole("Added")),
+              },
+        );
         continue;
       }
       const scenarios = byTitle(req.details, prior.details);
@@ -128,35 +159,21 @@ function compare(approvedDir: string, current: string): Compared {
       }
       changed.push(...scenarios.gone.map(whole("Removed")));
       const textChanged = !same(prior.markdown, req.markdown);
-      if (textChanged || changed.length)
+      const moved = sectionOf(prior) !== sectionOf(req);
+      if (textChanged || changed.length || moved)
         found.push({
           kind: "Changed",
           title: req.title,
           oldText: prior.markdown,
           newText: req.markdown,
+          ...(moved ? { note: `Moved from ${sectionOf(prior)} to ${sectionOf(req)}.` } : {}),
           scenarios: changed,
         });
     }
-    found.push(
-      ...items.gone.map((req) => ({
-        kind: "Removed" as const,
-        title: req.title,
-        oldText: req.markdown,
-        scenarios: req.details.map(whole("Removed")),
-      })),
-    );
+    found.push(...items.gone.map(goneRequirement));
     emit(group.title, found);
   }
-  for (const group of groups.gone)
-    emit(
-      group.title,
-      group.items.map((req) => ({
-        kind: "Removed" as const,
-        title: req.title,
-        oldText: req.markdown,
-        scenarios: req.details.map(whole("Removed")),
-      })),
-    );
+  for (const group of groups.gone) emit(group.title, group.items.map(goneRequirement));
   return out;
 }
 
@@ -180,18 +197,21 @@ function toGroups(compared: Compared): DesignOutline["groups"] {
     badgeTone: TONES[s.kind],
     markdown: s.kind === "Changed" ? textDiff(s) : (s.newText ?? s.oldText ?? ""),
   });
-  const item = (r: Change): Item => ({
-    title: r.title,
-    badge: r.kind,
-    badgeTone: TONES[r.kind],
-    markdown:
+  const item = (r: Change): Item => {
+    const text =
       r.kind === "Changed"
         ? same(r.oldText ?? "", r.newText ?? "")
           ? ""
           : textDiff(r)
-        : (r.newText ?? r.oldText ?? ""),
-    details: r.scenarios.map(detail),
-  });
+        : (r.newText ?? r.oldText ?? "");
+    return {
+      title: r.title,
+      badge: r.kind,
+      badgeTone: TONES[r.kind],
+      markdown: r.note ? (text ? `${r.note}\n\n${text}` : r.note) : text,
+      details: r.scenarios.map(detail),
+    };
+  };
   return compared.map((g) => ({ title: g.title, markdown: "", items: g.items.map(item) }));
 }
 
@@ -202,6 +222,7 @@ function toMarkdown(compared: Compared): string {
     parts.push(`**${group.title}**`);
     for (const req of group.items) {
       parts.push(`- ${req.kind} requirement: ${req.title}`);
+      if (req.note) parts.push(`  ${req.note}`);
       if (req.kind !== "Changed") continue;
       if (!same(req.oldText ?? "", req.newText ?? "")) {
         const block = diffBlock(req.oldText ?? "", req.newText ?? "", "  ");

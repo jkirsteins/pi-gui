@@ -162,3 +162,96 @@ test("a reopened spec without requirement or scenario changes says so", () => {
   ]);
   assert.equal(designChanges(tmp(), "greeting", "x"), undefined);
 });
+
+test("a requirement's delta section counts in the comparison", () => {
+  const base = tmp();
+  const approved = join(base, "approved");
+  const current = join(base, "current");
+  const scenario = [
+    "#### Scenario: One",
+    "",
+    "- **WHEN** Ann opens the app",
+    "- **THEN** it says hello",
+    "- **Verified by:** `node --test greeting`",
+    "",
+  ];
+  const moved = ["### Requirement: Moved", "", "The system SHALL move.", "", ...scenario];
+  put(
+    join(approved, "specs", "greeting", "spec.md"),
+    [
+      "## ADDED Requirements",
+      "",
+      ...moved,
+      "## MODIFIED Requirements",
+      "",
+      "### Requirement: Reworded",
+      "",
+      "The system SHALL greet.",
+      "",
+      "## REMOVED Requirements",
+      "",
+      "### Requirement: Kept",
+      "",
+      "**Reason**: old.",
+      "",
+    ].join("\n"),
+  );
+  put(
+    join(current, "specs", "greeting", "spec.md"),
+    [
+      "## ADDED Requirements",
+      "",
+      "### Requirement: Reworded",
+      "",
+      "The system SHALL greet warmly.",
+      "",
+      "## MODIFIED Requirements",
+      "",
+      ...moved,
+      "## REMOVED Requirements",
+      "",
+      "### Requirement: Dropped",
+      "",
+      "**Reason**: gone.",
+      "",
+    ].join("\n"),
+  );
+
+  const items = specChanges(approved, current)[0]!.items;
+  assert.deepEqual(
+    items.map((i) => i.title),
+    ["Reworded", "Moved", "Dropped", "Kept"],
+  );
+  const [reworded, movedItem, dropped, kept] = items;
+  assert.deepEqual(movedItem, {
+    title: "Moved",
+    badge: "Changed",
+    badgeTone: "changed",
+    markdown: "Moved from ADDED to MODIFIED.",
+    details: [],
+  });
+  assert.equal(reworded!.badge, "Changed");
+  assert.ok(reworded!.markdown.startsWith("Moved from MODIFIED to ADDED.\n\n```diff\n"));
+  assert.ok(reworded!.markdown.includes("-The system SHALL greet."));
+  assert.ok(reworded!.markdown.includes("+The system SHALL greet warmly."));
+  assert.equal(dropped!.badge, "Removed");
+  assert.equal(dropped!.badgeTone, "removed");
+  assert.ok(dropped!.markdown.startsWith("New under REMOVED: this change now deletes it.\n\n"));
+  assert.ok(dropped!.markdown.includes("**Reason**: gone."));
+  assert.deepEqual(kept, {
+    title: "Kept",
+    badge: "Changed",
+    badgeTone: "changed",
+    markdown: "No longer under REMOVED: this change no longer deletes it.",
+    details: [],
+  });
+
+  const md = changesMarkdown(approved, current);
+  for (const part of [
+    "- Changed requirement: Moved\n\n  Moved from ADDED to MODIFIED.",
+    "- Changed requirement: Reworded\n\n  Moved from MODIFIED to ADDED.\n\n  ```diff",
+    "- Removed requirement: Dropped\n\n  New under REMOVED: this change now deletes it.",
+    "- Changed requirement: Kept\n\n  No longer under REMOVED: this change no longer deletes it.",
+  ])
+    assert.ok(md.includes(part), `missing: ${part}`);
+});
