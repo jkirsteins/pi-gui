@@ -17,7 +17,11 @@ All five original findings are closed. The second fixture thread is needed to ke
 
 Both round-1 findings are closed. Ran a focused Electron main/preload probe and the Chromium visibility probe; did not rerun the PR gate or baseline suites.
 
-- [ ] BLOCKING: apps/desktop/electron/main.ts:1297 The new session-event batch hook is callable in Electron main with `PI_APP_TEST_MODE=false`, which `resolveAppTestMode` treats as not in test mode. The hook inherits a raw environment-string truthiness check instead of the resolved mode, so a non-test launch can register a test entry point that injects session events and suppresses state broadcasts during the batch. Ran `node < /tmp/pi-pr87-r2-hook.EgHJho`: exit 1; the hook was absent with the variable unset and callable with both `false` and `background`. It was not exposed through preload in any case. Gate the hook on `appTestMode`.
+- [x] BLOCKING: apps/desktop/electron/main.ts:1297 The new session-event batch hook is callable in Electron main with `PI_APP_TEST_MODE=false`, which `resolveAppTestMode` treats as not in test mode. The hook inherits a raw environment-string truthiness check instead of the resolved mode, so a non-test launch can register a test entry point that injects session events and suppresses state broadcasts during the batch. Ran `node < /tmp/pi-pr87-r2-hook.EgHJho`: exit 1; the hook was absent with the variable unset and callable with both `false` and `background`. It was not exposed through preload in any case. Gate the hook on `appTestMode`. -- Fixed at a5deb994: the complete hook registry now uses the resolved mode. The original Electron probe passed with the hook absent for unset and `false`, callable for `background`, and absent from preload in all three launches.
+
+## Fix round 3 at a5deb994
+
+Closed the round-2 finding. No new findings. The macOS lifecycle regression check now asserts the main-process hook registry is absent for unset, empty and unsupported values. Reran `node < /tmp/pi-pr87-r2-hook.EgHJho` against the fixed Electron build (exit 0); `git diff --check dac9f37b..a5deb994` passed. No PR gate or baseline suite rerun.
 
 # Review of PR #66 at 448e8bcabedebad9ae0b28b2f831aecddd328172
 
