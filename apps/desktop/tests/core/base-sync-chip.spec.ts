@@ -228,6 +228,26 @@ test("reopening the popover during a fetch starts no second fetch", async () => 
     await expect(refresh).toBeDisabled();
     expect(await fetches()).toBe(1);
 
+    await window.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await window.keyboard.press(desktopShortcut(","));
+    const surface = window.getByTestId("settings-surface");
+    await expect(surface).toBeVisible();
+    await surface
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: "Experimental features", exact: true })
+      .click();
+    const toggle = surface.getByRole("switch", { name: "Show base branch sync status" });
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await window.keyboard.press("Escape");
+    await expect(surface).toBeHidden();
+    await expect(chip).toHaveCount(0);
+    await turnOnChipInSettings(window);
+    await chip.click();
+    await expect(fetched).toHaveText("Fetching...");
+    await expect(refresh).toBeDisabled();
+
     await writeFile(join(root, "release"), "");
     await expect(fetched).toHaveText(/^Last fetched at /);
     await expect(refresh).toBeEnabled();

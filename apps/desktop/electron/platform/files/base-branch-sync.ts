@@ -43,23 +43,33 @@ export async function readProjectBase(projectPath: string): Promise<string | und
   }
 }
 
+/** Fetches in flight, by project and base; a second caller joins the running one. */
+const running = new Map<string, Promise<void>>();
+
 /** Updates `origin/<base>` explicitly: a plain `git fetch origin <base>` leaves it alone in a single-branch clone. */
-export async function fetchBase(
-  cwd: string,
-  base: string,
-  timeoutMs = FETCH_TIMEOUT_MS,
-): Promise<void> {
+async function runFetch(cwd: string, base: string, timeoutMs: number): Promise<void> {
   await git(
     cwd,
     [
       "fetch",
       "--no-tags",
       "--refmap=",
+      "--no-recurse-submodules",
       "origin",
       `+refs/heads/${base}:refs/remotes/origin/${base}`,
     ],
     timeoutMs,
   );
+}
+
+/** Fetches the base branch, or joins the fetch already running for this project and base. */
+export function fetchBase(cwd: string, base: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<void> {
+  const key = `${cwd}\n${base}`;
+  const current = running.get(key);
+  if (current) return current;
+  const job = runFetch(cwd, base, timeoutMs).finally(() => running.delete(key));
+  running.set(key, job);
+  return job;
 }
 
 export async function readBaseSync(

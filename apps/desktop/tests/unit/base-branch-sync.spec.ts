@@ -52,6 +52,36 @@ function makeRepo() {
   return { root, origin, seed, project, pushFromSeed };
 }
 
+/** A superproject on `jk` whose clone has an initialized submodule `child`, and a way to move that submodule on origin. */
+function makeSubmoduleRepo() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "base-sync-sub-")));
+  const g = (cwd: string, ...args: string[]) =>
+    git(cwd, "-c", "protocol.file.allow=always", ...args);
+  for (const name of ["sub", "super"]) {
+    g(root, "init", "-q", "--bare", "-b", "jk", join(root, `${name}.git`));
+    g(root, "clone", "-q", join(root, `${name}.git`), name);
+    g(join(root, name), "commit", "-q", "--allow-empty", "-m", "init");
+    g(join(root, name), "push", "-q", "origin", "jk");
+  }
+  const superClone = join(root, "super");
+  g(superClone, "submodule", "add", "-q", join(root, "sub.git"), "child");
+  g(superClone, "commit", "-q", "-m", "add child");
+  g(superClone, "push", "-q", "origin", "jk");
+  const project = join(root, "project");
+  g(root, "clone", "-q", "--recurse-submodules", join(root, "super.git"), "project");
+  mkdirSync(join(project, "openspec"));
+  writeFileSync(join(project, "openspec", "lifecycle.json"), '{"base":"jk"}');
+  g(join(project, "child"), "config", "protocol.file.allow", "always");
+  const moveChild = () => {
+    g(join(root, "sub"), "commit", "-q", "--allow-empty", "-m", "next");
+    g(join(root, "sub"), "push", "-q", "origin", "jk");
+    g(join(superClone, "child"), "pull", "-q", "--ff-only");
+    g(superClone, "commit", "-q", "-am", "move child");
+    g(superClone, "push", "-q", "origin", "jk");
+  };
+  return { project, moveChild };
+}
+
 /** An ssh transport that never ends; it writes its pid so the test can kill it. */
 function holdSsh(project: string, root: string) {
   git(project, "remote", "set-url", "origin", "ssh://example.invalid/repo");
@@ -152,6 +182,13 @@ test("a fetch updates the counts and the fetch time", async () => {
   expect(git(project, "rev-parse", "refs/remotes/origin/jk")).toBe(
     git(project, "--git-dir", origin, "rev-parse", "jk"),
   );
+
+  const sub = makeSubmoduleRepo();
+  const child = join(sub.project, "child");
+  const childBefore = git(child, "rev-parse", "refs/remotes/origin/jk");
+  sub.moveChild();
+  expect(await readBaseSync(sub.project, { fetch: true })).toMatchObject({ ahead: 0, behind: 1 });
+  expect(git(child, "rev-parse", "refs/remotes/origin/jk")).toBe(childBefore);
 });
 
 test("a hung or unauthorised fetch fails with a message and never prompts", async () => {
