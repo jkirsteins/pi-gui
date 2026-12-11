@@ -78,7 +78,7 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
       hydratedComposerSessionKeyRef.current = selectedSessionKey;
       handledComposerSyncNonceRef.current = snapshot.composerDraftSyncNonce;
       acknowledgedLocalEditGenerationRef.current = localEditGenerationRef.current;
-      pendingComposerDraftRef.current = null;
+      flushComposerDraftRef.current();
       composerDraftRef.current = snapshot.composerDraft;
       setComposerDraftState(snapshot.composerDraft);
       return;
