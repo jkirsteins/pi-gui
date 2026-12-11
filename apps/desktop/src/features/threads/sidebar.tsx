@@ -221,7 +221,6 @@ const ThreadListContext = createContext<
       readonly shortcuts: ReadonlyMap<string, ThreadShortcutBadge> | undefined;
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
-      readonly runViewActive: boolean;
       readonly threadsViewActive: boolean;
       readonly answerQuickQuestion: (thread: ThreadListEntry, requestId: string, option: string) => void;
       readonly backlogWorkspaceIds: ReadonlySet<string>;
@@ -427,7 +426,6 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       shortcuts: shortcutByKey,
       expanded: expandedThreads,
       toggle: toggleThread,
-      runViewActive: activeView === "run",
       threadsViewActive: activeView === "threads",
       answerQuickQuestion,
       backlogWorkspaceIds: backlog.workspaceIds,
@@ -1921,7 +1919,7 @@ const ThreadSessionRow = memo(
     const tree = useContext(ThreadListContext);
     const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
     const onSelect = () => onSelectSession?.(target);
-    const rowActive = active && !tree?.runViewActive;
+    const rowActive = active && Boolean(tree?.threadsViewActive);
     const actionStatuses = useActionStatuses(
       threadActionKeys(thread.workspaceId, thread.session.id),
     );
