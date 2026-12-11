@@ -36,11 +36,11 @@ import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { resolveBundledTools, writeToolLaunchers, type BundledTools } from "./bundled-tools";
 import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { projectOf } from "./mcp/project-dir";
-import { resolveBacklogExecutable } from "./mcp/resolve-backlog";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
@@ -991,6 +991,26 @@ const reportClaudeCodeCheckFailure = (error: unknown) =>
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
 
+// The pinned openspec and backlog stay out of tests, which keep the stand-ins on their PATH, unless one asks for them.
+let bundledTools: BundledTools | undefined;
+if (!process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_BUNDLED_TOOLS === "1") {
+  bundledTools = resolveBundledTools({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    execPath: process.execPath,
+    platform: process.platform,
+    arch: process.arch,
+  });
+  if (bundledTools) {
+    const launcherDir = path.join(configuredUserDataDir, "bin");
+    writeToolLaunchers(launcherDir, bundledTools, process.platform);
+    process.env.PATH = [launcherDir, process.env.PATH].filter(Boolean).join(path.delimiter);
+  } else {
+    console.warn("[main] Bundled openspec and backlog not found; using the ones on PATH.");
+  }
+}
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   // app.quit() before ready can leave a windowless macOS process alive.
@@ -1069,7 +1089,7 @@ app
       servers: () => bundledServers,
       isEnabled: (name) => store.isBundledMcpServerEnabled(name),
       projectForCwd: projectOf,
-      resolveBacklog: resolveBacklogExecutable,
+      resolveBacklog: async () => bundledTools?.backlog.command ?? "backlog",
       beforeRestart: () => hubRestartGate,
       launchHub: launchHubProcess,
     });
@@ -1148,6 +1168,7 @@ app
             resourcesPath: process.resourcesPath,
             appPath: app.getAppPath(),
           }),
+          bundledTools,
         ),
         ...(claudeBridgeBundled ? [bundledClaudeBridge()] : []),
       ],
@@ -1336,6 +1357,7 @@ app
     }
 
     const backlogOwner = new BacklogOwner({
+      command: bundledTools?.backlog,
       repositories: () =>
         store
           .snapshot()

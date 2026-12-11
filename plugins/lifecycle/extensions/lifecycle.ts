@@ -25,7 +25,7 @@ import {
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
-import { nodeExec, type Exec } from "../src/exec.ts";
+import { nodeExec, withTools, type Exec, type Tools } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
@@ -115,6 +115,8 @@ interface Place {
 export interface LifecycleOptions {
   /** Runs the setup's commands. Tests pass a stand-in for the `openspec` command. */
   setupExec?: Exec;
+  /** Programs that run `openspec` and `backlog`. Without them the bare names are run from PATH. */
+  tools?: Tools;
 }
 
 function text(value: string) {
@@ -163,7 +165,12 @@ const kindLabel = (state: TaskState) => (state.kind === "plan" ? "Plan" : "Spec"
 
 const hasOpenSpec = (dir: string) => existsSync(join(dir, "openspec", "config.yaml"));
 
-function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: Exec) {
+function lifecycle(
+  pi: ExtensionAPI,
+  { prompt, roleTable }: Assets,
+  exec: Exec,
+  tools: Tools | undefined,
+) {
   pi.registerFlag(PARENT_FLAG, {
     description: "Session id of the thread that started this one. Set by pi-gui for child threads.",
     type: "string",
@@ -187,7 +194,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
   let firstRunDone = false;
 
   async function locate(ctx: ExtensionContext): Promise<Place> {
-    const checkout = await findCheckout(ctx.cwd, nodeExec);
+    const checkout = await findCheckout(ctx.cwd, exec);
     if (!checkout) {
       // Not a git repository: no lifecycle, but the folder can still keep a backlog.
       const here = { root: ctx.cwd, primary: ctx.cwd, isTaskWorktree: false };
@@ -200,7 +207,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         noOpenSpec: false,
       };
     }
-    const head = await nodeExec("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+    const head = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: checkout.primary,
     });
     const active = checkout.isTaskWorktree && hasOpenSpec(checkout.root);
@@ -234,15 +241,23 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     }
     backlogRegistered = true;
     backlogViaApp = false;
-    // A GUI app started from the Dock has a short PATH, so resolve the binary through a login shell.
-    const found = await nodeExec("bash", ["-lc", "command -v backlog"], {
-      cwd: p.checkout.primary,
-    });
+    let command = "backlog";
+    let leadingArgs: string[] = [];
+    if (tools) {
+      command = tools.backlog.command;
+      leadingArgs = tools.backlog.args;
+    } else {
+      // A GUI app started from the Dock has a short PATH, so resolve the binary through a login shell.
+      const found = await exec("bash", ["-lc", "command -v backlog"], {
+        cwd: p.checkout.primary,
+      });
+      command = found.stdout.trim() || "backlog";
+    }
     const config = {
-      command: found.stdout.trim() || "backlog",
-      args: ["mcp", "start"],
+      command,
+      args: [...leadingArgs, "mcp", "start"],
       // Pinned to the primary checkout: one shared backlog per repository, whatever worktree asks.
-      env: { BACKLOG_CWD: p.checkout.primary },
+      env: { ...tools?.backlog.env, BACKLOG_CWD: p.checkout.primary },
       description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
       exposure: "deferred",
       toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
@@ -382,7 +397,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       place.checkout.root,
       state.taskName,
       state.stage,
-      nodeExec,
+      exec,
     );
     if (pi.getSessionName() !== name) pi.setSessionName(name);
     if (ready && number !== undefined && ctx.hasUI && !mergeCard && run === runs) {
@@ -472,7 +487,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
   /** Brings an untouched worktree up to the primary checkout's HEAD. Anything else is left alone. */
   async function fastForward(p: Place): Promise<boolean> {
-    const run = (cwd: string, args: string[]) => setupExec("git", args, { cwd });
+    const run = (cwd: string, args: string[]) => exec("git", args, { cwd });
     const status = await run(p.checkout.root, ["status", "--porcelain"]);
     if (status.code !== 0 || status.stdout.trim()) return false;
     const sha = (await run(p.checkout.primary, ["rev-parse", "HEAD"])).stdout.trim();
@@ -496,11 +511,11 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       signal: ctx.signal,
     });
     if (answer === CONTINUE_OPTION) {
-      await rememberDecline(p.checkout.primary, setupExec);
+      await rememberDecline(p.checkout.primary, exec);
       return {};
     }
     if (answer !== SETUP_OPTION) return {};
-    const result = await setUpLifecycle({ dir: p.checkout.primary }, setupExec);
+    const result = await setUpLifecycle({ dir: p.checkout.primary }, exec);
     if (!result.ok) {
       return {
         section: `# Lifecycle setup failed\nThe user chose to set up the task lifecycle, but the setup stopped:\n${result.report}\nTell the user what failed and how to fix it. After that, \`lifecycle_setup\` runs the setup again.`,
@@ -542,7 +557,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         ctx.hasUI &&
         input !== undefined &&
         !parseBrief(input) &&
-        !(await hasDeclined(place.checkout.primary, setupExec))
+        !(await hasDeclined(place.checkout.primary, exec))
       ) {
         const outcome = await offerSetup(ctx, place, input);
         if (outcome.section) sections.push(outcome.section);
@@ -675,7 +690,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
       if (typeof command !== "string") return;
       place ??= await locate(ctx);
       if (!place?.active) return;
-      const reason = await pushGuard(command, ctx.cwd, nodeExec);
+      const reason = await pushGuard(command, ctx.cwd, exec);
       return reason ? { block: true, reason } : undefined;
     }
     if (event.toolName !== "edit" && event.toolName !== "write") return;
@@ -782,18 +797,18 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
     switch (stage) {
       case "build":
         if (state.kind === "plan") return planToBuild(root);
-        return state.change ? designToBuild(root, state.change, nodeExec) : needChange();
+        return state.change ? designToBuild(root, state.change, exec) : needChange();
       case "pr":
-        if (state.kind === "plan") return pushedState(root, nodeExec);
+        if (state.kind === "plan") return pushedState(root, exec);
         return state.change
-          ? buildToPr(root, state.change, nodeExec, state.approvedSpec)
+          ? buildToPr(root, state.change, exec, state.approvedSpec)
           : needChange();
       case "review":
-        return reviewEntry(root, nodeExec);
+        return reviewEntry(root, exec);
       case "monitor":
-        return monitorEntry(root, nodeExec);
+        return monitorEntry(root, exec);
       case "done":
-        return merged(root, nodeExec);
+        return merged(root, exec);
       default:
         return undefined;
     }
@@ -821,7 +836,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         if (!approved)
           return text("The user did not want a backlog set up. Do not ask again in this thread.");
       }
-      const result = await setUpBacklog({ dir, name: basename(dir), git: place.git }, nodeExec);
+      const result = await setUpBacklog({ dir, name: basename(dir), git: place.git }, exec);
       if (!result.ok)
         return text(`The backlog could not be set up.\n${result.failures.join("\n")}`);
       await registerBacklog(place, true);
@@ -857,7 +872,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
             "The user did not want the lifecycle set up. Do not ask again in this thread.",
           );
       }
-      const result = await setUpLifecycle({ dir }, setupExec);
+      const result = await setUpLifecycle({ dir }, exec);
       if (!result.ok) return text(`The lifecycle could not be set up.\n${result.report}`);
       return text(
         `${result.report}\nThreads started from now on in new task worktrees of this project run under the task lifecycle. This thread keeps running as it is.`,
@@ -1124,7 +1139,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         return text('An outcome goes only with stage "done". The task state is unchanged.');
       const reason = typeof input.reason === "string" ? input.reason.trim() : "";
       if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
-      const gate = await closable(root, nodeExec);
+      const gate = await closable(root, exec);
       if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
       next.outcome = input.outcome;
@@ -1188,7 +1203,7 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
         report.push("The user approved the design.");
       }
       if (target === "pr" && next.kind !== "plan" && next.change) {
-        const diff = await nodeExec(
+        const diff = await exec(
           "git",
           ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
           { cwd: root },
@@ -1236,7 +1251,9 @@ function lifecycle(pi: ExtensionAPI, { prompt, roleTable }: Assets, setupExec: E
 
 /** Creates the lifecycle extension reading its prompts and roles table from `root`. */
 export function createLifecycle(root: string, options: LifecycleOptions = {}) {
-  return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root), options.setupExec ?? nodeExec);
+  const base = options.setupExec ?? nodeExec;
+  const exec = options.tools ? withTools(base, options.tools) : base;
+  return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root), exec, options.tools);
 }
 
 // The root comes from the file's own location, so this works when pi loads the plugin as a package.

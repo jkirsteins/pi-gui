@@ -8,6 +8,7 @@ import {
   type BacklogTaskDetail,
   type BacklogTaskList,
 } from "../../../contracts/backlog";
+import type { ToolCommand } from "../../../../../plugins/lifecycle/src/exec";
 import { BacklogCliError, parseStatuses, parseTaskList, parseTaskView } from "./backlog-cli";
 
 const CONFIG_FILES = ["backlog/config.yml", "backlog.config.yml", ".backlog/config.yml"];
@@ -27,6 +28,8 @@ export interface BacklogRepositoryRef {
 export type BacklogRun = (cwd: string, args: readonly string[]) => Promise<{ stdout: string }>;
 
 export interface BacklogOwnerOptions {
+  /** The program that runs `backlog`; the bare name from PATH when absent. */
+  readonly command?: ToolCommand;
   readonly repositories: () => readonly BacklogRepositoryRef[];
   readonly run?: BacklogRun;
   readonly hasBacklog?: (dir: string) => boolean;
@@ -38,28 +41,39 @@ export function hasBacklogConfig(dir: string): boolean {
   return CONFIG_FILES.some((file) => existsSync(join(dir, file)));
 }
 
-const runBacklogCli: BacklogRun = (cwd, args) =>
-  new Promise((resolve, reject) => {
-    execFile(
-      "backlog",
-      [...args],
-      { cwd, timeout: CLI_TIMEOUT_MS, maxBuffer: CLI_MAX_OUTPUT_BYTES, windowsHide: true },
-      (error, stdout, stderr) => {
-        if (!error) {
-          resolve({ stdout });
-          return;
-        }
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOENT") {
-          reject(new BacklogCliError("cli-missing", "Backlog.md CLI not found."));
-          return;
-        }
-        const detail = (stderr.trim() || stdout.trim() || error.message).slice(0, ERROR_TEXT_LIMIT);
-        const kind = /not found/i.test(detail) ? "not-found" : "cli-error";
-        reject(new BacklogCliError(kind, detail));
-      },
-    );
-  });
+const runBacklogCli =
+  (tool: ToolCommand = { command: "backlog", args: [], env: {} }): BacklogRun =>
+  (cwd, args) =>
+    new Promise((resolve, reject) => {
+      execFile(
+        tool.command,
+        [...tool.args, ...args],
+        {
+          cwd,
+          env: { ...process.env, ...tool.env },
+          timeout: CLI_TIMEOUT_MS,
+          maxBuffer: CLI_MAX_OUTPUT_BYTES,
+          windowsHide: true,
+        },
+        (error, stdout, stderr) => {
+          if (!error) {
+            resolve({ stdout });
+            return;
+          }
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === "ENOENT") {
+            reject(new BacklogCliError("cli-missing", "Backlog.md CLI not found."));
+            return;
+          }
+          const detail = (stderr.trim() || stdout.trim() || error.message).slice(
+            0,
+            ERROR_TEXT_LIMIT,
+          );
+          const kind = /not found/i.test(detail) ? "not-found" : "cli-error";
+          reject(new BacklogCliError(kind, detail));
+        },
+      );
+    });
 
 export class BacklogOwner {
   private readonly run: BacklogRun;
@@ -67,7 +81,7 @@ export class BacklogOwner {
   private readonly watchers = new Map<number, { repositoryId: string; close: () => void }>();
 
   constructor(private readonly options: BacklogOwnerOptions) {
-    this.run = options.run ?? runBacklogCli;
+    this.run = options.run ?? runBacklogCli(options.command);
     this.hasBacklog = options.hasBacklog ?? hasBacklogConfig;
   }
 
