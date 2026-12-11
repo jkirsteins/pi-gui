@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { desktopIpc } from "../../contracts/ipc";
 import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
@@ -17,6 +19,13 @@ import {
 } from "../helpers/electron-app";
 
 const VIEW_CHANNEL = desktopIpc.setActiveView;
+const proofDir = process.env.PI_APP_VIEW_SWITCH_PROOF_DIR;
+
+async function captureProof(window: Page, filename: string): Promise<void> {
+  if (!proofDir) return;
+  await mkdir(proofDir, { recursive: true });
+  await window.screenshot({ path: join(proofDir, filename) });
+}
 
 async function expectMainView(window: Page, view: string): Promise<void> {
   await expect.poll(async () => (await getDesktopState(window)).activeView).toBe(view);
@@ -43,6 +52,7 @@ test("views open at once and stay while main is held", async () => {
     await expect(window.getByTestId("composer")).toBeVisible();
     await window.getByTestId("sidebar-scheduled").click();
     await expect(window.getByTestId("scheduled-tasks-view")).toBeVisible();
+    await captureProof(window, "scheduled-while-main-held.png");
 
     const state = await getDesktopState(window);
     const workspace = state.workspaces.find((entry) => entry.path === fixture.alpha)!;
@@ -108,6 +118,7 @@ test("a failed view switch goes back and shows the error", async () => {
     expect((await getDesktopState(window)).activeView).toBe("threads");
     const alert = window.getByRole("alert");
     await expect(alert).toContainText("forced view failure");
+    await captureProof(window, "view-switch-failure-alert.png");
     await expect(alert).not.toContainText("Error invoking remote method");
     await alert.getByRole("button", { name: "Dismiss" }).click();
     await expect(window.getByRole("alert")).toHaveCount(0);

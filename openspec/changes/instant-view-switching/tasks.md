@@ -22,6 +22,6 @@ All core commands below build first through `test:e2e:runner`. Run `pnpm install
 
 ## 5. Integration
 
-- [ ] 5.1 Run `sidebar-nav.spec.ts`, `navigation.spec.ts`, `scheduled-tasks.spec.ts`, `backlog-viewer.spec.ts`, `new-thread-composer.spec.ts`, `reopen-state.spec.ts` and `responsive-actions.spec.ts` in the core lane, and verify they pass.
-- [ ] 5.2 Run `openspec validate instant-view-switching --strict` and `pnpm check`, and verify both pass.
-- [ ] 5.3 Run `instant-view-switching.spec.ts` once with `PI_APP_TEST_MODE=foreground` on the visible Electron window, verify it passes, and save a screenshot of the Scheduled view shown while main is held and one of the failure alert, for the pull request.
+- [x] 5.1 Run `sidebar-nav.spec.ts`, `navigation.spec.ts`, `scheduled-tasks.spec.ts`, `backlog-viewer.spec.ts`, `new-thread-composer.spec.ts`, `reopen-state.spec.ts` and `responsive-actions.spec.ts` in the core lane, and verify they pass.
+- [x] 5.2 Run `openspec validate instant-view-switching --strict` and `pnpm check`, and verify both pass.
+- [x] 5.3 Run `instant-view-switching.spec.ts` once with `PI_APP_TEST_MODE=foreground` on the visible Electron window, verify it passes, and save a screenshot of the Scheduled view shown while main is held and one of the failure alert, for the pull request.
