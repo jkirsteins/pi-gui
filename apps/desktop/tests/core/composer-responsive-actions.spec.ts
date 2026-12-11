@@ -6,6 +6,7 @@ import type { SessionDriverEvent, SessionQueuedMessage, SessionRef } from "@pi-g
 import { desktopIpc } from "../../contracts/ipc";
 import {
   createNamedThread,
+  dropFilesOnComposer,
   emitTestSessionEvent,
   getDesktopState,
   launchDesktop,
@@ -14,11 +15,11 @@ import {
   readMainIpcCalls,
   releaseMainIpc,
   slowMainIpc,
+  stubNextOpenDialog,
   waitForMainIpcCalls,
   writeTinyPng,
   type DesktopHarness,
 } from "../helpers/electron-app";
-import { dropFilesOnComposer, stubNextOpenDialog } from "../helpers/native-input";
 
 const proofDir = process.env.PI_APP_RESPONSIVE_PROOF_DIR;
 
@@ -56,15 +57,11 @@ const alertUnder = (row: Locator): Locator =>
   row.locator("xpath=following-sibling::*[1][@role='alert']");
 
 /**
- * Replaces the thread's driver requests: a send emits `running` and then waits. In "hang" mode a
- * stop ends it. In "fail" mode the test calls `__failPendingTestSend()` in main, which ends it
- * with an error, so the send fails after the thread already showed as running.
+ * Replaces the thread's driver requests: a send emits `running` and then waits. A stop ends it
+ * ("hang"). Or the test calls `__failPendingTestSend()` in main, which ends it with an error, so
+ * the send fails after the thread already showed as running ("fail").
  */
-async function installControlledDriver(
-  harness: DesktopHarness,
-  window: Page,
-  mode: "hang" | "fail",
-): Promise<void> {
+async function installControlledDriver(harness: DesktopHarness, window: Page): Promise<void> {
   const state = await getDesktopState(window);
   const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
   if (!workspace) throw new Error("Expected a selected workspace");
@@ -125,7 +122,6 @@ async function installControlledDriver(
       entry: resolve("apps/desktop/out/main/main.js"),
       workspacePath: workspace.path,
       title: "Composer actions",
-      mode,
     },
   );
 }
@@ -134,7 +130,7 @@ test("a held send shows progress and a second send runs nothing", async () => {
   test.setTimeout(90_000);
   const { harness, window } = await launchThread("composer-held-send");
   try {
-    await installControlledDriver(harness, window, "hang");
+    await installControlledDriver(harness, window);
     await hold(harness, desktopIpc.submitComposer);
     const composer = window.getByTestId("composer");
 
@@ -166,7 +162,7 @@ test("a send stops being pending once the thread runs, and a double click does n
   test.setTimeout(90_000);
   const { harness, window } = await launchThread("composer-double-click");
   try {
-    await installControlledDriver(harness, window, "hang");
+    await installControlledDriver(harness, window);
     await slowMainIpc(harness, { channels: [desktopIpc.cancelCurrentRun] });
     await hold(harness, desktopIpc.submitComposer);
     const composer = window.getByTestId("composer");
@@ -202,7 +198,7 @@ test("a held stop shows progress, runs once and reports a failure while a follow
   test.setTimeout(90_000);
   const { harness, window } = await launchThread("composer-held-stop");
   try {
-    await installControlledDriver(harness, window, "hang");
+    await installControlledDriver(harness, window);
     const composer = window.getByTestId("composer");
 
     await composer.fill("first message");
@@ -269,7 +265,7 @@ test("a send that fails after the thread showed running still shows its error", 
   test.setTimeout(90_000);
   const { harness, window } = await launchThread("composer-late-failure");
   try {
-    await installControlledDriver(harness, window, "fail");
+    await installControlledDriver(harness, window);
     const composer = window.getByTestId("composer");
 
     await composer.fill("late failure text");
