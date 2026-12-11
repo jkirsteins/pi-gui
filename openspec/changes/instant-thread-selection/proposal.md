@@ -29,3 +29,4 @@ None. The `view-switching` rule "a click on the view of the newest pending switc
 - No change: `apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx` already takes `switchView` (typed `SwitchView` from `view-switch.ts`) from App.
 - Main, preload and IPC contracts: no change. Main's own wait for the thread's history (TASK-281.8) is out of scope.
 - Tests: new core spec `apps/desktop/tests/core/instant-thread-selection.spec.ts`. The slow-main test helper in `apps/desktop/tests/helpers/electron-app.ts` gains a count of main's answers per channel. Small updates to `apps/desktop/tests/unit/view-switch.spec.ts` (new helper name), `apps/desktop/tests/core/navigation.spec.ts` and `apps/desktop/tests/production/release-zip-reopen-new-thread.spec.ts` (old loading text).
+- Review record: `.pi/task/review-log.md` holds this PR's review findings. It is not product code.
