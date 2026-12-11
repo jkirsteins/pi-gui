@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { desktopIpc } from "../../contracts/ipc";
 import {
-  getDesktopState,
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
@@ -137,12 +136,20 @@ test("a start that main reports as failed keeps the prompt and shows the error",
       flag: "wx",
     });
     await window.getByLabel("New thread prompt").fill("Say something");
+    // Counts main's start calls without changing them, so a failure below says where the start was lost.
+    await slowMainIpc(harness, { channels: [desktopIpc.startThread] });
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
-    await expect
-      .poll(async () => (await getDesktopState(window)).lastError)
-      .toContain("worktree add");
+    // The banner comes from the same handling of main's answer that, before the fix, cleared the prompt.
+    await expect(window.getByTestId("composer-error-banner"))
+      .toContainText("worktree add")
+      .catch(async (error: unknown) => {
+        const calls = await readMainIpcCalls(harness, desktopIpc.startThread);
+        throw new Error(`No start error was shown; main received ${calls} start call(s)`, {
+          cause: error,
+        });
+      });
+    expect(await readMainIpcCalls(harness, desktopIpc.startThread)).toBe(1);
     await expect(window.getByLabel("New thread prompt")).toHaveValue("Say something");
-    await expect(window.getByTestId("composer-error-banner")).toContainText("worktree add");
     await expect(window.getByTestId("composer")).toHaveCount(0);
     await expect(window.getByRole("button", { name: "Start thread", exact: true })).toBeEnabled();
   } finally {

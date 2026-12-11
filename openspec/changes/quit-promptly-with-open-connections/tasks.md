@@ -178,7 +178,7 @@ Designer spike: a throwaway worktree at `6c941c01` ran the tests and fixes below
     - `launchDesktop(userDataDir, { agentDir, initialWorkspaces: [workspace], scrubProviderEnv: true, testMode: "background" })`.
   - It returns `{ server, harness }`. Leave the existing test unchanged.
 
-- [ ] R2.1 A failed start that main answers with a state clears the prompt (finding 1, `use-new-thread-controller.tsx:359`).
+- [x] R2.1 A failed start that main answers with a state clears the prompt (finding 1, `use-new-thread-controller.tsx:359`).
   - **Confirmed.** Main's `startThread` catches the failure in `withErrorHandling` and returns a state with `lastError`, and with `actionError` through the IPC error scope. The runner then returns `{ kind: "failed", state }`. The code only returns early when there is no state, so it falls through to the success reset and clears the prompt. The New thread surface shows only `composerError`, so the error is not shown either.
   - **The code before R1.3 did the same.** At `d8b761bd`, `updateSnapshot(...).then(...)` resolved with that state and ran the same reset. So this bug is older than R1.3, but it breaks the approved requirement. design.md had wrongly described it as intended; that line is now corrected.
   - **Test first.** In `new-thread-start.spec.ts`, add the test "a start that main reports as failed keeps the prompt and shows the error", with `test.setTimeout(120_000)`:
@@ -222,6 +222,39 @@ Designer spike: a throwaway worktree at `6c941c01` ran the tests and fixes below
       }
       ```
     Run the test and confirm it passes.
+
+- [x] R2.1a The R2.1 test waits on main's `lastError`, which is flaky. The R2.1 code fix stays as it is; only its test changes.
+  - **Cause.** Main's `lastError` is a global, short-lived field, and many refresh paths clear it (`clearLastError: true`). `getDesktopState` can report it unset while the banner already shows, or after a later refresh has cleared it. Designer spike (48 runs that polled `getDesktopState` every 100 ms after the click): in 46 runs the banner was already shown while `lastError` still read unset. So `lastError` is the wrong readiness signal. The banner is the right one. It is set in the same handling of main's answer that, before the R2.1 fix, cleared the prompt. Once the banner shows, that handling has run, and the prompt check after it is meaningful.
+  - **Change the test.** In "a start that main reports as failed keeps the prompt and shows the error" (`new-thread-start.spec.ts`), replace the Start thread click and the next three statements (the `expect.poll(... lastError ...)`, the prompt check and the banner check) with:
+    ```ts
+    // Counts main's start calls without changing them, so a failure below says where the start was lost.
+    await slowMainIpc(harness, { channels: [desktopIpc.startThread] });
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    // The banner comes from the same handling of main's answer that, before the fix, cleared the prompt.
+    await expect(window.getByTestId("composer-error-banner"))
+      .toContainText("worktree add")
+      .catch(async (error: unknown) => {
+        const calls = await readMainIpcCalls(harness, desktopIpc.startThread);
+        throw new Error(`No start error was shown; main received ${calls} start call(s)`, {
+          cause: error,
+        });
+      });
+    expect(await readMainIpcCalls(harness, desktopIpc.startThread)).toBe(1);
+    await expect(window.getByLabel("New thread prompt")).toHaveValue("Say something");
+    ```
+    - Keep the two checks after them (`composer` count 0, and Start thread enabled).
+    - Remove `getDesktopState` from the imports if nothing else in the file uses it.
+    - The `catch` only adds the start-call count to the failure, then throws again. It is not a retry.
+  - **Designer spike results.**
+    - On the code at `6c941c01` (old controller), the test fails 3 of 3 with "No start error was shown; main received 1 start call(s)".
+    - On `bc3dfb14` with this test, it passes 40 of 40 (`--repeat-each 20 --workers 8`, twice, load 100 to 140).
+  - **Check.** Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "reports as failed" --repeat-each 20 --workers 8` twice, and confirm 0 failures.
+  - **The run with no banner and no thread in the implementer's spike** (1 of 4) is not classified, and nothing in this round changes for it:
+    - The designer did not reproduce it in 152 instrumented runs (6 to 10 workers, load 45 to 74, with and without the 100 ms state poll).
+    - Every run logged the start reaching main, main answering in about 0.1 s, and the banner showing with the prompt kept.
+    - Nothing in the controller clears `composerError` without a user action. Typing, a workspace choice, a new surface and attachments clear it. A new surface would also have cleared the prompt, which was kept.
+    - The failed run's trace does not show whether the start reached main.
+    - If it happens again, the test now fails with "No start error was shown; main received N start call(s)". 0 calls means the click never sent a start. 1 call means the answer's error was lost on the way to the surface.
 
 - [ ] R2.3 Verify.
   - Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts --repeat-each 3 --workers 3` and confirm 0 failures.
