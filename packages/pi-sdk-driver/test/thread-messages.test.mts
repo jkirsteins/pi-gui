@@ -262,9 +262,14 @@ await test("a thread message to an idle thread starts a turn and keeps its sende
   assert.deepEqual(startedIds, ["q2"]);
   assert.deepEqual(lastRequest().at(-1), { role: "user", text: t2 });
   transcript = await app.driver.getTranscript(app.ref);
+  const expected = [
+    { customType: "pi-gui.thread-message", text: t1, threadMessage: d1 },
+    { customType: "pi-gui.thread-message", text: t2, threadMessage: { ...d1, id: "q2" } },
+  ];
+  const projected = (items: ReturnType<typeof messagesOf>) =>
+    items.map(({ customType, text, threadMessage }) => ({ customType, text, threadMessage }));
   custom = messagesOf(transcript);
-  assert.equal(custom.length, 2);
-  assert.equal((custom[1]!.threadMessage as { id: string }).id, "q2");
+  assert.deepEqual(projected(custom), expected);
   assert.equal(
     transcript.some((item) => item.kind === "message" && item.role === "user" && item.text === t2),
     false,
@@ -286,9 +291,7 @@ await test("a thread message to an idle thread starts a turn and keeps its sende
   t.after(() => reopened.closeSession(app.ref));
   await reopened.openSession(app.ref);
   const reloaded = messagesOf(await reopened.getTranscript(app.ref));
-  assert.equal(reloaded.length, 2);
-  assert.deepEqual(reloaded[0]!.threadMessage, d1);
-  assert.equal((reloaded[1]!.threadMessage as { id: string }).id, "q2");
+  assert.deepEqual(projected(reloaded), expected);
 });
 
 await test("a running thread takes thread messages as steer and follow-up, each once", async (t) => {

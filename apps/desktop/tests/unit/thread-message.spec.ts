@@ -51,17 +51,19 @@ test("the row summary names the sender and the first line", () => {
     sender: "From thread T",
     preview: "First line",
   });
+  // The text names another sender than the recorded details: the details decide.
   const plainDetails = { ...base, kind: "message" as const, project: "beta" };
   expect(
     summarizeThreadMessage(
       plainDetails,
-      formatThreadMessage({ project: "beta", threadId: "a:b" }, ""),
-    ),
-  ).toEqual({ sender: "From project beta", preview: "" });
+      formatThreadMessage({ project: "gamma", threadId: "x:y", title: "Header title" }, "Body"),
+    ).sender,
+  ).toBe("From project beta");
+  // The notice text says completed; the recorded status says failed.
   const notice = buildChildCompletionNotice({
     title: "Worker 2",
     childThreadId: "c-1",
-    status: "failed",
+    status: "completed",
     finalReply: "Done.\nStatus: completed",
   });
   const runEnded = {
@@ -70,10 +72,8 @@ test("the row summary names the sender and the first line", () => {
     status: "failed",
     title: "Worker 2",
   };
-  expect(
-    summarizeThreadMessage(
-      runEnded,
-      formatThreadMessage({ project: "alpha", threadId: "a:b", title: "Worker 2" }, notice),
-    ),
-  ).toEqual({ sender: "From thread Worker 2", preview: "Run ended: failed" });
+  expect(summarizeThreadMessage(runEnded, notice)).toEqual({
+    sender: "From thread Worker 2",
+    preview: "Run ended: failed",
+  });
 });
