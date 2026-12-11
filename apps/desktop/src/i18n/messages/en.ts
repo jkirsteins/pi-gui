@@ -7,6 +7,9 @@
 import type { PluralCategory, PluralVariantKey } from "../plural";
 
 export const en = {
+  "conversation.mermaid.showSource": "Show source",
+  "conversation.mermaid.showDiagram": "Show diagram",
+  "conversation.mermaid.renderError": "Diagram could not be rendered: {message}",
   "models.enabledCount": "{enabled} of {total}",
   "models.count": "{count} models",
   "models.count_one": "{count} model",
