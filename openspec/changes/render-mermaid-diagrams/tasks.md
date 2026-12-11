@@ -128,3 +128,45 @@ Tasks R1.3, R1.4 and R1.5 implement scenario wording that changed in this round:
 Refuted:
 
 - Finding 2 (Mermaid image shapes can make a network request) is refuted as a blocker for this change. The request is real: `/tmp/mermaid-spike/run6.cjs` saw `A@{ img: "http://127.0.0.1:4791/..." }` fetch from the local server in Electron. But it adds no new exposure. The same transcript already loads remote images on open. `MessageMarkdown` passes markdown images through: react-markdown 10 renders `![x](https://evil.example/track.png)` as `<img src="https://evil.example/track.png">`, and nothing in main blocks renderer requests (`webRequest` is not used in `apps/desktop/electron`). The contract asks for no script or markup injection (Scenario "Diagram source cannot inject markup"). A request is neither. Blocking remote loads in the transcript is a separate, transcript-wide policy, for markdown images and diagrams alike. It belongs in the backlog, not in this change.
+
+## Review fix round 2
+
+Source: the reviewer's second pass at `64a13244` (`.pi/task/review-log.md`). Three findings stay open. All three are test-only fixes in `apps/desktop/tests/core/mermaid-diagrams.spec.ts`. No scenario wording changes, and no product code changes. For each task, first apply the named mutation, run the test, and see it fail. Then revert the mutation and see the test pass. Run with the `env -u ...` prefix from the top of this file, after `pnpm --dir apps/desktop build` (a mutation in product code needs a rebuild).
+
+- [x] R2.1 (finding 6, lazy load) Tie the chunk request to the click itself, with timestamps from both processes, instead of an index into a Playwright-side list.
+  1. Drop the `window.on("request")` list. Right after `launchSeeded` returns, record requests in main, before the reload:
+     ```ts
+     await harness.electronApp.evaluate(({ session }) => {
+       const store = globalThis as typeof globalThis & { __mermaidRequests?: { url: string; at: number }[] };
+       store.__mermaidRequests = [];
+       session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+         store.__mermaidRequests?.push({ url: details.url, at: Date.now() });
+         callback({});
+       });
+     });
+     ```
+     The app itself sets no `webRequest` listener (checked: no `webRequest` in `apps/desktop/electron`), so this replaces nothing.
+  2. Keep `window.reload()`, the `piApp` wait and `waitForWorkspaceByPath`. Wait until "Plain answer" is visible.
+  3. Install a capture-phase click recorder in the page: `await window.evaluate(() => document.addEventListener("click", () => { (globalThis as { __selectClickAt?: number }).__selectClickAt ??= Date.now(); }, { capture: true }));`. Then call `selectSession(window, "Diagram thread")`.
+  4. Keep the `data-state="diagram"` check and the two `svg` text checks ("Lazy", "Loaded").
+  5. Read `clickAt` from the page, and the request list from main (`harness.electronApp.evaluate(() => ...__mermaidRequests)`). Assert:
+     - the list has a URL ending in `/index.html` (the capture covers the navigation),
+     - `clickAt` is a number,
+     - `mermaid = list.filter((r) => isMermaidChunk(r.url))` is not empty,
+     - every entry of `mermaid` has `at >= clickAt`.
+  Why this closes the gap: the click time comes from the renderer at the moment the click event fires, and main stamps each request when it is made. Both use the same wall clock. A load that happens at any time before the click, including after the last check and before `selectSession` runs, has `at < clickAt` and fails.
+  Mutation to run (the reviewer's `early-load`): just before `selectSession`, add `await window.evaluate(async (file) => { await import(\`./assets/${file}\`); }, coreChunk)`, where `coreChunk` is the file name in `apps/desktop/out/renderer/assets` that starts with `mermaid.core-`. The test must fail on the last assertion. Then remove the mutation.
+  Designer's spike `/tmp/mermaid-r2-spike/lazy.spec.ts`, on the built app at `64a13244`: without the mutation, the chunk came 644 ms after the click and the test passed. With the early import, it came 77 ms before the click, and the test failed on `every(at >= clickAt)`. main saw the `file://` requests, including `index.html`.
+
+- [x] R2.2 (finding 7, invalid source) Compare raw `textContent`, not Playwright's whitespace-normalized text.
+  1. Replace `await expect(block.locator("pre > code")).toHaveText(source)` with `await expect.poll(() => block.locator("pre > code").evaluate((element) => element.textContent)).toBe(source)`.
+  2. Replace the `toHaveText(/^Diagram could not be rendered: \S/)` and `innerText` checks with one check on raw text: `const errorText = await error.evaluate((element) => element.textContent ?? "")`, then `expect(errorText).toMatch(/^Diagram could not be rendered: \S[^\r\n]*$/)`. The regex has no `m` flag, so `$` is the end of the string and any CR or LF fails. Keep the `toHaveCount(1)` and `toBeVisible()` checks.
+  Mutations to run (the reviewer's): `invalid-spaces`, in `mermaid-block.tsx` render `{source.replace("\n", " ")}` in the `code` element. The test must fail on the source check. `invalid-newline`, in `mermaid-block.tsx` pass `message: \`${state.message}\nsecond line\`` to the error string. The test must fail on the error check. Revert both.
+
+- [x] R2.3 (finding 11, prompt rule) Match the exact original line, without trimming.
+  1. Replace the `lines` computation with `const lines = rules.split(/\r?\n/);`. No `trim`, no filter.
+  2. Assert `expect(lines.filter((line) => line === \`- ${MERMAID_DIAGRAM_GUIDELINE}\`)).toHaveLength(1)` and `expect(lines.filter((line) => line.includes(MERMAID_DIAGRAM_GUIDELINE))).toHaveLength(1)`.
+  pi renders each rule at the start of its line (`- ` at column 0, design.md spike 6), so the exact line exists without trimming.
+  Mutation to run (the reviewer's `prompt-indent`): in the test, right after reading `system`, add `const mutated = system.replace(`- ${MERMAID_DIAGRAM_GUIDELINE}`, `    - ${MERMAID_DIAGRAM_GUIDELINE}`)` and take `rules` from `mutated`. This puts four spaces before `- `, as the reviewer's probe did. The test must fail on the first assertion. Remove the mutation.
+
+- [x] R2.4 Run `pnpm check` and the whole `apps/desktop/tests/core/mermaid-diagrams.spec.ts`. Commit and push.

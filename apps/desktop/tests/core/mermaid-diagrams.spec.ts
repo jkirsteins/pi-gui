@@ -191,20 +191,36 @@ test("mermaid loads only when a thread shows a diagram", async () => {
     },
   ]);
   try {
-    const urls: string[] = [];
-    window.on("request", (request) => urls.push(request.url()));
-    // A fresh navigation, so the listener sees every request from index.html on.
+    // Main stamps every request; the page stamps the click. Both use the same wall clock.
+    await harness.electronApp.evaluate(({ session }) => {
+      const store = globalThis as typeof globalThis & {
+        __mermaidRequests?: { url: string; at: number }[];
+      };
+      store.__mermaidRequests = [];
+      session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+        store.__mermaidRequests?.push({ url: details.url, at: Date.now() });
+        callback({});
+      });
+    });
+    // A fresh navigation, so main sees every request from index.html on.
     await window.reload();
     await window.waitForFunction(() => Boolean((globalThis.window as PiAppWindow).piApp));
     await waitForWorkspaceByPath(window, workspacePath);
-    expect(urls.some((url) => url.split("?")[0]!.endsWith("/index.html"))).toBe(true);
     // Plain thread was created last, so it is the one open at launch.
     await expect(
       window.locator(".timeline-item--assistant", { hasText: "Plain answer" }),
     ).toBeVisible();
     const isMermaidChunk = (url: string) => /\/mermaid\.core-[^/]*$/.test(url.split("?")[0]!);
-    const atSelection = urls.length;
 
+    await window.evaluate(() =>
+      document.addEventListener(
+        "click",
+        () => {
+          (globalThis as { __selectClickAt?: number }).__selectClickAt ??= Date.now();
+        },
+        { capture: true },
+      ),
+    );
     await selectSession(window, "Diagram thread");
     const block = diagramBlocks(
       window.locator(".timeline-item--assistant", { hasText: "Diagram answer" }),
@@ -212,8 +228,22 @@ test("mermaid loads only when a thread shows a diagram", async () => {
     await expect(block).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
     await expect(block.locator("svg")).toContainText("Lazy");
     await expect(block.locator("svg")).toContainText("Loaded");
-    expect(urls.slice(0, atSelection).some(isMermaidChunk)).toBe(false);
-    expect(urls.slice(atSelection).some(isMermaidChunk)).toBe(true);
+
+    const clickAt = await window.evaluate(
+      () => (globalThis as { __selectClickAt?: number }).__selectClickAt,
+    );
+    const requests = await harness.electronApp.evaluate(
+      () =>
+        (globalThis as typeof globalThis & { __mermaidRequests?: { url: string; at: number }[] })
+          .__mermaidRequests ?? [],
+    );
+    expect(requests.some((request) => request.url.split("?")[0]!.endsWith("/index.html"))).toBe(
+      true,
+    );
+    expect(typeof clickAt).toBe("number");
+    const mermaid = requests.filter((request) => isMermaidChunk(request.url));
+    expect(mermaid.length).toBeGreaterThan(0);
+    expect(mermaid.filter((request) => request.at < clickAt!)).toEqual([]);
   } finally {
     await harness.close();
   }
@@ -241,14 +271,14 @@ test("invalid mermaid shows its source and a short error", async () => {
     for (const [index, source] of sources.entries()) {
       const block = blocks.nth(index);
       await expect(block).toHaveAttribute("data-state", "error", { timeout: 30_000 });
-      await expect(block.locator("pre > code")).toHaveText(source);
+      await expect
+        .poll(() => block.locator("pre > code").evaluate((element) => element.textContent))
+        .toBe(source);
       const error = block.locator(".message__mermaid-error");
       await expect(error).toHaveCount(1);
       await expect(error).toBeVisible();
-      await expect(error).toHaveText(/^Diagram could not be rendered: \S/);
-      expect(await error.evaluate((element) => (element as HTMLElement).innerText)).not.toContain(
-        "\n",
-      );
+      const errorText = await error.evaluate((element) => element.textContent ?? "");
+      expect(errorText).toMatch(/^Diagram could not be rendered: \S[^\r\n]*$/);
     }
     await expect(row.getByText("After the diagram")).toBeVisible();
     await expect(window.locator('[id^="dmermaid-"]')).toHaveCount(0);
@@ -535,11 +565,8 @@ test("the system prompt tells the model to draw diagrams in mermaid", async () =
       .find((candidate) => candidate.messages.some((message) => message.content === prompt));
     const system = request?.messages.find((message) => message.role === "system")?.content ?? "";
     const rules = /<rules>([\s\S]*?)<\/rules>/.exec(system)?.[1] ?? "";
-    const lines = rules
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-    expect(lines).toContain(`- ${MERMAID_DIAGRAM_GUIDELINE}`);
+    const lines = rules.split(/\r?\n/);
+    expect(lines.filter((line) => line === `- ${MERMAID_DIAGRAM_GUIDELINE}`)).toHaveLength(1);
     expect(lines.filter((line) => line.includes(MERMAID_DIAGRAM_GUIDELINE))).toHaveLength(1);
   } finally {
     await harness.close();
