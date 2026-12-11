@@ -35,6 +35,7 @@ import {
   toSessionQueuedMessages,
   toTranscriptAttachments,
 } from "../application/app-store-utils";
+import { isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
 import type { QueuedComposerEditState, SessionStateMap } from "./session-state-map";
@@ -537,9 +538,6 @@ async function submitComposer(
   });
 }
 
-const isTurnStartWithdrawn = (error: unknown): boolean =>
-  error instanceof Error && error.name === "TurnStartWithdrawn";
-
 const queueWrites = new WeakMap<ComposerStore, Map<string, Promise<unknown>>>();
 
 // Each write builds the queue from main's mirror; two at once would drop one message. The driver keeps the mirror current (see emit in session-supervisor.ts).
@@ -937,12 +935,7 @@ async function deliverBackgroundInstruction(
   const startedBy = options.startedBy ?? "agent";
   let passedTurnGate = false;
   if (session.status !== "running" && !options.alwaysQueue) {
-    try {
-      await store.passTurnGate(sessionRef, startedBy, options.onHeld);
-    } catch (error) {
-      if (isTurnStartWithdrawn(error)) return undefined;
-      throw error;
-    }
+    await store.passTurnGate(sessionRef, startedBy, options.onHeld);
     passedTurnGate = true;
     session = store.sessionFromState(sessionRef) ?? session;
   }

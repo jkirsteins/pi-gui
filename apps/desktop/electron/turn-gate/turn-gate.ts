@@ -257,6 +257,10 @@ export class TurnGate {
   }
 }
 
+export function isTurnStartWithdrawn(error: unknown): boolean {
+  return error instanceof Error && error.name === "TurnStartWithdrawn";
+}
+
 function abortError(): Error {
   const error = new Error("The turn start was withdrawn");
   error.name = "AbortError";

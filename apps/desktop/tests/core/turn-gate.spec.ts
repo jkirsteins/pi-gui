@@ -829,3 +829,75 @@ test("a settings update keeps the value being typed in another field", async () 
     await rig.close();
   }
 });
+
+test("archiving a paused scheduled run records no run", async () => {
+  test.setTimeout(180_000);
+  const rig = await startRig(() => ({ text: "Sched reply" }), {
+    settings: { loadPauseEnabled: true },
+  });
+  try {
+    const caller = await newThread(rig, "Thread V");
+    await feedLoad(rig, 2.5, 0);
+    const before = new Set(
+      (await getDesktopState(rig.window)).workspaces.flatMap((w) => w.sessions.map((s) => s.id)),
+    );
+    const create = async (title: string, params: Record<string, unknown>) => {
+      const created = await runScheduledTaskRuntimeTool(rig.harness, {
+        toolName: "create_scheduled_task",
+        sessionRef: caller,
+        params: { title, instruction: `Run ${title}`, ...params },
+      });
+      expect(created.details?.error).toBeUndefined();
+      return created.details?.taskId as string;
+    };
+    const recurringId = await create("Recurring", { repeat: "interval", every_minutes: 15 });
+    const onceId = await create("Once", {
+      repeat: "once",
+      at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+    const fired = fireDueScheduledTasks(
+      rig.harness,
+      new Date(Date.now() + 20 * 60_000).toISOString(),
+    );
+    fired.catch(() => undefined);
+
+    let runThreads: SessionRef[] = [];
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(rig.window);
+        runThreads = state.workspaces.flatMap((w) =>
+          w.sessions
+            .filter((s) => !before.has(s.id) && s.turnWait === "load")
+            .map((s) => ({ workspaceId: w.id, sessionId: s.id })),
+        );
+        return runThreads.length;
+      })
+      .toBe(2);
+    const taskOf = async (id: string) =>
+      (await getDesktopState(rig.window)).scheduledTasks.find((task) => task.id === id)!;
+    const claimedNextRunAt = (await taskOf(recurringId)).nextRunAt;
+    expect(claimedNextRunAt).toBeTruthy();
+
+    for (const ref of runThreads) {
+      await rig.window.evaluate(async (target) => {
+        await globalThis.window.piApp?.archiveSession(target);
+      }, ref);
+    }
+    await fired;
+
+    const recurring = await taskOf(recurringId);
+    const once = await taskOf(onceId);
+    expect(recurring.runs).toEqual([]);
+    expect(recurring.lastError).toBeUndefined();
+    expect(recurring.status).toBe("active");
+    expect(recurring.nextRunAt).toBe(claimedNextRunAt);
+    expect(once.runs).toEqual([]);
+    expect(once.lastError).toBeUndefined();
+    expect(once.status).toBe("completed");
+    for (const ref of runThreads) {
+      expect(await messagesOf(rig, ref, "user")).toEqual([]);
+    }
+  } finally {
+    await rig.close();
+  }
+});
