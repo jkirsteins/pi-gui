@@ -2029,13 +2029,14 @@ export async function startThreadFromSurface(
   await startButton.click();
   const pending = window.getByRole("button", { name: "Starting thread...", exact: true });
   const composer = window.getByTestId("composer");
-  // A registered click shows the start as pending at once, or the thread has already opened.
+  const startError = window.getByTestId("composer-error-banner");
+  // A registered click shows the start as pending, opens the thread, or shows why it failed.
   await expect(
-    pending.or(composer),
+    pending.or(composer).or(startError),
     "The Start thread click did not register: the button never showed the start as pending",
   ).toBeVisible();
   try {
-    await expect(composer).toBeVisible({ timeout: 15_000 });
+    await expect(composer.or(startError)).toBeVisible({ timeout: 15_000 });
   } catch (error) {
     if (await pending.isVisible()) {
       throw new Error(
@@ -2044,6 +2045,9 @@ export async function startThreadFromSurface(
       );
     }
     throw error;
+  }
+  if (!(await composer.isVisible())) {
+    throw new Error(`The thread start failed: ${(await startError.innerText()).trim()}`);
   }
   await expect(composer).toBeFocused({ timeout: 15_000 });
 }

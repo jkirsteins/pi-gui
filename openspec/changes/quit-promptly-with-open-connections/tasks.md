@@ -200,7 +200,7 @@ Designer spike: a throwaway worktree at `6c941c01` ran the tests and fixes below
     ```
     Run the test and confirm it passes.
 
-- [ ] R2.2 `startThreadFromSurface` reports a fast failed start as a click that did not register (finding 2, `electron-app.ts:2035`).
+- [x] R2.2 `startThreadFromSurface` reports a fast failed start as a click that did not register (finding 2, `electron-app.ts:2035`).
   - **Confirmed.** When the start fails fast, the pending button is gone before the poll sees it. No composer opens, so `pending.or(composer)` never becomes visible. The error is shown in `composer-error-banner`, which the helper does not look at.
   - **Test first.** In `new-thread-start.spec.ts`, add the test "startThreadFromSurface reports a rejected start as a failed start", with `test.setTimeout(120_000)`:
     - `const workspace = await makeWorkspace("new-thread-start-rejected"); const { server, harness } = await launchWithScriptedModel(workspace);`
