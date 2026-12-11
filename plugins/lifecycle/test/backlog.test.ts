@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { hasBacklog, setUpBacklog } from "../src/backlog.ts";
+import {
+  finishBacklogTask,
+  hasBacklog,
+  setUpBacklog,
+  type BacklogFinish,
+  type TaskEnding,
+  type ToolCaller,
+} from "../src/backlog.ts";
 import type { Exec, ExecResult } from "../src/exec.ts";
 
 const ok: ExecResult = { code: 0, stdout: "", stderr: "" };
@@ -69,4 +76,147 @@ test("a commit that fails is reported but the backlog still counts as set up", a
   );
   assert.equal(r.ok, true);
   assert.match(r.failures.join("\n"), /could not be committed/i);
+});
+
+const VIEW = "mcp__backlog__task_view";
+const EDIT = "mcp__backlog__task_edit";
+const viewText = (status: string, notes = "") =>
+  `File: backlog/tasks/task-77 - Thing.md\n\nTask TASK-77 - Thing\n==================================================\n\nStatus: \u25CB ${status}\nCreated: 2026-01-01\n\nDescription:\n--------------------------------------------------\nx\n${notes ? `\nImplementation Notes:\n--------------------------------------------------\n${notes}\n` : ""}`;
+const reply = (text: string, isError = false) => ({
+  isError,
+  result: { content: [{ type: "text", text }] },
+});
+
+function caller(
+  answers: Record<string, ReturnType<typeof reply>>,
+  tools: string[] = [VIEW, EDIT],
+) {
+  const calls: { name: string; args: unknown }[] = [];
+  const c: ToolCaller = {
+    tools: tools.map((name) => ({ name })),
+    executeTool: async (name, args) => {
+      calls.push({ name, args });
+      return answers[name] ?? reply(`Tool ${name} not found`, true);
+    },
+  };
+  return { c, calls };
+}
+const ghFake = (calls: string[] = []): Exec => async (cmd, args) => {
+  calls.push([cmd, ...args].join(" "));
+  return { ...ok, stdout: '{"number":65,"url":"https://example.invalid/pull/65"}' };
+};
+function finish(ending: TaskEnding, extra: Partial<BacklogFinish> = {}): BacklogFinish {
+  const dir = folder();
+  mkdirSync(join(dir, "backlog"));
+  writeFileSync(join(dir, "backlog", "config.yml"), "project_name: x\n");
+  return {
+    backlogDir: dir,
+    worktree: "/wt",
+    id: "TASK-77",
+    ending,
+    taskName: "Fix pnpm check",
+    ...extra,
+  };
+}
+
+test("a merged task sets its backlog task to done with the pull request in the final summary", async () => {
+  const { c, calls } = caller({ [VIEW]: reply(viewText("To Do")), [EDIT]: reply("ok") });
+  const gh: string[] = [];
+  const line = await finishBacklogTask(finish("merged"), c, ghFake(gh));
+  assert.equal(line, "Backlog task TASK-77: set to Done with a final summary.");
+  assert.deepEqual(gh, ["gh pr view --json number,url"]);
+  assert.deepEqual(calls[1], {
+    name: EDIT,
+    args: {
+      id: "TASK-77",
+      status: "Done",
+      finalSummary: "Merged in pull request #65: https://example.invalid/pull/65",
+    },
+  });
+});
+
+test("a completed task sets its backlog task to done with the reason in the final summary", async () => {
+  const { c, calls } = caller({ [VIEW]: reply(viewText("In Progress")), [EDIT]: reply("ok") });
+  await finishBacklogTask(finish("completed", { reason: "The spike works" }), c, ghFake());
+  assert.deepEqual(calls[1], {
+    name: EDIT,
+    args: { id: "TASK-77", status: "Done", finalSummary: "Completed without a merge: The spike works" },
+  });
+});
+
+test("a closed task leaves its backlog task open and appends a drop note", async () => {
+  const { c, calls } = caller({ [VIEW]: reply(viewText("To Do")), [EDIT]: reply("ok") });
+  const line = await finishBacklogTask(
+    finish("closed", { reason: "The approach failed" }),
+    c,
+    ghFake(),
+  );
+  assert.equal(line, "Backlog task TASK-77: left open, note added.");
+  assert.deepEqual(calls[1], {
+    name: EDIT,
+    args: {
+      id: "TASK-77",
+      notesAppend: ['Lifecycle task "Fix pnpm check" was dropped: The approach failed'],
+    },
+  });
+});
+
+test("a backlog task already done or already noted is left unchanged", async () => {
+  for (const ending of ["merged", "completed", "closed"] as const) {
+    const { c, calls } = caller({ [VIEW]: reply(viewText("Done")), [EDIT]: reply("ok") });
+    const line = await finishBacklogTask(finish(ending, { reason: "why" }), c, ghFake());
+    assert.match(line, /^Backlog task TASK-77: already Done, left unchanged\.$/);
+    assert.equal(calls.length, 1);
+  }
+  const note = 'Lifecycle task "Fix pnpm check" was dropped: why';
+  const { c, calls } = caller({
+    [VIEW]: reply(viewText("To Do", note)),
+    [EDIT]: reply("ok"),
+  });
+  const line = await finishBacklogTask(finish("closed", { reason: "why" }), c, ghFake());
+  assert.match(line, /left unchanged/);
+  assert.equal(calls.length, 1);
+});
+
+test("backlog problems are reported as skipped and never thrown", async () => {
+  const skipped = /^Backlog task TASK-77: skipped,/;
+  const noTools = caller({}, []);
+  const noBacklog: BacklogFinish = { ...finish("merged"), backlogDir: folder() };
+  const a = await finishBacklogTask(noBacklog, noTools.c, ghFake());
+  assert.match(a, skipped);
+  assert.match(a, /no backlog/);
+  const b = await finishBacklogTask(finish("merged"), noTools.c, ghFake());
+  assert.match(b, skipped);
+  assert.match(b, /not connected/);
+
+  const missing = caller({ [VIEW]: reply("Task TASK-77 not found.", true) });
+  const c = await finishBacklogTask(finish("merged"), missing.c, ghFake());
+  assert.match(c, skipped);
+  assert.match(c, /Task TASK-77 not found\./);
+
+  const noStatus = caller({ [VIEW]: reply("Task TASK-77 - Thing\n") });
+  assert.match(await finishBacklogTask(finish("merged"), noStatus.c, ghFake()), skipped);
+
+  const editFails = caller({
+    [VIEW]: reply(viewText("To Do")),
+    [EDIT]: reply("edit failed", true),
+  });
+  for (const ending of ["merged", "closed"] as const) {
+    const d = await finishBacklogTask(finish(ending, { reason: "r" }), editFails.c, ghFake());
+    assert.match(d, skipped);
+    assert.match(d, /edit failed/);
+  }
+
+  const throws: ToolCaller = {
+    tools: [{ name: VIEW }, { name: EDIT }],
+    executeTool: async () => {
+      throw new Error("boom");
+    },
+  };
+  assert.match(await finishBacklogTask(finish("merged"), throws, ghFake()), skipped);
+
+  const badGh = caller({ [VIEW]: reply(viewText("To Do")), [EDIT]: reply("ok") });
+  const failingGh: Exec = async () => ({ code: 1, stdout: "", stderr: "no pr" });
+  await finishBacklogTask(finish("merged"), badGh.c, failingGh);
+  assert.deepEqual((badGh.calls[1].args as { finalSummary: string }).finalSummary, "Merged in this task's pull request.");
 });
