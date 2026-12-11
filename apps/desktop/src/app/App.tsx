@@ -13,6 +13,7 @@ import {
 import { updateSnapshot, useDesktopAppState } from "./desktop-app-state";
 import { useStateActionRunner } from "./actions/use-desktop-actions";
 import { useViewSwitch } from "./actions/view-switch";
+import { ViewSwitchErrorAlert } from "./actions/view-switch-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
 import { buildFileWorkbenchContexts } from "./file-workbench-contexts";
 import { canTogglePrimarySidebar } from "./app-shell-utils";
@@ -971,6 +972,7 @@ export default function App() {
           onSelectView={switchView}
           onTrySkill={handleTrySkill}
         />
+        <ViewSwitchErrorAlert />
         {commandPalette}
       </>
     );
@@ -1422,6 +1424,7 @@ export default function App() {
       {threadSwitcher.state?.overlayVisible ? (
         <ThreadSwitcher state={threadSwitcher.state} onChoose={threadSwitcher.choose} />
       ) : null}
+      <ViewSwitchErrorAlert />
       {commandPalette}
     </div>
   );
