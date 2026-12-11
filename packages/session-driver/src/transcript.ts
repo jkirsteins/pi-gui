@@ -1,3 +1,4 @@
+import type { ThreadMessageDetails } from "./thread-message.js";
 import type { ExtensionAction } from "./extension-actions.js";
 
 export interface SessionTranscriptImageAttachment {
@@ -55,6 +56,8 @@ export interface SessionTranscriptCustomMessage {
   readonly customType: string;
   /** Markdown from the message's text parts. */
   readonly text: string;
+  /** Who sent it; set only for a `pi-gui.thread-message` with readable details. */
+  readonly threadMessage?: ThreadMessageDetails;
 }
 
 /** The custom entry type an extension writes with `pi.appendEntry` to show a card in pi-gui. */

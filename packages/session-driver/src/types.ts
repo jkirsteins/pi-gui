@@ -1,4 +1,5 @@
 import type { SessionUsageSnapshot } from "./usage.js";
+import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
@@ -31,6 +32,8 @@ export interface SessionQueuedMessage {
   readonly mode: SessionMessageDeliveryMode;
   readonly text: string;
   readonly attachments?: readonly SessionAttachment[];
+  /** Set when another thread sent this message; it is then delivered as a thread message. */
+  readonly threadMessage?: ThreadMessageDetails;
   readonly createdAt: Timestamp;
   readonly updatedAt: Timestamp;
 }
@@ -138,6 +141,8 @@ export interface SessionMessageInput {
   readonly text: string;
   readonly attachments?: readonly SessionAttachment[];
   readonly deliverAs?: SessionMessageDeliveryMode;
+  /** Set when another thread sent this message; it is then delivered as a thread message. */
+  readonly threadMessage?: ThreadMessageDetails;
   /**
    * Refuse the message unless it runs a command an extension registered. Set for commands
    * that come from an extension's button, so a button can never start a model turn.

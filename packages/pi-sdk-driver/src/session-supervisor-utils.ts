@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { THREAD_MESSAGE_CUSTOM_TYPE, readThreadMessageDetails } from "@pi-gui/session-driver";
 import {
   sessionEntryToContextMessages,
   type CustomEntry,
@@ -67,7 +68,12 @@ export function lastRunOutcome(messages: readonly unknown[]): SessionRunOutcome 
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (!isRecord(message)) continue;
-    if (message.role === "user") unansweredUserMessage = true;
+    if (
+      message.role === "user" ||
+      (message.role === "custom" && message.customType === THREAD_MESSAGE_CUSTOM_TYPE)
+    ) {
+      unansweredUserMessage = true;
+    }
     if (message.role !== "assistant") continue;
     if (unansweredUserMessage) return "incomplete";
     switch (message.stopReason) {
@@ -496,12 +502,17 @@ export function customMessageTranscriptItem(
   if (message.role !== "custom" || message.display !== true) return undefined;
   const text = messageText(message);
   if (!text) return undefined;
+  const threadMessage =
+    message.customType === THREAD_MESSAGE_CUSTOM_TYPE
+      ? readThreadMessageDetails(message.details)
+      : undefined;
   return {
     kind: "custom",
     id,
     createdAt,
     customType: typeof message.customType === "string" ? message.customType : "custom",
     text,
+    ...(threadMessage ? { threadMessage } : {}),
   };
 }
 
