@@ -8,10 +8,7 @@ import type {
   DesktopAppState,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
-import {
-  ComposerAttachmentLimitError,
-  type ClipboardImageRead,
-} from "../../contracts/composer-attachments";
+import { ComposerAttachmentLimitError } from "../../contracts/composer-attachments";
 import {
   desktopIpc,
   type ChangedFilesResult,
@@ -244,7 +241,6 @@ export interface DesktopIpcCapabilities {
     window: BrowserWindow,
     existing?: readonly ComposerAttachment[],
   ) => Promise<readonly ComposerAttachment[] | undefined>;
-  readonly readClipboardImage: () => ClipboardImageRead;
   readonly validateComposerAttachments: (
     attachments: readonly ComposerAttachment[],
   ) => readonly ComposerAttachment[];
@@ -981,10 +977,6 @@ export function registerDesktopIpc({
       );
     }),
   );
-  ipcMain.on(desktopIpc.readClipboardImage, (event) => {
-    windows.windowForSender(event.sender);
-    event.returnValue = capabilities.readClipboardImage();
-  });
   ipcMain.handle(desktopIpc.addComposerAttachments, (event, rawAttachments: unknown) =>
     runCatchingLimits(event, () => {
       const target = windows.targetForSender(event.sender);
