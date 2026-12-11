@@ -33,6 +33,8 @@ export function SettingsTurnsSection({
   const [drafts, setDrafts] = useState(() => draftsOf(settings));
   const [error, setErrorState] = useState<{ field: NumberField; message: string } | undefined>();
   const errorField = useRef<NumberField | undefined>(undefined);
+  // Fields whose text the user changed and has not saved; a refresh keeps their text.
+  const edited = useRef(new Set<NumberField>());
   const setError = (next: { field: NumberField; message: string } | undefined) => {
     errorField.current = next?.field;
     setErrorState(next);
@@ -48,11 +50,12 @@ export function SettingsTurnsSection({
     // A state answered while a save is still on its way may be older than what was sent.
     if (saving) return;
     latest.current = settings;
-    // An answer must not erase a value that was refused: its message stays until the field changes.
+    // An answer must not erase text being typed or a refused value (its message stays until the
+    // field changes).
     setDrafts((current) => {
       const next = draftsOf(settings);
-      const refused = errorField.current;
-      return refused ? { ...next, [refused]: current[refused] } : next;
+      for (const field of edited.current) next[field] = current[field];
+      return next;
     });
   }, [settingsValue, saving]);
 
@@ -65,6 +68,7 @@ export function SettingsTurnsSection({
   const commit = (field: NumberField, raw: string) => {
     const candidate = { ...latest.current, [field]: Number(raw) } as TurnSlotSettings;
     if (candidate[field] === latest.current[field]) {
+      edited.current.delete(field);
       setDrafts(draftsOf(latest.current));
       setError(undefined);
       return;
@@ -75,6 +79,7 @@ export function SettingsTurnsSection({
       return;
     }
     setError(undefined);
+    edited.current.delete(field);
     send({ [field]: candidate[field] });
   };
 
@@ -89,6 +94,7 @@ export function SettingsTurnsSection({
         value={drafts[field]}
         onBlur={(event) => commit(field, event.currentTarget.value)}
         onChange={(event) => {
+          edited.current.add(field);
           if (errorField.current === field) setError(undefined);
           setDrafts((current) => ({ ...current, [field]: event.target.value }));
         }}

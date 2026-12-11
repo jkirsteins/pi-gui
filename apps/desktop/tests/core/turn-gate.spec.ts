@@ -801,3 +801,31 @@ test("a failed turn action shows its error inline", async () => {
     await rig.close();
   }
 });
+
+test("a settings update keeps the value being typed in another field", async () => {
+  test.setTimeout(120_000);
+  const rig = await startRig(() => undefined);
+  try {
+    await rig.window.getByRole("button", { name: "Settings", exact: true }).click();
+    await rig.window.getByRole("button", { name: "Agent turns", exact: true }).click();
+    const surface = rig.window.getByTestId("settings-surface");
+    const pauseAbove = surface.getByLabel("Pause above", { exact: true });
+    await pauseAbove.fill("2.87");
+    await expect(pauseAbove).toBeFocused();
+
+    await rig.window.evaluate(async () => {
+      await globalThis.window.piApp?.setTurnSlotSettings({ cap: 3 });
+    });
+    // The push of the other change has arrived once its field shows it.
+    await expect(surface.getByLabel("Turns at once", { exact: true })).toHaveValue("3");
+    await expect(pauseAbove).toHaveValue("2.87");
+    await expect(pauseAbove).toBeFocused();
+
+    await pauseAbove.press("Enter");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).turnSlotSettings.pauseAbove)
+      .toBe(2.87);
+  } finally {
+    await rig.close();
+  }
+});
