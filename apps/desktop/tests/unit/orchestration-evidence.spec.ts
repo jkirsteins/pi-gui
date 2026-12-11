@@ -54,6 +54,8 @@ function fixture() {
     updateSessionConfig: forbidden,
     buildCreateSessionOptions: forbiddenAsync,
     getQueuedComposerMessages: () => [],
+    turnStartPending: () => false,
+    withdrawTurnStart: () => false,
     seedSession: forbidden,
     transcriptFor: () => empty,
     transcriptForKey: (key) => transcripts.get(key) ?? empty,

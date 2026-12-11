@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -9,6 +10,8 @@ import {
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { AppView, DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
 import { updateSnapshot } from "./desktop-app-state";
+import { TURN_SLOT_SETTINGS_KEY } from "./actions/action-keys";
+import { logUnexpectedActionError, type RunStateAction } from "./actions/use-desktop-actions";
 import { getEffectiveModelRuntime } from "../features/settings/model-settings";
 import {
   type CustomProviderConfig,
@@ -30,6 +33,7 @@ interface SecondarySurfacesProps {
   readonly api: NonNullable<typeof window.piApp>;
   readonly snapshot: DesktopAppState;
   readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
+  readonly runStateAction: RunStateAction;
   readonly activeView: Extract<AppView, "settings" | "skills" | "extensions">;
   readonly rootWorkspaceOptions: readonly WorkspaceRecord[];
   readonly settingsSection: SettingsSection;
@@ -50,6 +54,7 @@ export function SecondarySurfaces({
   api,
   snapshot,
   setSnapshot,
+  runStateAction,
   activeView,
   rootWorkspaceOptions,
   settingsSection,
@@ -65,6 +70,7 @@ export function SecondarySurfaces({
   onTrySkill,
 }: SecondarySurfacesProps) {
   const { t } = useTranslation();
+  const turnSettingsSaves = useRef<Promise<void>>(Promise.resolve());
   // Rebuilt only when the locale changes, so the nav list keeps a stable identity.
   const navItems = useMemo(() => settingsNavItems(t), [t]);
   const [notificationPermissionStatus, setNotificationPermissionStatus] =
@@ -335,6 +341,18 @@ export function SecondarySurfaces({
     );
   };
 
+  const handleSetTurnSlotSettings = (settings: Partial<DesktopAppState["turnSlotSettings"]>) => {
+    // One save after another: the action key allows a single save at a time, and a second one
+    // started meanwhile would be dropped.
+    turnSettingsSaves.current = turnSettingsSaves.current.then(() =>
+      runStateAction({
+        key: TURN_SLOT_SETTINGS_KEY,
+        label: "Save agent turn settings",
+        run: () => api.setTurnSlotSettings(settings),
+      }).then(() => undefined, logUnexpectedActionError),
+    );
+  };
+
   const handleSetIntegratedTerminalShell = (shellPath: string) => {
     void updateSnapshot(setSnapshot, () => api.setIntegratedTerminalShell(shellPath)).catch(
       (error: unknown) => {
@@ -468,6 +486,8 @@ export function SecondarySurfaces({
           }
           section={settingsSection}
           notificationPreferences={snapshot.notificationPreferences}
+          turnSlotSettings={snapshot.turnSlotSettings}
+          onSetTurnSlotSettings={handleSetTurnSlotSettings}
           notificationPermissionStatus={notificationPermissionStatus}
           notificationPermissionPending={notificationPermissionPending}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}

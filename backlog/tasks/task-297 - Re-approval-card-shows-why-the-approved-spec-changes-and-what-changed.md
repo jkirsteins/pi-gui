@@ -1,10 +1,10 @@
 ---
 id: TASK-297
-parent_task_id: TASK-305
 title: Re-approval card shows why the approved spec changes and what changed
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T07:54:40Z'
+updated_date: '2026-12-11T12:45:26Z'
 labels:
   - lifecycle
   - approval-card
@@ -15,6 +15,7 @@ references:
   - plugins/lifecycle/src/ask.ts
   - packages/pi-sdk-driver/src/confirm-tabs.ts
   - apps/desktop/src/features/extensions/tab-outline.tsx
+parent_task_id: TASK-305
 priority: medium
 type: feature
 ordinal: 305000
@@ -42,13 +43,19 @@ OpenSpec change `rework-approval-delta` (8 scenarios), built in pi-gui worktree 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Going back to design after approval without a reason is refused; with a reason it moves, stores reworkReason and keeps the approved copy
-- [ ] #2 Each approval saves a copy of the approved specs and replaces the previous one
-- [ ] #3 A re-approval card has the changed-since-approval title, a first Changes tab with the reason and delta, and the usual tabs after it; approving clears the reason
-- [ ] #4 The Changes tab marks added, removed and changed requirements and scenarios and ignores whitespace-only edits
-- [ ] #5 A reopened spec with no requirement or scenario changes says so
-- [ ] #6 The driver passes a known badge tone through and drops an unknown tone while keeping the item
-- [ ] #7 Added, removed and changed badges have distinct colors in both spec layouts in the Electron app
-- [ ] #8 lead.md tells the lead to pass a reason when it takes an approved spec back to design
-- [ ] #9 First approval card is unchanged
+- [x] #1 Going back to design after approval without a reason is refused; with a reason it moves, stores reworkReason and keeps the approved copy
+- [x] #2 Each approval saves a copy of the approved specs and replaces the previous one
+- [x] #3 A re-approval card has the changed-since-approval title, a first Changes tab with the reason and delta, and the usual tabs after it; approving clears the reason
+- [x] #4 The Changes tab marks added, removed and changed requirements and scenarios and ignores whitespace-only edits
+- [x] #5 A reopened spec with no requirement or scenario changes says so
+- [x] #6 The driver passes a known badge tone through and drops an unknown tone while keeping the item
+- [x] #7 Added, removed and changed badges have distinct colors in both spec layouts in the Electron app
+- [x] #8 lead.md tells the lead to pass a reason when it takes an approved spec back to design
+- [x] #9 First approval card is unchanged
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #74 (merge commit 8635b0e1), OpenSpec change rework-approval-delta (archived 2026-12-11). Reopening an approved spec (set_stage design or discuss) now needs a reason, which is stored as reworkReason. Each approval saves a plain-text copy of the approved specs to .pi/task/approved/<change>/specs/. The copy is published by renames with a rollback, and the design check, the card and the copy all read one snapshot. The re-approval card is titled "Approve design: <task> (changed since approval)". Its first tab, "Changes", shows the reason, then requirements and scenarios marked Added, Removed or Changed with diff blocks. The delta section (ADDED/MODIFIED/REMOVED, any case, bulleted removals) counts in the comparison. Outline badges carry a tone (green, red or amber) through the driver to both desktop layouts. lead.md asks for the reason. 12 scenarios. Follow-ups: TASK-320, TASK-321, TASK-324, TASK-325, TASK-326.
+<!-- SECTION:FINAL_SUMMARY:END -->

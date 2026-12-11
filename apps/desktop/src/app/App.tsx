@@ -71,6 +71,7 @@ import { SidebarToggleButton } from "../features/threads/sidebar-toggle-button";
 import { OpenInEditorButton } from "../features/threads/open-in-editor-button";
 import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
+import { TurnWaitChip } from "../features/threads/turn-wait-chip";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
@@ -965,7 +966,7 @@ export default function App() {
         <SecondarySurfaces
           api={api}
           snapshot={snapshot}
-          setSnapshot={setSnapshot}
+          {...{ setSnapshot, runStateAction }}
           activeView={secondarySurfaceView}
           rootWorkspaceOptions={rootWorkspaceOptions}
           settingsSection={settingsSection}
@@ -1054,6 +1055,11 @@ export default function App() {
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
+          <TurnWaitChip
+            session={snapshot.activeView === "threads" ? selectedSession : undefined}
+            workspaceId={selectedWorkspace?.id}
+            {...{ api, runStateAction }}
+          />
           {backlog.taskChip}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions

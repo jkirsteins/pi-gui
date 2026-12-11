@@ -1,5 +1,10 @@
 import { useId, useLayoutEffect, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { HostUiOutline, HostUiOutlineGroup, HostUiOutlineItem } from "@pi-gui/session-driver";
+import type {
+  HostUiBadgeTone,
+  HostUiOutline,
+  HostUiOutlineGroup,
+  HostUiOutlineItem,
+} from "@pi-gui/session-driver";
 import { ChevronRightIcon } from "../../ui/icons";
 import { MessageMarkdown } from "../conversation/message-markdown";
 import { useSpecLayout } from "./spec-layout-preference";
@@ -29,8 +34,14 @@ function countLabel(outline: HostUiOutline, count: number): string {
   return `${count} ${count === 1 ? outline.detailNoun.one : outline.detailNoun.other}`;
 }
 
-function Badge({ item }: { readonly item: HostUiOutlineItem }) {
-  return item.badge ? <span className="tab-outline__badge">{item.badge}</span> : null;
+function Badge({
+  item,
+}: {
+  readonly item: { readonly badge?: string; readonly badgeTone?: HostUiBadgeTone };
+}) {
+  if (!item.badge) return null;
+  const tone = item.badgeTone ? ` tab-outline__badge--${item.badgeTone}` : "";
+  return <span className={`tab-outline__badge${tone}`}>{item.badge}</span>;
 }
 
 export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) {
@@ -97,7 +108,9 @@ export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) 
                     <div hidden={!isOpen} id={regionId}>
                       {item.details.map((detail, d) => (
                         <div className="tab-outline__detail" key={d}>
-                          <h5>{detail.title}</h5>
+                          <h5>
+                            {detail.title} <Badge item={detail} />
+                          </h5>
                           <MessageMarkdown text={detail.markdown} />
                         </div>
                       ))}
@@ -220,7 +233,9 @@ export function OutlinePanes({ outline }: { readonly outline: HostUiOutline }) {
               ) : null}
               {current.item.details.map((detail, d) => (
                 <div className="tab-outline__detail tab-outline__detail--boxed" key={d}>
-                  <h5>{detail.title}</h5>
+                  <h5>
+                    {detail.title} <Badge item={detail} />
+                  </h5>
                   <MessageMarkdown text={detail.markdown} />
                 </div>
               ))}

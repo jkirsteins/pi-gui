@@ -2458,6 +2458,19 @@
   font: inherit;
 }
 
+.settings-row__field {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+
+.settings-row__error {
+  max-width: 240px;
+  color: var(--status-error);
+  font-size: 12px;
+  text-align: right;
+}
+
 .settings-row .settings-text-input {
   width: 240px;
   min-height: 30px;
@@ -3135,6 +3148,21 @@
   color: var(--muted-strong);
   font-size: 11px;
   font-weight: var(--font-medium, 500);
+}
+
+.tab-outline__badge--added {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success-ink);
+}
+
+.tab-outline__badge--removed {
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--error-ink);
+}
+
+.tab-outline__badge--changed {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning-ink);
 }
 
 .tab-outline__fold {

@@ -198,6 +198,7 @@ export const en = {
   "settings.nav.general": "General",
   "settings.nav.appearance": "Appearance",
   "settings.nav.notifications": "Notifications",
+  "settings.nav.turns": "Agent turns",
   "settings.nav.shortcuts": "Keyboard shortcuts",
   "settings.nav.providers": "Providers",
   "settings.nav.models": "Models",
@@ -219,10 +220,38 @@ export const en = {
   "settings.experimental.folderActivity.description":
     "A collapsed folder's name turns amber when a thread waits for you and pulses while a thread runs. A small number counts these threads.",
   "settings.experimental.folderActivity.label": "Show activity on collapsed folders",
+  "settings.experimental.quickAnswers.title": "Quick answers in the sidebar",
+  "settings.experimental.quickAnswers.description":
+    "Simple two-choice questions, like Merge it? and Archive this thread?, show under their thread in the sidebar. Answer them there without opening the thread.",
+  "settings.experimental.quickAnswers.label": "Answer simple questions from the sidebar",
   "settings.section.general.description": "App and runtime defaults.",
   "settings.section.appearance.description":
     "Choose light, dark or system mode and a color preset.",
   "settings.section.notifications.description": "Choose which background events alert you.",
+  "settings.section.turns.description":
+    "Limit how many agent turns run at once, and hold low-priority work while the machine is busy.",
+  "settings.turns.groupLimit": "Turn limit",
+  "settings.turns.cap.title": "Limit turns at once",
+  "settings.turns.cap.description":
+    "Turns that an agent, a workflow or a schedule starts wait for a free slot. Your own messages always start. A turn that waits for your answer uses no slot.",
+  "settings.turns.cap.label": "Limit turns at once",
+  "settings.turns.count.title": "Turns at once",
+  "settings.turns.count.description": "How many turns may run at the same time.",
+  "settings.turns.groupLoad": "Machine load",
+  "settings.turns.loadPause.title": "Pause when the machine is busy",
+  "settings.turns.loadPause.description":
+    "While the load is high, scheduled runs, reviewers and babysitters wait. Running turns are never interrupted. Works on macOS and Linux.",
+  "settings.turns.loadPause.label": "Pause when the machine is busy",
+  "settings.turns.pauseAbove.title": "Pause above",
+  "settings.turns.pauseAbove.description": "The 1-minute load average per CPU core.",
+  "settings.turns.resumeBelow.title": "Resume below",
+  "settings.turns.resumeBelow.description": "The load per CPU core must stay under this to resume.",
+  "settings.turns.resumeAfter.title": "Resume after",
+  "settings.turns.resumeAfter.description":
+    "Seconds the load must stay low before held starts resume.",
+  "turnSlots.waitingForSlot": "Waiting for a free slot",
+  "turnSlots.pausedHighLoad": "Paused - high load",
+  "turnSlots.resumeAnyway": "Resume anyway",
   "settings.section.shortcuts.description": "Shortcuts available across the app.",
   "settings.section.providers.description": "Connect providers and manage auth for {workspace}.",
   "settings.section.models.description":
