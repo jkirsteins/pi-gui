@@ -8,13 +8,16 @@ const run = promisify(execFile);
 
 export const FETCH_TIMEOUT_MS = 30_000;
 
+/** No askpass program may answer a credential request either. */
+const NO_PROMPT = { GIT_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never" };
+
 const fetchedAtByProject = new Map<string, number>();
 
 async function git(cwd: string, args: string[], timeout?: number): Promise<string> {
   try {
     const { stdout } = await run("git", args, {
       cwd,
-      env: isolatedGitEnvironment(),
+      env: isolatedGitEnvironment(NO_PROMPT),
       ...(timeout === undefined ? {} : { timeout }),
     });
     return stdout.trim();
@@ -32,7 +35,9 @@ async function git(cwd: string, args: string[], timeout?: number): Promise<strin
 /** The project's base branch, or undefined when there is none or the folder is not a git repository. */
 export async function readProjectBase(projectPath: string): Promise<string | undefined> {
   try {
-    return readBase(projectPath, await git(projectPath, ["rev-parse", "--abbrev-ref", "HEAD"]));
+    // The full name, because `--abbrev-ref` prints `heads/<branch>` when a tag has the same name.
+    const head = await git(projectPath, ["rev-parse", "--symbolic-full-name", "HEAD"]);
+    return readBase(projectPath, head.replace(/^refs\/heads\//, ""));
   } catch {
     return undefined;
   }
@@ -44,7 +49,17 @@ export async function fetchBase(
   base: string,
   timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<void> {
-  await git(cwd, ["fetch", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`], timeoutMs);
+  await git(
+    cwd,
+    [
+      "fetch",
+      "--no-tags",
+      "--refmap=",
+      "origin",
+      `+refs/heads/${base}:refs/remotes/origin/${base}`,
+    ],
+    timeoutMs,
+  );
 }
 
 export async function readBaseSync(
@@ -63,12 +78,19 @@ export async function readBaseSync(
     }
   }
   try {
-    const upstream = await git(projectPath, ["rev-parse", "--abbrev-ref", `${base}@{upstream}`]);
+    const line = await git(projectPath, [
+      "for-each-ref",
+      "--format=%(upstream) %(upstream:short)",
+      `refs/heads/${base}`,
+    ]);
+    const [upstreamRef, upstream] = line.split(" ");
+    if (!upstreamRef || !upstream) return null;
     const counts = await git(projectPath, [
       "rev-list",
       "--left-right",
       "--count",
-      `${base}...${base}@{upstream}`,
+      `refs/heads/${base}...${upstreamRef}`,
+      "--",
     ]);
     const [ahead, behind] = counts.split(/\s+/).map(Number);
     if (ahead === undefined || behind === undefined) return null;

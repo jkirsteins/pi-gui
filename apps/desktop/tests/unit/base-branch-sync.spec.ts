@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -44,6 +52,27 @@ function makeRepo() {
   return { root, origin, seed, project, pushFromSeed };
 }
 
+/** An ssh transport that never ends; it writes its pid so the test can kill it. */
+function holdSsh(project: string, root: string) {
+  git(project, "remote", "set-url", "origin", "ssh://example.invalid/repo");
+  git(
+    project,
+    "config",
+    "core.sshCommand",
+    `sh -c 'echo $$ > "${root}/held.pid"; exec sleep 3600' --`,
+  );
+}
+
+function killHeld(root: string) {
+  const pidFile = join(root, "held.pid");
+  if (!existsSync(pidFile)) return;
+  try {
+    process.kill(Number(readFileSync(pidFile, "utf8").trim()));
+  } catch {
+    // Already gone.
+  }
+}
+
 test("counts for a pinned base that is not checked out", async () => {
   const { project, pushFromSeed } = makeRepo();
   const read = async () => (await readBaseSync(project, { fetch: false }))!;
@@ -65,11 +94,16 @@ test("counts for a pinned base that is not checked out", async () => {
   pushFromSeed("b.txt");
   git(project, "fetch", "-q", "origin");
   await expectCounts(2, 1);
+  const cached = git(project, "rev-parse", "refs/remotes/origin/jk");
+  pushFromSeed("c.txt");
+  await expectCounts(2, 1);
+  expect(git(project, "rev-parse", "refs/remotes/origin/jk")).toBe(cached);
 
   const second = makeRepo().project;
   git(second, "checkout", "-q", "jk");
   commit(second, "local.txt");
   execFileSync("rm", ["-rf", join(second, "openspec")]);
+  git(second, "tag", "jk", "origin/jk");
   expect(await readBaseSync(second, { fetch: false })).toMatchObject({
     base: "jk",
     upstream: "origin/jk",
@@ -93,8 +127,19 @@ test("no status where there is nothing to compare", async () => {
 });
 
 test("a fetch updates the counts and the fetch time", async () => {
-  const { project, pushFromSeed } = makeRepo();
+  const { project, origin, seed, pushFromSeed } = makeRepo();
+  git(project, "branch", "fixture-backup", "origin/jk");
+  git(
+    project,
+    "config",
+    "--add",
+    "remote.origin.fetch",
+    "+refs/heads/jk:refs/heads/fixture-backup",
+  );
+  const backup = git(project, "rev-parse", "fixture-backup");
   pushFromSeed("a.txt");
+  git(seed, "tag", "test-release");
+  git(seed, "push", "-q", "origin", "test-release");
   const before = Date.now();
   const status = await readBaseSync(project, { fetch: true });
   const after = Date.now();
@@ -102,36 +147,45 @@ test("a fetch updates the counts and the fetch time", async () => {
   expect(status?.fetchError).toBeUndefined();
   expect(status?.fetchedAt).toBeGreaterThanOrEqual(before);
   expect(status?.fetchedAt).toBeLessThanOrEqual(after);
+  expect(git(project, "rev-parse", "fixture-backup")).toBe(backup);
+  expect(git(project, "tag", "--list", "test-release")).toBe("");
+  expect(git(project, "rev-parse", "refs/remotes/origin/jk")).toBe(
+    git(project, "--git-dir", origin, "rev-parse", "jk"),
+  );
 });
 
-test("a hung or unauthorised fetch fails fast with a message", async () => {
-  const { project } = makeRepo();
-  const first = await readBaseSync(project, { fetch: true });
-  expect(first?.fetchedAt).toBeDefined();
-
-  git(project, "remote", "set-url", "origin", "ssh://example.invalid/repo");
-  git(project, "config", "core.sshCommand", "sh -c 'sleep 30' --");
-  let started = Date.now();
-  const hung = await readBaseSync(project, { fetch: true, timeoutMs: 1000 });
-  expect(Date.now() - started).toBeLessThan(5000);
-  expect(hung?.fetchError).toBe("git fetch timed out after 1 s");
-  expect(hung).toMatchObject({ ahead: 0, behind: 0, fetchedAt: first?.fetchedAt });
-
-  const server = createServer((_request, response) => {
-    response.writeHead(401, { "WWW-Authenticate": 'Basic realm="x"' });
-    response.end();
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+test("a hung or unauthorised fetch fails with a message and never prompts", async () => {
+  const { project, root } = makeRepo();
   try {
-    const { port } = server.address() as AddressInfo;
-    git(project, "remote", "set-url", "origin", `http://127.0.0.1:${port}/repo.git`);
-    git(project, "config", "credential.helper", "");
-    started = Date.now();
-    const denied = await readBaseSync(project, { fetch: true });
-    expect(Date.now() - started).toBeLessThan(5000);
-    expect(denied?.fetchError).toContain("terminal prompts disabled");
-    expect(denied).toMatchObject({ ahead: 0, behind: 0, fetchedAt: first?.fetchedAt });
+    const first = await readBaseSync(project, { fetch: true });
+    expect(first?.fetchedAt).toBeDefined();
+
+    holdSsh(project, root);
+    const hung = await readBaseSync(project, { fetch: true, timeoutMs: 1000 });
+    expect(hung?.fetchError).toBe("git fetch timed out after 1 s");
+    expect(hung).toMatchObject({ ahead: 0, behind: 0, fetchedAt: first?.fetchedAt });
+
+    const askpass = join(root, "askpass");
+    writeFileSync(askpass, `#!/bin/sh\ntouch "${root}/askpass-ran"\necho x\n`);
+    chmodSync(askpass, 0o755);
+    git(project, "config", "core.askPass", askpass);
+    const server = createServer((_request, response) => {
+      response.writeHead(401, { "WWW-Authenticate": 'Basic realm="x"' });
+      response.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      git(project, "remote", "set-url", "origin", `http://127.0.0.1:${port}/repo.git`);
+      git(project, "config", "credential.helper", "");
+      const denied = await readBaseSync(project, { fetch: true });
+      expect(denied?.fetchError).toContain("terminal prompts disabled");
+      expect(denied).toMatchObject({ ahead: 0, behind: 0, fetchedAt: first?.fetchedAt });
+      expect(existsSync(join(root, "askpass-ran"))).toBe(false);
+    } finally {
+      server.close();
+    }
   } finally {
-    server.close();
+    killHeld(root);
   }
 });

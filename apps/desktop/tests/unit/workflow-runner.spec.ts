@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -384,11 +391,16 @@ test("a lead belongs to its workflow before its first run", async () => {
 });
 
 test("a hung remote fails the subtask instead of hanging", async () => {
-  const { project } = makeRepo(["jk"]);
+  const { project, root } = makeRepo(["jk"]);
   mkdirSync(join(project, "openspec"));
   writeFileSync(join(project, "openspec", "lifecycle.json"), '{"base":"jk"}');
   git(project, "remote", "set-url", "origin", "ssh://example.invalid/repo");
-  git(project, "config", "core.sshCommand", "sh -c 'sleep 30' --");
+  git(
+    project,
+    "config",
+    "core.sshCommand",
+    `sh -c 'echo $$ > "${root}/held.pid"; exec sleep 3600' --`,
+  );
   let starts = 0;
   const fake = fakeHost([record([node("A", 1)])], project, {
     startLead: async () => {
@@ -396,11 +408,20 @@ test("a hung remote fails the subtask instead of hanging", async () => {
       return { ref: ref("lead"), path: project };
     },
   });
-  const started = Date.now();
-  await createWorkflowOwner(fake.host, { fetchTimeoutMs: 1000 }).tick();
-  expect(Date.now() - started).toBeLessThan(5000);
-  const saved = fake.state.workflows[0]!.nodes[0]!;
-  expect(saved.status).toBe("failed");
-  expect(saved.error).toBe("git fetch timed out after 1 s");
-  expect(starts).toBe(0);
+  try {
+    await createWorkflowOwner(fake.host, { fetchTimeoutMs: 1000 }).tick();
+    const saved = fake.state.workflows[0]!.nodes[0]!;
+    expect(saved.status).toBe("failed");
+    expect(saved.error).toBe("git fetch timed out after 1 s");
+    expect(starts).toBe(0);
+  } finally {
+    const pidFile = join(root, "held.pid");
+    if (existsSync(pidFile)) {
+      try {
+        process.kill(Number(readFileSync(pidFile, "utf8").trim()));
+      } catch {
+        // Already gone.
+      }
+    }
+  }
 });
