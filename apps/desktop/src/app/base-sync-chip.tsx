@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BaseSyncStatus, PiDesktopApi } from "../../contracts/ipc";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon } from "../ui/icons";
 import { baseSyncSentence } from "./base-sync-text";
@@ -13,21 +13,24 @@ export function BaseSyncChip({ api, workspaceId }: BaseSyncChipProps) {
   const [open, setOpen] = useState(false);
   const [fetching, setFetching] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const current = useRef(workspaceId);
-  current.current = workspaceId;
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [shift, setShift] = useState(0);
+  // Only the latest request may update the chip, so an older answer never overwrites a newer one.
+  const latest = useRef(0);
 
   const load = useCallback(
     async (fetch: boolean) => {
+      const id = ++latest.current;
       if (fetch) setFetching(true);
       try {
         const result = await api.getBaseSync(workspaceId, fetch);
-        if (current.current !== workspaceId) return;
+        if (id !== latest.current) return;
         setStatus(result);
         if (!result) setOpen(false);
       } catch (error) {
         console.error("[renderer] getBaseSync failed", error);
       } finally {
-        if (fetch && current.current === workspaceId) setFetching(false);
+        if (id === latest.current) setFetching(false);
       }
     },
     [api, workspaceId],
@@ -59,6 +62,25 @@ export function BaseSyncChip({ api, workspaceId }: BaseSyncChipProps) {
     };
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const popover = popoverRef.current;
+      const chip = rootRef.current;
+      if (!popover || !chip) return;
+      const area = chip.closest(".main")?.getBoundingClientRect();
+      const minLeft = (area?.left ?? 0) + 8;
+      const maxRight = Math.min(window.innerWidth, area?.right ?? window.innerWidth) - 8;
+      const chipLeft = chip.getBoundingClientRect().left;
+      setShift(
+        Math.max(minLeft - chipLeft, Math.min(0, maxRight - chipLeft - popover.offsetWidth)),
+      );
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, status, fetching]);
+
   if (!status) return null;
   const sentence = baseSyncSentence(status);
   const inSync = status.ahead === 0 && status.behind === 0;
@@ -80,7 +102,7 @@ export function BaseSyncChip({ api, workspaceId }: BaseSyncChipProps) {
         onClick={() => {
           const next = !open;
           setOpen(next);
-          if (next) load(true).catch(() => undefined);
+          if (next && !fetching) load(true).catch(() => undefined);
         }}
       >
         {inSync ? (
@@ -112,6 +134,8 @@ export function BaseSyncChip({ api, workspaceId }: BaseSyncChipProps) {
         <div
           className="workspace-menu base-sync__popover"
           role="dialog"
+          ref={popoverRef}
+          style={{ left: shift }}
           aria-label="Base branch sync"
         >
           <p data-testid="base-sync-sentence">{sentence}</p>

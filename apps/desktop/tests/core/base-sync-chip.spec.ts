@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   desktopShortcut,
   launchDesktop,
+  createNamedThread,
   makeUserDataDir,
   openNewThread,
   waitForWorkspaceByPath,
@@ -65,11 +66,19 @@ async function launch(project: string, extraEnv: Record<string, string> = {}) {
   return { harness, window };
 }
 
-async function turnOnChip(window: Page) {
-  await window.evaluate(() => {
-    globalThis.window.localStorage.setItem("pi-gui:base-sync-chip", "on");
-    globalThis.window.dispatchEvent(new Event("pi-gui:base-sync-chip-change"));
-  });
+async function turnOnChipInSettings(window: Page) {
+  await window.keyboard.press(desktopShortcut(","));
+  const surface = window.getByTestId("settings-surface");
+  await expect(surface).toBeVisible();
+  await surface
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Experimental features" })
+    .click();
+  const toggle = surface.getByRole("switch", { name: "Show base branch sync status" });
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await window.keyboard.press("Escape");
+  await expect(surface).toBeHidden();
 }
 
 test("with the switch off there is no chip and no sync git command", async () => {
@@ -131,7 +140,7 @@ test("opening the popover fetches and shows the diverged state", async () => {
   const oldRemote = git(project, "rev-parse", "refs/remotes/origin/jk");
   const { harness, window } = await launch(project);
   try {
-    await turnOnChip(window);
+    await turnOnChipInSettings(window);
     const chip = window.getByTestId("base-sync-chip");
     await expect(chip).toHaveAccessibleName("jk has 2 commits not pushed to origin/jk.");
     await expect(chip.getByTestId("base-sync-ahead")).toHaveText("2");
@@ -163,7 +172,7 @@ test("a failed refresh shows git's message and keeps the counts", async () => {
   await commitOnJk("l1.txt");
   const { harness, window } = await launch(project);
   try {
-    await turnOnChip(window);
+    await turnOnChipInSettings(window);
     const chip = window.getByTestId("base-sync-chip");
     await expect(chip).toHaveAccessibleName("jk has 1 commit not pushed to origin/jk.");
     await chip.click();
@@ -179,6 +188,94 @@ test("a failed refresh shows git's message and keeps the counts", async () => {
     await expect(error).toContainText("does not appear to be a git repository");
     await expect(chip).toHaveAccessibleName("jk has 1 commit not pushed to origin/jk.");
     await expect(fetched).toHaveText(before ?? "");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("reopening the popover during a fetch starts no second fetch", async () => {
+  test.setTimeout(120_000);
+  const { root, project } = await makeRepo();
+  const shimDir = await mkdtemp(join(tmpdir(), "base-sync-hold-"));
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  await writeFile(
+    join(shimDir, "git"),
+    `#!/bin/sh\nif [ "$1" = fetch ]; then echo fetch >> "$BASE_SYNC_ROOT/fetch.log"; while [ ! -f "$BASE_SYNC_ROOT/release" ]; do sleep 0.05; done; fi\nexec "${realGit}" "$@"\n`,
+  );
+  await chmod(join(shimDir, "git"), 0o755);
+  const fetches = async () =>
+    (await readFile(join(root, "fetch.log"), "utf8").catch(() => "")).split("\n").filter(Boolean)
+      .length;
+  const { harness, window } = await launch(project, {
+    PATH: `${shimDir}${delimiter}${process.env.PATH ?? ""}`,
+    BASE_SYNC_ROOT: root,
+  });
+  try {
+    await turnOnChipInSettings(window);
+    const chip = window.getByTestId("base-sync-chip");
+    await chip.click();
+    const dialog = window.getByRole("dialog", { name: "Base branch sync" });
+    const fetched = dialog.getByTestId("base-sync-fetched");
+    const refresh = dialog.getByRole("button", { name: "Refresh" });
+    await expect.poll(fetches).toBe(1);
+    await expect(fetched).toHaveText("Fetching...");
+    await expect(refresh).toBeDisabled();
+
+    await window.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await chip.click();
+    await expect(fetched).toHaveText("Fetching...");
+    await expect(refresh).toBeDisabled();
+    expect(await fetches()).toBe(1);
+
+    await writeFile(join(root, "release"), "");
+    await expect(fetched).toHaveText(/^Last fetched at /);
+    await expect(refresh).toBeEnabled();
+    expect(await fetches()).toBe(1);
+  } finally {
+    await writeFile(join(root, "release"), "");
+    await harness.close();
+  }
+});
+
+test("the popover fits a narrow window", async () => {
+  test.setTimeout(120_000);
+  const { project, commitOnJk, pushFromSeed } = await makeRepo();
+  await commitOnJk("l1.txt");
+  await pushFromSeed("remote.txt");
+  const { harness, window } = await launch(project);
+  try {
+    await createNamedThread(
+      window,
+      "A thread title that is long enough to push the topbar chip far over to the right side of the window",
+    );
+    await harness.electronApp.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setSize(560, 700),
+    );
+    await expect.poll(() => window.evaluate(() => globalThis.window.innerWidth)).toBe(560);
+    const backdrop = window.getByTestId("sidebar-drawer-backdrop");
+    if (await backdrop.isVisible()) {
+      await backdrop.click();
+      await expect(backdrop).toBeHidden();
+    }
+    await turnOnChipInSettings(window);
+    await window.getByTestId("base-sync-chip").click();
+    const dialog = window.getByRole("dialog", { name: "Base branch sync" });
+    await expect(dialog.getByTestId("base-sync-fetched")).toHaveText(/^Last fetched at /);
+    const box = await dialog.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const main = element.closest(".main")!.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        mainLeft: main.left,
+        mainRight: main.right,
+        innerWidth: globalThis.window.innerWidth,
+      };
+    });
+    expect(box.left).toBeGreaterThanOrEqual(box.mainLeft);
+    expect(box.right).toBeLessThanOrEqual(box.mainRight);
+    expect(box.right).toBeLessThanOrEqual(box.innerWidth);
   } finally {
     await harness.close();
   }
