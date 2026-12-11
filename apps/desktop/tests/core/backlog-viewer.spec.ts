@@ -5,6 +5,7 @@ import {
   addFixtureTask,
   createBacklogFixture,
   launchBacklogFixture,
+  makeRealBacklog,
   readFakeBacklogCalls,
   writeBacklogFixture,
   type BacklogFixture,
@@ -14,6 +15,7 @@ import {
   createPermanentWorktreeFromSidebar,
   createSessionViaIpc,
   getDesktopState,
+  makeGitWorkspace,
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -638,4 +640,25 @@ test("clicking the title of a linked row still opens the thread", async () => {
     await expect(window.locator(".chat-header__title")).toHaveText(BUILD);
     await expect(window.getByTestId("backlog-view")).toHaveCount(0);
   });
+});
+
+test("the backlog view runs the bundled backlog", async () => {
+  test.setTimeout(90_000);
+  const repo = await makeGitWorkspace("bundled-backlog-view");
+  await makeRealBacklog(repo, "Bundled task");
+  const fixture = await createBacklogFixture();
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [repo],
+    bundledTools: true,
+    failWith: "stand-in backlog was run",
+  });
+  try {
+    await openBacklog(window);
+    await expect(window.getByTestId("backlog-list")).toBeVisible();
+    await expect(window.locator(".backlog-row", { hasText: "Bundled task" })).toBeVisible();
+    await expect(window.getByTestId("backlog-view")).not.toContainText("stand-in backlog was run");
+    expect(await readFakeBacklogCalls(fixture)).toEqual([]);
+  } finally {
+    await harness.close();
+  }
 });
