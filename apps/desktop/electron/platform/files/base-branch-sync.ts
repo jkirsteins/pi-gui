@@ -23,7 +23,9 @@ async function git(cwd: string, args: string[], timeout?: number): Promise<strin
     if (timeout !== undefined && failure.killed) {
       throw new Error(`git fetch timed out after ${Math.round(timeout / 1000)} s`);
     }
-    throw new Error(failure.stderr?.trim() || (error instanceof Error ? error.message : String(error)));
+    throw new Error(
+      failure.stderr?.trim() || (error instanceof Error ? error.message : String(error)),
+    );
   }
 }
 
