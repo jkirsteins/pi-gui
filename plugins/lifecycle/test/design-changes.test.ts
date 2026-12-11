@@ -250,7 +250,24 @@ test("a requirement's delta section counts in the comparison", () => {
     ].join("\n"),
   );
 
+  put(
+    join(approved, "specs", "tabbed", "spec.md"),
+    ["## ADDED Requirements", "", "### Requirement: Tab", "", "The system SHALL tab.", ""].join(
+      "\n",
+    ),
+  );
+  put(
+    join(current, "specs", "tabbed", "spec.md"),
+    ["##\tRemoved Requirements", "", "- `### Requirement: Tab`", ""].join("\n"),
+  );
+
   const groups = specChanges(approved, current);
+  const tabbed = groups.find((g) => g.title === "tabbed");
+  assert.deepEqual(
+    tabbed?.items.map((i) => [i.title, i.badge]),
+    [["Tab", "Changed"]],
+  );
+  assert.ok(tabbed!.items[0]!.markdown.startsWith("Moved from ADDED to REMOVED."));
   const farewell = groups.find((g) => g.title === "farewell");
   assert.deepEqual(
     farewell?.items.map((i) => [i.title, i.badge, i.badgeTone]),

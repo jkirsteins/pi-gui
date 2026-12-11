@@ -118,15 +118,15 @@ export function specOutline(changeDir: string): DesignOutline {
           fence = undefined;
         }
         if (fence === undefined) {
-          if (!titleSeen && line.startsWith("# ")) {
+          if (!titleSeen && /^#[ \t]/.test(line)) {
             titleSeen = true;
             continue;
           }
-          if (line.startsWith("## ")) {
+          if (/^##[ \t]/.test(line)) {
             open = undefined;
             const op = /^##\s+(ADDED|MODIFIED|REMOVED)\s+Requirements(?:[ \t]+#+)?\s*$/i.exec(line);
             section = op?.[1]?.toUpperCase() ?? "";
-            if (op || /^## Purpose\s*$/.test(line)) continue;
+            if (op || /^##[ \t]+Purpose\s*$/i.test(line)) continue;
             group.text.push(line);
             continue;
           }
