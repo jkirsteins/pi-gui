@@ -468,7 +468,7 @@ test("the designer checks each review finding and writes a decision-complete fix
 
 test("a review fix that changes a scenario goes back through design", () => {
   hasLines(section(read("lead.md"), "Review"), [
-    '- If the designer reports that a fix changes what a scenario says (in a Plan task, what the approved plan does), the approved contract must change before any fix is built. Call `set_stage` with `stage: "design"` and tell the designer to change the contract. Send the implementer the fixes only after the user approves the changed contract with `set_stage` with `stage: "build"`. When the implementer reports, call `set_stage` with `stage: "pr"` and then `stage: "review"` before the second pass. This stays the same fix round.',
+    '- If the designer reports that a fix changes what a scenario says (in a Plan task, what the approved plan does), the approved contract must change before any fix is built. Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change; the user sees it on the next approval card. Then tell the designer to change the contract. Send the implementer the fixes only after the user approves the changed contract with `set_stage` with `stage: "build"`. When the implementer reports, call `set_stage` with `stage: "pr"` and then `stage: "review"` before the second pass. This stays the same fix round.',
   ]);
   hasLines(section(read("designer.md"), "Review findings"), [
     '- If a fix changes what a scenario says (in a Plan task, what the approved plan does), do not edit the specs. The user approved them, and from build onwards the edit guard refuses the edit. Report the scenario and its new wording. The lead takes the task back to design and asks you to change the contract. Give every new or changed scenario a "Verified by" line.',
@@ -497,6 +497,19 @@ test("the designer writes a minimum viable contract in simplified technical Engl
     "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios, and in a Plan task the plan file. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
   assert.doesNotMatch(text, /\u2014/);
+});
+
+test("the lead gives a reason when it takes an approved spec back to design", () => {
+  const review = section(read("lead.md"), "Review");
+  const lines = review
+    .split("\n")
+    .filter(
+      (line) =>
+        line.includes(
+          'Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change',
+        ) && line.includes("the user sees it on the next approval card"),
+    );
+  assert.equal(lines.length, 1);
 });
 
 test("the lead keeps the backlog in step with the task", async () => {

@@ -322,15 +322,20 @@ export interface HostUiOutlineGroup {
   readonly items: readonly HostUiOutlineItem[];
 }
 
+export type HostUiBadgeTone = "added" | "removed" | "changed";
+
 export interface HostUiOutlineItem {
   readonly title: string;
   readonly badge?: string;
+  readonly badgeTone?: HostUiBadgeTone;
   readonly markdown: string;
   readonly details: readonly HostUiOutlineDetail[];
 }
 
 export interface HostUiOutlineDetail {
   readonly title: string;
+  readonly badge?: string;
+  readonly badgeTone?: HostUiBadgeTone;
   readonly markdown: string;
 }
 
