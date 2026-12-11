@@ -33,7 +33,7 @@ A thread click while an earlier selection waits for main SHALL show its thread a
 
 ### Requirement: Drafts stay with their own thread
 
-When the user opens another thread, the draft typed in the open thread SHALL be saved to that thread. Until main's state for the newly opened thread arrives, the composer SHALL be empty, SHALL be marked busy (`aria-busy="true"` on the composer area), and SHALL take no typed input. After that state arrives, the composer SHALL show the new thread's own saved draft and SHALL take input again.
+When the user opens another thread or project, the draft typed in the open thread SHALL be saved to that thread. Until main has the newly opened thread selected and has answered every earlier click on another thread or project, the composer SHALL be empty, SHALL be marked busy (`aria-busy="true"` on the composer area), and SHALL take no typed input. After that, the composer SHALL show the opened thread's own saved draft and SHALL take input again.
 
 #### Scenario: Drafts stay with their own thread across a slowed switch
 
@@ -44,6 +44,22 @@ When the user opens another thread, the draft typed in the open thread SHALL be 
 - **AND** after the user opens Draft Alpha, the composer shows "alpha draft" and main's draft is "alpha draft"
 - **AND** after the user opens Draft Bravo again, the composer shows "bravo draft" and main's draft is "bravo draft"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "drafts stay with their own thread across a slowed switch"`
+
+#### Scenario: A draft typed just before a project click stays with its thread
+
+- **WHEN** the projects "alpha" and "beta" are open, alpha has the thread "Draft Alpha" with the saved draft "old saved draft", beta has no threads, Draft Alpha is open, the select-project handler is held, and the user types "unsaved alpha edit" into the composer and at once clicks beta's folder row, before the draft save fires
+- **THEN** while the handler is held, beta's folder row is active
+- **AND** after release and after the user opens Draft Alpha again, the composer shows "unsaved alpha edit" and main's draft is "unsaved alpha edit"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a draft typed just before a project click stays with its thread"`
+
+#### Scenario: A click back to the open thread keeps the composer busy until main settles
+
+- **WHEN** a project has the threads "Draft Alpha" and "Draft Bravo", main has saved the draft "saved alpha draft" for Draft Alpha, Draft Alpha is open, the select-thread handler is held, and the user clicks Draft Bravo and then Draft Alpha in the sidebar
+- **THEN** while the handler is held, the header title is "Draft Alpha", the composer is empty, and the composer area has `aria-busy="true"`
+- **AND** after the test tries to focus the composer and types "stray", the composer is still empty
+- **AND** the select-thread handler was called exactly 2 times, with Draft Bravo and then Draft Alpha
+- **AND** after release, the composer shows "saved alpha draft", the composer area is no longer busy, and main's draft is "saved alpha draft"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a click back to the open thread keeps the composer busy until main settles"`
 
 ### Requirement: A project click selects the project at once
 

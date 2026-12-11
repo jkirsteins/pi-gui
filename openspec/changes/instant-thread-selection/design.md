@@ -32,6 +32,8 @@ Spike 2, same folder, run in Electron's Chromium through Playwright's `_electron
 
 Spike 3: Node timers with the same delay, started 5 ms apart, fired in start order. With `delayMs` on two channels, calls therefore reach main's queue in arrival order across channels. A `hold` on two channels does not: release frees one channel's calls before the other's. So the scenario that mixes view and thread requests uses `delayMs`, and the other scenarios hold one channel only.
 
+Spike R1, run in `/tmp/spike-204-4-r1` on 2026-12-11 for review fix round 1. It uses the same bundling as spike 1 with the PR's real `selectThreadPatch` and `selectWorkspacePatch`. With Alpha live, a click on Bravo and then on Alpha showed Alpha with the draft `""`, and the PR's rule (final shown thread against live thread) said not pending. When main then ran the Bravo request, the old rule flipped to pending again, and after main ran the Alpha request it flipped back. The step rule stayed pending from the Bravo click until main was back on Alpha with Bravo answered. In every row where the step rule said not pending, the shown draft was main's real draft ("a draft"). A click on the open thread alone, a view switch alone, and two failed project clicks were not pending under both rules.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -86,7 +88,7 @@ Clearing the per-thread fields hides the old thread's draft, attachments, queued
 
 ### Selection pending: transcript and composer
 
-`DesktopAppSession` gains `readonly selectionPending: boolean`: true when the shown snapshot's `selectedWorkspaceId:selectedSessionId` differs from the live snapshot's. `useDesktopAppState` computes it from `overlaidSnapshot(model)` and `model.liveSnapshot`.
+`DesktopAppSession` gains `readonly selectionPending: boolean`. `isSelectionPending(model)` applies the pending patches to the live snapshot one by one, and returns true as soon as one of the steps shows a thread other than main's live thread (review fix round 1). Comparing only the final shown thread is not enough: after "click Bravo, then back to the open Alpha", the final thread equals main's, but Bravo's patch has already cleared Alpha's draft (spike R1). With the step rule, whenever the selection is not pending, no patch clears a field, so the window shows main's real values.
 
 In `App.tsx`:
 
@@ -96,7 +98,7 @@ In `App.tsx`:
 
 `TranscriptSkeleton` loses `aria-hidden="true"` and the hidden "Loading transcript..." span. Its root gets `role="status"` and `aria-label="Loading history..."`. Its `data-testid="transcript-skeleton"` stays. This status also shows at startup while the first transcript loads.
 
-How drafts stay with their thread: `handleSelectSession` still flushes the open thread's pending draft write before it starts the selection, and main's queue runs that write before the selection. While the selection is pending, the shown `composerDraft` is `""` (patch), so the draft hook loads `""` for the new thread. The composer is `inert`, so no local edit can start. When main's state for the new thread arrives, the patch stops clearing, the draft and a new nonce with source `"selection"` arrive, and the hook adopts the new thread's draft. Alternative: let the user type during the switch. Rejected: main's `"selection"` sync then replaces the typed text with the saved draft, or the typed text has to be merged into a draft the renderer has not seen yet.
+How drafts stay with their thread: `handleSelectSession` still flushes the open thread's pending draft write before it starts the selection, and main's queue runs that write before the selection. Since review fix round 1, the draft hook also sends the pending write whenever the shown thread changes, in place of dropping it. That covers project clicks and thread changes made by main. The write names its own thread, and main stores drafts per thread. While the selection is pending, the shown `composerDraft` is `""` (patch), so the draft hook loads `""` for the new thread. The composer is `inert`, so no local edit can start. When main has the new thread selected and has answered every earlier click on another thread or project (see `isSelectionPending` above), no patch clears any more, the draft and a new nonce with source `"selection"` arrive, and the hook adopts the new thread's draft. Alternative: let the user type during the switch. Rejected: main's `"selection"` sync then replaces the typed text with the saved draft, or the typed text has to be merged into a draft the renderer has not seen yet.
 
 ### Call sites
 
