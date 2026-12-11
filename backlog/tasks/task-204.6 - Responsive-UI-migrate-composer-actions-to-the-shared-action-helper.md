@@ -4,7 +4,7 @@ title: 'Responsive UI: migrate composer actions to the shared action helper'
 status: In Progress
 assignee: []
 created_date: '2026-12-07T11:15:29Z'
-updated_date: '2026-12-11T18:30:41Z'
+updated_date: '2026-12-11T20:28:08Z'
 labels:
   - desktop
   - renderer
@@ -38,4 +38,6 @@ Move the 11 updateSnapshot call sites in apps/desktop/src/features/conversation/
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: migrate-composer-actions. Decisions: a send counts as pending until main takes the message (thread shows running or main answers), via a small generic early-end hook in the action helper; model and thinking selection in App.tsx stay with TASK-204.8; the duplicate global error banner stays with TASK-204.9.
+
+Decision (design): a failed send shows its error both in the existing composer-error-banner and in the new inline alert. Only the 3 strict getByText lookups in composer-draft-sync.spec.ts (lines 461, 527, 536) change to getByTestId("composer-error-banner") with toContainText; nothing else changes. The PR description must list the temporary duplicate error as a known item for TASK-204.9.
 <!-- SECTION:NOTES:END -->
