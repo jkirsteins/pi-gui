@@ -23,6 +23,19 @@ export function pendingQuestion(dialogs: Dialogs): SessionExtensionDialogRecord 
   return dialogs?.find(isQuestionDialog);
 }
 
+export type QuickAnswerDialog = Extract<SessionExtensionDialogRecord, { kind: "select" }>;
+
+/** The one card a thread's sidebar row may answer: the thread's only pending dialog, a marked two-option select. */
+export function quickAnswerDialog(dialogs: Dialogs): QuickAnswerDialog | undefined {
+  const [only] = dialogs ?? [];
+  return dialogs?.length === 1 &&
+    only?.kind === "select" &&
+    only.quickAnswer === true &&
+    only.options.length === 2
+    ? only
+    : undefined;
+}
+
 export function pendingModalDialog(dialogs: Dialogs): SessionExtensionDialogRecord | undefined {
   return dialogs?.find((dialog) => !isQuestionDialog(dialog));
 }

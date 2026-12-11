@@ -9,7 +9,7 @@ Read `design.md` first. It names every file, function, name and command. Run `pn
 
 ## 2. Which cards qualify
 
-- [ ] 2.1 In `apps/desktop/tests/unit/question-dialogs.spec.ts` write the test "only a lone marked two-option select is a quick answer" exactly as the scenario says. Then add `QuickAnswerDialog` and `quickAnswerDialog` to `apps/desktop/contracts/question-dialogs.ts` (design Decision 2). Verify the scenario's command passes.
+- [x] 2.1 In `apps/desktop/tests/unit/question-dialogs.spec.ts` write the test "only a lone marked two-option select is a quick answer" exactly as the scenario says. Then add `QuickAnswerDialog` and `quickAnswerDialog` to `apps/desktop/contracts/question-dialogs.ts` (design Decision 2). Verify the scenario's command passes.
 
 ## 3. The switch
 
