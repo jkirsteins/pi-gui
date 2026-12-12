@@ -355,6 +355,44 @@ test.describe("lag probe in the app", () => {
     expect(sessionEvents.length).toBeGreaterThan(0);
   });
 
+  test("runtime messages are timed by kind", async () => {
+    const { main } = await summariesAfterQuit(async ({ window }) => {
+      await startThreadFromSurface(window, { prompt: "Say hello" });
+      await expect(
+        window
+          .locator(".timeline-item--assistant .message__content")
+          .filter({ hasText: "Scripted answer." }),
+      ).toBeVisible();
+    });
+    expectSections(main, [
+      "runtime.receive:ready",
+      "runtime.receive:response",
+      "runtime.receive:call",
+      "runtime.receive:event",
+    ]);
+    const deliveries = Object.entries(main.sections).filter(
+      ([name, entry]) => name.startsWith("runtime.receive:event:") && entry.calls > 0,
+    );
+    expect(deliveries.length).toBeGreaterThan(0);
+  });
+
+  test("garbage collection pauses in main are recorded", async () => {
+    const { main } = await summariesAfterQuit(async ({ harness }) => {
+      await harness.electronApp.evaluate(() => {
+        let kept: Array<{ index: number; text: string }> = [];
+        for (let i = 0; i < 2_000_000; i += 1) {
+          kept.push({ index: i, text: "x" + i });
+          if (kept.length >= 100_000) kept = [];
+        }
+        return kept.length;
+      });
+    });
+    expect(main.gc, "gc field").toBeDefined();
+    expect(main.gc?.count ?? 0).toBeGreaterThan(0);
+    expect(main.gc?.total ?? 0).toBeGreaterThan(0);
+    expect(Object.keys(main.sections).some((name) => name.startsWith("gc:"))).toBe(true);
+  });
+
   test("the main summary has event-loop delay and probe cost", async () => {
     await withProbe(async ({ window, records }) => {
       const since = Date.now();
