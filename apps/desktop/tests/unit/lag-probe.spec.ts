@@ -606,6 +606,39 @@ test.describe("lag probe core", () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ process: "renderer", delay: 300 });
   });
+
+  const recordedTargets = (testIds: string[]) => {
+    const h = rendererHarness();
+    for (const id of testIds) {
+      h.renderer.onEvent({
+        name: "click",
+        duration: 150,
+        startTime: 0,
+        processingStart: 10,
+        processingEnd: 140,
+        target: { tagName: "DIV", getAttribute: () => id },
+      });
+    }
+    h.renderer.probe.shutdown();
+    return h.written
+      .filter((record) => record.type === "interaction")
+      .map((record) => (record as { target: string }).target);
+  };
+
+  test("a test id with a file path is recorded as its prefix", () => {
+    const targets = recordedTargets([
+      "diff-panel-reviewed-src/app/main.ts",
+      "diff-panel-reviewed-README",
+      "tree-row-a1b2c3d4",
+    ]);
+    expect(targets).toEqual(["diff-panel-reviewed", "diff-panel-reviewed", "tree-row"]);
+    expect(targets.join(" ")).not.toMatch(/src|app|main|README|a1b2c3d4/);
+  });
+
+  test("other test ids are recorded unchanged", () => {
+    const ids = ["composer", "sidebar-toggle", "timeline-pane", "workbench-tab-files"];
+    expect(recordedTargets(ids)).toEqual(ids);
+  });
 });
 
 function rendererHarness() {

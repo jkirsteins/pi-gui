@@ -49,6 +49,17 @@ export interface RendererLagProbe {
   onEvent(entry: LagEventEntry): void;
 }
 
+const DYNAMIC_TEST_ID_PREFIXES = ["diff-panel-reviewed-", "tree-row-"];
+
+function safeInteractionTarget(target: LagEventEntry["target"]): string {
+  const testId = target?.getAttribute?.("data-testid");
+  if (testId) {
+    const prefix = DYNAMIC_TEST_ID_PREFIXES.find((candidate) => testId.startsWith(candidate));
+    return prefix ? prefix.slice(0, -1) : testId;
+  }
+  return target?.tagName?.toLowerCase() || "unknown";
+}
+
 const INTERACTION_EVENTS = new Set([
   "keydown",
   "keyup",
@@ -105,7 +116,7 @@ export function createRendererLagProbe(options: RendererLagProbeOptions): Render
       type: "interaction",
       at: options.clock.now(),
       name: entry.name,
-      target: target?.getAttribute?.("data-testid") || target?.tagName?.toLowerCase() || "unknown",
+      target: safeInteractionTarget(target),
       duration: entry.duration,
       inputDelay: Math.max(0, entry.processingStart - entry.startTime),
       processing: Math.max(0, entry.processingEnd - entry.processingStart),
