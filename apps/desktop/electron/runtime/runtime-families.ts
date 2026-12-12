@@ -14,6 +14,7 @@ import type {
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 
+import { section } from "../diagnostics/lag-probe-active";
 import type { RuntimeStatus } from "../../contracts/desktop-state";
 import {
   inspectProcesses as inspectSystemProcesses,
@@ -543,10 +544,11 @@ export class RuntimeRouter {
           instance.childGroups.set(pgid as number, this.clock.now());
         },
       },
-      onEvent: async (event, subscription) => {
-        if (event.type === "runCompleted") family.crashCount = 0;
-        await this.deliver(event, subscription);
-      },
+      onEvent: (event, subscription) =>
+        section(`runtime.receive:event:${event.type}`, async () => {
+          if (event.type === "runCompleted") family.crashCount = 0;
+          await this.deliver(event, subscription);
+        }),
       onPong: (n) => this.handlePong(family, instance, n),
       onHostCall: (method, params) => {
         if (method !== "views.changed") return;
