@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:07:34Z'
+updated_date: '2026-12-12T11:15:01Z'
 labels:
   - lifecycle
 dependencies: []
@@ -54,4 +55,11 @@ Notes:
 - [ ] #4 A "needs changes" answer or a typed correction leads to a revised summary and a new confirmation, not to design
 - [ ] #5 The confirmed summary is passed word for word in the designer's brief
 - [ ] #6 It applies to both Spec and Plan tasks
+- [ ] #7 The understanding summary includes a Mermaid diagram of what is understood (for example the user flow, the lifecycle or state changes, or the architecture and data flow, whichever fits the task), and leaves it out only when no diagram would help, saying so in one line
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: User asked that the understanding summary always carry a visual aid: a Mermaid diagram showing what is understood. Pick whatever is relevant to the task: a flow or lifecycle diagram, an architecture or data-flow diagram, a before/after state diagram, and so on. Skip it only when a diagram is completely irrelevant to the task. The desktop transcript already renders Mermaid code blocks (see apps/desktop/tests/core/mermaid-diagrams.spec.ts). The lifecycle plugin runs in many repositories, so the rule must not depend on pi-gui; in a client that does not render Mermaid, the fenced code block still reads as text.
+<!-- SECTION:NOTES:END -->
