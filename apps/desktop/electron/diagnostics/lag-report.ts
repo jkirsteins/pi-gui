@@ -422,6 +422,39 @@ function startupSection(entry: RunAnalysis): string | undefined {
   ].join("\n\n");
 }
 
+function gcText(count: number, total: number, max: number): string {
+  return `${plural(count, "pause")}, ${formatNumber(total)} ms in total, longest ${formatNumber(max)} ms`;
+}
+
+function gcOf(entry: RunAnalysis): { count: number; total: number; max: number } | undefined {
+  const found = entry.mainSummaries.flatMap((summary) => (summary.gc ? [summary.gc] : []));
+  if (found.length === 0) return undefined;
+  return {
+    count: sum(found.map((gc) => gc.count)),
+    total: sum(found.map((gc) => gc.total)),
+    max: Math.max(...found.map((gc) => gc.max)),
+  };
+}
+
+function gcLine(entry: RunAnalysis): string[] {
+  const gc = gcOf(entry);
+  return gc ? [`Garbage collection in main: ${gcText(gc.count, gc.total, gc.max)}`] : [];
+}
+
+function medianGcLine(analyses: readonly RunAnalysis[]): string[] {
+  const found = analyses.flatMap((entry) => gcOf(entry) ?? []);
+  if (found.length === 0) return [];
+  const stat = (pick: (gc: { count: number; total: number; max: number }) => number) =>
+    median(analyses.map((entry) => pick(gcOf(entry) ?? { count: 0, total: 0, max: 0 })));
+  return [
+    `Garbage collection in main (median of runs): ${gcText(
+      stat((gc) => gc.count),
+      stat((gc) => gc.total),
+      stat((gc) => gc.max),
+    )}`,
+  ];
+}
+
 function singleReport(entry: RunAnalysis, header: readonly string[]): string {
   const { start } = entry;
   const lastAt = Math.max(...entry.run.records.map((record) => record.at));
@@ -435,7 +468,7 @@ function singleReport(entry: RunAnalysis, header: readonly string[]): string {
     ].join("\n"),
     ...[startupSection(entry)].filter((text) => text !== undefined),
     loadSection(entry),
-    processSection("Main process", entry.main, [loopDelayLine(entry)]),
+    processSection("Main process", entry.main, [loopDelayLine(entry), ...gcLine(entry)]),
     processSection("Renderer", entry.renderer),
     framesSection(entry),
     interactionsSection(entry),
@@ -650,6 +683,7 @@ function multiReport(analyses: readonly RunAnalysis[], header: readonly string[]
     medianLoad(analyses),
     "## Main process (median of runs)",
     medianLoopDelay(analyses),
+    ...medianGcLine(analyses),
     "### Largest sources of lag",
     sourcesTable(medianSources(analyses, (entry) => entry.main)),
     "### Busiest sections",
