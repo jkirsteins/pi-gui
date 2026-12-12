@@ -9,12 +9,15 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  chmodSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import * as prettier from "prettier";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { LIFECYCLE_SECTION, setUpLifecycle } from "../src/setup.ts";
 
@@ -402,4 +405,132 @@ test("instruction files in folders with non-ASCII names are matched by their rea
   const stopped = await setUpLifecycle({ dir: dirty }, standIn({ calls: [] }));
   assert.equal(stopped.ok, false);
   assert.ok(stopped.report.includes("pkg-\u00e9/AGENTS.md"), stopped.report);
+});
+
+test("the generated AGENTS.md passes prettier check, new and appended", async () => {
+  const clean = "# Rules\n\nSome text.\n\n- a\n- b\n";
+  assert.equal(await prettier.check(clean, { parser: "markdown" }), true);
+  for (const files of [{}, { "AGENTS.md": clean }]) {
+    const dir = repo(files);
+    const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+    assert.equal(result.ok, true, result.report);
+    const text = git(dir, "show", "HEAD:AGENTS.md");
+    assert.equal(await prettier.check(text, { parser: "markdown" }), true, text);
+  }
+});
+
+test("a commit rejected by a hook undoes the setup so a retry works", async () => {
+  const dir = repo({
+    "AGENTS.md": "# Rules\n\nOwn text.\n",
+    "CLAUDE.md": "# Claude\n\nOther text.\n",
+    "openspec/specs/a/spec.md": "keep\n",
+  });
+  write(dir, "unrelated.txt", "x\n");
+  git(dir, "add", "unrelated.txt");
+  const hook = join(dir, ".git", "hooks", "pre-commit");
+  writeFileSync(hook, '#!/bin/sh\necho "hook says no" >&2\nexit 1\n');
+  chmodSync(hook, 0o755);
+  const paths = ["AGENTS.md", "CLAUDE.md", "openspec/specs/a/spec.md"];
+  const before = { head: head(dir), status: status(dir), texts: paths.map((p) => read(dir, p)) };
+  const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.match(result.report, /hook says no/);
+  assert.equal(head(dir), before.head);
+  assert.equal(status(dir), before.status);
+  assert.deepEqual(
+    paths.map((p) => read(dir, p)),
+    before.texts,
+  );
+  assert.ok(lstatSync(join(dir, "CLAUDE.md")).isFile());
+  assert.equal(existsSync(join(dir, "openspec", "config.yaml")), false);
+  rmSync(hook);
+  const retry = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(retry.ok, true, retry.report);
+  assert.notEqual(head(dir), before.head);
+});
+
+function failingHook(dir: string, extra = ""): void {
+  const hook = join(dir, ".git", "hooks", "pre-commit");
+  writeFileSync(hook, `#!/bin/sh\n${extra}echo "hook says no" >&2\nexit 1\n`);
+  chmodSync(hook, 0o755);
+}
+
+test("the undo leaves files the setup did not write", async () => {
+  const dir = repo({ "openspec/old.md": "old\n" });
+  git(dir, "update-index", "--assume-unchanged", "openspec/old.md");
+  write(dir, "openspec/old.md", "LOCAL EDIT\n");
+  failingHook(dir, "echo local > openspec/local-notes.md\n");
+  const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(result.ok, false);
+  assert.equal(read(dir, "openspec/old.md"), "LOCAL EDIT\n");
+  assert.ok(existsSync(join(dir, "openspec", "local-notes.md")));
+  for (const path of ["AGENTS.md", "CLAUDE.md", "openspec/config.yaml"])
+    assert.equal(existsSync(join(dir, path)), false, path);
+});
+
+test("an exception during setup is undone and returned as a failure", async () => {
+  const dir = repo({ "AGENTS.md/keep.txt": "x\n" });
+  const before = { head: head(dir), status: status(dir) };
+  const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, false);
+  assert.match(result.report, /EISDIR/);
+  assert.equal(existsSync(join(dir, "openspec", "config.yaml")), false);
+  assert.equal(head(dir), before.head);
+  assert.equal(status(dir), before.status);
+});
+
+test("a failed undo says the setup files are still staged", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-setup-")));
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.name", "t");
+  git(dir, "config", "user.email", "t@example.invalid");
+  git(dir, "config", "commit.gpgsign", "false");
+  failingHook(dir);
+  const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, false);
+  assert.match(result.report, /could not be fully undone/);
+  assert.match(result.report, /AGENTS\.md/);
+  assert.match(git(dir, "diff", "--cached", "--name-only"), /AGENTS\.md/);
+});
+
+test("a user file saved into openspec during setup survives the undo", async () => {
+  const dir = repo();
+  failingHook(dir);
+  const base = standIn({ calls: [] });
+  const exec: Exec = async (cmd, args, options) => {
+    if (cmd === "git" && args[0] === "add") write(dir, "openspec/local-notes.md", "user\n");
+    return base(cmd, args, options);
+  };
+  const result = await setUpLifecycle({ dir }, exec);
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(read(dir, "openspec/local-notes.md"), "user\n");
+  assert.equal(git(dir, "ls-files", "--stage", "openspec/local-notes.md"), "");
+  for (const path of ["AGENTS.md", "CLAUDE.md", "openspec/config.yaml"])
+    assert.equal(existsSync(join(dir, path)), false, path);
+});
+
+test("a git add that fails is reported, not claimed as undone", async () => {
+  const dir = repo();
+  const before = head(dir);
+  const lock = join(dir, ".git", "index.lock");
+  const base = standIn({ calls: [] });
+  const exec: Exec = async (cmd, args, options) => {
+    if (cmd === "git" && args[0] === "add") writeFileSync(lock, "");
+    return base(cmd, args, options);
+  };
+  try {
+    const result = await setUpLifecycle({ dir }, exec);
+    assert.equal(result.ok, false);
+    assert.equal(result.rolledBack, false);
+    assert.match(result.report, /could not be fully undone/);
+    assert.match(result.report, /AGENTS\.md/);
+    assert.match(result.report, /index\.lock/);
+    assert.equal(head(dir), before);
+  } finally {
+    rmSync(lock, { force: true });
+  }
 });

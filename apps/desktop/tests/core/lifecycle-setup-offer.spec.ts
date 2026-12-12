@@ -64,7 +64,10 @@ export default function scriptedProvider(pi) {
 }
 `;
 
-async function launchUnsetProject(envOverrides?: Record<string, string>) {
+async function launchUnsetProject(
+  envOverrides?: Record<string, string>,
+  prepare?: (repo: string) => Promise<void>,
+) {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const repo = await makeGitWorkspace("lifecycle-setup-offer");
@@ -83,6 +86,7 @@ async function launchUnsetProject(envOverrides?: Record<string, string>) {
       compaction: { enabled: false },
     }),
   );
+  await prepare?.(repo);
   const primaryHead = (await run("git", ["rev-parse", "HEAD"], { cwd: repo })).stdout.trim();
   const harness = await launchDesktop(userDataDir, {
     agentDir,
@@ -174,6 +178,62 @@ test("setup from the card runs the bundled openspec", async () => {
       ).stdout.trim(),
     ).toBe("1");
     expect(await readFile(log, "utf8").catch(() => "")).toBe("");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a failed setup shows Lifecycle setup failed and holds the thread until the user opts out", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const standIns = join(userDataDir, "stand-ins");
+  await mkdir(standIns, { recursive: true });
+  const standIn = `#!/bin/sh\nexit 1\n`;
+  await writeFile(join(standIns, "openspec"), standIn);
+  await chmod(join(standIns, "openspec"), 0o755);
+  const { harness, window, card, primaryHead, head } = await launchUnsetProject(
+    {
+      PATH: [standIns, process.env.PATH ?? ""].join(delimiter),
+      PI_APP_TEST_EXACT_PATH: "1",
+      PI_APP_TEST_BUNDLED_TOOLS: "1",
+    },
+    async (repo) => {
+      const hook = join(repo, ".git", "hooks", "pre-commit");
+      await writeFile(hook, '#!/bin/sh\necho "hook says no" >&2\nexit 1\n');
+      await chmod(hook, 0o755);
+    },
+  );
+  try {
+    await replaceToolLaunchers(harness, { openspec: standIn });
+    await card.locator(".question-card__option", { hasText: SETUP_OPTION }).click();
+    const recovery = window.getByRole("region", { name: /^Lifecycle setup failed/ });
+    await expect(recovery).toBeVisible({ timeout: 60_000 });
+    await expect(recovery.locator(".question-card__option")).toHaveText([
+      "Retry setup",
+      "Commit without hooks",
+      CONTINUE_OPTION,
+    ]);
+    const dock = window.getByTestId("extension-dock-summary");
+    await expect(dock).toContainText("Lifecycle setup failed: ");
+    await expect(window.locator(".timeline-item--assistant")).toHaveCount(0);
+
+    await window.getByRole("button", { name: "Stop run", exact: true }).click();
+    await expect(recovery).toHaveCount(0, { timeout: 10_000 });
+    await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Send message");
+    await expect(window.locator(".timeline-item--assistant")).toHaveCount(0);
+    await expect(dock).toContainText("Lifecycle setup failed: ");
+
+    await window.getByTestId("composer").fill("Go on.");
+    await window.getByTestId("send").click();
+    await expect(recovery).toBeVisible({ timeout: 30_000 });
+    await expect(window.locator(".timeline-item--assistant")).toHaveCount(0);
+
+    await recovery.locator(".question-card__option", { hasText: CONTINUE_OPTION }).click();
+    await expect(window.locator(".timeline-item--assistant .message__content")).toHaveText([
+      "Working without the lifecycle.",
+    ]);
+    await expect(dock).toHaveText(OFF_STATUS);
+    expect(await head()).toBe(primaryHead);
   } finally {
     await harness.close();
   }
