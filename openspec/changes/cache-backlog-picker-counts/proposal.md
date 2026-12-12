@@ -9,6 +9,7 @@ Each time the Backlog view's repository picker opens, main runs the Backlog.md C
 - A change that lands while the counts are being read means the result is not kept.
 - A failed CLI read is not kept, and its watcher is closed. The next open tries again.
 - The owner closes a repository's cache watcher when the repository leaves the repository list.
+- A repository with a root `backlog.config.yml` is not cached. Its config can point to a different backlog folder, so the watcher could miss changes. It runs the CLI on every open, as before.
 
 The picker UI and what it shows do not change.
 
@@ -24,5 +25,5 @@ None.
 
 ## Impact
 
-- `apps/desktop/electron/platform/backlog/backlog-owner.ts`: count cache and cache watchers.
+- `apps/desktop/electron/platform/backlog/backlog-owner.ts`: count cache and cache watchers, and an optional `watch` in `BacklogOwnerOptions` that tests use to make a folder watch fail.
 - New unit test file `apps/desktop/tests/unit/backlog-picker-cache.spec.ts`.

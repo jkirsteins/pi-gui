@@ -10,6 +10,8 @@
 - A change under one repository's `backlog/` or `.backlog/` folder makes the next open reread that repository only.
 - Failed reads are retried on the next open.
 - Watchers the cache opens are closed when their repository is removed.
+- A change during a count read leads to a reread on the next open.
+- A repository with a root `backlog.config.yml` is never cached (decision 6).
 
 **Non-Goals:**
 
