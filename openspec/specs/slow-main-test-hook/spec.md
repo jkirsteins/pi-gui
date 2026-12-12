@@ -43,3 +43,14 @@ The control SHALL be installed only by test helpers through the test runner's ac
 - **THEN** none contains the control's global name or a reference to Electron's private handler table `_invokeHandlers`
 - **AND** the test helper file does contain the control's global name, so the check cannot pass by looking for the wrong name
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/slow-main-control-isolation.spec.ts -g "app sources contain no trace of the control"`
+
+### Requirement: A finished delay leaves no cancellation callback
+
+The slow-main control SHALL keep a delay's cancellation callback only while that delay is waiting. When a delay ends normally, the control SHALL drop its callback.
+
+#### Scenario: A finished delay leaves no cancellation callback
+
+- **WHEN** a test adds a 300 ms delay to the ping channel and the renderer makes three ping calls
+- **AND** all three calls return their normal answer
+- **THEN** the ping channel's control in main holds no cancellation callback (`delayResolvers.length` is 0)
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/slow-main-hook.spec.ts -g "a finished delay leaves no cancellation callback"`
