@@ -1,9 +1,10 @@
 ---
 id: TASK-248
 title: 'Lag report: compare a before and an after report'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-08T17:28:09Z'
+updated_date: '2026-12-12T22:11:09Z'
 labels:
   - desktop
   - performance
@@ -32,3 +33,15 @@ Direction: a command that takes two workload output folders (or two recordings) 
 - [ ] #2 The comparison states when either side is marked noisy
 - [ ] #3 A unit test checks the comparison against two fixture reports
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: lag-report-compare (epic workflow subtask of TASK-281).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #115: https://github.com/jkirsteins/pi-gui/pull/115
+<!-- SECTION:FINAL_SUMMARY:END -->

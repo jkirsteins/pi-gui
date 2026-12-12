@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T10:04:37Z'
+updated_date: '2026-12-12T22:38:07Z'
 labels:
   - desktop
   - performance
@@ -34,3 +35,9 @@ Also seen: in a fresh git worktree after `pnpm install --frozen-lockfile`, Elect
 - [ ] #1 showAllThreads waits until the expected number of sidebar rows is shown, clicking the show-more toggle once it appears
 - [ ] #2 Three consecutive full-size workload runs on jk pass the startup phase
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12, from TASK-278's measurements (user decision): when fixing the full-size workload, also stop counting main stalls after the workload's last phase. Harness teardown (window close, 100 to 170 ms of native Chromium work before the app's quit code runs) is otherwise counted as app lag and dominates the untagged share.
+<!-- SECTION:NOTES:END -->

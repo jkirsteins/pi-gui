@@ -1,0 +1,7 @@
+{
+  "size": "smoke",
+  "commit": "def5678",
+  "label": "after",
+  "phases": [],
+  "loadSample": { "busy": false, "otherCpuPct": 10 }
+}

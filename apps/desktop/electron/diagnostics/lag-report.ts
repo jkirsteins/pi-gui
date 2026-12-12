@@ -45,9 +45,9 @@ const INTERACTION_HEADER = [
 ];
 const TOP_SOURCES = 15;
 const TOP_SECTIONS = 10;
-const UNTAGGED = "(untagged)";
+export const UNTAGGED = "(untagged)";
 
-interface SourceStats {
+export interface SourceStats {
   readonly blocks: number;
   readonly total: number;
   readonly p50: number;
@@ -55,7 +55,7 @@ interface SourceStats {
   readonly max: number;
 }
 
-interface ProcessAnalysis {
+export interface ProcessAnalysis {
   readonly blocks: number;
   readonly total: number;
   readonly calmBlocks: number;
@@ -67,7 +67,7 @@ interface ProcessAnalysis {
   readonly overheadPct: number;
 }
 
-interface RunAnalysis {
+export interface RunAnalysis {
   readonly run: ReportRun;
   readonly start: LagStartRecord;
   readonly noisy: boolean;
@@ -89,7 +89,7 @@ function percentile(values: readonly number[], fraction: number): number {
 }
 
 /** The middle value; the mean of the two middle values for an even count. */
-function median(values: readonly number[]): number {
+export function median(values: readonly number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
@@ -98,16 +98,16 @@ function median(values: readonly number[]): number {
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 }
 
-function formatNumber(value: number): string {
+export function formatNumber(value: number): string {
   const rounded = Math.abs(value) < 10 ? Math.round(value * 10) / 10 : Math.round(value);
   return String(rounded);
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-const formatPct = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}%`;
+export const formatPct = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}%`;
 
-function table(header: readonly string[], rows: readonly (readonly string[])[]): string {
+export function table(header: readonly string[], rows: readonly (readonly string[])[]): string {
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
   return [line(header), line(header.map(() => "---")), ...rows.map(line)].join("\n");
 }
@@ -193,7 +193,7 @@ function overheadPct(summaries: readonly LagSummaryRecord[], fallbackCostNs: num
   );
 }
 
-function analyze(run: ReportRun): RunAnalysis {
+export function analyze(run: ReportRun): RunAnalysis {
   const start = run.records.find((record): record is LagStartRecord => record.type === "start");
   if (!start) throw new Error(`${run.name} has no start record`);
   const loads = run.records.filter((record): record is LagLoadRecord => record.type === "load");
@@ -511,7 +511,7 @@ function runRows(analyses: readonly RunAnalysis[]): string {
   );
 }
 
-function medianSources(
+export function medianSources(
   analyses: readonly RunAnalysis[],
   pick: (entry: RunAnalysis) => ProcessAnalysis,
 ) {
