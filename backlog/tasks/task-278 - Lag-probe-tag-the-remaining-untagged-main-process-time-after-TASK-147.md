@@ -4,7 +4,7 @@ title: 'Lag probe: tag the remaining untagged main-process time after TASK-147'
 status: In Progress
 assignee: []
 created_date: '2026-12-09T17:21:04Z'
-updated_date: '2026-12-12T21:50:23Z'
+updated_date: '2026-12-12T22:38:29Z'
 labels:
   - desktop
   - performance
@@ -35,11 +35,13 @@ Direction: add sections around the runtime-process message receive and dispatch 
 <!-- AC:BEGIN -->
 - [ ] #1 Messages received from runtime processes are timed under a named section such as runtime.receive:<type>
 - [ ] #2 Garbage collection pauses in main are recorded and shown in the report
-- [ ] #3 In the scripted lag workload on jk, untagged time is less than half of main stall time
+- [ ] #3 The design records what main time stays untagged in the scripted lag workload and why (harness teardown, thread-title generation after an await, native thread-start work), and why async hooks were rejected; follow-ups are TASK-281.34 and a note on TASK-281.3
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: lag-probe-tag-untagged-main-time (epic workflow subtask of TASK-281).
+
+Criterion 3 changed by user decision (option A): the original target (untagged < half of main stall) cannot be met honestly. Spike: the remaining untagged time is native Chromium teardown, title generation in main after an await, and native thread-start work; async hooks make the stall 2-3x longer. Follow-ups: TASK-281.34, note on TASK-281.3.
 <!-- SECTION:NOTES:END -->

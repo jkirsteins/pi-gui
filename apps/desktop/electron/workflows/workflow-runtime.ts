@@ -12,6 +12,7 @@ import { workflowAgentInstructions } from "./workflow-agent-prompt";
 import {
   changePlan,
   hasCycle,
+  type AddedNode,
   type PlanChange,
   type PlanChangeResult,
   type PlanEdge,
@@ -212,7 +213,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
     name: updateEpicPlanToolName,
     label: "Update epic plan",
     description:
-      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state.",
+      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state.",
     promptSnippet:
       "update_epic_plan: change this thread's epic workflow after the user decided how.",
     parameters: {
@@ -229,6 +230,12 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           items: { type: "string" },
           description:
             "Waiting subtasks to remove from the workflow. Subtasks waiting on them stop waiting on them.",
+        },
+        add: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Subtasks of the workflow's parent task to add to the workflow, for example ones filed under the parent after the plan was approved. Give their dependencies in edges. A subtask already Done in the backlog joins as merged.",
         },
         edges: {
           type: "array",
@@ -256,6 +263,8 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       if (typeof satisfied === "string") return reply(satisfied);
       const drop = parseIds(input.drop, "drop");
       if (typeof drop === "string") return reply(drop);
+      const add = parseIds(input.add, "add");
+      if (typeof add === "string") return reply(add);
       let edges: PlanEdge[] | undefined;
       if (input.edges !== undefined) {
         const parsed = parseEdges(input.edges);
@@ -263,7 +272,41 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
         edges = parsed;
       }
       const seen = Object.fromEntries(workflow.nodes.map((node) => [node.taskId, node.status]));
-      const change: PlanChange = { satisfied, drop, seen, ...(edges ? { edges } : {}) };
+      const added: AddedNode[] = [];
+      if (add.length > 0) {
+        let backlog: BacklogTaskList;
+        try {
+          backlog = await deps.loadBacklog(caller, ctx);
+        } catch (error) {
+          return reply(
+            `The backlog could not be read: ${error instanceof Error ? error.message : String(error)} Nothing was changed.`,
+          );
+        }
+        const subtasks = backlog.tasks.filter((task) => task.parentTaskId === workflow.parentTask);
+        const doneStatus = backlog.statuses[backlog.statuses.length - 1];
+        for (const [index, id] of add.entries()) {
+          if (add.indexOf(id) < index)
+            return reply(`${id} is named twice in add. Nothing was changed.`);
+          if (workflow.nodes.some((node) => node.taskId === id))
+            return reply(`${id} is already in the workflow. Nothing was changed.`);
+          const task = subtasks.find((entry) => entry.id === id);
+          if (!task)
+            return reply(`${id} is not a subtask of ${workflow.parentTask}. Nothing was changed.`);
+          added.push({
+            taskId: task.id,
+            title: task.title,
+            ordinal: task.ordinal ?? subtasks.indexOf(task),
+            status: task.status === doneStatus ? "merged" : "waiting",
+          });
+        }
+      }
+      const change: PlanChange = {
+        satisfied,
+        drop,
+        seen,
+        ...(added.length ? { add: added } : {}),
+        ...(edges ? { edges } : {}),
+      };
       const nodes = changePlan(workflow.nodes, change);
       if (typeof nodes === "string") return reply(`${nodes} Nothing was changed.`);
       const list = (ids: readonly string[]) => ids.join(", ") || "-";
@@ -274,6 +317,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           "",
           `Count as done: ${list(satisfied)}.`,
           `Drop: ${list(drop)}.`,
+          `Add: ${list(add)}.`,
         ].join("\n"),
         { signal },
       );
