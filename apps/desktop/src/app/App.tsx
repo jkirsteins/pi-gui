@@ -10,7 +10,9 @@ import {
   nonCompletedBindingForSession,
   scheduledOriginsByMessageId,
 } from "../../contracts/scheduled-tasks";
-import { updateSnapshot, useDesktopAppState } from "./desktop-app-state";
+import { useDesktopAppState } from "./desktop-app-state";
+import { composerAuthKey, threadComposerScope } from "./actions/action-keys";
+import { useAppActions } from "./use-app-actions";
 import { logUnexpectedActionError, useStateActionRunner } from "./actions/use-desktop-actions";
 import { useNavigation } from "./actions/view-switch";
 import { WindowActionErrorAlert } from "./actions/window-action-error";
@@ -520,25 +522,25 @@ export default function App() {
     selectedWorkspace,
     isRunning: selectedSession?.status === "running",
     api,
-    setSnapshot,
+    runStateAction,
+    authActionKey: composerAuthKey(
+      threadComposerScope(selectedWorkspace?.id ?? "", selectedSession?.id ?? ""),
+    ),
     focusComposer,
     openSettings,
-    updateSnapshot,
     allowTreeCommand: true,
     onRunTreeCommand: openTreeModal,
   });
 
-  const enableSelectedMentionExtension = useCallback(
-    (filePath: string) => {
-      if (!api || !selectedWorkspace) {
-        return Promise.resolve();
-      }
-      return updateSnapshot(setSnapshot, () =>
-        api.setExtensionEnabled(selectedWorkspace.id, filePath, true),
-      ).then(() => undefined);
-    },
-    [api, selectedWorkspace],
-  );
+  const appActions = useAppActions({
+    api,
+    runStateAction,
+    selectedWorkspace,
+    selectedSession,
+    scheduledEditor,
+    setScheduledEditor,
+    focusComposer,
+  });
 
   const mentionMenu = useMentionMenu({
     composerDraft,
@@ -547,13 +549,11 @@ export default function App() {
     workspaceId: selectedWorkspace?.id,
     runtime: selectedRuntime,
     api,
-    onEnableExtension: enableSelectedMentionExtension,
+    onEnableExtension: appActions.enableMentionExtension,
   });
 
   const wsMenu = useWorkspaceMenu({
     api,
-    setSnapshot,
-    updateSnapshot,
     runStateAction,
     selectWorkspace: navigation.selectWorkspace,
   });
@@ -709,7 +709,6 @@ export default function App() {
   const commands = useDesktopCommands({
     api,
     snapshot,
-    setSnapshot,
     hasWorkspace: rootWorkspaceOptions.length > 0,
     selectedRootWorkspaceId,
     selectedThread: selectedThreadActions
@@ -795,30 +794,6 @@ export default function App() {
   ]
     .filter(Boolean)
     .join(" ");
-  const handleSetSessionModel = (provider: string, modelId: string) => {
-    if (!selectedWorkspace || !selectedSession) {
-      return;
-    }
-    void updateSnapshot(setSnapshot, () =>
-      api.setSessionModel(selectedWorkspace.id, selectedSession.id, provider, modelId),
-    ).catch(logUnexpectedActionError);
-  };
-
-  const handleSetSessionThinking = (level: string) => {
-    if (!selectedWorkspace || !selectedSession) {
-      return;
-    }
-    void updateSnapshot(setSnapshot, () =>
-      api.setSessionThinkingLevel(
-        selectedWorkspace.id,
-        selectedSession.id,
-        level as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
-      ),
-    ).catch((error: unknown) => {
-      console.error("[renderer] updateSnapshot failed", error);
-    });
-  };
-
   const handleTrySkill = (command: string) => {
     switchView("threads");
     slashMenu.fillComposerFromSlash(command);
@@ -835,23 +810,6 @@ export default function App() {
   };
   selectThreadRef.current = handleSelectSession;
 
-  const handleRespondToExtensionDialog = (
-    card: ThreadCard,
-    response:
-      | { readonly requestId: string; readonly value: string }
-      | { readonly requestId: string; readonly confirmed: boolean }
-      | { readonly requestId: string; readonly cancelled: true },
-  ) => {
-    void updateSnapshot(setSnapshot, () =>
-      api.respondToHostUiRequest(card.owner.workspaceId, card.owner.sessionId, response),
-    )
-      .then(() => {
-        focusComposer();
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] updateSnapshot failed", error);
-      });
-  };
   const threadCardList =
     snapshot && selectedWorkspace && selectedSession
       ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
@@ -859,7 +817,7 @@ export default function App() {
   const firstQuestionCard = threadCardList.find((card) => isQuestionDialog(card.dialog));
   const extensionDialogs = {
     cards: threadCardList,
-    onRespond: handleRespondToExtensionDialog,
+    onRespond: appActions.respondToDialog,
     canReply:
       selectedSession?.status === "running" &&
       firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&
@@ -880,32 +838,8 @@ export default function App() {
     });
   };
 
-  const handleCreateScheduledTaskWithPi = () => {
-    void updateSnapshot(setSnapshot, () => api.beginScheduledTaskInterview()).catch(
-      (error: unknown) => {
-        console.error("[renderer] beginScheduledTaskInterview failed", error);
-      },
-    );
-  };
-
-  const handleSubmitScheduledTask = (input: CreateScheduledTaskInput) => {
-    const action =
-      scheduledEditor?.mode === "edit"
-        ? () => api.updateScheduledTask(scheduledEditor.taskId, input)
-        : () => api.createScheduledTask(input);
-    void updateSnapshot(setSnapshot, action)
-      .then((state) => {
-        if (!state.lastError) {
-          setScheduledEditor(null);
-        }
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] save scheduled task failed", error);
-      });
-  };
-
   const handleOpenScheduledChat = (target: { workspaceId: string; sessionId: string }) => {
-    setScheduledEditor(null);
+    appActions.closeScheduledEditor();
     handleSelectSession(target);
   };
 
@@ -952,7 +886,7 @@ export default function App() {
               console.error("[renderer] open file from palette failed", error);
             });
         }}
-        onSelectModel={handleSetSessionModel}
+        onSelectModel={appActions.setSessionModel}
       />
     ) : null;
 
@@ -1013,7 +947,6 @@ export default function App() {
           threadMenu={threadMenu}
           api={api}
           setSnapshot={setSnapshot}
-          updateSnapshot={updateSnapshot}
           runStateAction={runStateAction}
           onNewThread={sidebarDrawer.thenDismiss((workspaceId?: string) =>
             newThread.openSurface(
@@ -1111,9 +1044,8 @@ export default function App() {
               tasks={snapshot.scheduledTasks}
               lastError={snapshot.lastError}
               api={api}
-              setSnapshot={setSnapshot}
-              updateSnapshot={updateSnapshot}
-              onCreateWithPi={handleCreateScheduledTaskWithPi}
+              runStateAction={runStateAction}
+              onCreateWithPi={appActions.createScheduledTaskWithPi}
               onOpenEditor={setScheduledEditor}
             />
           ) : snapshot.activeView === "new-thread" ? (
@@ -1258,8 +1190,8 @@ export default function App() {
                 onSelectSlashOption={(option) => {
                   slashMenu.applySlashOptionSelection(option);
                 }}
-                onSetModel={handleSetSessionModel}
-                onSetThinking={handleSetSessionThinking}
+                onSetModel={appActions.setSessionModel}
+                onSetThinking={appActions.setSessionThinking}
                 modelOnboarding={selectedSessionModelOnboarding}
                 onOpenModelSettings={(section) =>
                   openSettings(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id, section)
@@ -1423,10 +1355,9 @@ export default function App() {
           }
           workspaces={snapshot.workspaces}
           selectedWorkspaceId={snapshot.selectedWorkspaceId}
-          busy={false}
-          error={snapshot.lastError}
-          onClose={() => setScheduledEditor(null)}
-          onSubmit={handleSubmitScheduledTask}
+          saveKey={appActions.scheduledSaveKey}
+          onClose={appActions.closeScheduledEditor}
+          onSubmit={appActions.submitScheduledTask}
           onOpenChat={handleOpenScheduledChat}
         />
       ) : null}

@@ -20,6 +20,12 @@ import {
   type Weekday,
 } from "../../../contracts/scheduled-tasks";
 import { trapDialogFocus } from "../../ui/dialog-focus";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 
 export type ScheduledEditorState =
   | { readonly mode: "create"; readonly prefill?: Partial<CreateScheduledTaskInput> }
@@ -32,8 +38,7 @@ interface ScheduledTaskEditorProps {
   readonly task?: ScheduledTaskRecord;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly selectedWorkspaceId: string;
-  readonly busy: boolean;
-  readonly error?: string;
+  readonly saveKey: string;
   readonly onClose: () => void;
   readonly onSubmit: (input: CreateScheduledTaskInput) => void;
   readonly onOpenChat?: (target: { workspaceId: string; sessionId: string }) => void;
@@ -78,12 +83,13 @@ export function ScheduledTaskEditor({
   task,
   workspaces,
   selectedWorkspaceId,
-  busy,
-  error,
+  saveKey,
   onClose,
   onSubmit,
   onOpenChat,
 }: ScheduledTaskEditorProps) {
+  const saveStatuses = useActionStatuses([saveKey]);
+  const busy = isActionBusy(saveStatuses);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const source = editor.mode === "edit" ? task : undefined;
   const prefill = editor.mode === "create" ? editor.prefill : undefined;
@@ -384,7 +390,7 @@ export function ScheduledTaskEditor({
           </label>
         ) : null}
 
-        {error ? <p className="scheduled-editor__error">{error}</p> : null}
+        <ActionErrorAlert statuses={saveStatuses} />
 
         <div className="scheduled-editor__actions">
           {openChatTarget && onOpenChat ? (
@@ -399,9 +405,11 @@ export function ScheduledTaskEditor({
           <button className="button button--secondary" type="button" onClick={onClose}>
             Cancel
           </button>
+          <ActionPendingIndicator statuses={saveStatuses} />
           <button
             className="button button--primary"
             data-testid="scheduled-task-save"
+            aria-busy={busy || undefined}
             type="button"
             disabled={!canSubmit || busy}
             onClick={() => {

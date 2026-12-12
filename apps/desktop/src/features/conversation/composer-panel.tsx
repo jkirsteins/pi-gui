@@ -11,8 +11,13 @@ import {
   composerAddAttachmentsKey,
   composerPickAttachmentsKey,
   composerRemoveAttachmentKey,
+  composerAuthKey,
   composerSendKey,
   composerStopKey,
+  mentionExtensionKey,
+  sessionModelKey,
+  sessionThinkingKey,
+  threadComposerScope,
 } from "../../app/actions/action-keys";
 import { ActionErrorAlert, ActionPendingIndicator } from "../../app/actions/action-feedback";
 import { useActionStatuses, usePendingKeys } from "../../app/actions/use-desktop-actions";
@@ -207,7 +212,24 @@ export function ComposerPanel({
   const pendingKeys = usePendingKeys([sendKey, stopKey, pickKey, addKey]);
   const sendStopStatuses = useActionStatuses([sendKey, stopKey]);
   const attachStatuses = useActionStatuses([pickKey, addKey]);
-  const actionErrorStatuses = useActionStatuses([sendKey, stopKey, pickKey, addKey, ...removeKeys]);
+  const modelKey = sessionModelKey(workspaceId, selectedSession.id);
+  const thinkingKey = sessionThinkingKey(workspaceId, selectedSession.id);
+  const composerScope = threadComposerScope(workspaceId, selectedSession.id);
+  const authKey = composerAuthKey(composerScope);
+  const mentionKey = mentionExtensionKey(composerScope);
+  const pickerStatuses = useActionStatuses([modelKey, thinkingKey, authKey, mentionKey]);
+  const pickerPending = usePendingKeys([modelKey, thinkingKey]);
+  const actionErrorStatuses = useActionStatuses([
+    sendKey,
+    stopKey,
+    pickKey,
+    addKey,
+    ...removeKeys,
+    modelKey,
+    thinkingKey,
+    authKey,
+    mentionKey,
+  ]);
   const sendPending = pendingKeys.has(sendKey);
   const stopPending = pendingKeys.has(stopKey);
   const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
@@ -281,11 +303,14 @@ export function ComposerPanel({
                     modelId={modelId}
                     thinkingLevel={thinkingLevel}
                     disabled={selectedSession.status === "running"}
+                    modelBusy={pickerPending.has(modelKey)}
+                    thinkingBusy={pickerPending.has(thinkingKey)}
                     unselectedModelLabel={modelOnboarding.unselectedModelLabel}
                     emptyModelTitle={modelOnboarding.emptyModelTitle}
                     onSetModel={onSetModel}
                     onSetThinking={onSetThinking}
                   />
+                  <ActionPendingIndicator statuses={pickerStatuses} />
                   <ExtensionFlagsBadge values={extensionFlags} />
                   <ContextMeter usage={usage} />
                 </div>
