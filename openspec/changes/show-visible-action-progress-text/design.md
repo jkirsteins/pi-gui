@@ -33,6 +33,7 @@
 - At the narrowest sidebar (200 px), the folder name (48 px minimum) and three 28 px buttons leave about 17 px for the indicator. That is not enough for any text.
 - While a labelled action is pending and the row is neither hovered nor keyboard-focused (`:has(:focus-visible)`), the "Run a script" and "New thread" buttons are hidden, and the text takes their place. This works like the thread row, where the text takes the place of the time. The "Workspace actions" button stays.
 - On hover or keyboard focus, the buttons come back and the text is hidden. The spinner and its tooltip stay.
+- The buttons are hidden with a zero-size, transparent box (`position: absolute; width: 0; height: 0; opacity: 0`), not with `display: none`, so they stay in the Tab order (review fix round 2). With `display: none`, Tab from the folder name button dropped focus to `body`.
 
 ### Spike results (review fix round 1)
 The CSS was injected at runtime into the Electron bundle of head 38347b28 (`/tmp/spike-204-11-r1`).

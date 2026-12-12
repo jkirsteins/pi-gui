@@ -67,21 +67,28 @@ async function setNarrowestSidebar(window: Page) {
     .toBe(200);
 }
 
+async function expectPainted(window: Page, target: Locator) {
+  await expect(target).toBeVisible();
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  const shown = await window.screenshot({ clip: box!, animations: "disabled" });
+  await target.evaluate((el) => {
+    (el as HTMLElement).style.visibility = "hidden";
+  });
+  const hidden = await window.screenshot({ clip: box!, animations: "disabled" });
+  await target.evaluate((el) => {
+    (el as HTMLElement).style.visibility = "";
+  });
+  expect(shown.equals(hidden)).toBe(false);
+}
+
 async function expectReadableText(window: Page, label: Locator) {
   await expect(label).toBeVisible();
   const box = await label.boundingBox();
   expect(box).not.toBeNull();
   const full = await label.evaluate((el) => el.scrollWidth);
   expect(box!.width).toBeGreaterThanOrEqual(Math.min(28, full) - 0.5);
-  const shown = await window.screenshot({ clip: box!, animations: "disabled" });
-  await label.evaluate((el) => {
-    (el as HTMLElement).style.visibility = "hidden";
-  });
-  const hidden = await window.screenshot({ clip: box!, animations: "disabled" });
-  await label.evaluate((el) => {
-    (el as HTMLElement).style.visibility = "";
-  });
-  expect(shown.equals(hidden)).toBe(false);
+  await expectPainted(window, label);
 }
 
 async function expectVisibleLabel(window: Page, status: Locator, text: string) {
@@ -155,8 +162,19 @@ test("a slowed project rename shows its progress text on the folder row", async 
     await row.hover();
     await expect(newThread).toBeVisible();
     await expect(status.locator(".action-indicator__label")).toBeHidden();
-    await expect(status.locator(".action-indicator__spinner")).toBeVisible();
+    await expectPainted(window, status.locator(".action-indicator__spinner"));
     await expectLabelLeftOf(status, newThread);
+
+    await window.getByTestId("topbar").hover();
+    const select = row.locator(".workspace-row__select");
+    await select.focus();
+    await select.press("Shift+Tab");
+    await window.keyboard.press("Tab");
+    await expect(select).toBeFocused();
+    await expect(newThread).toBeVisible();
+    await expect(status.locator(".action-indicator__label")).toBeHidden();
+    await window.keyboard.press("Tab");
+    await expect(newThread).toBeFocused();
 
     await releaseMainIpc(harness, desktopIpc.renameWorkspace);
   } finally {
@@ -188,7 +206,7 @@ test("two pending actions on a thread row at the narrowest sidebar show one prog
     await expect(row.getByRole("status", { name: "Pinning...", exact: true })).toHaveCount(1);
     await expect(row.getByRole("status", { name: "Archiving...", exact: true })).toHaveCount(1);
     await expect(row.locator(".action-indicator__spinner")).toHaveCount(1);
-    await expect(row.locator(".action-indicator__spinner")).toBeVisible();
+    await expectPainted(window, row.locator(".action-indicator__spinner"));
     const label = row.locator(".action-indicator__label");
     await expect(label).toHaveCount(1);
     await expect(label).toHaveText("Archiving...");
@@ -250,7 +268,7 @@ test("a slowed grouping change shows only a spinner on the Threads section tools
     const status = threadsControls.getByRole("status", { name: "Changing grouping..." });
     await expect(status).toBeVisible();
     await expect(status).toHaveAttribute("title", "Changing grouping...");
-    await expect(status.locator(".action-indicator__spinner")).toBeVisible();
+    await expectPainted(window, status.locator(".action-indicator__spinner"));
     await expect(threadsControls.locator(".action-indicator__label")).toHaveCount(0);
 
     await releaseMainIpc(harness, desktopIpc.setThreadGrouping);
