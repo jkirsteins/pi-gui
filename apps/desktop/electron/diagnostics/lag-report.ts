@@ -4,6 +4,8 @@ import {
   type LagFrameRecord,
   type LagInteractionRecord,
   type LagLoadRecord,
+  type LagMilestoneName,
+  type LagMilestoneRecord,
   type LagProbeProcess,
   type LagRecord,
   type LagStartRecord,
@@ -358,6 +360,70 @@ function interactionsSection(entry: RunAnalysis): string {
   return ["## Slow interactions", table(INTERACTION_HEADER, rows)].join("\n\n");
 }
 
+const STARTUP_MILESTONES: readonly (readonly [LagMilestoneName, string])[] = [
+  ["app-ready", "App ready"],
+  ["store-ready", "Store ready"],
+  ["window-created", "Window created"],
+  ["window-shown", "Window shown"],
+  ["first-paint", "First renderer paint"],
+  ["first-state", "First state in renderer"],
+  ["first-transcript", "First transcript in renderer"],
+];
+
+function blockSections(block: LagBlockRecord): string {
+  const parts = block.sections
+    .slice(0, 3)
+    .map(([tag, self]) => `${tag} ${formatNumber(self)}`);
+  if (block.untagged > 0) parts.push(`(untagged) ${formatNumber(block.untagged)}`);
+  return parts.join(", ");
+}
+
+function startupSection(entry: RunAnalysis): string | undefined {
+  const processStartAt = entry.start.processStartAt;
+  if (typeof processStartAt !== "number") return undefined;
+  const { records } = entry.run;
+  const milestones = records.filter(
+    (record): record is LagMilestoneRecord => record.type === "milestone",
+  );
+  const rows = STARTUP_MILESTONES.map(([name, label]) => {
+    const found = milestones.find((record) => record.name === name);
+    return [
+      label,
+      found?.sinceProcessStart === undefined ? "-" : formatNumber(found.sinceProcessStart),
+    ];
+  });
+  const shown = milestones.find((record) => record.name === "window-shown");
+  let blocks: string;
+  if (!shown) {
+    blocks = "No window-shown milestone recorded.";
+  } else {
+    const early = records
+      .filter(
+        (record): record is LagBlockRecord =>
+          record.type === "block" && record.at - record.delay < shown.at,
+      )
+      .sort((a, b) => a.at - a.delay - (b.at - b.delay));
+    blocks =
+      early.length === 0
+        ? "No blocks before the window was shown."
+        : table(
+            ["Process", "Start ms", "Delay ms", "Sections"],
+            early.map((block) => [
+              block.process,
+              formatNumber(block.at - block.delay - processStartAt),
+              formatNumber(block.delay),
+              blockSections(block),
+            ]),
+          );
+  }
+  return [
+    "## Startup",
+    table(["Milestone", "ms from process start"], rows),
+    "### Blocks before the window was shown",
+    blocks,
+  ].join("\n\n");
+}
+
 function singleReport(entry: RunAnalysis, header: readonly string[]): string {
   const { start } = entry;
   const lastAt = Math.max(...entry.run.records.map((record) => record.at));
@@ -369,6 +435,7 @@ function singleReport(entry: RunAnalysis, header: readonly string[]): string {
       `- App ${start.appVersion}, Electron ${start.electronVersion}, ${start.platform}, ${start.cores} cores`,
       `- Length: ${formatNumber((lastAt - start.at) / 1000)} s`,
     ].join("\n"),
+    ...[startupSection(entry)].filter((text) => text !== undefined),
     loadSection(entry),
     processSection("Main process", entry.main, [loopDelayLine(entry)]),
     processSection("Renderer", entry.renderer),

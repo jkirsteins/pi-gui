@@ -7,9 +7,9 @@
 
 ## 2. Report Startup section
 
-- [ ] 2.1 Create the fixture `apps/desktop/tests/fixtures/lag-probe/startup.jsonl` as `design.md` "Report" describes.
-- [ ] 2.2 Write the unit test "the report lists startup milestones and the blocks before the window was shown" in `apps/desktop/tests/unit/lag-report.spec.ts`. Cut the text from `## Startup` up to the next line that starts with `## `, trim it, and compare it with the expected text from `design.md`. Also assert that the report of `session.jsonl` does not contain `## Startup`. Run it and see it fail.
-- [ ] 2.3 Add the Startup section to `singleReport` in `lag-report.ts` as `design.md` "Report" says. Run the whole file `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts` and see it pass, including "one recording is summarized" with `session.expected.md` unchanged.
+- [x] 2.1 Create the fixture `apps/desktop/tests/fixtures/lag-probe/startup.jsonl` as `design.md` "Report" describes.
+- [x] 2.2 Write the unit test "the report lists startup milestones and the blocks before the window was shown" in `apps/desktop/tests/unit/lag-report.spec.ts`. Cut the text from `## Startup` up to the next line that starts with `## `, trim it, and compare it with the expected text from `design.md`. Also assert that the report of `session.jsonl` does not contain `## Startup`. Run it and see it fail.
+- [x] 2.3 Add the Startup section to `singleReport` in `lag-report.ts` as `design.md` "Report" says. Run the whole file `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts` and see it pass, including "one recording is summarized" with `session.expected.md` unchanged.
 
 ## 3. Main and renderer milestones in the app
 
