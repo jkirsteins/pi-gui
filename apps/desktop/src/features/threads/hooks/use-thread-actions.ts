@@ -7,7 +7,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import type { DesktopAppState, WorkspaceSessionTarget } from "../../../../contracts/desktop-state";
+import type { WorkspaceSessionTarget } from "../../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import {
   nonCompletedBindingForSession,
@@ -26,6 +26,7 @@ import {
   desktopActionTracker,
   logUnexpectedActionError,
   type RunStateAction,
+  type StateActionRequest,
 } from "../../../app/actions/use-desktop-actions";
 import {
   buildThreadActions,
@@ -113,35 +114,32 @@ export function useThreadActions({
     workspaceId: subject.workspaceId,
     sessionId: subject.session.id,
   });
-  const run = (
-    key: string,
-    label: string,
-    action: (desktopApi: PiDesktopApi) => Promise<DesktopAppState>,
-    optimistic?: (state: DesktopAppState) => DesktopAppState,
-  ) => {
+  const start = (request: (desktopApi: PiDesktopApi) => StateActionRequest) => {
     if (!api) return;
-    void runStateAction({ key, label, run: () => action(api), optimistic }).catch(
-      logUnexpectedActionError,
-    );
+    void runStateAction(request(api)).catch(logUnexpectedActionError);
   };
   // Archiving the open thread selects another one, which drops a draft still in its debounce.
   const archive = (target: WorkspaceSessionTarget) => {
     flushComposerDraft();
-    run(threadArchiveKey(target.workspaceId, target.sessionId), "Archiving...", (desktopApi) =>
-      desktopApi.archiveSession(target),
-    );
+    start((desktopApi) => ({
+      key: threadArchiveKey(target.workspaceId, target.sessionId),
+      label: "Archiving...",
+      run: () => desktopApi.archiveSession(target),
+    }));
   };
   const restore = (target: WorkspaceSessionTarget) =>
-    run(threadArchiveKey(target.workspaceId, target.sessionId), "Restoring...", (desktopApi) =>
-      desktopApi.unarchiveSession(target),
-    );
+    start((desktopApi) => ({
+      key: threadArchiveKey(target.workspaceId, target.sessionId),
+      label: "Restoring...",
+      run: () => desktopApi.unarchiveSession(target),
+    }));
   const setPinned = (target: WorkspaceSessionTarget, pinned: boolean) =>
-    run(
-      threadPinKey(target.workspaceId, target.sessionId),
-      pinned ? "Pinning..." : "Unpinning...",
-      (desktopApi) => desktopApi.setSessionPinned(target, pinned),
-      pinSessionPatch(target, pinned),
-    );
+    start((desktopApi) => ({
+      key: threadPinKey(target.workspaceId, target.sessionId),
+      label: pinned ? "Pinning..." : "Unpinning...",
+      run: () => desktopApi.setSessionPinned(target, pinned),
+      optimistic: pinSessionPatch(target, pinned),
+    }));
 
   const platform = api?.platform ?? "linux";
   const handlers: ThreadActionHandlers = {
@@ -163,9 +161,11 @@ export function useThreadActions({
     restore: (subject) => restore(targetFor(subject)),
     markRead: (subject) => {
       const target = targetFor(subject);
-      run(threadReadKey(target.workspaceId, target.sessionId), "Marking as read...", (desktopApi) =>
-        desktopApi.markSessionRead(target),
-      );
+      start((desktopApi) => ({
+        key: threadReadKey(target.workspaceId, target.sessionId),
+        label: "Marking as read...",
+        run: () => desktopApi.markSessionRead(target),
+      }));
     },
     openScheduledTask: (subject) => {
       const binding = nonCompletedBindingForSession(scheduledTasks, subject.session.id);
@@ -217,12 +217,12 @@ export function useThreadActions({
       setRenameDraft("");
       if (!nextTitle || nextTitle === subject.session.title) return;
       const target = targetFor(subject);
-      run(
-        threadRenameKey(target.workspaceId, target.sessionId),
-        "Renaming...",
-        (desktopApi) => desktopApi.renameSession(target, nextTitle),
-        renameSessionPatch(target, nextTitle),
-      );
+      start((desktopApi) => ({
+        key: threadRenameKey(target.workspaceId, target.sessionId),
+        label: "Renaming...",
+        run: () => desktopApi.renameSession(target, nextTitle),
+        optimistic: renameSessionPatch(target, nextTitle),
+      }));
     },
     cancelRename: () => {
       setRenameSessionId(null);
