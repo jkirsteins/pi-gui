@@ -946,7 +946,6 @@ export default function App() {
           wsMenu={wsMenu}
           threadMenu={threadMenu}
           api={api}
-          setSnapshot={setSnapshot}
           runStateAction={runStateAction}
           onNewThread={sidebarDrawer.thenDismiss((workspaceId?: string) =>
             newThread.openSurface(

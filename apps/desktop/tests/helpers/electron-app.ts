@@ -2600,21 +2600,24 @@ export async function waitForMainIpcCalls(
   await expect.poll(() => readMainIpcCalls(harness, channel)).toBeGreaterThanOrEqual(count);
 }
 
+export async function readMainIpcReplies(
+  harness: DesktopHarness,
+  channel: string,
+): Promise<number> {
+  return harness.electronApp.evaluate((_electron, target) => {
+    const store = globalThis as typeof globalThis & {
+      __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { replyCount: number }>;
+    };
+    return store.__PI_TEST_IPC_INVOKE_CONTROL__?.[target]?.replyCount ?? 0;
+  }, channel);
+}
+
 export async function waitForMainIpcReplies(
   harness: DesktopHarness,
   channel: string,
   count: number,
 ): Promise<void> {
-  await expect
-    .poll(() =>
-      harness.electronApp.evaluate((_electron, target) => {
-        const store = globalThis as typeof globalThis & {
-          __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { replyCount: number }>;
-        };
-        return store.__PI_TEST_IPC_INVOKE_CONTROL__?.[target]?.replyCount ?? 0;
-      }, channel),
-    )
-    .toBeGreaterThanOrEqual(count);
+  await expect.poll(() => readMainIpcReplies(harness, channel)).toBeGreaterThanOrEqual(count);
 }
 
 /** Main answers in order over one pipe, so its state answer arrives after the earlier ones. */
