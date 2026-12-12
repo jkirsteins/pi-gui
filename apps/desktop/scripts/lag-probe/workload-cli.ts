@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import {
   buildApp,
   runWorkload,
@@ -7,7 +8,7 @@ import {
 } from "./workload";
 
 const USAGE =
-  "Usage: perf:lag-workload [--runs <n>] [--size full|smoke] [--force] [--out <folder>] [--label <text>]";
+  "Usage: perf:lag-workload [--runs <n>] [--size full|smoke] [--force] [--out <folder>] [--label <text>] [--extension <path>]...";
 
 function parseArguments(argv: readonly string[]) {
   let runs: number | undefined;
@@ -15,6 +16,7 @@ function parseArguments(argv: readonly string[]) {
   let force = false;
   let out: string | undefined;
   let label = "";
+  const extensions: string[] = [];
   const args = argv.filter((argument) => argument !== "--");
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
@@ -32,11 +34,20 @@ function parseArguments(argv: readonly string[]) {
       size = requested;
     } else if (argument === "--out") out = value();
     else if (argument === "--label") label = value();
+    else if (argument === "--extension")
+      extensions.push(resolve(process.env.INIT_CWD ?? process.cwd(), value()));
     else throw new Error(`Unknown argument ${argument}. ${USAGE}`);
   }
   if (runs !== undefined && (!Number.isInteger(runs) || runs < 1))
     throw new Error(`--runs must be a positive whole number. ${USAGE}`);
-  return { size, force, label, ...(runs === undefined ? {} : { runs }), ...(out ? { out } : {}) };
+  return {
+    size,
+    force,
+    label,
+    ...(extensions.length > 0 ? { extensions } : {}),
+    ...(runs === undefined ? {} : { runs }),
+    ...(out ? { out } : {}),
+  };
 }
 
 async function main(): Promise<void> {

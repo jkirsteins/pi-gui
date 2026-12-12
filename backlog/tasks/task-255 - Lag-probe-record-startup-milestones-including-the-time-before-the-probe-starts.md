@@ -3,10 +3,10 @@ id: TASK-255
 title: >-
   Lag probe: record startup milestones, including the time before the probe
   starts
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-08T19:49:31Z'
-updated_date: '2026-12-08T19:51:17Z'
+updated_date: '2026-12-12T19:35:29Z'
 labels:
   - desktop
   - performance
@@ -41,4 +41,6 @@ Direction: write the process start time in the start record (from `process.hrtim
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-08: the user timed startup by hand at a couple of seconds from launch to a usable window, and expects it to be instant. Once this task gives startup numbers, file tasks for the largest startup steps.
+
+2026-12-12: picked up as a Spec task in the TASK-281 epic workflow. OpenSpec change: lag-probe-startup-milestones.
 <!-- SECTION:NOTES:END -->
