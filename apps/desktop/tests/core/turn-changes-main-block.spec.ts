@@ -147,7 +147,9 @@ test("a 50-file turn blocks main for less than 20 ms", async () => {
   try {
     const window = await harness.firstWindow();
     await waitForWorkspaceByPath(window, workspacePath);
-    expect((await getDesktopState(window)).orchestrationChildren.length).toBe(CHILDREN);
+    const loaded = (await getDesktopState(window)).orchestrationChildren;
+    expect(loaded).toHaveLength(CHILDREN);
+    expect(loaded.map((child) => child.evidence.length)).toEqual(Array(CHILDREN).fill(EVIDENCE));
     await window
       .locator(".sidebar")
       .getByRole("button", { name: "New thread", exact: true })

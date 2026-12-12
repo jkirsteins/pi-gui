@@ -33,3 +33,29 @@
 
 - [x] 3.1 Run the commands of all three scenarios. All pass.
 - [x] 3.2 Run `pnpm check`. It passes.
+
+## Review fix round 1
+
+Both findings only tighten test assertions. No scenario text and no `Verified by` command changes.
+
+- [x] R1.1 Scenario 1 must prove the seed kept its evidence. In `apps/desktop/tests/core/turn-changes-main-block.spec.ts`, in the test "a 50-file turn blocks main for less than 20 ms", replace the line `expect((await getDesktopState(window)).orchestrationChildren.length).toBe(CHILDREN);` with:
+  ```ts
+  const loaded = (await getDesktopState(window)).orchestrationChildren;
+  expect(loaded).toHaveLength(CHILDREN);
+  expect(loaded.map((child) => child.evidence.length)).toEqual(Array(CHILDREN).fill(EVIDENCE));
+  ```
+  `CHILDREN` (500) and `EVIDENCE` (80) are the existing constants at the top of the file. Why: a loader that drops the seeded evidence still loads 500 children. The state copy then gets cheap, and the old code passes. The reviewer showed this. The new line fails in that case. Checked in a scratch build: `getDesktopState(...).orchestrationChildren` holds 80 evidence records for each of the 500 children, and the test still fails on the old lookup (140 ms).
+- [x] R1.2 Scenario 3 must prove each input turn got its own summary. In `apps/desktop/tests/unit/review-owner.spec.ts`, in the test "50 uncached turns run at most 4 git processes at a time", replace `expect(result.state === "available" && result.turns.length).toBe(50);` with:
+  ```ts
+  expect(result).toEqual({
+    state: "available",
+    turns: turns.map((turn) => ({
+      checkpointId: turn.checkpointId,
+      checkoutId: "checkout",
+      entryIds: turn.entryIds,
+      files: [{ path: "example.txt", lines: { added: 1, removed: 1 } }],
+    })),
+  });
+  ```
+  The order is the input order, because `getTurnChanges` keeps the order of `listTurns`. Why: an owner that does all 50 reads but returns 50 copies of the first summary passes the length check. Checked in a scratch build: the new assertion passes with the limiter, and it fails when the owner returns 50 copies of the first summary.
+- [x] R1.3 Run the `Verified by` commands of scenarios 1 and 3. Both pass. Run all of `apps/desktop/tests/unit/review-owner.spec.ts`. All tests pass. Commit and push.

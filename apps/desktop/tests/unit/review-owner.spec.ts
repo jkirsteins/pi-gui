@@ -445,7 +445,15 @@ test("50 uncached turns run at most 4 git processes at a time", async () => {
   } finally {
     process.env = saved;
   }
-  expect(result.state === "available" && result.turns.length).toBe(50);
+  expect(result).toEqual({
+    state: "available",
+    turns: turns.map((turn) => ({
+      checkpointId: turn.checkpointId,
+      checkoutId: "checkout",
+      entryIds: turn.entryIds,
+      files: [{ path: "example.txt", lines: { added: 1, removed: 1 } }],
+    })),
+  });
   const counts = (await readFile(peaks, "utf8")).trim().split("\n").map(Number);
   expect(counts).toHaveLength(50);
   expect(Math.max(...counts)).toBeLessThanOrEqual(4);
