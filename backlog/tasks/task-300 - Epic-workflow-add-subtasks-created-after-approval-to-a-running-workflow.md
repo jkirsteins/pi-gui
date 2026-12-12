@@ -1,10 +1,10 @@
 ---
 id: TASK-300
 title: 'Epic workflow: add subtasks created after approval to a running workflow'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T10:05:34Z'
-updated_date: '2026-12-12T22:01:56Z'
+updated_date: '2026-12-12T22:48:05Z'
 labels:
   - orchestration
   - desktop
@@ -38,3 +38,9 @@ Direction: let update_epic_plan add subtasks of the parent that are not in the w
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: epic-workflow-add-subtasks. Scope (user-chosen smallest fix): update_epic_plan gets an `add` list so the existing TASK-281 workflow thread can take in TASK-281.1-281.4 after one card approval. No runner auto-notice, no board button.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #117: https://github.com/jkirsteins/pi-gui/pull/117
+<!-- SECTION:FINAL_SUMMARY:END -->
