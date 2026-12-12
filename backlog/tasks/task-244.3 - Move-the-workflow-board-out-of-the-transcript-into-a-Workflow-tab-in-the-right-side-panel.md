@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:03:01Z'
+updated_date: '2026-12-12T11:44:09Z'
 labels:
   - desktop
   - ux
@@ -26,6 +27,9 @@ references:
   - >-
     backlog/tasks/task-265 -
     Epic-workflow-board-reuse-one-dialog-reply-action-for-single-and-batch-design-approvals.md
+  - >-
+    backlog/tasks/task-352 -
+    Sidebar-epic-workflow-rows-show-overall-progress-as-a-subtitle.md
 parent_task_id: TASK-244
 priority: high
 type: enhancement
@@ -56,3 +60,9 @@ Related: TASK-219 (built the epic workflow and its board), TASK-244.2 (task tabs
 - [ ] #2 The right side panel has a Workflow tab in workflow threads that shows every subtask with its status and the design-approval actions the board offers today
 - [ ] #3 When the board needs the user (a pending approval) while the panel is closed or on another tab, the app shows a visible indicator that leads to the Workflow tab
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: TASK-352 (High) adds a progress subtitle to the workflow thread's sidebar row. With the board moving into a side-panel tab here, that subtitle is the at-a-glance view; use the same subtask counts for both.
+<!-- SECTION:NOTES:END -->
