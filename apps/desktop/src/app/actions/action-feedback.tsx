@@ -7,23 +7,44 @@ export function isActionBusy(statuses: readonly ActionStatus[]): boolean {
 
 export function ActionPendingIndicator({
   statuses,
+  showLabel = false,
 }: {
   readonly statuses: readonly ActionStatus[];
+  readonly showLabel?: boolean;
 }) {
+  const shown = statuses.filter(
+    (status): status is Extract<ActionStatus, { phase: "pending" }> =>
+      status.phase === "pending" && status.indicatorVisible,
+  );
   return (
     <>
-      {statuses.map((status) =>
-        status.phase === "pending" && status.indicatorVisible ? (
+      {shown.map((status, index) =>
+        showLabel && index < shown.length - 1 ? (
           <span
             key={status.key}
-            className="action-indicator"
+            className="action-indicator action-indicator--stacked"
+            role="status"
+            aria-label={status.label}
+            title={status.label}
+          />
+        ) : (
+          <span
+            key={status.key}
+            className={
+              showLabel ? "action-indicator action-indicator--labelled" : "action-indicator"
+            }
             role="status"
             aria-label={status.label}
             title={status.label}
           >
             <span className="action-indicator__spinner" aria-hidden="true" />
+            {showLabel ? (
+              <span className="action-indicator__label" aria-hidden="true">
+                {status.label}
+              </span>
+            ) : null}
           </span>
-        ) : null,
+        ),
       )}
     </>
   );
