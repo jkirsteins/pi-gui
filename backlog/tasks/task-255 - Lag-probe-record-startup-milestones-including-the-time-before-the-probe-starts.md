@@ -3,10 +3,10 @@ id: TASK-255
 title: >-
   Lag probe: record startup milestones, including the time before the probe
   starts
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-08T19:49:31Z'
-updated_date: '2026-12-12T19:35:29Z'
+updated_date: '2026-12-12T21:48:55Z'
 labels:
   - desktop
   - performance
@@ -44,3 +44,9 @@ Direction: write the process start time in the start record (from `process.hrtim
 
 2026-12-12: picked up as a Spec task in the TASK-281 epic workflow. OpenSpec change: lag-probe-startup-milestones.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #113: https://github.com/jkirsteins/pi-gui/pull/113
+<!-- SECTION:FINAL_SUMMARY:END -->
