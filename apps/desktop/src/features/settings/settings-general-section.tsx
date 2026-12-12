@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ModelSettingsScopeMode } from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
@@ -41,24 +41,14 @@ export function SettingsGeneralSection({
   const skillCommandsStatuses = useActionStatuses([settingsSkillCommandsKey(workspaceId ?? "")]);
   const shellStatuses = useActionStatuses([SETTINGS_TERMINAL_SHELL_KEY]);
   const shellBusy = isActionBusy(shellStatuses);
-  const savedShell = useRef(integratedTerminalShell);
-  savedShell.current = integratedTerminalShell;
 
   useEffect(() => {
-    setTerminalShellDraft(integratedTerminalShell);
-  }, [integratedTerminalShell]);
+    if (!shellBusy) setTerminalShellDraft(integratedTerminalShell);
+  }, [shellBusy, integratedTerminalShell]);
 
   const commitTerminalShellDraft = () => {
     if (terminalShellDraft !== integratedTerminalShell) {
-      onSetIntegratedTerminalShell(terminalShellDraft)
-        .then((outcome) => {
-          if (outcome.kind === "succeeded") {
-            setTerminalShellDraft(outcome.state.integratedTerminalShell);
-          } else if (outcome.kind === "failed") {
-            setTerminalShellDraft(savedShell.current);
-          }
-        })
-        .catch(logUnexpectedActionError);
+      onSetIntegratedTerminalShell(terminalShellDraft).catch(logUnexpectedActionError);
     }
   };
 

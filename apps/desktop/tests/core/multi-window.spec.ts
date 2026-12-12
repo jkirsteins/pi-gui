@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { desktopIpc } from "../../contracts/ipc";
 import {
   createNamedThread,
+  desktopShortcut,
   emitTestSessionEvent,
   getDesktopState,
   launchDesktop,
@@ -15,6 +16,8 @@ import {
   slowMainIpc,
   streamAssistantDeltas,
   waitForMainIpcCalls,
+  waitForMainIpcReplies,
+  waitForRendererToApplyReplies,
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -801,6 +804,58 @@ test("a view switch in one window leaves the other window's view", async () => {
     await expect(firstWindow.getByTestId("settings-surface")).toBeVisible();
     await expect(secondWindow.getByTestId("composer")).toBeVisible();
     await expect(secondWindow.getByTestId("settings-surface")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a late shell answer does not replace a newer saved value", async () => {
+  test.setTimeout(90_000);
+  const workspacePath = await makeWorkspace("multi-window-shell");
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const windowA = await harness.firstWindow();
+    await waitForWorkspaceByPath(windowA, workspacePath);
+    const windowB = await openWindowViaShortcut(harness, windowA);
+    const fieldIn = async (window: Page) => {
+      await window.keyboard.press(desktopShortcut(","));
+      await expect(window.getByTestId("settings-surface")).toBeVisible();
+      await window.getByRole("button", { name: "General", exact: true }).click();
+      return window.getByLabel("Shell of integrated terminal");
+    };
+    const fieldA = await fieldIn(windowA);
+    const fieldB = await fieldIn(windowB);
+
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.setIntegratedTerminalShell],
+      holdReply: true,
+    });
+    await fieldA.fill("/bin/first-save");
+    await fieldA.press("Enter");
+    await waitForMainIpcCalls(harness, desktopIpc.setIntegratedTerminalShell, 1);
+    await expect
+      .poll(async () => (await getDesktopState(windowB)).integratedTerminalShell)
+      .toBe("/bin/first-save");
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.setIntegratedTerminalShell],
+      holdReply: false,
+    });
+
+    await fieldB.fill("/bin/newer-save");
+    await fieldB.press("Enter");
+    await expect(fieldB).toBeEnabled();
+    await expect(fieldB).toHaveValue("/bin/newer-save");
+    await expect(fieldA).toHaveValue("/bin/newer-save");
+
+    await releaseMainIpc(harness, desktopIpc.setIntegratedTerminalShell);
+    await waitForMainIpcReplies(harness, desktopIpc.setIntegratedTerminalShell, 2);
+    await waitForRendererToApplyReplies(windowA);
+    await expect(fieldA).toBeEnabled();
+    await expect(fieldA).toHaveValue("/bin/newer-save");
+    expect((await getDesktopState(windowA)).integratedTerminalShell).toBe("/bin/newer-save");
   } finally {
     await harness.close();
   }

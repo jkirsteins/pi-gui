@@ -2366,6 +2366,8 @@ export interface SlowMainIpcOptions {
   readonly channels: readonly string[] | "all";
   readonly delayMs?: number;
   readonly hold?: boolean;
+  /** Runs main's handler at once and holds only the answer. Ignores `failWith`. */
+  readonly holdReply?: boolean;
   readonly failWith?: string;
 }
 
@@ -2396,6 +2398,7 @@ async function wrapMainIpcChannels(
         original: InvokeHandler;
         delayMs: number;
         hold: boolean;
+        holdReply: boolean;
         failWith?: string;
         heldResolvers: Array<() => void>;
         delayResolvers: Array<() => void>;
@@ -2434,6 +2437,7 @@ async function wrapMainIpcChannels(
             original: originalHandler,
             delayMs: 0,
             hold: false,
+            holdReply: false,
             heldResolvers: [],
             delayResolvers: [],
             cleared: false,
@@ -2456,6 +2460,11 @@ async function wrapMainIpcChannels(
               }
               if (created.cleared) {
                 return created.original(...args);
+              }
+              if (created.holdReply) {
+                const result = await created.original(...args);
+                await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
+                return result;
               }
               if (created.hold) {
                 await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
@@ -2491,6 +2500,7 @@ async function wrapMainIpcChannels(
         if (payload.slow) {
           control.delayMs = payload.slow.delayMs ?? 0;
           control.hold = payload.slow.hold ?? false;
+          control.holdReply = payload.slow.holdReply ?? false;
           control.failWith = payload.slow.failWith;
         }
       }
@@ -2508,7 +2518,7 @@ export async function slowMainIpc(
 
 export async function releaseMainIpc(harness: DesktopHarness, channel?: string): Promise<void> {
   await harness.electronApp.evaluate((_electron, target) => {
-    type Control = { hold: boolean; heldResolvers: Array<() => void> };
+    type Control = { hold: boolean; holdReply: boolean; heldResolvers: Array<() => void> };
     const store = globalThis as typeof globalThis & {
       __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, Control>;
     };
@@ -2518,6 +2528,7 @@ export async function releaseMainIpc(harness: DesktopHarness, channel?: string):
         continue;
       }
       control.hold = false;
+      control.holdReply = false;
       for (const resolve of control.heldResolvers.splice(0)) {
         resolve();
       }
@@ -2597,6 +2608,7 @@ export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {
       delayResolvers: Array<() => void>;
       cleared: boolean;
       hold: boolean;
+      holdReply: boolean;
       delayMs: number;
       failWith?: string;
       mode: string;
@@ -2611,6 +2623,7 @@ export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {
       // An invoke still in its delay is woken here, sees `cleared` and runs unchanged.
       control.cleared = true;
       control.hold = false;
+      control.holdReply = false;
       control.delayMs = 0;
       control.failWith = undefined;
       control.mode = "passthrough";
