@@ -26,6 +26,7 @@
 3. **Failed reads are not kept.** When `getTasks` returns `ok: false`, the owner closes the entry's watchers and deletes the entry. The picker shows the repository without counts, as today.
 4. **Keep `existsSync` in `hasBacklogConfig` and `watch`.** The task note asked to check that the uncached path does no synchronous file reads on main. These calls are `stat` checks, not reads. The spike below measured 60 `existsSync` calls (20 repositories x 3 config paths) at 0.38 ms in total. That is far below the 135 ms the probe measured, which comes from the CLI runs. Making them async adds code and no measurable gain, so this change leaves them.
 5. **Removed repositories.** Each `listRepositories` call first closes and deletes cache entries whose repository is no longer in `repositories()`. So a removed repository's watcher closes at the next picker open or the next list call.
+6. **Repositories with a root `backlog.config.yml` are not cached.** Backlog.md 1.57.4 `backlog init --config-location root` writes `backlog_directory` into the root config, and that value may be `backlog`, `.backlog` or a custom path. Watching `backlog/` and `.backlog/` can then miss the active folder. These repositories read the CLI on every open, as before this change. Parsing the config to find the folder was rejected: more code for a rare setup. (Added in review fix round 1.)
 
 ## Spikes
 

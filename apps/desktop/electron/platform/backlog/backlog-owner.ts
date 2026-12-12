@@ -12,6 +12,7 @@ import type { ToolCommand } from "../../../../../plugins/lifecycle/src/exec";
 import { BacklogCliError, parseStatuses, parseTaskList, parseTaskView } from "./backlog-cli";
 
 const CONFIG_FILES = ["backlog/config.yml", "backlog.config.yml", ".backlog/config.yml"];
+const ROOT_CONFIG_FILE = "backlog.config.yml";
 const BACKLOG_FOLDERS = ["backlog", ".backlog"];
 const CLI_TIMEOUT_MS = 10_000;
 const CLI_MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
@@ -35,6 +36,7 @@ export interface BacklogOwnerOptions {
   readonly hasBacklog?: (dir: string) => boolean;
   readonly onChanged: (subscriberId: number, repositoryId: string) => void;
   readonly debounceMs?: number;
+  readonly watch?: typeof watch;
 }
 
 export function hasBacklogConfig(dir: string): boolean {
@@ -88,12 +90,14 @@ interface RepositoryCounts {
 export class BacklogOwner {
   private readonly run: BacklogRun;
   private readonly hasBacklog: (dir: string) => boolean;
+  private readonly watchFolder: typeof watch;
   private readonly watchers = new Map<number, { repositoryId: string; close: () => void }>();
   private readonly countCache = new Map<string, CountEntry>();
 
   constructor(private readonly options: BacklogOwnerOptions) {
     this.run = options.run ?? runBacklogCli(options.command);
     this.hasBacklog = options.hasBacklog ?? hasBacklogConfig;
+    this.watchFolder = options.watch ?? watch;
   }
 
   async listRepositories(input: { readonly counts: boolean }): Promise<BacklogRepository[]> {
@@ -180,45 +184,54 @@ export class BacklogOwner {
   private readCounts(repository: BacklogRepositoryRef): Promise<RepositoryCounts | null> {
     const cached = this.countCache.get(repository.id);
     if (cached) return cached.counts;
+    if (existsSync(join(repository.path, ROOT_CONFIG_FILE))) return this.computeCounts(repository);
 
+    let entry: CountEntry | undefined;
     const handles: FSWatcher[] = [];
     const close = () => {
       for (const handle of handles) handle.close();
     };
     const drop = () => {
       close();
-      if (this.countCache.get(repository.id) === entry) this.countCache.delete(repository.id);
-    };
-    const read = async (): Promise<RepositoryCounts | null> => {
-      const list = await this.getTasks(repository.id);
-      if (!list.ok) {
-        drop();
-        return null;
+      if (entry !== undefined && this.countCache.get(repository.id) === entry) {
+        this.countCache.delete(repository.id);
       }
-      return {
-        taskCount: list.value.tasks.length,
-        inProgressCount: list.value.tasks.filter(
-          (task) => task.status.toLowerCase() === "in progress",
-        ).length,
-      };
     };
 
     for (const folder of BACKLOG_FOLDERS) {
       const dir = join(repository.path, folder);
       if (!existsSync(dir)) continue;
       try {
-        const handle = watch(dir, { recursive: true }, drop);
+        const handle = this.watchFolder(dir, { recursive: true }, drop);
         handle.on("error", drop);
         handles.push(handle);
       } catch {
-        // The folder vanished or cannot be watched; this read just is not cached.
+        close();
+        return this.computeCounts(repository);
       }
     }
-    if (handles.length === 0) return read();
+    if (handles.length === 0) return this.computeCounts(repository);
 
-    const entry: CountEntry = { close, counts: read() };
+    entry = {
+      close,
+      counts: this.computeCounts(repository).then((counts) => {
+        if (counts === null) drop();
+        return counts;
+      }),
+    };
     this.countCache.set(repository.id, entry);
     return entry.counts;
+  }
+
+  private async computeCounts(repository: BacklogRepositoryRef): Promise<RepositoryCounts | null> {
+    const list = await this.getTasks(repository.id);
+    if (!list.ok) return null;
+    return {
+      taskCount: list.value.tasks.length,
+      inProgressCount: list.value.tasks.filter(
+        (task) => task.status.toLowerCase() === "in progress",
+      ).length,
+    };
   }
 
   private requireRepository(repositoryId: string): BacklogRepositoryRef {

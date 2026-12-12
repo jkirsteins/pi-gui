@@ -2,7 +2,7 @@
 
 ### Requirement: Picker counts are cached until backlog files change
 
-Main SHALL keep each repository's picker counts and serve later picker opens from them without running the Backlog.md CLI. A change under that repository's `backlog/` or `.backlog/` folder SHALL drop only its counts and close its watcher. Failed reads and reads that overlap a change SHALL not be kept. A removed repository's cache watcher SHALL close at the next list call.
+Main SHALL keep each repository's picker counts and serve later picker opens from them without running the Backlog.md CLI. A change under that repository's `backlog/` or `.backlog/` folder SHALL drop only its counts and close its watcher. Failed reads and reads that overlap a change SHALL not be kept. A removed repository's cache watcher SHALL close at the next list call. A repository with a root `backlog.config.yml` SHALL not be cached.
 
 #### Scenario: A second picker open runs no CLI
 
@@ -25,11 +25,17 @@ Main SHALL keep each repository's picker counts and serve later picker opens fro
 #### Scenario: A removed repository's cache watcher closes
 
 - **WHEN** the counts of "alpha" and "beta" are cached, then beta is removed from the repository list and `listRepositories({ counts: true })` runs, then alpha is removed too and `listRepositories({ counts: true })` runs again
-- **THEN** after the first of these list calls the number of open `FSEventWrap` handles in `process.getActiveResourcesInfo()` drops below its cached-state value, and after the second it returns to the value it had before the owner was created
+- **THEN** after the first of these list calls the number of open `FSEventWrap` handles in `process.getActiveResourcesInfo()` drops below its cached-state value; a following list call runs no CLI for alpha; a file written under alpha's `backlog/tasks/` folder then makes the next list call run the CLI for alpha again; adding beta back makes the next list call run the CLI for beta again; and after alpha and beta are both removed and a list call runs, the handle count returns to the value it had before the owner was created
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts --grep "a removed repository's cache watcher closes"`
 
 #### Scenario: A change during a count read is not kept
 
-- **WHEN** the injected `run` for "alpha" waits on a promise, the test writes a file under alpha's `backlog/` folder while the read waits, waits 100 ms, then releases the read
+- **WHEN** the injected `run` for "alpha" waits on a promise, the test writes a file under alpha's `backlog/` folder while the read waits, waits until the number of open `FSEventWrap` handles falls back to the value it had before the owner was created (the watcher saw the change and closed), then releases the read
 - **THEN** that call returns alpha's counts, and the next `listRepositories({ counts: true })` runs the CLI for alpha again
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts --grep "a change during a count read is not kept"`
+
+#### Scenario: A repository with a root backlog config is not cached
+
+- **WHEN** "alpha" has a root `backlog.config.yml` and also a `backlog/` folder with `backlog/tasks/`, and `listRepositories({ counts: true })` runs twice with no file changes in between
+- **THEN** both calls return alpha's counts, the CLI runs for alpha during both calls, and the number of open `FSEventWrap` handles stays at the value it had before the owner was created
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts --grep "a repository with a root backlog config is not cached"`
