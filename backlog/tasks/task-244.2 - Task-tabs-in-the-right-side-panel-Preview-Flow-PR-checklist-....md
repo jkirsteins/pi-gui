@@ -4,7 +4,7 @@ title: Task tabs in the right side panel (Preview, Flow, PR, checklist, ...)
 status: To Do
 assignee: []
 created_date: '2026-12-08T13:32:11Z'
-updated_date: '2026-12-12T11:19:17Z'
+updated_date: '2026-12-12T11:28:15Z'
 labels:
   - desktop
   - ux
@@ -17,6 +17,9 @@ references:
   - >-
     backlog/tasks/task-244.4 -
     Intent-tab-in-the-right-side-panel-every-thread-shows-what-it-is-trying-to-achieve.md
+  - >-
+    backlog/tasks/task-346 -
+    Epic-browser-assistant-the-agent-drives-a-visible-browser-logs-in-with-one-time-approved-credentials-and-hands-off-to-the-user-when-needed.md
 parent_task_id: TASK-244
 priority: medium
 type: feature
@@ -44,4 +47,6 @@ Content is not decided. Before building, pick the first tabs and write measurabl
 2026-12-12: The first concrete side-panel task tab is filed as TASK-244.3 (High): move the epic workflow board out of the transcript into a Workflow tab. Whatever tab mechanism TASK-244.3 adds to the workbench should be reused here.
 
 2026-12-12: The Intent half of the "Intent & Flow" tab is filed as TASK-244.4 (High). The Flow half (lifecycle stages as a diagram) stays here.
+
+2026-12-12: The embedded browser ("Preview") tab candidate is now part of the browser assistant epic TASK-346: a visible browser in this panel that the agent drives and the user can take over. Its discovery subtask TASK-346.1 decides the browser and the tab; reuse the tab mechanism from TASK-244.3.
 <!-- SECTION:NOTES:END -->
