@@ -552,6 +552,20 @@ test("held design approvals show progress at once and a failure shows under the 
     await releaseMainIpc(s.harness, desktopIpc.respondToHostUiRequest);
     await expect(designs.getByRole("alert").first()).toContainText("forced approval failure");
     await expect(designs.locator(".workflow-board__design strong")).toHaveText(["A", "B"]);
+
+    // A held success: main removes the cards at once, and the status stays until main answers.
+    await slowMainIpc(s.harness, {
+      channels: [desktopIpc.respondToHostUiRequest],
+      holdReply: true,
+    });
+    await approve.click();
+    await waitForMainIpcCalls(s.harness, desktopIpc.respondToHostUiRequest, 4);
+    for (const taskId of ["TASK-1.2", "TASK-1.3"])
+      await expect.poll(() => dialogCount(taskId)).toBe(0);
+    expect(await readMainIpcReplies(s.harness, desktopIpc.respondToHostUiRequest)).toBe(2);
+    await expect(designs.getByRole("status", { name: "Approving..." }).first()).toBeVisible();
+    await releaseMainIpc(s.harness, desktopIpc.respondToHostUiRequest);
+    await expect(s.window.getByTestId("workflow-designs")).toHaveCount(0);
   } finally {
     await s.harness.close();
     await s.server.close();

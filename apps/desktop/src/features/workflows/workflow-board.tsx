@@ -230,9 +230,13 @@ function WorkflowBoard({
   readonly onApproveDesigns: (approvals: readonly DesignApproval[]) => void;
 }) {
   const approvals = designApprovals(workflow, sessionExtensionUiBySession);
-  const approvalStatuses = useActionStatuses(
-    approvals.map((a) => hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId)),
-  );
+  const approvalKey = (a: DesignApproval) =>
+    hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId);
+  // The cards leave `approvals` while their answers are pending; keep the submitted ones to show them.
+  const [submitted, setSubmitted] = useState<readonly DesignApproval[]>([]);
+  const approvalStatuses = useActionStatuses([
+    ...new Set([...approvals, ...submitted].map(approvalKey)),
+  ]);
   const approving = isActionBusy(approvalStatuses);
   const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [hoveredTask, setHoveredTask] = useState<string | null>(null);
@@ -403,7 +407,7 @@ function WorkflowBoard({
           );
         })}
       </ol>
-      {approvals.length > 0 ? (
+      {approvals.length > 0 || approvalStatuses.length > 0 ? (
         <div className="workflow-board__designs" data-testid="workflow-designs">
           <h3>Designs ready for approval</h3>
           {approvals.map((approval) => (
@@ -412,15 +416,20 @@ function WorkflowBoard({
               <MessageMarkdown text={approval.message} />
             </div>
           ))}
-          <button
-            type="button"
-            className="button button--primary"
-            disabled={approving}
-            aria-busy={approving || undefined}
-            onClick={() => onApproveDesigns(approvals)}
-          >
-            Approve {approvals.length} {approvals.length === 1 ? "design" : "designs"}
-          </button>
+          {approvals.length > 0 ? (
+            <button
+              type="button"
+              className="button button--primary"
+              disabled={approving}
+              aria-busy={approving || undefined}
+              onClick={() => {
+                setSubmitted(approvals);
+                onApproveDesigns(approvals);
+              }}
+            >
+              Approve {approvals.length} {approvals.length === 1 ? "design" : "designs"}
+            </button>
+          ) : null}
           <ActionPendingIndicator statuses={approvalStatuses} />
           <ActionErrorAlert statuses={approvalStatuses} />
         </div>
