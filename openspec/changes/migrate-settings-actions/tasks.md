@@ -149,3 +149,22 @@ Findings are in `.pi/task/review-log.md`, second pass on PR #102 at 887f82a4. Th
 Refuted: none.
 
 Follow-up to R2.1: `multi-window.spec.ts` moves to the second runner call and runs only its 2 tests that open these screens ("a view switch in one window leaves the other window's view" and R2.3's "a late shell answer does not replace a newer saved value"). Its test "projects sender state emissions from the in-flight selection" fails on 1e41c462, 66889620 and the merge base 2f5136e1 on the implementer's machine, and it does not open these screens. The first runner call now runs 40 files in full. The second runner call's `-g` selects exactly 12 tests in 4 files (`playwright test --list`).
+
+## Review fix round 3
+
+One finding, from the third review pass on PR #102 at 6e07d468. The user closed the other three as accepted risk. The same working rules apply: write the test first, see it fail for the reason given, fix, see it pass. No scenario text changes. This round supersedes R2.2's `useState` for the cancel origins.
+
+- [ ] R3.1 (the cancel origin is lost when the section unmounts) The failed cancel status lives in the shared tracker for the whole renderer session. The row that owns it is kept in `useState` in `SettingsMcpSection` (`settings-mcp-section.tsx:67`). After a switch to another settings section and back, the map is empty, `ownsCancel` is false on both rows, and the rows filter the failed status out, so the alert is gone before it was dismissed or retried.
+  - Fix: in `settings-mcp-section.tsx`, replace the `cancelOrigins` state with one module-level map: `const cancelOrigins = new Map<string, string>();`, declared once above `SettingsMcpSection`, with the existing comment. It lives as long as the tracker does.
+  - In `cancelSignIn`, replace `setCancelOrigins(...)` with `cancelOrigins.set(key, rowId);`, still after the pending check and before `runAction`. `runAction` starts the tracker entry right after, and that notifies `useActionStatuses`, so the rows re-render and read the new owner. No other re-render is needed.
+  - The two `ownsCancel={cancelOrigins.get(mcpCancelSignInKey(workspaceId, server.name)) === ...}` props stay as they are and now read the module map. Delete the `useState` line and `setCancelOrigins`. An entry is only replaced by the next cancel of the same key, and it is never removed: it is one string per server name, and it is never read unless the tracker has a status for that key.
+  - Test: add "a failed cancel's error stays under its row after a section switch" to `tests/core/mcp-settings.spec.ts`. Use the same setup as "a cancel shown on two same-named rows runs once and shows on the row that started it": global and project `shadowed`, the workspace id from `waitForWorkspaceByPath`, MCP servers open, "Check again" enabled, and one sign-in progress pushed with `webContents.send(desktopIpc.mcpStatusChanged, ...)`.
+    - Hold `desktopIpc.cancelMcpSignIn` with `failWith: "forced cancel failure"`, click Cancel on the global row, wait for one call, and release.
+    - Expect a visible alert containing "forced cancel failure" as the next sibling of the global row.
+    - Click the "General" settings nav button and expect the view header title to be "General". Then click "MCP servers" and expect the header title to be "MCP servers" and the global row to be visible.
+    - Expect a visible alert containing "forced cancel failure" as the next sibling of the global row again, and no `role="alert"` next sibling of the project row.
+    - Click that alert's Dismiss button and expect no alert after the global row.
+    - It fails before the fix because the remounted section has an empty origin map, so the global row filters out the failed cancel and shows no alert.
+  - Verify this test, the namesake cancel test, and the scenario 6 command's run of `mcp-settings.spec.ts` pass. Commit this section with the fix and push.
+
+Refuted: none.
