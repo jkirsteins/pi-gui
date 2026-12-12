@@ -6,6 +6,17 @@ import type {
 } from "@pi-gui/session-driver/runtime-types";
 import { useTranslation, type Translate } from "../../i18n";
 import { SearchIcon } from "../../ui/icons";
+import {
+  settingsDefaultModelKey,
+  settingsModelPatternsKey,
+  settingsThinkingLevelKey,
+} from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { SettingsSelect, SettingsSwitch } from "./settings-controls";
 import {
   filterModels,
@@ -17,6 +28,7 @@ import {
 
 interface SettingsModelsSectionProps {
   readonly runtime?: RuntimeSnapshot;
+  readonly workspaceId?: string;
   readonly onSetDefaultModel: (provider: string, modelId: string) => void;
   readonly onSetThinkingLevel: (
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
@@ -36,6 +48,7 @@ function modelPattern(model: RuntimeModelRecord): string {
 /** Cursor's Models page: defaults on top, then one searchable list with a switch per model. */
 export function SettingsModelsSection({
   runtime,
+  workspaceId = "",
   onSetDefaultModel,
   onSetThinkingLevel,
   onSetScopedModelPatterns,
@@ -44,6 +57,10 @@ export function SettingsModelsSection({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [showUnconnected, setShowUnconnected] = useState(false);
+  const defaultModelStatuses = useActionStatuses([settingsDefaultModelKey(workspaceId)]);
+  const thinkingStatuses = useActionStatuses([settingsThinkingLevelKey(workspaceId)]);
+  const patternsStatuses = useActionStatuses([settingsModelPatternsKey(workspaceId)]);
+  const patternsBusy = isActionBusy(patternsStatuses);
 
   const models = runtime?.models ?? [];
   const availableModels = models.filter((model) => model.available);
@@ -77,7 +94,11 @@ export function SettingsModelsSection({
   return (
     <>
       <SettingsGroup>
-        <SettingsRow title={t("ui.defaultModel")} description={t("ui.usedForNewThreads")}>
+        <SettingsRow
+          title={t("ui.defaultModel")}
+          description={t("ui.usedForNewThreads")}
+          actionStatuses={defaultModelStatuses}
+        >
           <SettingsSelect
             label={t("ui.defaultModel")}
             options={enabledModels.map((model) => ({
@@ -85,6 +106,7 @@ export function SettingsModelsSection({
               label: `${model.providerName} · ${model.label}`,
             }))}
             value={defaultIsEnabled ? defaultValue : undefined}
+            disabled={isActionBusy(defaultModelStatuses)}
             onChange={(value) => {
               const [provider = "", ...modelParts] = value.split(":");
               onSetDefaultModel(provider, modelParts.join(":"));
@@ -94,11 +116,13 @@ export function SettingsModelsSection({
         <SettingsRow
           title={t("ui.reasoning")}
           description={t("ui.defaultReasoningEffortForNewThreads")}
+          actionStatuses={thinkingStatuses}
         >
           <SettingsSelect
             label={t("ui.reasoning")}
             options={thinkingOptions(t)}
             value={runtime?.settings.defaultThinkingLevel ?? undefined}
+            disabled={isActionBusy(thinkingStatuses)}
             onChange={onSetThinkingLevel}
           />
         </SettingsRow>
@@ -115,7 +139,7 @@ export function SettingsModelsSection({
       </SettingsGroup>
 
       <section className="settings-section">
-        <div className="settings-section__header">
+        <div className="settings-section__header" aria-busy={patternsBusy || undefined}>
           <h3 className="settings-section__title">
             {t("ui.enabledModels")}{" "}
             <span className="resource-list__count">
@@ -136,7 +160,9 @@ export function SettingsModelsSection({
               onChange={(event) => setQuery(event.currentTarget.value)}
             />
           </label>
+          <ActionPendingIndicator statuses={patternsStatuses} />
         </div>
+        <ActionErrorAlert statuses={patternsStatuses} />
         <p className="settings-section__description">
           {t("ui.onlyEnabledModelsAppearInModelPickers")}
         </p>
@@ -163,7 +189,10 @@ export function SettingsModelsSection({
                 >
                   <SettingsSwitch
                     checked={enabled}
-                    disabled={enabled && (activePatterns.length <= 1 || model.scope === "matched")}
+                    disabled={
+                      patternsBusy ||
+                      (enabled && (activePatterns.length <= 1 || model.scope === "matched"))
+                    }
                     label={t("ui.enableValue5", { pattern: pattern })}
                     onChange={(next) => setEnabled(pattern, next)}
                   />

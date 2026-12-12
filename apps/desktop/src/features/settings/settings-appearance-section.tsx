@@ -5,6 +5,17 @@ import type { CSSProperties } from "react";
 import { themePreset, themePresets, themeSwatches, themeTokensFor } from "../../../contracts/theme";
 import { LOCALES, useI18n, type LocalePreference, type MessageKey } from "../../i18n";
 import { useActiveTheme } from "../../ui/active-theme";
+import {
+  SETTINGS_THEME_MODE_KEY,
+  SETTINGS_THEME_PRESET_KEY,
+  SETTINGS_TRANSPARENCY_KEY,
+} from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 
 interface SettingsAppearanceSectionProps {
   readonly themeMode: ThemeMode;
@@ -37,6 +48,9 @@ export function SettingsAppearanceSection({
 }: SettingsAppearanceSectionProps) {
   const { t, preference, setPreference } = useI18n();
   const { variant } = useActiveTheme();
+  const modeStatuses = useActionStatuses([SETTINGS_THEME_MODE_KEY]);
+  const presetStatuses = useActionStatuses([SETTINGS_THEME_PRESET_KEY]);
+  const transparencyStatuses = useActionStatuses([SETTINGS_TRANSPARENCY_KEY]);
   const themeModes: readonly { readonly mode: ThemeMode; readonly label: MessageKey }[] = [
     { mode: "system", label: "settings.appearance.mode.system" },
     { mode: "light", label: "settings.appearance.mode.light" },
@@ -65,6 +79,7 @@ export function SettingsAppearanceSection({
 
       <SettingsGroup title={t("settings.appearance.groupTheme")} plain>
         <div
+          aria-busy={isActionBusy(modeStatuses) || undefined}
           aria-label={t("settings.appearance.themeLabel")}
           className="theme-mode-tiles"
           role="radiogroup"
@@ -74,6 +89,7 @@ export function SettingsAppearanceSection({
             <label className="theme-mode-tile" key={option.mode}>
               <input
                 checked={themeMode === option.mode}
+                disabled={isActionBusy(modeStatuses)}
                 name="theme-mode"
                 type="radio"
                 onChange={() => onSetThemeMode(option.mode)}
@@ -91,13 +107,16 @@ export function SettingsAppearanceSection({
               <span className="theme-mode-tile__label">{t(option.label)}</span>
             </label>
           ))}
+          <ActionPendingIndicator statuses={modeStatuses} />
         </div>
+        <ActionErrorAlert statuses={modeStatuses} />
       </SettingsGroup>
 
       <SettingsGroup>
         <SettingsRow
           title={t("settings.appearance.colorPreset.title")}
           description={t(PRESET_DESCRIPTION_KEYS[themePreset(themePresetId).id])}
+          actionStatuses={presetStatuses}
         >
           <span className="settings-preset-control">
             <span aria-hidden="true" className="settings-preset-swatches">
@@ -109,6 +128,7 @@ export function SettingsAppearanceSection({
               label={t("settings.appearance.colorPreset.label")}
               options={themePresets.map((preset) => ({ value: preset.id, label: preset.name }))}
               value={themePresetId}
+              disabled={isActionBusy(presetStatuses)}
               onChange={onSetThemePresetId}
             />
           </span>
@@ -116,9 +136,11 @@ export function SettingsAppearanceSection({
         <SettingsRow
           title={t("settings.appearance.transparency.title")}
           description={t("settings.appearance.transparency.description")}
+          actionStatuses={transparencyStatuses}
         >
           <SettingsSwitch
             checked={enableTransparency}
+            disabled={isActionBusy(transparencyStatuses)}
             label={t("settings.appearance.transparency.label")}
             onChange={onSetEnableTransparency}
           />

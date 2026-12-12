@@ -1,17 +1,40 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { AppView, DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
-import { updateSnapshot } from "./desktop-app-state";
-import { TURN_SLOT_SETTINGS_KEY } from "./actions/action-keys";
-import { logUnexpectedActionError, type RunStateAction } from "./actions/use-desktop-actions";
+import {
+  CUSTOM_PROVIDER_SAVE_KEY,
+  NOTIFICATION_PERMISSION_REQUEST_KEY,
+  NOTIFICATION_SETTINGS_OPEN_KEY,
+  SETTINGS_MODEL_SCOPE_KEY,
+  SETTINGS_TERMINAL_SHELL_KEY,
+  SETTINGS_THEME_MODE_KEY,
+  SETTINGS_THEME_PRESET_KEY,
+  SETTINGS_TRANSPARENCY_KEY,
+  TURN_SLOT_SETTINGS_KEY,
+  customProviderDeleteKey,
+  customizeRefreshKey,
+  extensionOpenFolderKey,
+  extensionToggleKey,
+  mcpAddServerKey,
+  mcpCodemodeKey,
+  mcpRemoveServerKey,
+  mcpToggleKey,
+  notificationPreferenceKey,
+  providerApiKeyKey,
+  providerAuthKey,
+  settingsDefaultModelKey,
+  settingsModelPatternsKey,
+  settingsSkillCommandsKey,
+  settingsThinkingLevelKey,
+  skillOpenFolderKey,
+  skillToggleKey,
+} from "./actions/action-keys";
+import {
+  logUnexpectedActionError,
+  runAction,
+  type ActionOutcome,
+  type RunStateAction,
+} from "./actions/use-desktop-actions";
 import { getEffectiveModelRuntime } from "../features/settings/model-settings";
 import {
   type CustomProviderConfig,
@@ -32,7 +55,6 @@ import { SecondarySurface } from "./secondary-surface";
 interface SecondarySurfacesProps {
   readonly api: NonNullable<typeof window.piApp>;
   readonly snapshot: DesktopAppState;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
   readonly runStateAction: RunStateAction;
   readonly activeView: Extract<AppView, "settings" | "skills" | "extensions">;
   readonly rootWorkspaceOptions: readonly WorkspaceRecord[];
@@ -53,7 +75,6 @@ interface SecondarySurfacesProps {
 export function SecondarySurfaces({
   api,
   snapshot,
-  setSnapshot,
   runStateAction,
   activeView,
   rootWorkspaceOptions,
@@ -75,7 +96,6 @@ export function SecondarySurfaces({
   const navItems = useMemo(() => settingsNavItems(t), [t]);
   const [notificationPermissionStatus, setNotificationPermissionStatus] =
     useState<DesktopNotificationPermissionStatus>("unknown");
-  const [notificationPermissionPending, setNotificationPermissionPending] = useState(false);
 
   const settingsWorkspace = settingsWorkspaceId
     ? rootWorkspaceOptions.find((workspace) => workspace.id === settingsWorkspaceId)
@@ -133,11 +153,11 @@ export function SecondarySurfaces({
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setDefaultModel(settingsWorkspace.id, provider, modelId),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setDefaultModel failed", error);
-    });
+    void runStateAction({
+      key: settingsDefaultModelKey(settingsWorkspace.id),
+      label: "Saving default model...",
+      run: () => api.setDefaultModel(settingsWorkspace.id, provider, modelId),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleSetThinkingLevel = (
@@ -146,199 +166,230 @@ export function SecondarySurfaces({
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setDefaultThinkingLevel(settingsWorkspace.id, thinkingLevel),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setDefaultThinkingLevel failed", error);
-    });
+    void runStateAction({
+      key: settingsThinkingLevelKey(settingsWorkspace.id),
+      label: "Saving reasoning level...",
+      run: () => api.setDefaultThinkingLevel(settingsWorkspace.id, thinkingLevel),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleToggleSkillCommands = (enabled: boolean) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setEnableSkillCommands(settingsWorkspace.id, enabled),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setEnableSkillCommands failed", error);
-    });
+    void runStateAction({
+      key: settingsSkillCommandsKey(settingsWorkspace.id),
+      label: "Saving skill commands...",
+      run: () => api.setEnableSkillCommands(settingsWorkspace.id, enabled),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleSetScopedModelPatterns = (patterns: readonly string[]) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setScopedModelPatterns(settingsWorkspace.id, patterns),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setScopedModelPatterns failed", error);
-    });
+    void runStateAction({
+      key: settingsModelPatternsKey(settingsWorkspace.id),
+      label: "Saving enabled models...",
+      run: () => api.setScopedModelPatterns(settingsWorkspace.id, patterns),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleSetModelSettingsScopeMode = (mode: "app-global" | "per-repo") => {
-    void updateSnapshot(setSnapshot, () => api.setModelSettingsScopeMode(mode)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setModelSettingsScopeMode failed", error);
-      },
-    );
+    void runStateAction({
+      key: SETTINGS_MODEL_SCOPE_KEY,
+      label: "Saving model scope...",
+      run: () => api.setModelSettingsScopeMode(mode),
+    }).catch(logUnexpectedActionError);
   };
+
+  const noWorkspaceOutcome = (): Promise<ActionOutcome> =>
+    Promise.resolve({ kind: "failed", error: t("settings.selectWorkspaceFirst") });
 
   const handleLoginProvider = (providerId: string) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.loginProvider(settingsWorkspace.id, providerId),
-    ).catch((error: unknown) => {
-      console.error("[renderer] loginProvider failed", error);
-    });
+    void runStateAction({
+      key: providerAuthKey(providerId),
+      label: "Signing in...",
+      run: () => api.loginProvider(settingsWorkspace.id, providerId),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleLogoutProvider = (providerId: string) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.logoutProvider(settingsWorkspace.id, providerId),
-    ).catch((error: unknown) => {
-      console.error("[renderer] logoutProvider failed", error);
-    });
+    void runStateAction({
+      key: providerAuthKey(providerId),
+      label: "Signing out...",
+      run: () => api.logoutProvider(settingsWorkspace.id, providerId),
+    }).catch(logUnexpectedActionError);
   };
 
-  const handleSetProviderApiKey = async (
-    providerId: string,
-    apiKey: string,
-  ): Promise<string | undefined> => {
-    if (!settingsWorkspace) {
-      return t("settings.selectWorkspaceFirst");
-    }
-    const state = await updateSnapshot(setSnapshot, () =>
-      api.setProviderApiKey(settingsWorkspace.id, providerId, apiKey),
-    );
-    return state.lastError;
-  };
+  const handleSetProviderApiKey = (providerId: string, apiKey: string) =>
+    settingsWorkspace
+      ? runStateAction({
+          key: providerApiKeyKey(providerId),
+          label: "Saving API key...",
+          run: () => api.setProviderApiKey(settingsWorkspace.id, providerId, apiKey),
+        })
+      : noWorkspaceOutcome();
 
-  const handleRemoveProviderApiKey = async (providerId: string): Promise<string | undefined> => {
-    if (!settingsWorkspace) {
-      return t("settings.selectWorkspaceFirst");
-    }
-    const state = await updateSnapshot(setSnapshot, () =>
-      api.logoutProvider(settingsWorkspace.id, providerId),
-    );
-    return state.lastError;
-  };
+  const handleRemoveProviderApiKey = (providerId: string) =>
+    settingsWorkspace
+      ? runStateAction({
+          key: providerApiKeyKey(providerId),
+          label: "Removing API key...",
+          run: () => api.logoutProvider(settingsWorkspace.id, providerId),
+        })
+      : noWorkspaceOutcome();
 
-  const handleSaveCustomProvider = async (
-    config: CustomProviderConfig,
-  ): Promise<string | undefined> => {
-    if (!settingsWorkspace) {
-      return t("settings.selectWorkspaceFirst");
-    }
-    const state = await updateSnapshot(setSnapshot, () =>
-      api.setCustomProvider(settingsWorkspace.id, config),
-    );
-    return state.lastError;
-  };
+  const handleSaveCustomProvider = (config: CustomProviderConfig) =>
+    settingsWorkspace
+      ? runStateAction({
+          key: CUSTOM_PROVIDER_SAVE_KEY,
+          label: "Saving endpoint...",
+          run: () => api.setCustomProvider(settingsWorkspace.id, config),
+        })
+      : noWorkspaceOutcome();
 
-  const handleDeleteCustomProvider = async (providerId: string): Promise<string | undefined> => {
-    if (!settingsWorkspace) {
-      return t("settings.selectWorkspaceFirst");
-    }
-    const state = await updateSnapshot(setSnapshot, () =>
-      api.deleteCustomProvider(settingsWorkspace.id, providerId),
-    );
-    return state.lastError;
-  };
-
-  const updateSettingsWorkspace = async (
-    update: (workspaceId: string) => Promise<DesktopAppState>,
-  ): Promise<string | undefined> => {
-    if (!settingsWorkspace) {
-      return t("settings.selectWorkspaceFirst");
-    }
-    const state = await updateSnapshot(setSnapshot, () => update(settingsWorkspace.id));
-    return state.lastError;
-  };
+  const handleDeleteCustomProvider = (providerId: string) =>
+    settingsWorkspace
+      ? runStateAction({
+          key: customProviderDeleteKey(providerId),
+          label: "Removing endpoint...",
+          run: () => api.deleteCustomProvider(settingsWorkspace.id, providerId),
+        })
+      : noWorkspaceOutcome();
 
   const mcpActions: McpSettingsActions = {
     onAddServer: (server) =>
-      updateSettingsWorkspace((workspaceId) => api.addMcpServer(workspaceId, server)),
+      settingsWorkspace
+        ? runStateAction({
+            key: mcpAddServerKey(settingsWorkspace.id),
+            label: "Adding server...",
+            run: () => api.addMcpServer(settingsWorkspace.id, server),
+          })
+        : noWorkspaceOutcome(),
     onRemoveServer: (name) =>
-      updateSettingsWorkspace((workspaceId) => api.removeMcpServer(workspaceId, name)),
+      settingsWorkspace
+        ? runStateAction({
+            key: mcpRemoveServerKey(settingsWorkspace.id, name),
+            label: "Removing server...",
+            run: () => api.removeMcpServer(settingsWorkspace.id, name),
+          })
+        : noWorkspaceOutcome(),
     onSetServerEnabled: (scope, name, enabled) =>
-      updateSettingsWorkspace((workspaceId) =>
-        api.setMcpServerEnabled(workspaceId, scope, name, enabled),
-      ),
+      settingsWorkspace
+        ? runStateAction({
+            key: mcpToggleKey(settingsWorkspace.id, scope, name),
+            label: enabled ? "Turning server on..." : "Turning server off...",
+            run: () => api.setMcpServerEnabled(settingsWorkspace.id, scope, name, enabled),
+          })
+        : noWorkspaceOutcome(),
     onSetBundledServerEnabled: (name, enabled) =>
-      updateSettingsWorkspace((workspaceId) =>
-        api.setBundledMcpServerEnabled(workspaceId, name, enabled),
-      ),
+      settingsWorkspace
+        ? runStateAction({
+            key: mcpToggleKey(settingsWorkspace.id, "bundled", name),
+            label: enabled ? "Turning server on..." : "Turning server off...",
+            run: () => api.setBundledMcpServerEnabled(settingsWorkspace.id, name, enabled),
+          })
+        : noWorkspaceOutcome(),
     onSetCodemodeAlwaysOn: (alwaysOn) =>
-      updateSettingsWorkspace((workspaceId) => api.setCodemodeAlwaysOn(workspaceId, alwaysOn)),
+      settingsWorkspace
+        ? runStateAction({
+            key: mcpCodemodeKey(settingsWorkspace.id),
+            label: "Saving code mode...",
+            run: () => api.setCodemodeAlwaysOn(settingsWorkspace.id, alwaysOn),
+          })
+        : noWorkspaceOutcome(),
   };
 
   const handleToggleSkill = (filePath: string, enabled: boolean) => {
     if (!skillsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setSkillEnabled(skillsWorkspace.id, filePath, enabled),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setSkillEnabled failed", error);
-    });
+    void runStateAction({
+      key: skillToggleKey(skillsWorkspace.id, filePath),
+      label: enabled ? "Turning skill on..." : "Turning skill off...",
+      run: () => api.setSkillEnabled(skillsWorkspace.id, filePath, enabled),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleOpenSkillFolder = (filePath: string) => {
     if (!skillsWorkspace) {
       return;
     }
-    void api.openSkillInFinder(skillsWorkspace.id, filePath).catch((error: unknown) => {
-      console.error("[renderer] openSkillInFinder failed", error);
-    });
+    void runAction({
+      key: skillOpenFolderKey(skillsWorkspace.id, filePath),
+      label: "Opening folder...",
+      run: () => api.openSkillInFinder(skillsWorkspace.id, filePath),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleToggleExtension = (filePath: string, enabled: boolean) => {
     if (!extensionsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setExtensionEnabled(extensionsWorkspace.id, filePath, enabled),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setExtensionEnabled failed", error);
-    });
+    void runStateAction({
+      key: extensionToggleKey(extensionsWorkspace.id, filePath),
+      label: enabled ? "Turning extension on..." : "Turning extension off...",
+      run: () => api.setExtensionEnabled(extensionsWorkspace.id, filePath, enabled),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleOpenExtensionFolder = (filePath: string) => {
     if (!extensionsWorkspace) {
       return;
     }
-    void api.openExtensionInFinder(extensionsWorkspace.id, filePath).catch((error: unknown) => {
-      console.error("[renderer] openExtensionInFinder failed", error);
-    });
+    void runAction({
+      key: extensionOpenFolderKey(extensionsWorkspace.id, filePath),
+      label: "Opening folder...",
+      run: () => api.openExtensionInFinder(extensionsWorkspace.id, filePath),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleSetThemeMode = (mode: "system" | "light" | "dark") => {
-    void updateSnapshot(setSnapshot, () => api.setThemeMode(mode)).catch((error: unknown) => {
-      console.error("[renderer] setThemeMode failed", error);
-    });
+    void runStateAction({
+      key: SETTINGS_THEME_MODE_KEY,
+      label: "Saving theme...",
+      optimistic: (state) => ({ ...state, themeMode: mode }),
+      run: () => api.setThemeMode(mode),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleSetThemePresetId = (presetId: DesktopAppState["themePresetId"]) => {
-    void updateSnapshot(setSnapshot, () => api.setThemePresetId(presetId)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setThemePresetId failed", error);
-      },
-    );
+    void runStateAction({
+      key: SETTINGS_THEME_PRESET_KEY,
+      label: "Saving color preset...",
+      optimistic: (state) => ({ ...state, themePresetId: presetId }),
+      run: () => api.setThemePresetId(presetId),
+    }).catch(logUnexpectedActionError);
+  };
+
+  const handleSetEnableTransparency = (enabled: boolean) => {
+    void runStateAction({
+      key: SETTINGS_TRANSPARENCY_KEY,
+      label: "Saving transparency...",
+      optimistic: (state) => ({ ...state, enableTransparency: enabled }),
+      run: () => api.setEnableTransparency(enabled),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleSetNotificationPreferences = (
     preferences: Partial<DesktopAppState["notificationPreferences"]>,
   ) => {
-    void updateSnapshot(setSnapshot, () => api.setNotificationPreferences(preferences)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setNotificationPreferences failed", error);
-      },
-    );
+    void runStateAction({
+      key: notificationPreferenceKey(Object.keys(preferences).join(",")),
+      label: "Saving notification setting...",
+      optimistic: (state) => ({
+        ...state,
+        notificationPreferences: { ...state.notificationPreferences, ...preferences },
+      }),
+      run: () => api.setNotificationPreferences(preferences),
+    }).catch(logUnexpectedActionError);
   };
 
   const handleSetTurnSlotSettings = (settings: Partial<DesktopAppState["turnSlotSettings"]>) => {
@@ -353,45 +404,39 @@ export function SecondarySurfaces({
     );
   };
 
-  const handleSetIntegratedTerminalShell = (shellPath: string) => {
-    void updateSnapshot(setSnapshot, () => api.setIntegratedTerminalShell(shellPath)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setIntegratedTerminalShell failed", error);
-      },
-    );
-  };
+  const handleSetIntegratedTerminalShell = (shellPath: string) =>
+    runStateAction({
+      key: SETTINGS_TERMINAL_SHELL_KEY,
+      label: "Saving shell...",
+      run: () => api.setIntegratedTerminalShell(shellPath),
+    });
 
   const handleRequestNotificationPermission = () => {
     if (!api.requestNotificationPermission) {
       return;
     }
-    setNotificationPermissionPending(true);
-    void api
-      .requestNotificationPermission()
-      .then((status) => {
-        setNotificationPermissionStatus(status);
+    void runAction({
+      key: NOTIFICATION_PERMISSION_REQUEST_KEY,
+      label: "Asking macOS...",
+      run: () => api.requestNotificationPermission(),
+    })
+      .then((outcome) => {
+        if (outcome.kind === "succeeded") {
+          setNotificationPermissionStatus(outcome.value);
+        }
       })
-      .finally(() => {
-        setNotificationPermissionPending(false);
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] api failed", error);
-      });
+      .catch(logUnexpectedActionError);
   };
 
   const handleOpenSystemNotificationSettings = () => {
     if (!api.openSystemNotificationSettings) {
       return;
     }
-    setNotificationPermissionPending(true);
-    void api
-      .openSystemNotificationSettings()
-      .finally(() => {
-        setNotificationPermissionPending(false);
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] openSystemNotificationSettings failed", error);
-      });
+    void runAction({
+      key: NOTIFICATION_SETTINGS_OPEN_KEY,
+      label: "Opening System Settings...",
+      run: () => api.openSystemNotificationSettings(),
+    }).catch(logUnexpectedActionError);
   };
 
   const customizeTab = activeView === "settings" ? undefined : activeView;
@@ -455,11 +500,11 @@ export function SecondarySurfaces({
           onOpenSkillFolder={handleOpenSkillFolder}
           onRefresh={() => {
             if (!customizeWorkspace) return;
-            void updateSnapshot(setSnapshot, () => api.refreshRuntime(customizeWorkspace.id)).catch(
-              (error: unknown) => {
-                console.error("[renderer] refreshRuntime failed", error);
-              },
-            );
+            void runStateAction({
+              key: customizeRefreshKey(customizeWorkspace.id),
+              label: "Refreshing...",
+              run: () => api.refreshRuntime(customizeWorkspace.id),
+            }).catch(logUnexpectedActionError);
           }}
           onSelectTab={onSelectView}
           onToggleExtension={handleToggleExtension}
@@ -489,7 +534,6 @@ export function SecondarySurfaces({
           turnSlotSettings={snapshot.turnSlotSettings}
           onSetTurnSlotSettings={handleSetTurnSlotSettings}
           notificationPermissionStatus={notificationPermissionStatus}
-          notificationPermissionPending={notificationPermissionPending}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
           integratedTerminalShell={snapshot.integratedTerminalShell}
           themeMode={snapshot.themeMode}
@@ -514,13 +558,7 @@ export function SecondarySurfaces({
           onSetThinkingLevel={handleSetThinkingLevel}
           onToggleSkillCommands={handleToggleSkillCommands}
           mcpActions={mcpActions}
-          onSetEnableTransparency={(enabled) => {
-            void updateSnapshot(setSnapshot, () => api.setEnableTransparency(enabled)).catch(
-              (error: unknown) => {
-                console.error("[renderer] setEnableTransparency failed", error);
-              },
-            );
-          }}
+          onSetEnableTransparency={handleSetEnableTransparency}
         />
       )}
     </SecondarySurface>

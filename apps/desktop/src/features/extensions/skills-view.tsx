@@ -1,5 +1,8 @@
 import type { RuntimeSkillRecord } from "@pi-gui/session-driver/runtime-types";
 import type { WorkspaceRecord } from "../../../contracts/desktop-state";
+import { isActionBusy } from "../../app/actions/action-feedback";
+import { skillOpenFolderKey, skillToggleKey } from "../../app/actions/action-keys";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { titleCase } from "../../lib/string-utils";
 import { SkillIcon } from "../../ui/icons";
 import { SettingsGroup, SettingsRow } from "../settings/settings-utils";
@@ -31,6 +34,14 @@ export function SkillsTab({
   onOpenSkillFolder,
   onTrySkill,
 }: SkillsTabProps) {
+  const selectedStatuses = useActionStatuses(
+    selected
+      ? [
+          skillToggleKey(workspace.id, selected.filePath),
+          skillOpenFolderKey(workspace.id, selected.filePath),
+        ]
+      : [],
+  );
   // The list stays mounted under an open detail so expanded groups, scroll and focus survive.
   const list =
     skills.length === 0 ? (
@@ -45,7 +56,7 @@ export function SkillsTab({
     ) : (
       <ResourceList
         expanded={searching}
-        groups={groupSkills(skills, onToggleSkill)}
+        groups={groupSkills(skills, workspace.id, onToggleSkill)}
         icon={<SkillIcon />}
         testId="skills-list"
         onOpen={onSelect}
@@ -56,10 +67,12 @@ export function SkillsTab({
     <>
       {selected ? (
         <ResourceDetail
+          actionStatuses={selectedStatuses}
           actions={
             <>
               <button
                 className="button button--secondary"
+                disabled={isActionBusy(selectedStatuses)}
                 type="button"
                 onClick={() => onOpenSkillFolder(selected.filePath)}
               >
@@ -121,6 +134,7 @@ export function SkillsTab({
 
 function groupSkills(
   skills: readonly RuntimeSkillRecord[],
+  workspaceId: string,
   onToggleSkill: (filePath: string, enabled: boolean) => void,
 ): readonly ResourceListGroup[] {
   return GROUP_ORDER.map((label) => ({
@@ -132,6 +146,7 @@ function groupSkills(
         title: titleCase(skill.name),
         description: skill.description,
         enabled: skill.enabled,
+        actionKeys: [skillToggleKey(workspaceId, skill.filePath)],
         ...(isPiGuiBuiltinSkill(skill)
           ? {}
           : { onToggle: (enabled: boolean) => onToggleSkill(skill.filePath, enabled) }),

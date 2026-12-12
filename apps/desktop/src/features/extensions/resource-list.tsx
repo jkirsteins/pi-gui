@@ -1,4 +1,10 @@
 import { useState, type ReactNode } from "react";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { SettingsSwitch } from "../settings/settings-controls";
 
 export interface ResourceListItem {
@@ -6,6 +12,8 @@ export interface ResourceListItem {
   readonly title: string;
   readonly description: string;
   readonly enabled: boolean;
+  /** Action keys whose feedback shows on this row. */
+  readonly actionKeys: readonly string[];
   /** Undefined when pi cannot change this item, such as a built-in extension. */
   readonly onToggle?: (enabled: boolean) => void;
 }
@@ -69,28 +77,7 @@ function ResourceGroup({
       </h3>
       <div className="settings-group">
         {visible.map((item) => (
-          <div className="resource-row" key={item.id}>
-            <button
-              className="resource-row__main"
-              data-resource-id={item.id}
-              type="button"
-              onClick={() => onOpen(item.id)}
-            >
-              <span className="resource-row__icon" aria-hidden="true">
-                {icon}
-              </span>
-              <span className="resource-row__text">
-                <span className="resource-row__title">{item.title}</span>
-                <span className="resource-row__description">{item.description}</span>
-              </span>
-            </button>
-            <SettingsSwitch
-              checked={item.enabled}
-              disabled={!item.onToggle}
-              label={`Enable ${item.title}`}
-              onChange={(enabled) => item.onToggle?.(enabled)}
-            />
-          </div>
+          <ResourceRow icon={icon} item={item} key={item.id} onOpen={onOpen} />
         ))}
       </div>
       {hiddenCount > 0 ? (
@@ -99,6 +86,47 @@ function ResourceGroup({
         </button>
       ) : null}
     </section>
+  );
+}
+
+function ResourceRow({
+  item,
+  icon,
+  onOpen,
+}: {
+  readonly item: ResourceListItem;
+  readonly icon: ReactNode;
+  readonly onOpen: (id: string) => void;
+}) {
+  const statuses = useActionStatuses(item.actionKeys);
+  const busy = isActionBusy(statuses);
+  return (
+    <>
+      <div className="resource-row" aria-busy={busy || undefined}>
+        <button
+          className="resource-row__main"
+          data-resource-id={item.id}
+          type="button"
+          onClick={() => onOpen(item.id)}
+        >
+          <span className="resource-row__icon" aria-hidden="true">
+            {icon}
+          </span>
+          <span className="resource-row__text">
+            <span className="resource-row__title">{item.title}</span>
+            <span className="resource-row__description">{item.description}</span>
+          </span>
+        </button>
+        <ActionPendingIndicator statuses={statuses} />
+        <SettingsSwitch
+          checked={item.enabled}
+          disabled={!item.onToggle || busy}
+          label={`Enable ${item.title}`}
+          onChange={(enabled) => item.onToggle?.(enabled)}
+        />
+      </div>
+      <ActionErrorAlert statuses={statuses} />
+    </>
   );
 }
 
