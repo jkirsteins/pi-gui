@@ -26,6 +26,7 @@ async function captureProof(window: Page, filename: string): Promise<void> {
 async function launchWith(workspaces: readonly string[]) {
   const harness = await launchDesktop(await makeUserDataDir(), {
     initialWorkspaces: [...workspaces],
+    testMode: "background",
   });
   const window = await harness.firstWindow();
   return { harness, window };
