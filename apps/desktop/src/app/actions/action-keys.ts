@@ -78,8 +78,8 @@ export const mcpToggleKey = (workspaceId: string, scope: string, name: string) =
 export const mcpCodemodeKey = (workspaceId: string) => `mcp-codemode:${workspaceId}`;
 export const mcpSignInKey = (workspaceId: string, scope: string, name: string) =>
   `mcp-sign-in:${workspaceId}:${scope}:${name}`;
-export const mcpCancelSignInKey = (workspaceId: string, name: string) =>
-  `mcp-cancel-sign-in:${workspaceId}:${name}`;
+export const mcpCancelSignInKey = (workspaceId: string, scope: string, name: string) =>
+  `mcp-cancel-sign-in:${workspaceId}:${scope}:${name}`;
 export const skillToggleKey = (workspaceId: string, filePath: string) =>
   `skill-toggle:${workspaceId}:${filePath}`;
 export const skillOpenFolderKey = (workspaceId: string, filePath: string) =>

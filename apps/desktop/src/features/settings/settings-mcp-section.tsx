@@ -1,5 +1,5 @@
 import { useTranslation, type Translate } from "../../i18n";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   McpBundledServerRecord,
   McpServerRecord,
@@ -99,6 +99,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
   const apply = useCallback(
     async (change: () => Promise<ActionOutcome>, changesServers = true) => {
       const outcome = await change();
+      if (outcome.kind === "skipped") return outcome;
       setReloadKey((key) => key + 1);
       if (changesServers) refreshAfterChange();
       return outcome;
@@ -133,11 +134,11 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     }).catch(logUnexpectedActionError);
   };
 
-  const cancelSignIn = (name: string) => {
+  const cancelSignIn = (scope: McpServerScope | "bundled", name: string) => {
     const api = window.piApp;
     if (!api) return;
     void runAction({
-      key: mcpCancelSignInKey(workspaceId, name),
+      key: mcpCancelSignInKey(workspaceId, scope, name),
       label: "Cancelling sign-in...",
       run: () => api.cancelMcpSignIn(workspaceId, name),
     }).catch(logUnexpectedActionError);
@@ -208,7 +209,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             checking={status === undefined || status.checking}
             signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
             onSignIn={() => signIn(server.scope, server.name)}
-            onCancelSignIn={() => cancelSignIn(server.name)}
+            onCancelSignIn={() => cancelSignIn(server.scope, server.name)}
             onSignOut={() => signOut(server.scope, server.name)}
             onRemove={() => {
               if (window.confirm(removeServerQuestion(server, t))) {
@@ -231,7 +232,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             checking={status === undefined || status.checking}
             signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
             onSignIn={() => signIn("global", server.name)}
-            onCancelSignIn={() => cancelSignIn(server.name)}
+            onCancelSignIn={() => cancelSignIn("bundled", server.name)}
             onSignOut={() => signOut("global", server.name)}
             onToggle={(enabled) =>
               run(() => actions.onSetBundledServerEnabled(server.name, enabled))
@@ -290,19 +291,20 @@ function McpServerRow({
   readonly onRemove: () => void;
 }) {
   const { t } = useTranslation();
+  const signInKey = mcpSignInKey(workspaceId, server.scope, server.name);
   const rowKeys = useMemo(
     () => [
       mcpToggleKey(workspaceId, server.scope, server.name),
-      mcpSignInKey(workspaceId, server.scope, server.name),
-      mcpCancelSignInKey(workspaceId, server.name),
-      mcpRemoveServerKey(workspaceId, server.name),
+      signInKey,
+      mcpCancelSignInKey(workspaceId, server.scope, server.name),
+      ...(server.scope === "global" ? [mcpRemoveServerKey(workspaceId, server.name)] : []),
     ],
-    [workspaceId, server.scope, server.name],
+    [workspaceId, server.scope, server.name, signInKey],
   );
   const statuses = useActionStatuses(rowKeys);
   const disabled = isActionBusy(statuses);
   const cancelDisabled = statuses.some(
-    (status) => status.phase === "pending" && status.key !== rowKeys[1],
+    (status) => status.phase === "pending" && status.key !== signInKey,
   );
 
   const target =
@@ -386,18 +388,19 @@ function BundledMcpServerRow({
   readonly onToggle: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const signInKey = mcpSignInKey(workspaceId, "global", server.name);
   const rowKeys = useMemo(
     () => [
       mcpToggleKey(workspaceId, "bundled", server.name),
-      mcpSignInKey(workspaceId, "global", server.name),
-      mcpCancelSignInKey(workspaceId, server.name),
+      signInKey,
+      mcpCancelSignInKey(workspaceId, "bundled", server.name),
     ],
-    [workspaceId, server.name],
+    [workspaceId, server.name, signInKey],
   );
   const statuses = useActionStatuses(rowKeys);
   const disabled = isActionBusy(statuses);
   const cancelDisabled = statuses.some(
-    (status) => status.phase === "pending" && status.key !== rowKeys[1],
+    (status) => status.phase === "pending" && status.key !== signInKey,
   );
   return (
     <>
@@ -619,6 +622,13 @@ function AddMcpServerForm({
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState("");
   const [url, setUrl] = useState("");
+  const draftVersion = useRef(0);
+  const edit =
+    <T,>(setter: (value: T) => void) =>
+    (value: T) => {
+      draftVersion.current += 1;
+      setter(value);
+    };
 
   const ready = name.trim() !== "" && (kind === "command" ? command.trim() : url.trim()) !== "";
 
@@ -630,7 +640,9 @@ function AddMcpServerForm({
       kind === "command"
         ? { ...named, command: command.trim(), args: splitArguments(args) }
         : { ...named, url: url.trim() };
-    if ((await onAdd(server)).kind === "succeeded") {
+    const version = draftVersion.current;
+    const outcome = await onAdd(server);
+    if (outcome.kind === "succeeded" && draftVersion.current === version) {
       setName("");
       setDescription("");
       setCommand("");
@@ -651,7 +663,7 @@ function AddMcpServerForm({
           disabled={disabled}
           placeholder="docs"
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => edit(setName)(event.target.value)}
         />
       </SettingsRow>
       <SettingsRow
@@ -664,7 +676,7 @@ function AddMcpServerForm({
           disabled={disabled}
           placeholder={t("ui.searchesTheTeamSDocs")}
           value={description}
-          onChange={(event) => setDescription(event.target.value)}
+          onChange={(event) => edit(setDescription)(event.target.value)}
         />
       </SettingsRow>
       <SettingsRow title={t("ui.type")}>
@@ -675,7 +687,7 @@ function AddMcpServerForm({
             { value: "url", label: "URL" },
           ]}
           value={kind}
-          onChange={setKind}
+          onChange={edit(setKind)}
         />
       </SettingsRow>
       {kind === "command" ? (
@@ -690,7 +702,7 @@ function AddMcpServerForm({
               disabled={disabled}
               placeholder="npx"
               value={command}
-              onChange={(event) => setCommand(event.target.value)}
+              onChange={(event) => edit(setCommand)(event.target.value)}
             />
           </SettingsRow>
           <SettingsRow
@@ -703,7 +715,7 @@ function AddMcpServerForm({
               disabled={disabled}
               placeholder="-y @modelcontextprotocol/server-filesystem ."
               value={args}
-              onChange={(event) => setArgs(event.target.value)}
+              onChange={(event) => edit(setArgs)(event.target.value)}
             />
           </SettingsRow>
         </>
@@ -715,7 +727,7 @@ function AddMcpServerForm({
             disabled={disabled}
             placeholder="https://example.com/mcp"
             value={url}
-            onChange={(event) => setUrl(event.target.value)}
+            onChange={(event) => edit(setUrl)(event.target.value)}
           />
         </SettingsRow>
       )}

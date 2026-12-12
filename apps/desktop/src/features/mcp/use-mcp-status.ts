@@ -65,7 +65,11 @@ export function useMcpStatus(
     void runAction({
       key: mcpCheckAgainKey(workspaceId),
       label: "Checking servers...",
-      run: () => api.refreshMcpStatus(workspaceId, "check-again"),
+      run: async () => {
+        const next = await api.refreshMcpStatus(workspaceId, "check-again");
+        if (next.readError !== undefined) throw new Error(next.readError);
+        return next;
+      },
     }).catch(logUnexpectedActionError);
   }, [workspaceId]);
 
