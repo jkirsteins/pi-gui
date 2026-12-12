@@ -168,3 +168,35 @@ One finding, from the third review pass on PR #102 at 6e07d468. The user closed 
   - Verify this test, the namesake cancel test, and the scenario 6 command's run of `mcp-settings.spec.ts` pass. Commit this section with the fix and push.
 
 Refuted: none.
+
+## Review fix round 4
+
+One finding, from the fourth review pass on PR #102 at 2cf5e667. The user allowed this round for this finding only. This round supersedes R3.1 in full: the module-level `cancelOrigins` map and the `ownsCancel` prop go away. No scenario text changes.
+
+- [ ] R4.1 (a row learns that it owns the cancel only when the section re-renders) The rows re-render on tracker changes through `useActionStatuses`. Their `ownsCancel` prop is computed in `SettingsMcpSection`, which does not subscribe to the cancel key. So right after the click and right after the failure, the row still has the old `ownsCancel=false` and hides the busy mark and the alert. It shows them only when some unrelated render of the section happens. Such a render happens by chance: the section's `onWindowFocused` reload sets state on any native window focus, and app state pushes re-render the settings surface. This is why the round 3 test passed while the reviewer's repro failed.
+  - Structure: the origin is stored on the tracker status. The status carries it while pending and after failure, and loses it on success or Dismiss. Every subscriber, the row included, re-renders with it in the same update as the status. The designer prototyped this in a throwaway copy. The diff is at `/tmp/r4-204-7/fix.diff`, about 60 changed lines over 3 files.
+  - `src/app/actions/action-tracker.ts`:
+    - Add `readonly origin?: string` to the `pending` and the `failed` variants of `ActionStatus`.
+    - `begin`'s options become `{ readonly replacePending?: boolean; readonly origin?: string }`. `begin` stores `origin` on the pending status, and only when it is defined (`...(origin === undefined ? {} : { origin })`), so statuses without an origin keep the same shape and the same JSON signature as today.
+    - In `settle`, read the origin from the current pending status before changing it, and put it on the failed status in the same way.
+    - The indicator timer already spreads `current`, so it keeps the origin. `dismiss` and success delete the status, origin included.
+  - `src/app/actions/use-desktop-actions.ts`: `runAction`'s request gets `readonly origin?: string`, with a one-line comment: "Which of several controls sharing the key started it; kept on its pending and failed status." `runAction` passes `{ origin: request.origin }` to `tracker.begin`. `runStateAction` does not change.
+  - `src/features/settings/settings-mcp-section.tsx`:
+    - Delete the module-level `cancelOrigins` map and its comment. Delete the `desktopActionTracker` pending pre-check in `cancelSignIn` and its import: `begin` already skips a second start and leaves the first origin as it is.
+    - `cancelSignIn(rowId, name)` passes `origin: rowId` to its `runAction` object, next to `key`.
+    - Replace the `ownsCancel` prop on both row components with `rowId: string`. Config rows get `${server.scope}:${server.name}` and bundled rows get `bundled:${server.name}`, the same strings `cancelSignIn` gets. Doc comment: "Names this row as the origin of the cancel its same-named rows share."
+    - In both rows the filter becomes `(status) => status.phase === "idle" || status.key !== cancelKey || status.origin === rowId`. `cancelDisabled` still uses the unfiltered statuses, as in R2.2.
+  - Test: strengthen the existing "a failed cancel's error stays under its row after a section switch" in `tests/core/mcp-settings.spec.ts`. Keep its name and setup. A full reference is at `/tmp/r4-204-7/test-reference.spec.ts`. The steps, in order:
+    1. After pushing the sign-in progress, expect the Cancel buttons of both rows to be enabled. Hold `desktopIpc.cancelMcpSignIn` with `failWith: "forced cancel failure"`, click Cancel on the global row, and wait for one call.
+    2. `await expect(cancelGlobal).toBeDisabled()`. Then check once, with no retry: `expect(await globalRow.getAttribute("aria-busy")).toBe("true")` and `expect(await projectRow.getAttribute("aria-busy")).toBeNull()`. The disabled button and the busy mark come from the same row render, so a single read is safe after the fix.
+    3. Release, then `waitForMainIpcReplies(harness, desktopIpc.cancelMcpSignIn, 1)`. `await expect(cancelGlobal).toBeEnabled()`: the failed status re-enables it in the same row render that draws the alert. Then check once, with no retry, that the alert is under the originating row: `expect(await alertUnder(globalRow).isVisible()).toBe(true)`. Then `await expect(alertUnder(globalRow)).toContainText("forced cancel failure")` and `await expect(alertUnder(projectRow)).toHaveCount(0)`. No navigation happens before these checks.
+    4. Switch to "General" and back to "MCP servers" as the test does now. Expect a visible alert containing "forced cancel failure" under the global row, and none under the project row.
+    5. Click Dismiss and expect no alert under the global row.
+  - Why it fails before the fix: steps 2 and 3 read the row once, right after the row's own re-render. At 2cf5e667 the row still has `ownsCancel=false` then, unless an unrelated section render happened by chance. A native window focus can always trigger one, so no test can make head fail every time. The designer ran the reference test with `--repeat-each 10`. At 2cf5e667: 7 of 10 runs failed at step 2. With only step 3's checks, 6 of 10 failed. In the fixed copy, built from 2cf5e667 with the prototype diff: 10 of 10 passed. In the same copy, `settings-actions-use-helper.spec.ts`, `action-tracker.spec.ts` and all 8 tests of `mcp-settings.spec.ts` pass, and `pnpm typecheck` passes.
+  - Verify:
+    - Write the strengthened test first. Run it with `--repeat-each 10` before applying the fix, and see the command exit non-zero.
+    - After the fix, run it with `--repeat-each 10` and see 10 of 10 pass.
+    - Then run `action-tracker.spec.ts`, `settings-actions-use-helper.spec.ts`, the whole `mcp-settings.spec.ts`, `pnpm check` and the scenario 6 command.
+  - Commit this section with the fix and push.
+
+Refuted: none.
