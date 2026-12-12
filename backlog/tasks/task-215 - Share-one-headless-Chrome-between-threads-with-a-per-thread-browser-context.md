@@ -1,10 +1,10 @@
 ---
 id: TASK-215
 title: Share one headless Chrome between threads with a per-thread browser context
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T12:39:17Z'
-updated_date: '2026-12-12T11:28:16Z'
+updated_date: '2026-12-12T14:27:46Z'
 labels:
   - mcp
   - performance
@@ -41,4 +41,6 @@ Start with a spike: prove that a thread can neither see nor act on another threa
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-12: The browser assistant epic TASK-346 needs a visible, per-task browser with logged-in sessions that are wiped afterwards. Its discovery TASK-346.1 should weigh this shared-Chrome idea, since per-thread isolation matters even more once credentials are involved.
+
+2026-12-12: Picked up by the TASK-281 epic workflow as a Plan task (spike). Plan file lives in the task worktree at .pi/task/plan.md. Expected to end as completed with results and a build-or-drop recommendation recorded here.
 <!-- SECTION:NOTES:END -->
