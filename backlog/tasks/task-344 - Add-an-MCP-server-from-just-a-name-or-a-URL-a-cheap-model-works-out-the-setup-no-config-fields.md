@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:14:34Z'
+updated_date: '2026-12-12T11:19:18Z'
 labels:
   - mcp
   - desktop
@@ -21,6 +22,9 @@ references:
   - >-
     backlog/tasks/task-80 -
     MCP-error-text-in-Settings-never-shows-secrets-from-a-stdio-servers-output.md
+  - >-
+    backlog/tasks/task-244.4 -
+    Intent-tab-in-the-right-side-panel-every-thread-shows-what-it-is-trying-to-achieve.md
 priority: high
 type: feature
 ordinal: 385000
@@ -54,3 +58,9 @@ Related: TASK-69 (inline sign-in card), TASK-17 (bundled Vercel, Cloudflare, Ope
 - [ ] #6 After confirming, the server is saved, starts in open threads, and shows as connected with its tool count in Settings; servers that need OAuth go through the existing sign-in
 - [ ] #7 Tests cover adding by name, adding by URL, a server that needs a secret, and a name with no server found, with the model's answers stubbed
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: TASK-244.4 (Intent tab) also needs a user-chosen cheap model, to write the intent of plain threads. Make the model setting general (one cheap-model setting), not MCP-only.
+<!-- SECTION:NOTES:END -->
