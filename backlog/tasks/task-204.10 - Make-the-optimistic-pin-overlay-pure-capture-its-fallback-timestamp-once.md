@@ -1,10 +1,10 @@
 ---
 id: TASK-204.10
 title: 'Make the optimistic pin overlay pure: capture its fallback timestamp once'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T12:27:55Z'
-updated_date: '2026-12-12T10:02:45Z'
+updated_date: '2026-12-12T11:06:20Z'
 labels:
   - desktop
   - renderer
@@ -33,3 +33,9 @@ Review note from TASK-204.2 (PR #47). apps/desktop/src/app/actions/state-patches
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: pure-pin-overlay
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #104: https://github.com/jkirsteins/pi-gui/pull/104
+<!-- SECTION:FINAL_SUMMARY:END -->
