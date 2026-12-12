@@ -20,10 +20,10 @@ const run = promisify(execFile);
 const desktopDir = fileURLToPath(new URL("../../", import.meta.url));
 const jiti = path.join(desktopDir, "../../node_modules/.bin/jiti");
 
-async function command(file, args, env = {}) {
+async function command(file, args, env = {}, cwd = desktopDir) {
   try {
     const { stdout, stderr } = await run(file, args, {
-      cwd: desktopDir,
+      cwd,
       env: { ...process.env, ...env },
       maxBuffer: 64 * 1024 * 1024,
     });
@@ -118,6 +118,83 @@ test("two smoke runs write one report with medians", { timeout: 20 * 60_000 }, a
   assert.match(report, /^\| run-2 \|/m);
   assert.match(report, /^\| Median of 2 runs \|/m);
 });
+
+test(
+  "a smoke run with the blocking extension keeps main free",
+  { timeout: 20 * 60_000 },
+  async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), "lag-cli-ext-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const out = path.join(root, "out");
+    const canary = path.join(root, "canary");
+    mkdirSync(path.join(canary, "extensions"), { recursive: true });
+    writeFileSync(path.join(canary, "settings.json"), '{"canary":true}\n');
+    writeFileSync(path.join(canary, "extensions", "keep.ts"), "export default () => {};\n");
+    const result = await command(
+      "pnpm",
+      [
+        "--dir",
+        desktopDir,
+        "run",
+        "perf:lag-workload",
+        "--",
+        "--force",
+        "--runs",
+        "1",
+        "--size",
+        "smoke",
+        "--out",
+        out,
+        "--extension",
+        "apps/desktop/scripts/lag-probe/extensions/block-on-new-thread.ts",
+      ],
+      {
+        PI_GUI_LAG_WORKLOAD_LOAD_SAMPLE: undefined,
+        PI_GUI_BLOCK_EXTENSION_MS: "1000",
+        PI_CODING_AGENT_DIR: canary,
+      },
+      path.join(desktopDir, "../.."),
+    );
+    assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+    assert.match(
+      readFileSync(path.join(out, "report.md"), "utf8"),
+      /^- run-1: block-on-new-thread\.ts$/m,
+    );
+    const runDir = path.join(out, "run-1");
+    const recordings = readdirSync(runDir).filter((name) => name.endsWith(".jsonl"));
+    assert.equal(recordings.length, 1);
+    const records = readFileSync(path.join(runDir, recordings[0]), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const mainPid = records.find((record) => record.type === "start").pid;
+    assert.ok(Number.isInteger(mainPid), `main pid ${mainPid}`);
+    const markers = readFileSync(path.join(runDir, "block-on-new-thread.log"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.ok(markers.length >= 3, `at least 3 marker lines: ${markers.length}`);
+    for (const marker of markers) {
+      assert.ok(marker.blockedMs >= 1000, `blockedMs ${marker.blockedMs}`);
+      assert.ok(Number.isInteger(marker.pid), `marker pid ${marker.pid}`);
+      assert.notEqual(marker.pid, mainPid);
+    }
+    const mainBlocks = records.filter(
+      (record) => record.type === "block" && record.process === "main",
+    );
+    assert.ok(
+      mainBlocks.every((record) => record.delay < 950),
+      `main blocks: ${mainBlocks.map((record) => record.delay)}`,
+    );
+    assert.deepEqual(readdirSync(canary).sort(), ["extensions", "settings.json"]);
+    assert.deepEqual(readdirSync(path.join(canary, "extensions")), ["keep.ts"]);
+    assert.equal(readFileSync(path.join(canary, "settings.json"), "utf8"), '{"canary":true}\n');
+    assert.equal(
+      readFileSync(path.join(canary, "extensions", "keep.ts"), "utf8"),
+      "export default () => {};\n",
+    );
+  },
+);
 
 function realPathOf(target) {
   let head = path.resolve(target);

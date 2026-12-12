@@ -1,3 +1,14 @@
+Head: abd7555403b2f7c6c27cc00103a327f172a87844
+Fix round 1 reviewed at: 6a393aea936f63df6ea7cefd2ab7c721a28fc6cf
+
+- [x] BLOCKING: apps/desktop/tests/unit/lag-report.spec.ts:59 The report check does not prove that `## Extensions` is after the Runs table or that the entries are in that section. Reproduced with `node --input-type=module` using the check's predicates: they accepted output with no Runs table, with Extensions before the table, and with both entries under a different heading (exit 0). -- Fixed: the check requires the median row before the heading and matches the section body exactly. The new predicates reject all three prior invalid outputs.
+- [x] BLOCKING: apps/desktop/tests/unit/lag-workload.spec.ts:178 The no-flag branch runs twice but checks `extensions: []` only in `run-1`. The per-run metadata requirement also applies to `run-2`. Reproduced with `node --input-type=module`: applying the assertion to fixture metadata `[{ extensions: [] }, {}]` succeeded (exit 0). -- Fixed: the check reads both files and rejects a missing `run-2` extensions field.
+- [x] BLOCKING: apps/desktop/scripts/lag-probe/workload-cli.test.mjs:178 The smoke check accepts markers with no `pid`, and accepts the main PID encoded as a string. Neither proves each marker has a PID different from main. Reproduced with `node --input-type=module`: both marker forms passed the loop's predicates against a numeric main PID (exit 0). -- Fixed: integer checks on main and marker PIDs reject missing or string PIDs, and equality still fails.
+- [x] BLOCKING: apps/desktop/electron/diagnostics/lag-report.ts:581 A valid POSIX extension basename containing a newline breaks the requirement of one Extensions line per run. Reproduced with `JITI_FS_CACHE=0 node --input-type=module` using `loadRuns`, the real `renderLagReport`, and basename `slow\nextra.ts`: the section had two lines for one run (assertion failed, exit 1). -- Kept: The CLI accepts this path and the approved one-line requirement has no filename exception. User control and rarity do not refute this output bug. Reran the same reproduction at `6a393aea`: still two lines (exit 1). -- Closed by the user: extension paths come only from the developer's own command line; a name with a line break is not a case to guard against.
+- [x] NOTE: The smoke scenario asserts the marker's configured `blockedMs`, not elapsed time. The existing loop implements the wait, but removing only the loop would leave the marker unchanged, so the check does not independently establish that the extension still creates the intended load. -- Tracked as TASK-281.26.
+
+Prior review log (unrelated change):
+
 Head: 0c7353570f6765a0ea24a89da6fb5b0076501ede
 Fix round 1 reviewed at: 012f04af15151e84904afb6fadfe730f2337462c
 
