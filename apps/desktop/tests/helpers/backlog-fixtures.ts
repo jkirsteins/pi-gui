@@ -25,6 +25,7 @@ export type BacklogFixtureSet = "alpha" | "beta" | "alpha-worktree";
  * A stand-in for the `backlog` CLI. It answers `task list --json`, `task view <ID> --json`
  * and `config get statuses` from `<cwd>/backlog/fixture/`, appends every call's folder and
  * arguments to $PI_FAKE_BACKLOG_LOG, and exits 1 with $PI_FAKE_BACKLOG_FAIL on stderr when set.
+ * While $PI_FAKE_BACKLOG_HOLD lists the folder, `task list --json` waits, then logs a `released` entry.
  */
 const FAKE_BACKLOG = `#!/usr/bin/env node
 const { appendFileSync, readFileSync } = require("node:fs");
@@ -40,6 +41,21 @@ if (process.env.PI_FAKE_BACKLOG_FAIL) {
 const dir = join(process.cwd(), "backlog", "fixture");
 const send = (name) => process.stdout.write(readFileSync(join(dir, name), "utf8"));
 const key = args.join(" ");
+const holdPath = process.env.PI_FAKE_BACKLOG_HOLD;
+if (holdPath && key === "task list --json") {
+  const { existsSync } = require("node:fs");
+  const held = () =>
+    existsSync(holdPath) && readFileSync(holdPath, "utf8").split("\\n").includes(process.cwd());
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  let waited = false;
+  while (held()) {
+    waited = true;
+    Atomics.wait(pause, 0, 0, 50);
+  }
+  if (waited && process.env.PI_FAKE_BACKLOG_LOG) {
+    appendFileSync(process.env.PI_FAKE_BACKLOG_LOG, JSON.stringify({ cwd: process.cwd(), args, released: true }) + "\\n");
+  }
+}
 try {
   if (key === "task list --json") send("list.json");
   else if (key === "config get statuses") send("statuses.txt");
@@ -81,6 +97,8 @@ export interface BacklogFixture {
   readonly fakeBinDir: string;
   readonly emptyBinDir: string;
   readonly logPath: string;
+  /** While this file lists a repository path, the fake CLI holds `task list --json` there. */
+  readonly holdPath: string;
   readonly alpha: string;
   readonly beta: string;
   readonly gamma: string;
@@ -130,6 +148,7 @@ export async function createBacklogFixture(
     fakeBinDir,
     emptyBinDir,
     logPath: join(scratch, "calls.log"),
+    holdPath: join(scratch, "hold"),
     alpha,
     beta,
     gamma,
@@ -192,6 +211,7 @@ export async function launchBacklogFixture(
       PI_APP_TEST_EXACT_PATH: "1",
       ...(options.bundledTools ? { PI_APP_TEST_BUNDLED_TOOLS: "1" } : {}),
       PI_FAKE_BACKLOG_LOG: fixture.logPath,
+      PI_FAKE_BACKLOG_HOLD: fixture.holdPath,
       PI_FAKE_BACKLOG_FAIL: options.failWith,
     },
   });

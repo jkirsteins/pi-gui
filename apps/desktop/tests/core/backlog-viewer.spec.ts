@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
@@ -188,6 +188,47 @@ test("a backlog created after the view loaded can be chosen", async () => {
     await expect(picker(window)).toHaveText("gamma");
     await expect(taskRow(window, "TASK-1")).toContainText("Beta first task");
     await expect(open).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an older repository list answer does not undo a newer one", async () => {
+  const fixture = await createBacklogFixture({});
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [fixture.alpha, fixture.gamma],
+  });
+  try {
+    await openBacklogOn(window, "alpha");
+    await writeFile(fixture.holdPath, [fixture.alpha, fixture.gamma].join("\n"));
+    await picker(window).click();
+    const menu = window.getByRole("menu", { name: "Repository" });
+    const gamma = menu.getByRole("menuitemradio", { name: /^gamma/ });
+    await expect(gamma).toBeDisabled();
+    await picker(window).click();
+    await expect(menu).toHaveCount(0);
+    await writeBacklogFixture(fixture.gamma, "beta");
+    await harness.electronApp.evaluate(({ BrowserWindow }) => {
+      for (const win of BrowserWindow.getAllWindows()) win.emit("focus");
+    });
+    await picker(window).click();
+    await expect(gamma).toBeEnabled();
+    await gamma.click();
+    await expect(picker(window)).toHaveText("gamma");
+    await writeFile(fixture.holdPath, fixture.gamma);
+    await expect
+      .poll(async () =>
+        (await readFakeBacklogCalls(fixture)).some(
+          (call) => call.cwd === fixture.alpha && (call as { released?: boolean }).released,
+        ),
+      )
+      .toBe(true);
+    // An older answer can only show up as a later reset, so give it time to arrive.
+    await window.waitForTimeout(1_000);
+    await expect(picker(window)).toHaveText("gamma");
+    await rm(fixture.holdPath);
+    await expect(taskRow(window, "TASK-1")).toContainText("Beta first task");
+    await expect(picker(window)).toHaveText("gamma");
   } finally {
     await harness.close();
   }

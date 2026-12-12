@@ -23,7 +23,8 @@ function problemFromError(error: unknown): BacklogProblem {
 
 /**
  * Repositories the Backlog view can offer, reread when the set of workspaces changes or the window
- * refocuses. `ready` is true once an answer for the current set of workspaces has arrived.
+ * refocuses. Only the newest request's answer is kept. `ready` is true once an answer for the
+ * current set of workspaces has arrived.
  */
 export function useBacklogRepositories(
   api: PiDesktopApi | undefined,
@@ -39,14 +40,17 @@ export function useBacklogRepositories(
   }>();
   const signatureRef = useRef(workspaceSignature);
   signatureRef.current = workspaceSignature;
+  const latestRequestRef = useRef(0);
   const refresh = useCallback(
     (counts: boolean) => {
       if (!api) return;
       const signature = signatureRef.current;
+      const request = ++latestRequestRef.current;
       api
         .listBacklogRepositories({ counts })
         .then((repositories) => {
-          if (signature === signatureRef.current) setLoaded({ signature, repositories });
+          if (request === latestRequestRef.current && signature === signatureRef.current)
+            setLoaded({ signature, repositories });
         })
         .catch((error: unknown) => {
           console.error("[renderer] listBacklogRepositories failed", error);
