@@ -67,7 +67,7 @@ Each task follows its plan in design.md "Review fix round 1". Write or change th
 - [x] R1.6 Finding 9: reorder the success checks in `sidebar-ordering.spec.ts` `a held project reorder moves the folder at once, keeps main's order, and a failure puts the old order back` as the plan says.
 - [x] R1.7 Finding 10: add the call-count wait to `beforeMainAnswers` and `switchTo` in `slow-main-walkthrough.spec.ts`. Run it with `--repeat-each=3`.
 - [x] R1.8 Finding 12: add `waitForTimelineLayout(window)` to the fork test in `fork-from-message.spec.ts` before the hover.
-- [ ] R1.9 Run every scenario's `Verified by` command, the unit lane and `pnpm check`. In the PR description, add the new scenario and the three reworded ones.
+- [x] R1.9 Run every scenario's `Verified by` command, the unit lane and `pnpm check`. In the PR description, add the new scenario and the three reworded ones.
 
 Refuted:
 - Finding 7 (sidebar patches): main runs both reorder channels one at a time in its window queue (`run` -> `windows.runStateAction` -> `enqueueAction`, `window-owner.ts` lines 291 and 535) and answers them in order. So a newer drag's answer can never arrive before an older drag's answer. The probe needed the `holdReply` test hook. No change.
