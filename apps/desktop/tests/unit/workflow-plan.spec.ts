@@ -336,6 +336,7 @@ test("an approved add of subtasks is saved", async () => {
     add: ["TASK-1.8", "TASK-1.9"],
     edges: [
       edge("TASK-1.8", "TASK-1.1"),
+      edge("TASK-1.9", "TASK-1.1"),
       edge("TASK-1.4", "TASK-1.8"),
       edge("TASK-1.5", "TASK-1.4"),
     ],
@@ -363,7 +364,7 @@ test("an approved add of subtasks is saved", async () => {
   });
   expect(byId("TASK-1.9")).toMatchObject({
     status: "merged",
-    waitsOn: [],
+    waitsOn: ["TASK-1.1"],
     title: "Title TASK-1.9",
   });
   expect(byId("TASK-1.10")).toMatchObject({
@@ -371,8 +372,8 @@ test("an approved add of subtasks is saved", async () => {
     waitsOn: [],
     title: "Title TASK-1.10",
   });
-  expect(byId("TASK-1.4").waitsOn).toEqual(["TASK-1.8"]);
-  expect(byId("TASK-1.5").waitsOn).toEqual(["TASK-1.4"]);
+  expect(byId("TASK-1.4")).toMatchObject({ status: "waiting", waitsOn: ["TASK-1.8"] });
+  expect(byId("TASK-1.5")).toMatchObject({ status: "waiting", waitsOn: ["TASK-1.4"] });
   for (const id of ["TASK-1.1", "TASK-1.2", "TASK-1.3", "TASK-1.6", "TASK-1.7"])
     expect(byId(id)).toEqual(before.find((entry) => entry.taskId === id));
 });

@@ -102,6 +102,7 @@ export function changePlan<N extends WorkflowNodeView>(
   change: PlanChange,
 ): N[] | string {
   const added = change.add ?? [];
+  const addedIds = new Set(added.map((entry) => entry.taskId));
   for (const [index, entry] of added.entries())
     if (
       nodes.some((node) => node.taskId === entry.taskId) ||
@@ -132,7 +133,7 @@ export function changePlan<N extends WorkflowNodeView>(
     if (change.drop.includes(edge.task) || change.drop.includes(edge.waitsOn))
       return `The edge ${edge.task} waits on ${edge.waitsOn} names a dropped subtask.`;
   for (const edge of edges) {
-    if (byId.get(edge.task)!.status !== "waiting")
+    if (!addedIds.has(edge.task) && byId.get(edge.task)!.status !== "waiting")
       return `${edge.task} has already started, so it cannot wait on another subtask.`;
   }
 
@@ -145,7 +146,7 @@ export function changePlan<N extends WorkflowNodeView>(
         next = { ...rest, status: "merged" } as N;
       }
       const waitsOn =
-        change.edges && next.status === "waiting"
+        change.edges && (next.status === "waiting" || addedIds.has(node.taskId))
           ? edges.filter((edge) => edge.task === node.taskId).map((edge) => edge.waitsOn)
           : next.waitsOn;
       return { ...next, waitsOn: waitsOn.filter((id) => !change.drop.includes(id)) } as N;

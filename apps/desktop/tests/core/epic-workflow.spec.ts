@@ -197,6 +197,17 @@ async function setup(
         };
       }
     }
+    if (last?.role === "user" && last.content.includes("Add TASK-1.4"))
+      return {
+        tool: "update_epic_plan",
+        args: {
+          add: ["TASK-1.4"],
+          edges: [
+            { task: "TASK-1.3", waits_on: "TASK-1.2" },
+            { task: "TASK-1.4", waits_on: "TASK-1.2" },
+          ],
+        },
+      };
     if (last?.role === "user" && last.content.includes("as a workflow") && options.twice) {
       const call = {
         tool: "propose_epic_plan",
@@ -225,8 +236,16 @@ async function setup(
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
+// The fake backlog cannot serve `backlog mcp start`, so the app asks to skip that MCP server.
+const skipMcpCard = (window: Page) =>
+  window
+    .getByRole("button", { name: "Skip", exact: true })
+    .click({ timeout: 5000 })
+    .catch(() => undefined);
+
 async function approveWorkflow(window: Page): Promise<SessionRef> {
   await createNamedThread(window, "Epic workflow");
+  await skipMcpCard(window);
   const composer = window.getByTestId("composer");
   await composer.fill("Run TASK-1 as a workflow");
   await composer.press("Enter");
@@ -275,6 +294,7 @@ test("the plan card makes the thread a workflow thread", async () => {
   const s = await setup();
   try {
     await createNamedThread(s.window, "Epic workflow");
+    await skipMcpCard(s.window);
     const composer = s.window.getByTestId("composer");
     await composer.fill("Run TASK-1 as a workflow");
     await composer.press("Enter");
@@ -298,6 +318,39 @@ test("the plan card makes the thread a workflow thread", async () => {
       s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).locator(badges),
     ).toHaveCount(1);
     await expect(s.window.getByRole("heading", { name: "Workflow: TASK-1" })).toBeVisible();
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("the add card is shown and approved in the app", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    await approveWorkflow(s.window);
+    const listPath = join(s.project, "backlog", "fixture", "list.json");
+    const list = JSON.parse(await readFile(listPath, "utf8"));
+    list.tasks.push(backlogTask("TASK-1.4", "Late", "To Do", "TASK-1", 5));
+    await writeFile(listPath, JSON.stringify(list));
+    const composer = s.window.getByTestId("composer");
+    await composer.fill("Add TASK-1.4");
+    await composer.press("Enter");
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toContainText("Change the TASK-1 workflow?");
+    await expect(card).toContainText("Add: TASK-1.4.");
+    await expect(card.locator("tbody tr").filter({ hasText: "TASK-1.4" }).locator("td")).toHaveText(
+      ["TASK-1.4", "TASK-1.2"],
+    );
+    await card.getByTestId("extension-dialog-confirm").click();
+    await expect(row(s.window, "TASK-1.4")).toBeVisible();
+    await expect
+      .poll(async () =>
+        (await getDesktopState(s.window)).workflows[0]?.nodes.find(
+          (node) => node.taskId === "TASK-1.4",
+        ),
+      )
+      .toMatchObject({ title: "Late", status: "waiting", waitsOn: ["TASK-1.2"] });
   } finally {
     await s.harness.close();
     await s.server.close();
