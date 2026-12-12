@@ -362,3 +362,28 @@ The system SHALL NOT change the status of a thread that is already in the catalo
 - **THEN** the thread is still shown as running and the card still offers "or type a reply below"
 - **AND** when the user then types a reply in the composer and sends it, the card closes, the reply shows in the thread at once and not as a queued message, no error is shown, and the model's next request holds the tool's result followed by the reply
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-reply.spec.ts -g "a thread waiting on a question stays running when the window regains focus"`
+
+### Requirement: The runtime releases extension view declarations it no longer needs
+
+The runtime process SHALL hold no reference to an extension view declaration or its backend after the view is unregistered, after its thread's extensions reload, or after its generation is invalidated. Releasing a declaration SHALL dispose the backend host built from it. Activating a released declaration SHALL fail with the error "Desktop view declaration is unknown".
+
+#### Scenario: Unregistering a view releases its declaration and backend
+
+- **GIVEN** a runtime view host where one thread published views A and B in one generation, and B's backend host is active
+- **WHEN** the thread publishes the same generation again with only view A
+- **THEN** B's backend host is disposed, B's declaration is garbage collected, activating B fails with "Desktop view declaration is unknown", and A can still be activated
+- **Verified by:** `pnpm --dir packages/pi-sdk-driver exec tsc -p tsconfig.json && node --test --test-name-pattern "unregistering a view releases its declaration and backend" packages/pi-sdk-driver/test/runtime-view-host.test.mts`
+
+#### Scenario: Repeated reloads do not grow the held declarations
+
+- **GIVEN** a runtime view host in one family process
+- **WHEN** one thread reloads 20 times, each time publishing one view under a new generation and activating its backend, once with an invalidation before each new generation and once without it
+- **THEN** in both runs only the latest declaration is still alive after garbage collection, and the 19 older backend hosts are disposed
+- **Verified by:** `pnpm --dir packages/pi-sdk-driver exec tsc -p tsconfig.json && node --test --test-name-pattern "repeated reloads do not grow the held declarations" packages/pi-sdk-driver/test/runtime-view-host.test.mts`
+
+#### Scenario: Invalidating a generation releases its declarations
+
+- **GIVEN** a runtime view host where two threads each published one view under their own generation, and both backends are active
+- **WHEN** the first thread's generation is invalidated
+- **THEN** the first thread's declaration is garbage collected and activating it fails with "Desktop view declaration is unknown", while the second thread's view can still be activated
+- **Verified by:** `pnpm --dir packages/pi-sdk-driver exec tsc -p tsconfig.json && node --test --test-name-pattern "invalidating a generation releases its declarations" packages/pi-sdk-driver/test/runtime-view-host.test.mts`

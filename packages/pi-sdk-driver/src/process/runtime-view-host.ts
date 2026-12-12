@@ -39,20 +39,12 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
   observer: PiDesktopExtensionObserver;
   handlers: Record<string, RuntimeRequestHandler>;
 } {
-  const ids = new WeakMap<DesktopViewDeclaration, string>();
-  const declarations = new Map<string, DesktopViewDeclaration>();
+  const generations = new Map<
+    string,
+    { readonly target: SessionRef; declarations: Map<string, DesktopViewDeclaration> }
+  >();
   const hosts = new Map<string, Promise<FacetHost>>();
   const connections = new Map<string, ConnectionEntry>();
-
-  const declarationId = (declaration: DesktopViewDeclaration): string => {
-    let id = ids.get(declaration);
-    if (!id) {
-      id = randomUUID();
-      ids.set(declaration, id);
-    }
-    declarations.set(id, declaration);
-    return id;
-  };
 
   const hostKeyOf = (generation: string, id: string): string => `${generation}:${id}`;
 
@@ -74,14 +66,39 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
     );
   };
 
+  const releaseGeneration = (generation: string): void => {
+    generations.delete(generation);
+    void disposeGeneration(generation).catch(() => undefined);
+  };
+
   const observer: PiDesktopExtensionObserver = {
     async onChanged(runtime) {
+      for (const [generation, entry] of [...generations]) {
+        if (
+          generation !== runtime.generation &&
+          entry.target.workspaceId === runtime.target.workspaceId &&
+          entry.target.sessionId === runtime.target.sessionId
+        ) {
+          releaseGeneration(generation);
+        }
+      }
+      const previous = generations.get(runtime.generation)?.declarations;
+      const previousIds = new Map([...(previous ?? [])].map(([id, declaration]) => [declaration, id]));
+      const current = new Map<string, DesktopViewDeclaration>();
+      for (const declaration of runtime.declarations) {
+        current.set(previousIds.get(declaration) ?? randomUUID(), declaration);
+      }
+      const wireIds = new Map([...current].map(([id, declaration]) => [declaration, id]));
+      for (const id of previous?.keys() ?? []) {
+        if (!current.has(id)) void disposeHost(hostKeyOf(runtime.generation, id)).catch(() => undefined);
+      }
+      generations.set(runtime.generation, { target: runtime.target, declarations: current });
       const payload: WireDesktopExtensionRuntime = {
         target: runtime.target,
         generation: runtime.generation,
         extensions: runtime.extensions.map(({ resolvedPath }) => ({ resolvedPath })),
         declarations: runtime.declarations.map((declaration) => ({
-          declarationId: declarationId(declaration),
+          declarationId: wireIds.get(declaration)!,
           id: declaration.id,
           title: declaration.title,
           source: declaration.source,
@@ -95,14 +112,14 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
     },
     async onInvalidated({ target, generation }) {
       // A stalled backend must not hold back the invalidation: revoke first, clean up after.
-      void disposeGeneration(generation).catch(() => undefined);
+      releaseGeneration(generation);
       await services.callMain("views.invalidated", [target, generation]);
     },
   };
 
   const handlers: Record<string, RuntimeRequestHandler> = {
     "views.activate": async ([, generation, id]) => {
-      const declaration = declarations.get(id as string);
+      const declaration = generations.get(generation as string)?.declarations.get(id as string);
       if (!declaration) throw new Error("Desktop view declaration is unknown");
       const key = hostKeyOf(generation as string, id as string);
       if (!hosts.has(key)) {
@@ -124,8 +141,9 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
     },
     "views.connect": async ([connectionId, generation, id]) => {
       const key = hostKeyOf(generation as string, id as string);
-      const host = await hosts.get(key);
-      if (!host) throw new Error("Desktop view backend is unavailable");
+      const pending = hosts.get(key);
+      const host = await pending;
+      if (!host || hosts.get(key) !== pending) throw new Error("Desktop view backend is unavailable");
       const transport = createChordServerConnection({
         provider: host.services,
         send: (message) => services.notifyMain("views.message", [connectionId, message]),
