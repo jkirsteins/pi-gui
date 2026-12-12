@@ -41,6 +41,7 @@ export function ChatHeaderActions({
         className="chat-header__menu-wrap"
         ref={threadMenu.openMenu?.surface === "header" ? threadMenu.menuWrapRef : undefined}
       >
+        <ActionPendingIndicator statuses={actionStatuses} showLabel />
         <button
           aria-haspopup="menu"
           aria-expanded={threadMenu.openMenu?.surface === "header"}
@@ -53,7 +54,6 @@ export function ChatHeaderActions({
         >
           …
         </button>
-        <ActionPendingIndicator statuses={actionStatuses} />
         {threadMenu.openMenu?.surface === "header" && actions ? (
           <ThreadActionsMenu actions={actions} className="chat-header__menu" />
         ) : null}

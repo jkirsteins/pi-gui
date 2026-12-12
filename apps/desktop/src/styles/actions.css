@@ -16,6 +16,43 @@
   animation: action-indicator-spin 0.8s linear infinite;
 }
 
+.action-indicator--labelled {
+  width: auto;
+  height: auto;
+  min-width: 0;
+  gap: 4px;
+}
+
+.action-indicator--labelled .action-indicator__spinner {
+  flex: none;
+}
+
+.action-indicator__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-soft);
+}
+
+.session-row__trailing .action-indicator__label {
+  max-width: 112px;
+}
+
+.workspace-row:has(.action-indicator--labelled) {
+  grid-template-columns: minmax(48px, 1fr) minmax(0, auto);
+}
+
+.workspace-row__actions {
+  min-width: 0;
+}
+
+.workspace-row__actions .action-indicator--labelled {
+  flex: 0 1 auto;
+}
+
 @keyframes action-indicator-spin {
   to {
     transform: rotate(360deg);

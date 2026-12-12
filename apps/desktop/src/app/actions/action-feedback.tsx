@@ -7,8 +7,10 @@ export function isActionBusy(statuses: readonly ActionStatus[]): boolean {
 
 export function ActionPendingIndicator({
   statuses,
+  showLabel = false,
 }: {
   readonly statuses: readonly ActionStatus[];
+  readonly showLabel?: boolean;
 }) {
   return (
     <>
@@ -16,12 +18,19 @@ export function ActionPendingIndicator({
         status.phase === "pending" && status.indicatorVisible ? (
           <span
             key={status.key}
-            className="action-indicator"
+            className={
+              showLabel ? "action-indicator action-indicator--labelled" : "action-indicator"
+            }
             role="status"
             aria-label={status.label}
             title={status.label}
           >
             <span className="action-indicator__spinner" aria-hidden="true" />
+            {showLabel ? (
+              <span className="action-indicator__label" aria-hidden="true">
+                {status.label}
+              </span>
+            ) : null}
           </span>
         ) : null,
       )}

@@ -1170,7 +1170,7 @@ function WorkspaceFolderContent(
           ) : null}
         </button>
         <span className="workspace-row__actions">
-          <ActionPendingIndicator statuses={folderStatuses} />
+          <ActionPendingIndicator statuses={folderStatuses} showLabel />
           {onNewThread && workspace.kind === "primary" ? (
             <RunMenuButton workspace={workspace} />
           ) : null}
@@ -2126,7 +2126,9 @@ const ThreadSessionRow = memo(
                 <RelativeTime value={sessionLastInteractedAt(thread.session)} />
               </span>
             )}
-            {showActionFeedback ? <ActionPendingIndicator statuses={actionStatuses} /> : null}
+            {showActionFeedback ? (
+              <ActionPendingIndicator statuses={actionStatuses} showLabel />
+            ) : null}
             <span className="session-row__action-cluster">
               {!archived ? (
                 <button
