@@ -1,3 +1,13 @@
+Head: 40a66c195ef959f99e67b3063473af36aa46e886
+Fix round 1 reviewed at: 0f164b39f5fe96aaa7f34a9153d085c2002bb98e
+
+- [x] BLOCKING: apps/desktop/tests/unit/lag-compare.spec.ts:21 The CLI scenario bypasses the specified package command and misses its non-Markdown stdout. Reproduced with `pnpm --dir apps/desktop run lag-compare -- "$PWD/apps/desktop/tests/fixtures/lag-probe/runs" "$PWD/apps/desktop/tests/fixtures/lag-compare/after" | diff -u apps/desktop/tests/fixtures/lag-compare/compare.expected.md -`: exit 1, with four extra lines before the heading, including the pnpm banner and command. With `pnpm --silent` the same diff exits 0. Check the actual documented command and make its stdout match the scenario. -- Fixed: The approved command and README use `pnpm --silent` for stdout. The revised test runs pnpm itself; its stdout, file output, one-input and three-input assertions passed.
+- [x] BLOCKING: apps/desktop/tests/unit/lag-compare.spec.ts:29 The per-tag scenario cannot distinguish p95 from max: every fixture row has identical values for the two columns. Reproduced with `JITI_FS_CACHE=0 node --input-type=module`: replaced `cell(b.p95, a.p95)` with `cell(b.max, a.max)` in memory and asserted equality with the exact fixture output. It still matched byte for byte (exit 0), so even the full scenario check accepts max in both columns. -- Fixed: The `render:sidebar` row now pins p95 at 60 and max at 100. The real test assertions passed on the fix and rejected the in-memory p95-to-max mutation.
+- [x] BLOCKING: apps/desktop/electron/diagnostics/lag-compare.ts:84 A recording tag containing `|` splits the Markdown cell, shifting the status and measures and dropping the last measure. Reproduced with `JITI_FS_CACHE=0 node --input-type=module`: gave the existing after run one tag named `A|B` in memory and parsed the comparison with Marked. The row had `A` in Tag, `B` in Status, `new` in Count, and no max value in the Max column (exit 0 for the reproduction assertions). -- Fixed: Marked preserved the tag and interaction labels and all columns. The exact test assertions passed on the fix and independently rejected removal of the tag escape and the interaction key escape.
+- [ ] NOTE: apps/desktop/tests/unit/lag-compare.spec.ts:47 The noisy scenario proves all four side labels with busy workload metadata, but it does not exercise a busy `load` record or a busy run after the first run. The implementation uses the existing record-or-metadata predicate and checks all runs.
+
+Prior review log (unrelated change):
+
 Head: 3ada701f941157e7ebab464b67fa518c82c28eca
 Fix round 1 reviewed at: 8500f9d0a01ba19f6fb22d7fcc3bd92c1904a438
 Fix round 2 reviewed at: c1f9cfff6a8eb98d5ae1b60a659b55efffba01ab
