@@ -30,6 +30,8 @@ export interface StateActionRequest {
   readonly optimistic?: OptimisticPatch;
   /** A start while one is pending replaces it instead of being skipped. */
   readonly replacePending?: boolean;
+  /** Which of several controls sharing the key started it; kept on its pending and failed status. */
+  readonly origin?: string;
 }
 
 export type RunStateAction = (request: StateActionRequest) => Promise<ActionOutcome>;
@@ -45,8 +47,8 @@ export function createStateActionRunner(
   deps: StateActionDeps,
   tracker: ActionTracker = desktopActionTracker,
 ): RunStateAction {
-  return async ({ key, label, run, optimistic, replacePending }) => {
-    const ticket = tracker.begin(key, label, { replacePending });
+  return async ({ key, label, run, optimistic, replacePending, origin }) => {
+    const ticket = tracker.begin(key, label, { replacePending, origin });
     if (!ticket) {
       return { kind: "skipped" };
     }

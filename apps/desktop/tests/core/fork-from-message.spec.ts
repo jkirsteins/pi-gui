@@ -1,13 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcReplies,
+  releaseMainIpc,
   seedAgentDir,
   seedForkSessionFixture,
   selectSession,
+  slowMainIpc,
+  waitForMainIpcCalls,
+  waitForTimelineLayout,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 
@@ -78,6 +84,62 @@ test("forks a thread from an assistant response into a new sidebar session", asy
     await expect(transcript).toContainText("Second fork answer");
     // Everything after the fork point is dropped.
     await expect(transcript).not.toContainText("Third fork question");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a held fork shows progress at once and a failure keeps the dialog open with its error", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace("fork-held-workspace");
+  await seedAgentDir(agentDir);
+  await seedForkSessionFixture(agentDir, workspacePath);
+
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await selectSession(window, "Fork fixture session");
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript).toContainText("Third fork question");
+    await waitForTimelineLayout(window);
+
+    const secondAnswer = transcript.locator(".timeline-item--assistant", {
+      hasText: "Second fork answer",
+    });
+    await secondAnswer.hover();
+    await secondAnswer.getByTestId("fork-from-message").click();
+    const forkModal = window.getByTestId("fork-modal");
+    await expect(forkModal).toBeVisible();
+
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.forkThread],
+      hold: true,
+      failWith: "forced fork failure",
+    });
+    const rows = window.locator(".session-row");
+    const rowsBefore = await rows.count();
+    const confirm = window.getByTestId("fork-modal-confirm");
+    await confirm.click();
+
+    await waitForMainIpcCalls(harness, desktopIpc.forkThread, 1);
+    await expect(confirm).toBeDisabled();
+    await expect(confirm).toContainText("Forking");
+    expect(await readMainIpcReplies(harness, desktopIpc.forkThread)).toBe(0);
+
+    await releaseMainIpc(harness, desktopIpc.forkThread);
+    await expect(forkModal).toBeVisible();
+    const error = window.getByTestId("fork-modal-error");
+    await expect(error).toContainText("forced fork failure");
+    await expect(error).not.toContainText("Error invoking remote method");
+    await expect(confirm).toBeEnabled();
+    await expect(rows).toHaveCount(rowsBefore);
   } finally {
     await harness.close();
   }

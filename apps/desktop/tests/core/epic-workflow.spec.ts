@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState } from "../../contracts/desktop-state";
+import { desktopIpc } from "../../contracts/ipc";
 import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
 import {
   startThreadFromSurface,
@@ -13,7 +14,10 @@ import {
   emitTestSessionEvent,
   getDesktopState,
   getSelectedTranscript,
-  waitForTimelineLayout,
+  readMainIpcReplies,
+  releaseMainIpc,
+  slowMainIpc,
+  waitForMainIpcCalls,
   runOrchestrationRuntimeTool,
   writeProjectExtension,
   type DesktopHarness,
@@ -95,6 +99,43 @@ export default function mixedCards(pi) {
  * A git project with OpenSpec, a bare `origin` and a backlog with the epic TASK-1, and a model
  * that calls `propose_epic_plan` when asked to run the epic as a workflow.
  */
+/**
+ * The lifecycle registers the project's `backlog mcp start` server in every thread. The stand-in
+ * CLI cannot run it, so under load the "MCP servers need attention" card can appear before the
+ * first send and block it. `mcp start` here answers like an MCP server with no tools; every other
+ * call goes to the stand-in unchanged.
+ */
+async function makeBacklogMcpHealthy(fakeBinDir: string): Promise<void> {
+  const cli = join(fakeBinDir, "backlog");
+  const real = join(fakeBinDir, "backlog-cli");
+  await rename(cli, real);
+  const server = `
+const readline = require("node:readline");
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const request = JSON.parse(line);
+  if (request.id === undefined) return;
+  if (request.method === "initialize") {
+    send({
+      id: request.id,
+      result: {
+        protocolVersion: request.params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: "fake-backlog", version: "0" },
+      },
+    });
+  } else if (request.method === "tools/list") send({ id: request.id, result: { tools: [] } });
+  else send({ id: request.id, result: {} });
+});
+`;
+  await writeFile(`${cli}.mcp.js`, server);
+  await writeFile(
+    cli,
+    `#!/bin/sh\nif [ "$1 $2" = "mcp start" ]; then exec node "$0.mcp.js"; fi\nexec "${real}" "$@"\n`,
+    { mode: 0o755 },
+  );
+}
+
 async function setup(
   options: {
     readonly noEdges?: boolean;
@@ -228,6 +269,7 @@ async function setup(
     return { text: "Noted." };
   });
   await seedScriptedModelAgentDir(fixture.userDataDir, server.baseUrl);
+  await makeBacklogMcpHealthy(fixture.fakeBinDir);
   const launched = await launchBacklogFixture(fixture, {
     repositories: [project],
     notificationLogPath: options.notificationLogPath,
@@ -237,22 +279,8 @@ async function setup(
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-// The fake backlog cannot serve `backlog mcp start`, so the app asks to skip that MCP server. Remove with TASK-358.
-async function skipMcpCard(window: Page): Promise<void> {
-  const backlog = window
-    .getByTestId("transcript")
-    .locator('[data-testid="mcp-card-row"][data-server-name="backlog"]');
-  const skip = backlog.getByRole("button", { name: "Skip", exact: true });
-  await expect(skip).toBeEnabled();
-  await waitForTimelineLayout(window);
-  await skip.click();
-  await expect(backlog).toHaveAttribute("data-state", "skipped");
-  await expect(window.getByTestId("composer-mcp-blocked")).toHaveCount(0);
-}
-
 async function approveWorkflow(window: Page): Promise<SessionRef> {
   await createNamedThread(window, "Epic workflow");
-  await skipMcpCard(window);
   const composer = window.getByTestId("composer");
   await composer.fill("Run TASK-1 as a workflow");
   await composer.press("Enter");
@@ -301,7 +329,6 @@ test("the plan card makes the thread a workflow thread", async () => {
   const s = await setup();
   try {
     await createNamedThread(s.window, "Epic workflow");
-    await skipMcpCard(s.window);
     const composer = s.window.getByTestId("composer");
     await composer.fill("Run TASK-1 as a workflow");
     await composer.press("Enter");
@@ -525,6 +552,77 @@ test("one click approves every listed design and nothing else", async () => {
     await expect.poll(async () => (await dialogs("TASK-1.3"))?.length ?? 0).toBe(0);
     await expect(s.window.getByTestId("workflow-designs")).toHaveCount(0);
     expect((await dialogs("TASK-1.4"))?.map((dialog) => dialog.title)).toEqual(["Merge it?"]);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("held design approvals show progress at once and a failure shows under the button", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ noEdges: true, askCards: true });
+  try {
+    await approveWorkflow(s.window);
+    const dialogCount = async (taskId: string) => {
+      const state = await getDesktopState(s.window);
+      const lead = leadOf(state, taskId);
+      if (!lead) return 0;
+      return (
+        state.sessionExtensionUiBySession[`${lead.workspaceId}:${lead.sessionId}`]?.pendingDialogs
+          ?.length ?? 0
+      );
+    };
+    for (const taskId of ["TASK-1.2", "TASK-1.3", "TASK-1.4"])
+      await expect.poll(() => dialogCount(taskId)).toBe(1);
+
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    const designs = s.window.getByTestId("workflow-designs");
+    await expect(designs.locator(".workflow-board__design strong")).toHaveText(["A", "B"]);
+
+    await slowMainIpc(s.harness, {
+      channels: [desktopIpc.respondToHostUiRequest],
+      hold: true,
+      failWith: "forced approval failure",
+    });
+    const approve = designs.getByRole("button", { name: "Approve 2 designs" });
+    await approve.click();
+
+    await waitForMainIpcCalls(s.harness, desktopIpc.respondToHostUiRequest, 1);
+    await expect(approve).toBeDisabled();
+    await expect(approve).toHaveAttribute("aria-busy", "true");
+    await expect(designs.getByRole("status", { name: "Approving..." }).first()).toBeVisible();
+    expect(await readMainIpcReplies(s.harness, desktopIpc.respondToHostUiRequest)).toBe(0);
+
+    await releaseMainIpc(s.harness, desktopIpc.respondToHostUiRequest);
+    await expect(designs.getByRole("alert").first()).toContainText("forced approval failure");
+    await expect(designs.locator(".workflow-board__design strong")).toHaveText(["A", "B"]);
+
+    // A held success: main removes the cards at once, and the status stays until main answers.
+    await slowMainIpc(s.harness, {
+      channels: [desktopIpc.respondToHostUiRequest],
+      holdReply: true,
+    });
+    await approve.click();
+    await waitForMainIpcCalls(s.harness, desktopIpc.respondToHostUiRequest, 4);
+    for (const taskId of ["TASK-1.2", "TASK-1.3"])
+      await expect.poll(() => dialogCount(taskId)).toBe(0);
+    expect(await readMainIpcReplies(s.harness, desktopIpc.respondToHostUiRequest)).toBe(2);
+    await expect(designs.getByRole("status", { name: "Approving..." }).first()).toBeVisible();
+
+    // Leaving the thread unmounts the board; coming back must show the answers still held.
+    await row(s.window, "TASK-1.4").click();
+    await expect(s.window.getByTestId("workflow-board")).toHaveCount(0);
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    await expect(s.window.getByTestId("workflow-board")).toBeVisible();
+    expect(await readMainIpcReplies(s.harness, desktopIpc.respondToHostUiRequest)).toBe(2);
+    await expect(
+      s.window
+        .getByTestId("workflow-designs")
+        .getByRole("status", { name: "Approving..." })
+        .first(),
+    ).toBeVisible();
+    await releaseMainIpc(s.harness, desktopIpc.respondToHostUiRequest);
+    await expect(s.window.getByTestId("workflow-designs")).toHaveCount(0);
   } finally {
     await s.harness.close();
     await s.server.close();

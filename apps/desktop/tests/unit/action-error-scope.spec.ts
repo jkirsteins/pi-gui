@@ -70,3 +70,29 @@ test("an error outside any request is not reported on a request", async () => {
 
   expect(answer.actionError).toBeUndefined();
 });
+
+test("an error belongs to the window whose open request recorded it", async () => {
+  const state = createEmptyDesktopAppState();
+  let ownerInside: number | undefined;
+  let ownerLate: number | undefined = -1;
+  let resolveLate!: () => void;
+  const late = new Promise<void>((resolve) => {
+    resolveLate = resolve;
+  });
+
+  const answer = await withActionErrorScope(async () => {
+    ownerInside = recordActionError("inside");
+    setTimeout(() => {
+      ownerLate = recordActionError("late");
+      resolveLate();
+    }, 10);
+    return state;
+  }, 7);
+  await late;
+  const ownerOutside = recordActionError("outside");
+
+  expect(ownerInside).toBe(7);
+  expect(ownerLate).toBeUndefined();
+  expect(ownerOutside).toBeUndefined();
+  expect(answer.actionError).toBe("inside");
+});

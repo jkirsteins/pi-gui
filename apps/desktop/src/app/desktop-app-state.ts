@@ -663,20 +663,3 @@ export function applySnapshotIfNewer(
   const answer = withoutActionError(incoming);
   setSnapshot((current) => (current && answer.revision < current.revision ? current : answer));
 }
-
-export function updateSnapshot(
-  setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
-  action: () => Promise<DesktopAppState>,
-) {
-  return action()
-    .then((state) => {
-      applySnapshotIfNewer(setSnapshot, state);
-      return state;
-    })
-    .catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      setSnapshot((current) => (current ? { ...current, lastError: message } : current));
-      // Keep the rejection so callers do not run success-only actions such as clearing drafts.
-      throw error;
-    });
-}
