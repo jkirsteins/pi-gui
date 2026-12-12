@@ -47,7 +47,7 @@ export interface QueuedComposerEditState {
 export interface SessionError {
   readonly message: string;
   /** The window whose request recorded the error while it ran; only that window shows it inline. */
-  readonly ownerWindowId?: number;
+  readonly ownerRendererId?: number;
 }
 
 export class SessionStateMap {

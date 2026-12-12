@@ -305,12 +305,12 @@ export function registerDesktopIpc({
   const run = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
     withActionErrorScope(
       () => windows.runStateAction(senderWindow(windows, event), action),
-      event.sender.id,
+      windows.rendererId(event.sender),
     );
   const immediate = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
     withActionErrorScope(
       () => windows.runImmediateStateAction(senderWindow(windows, event), action),
-      event.sender.id,
+      windows.rendererId(event.sender),
     );
   const requireWorkspacePath = (event: IpcMainInvokeEvent, rawWorkspaceId: unknown): string => {
     windows.windowForSender(event.sender);
@@ -378,7 +378,10 @@ export function registerDesktopIpc({
     capabilities.relaunchApplication();
   });
   ipcMain.handle(desktopIpc.stateRequest, (event) =>
-    owners.state.getStateForView(windows.viewForSender(event.sender)),
+    owners.state.getStateForView(
+      windows.viewForSender(event.sender),
+      windows.rendererId(event.sender),
+    ),
   );
   ipcMain.handle(desktopIpc.selectedTranscriptRequest, (event) =>
     owners.state.getSelectedTranscriptForView(windows.viewForSender(event.sender)),
@@ -399,7 +402,7 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.pickWorkspace, (event) =>
     withActionErrorScope(
       () => capabilities.pickWorkspace(senderWindow(windows, event)),
-      event.sender.id,
+      windows.rendererId(event.sender),
     ),
   );
   ipcMain.handle(desktopIpc.selectWorkspace, (event, rawWorkspaceId: unknown) =>
@@ -1060,7 +1063,10 @@ export function registerDesktopIpc({
       };
     },
     async ({ target, draft }, { event, window }) => {
-      const state = await owners.state.getStateForView(windows.viewForWindow(window));
+      const state = await owners.state.getStateForView(
+        windows.viewForWindow(window),
+        windows.rendererId(window.webContents),
+      );
       if (
         !state.workspaces.some(
           (workspace) =>
@@ -1093,7 +1099,10 @@ export function registerDesktopIpc({
       const stamp = expectOptionalComposerSendStamp(rawStamp);
       return run(event, () =>
         composerSendOrder.sentBeforeSend(event.sender, stamp, sessionKey(target))
-          ? owners.state.getStateForView(windows.viewForSender(event.sender))
+          ? owners.state.getStateForView(
+              windows.viewForSender(event.sender),
+              windows.rendererId(event.sender),
+            )
           : windows.withComposerDraftPersistOrigin(event.sender, () =>
               owners.conversation.updateComposerDraft(
                 target,

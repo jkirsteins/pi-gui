@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 
 interface ActionErrorScope {
-  readonly ownerWindowId?: number;
+  readonly ownerRendererId?: number;
   readonly errors: string[];
   open: boolean;
 }
@@ -14,14 +14,14 @@ export function recordActionError(message: string): number | undefined {
   const current = scope.getStore();
   if (!current?.open) return undefined;
   current.errors.push(message);
-  return current.ownerWindowId;
+  return current.ownerRendererId;
 }
 
 export async function withActionErrorScope(
   action: () => Promise<DesktopAppState>,
-  ownerWindowId?: number,
+  ownerRendererId?: number,
 ): Promise<DesktopAppState> {
-  const current: ActionErrorScope = { ownerWindowId, errors: [], open: true };
+  const current: ActionErrorScope = { ownerRendererId, errors: [], open: true };
   let state: DesktopAppState;
   try {
     state = await scope.run(current, action);

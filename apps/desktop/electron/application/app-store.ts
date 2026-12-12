@@ -1069,7 +1069,7 @@ export class DesktopAppStore {
   }
 
   applyView(view: DesktopAppViewState): DesktopAppState {
-    this.state = this.projectStateForView(view);
+    this.state = this.projectStateForView(view, undefined);
     return structuredClone(this.state);
   }
 
@@ -1085,9 +1085,12 @@ export class DesktopAppStore {
     return transcriptImageResponse(requestUrl, (key) => this.sessionState.transcriptCache.get(key));
   }
 
-  async getStateForView(view: DesktopAppViewState): Promise<DesktopAppState> {
+  async getStateForView(
+    view: DesktopAppViewState,
+    viewerRendererId: number | undefined,
+  ): Promise<DesktopAppState> {
     await this.initialize();
-    return this.projectStateForView(view);
+    return this.projectStateForView(view, viewerRendererId);
   }
 
   async getSelectedTranscript(): Promise<SelectedTranscriptRecord | null> {
@@ -1114,9 +1117,9 @@ export class DesktopAppStore {
 
   projectStateForView(
     view: DesktopAppViewState,
+    viewerRendererId: number | undefined,
     state: DesktopAppState = this.state,
     previousView?: DesktopAppViewState,
-    viewerWindowId?: number,
   ): DesktopAppState {
     const selectedWorkspaceId = this.resolveViewWorkspaceId(view.selectedWorkspaceId, state);
     const selectedSessionId = this.resolveViewSessionId(
@@ -1194,7 +1197,8 @@ export class DesktopAppStore {
       ),
       lastError: sessionError?.message ?? (selectedSessionId ? undefined : state.lastError),
       lastErrorShownInline:
-        sessionError?.ownerWindowId !== undefined && sessionError.ownerWindowId === viewerWindowId
+        sessionError?.ownerRendererId !== undefined &&
+        sessionError.ownerRendererId === viewerRendererId
           ? true
           : undefined,
     };
@@ -5760,12 +5764,12 @@ export class DesktopAppStore {
 
   async withError(error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
-    const ownerWindowId = recordActionError(message);
+    const ownerRendererId = recordActionError(message);
     const sessionRef = this.selectedSessionRef();
     if (sessionRef) {
       this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), {
         message,
-        ownerWindowId,
+        ownerRendererId,
       });
     }
     this.state = {
@@ -5779,10 +5783,10 @@ export class DesktopAppStore {
 
   async withSessionError(sessionRef: SessionRef, error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
-    const ownerWindowId = recordActionError(message);
+    const ownerRendererId = recordActionError(message);
     this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), {
       message,
-      ownerWindowId,
+      ownerRendererId,
     });
     this.state = {
       ...this.state,

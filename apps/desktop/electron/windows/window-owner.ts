@@ -26,12 +26,15 @@ export interface WindowStateOwner {
   applyView(view: DesktopAppViewState): DesktopAppState;
   projectStateForView(
     view: DesktopAppViewState,
+    viewerRendererId: number | undefined,
     state: DesktopAppState,
     previousView?: DesktopAppViewState,
-    viewerWindowId?: number,
   ): DesktopAppState;
   getState(): Promise<DesktopAppState>;
-  getStateForView(view: DesktopAppViewState): Promise<DesktopAppState>;
+  getStateForView(
+    view: DesktopAppViewState,
+    viewerRendererId: number | undefined,
+  ): Promise<DesktopAppState>;
   getSelectedTranscriptForView(view: DesktopAppViewState): Promise<SelectedTranscriptRecord | null>;
   subscribe(listener: (state: DesktopAppState) => void): () => void;
   subscribeToSelectedTranscript(listener: () => void): () => void;
@@ -96,6 +99,23 @@ export class WindowOwner {
     private readonly stateOwner: WindowStateOwner,
     private readonly options: WindowOwnerOptions = {},
   ) {}
+
+  private nextRendererId = 1;
+  private readonly rendererIds = new Map<number, number>();
+
+  /** One id per loaded page: a reload or a renderer crash gives the next request a new one. */
+  rendererIdFor(webContentsId: number): number {
+    let id = this.rendererIds.get(webContentsId);
+    if (id === undefined) {
+      id = this.nextRendererId++;
+      this.rendererIds.set(webContentsId, id);
+    }
+    return id;
+  }
+
+  rendererId(contents: WebContents): number {
+    return this.rendererIdFor(contents.id);
+  }
 
   add(window: BrowserWindow, sourceView?: DesktopAppViewState): void {
     const webContentsId = window.webContents.id;
@@ -214,7 +234,10 @@ export class WindowOwner {
 
   async stateForWindow(window?: BrowserWindow | null): Promise<DesktopAppState> {
     if (window && canPublishToWindow(window)) {
-      return this.stateOwner.getStateForView(this.viewForWindow(window));
+      return this.stateOwner.getStateForView(
+        this.viewForWindow(window),
+        this.rendererIdFor(window.webContents.id),
+      );
     }
     return this.stateOwner.getState();
   }
@@ -366,7 +389,11 @@ export class WindowOwner {
   private resolveView(sourceView?: DesktopAppViewState): WindowViewState {
     const state = this.stateOwner.snapshot();
     return viewFromState(
-      this.stateOwner.projectStateForView({ ...viewFromState(state), ...sourceView }, state),
+      this.stateOwner.projectStateForView(
+        { ...viewFromState(state), ...sourceView },
+        undefined,
+        state,
+      ),
     );
   }
 
@@ -376,7 +403,12 @@ export class WindowOwner {
     view: WindowViewState = this.views.get(webContentsId) ?? viewFromState(state),
     previousView: WindowViewState | undefined = this.views.get(webContentsId),
   ): DesktopAppState {
-    const projected = this.stateOwner.projectStateForView(view, state, previousView, webContentsId);
+    const projected = this.stateOwner.projectStateForView(
+      view,
+      this.rendererIdFor(webContentsId),
+      state,
+      previousView,
+    );
     if (
       projected.composerDraftSyncSource === "persist" &&
       this.composerDraftPersistOriginWebContentsId !== undefined &&
@@ -615,7 +647,11 @@ export class WindowOwner {
 
     startPublishing();
     let recovering = false;
+    window.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+      if (isMainFrame && !isInPlace) this.rendererIds.delete(webContentsId);
+    });
     window.webContents.on("render-process-gone", () => {
+      this.rendererIds.delete(webContentsId);
       recovering = true;
       stopPublishing();
       this.schedulers.get(webContentsId)?.reset();
