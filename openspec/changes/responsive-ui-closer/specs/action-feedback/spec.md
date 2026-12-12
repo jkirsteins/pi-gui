@@ -42,7 +42,7 @@ The fork dialog's "Fork thread" button SHALL run through the action helper. The 
 
 ### Requirement: Approving designs uses the action helper
 
-The workflow board's "Approve N designs" button SHALL send each approval through the action helper. While any of them is pending, the button SHALL be disabled with `aria-busy="true"` and a status "Approving..." SHALL show next to it. A failed approval SHALL show its error as an alert under the button, inside the designs panel. The panel SHALL keep showing the progress and the error of submitted approvals until they settle, also after main has removed their cards.
+The workflow board's "Approve N designs" button SHALL send each approval through the action helper. While any of them is pending, the button SHALL be disabled with `aria-busy="true"` and a status "Approving..." SHALL show next to it. A failed approval SHALL show its error under the button, in the designs panel. The panel SHALL show submitted approvals' progress and errors until they settle, also after main removed their cards and after the user leaves the thread and comes back.
 
 #### Scenario: Held design approvals show progress at once and a failure shows under the button
 
@@ -53,6 +53,8 @@ The workflow board's "Approve N designs" button SHALL send each approval through
 - **AND** both designs are still listed
 - **WHEN** main's handler is then set to run and hold only its answer, and the user clicks "Approve 2 designs" again
 - **THEN** after main has removed both design cards from its state, and while it has answered neither of these approvals, the designs panel still shows a status named "Approving..."
+- **WHEN** the user opens another thread and then the workflow thread again, while main has still answered neither approval
+- **THEN** the designs panel shows a status named "Approving..." again
 - **WHEN** the answers are released
 - **THEN** the designs panel is gone
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "held design approvals show progress at once and a failure shows under the button"`

@@ -1,5 +1,5 @@
-import { resolve } from "node:path";
 import ts from "typescript";
+import { resolve } from "node:path";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,25 +62,27 @@ export function actionHelperBypasses(root) {
       s.name.text === "StateActionRequest",
   );
   if (!requestDecl) throw new Error(`StateActionRequest not found in ${HELPER_FILE}`);
+  // Every key a key expression can take, or undefined when one of them is not a literal.
   const literalKeys = (expression) => {
     const type = checker.getTypeAtLocation(expression);
-    return (type.isUnion() ? type.types : [type]).flatMap((t) =>
-      t.isStringLiteral() || t.isNumberLiteral() ? [String(t.value)] : [],
-    );
+    const parts = type.isUnion() ? type.types : [type];
+    if (!parts.every((t) => t.isStringLiteral() || t.isNumberLiteral())) return undefined;
+    return parts.map((t) => String(t.value));
   };
-  const nameText = (name) => {
+  const nameKeys = (name) => {
     if (
       ts.isIdentifier(name) ||
       ts.isStringLiteral(name) ||
       ts.isNumericLiteral(name) ||
       ts.isNoSubstitutionTemplateLiteral(name)
     )
-      return name.text;
-    if (ts.isComputedPropertyName(name)) {
-      const keys = literalKeys(name.expression);
-      return keys.length === 1 ? keys[0] : undefined;
-    }
-    return undefined;
+      return [name.text];
+    if (ts.isComputedPropertyName(name)) return literalKeys(name.expression);
+    return [];
+  };
+  const nameText = (name) => {
+    const keys = nameKeys(name);
+    return keys?.length === 1 ? keys[0] : undefined;
   };
   const isRequestLiteral = (literal) => {
     const type = checker.getContextualType(literal);
@@ -114,31 +116,46 @@ export function actionHelperBypasses(root) {
     }
     return false;
   };
-  const propertiesOf = (receiver, keys) => {
-    const type = checker.getNonNullableType(checker.getTypeAtLocation(receiver));
-    return keys.flatMap((key) => {
-      const p = checker.getPropertyOfType(checker.getApparentType(type), key);
-      return p ? [p] : [];
-    });
+  // The state methods the keys name on a value of this type; with unresolved keys, all of them.
+  const stateMethodsNamed = (type, keys) => {
+    const target = checker.getApparentType(checker.getNonNullableType(type));
+    const props =
+      keys === undefined
+        ? checker.getPropertiesOfType(target)
+        : keys.flatMap((key) => {
+            const p = checker.getPropertyOfType(target, key);
+            return p ? [p] : [];
+          });
+    return props.flatMap((p) =>
+      (p.declarations ?? []).flatMap((d) => (stateMembers.has(d) ? [stateMembers.get(d)] : [])),
+    );
   };
-  const usedSymbols = (node) => {
-    if (ts.isPropertyAccessExpression(node)) return [checker.getSymbolAtLocation(node.name)];
+  const usedMethods = (node) => {
+    if (ts.isPropertyAccessExpression(node))
+      return ts.isPrivateIdentifier(node.name)
+        ? []
+        : stateMethodsNamed(checker.getTypeAtLocation(node.expression), [node.name.text]);
     if (ts.isElementAccessExpression(node))
-      return propertiesOf(node.expression, literalKeys(node.argumentExpression));
+      return stateMethodsNamed(
+        checker.getTypeAtLocation(node.expression),
+        literalKeys(node.argumentExpression),
+      );
     if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-      const name = node.propertyName ?? node.name;
-      if (ts.isComputedPropertyName(name))
-        return propertiesOf(node.parent, literalKeys(name.expression));
-      return [checker.getSymbolAtLocation(name)];
+      if (node.dotDotDotToken) return [];
+      return stateMethodsNamed(
+        checker.getTypeAtLocation(node.parent),
+        nameKeys(node.propertyName ?? node.name),
+      );
     }
-    if (ts.isShorthandPropertyAssignment(node) || ts.isPropertyAssignment(node)) {
-      const literal = node.parent;
-      if (!ts.isObjectLiteralExpression(literal) || !isAssignmentPattern(literal)) return [];
-      const name = ts.isShorthandPropertyAssignment(node) ? node.name : node.name;
-      if (ts.isIdentifier(name)) return [checker.getPropertySymbolOfDestructuringAssignment(name)];
-      if (ts.isComputedPropertyName(name)) return [];
-      return [];
-    }
+    if (
+      (ts.isShorthandPropertyAssignment(node) || ts.isPropertyAssignment(node)) &&
+      ts.isObjectLiteralExpression(node.parent) &&
+      isAssignmentPattern(node.parent)
+    )
+      return stateMethodsNamed(
+        checker.getTypeOfAssignmentPattern(node.parent),
+        nameKeys(node.name),
+      );
     return [];
   };
   const isAssignmentPattern = (literal) => {
@@ -164,6 +181,14 @@ export function actionHelperBypasses(root) {
     if (!rel.startsWith("apps/desktop/src/")) continue;
     const scanUses = !rel.startsWith(HELPER_DIR);
     const visit = (node) => {
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const argument = node.arguments[0];
+        if (!argument || !ts.isStringLiteralLike(argument)) {
+          throw new Error(
+            `${rel}:${sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1}: a dynamic import needs a string literal, so the guard can resolve it`,
+          );
+        }
+      }
       const specifier =
         ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
           ? node.moduleSpecifier
@@ -171,7 +196,10 @@ export function actionHelperBypasses(root) {
             ? node.arguments[0]
             : ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
               ? node.argument.literal
-              : undefined;
+              : ts.isImportEqualsDeclaration(node) &&
+                  ts.isExternalModuleReference(node.moduleReference)
+                ? node.moduleReference.expression
+                : undefined;
       if (
         specifier &&
         ts.isStringLiteralLike(specifier) &&
@@ -182,18 +210,18 @@ export function actionHelperBypasses(root) {
         );
       }
       if (scanUses) {
-        const declaration = usedSymbols(node)
-          .flatMap((s) => s?.declarations ?? [])
-          .find((d) => stateMembers.has(d));
-        const method = declaration && stateMembers.get(declaration);
-        if (
-          method &&
-          method !== "getState" &&
-          !(method === "updateComposerDraft" && rel === DRAFT_SYNC_FILE) &&
-          !inRunPosition(node)
-        ) {
+        const methods = [
+          ...new Set(
+            usedMethods(node).filter(
+              (method) =>
+                method !== "getState" &&
+                !(method === "updateComposerDraft" && rel === DRAFT_SYNC_FILE),
+            ),
+          ),
+        ].sort();
+        if (methods.length > 0 && !inRunPosition(node)) {
           errors.push(
-            `${rel}:${sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${method}`,
+            `${rel}:${sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${methods.join("|")}`,
           );
         }
       }

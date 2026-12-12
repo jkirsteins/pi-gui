@@ -356,3 +356,67 @@ Fix: change `multi-window.spec.ts` `a send error shows inline in the sending win
 Checked: the new fork test hovers and clicks inside the transcript right after `selectSession`, with no `waitForTimelineLayout`, which `apps/desktop/tests/AGENTS.md` requires. True.
 
 Fix (test only): add `await waitForTimelineLayout(window)` after the transcript contains "Third fork question" and before the hover, and import it.
+
+## Review fix round 2
+
+Second review at `bc41733f`. Probes ran in `/tmp/t204r2`. `probe.mjs` runs 21 fixture cases (each checked to have zero TypeScript diagnostics) against a guard module. `current.mjs` is the committed guard, and `fixed2.mjs` is the reworked guard below. All four findings are accepted.
+
+### Findings 1, 2, 3: one rule for the whole class of names
+
+Checked: on `current.mjs` the probe misses `api[cond ? "getState" : "archive"]()` (finding 1), `({ "archive": out } = api)` and `({ [key]: out } = api)` (finding 2), and `import(missing)` with `const missing = "./missing"` (finding 3). It also misses four cases nobody reported, from the same root cause: a `keyof PiDesktopApi` key, a quoted key in a declaration (`const { "archive": b } = api`), and shorthand destructuring in a declaration or a parameter (`({ archive }: PiDesktopApi) => archive()`). For a shorthand binding, `getSymbolAtLocation` returns the local variable, not the property.
+
+The cause is that each syntax form found its property its own way, and each way had gaps. The new rule resolves every form the same way: take the type the name is read from, take every key the name can be, and look each key up on that type. The rule and the boundary:
+
+- **Where a name is read from.** For a property access or element access: the type of the object expression. For a declaration or parameter pattern `{ ... }`: `checker.getTypeAtLocation(pattern)`. For an assignment pattern `{ ... } = x` (also nested, and in `for ... of`): `checker.getTypeOfAssignmentPattern(literal)`. A rest element (`...rest`) is not a use; the rest value is checked where it is used (probe: `rest.archive()` and `{ ...api }.archive()` are reported).
+- **Which keys.** An identifier, string, number or template name gives its text. A computed name or element-access argument gives every member of its type's union. When any member is not a string or number literal, the key is unresolved, and it counts as every property of the type.
+- **Which methods.** Look up each key with `getPropertyOfType` on the apparent, non-null type. Collect every state method among the found properties' declarations. Drop the exempt ones (`getState`; `updateComposerDraft` in `use-composer-draft-sync.ts`). Report the use when any method is left, naming all of them (sorted, joined with `|`) unless it is in run position. This settles finding 1: an exempt member can no longer hide another member.
+- **Dynamic imports.** A dynamic `import()` whose argument is not a string literal stops the guard with `"<file>:<line>: a dynamic import needs a string literal, so the guard can resolve it"`. A string literal is then resolved as before. `import x = require("...")` is resolved too. The guard no longer tries to evaluate expressions; it refuses what it cannot resolve. The real renderer has one dynamic import, `import("shiki/wasm")`, which is a literal.
+- **Boundary (stated in the requirement).** The guard sees uses typed against the API. Values typed `any` (the typed lint rules `no-unsafe-*` already refuse them in `pnpm check`), receivers typed as a type parameter without the API's members, and reflection (`Reflect.get`, `Object.values`) are outside it.
+
+Fix: replace the name-resolution code of `scripts/check-action-helper.mjs` with `fixed2.mjs`'s version:
+
+1. `literalKeys(expression)`: the parts of `checker.getTypeAtLocation(expression)` (its union members, or itself). When every part is a string or number literal, return their values as strings. Otherwise return `undefined`.
+2. `nameKeys(name)`: `[name.text]` for an `Identifier`, `StringLiteral`, `NumericLiteral` or `NoSubstitutionTemplateLiteral`; `literalKeys(name.expression)` for a `ComputedPropertyName`; `[]` otherwise. `nameText(name)` (used for `run`) returns the key when `nameKeys` gives exactly one.
+3. `stateMethodsNamed(type, keys)`: `target = checker.getApparentType(checker.getNonNullableType(type))`. The properties are `checker.getPropertiesOfType(target)` when `keys` is `undefined`, otherwise `getPropertyOfType(target, key)` for each key. Return the state method names of all their declarations.
+4. `usedMethods(node)`:
+   - `PropertyAccessExpression` (not a private name): `stateMethodsNamed(type of node.expression, [node.name.text])`.
+   - `ElementAccessExpression`: `stateMethodsNamed(type of node.expression, literalKeys(node.argumentExpression))`.
+   - `BindingElement` in an `ObjectBindingPattern`, without `...`: `stateMethodsNamed(checker.getTypeAtLocation(node.parent), nameKeys(node.propertyName ?? node.name))`.
+   - `ShorthandPropertyAssignment` or `PropertyAssignment` whose parent literal passes `isAssignmentPattern`: `stateMethodsNamed(checker.getTypeOfAssignmentPattern(node.parent), nameKeys(node.name))`.
+   - Anything else: `[]`.
+5. In the visitor: remove the exempt names from `usedMethods(node)`, dedupe and sort. Report `"<file>:<line>: <names joined by |>"` when any name is left and `!inRunPosition(node)`.
+6. Before the specifier check, a dynamic `import()` with a missing or non-string-literal argument throws the message above. Add `ImportEqualsDeclaration` with an `ExternalModuleReference` to the specifier sources.
+7. Remove `propertiesOf` and `usedSymbols`; they are replaced.
+
+Result: `node /tmp/t204r2/probe.mjs /tmp/t204r2/fixed2.mjs` passes all 21 cases (15 reported uses, 4 legal forms with no report, 2 throws). The existing three self-tests pass with it, and the real renderer reports nothing.
+
+Self-test: append these exact lines to `SAMPLE` in `scripts/check-action-helper.test.mjs`. Each must be reported as `: archive`:
+
+```ts
+const unionKey = Math.random() > 0.5 ? "getState" : "archive"; export const BAD_union = () => api[unionKey]("u"); // BAD
+let quoted: PiDesktopApi["archive"]; ({ "archive": quoted } = api); // BAD
+const computedKey = "archive"; let computed: PiDesktopApi["archive"]; ({ [computedKey]: computed } = api); // BAD
+export const BAD_param = ({ archive }: PiDesktopApi) => archive("s"); // BAD
+const { "archive": quotedBinding } = api; // BAD
+export { quoted, computed, quotedBinding };
+```
+
+Then add a fixture run with `const lazyPath = "./sample"; export const lazy = () => import(lazyPath);` in `apps/desktop/src/features/lazy.ts` that must throw `/needs a string literal/`. The path resolves; the rule refuses the form. Checked with `/tmp/t204r2/samples.mjs`: these lines have no diagnostics, `fixed2.mjs` reports exactly them, and the lazy file throws.
+
+### Finding 4: approval feedback after the board is shown again
+
+Checked: `submitted` is `useState` in `WorkflowBoard`. A thread switch unmounts the board. When it mounts again, the removed cards are not in `approvals`, so their keys are not watched and the panel does not render. The tracker (`desktopActionTracker` in `use-desktop-actions.ts`) is module state and still holds the pending and failed statuses. It also already stores an `origin` on them (`tracker.begin(key, label, { origin })`, used by `runAction`). So the tracker is the right home, and the board needs no state of its own.
+
+Fix:
+- `apps/desktop/src/app/actions/use-desktop-actions.ts`: add `readonly origin?: string;` to `StateActionRequest`, with the same comment as `runAction`'s `origin`. In `createStateActionRunner`, call `tracker.begin(key, label, { replacePending, origin })`.
+- `apps/desktop/src/app/actions/action-keys.ts`: `export const DESIGN_APPROVAL_ORIGIN = "design-approval";`.
+- `workflow-board.tsx` `WorkflowPane`: add `origin: DESIGN_APPROVAL_ORIGIN` to each approval request.
+- `workflow-board.tsx` `WorkflowBoard`: delete `submitted` and `setSubmitted`, and make the button's `onClick` call only `onApproveDesigns(approvals)`. Then:
+  - `const listedKeys = new Set(approvals.map(approvalKey));`
+  - `const leadPrefixes = workflow.nodes.flatMap((node) => node.lead ? [hostUiResponseKey(node.lead.workspaceId, node.lead.sessionId, "")] : []);`
+  - `const activeKeys = useActiveActionKeys();`
+  - `const watchedKeys = [...new Set([...listedKeys, ...[...activeKeys].filter((key) => leadPrefixes.some((prefix) => key.startsWith(prefix)))])];`
+  - `const approvalStatuses = useActionStatuses(watchedKeys).filter((status) => status.phase !== "idle" && (listedKeys.has(status.key) || status.origin === DESIGN_APPROVAL_ORIGIN));`
+  - The `origin` filter keeps answers to a lead's other cards, started from the lead's own thread, out of this panel. The render conditions of round 1 stay as they are.
+
+Test: in `epic-workflow.spec.ts` `held design approvals show progress at once and a failure shows under the button`, in the held-answer part, after the "Approving..." check: click the board row of `TASK-1.4` (the file's `row(window, taskId)` helper opens that lead's thread), wait for its header, click the "Epic workflow" session row as the test does at its start, wait for the board, then expect `readMainIpcReplies` still 2 and `workflow-designs` to show a status named "Approving...". Then release as before. This step fails before the fix (the reviewer's probe).
