@@ -75,10 +75,21 @@ const runBacklogCli =
       );
     });
 
+interface CountEntry {
+  readonly close: () => void;
+  readonly counts: Promise<RepositoryCounts | null>;
+}
+
+interface RepositoryCounts {
+  readonly taskCount: number;
+  readonly inProgressCount: number;
+}
+
 export class BacklogOwner {
   private readonly run: BacklogRun;
   private readonly hasBacklog: (dir: string) => boolean;
   private readonly watchers = new Map<number, { repositoryId: string; close: () => void }>();
+  private readonly countCache = new Map<string, CountEntry>();
 
   constructor(private readonly options: BacklogOwnerOptions) {
     this.run = options.run ?? runBacklogCli(options.command);
@@ -86,21 +97,20 @@ export class BacklogOwner {
   }
 
   async listRepositories(input: { readonly counts: boolean }): Promise<BacklogRepository[]> {
+    const repositories = this.options.repositories();
+    const known = new Set(repositories.map((repository) => repository.id));
+    for (const [id, entry] of this.countCache) {
+      if (known.has(id)) continue;
+      entry.close();
+      this.countCache.delete(id);
+    }
     return Promise.all(
-      this.options.repositories().map(async (repository): Promise<BacklogRepository> => {
+      repositories.map(async (repository): Promise<BacklogRepository> => {
         const base = { id: repository.id, name: repository.name };
         if (!this.hasBacklog(repository.path)) return { ...base, hasBacklog: false };
         if (!input.counts) return { ...base, hasBacklog: true };
-        const list = await this.getTasks(repository.id);
-        if (!list.ok) return { ...base, hasBacklog: true };
-        return {
-          ...base,
-          hasBacklog: true,
-          taskCount: list.value.tasks.length,
-          inProgressCount: list.value.tasks.filter(
-            (task) => task.status.toLowerCase() === "in progress",
-          ).length,
-        };
+        const counts = await this.readCounts(repository);
+        return counts ? { ...base, hasBacklog: true, ...counts } : { ...base, hasBacklog: true };
       }),
     );
   }
@@ -164,6 +174,51 @@ export class BacklogOwner {
   unwatch(subscriberId: number): void {
     this.watchers.get(subscriberId)?.close();
     this.watchers.delete(subscriberId);
+  }
+
+  /** Counts stay cached until a change under the repository's backlog folders; failed reads are not kept. */
+  private readCounts(repository: BacklogRepositoryRef): Promise<RepositoryCounts | null> {
+    const cached = this.countCache.get(repository.id);
+    if (cached) return cached.counts;
+
+    const handles: FSWatcher[] = [];
+    const close = () => {
+      for (const handle of handles) handle.close();
+    };
+    const drop = () => {
+      close();
+      if (this.countCache.get(repository.id) === entry) this.countCache.delete(repository.id);
+    };
+    const read = async (): Promise<RepositoryCounts | null> => {
+      const list = await this.getTasks(repository.id);
+      if (!list.ok) {
+        drop();
+        return null;
+      }
+      return {
+        taskCount: list.value.tasks.length,
+        inProgressCount: list.value.tasks.filter(
+          (task) => task.status.toLowerCase() === "in progress",
+        ).length,
+      };
+    };
+
+    for (const folder of BACKLOG_FOLDERS) {
+      const dir = join(repository.path, folder);
+      if (!existsSync(dir)) continue;
+      try {
+        const handle = watch(dir, { recursive: true }, drop);
+        handle.on("error", drop);
+        handles.push(handle);
+      } catch {
+        // The folder vanished or cannot be watched; this read just is not cached.
+      }
+    }
+    if (handles.length === 0) return read();
+
+    const entry: CountEntry = { close, counts: read() };
+    this.countCache.set(repository.id, entry);
+    return entry.counts;
   }
 
   private requireRepository(repositoryId: string): BacklogRepositoryRef {
