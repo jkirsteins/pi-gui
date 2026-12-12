@@ -31,7 +31,9 @@ test.describe("lag report", () => {
 
   test("the report lists startup milestones and the blocks before the window was shown", async () => {
     const output = await report(join(fixtures, "startup.jsonl"));
-    const from = output.indexOf("## Startup");
+    const heading = output.indexOf("\n## Startup\n");
+    expect(heading, "a level-two Startup heading").toBeGreaterThanOrEqual(0);
+    const from = heading + 1;
     const rest = output.slice(from + 1);
     const next = rest.indexOf("\n## ");
     const startup = (next < 0 ? output.slice(from) : output.slice(from, from + 1 + next)).trim();

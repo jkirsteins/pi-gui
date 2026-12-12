@@ -52,3 +52,15 @@ Contract change: scenario 2 ("startup milestones are recorded from process start
   - No product change. Run `pnpm --dir apps/desktop run build`, then the scenario's command.
 
 - Refuted finding: "the explicit end calls for startup.store, startup.services, startup.owners and startup.ipc are reached only on success". A synchronous exception in any startup step rejects the `app.whenReady().then(...)` promise, and its `.catch` calls `app.exit(1)` (`apps/desktop/electron/main.ts:1612-1613`). The probe writes its summary and pending records only in `probe.shutdown()`, which runs only from the `will-quit` handler (`apps/desktop/electron/diagnostics/lag-probe.ts:122-124`). Electron's `app.exit` does not emit `before-quit` or `will-quit`. Spike `/tmp/lag-spike-255-exit/` (Electron 37.10.3): an app that throws in its ready callback and calls `app.exit(1)` from the catch logged `ready` and `catch -> app.exit(1)`, and logged neither `before-quit` nor `will-quit`. A section ended in a `finally` would sit in memory and never reach the recording. The reviewer's repro called `probe.shutdown()` by hand, which the app never does on this path. No scenario covers a failing startup, and the design chose begin and end lines on purpose (`design.md` "Main process"). No change.
+
+## Review fix round 2
+
+No contract change. The scenario already requires a `## Startup` heading; only the test fails to check it.
+
+- [x] R2.1 Finding: the Startup test finds the heading with `indexOf("## Startup")`, which also matches inside `### Startup`, so a report with a level-three heading passes. Accepted. In `apps/desktop/tests/unit/lag-report.spec.ts`, test "the report lists startup milestones and the blocks before the window was shown", replace the line `const from = output.indexOf("## Startup");` with these three lines:
+  ```ts
+  const heading = output.indexOf("\n## Startup\n");
+  expect(heading, "a level-two Startup heading").toBeGreaterThanOrEqual(0);
+  const from = heading + 1;
+  ```
+  Change nothing else in the test. `from` still points at the `#` that starts `## Startup`, so the body slice, the exact text comparison and the heading-order checks work as before. Why it fails before the fix and passes after: with the report heading changed to `### Startup`, the old `indexOf` returned a position one character into `### Startup` and every assertion passed; the new search needs a line that is exactly `## Startup`, so it returns -1 and the new assertion fails. Checked on sample strings: the real heading is accepted and `### Startup` is rejected. Do not change `lag-report.ts`. Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts` and see every test pass.
