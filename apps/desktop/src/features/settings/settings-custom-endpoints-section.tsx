@@ -6,12 +6,29 @@ import {
 } from "@pi-gui/pi-sdk-driver/custom-provider-types";
 import { trapDialogFocus } from "../../ui/dialog-focus";
 import type { CustomProviderConfig, CustomProviderModelConfig } from "../../../contracts/ipc";
+import {
+  CUSTOM_PROVIDER_PROBE_KEY,
+  CUSTOM_PROVIDER_SAVE_KEY,
+  customProviderDeleteKey,
+} from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import {
+  dismissAction,
+  logUnexpectedActionError,
+  runAction,
+  useActionStatuses,
+  type ActionOutcome,
+} from "../../app/actions/use-desktop-actions";
 import { SettingsGroup } from "./settings-utils";
 
 interface SettingsCustomEndpointsSectionProps {
   readonly existingProviderIds: readonly string[];
-  readonly onSaveCustomProvider: (config: CustomProviderConfig) => Promise<string | undefined>;
-  readonly onDeleteCustomProvider: (providerId: string) => Promise<string | undefined>;
+  readonly onSaveCustomProvider: (config: CustomProviderConfig) => Promise<ActionOutcome>;
+  readonly onDeleteCustomProvider: (providerId: string) => Promise<ActionOutcome>;
 }
 
 type DialogMode =
@@ -56,24 +73,22 @@ export function SettingsCustomEndpointsSection({
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
 
   const handleSave = useCallback(
-    async (config: CustomProviderConfig): Promise<string | undefined> => {
-      const error = await onSaveCustomProvider(config);
-      if (!error) {
+    async (config: CustomProviderConfig): Promise<ActionOutcome> => {
+      const outcome = await onSaveCustomProvider(config);
+      if (outcome.kind === "succeeded") {
         reload();
       }
-      return error;
+      return outcome;
     },
     [onSaveCustomProvider, reload],
   );
 
   const handleDelete = useCallback(
     async (providerId: string) => {
-      const error = await onDeleteCustomProvider(providerId);
-      if (error) {
-        setLoadError(error);
-        return;
+      const outcome = await onDeleteCustomProvider(providerId);
+      if (outcome.kind === "succeeded") {
+        reload();
       }
-      reload();
     },
     [onDeleteCustomProvider, reload],
   );
@@ -95,34 +110,14 @@ export function SettingsCustomEndpointsSection({
           </div>
         ) : (
           entries.map((entry) => (
-            <div key={entry.providerId} className="settings-row">
-              <div className="settings-row__label">
-                <div className="settings-row__title">{entry.providerId}</div>
-                <div className="settings-row__description">
-                  {entry.baseUrl} · {t("models.count", { count: entry.models.length })}
-                </div>
-              </div>
-              <div className="settings-row__control">
-                <button
-                  className="button button--secondary"
-                  type="button"
-                  onClick={() => setDialog({ kind: "edit", original: entry })}
-                >
-                  {t("settings.common.edit")}
-                </button>
-                <button
-                  className="button button--secondary"
-                  type="button"
-                  onClick={() =>
-                    void handleDelete(entry.providerId).catch((error: unknown) => {
-                      setLoadError(error instanceof Error ? error.message : String(error));
-                    })
-                  }
-                >
-                  {t("settings.common.remove")}
-                </button>
-              </div>
-            </div>
+            <CustomEndpointRow
+              key={entry.providerId}
+              entry={entry}
+              onEdit={() => setDialog({ kind: "edit", original: entry })}
+              onRemove={() => {
+                void handleDelete(entry.providerId).catch(logUnexpectedActionError);
+              }}
+            />
           ))
         )}
         <div className="settings-row">
@@ -152,11 +147,59 @@ export function SettingsCustomEndpointsSection({
   );
 }
 
+function CustomEndpointRow({
+  entry,
+  onEdit,
+  onRemove,
+}: {
+  readonly entry: CustomProviderConfig;
+  readonly onEdit: () => void;
+  readonly onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  const statuses = useActionStatuses(
+    useMemo(() => [customProviderDeleteKey(entry.providerId)], [entry.providerId]),
+  );
+  const busy = isActionBusy(statuses);
+  return (
+    <>
+      <div className="settings-row" aria-busy={busy || undefined}>
+        <div className="settings-row__label">
+          <div className="settings-row__title">{entry.providerId}</div>
+          <div className="settings-row__description">
+            {entry.baseUrl} · {t("models.count", { count: entry.models.length })}
+          </div>
+        </div>
+        <div className="settings-row__control">
+          <ActionPendingIndicator statuses={statuses} />
+          <button
+            className="button button--secondary"
+            disabled={busy}
+            type="button"
+            onClick={onEdit}
+          >
+            {t("settings.common.edit")}
+          </button>
+          <button
+            className="button button--secondary"
+            disabled={busy}
+            type="button"
+            onClick={onRemove}
+          >
+            {t("settings.common.remove")}
+          </button>
+        </div>
+      </div>
+      <ActionErrorAlert statuses={statuses} />
+    </>
+  );
+}
+
 interface CustomEndpointDialogProps {
   readonly mode: Exclude<DialogMode, { kind: "closed" }>;
   readonly existingProviderIds: readonly string[];
   readonly onClose: () => void;
-  readonly onSave: (config: CustomProviderConfig) => Promise<string | undefined>;
+  readonly onSave: (config: CustomProviderConfig) => Promise<ActionOutcome>;
 }
 
 function CustomEndpointDialog({
@@ -177,9 +220,11 @@ function CustomEndpointDialog({
   );
   const [probeCandidates, setProbeCandidates] = useState<readonly string[]>([]);
   const [probeError, setProbeError] = useState<string | undefined>();
-  const [probePending, setProbePending] = useState(false);
   const [formError, setFormError] = useState<string | undefined>();
-  const [savePending, setSavePending] = useState(false);
+  const probeStatuses = useActionStatuses([CUSTOM_PROVIDER_PROBE_KEY]);
+  const saveStatuses = useActionStatuses([CUSTOM_PROVIDER_SAVE_KEY]);
+  const probePending = isActionBusy(probeStatuses);
+  const savePending = isActionBusy(saveStatuses);
   const dialogRef = useRef<HTMLDivElement>(null);
   const probeButtonRef = useRef<HTMLButtonElement>(null);
   const restoreProbeFocusRef = useRef(false);
@@ -204,6 +249,12 @@ function CustomEndpointDialog({
     }
   }, [probePending]);
 
+  const closeDialog = () => {
+    dismissAction(CUSTOM_PROVIDER_PROBE_KEY);
+    dismissAction(CUSTOM_PROVIDER_SAVE_KEY);
+    onClose();
+  };
+
   const handleProbe = async () => {
     const api = window.piApp;
     if (!api) {
@@ -215,19 +266,26 @@ function CustomEndpointDialog({
       return;
     }
     restoreProbeFocusRef.current = document.activeElement === probeButtonRef.current;
-    setProbePending(true);
     setProbeError(undefined);
-    const result = await api.probeCustomProviderModels({
-      baseUrl: baseUrl.trim(),
-      apiKey: apiKey.trim() ? apiKey.trim() : undefined,
+    const outcome = await runAction({
+      key: CUSTOM_PROVIDER_PROBE_KEY,
+      label: "Detecting models...",
+      run: async () => {
+        const result = await api.probeCustomProviderModels({
+          baseUrl: baseUrl.trim(),
+          apiKey: apiKey.trim() ? apiKey.trim() : undefined,
+        });
+        if (!result.ok) {
+          throw new Error(result.error);
+        }
+        return result.models;
+      },
     });
-    setProbePending(false);
-    if (!result.ok) {
-      setProbeError(result.error);
+    if (outcome.kind === "succeeded") {
+      setProbeCandidates(outcome.value);
+    } else if (outcome.kind === "failed") {
       setProbeCandidates([]);
-      return;
     }
-    setProbeCandidates(result.models);
   };
 
   const toggleModel = (id: string, contextWindow?: number) => {
@@ -264,20 +322,16 @@ function CustomEndpointDialog({
       setFormError(t("providers.selectModel"));
       return;
     }
-    setSavePending(true);
     setFormError(undefined);
-    const error = await onSave({
+    const outcome = await onSave({
       providerId: providerId.trim(),
       baseUrl: baseUrl.trim(),
       ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
       models,
     });
-    if (error) {
-      setSavePending(false);
-      setFormError(error);
-      return;
+    if (outcome.kind === "succeeded") {
+      closeDialog();
     }
-    onClose();
   };
 
   return (
@@ -290,7 +344,7 @@ function CustomEndpointDialog({
         onKeyDown={(event) => {
           if (event.key === "Escape" && !savePending) {
             event.preventDefault();
-            onClose();
+            closeDialog();
             return;
           }
           if (event.key === "Tab") {
@@ -374,22 +428,20 @@ function CustomEndpointDialog({
               <span>{t("settings.nav.models")}</span>
               <button
                 className="button button--secondary"
+                aria-busy={probePending || undefined}
                 disabled={probePending || savePending}
                 ref={probeButtonRef}
                 type="button"
-                onClick={() =>
-                  void handleProbe().catch((error: unknown) => {
-                    setProbePending(false);
-                    setProbeError(error instanceof Error ? error.message : String(error));
-                  })
-                }
+                onClick={() => void handleProbe().catch(logUnexpectedActionError)}
               >
                 {probePending ? t("ui.detecting") : t("ui.detectModels")}
               </button>
+              <ActionPendingIndicator statuses={probeStatuses} />
             </div>
             {probeError ? (
               <p className="settings-row__description settings-warning">{probeError}</p>
             ) : null}
+            <ActionErrorAlert statuses={probeStatuses} />
             <ModelChecklist
               probed={probeCandidates}
               selected={models}
@@ -407,27 +459,25 @@ function CustomEndpointDialog({
           {formError ? (
             <p className="extension-dialog__body settings-warning">{formError}</p>
           ) : null}
+          <ActionErrorAlert statuses={saveStatuses} />
           <div className="extension-dialog__actions">
             <button
               className="button button--secondary"
               disabled={savePending}
               type="button"
-              onClick={onClose}
+              onClick={closeDialog}
             >
               {t("settings.common.cancel")}
             </button>
+            <ActionPendingIndicator statuses={saveStatuses} />
             <button
+              aria-busy={savePending || undefined}
               className="button"
               disabled={
                 savePending || Boolean(idValidationError) || models.length === 0 || !baseUrl.trim()
               }
               type="button"
-              onClick={() =>
-                void handleSave().catch((error: unknown) => {
-                  setSavePending(false);
-                  setFormError(error instanceof Error ? error.message : String(error));
-                })
-              }
+              onClick={() => void handleSave().catch(logUnexpectedActionError)}
             >
               {isEdit ? t("ui.saveChanges") : t("ui.addEndpoint")}
             </button>

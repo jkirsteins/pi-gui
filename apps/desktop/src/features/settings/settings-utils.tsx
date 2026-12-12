@@ -1,9 +1,17 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type {
   RuntimeSettingsSnapshot,
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import { useTranslation, type MessageKey, type Translate } from "../../i18n";
+import { providerAuthKey } from "../../app/actions/action-keys";
+import type { ActionStatus } from "../../app/actions/action-tracker";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
 
 export const THINKING_LEVELS: NonNullable<RuntimeSettingsSnapshot["defaultThinkingLevel"]>[] = [
   "low",
@@ -88,20 +96,30 @@ export function SettingsGroup({
 export function SettingsRow({
   title,
   description,
+  actionStatuses = [],
   children,
 }: {
   readonly title: string;
   readonly description?: string;
+  readonly actionStatuses?: readonly ActionStatus[];
   readonly children?: ReactNode;
 }) {
   return (
-    <div className="settings-row">
-      <div className="settings-row__label">
-        <div className="settings-row__title">{title}</div>
-        {description ? <div className="settings-row__description">{description}</div> : null}
+    <>
+      <div className="settings-row" aria-busy={isActionBusy(actionStatuses) || undefined}>
+        <div className="settings-row__label">
+          <div className="settings-row__title">{title}</div>
+          {description ? <div className="settings-row__description">{description}</div> : null}
+        </div>
+        {children ? (
+          <div className="settings-row__control">
+            <ActionPendingIndicator statuses={actionStatuses} />
+            {children}
+          </div>
+        ) : null}
       </div>
-      {children ? <div className="settings-row__control">{children}</div> : null}
-    </div>
+      <ActionErrorAlert statuses={actionStatuses} />
+    </>
   );
 }
 
@@ -117,6 +135,10 @@ export function ProviderRow({
   readonly onConfigureApiKey: (provider: RuntimeSnapshot["providers"][number]) => void;
 }) {
   const { t } = useTranslation();
+  const actionStatuses = useActionStatuses(
+    useMemo(() => [providerAuthKey(provider.id)], [provider.id]),
+  );
+  const busy = isActionBusy(actionStatuses);
   const actions = resolveProviderActions(
     provider,
     t,
@@ -125,27 +147,31 @@ export function ProviderRow({
     onConfigureApiKey,
   );
   return (
-    <div className="settings-row">
-      <div className="settings-row__label">
-        <div className="settings-row__title">{provider.name}</div>
-        <div className="settings-row__description">{describeProviderStatus(provider, t)}</div>
-      </div>
-      {actions.length > 0 ? (
-        <div className="settings-row__actions">
-          {actions.map((action) => (
-            <button
-              key={action.label}
-              className="button button--secondary"
-              disabled={action.disabled}
-              type="button"
-              onClick={action.onClick}
-            >
-              {action.label}
-            </button>
-          ))}
+    <>
+      <div className="settings-row" aria-busy={busy || undefined}>
+        <div className="settings-row__label">
+          <div className="settings-row__title">{provider.name}</div>
+          <div className="settings-row__description">{describeProviderStatus(provider, t)}</div>
         </div>
-      ) : null}
-    </div>
+        {actions.length > 0 ? (
+          <div className="settings-row__actions">
+            <ActionPendingIndicator statuses={actionStatuses} />
+            {actions.map((action) => (
+              <button
+                key={action.label}
+                className="button button--secondary"
+                disabled={action.disabled || busy}
+                type="button"
+                onClick={action.onClick}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <ActionErrorAlert statuses={actionStatuses} />
+    </>
   );
 }
 

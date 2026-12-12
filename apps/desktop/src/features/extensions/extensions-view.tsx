@@ -3,6 +3,9 @@ import type {
   ExtensionCommandCompatibilityRecord,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
+import { isActionBusy } from "../../app/actions/action-feedback";
+import { extensionOpenFolderKey, extensionToggleKey } from "../../app/actions/action-keys";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { ExtensionIcon } from "../../ui/icons";
 import { SettingsGroup, SettingsRow } from "../settings/settings-utils";
 import {
@@ -53,7 +56,7 @@ export function ExtensionsTab({
     ) : (
       <ResourceList
         expanded={searching}
-        groups={groupExtensions(extensions, onToggleExtension)}
+        groups={groupExtensions(extensions, workspace.id, onToggleExtension)}
         icon={<ExtensionIcon />}
         testId="extensions-list"
         onOpen={onSelect}
@@ -88,15 +91,21 @@ function ExtensionDetail({
   readonly selected: RuntimeExtensionRecord;
 }) {
   const hasFolder = isFolderExtension(selected);
+  const statuses = useActionStatuses([
+    extensionToggleKey(workspace.id, selected.path),
+    extensionOpenFolderKey(workspace.id, selected.path),
+  ]);
   const compatibilityRecords = commandCompatibility
     .filter((record) => record.extensionPath === selected.path)
     .sort((left, right) => left.commandName.localeCompare(right.commandName));
   return (
     <ResourceDetail
+      actionStatuses={statuses}
       actions={
         hasFolder ? (
           <button
             className="button button--secondary"
+            disabled={isActionBusy(statuses)}
             type="button"
             onClick={() => onOpenExtensionFolder(selected.path)}
           >
@@ -156,6 +165,7 @@ function ExtensionDetail({
 
 function groupExtensions(
   extensions: readonly RuntimeExtensionRecord[],
+  workspaceId: string,
   onToggleExtension: (path: string, enabled: boolean) => void,
 ): readonly ResourceListGroup[] {
   return GROUP_ORDER.map((label) => ({
@@ -167,6 +177,7 @@ function groupExtensions(
         title: extension.displayName,
         description: describeExtension(extension),
         enabled: extension.enabled,
+        actionKeys: [extensionToggleKey(workspaceId, extension.path)],
         onToggle: isToggleableExtension(extension)
           ? (enabled: boolean) => onToggleExtension(extension.path, enabled)
           : undefined,

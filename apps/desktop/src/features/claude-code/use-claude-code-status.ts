@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ClaudeCodeStatus } from "../../../contracts/ipc";
+import { CLAUDE_CODE_CHECK_KEY } from "../../app/actions/action-keys";
+import { logUnexpectedActionError, runAction } from "../../app/actions/use-desktop-actions";
 
 export interface ClaudeCodeStatusView {
   /** Undefined until main has answered. */
@@ -23,9 +25,13 @@ export function useClaudeCodeStatus(): ClaudeCodeStatusView {
   }, []);
 
   const checkAgain = useCallback(() => {
-    window.piApp
-      ?.checkClaudeCode()
-      .catch((error: unknown) => console.error("[renderer] Claude Code check failed", error));
+    const api = window.piApp;
+    if (!api) return;
+    void runAction({
+      key: CLAUDE_CODE_CHECK_KEY,
+      label: "Checking Claude Code...",
+      run: () => api.checkClaudeCode(),
+    }).catch(logUnexpectedActionError);
   }, []);
 
   return { status, checkAgain };

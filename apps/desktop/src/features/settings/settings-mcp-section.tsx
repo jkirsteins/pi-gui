@@ -1,5 +1,5 @@
 import { useTranslation, type Translate } from "../../i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   McpBundledServerRecord,
   McpServerRecord,
@@ -9,24 +9,41 @@ import type {
   McpSignInProgress,
   NewMcpServerInput,
 } from "../../../contracts/ipc";
+import {
+  mcpAddServerKey,
+  mcpCancelSignInKey,
+  mcpCheckAgainKey,
+  mcpCodemodeKey,
+  mcpRemoveServerKey,
+  mcpSignInKey,
+  mcpToggleKey,
+} from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import {
+  logUnexpectedActionError,
+  runAction,
+  useActionStatuses,
+  type ActionOutcome,
+} from "../../app/actions/use-desktop-actions";
 import { useMcpStatus } from "../mcp/use-mcp-status";
 import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
-/** Each returns the error to show, or undefined when the change was saved. */
+/** Each runs through the action helper, which shows its feedback and errors. */
 export interface McpSettingsActions {
-  readonly onAddServer: (server: NewMcpServerInput) => Promise<string | undefined>;
-  readonly onRemoveServer: (name: string) => Promise<string | undefined>;
+  readonly onAddServer: (server: NewMcpServerInput) => Promise<ActionOutcome>;
+  readonly onRemoveServer: (name: string) => Promise<ActionOutcome>;
   readonly onSetServerEnabled: (
     scope: McpServerScope,
     name: string,
     enabled: boolean,
-  ) => Promise<string | undefined>;
-  readonly onSetBundledServerEnabled: (
-    name: string,
-    enabled: boolean,
-  ) => Promise<string | undefined>;
-  readonly onSetCodemodeAlwaysOn: (alwaysOn: boolean) => Promise<string | undefined>;
+  ) => Promise<ActionOutcome>;
+  readonly onSetBundledServerEnabled: (name: string, enabled: boolean) => Promise<ActionOutcome>;
+  readonly onSetCodemodeAlwaysOn: (alwaysOn: boolean) => Promise<ActionOutcome>;
 }
 
 interface SettingsMcpSectionProps {
@@ -44,7 +61,6 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
   >();
   const snapshot = loaded?.workspaceId === workspaceId ? loaded.snapshot : undefined;
   const [error, setError] = useState<string | undefined>();
-  const [pending, setPending] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => setError(undefined), [workspaceId]);
@@ -69,40 +85,63 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     };
   }, [workspaceId, reloadKey]);
 
-  const { status, checkAgain } = useMcpStatus(workspaceId, { isSelectedFolder: true });
+  const { status, checkAgain, refreshAfterChange } = useMcpStatus(workspaceId, {
+    isSelectedFolder: true,
+  });
+  const checkAgainStatuses = useActionStatuses(
+    useMemo(() => [mcpCheckAgainKey(workspaceId)], [workspaceId]),
+  );
 
   /**
-   * Runs one change, shows its error, and re-reads the files either way. A change to the servers
-   * also makes pi connect again, since what it reports may differ.
+   * Re-reads the files after a change, whatever its outcome. A change to the servers also makes
+   * pi connect again, since what it reports may differ.
    */
   const apply = useCallback(
-    async (change: () => Promise<string | undefined>, changesServers = true) => {
-      setPending(true);
-      try {
-        const failure = await change();
-        setError(failure);
-        return failure;
-      } catch (changeError) {
-        const failure = errorText(changeError);
-        setError(failure);
-        return failure;
-      } finally {
-        setPending(false);
-        setReloadKey((key) => key + 1);
-        if (changesServers) checkAgain();
-      }
+    async (change: () => Promise<ActionOutcome>, changesServers = true) => {
+      const outcome = await change();
+      setReloadKey((key) => key + 1);
+      if (changesServers) refreshAfterChange();
+      return outcome;
     },
-    [checkAgain],
+    [refreshAfterChange],
   );
 
   const run = useCallback(
-    (change: () => Promise<string | undefined>, changesServers = true) => {
-      apply(change, changesServers).catch((changeError: unknown) =>
-        setError(errorText(changeError)),
-      );
+    (change: () => Promise<ActionOutcome>, changesServers = true) => {
+      apply(change, changesServers).catch(logUnexpectedActionError);
     },
     [apply],
   );
+
+  const signIn = (scope: McpServerScope, name: string) => {
+    const api = window.piApp;
+    if (!api) return;
+    void runAction({
+      key: mcpSignInKey(workspaceId, scope, name),
+      label: "Signing in...",
+      run: () => api.signInMcpServer(workspaceId, scope, name),
+    }).catch(logUnexpectedActionError);
+  };
+
+  const signOut = (scope: McpServerScope, name: string) => {
+    const api = window.piApp;
+    if (!api) return;
+    void runAction({
+      key: mcpSignInKey(workspaceId, scope, name),
+      label: "Signing out...",
+      run: () => api.signOutMcpServer(workspaceId, scope, name),
+    }).catch(logUnexpectedActionError);
+  };
+
+  const cancelSignIn = (name: string) => {
+    const api = window.piApp;
+    if (!api) return;
+    void runAction({
+      key: mcpCancelSignInKey(workspaceId, name),
+      label: "Cancelling sign-in...",
+      run: () => api.cancelMcpSignIn(workspaceId, name),
+    }).catch(logUnexpectedActionError);
+  };
 
   const servers = snapshot?.servers ?? [];
   const bundledServers = snapshot?.bundledServers ?? [];
@@ -112,6 +151,9 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     ...(snapshot?.errors ?? []),
     ...(status?.readError === undefined ? [] : [t("mcp.readFailed", { detail: status.readError })]),
   ];
+  const codemodeStatuses = useActionStatuses(
+    useMemo(() => [mcpCodemodeKey(workspaceId)], [workspaceId]),
+  );
   const globalConfigPath = snapshot?.globalConfigPath ?? t("mcp.globalConfig");
 
   return (
@@ -137,23 +179,27 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
           </div>
         ) : null}
         {rowCount > 0 ? (
-          <div className="settings-row">
-            <span className="settings-row__description">{t("mcp.checkedByPi")}</span>
-            <div className="settings-row__control">
-              <button
-                className="button button--secondary"
-                disabled={status?.checking ?? true}
-                type="button"
-                onClick={checkAgain}
-              >
-                {status?.checking ? t("mcp.checking") : t("mcp.checkAgain")}
-              </button>
+          <>
+            <div className="settings-row" aria-busy={isActionBusy(checkAgainStatuses) || undefined}>
+              <span className="settings-row__description">{t("mcp.checkedByPi")}</span>
+              <div className="settings-row__control">
+                <ActionPendingIndicator statuses={checkAgainStatuses} />
+                <button
+                  className="button button--secondary"
+                  disabled={isActionBusy(checkAgainStatuses) || (status?.checking ?? true)}
+                  type="button"
+                  onClick={checkAgain}
+                >
+                  {status?.checking ? t("mcp.checking") : t("mcp.checkAgain")}
+                </button>
+              </div>
             </div>
-          </div>
+            <ActionErrorAlert statuses={checkAgainStatuses} />
+          </>
         ) : null}
         {servers.map((server) => (
           <McpServerRow
-            disabled={pending}
+            workspaceId={workspaceId}
             key={`${server.scope}:${server.name}`}
             server={server}
             connection={status?.servers?.find(
@@ -161,21 +207,9 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             )}
             checking={status === undefined || status.checking}
             signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
-            onSignIn={() => {
-              window.piApp
-                ?.signInMcpServer(workspaceId, server.scope, server.name)
-                .catch((signInError: unknown) => setError(errorText(signInError)));
-            }}
-            onCancelSignIn={() => {
-              window.piApp
-                ?.cancelMcpSignIn(workspaceId, server.name)
-                .catch((cancelError: unknown) => setError(errorText(cancelError)));
-            }}
-            onSignOut={() => {
-              window.piApp
-                ?.signOutMcpServer(workspaceId, server.scope, server.name)
-                .catch((signOutError: unknown) => setError(errorText(signOutError)));
-            }}
+            onSignIn={() => signIn(server.scope, server.name)}
+            onCancelSignIn={() => cancelSignIn(server.name)}
+            onSignOut={() => signOut(server.scope, server.name)}
             onRemove={() => {
               if (window.confirm(removeServerQuestion(server, t))) {
                 run(() => actions.onRemoveServer(server.name));
@@ -188,7 +222,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
         ))}
         {bundledServers.map((server) => (
           <BundledMcpServerRow
-            disabled={pending}
+            workspaceId={workspaceId}
             key={`bundled:${server.name}`}
             server={server}
             connection={status?.servers?.find(
@@ -196,21 +230,9 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             )}
             checking={status === undefined || status.checking}
             signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
-            onSignIn={() => {
-              window.piApp
-                ?.signInMcpServer(workspaceId, "global", server.name)
-                .catch((signInError: unknown) => setError(errorText(signInError)));
-            }}
-            onCancelSignIn={() => {
-              window.piApp
-                ?.cancelMcpSignIn(workspaceId, server.name)
-                .catch((cancelError: unknown) => setError(errorText(cancelError)));
-            }}
-            onSignOut={() => {
-              window.piApp
-                ?.signOutMcpServer(workspaceId, "global", server.name)
-                .catch((signOutError: unknown) => setError(errorText(signOutError)));
-            }}
+            onSignIn={() => signIn("global", server.name)}
+            onCancelSignIn={() => cancelSignIn(server.name)}
+            onSignOut={() => signOut("global", server.name)}
             onToggle={(enabled) =>
               run(() => actions.onSetBundledServerEnabled(server.name, enabled))
             }
@@ -219,19 +241,20 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
       </SettingsGroup>
 
       <AddMcpServerForm
+        workspaceId={workspaceId}
         configPath={globalConfigPath}
-        disabled={pending}
         onAdd={(server) => apply(() => actions.onAddServer(server))}
       />
 
       <SettingsGroup title={t("ui.codeMode")}>
         <SettingsRow
+          actionStatuses={codemodeStatuses}
           title={t("ui.alwaysOn")}
           description={t("ui.letsTheModelRunScriptsThatCallToolsTurningItOnAlso")}
         >
           <SettingsSwitch
             checked={snapshot?.codemodeAlwaysOn ?? false}
-            disabled={pending || !snapshot}
+            disabled={isActionBusy(codemodeStatuses) || !snapshot}
             label={t("ui.codeModeAlwaysOn")}
             onChange={(alwaysOn) => run(() => actions.onSetCodemodeAlwaysOn(alwaysOn), false)}
           />
@@ -242,24 +265,24 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
 }
 
 function McpServerRow({
+  workspaceId,
   server,
   connection,
   checking,
   signIn,
-  disabled,
   onSignIn,
   onCancelSignIn,
   onSignOut,
   onToggle,
   onRemove,
 }: {
+  readonly workspaceId: string;
   readonly server: McpServerRecord;
   /** What pi reported for this server, once a read has finished. */
   readonly connection: McpServerStatus | undefined;
   /** A read of the folder's servers is running, or none has finished yet. */
   readonly checking: boolean;
   readonly signIn: McpSignInProgress | undefined;
-  readonly disabled: boolean;
   readonly onSignIn: () => void;
   readonly onCancelSignIn: () => void;
   readonly onSignOut: () => void;
@@ -267,129 +290,172 @@ function McpServerRow({
   readonly onRemove: () => void;
 }) {
   const { t } = useTranslation();
+  const rowKeys = useMemo(
+    () => [
+      mcpToggleKey(workspaceId, server.scope, server.name),
+      mcpSignInKey(workspaceId, server.scope, server.name),
+      mcpCancelSignInKey(workspaceId, server.name),
+      mcpRemoveServerKey(workspaceId, server.name),
+    ],
+    [workspaceId, server.scope, server.name],
+  );
+  const statuses = useActionStatuses(rowKeys);
+  const disabled = isActionBusy(statuses);
+  const cancelDisabled = statuses.some(
+    (status) => status.phase === "pending" && status.key !== rowKeys[1],
+  );
 
   const target =
     server.transport === "http"
       ? (server.url ?? "")
       : [server.command ?? "", ...(server.args ?? []).map(quoteArgument)].join(" ");
   return (
-    <div className="settings-row" data-testid="mcp-server-row" data-server-name={server.name}>
-      <div className="settings-row__label">
-        <div className="settings-row__title">{server.name}</div>
-        {server.description ? (
-          <div className="settings-row__description">{server.description}</div>
-        ) : null}
-        <div className="settings-row__description">
-          {server.scope === "project" ? t("ui.thisProjectValue", { target: target }) : target}
+    <>
+      <div
+        className="settings-row"
+        data-testid="mcp-server-row"
+        data-server-name={server.name}
+        aria-busy={disabled || undefined}
+      >
+        <div className="settings-row__label">
+          <div className="settings-row__title">{server.name}</div>
+          {server.description ? (
+            <div className="settings-row__description">{server.description}</div>
+          ) : null}
+          <div className="settings-row__description">
+            {server.scope === "project" ? t("ui.thisProjectValue", { target: target }) : target}
+          </div>
+          {server.enabled ? (
+            <McpConnectionLine checking={checking} connection={connection} signIn={signIn} />
+          ) : null}
         </div>
-        {server.enabled ? (
-          <McpConnectionLine checking={checking} connection={connection} signIn={signIn} />
-        ) : null}
-      </div>
-      <div className="settings-row__actions">
-        <McpSignInButton
-          connection={connection}
-          disabled={disabled}
-          signIn={signIn}
-          onCancelSignIn={onCancelSignIn}
-          onSignIn={onSignIn}
-          onSignOut={onSignOut}
-        />
-        {server.scope === "global" ? (
-          <button
-            className="button button--secondary"
+        <div className="settings-row__actions">
+          <ActionPendingIndicator statuses={statuses} />
+          <McpSignInButton
+            cancelDisabled={cancelDisabled}
+            connection={connection}
             disabled={disabled}
-            type="button"
-            onClick={onRemove}
-          >
-            {t("settings.common.remove")}
-          </button>
-        ) : null}
-        <SettingsSwitch
-          checked={server.enabled}
-          disabled={disabled}
-          label={t("ui.enableValue4", { name: server.name })}
-          onChange={onToggle}
-        />
+            signIn={signIn}
+            onCancelSignIn={onCancelSignIn}
+            onSignIn={onSignIn}
+            onSignOut={onSignOut}
+          />
+          {server.scope === "global" ? (
+            <button
+              className="button button--secondary"
+              disabled={disabled}
+              type="button"
+              onClick={onRemove}
+            >
+              {t("settings.common.remove")}
+            </button>
+          ) : null}
+          <SettingsSwitch
+            checked={server.enabled}
+            disabled={disabled}
+            label={t("ui.enableValue4", { name: server.name })}
+            onChange={onToggle}
+          />
+        </div>
       </div>
-    </div>
+      <ActionErrorAlert statuses={statuses} />
+    </>
   );
 }
 
 /** A server pi-gui ships: marked as bundled, with sign-in like an `mcp.json` server. */
 function BundledMcpServerRow({
+  workspaceId,
   server,
   connection,
   checking,
   signIn,
-  disabled,
   onSignIn,
   onCancelSignIn,
   onSignOut,
   onToggle,
 }: {
+  readonly workspaceId: string;
   readonly server: McpBundledServerRecord;
   readonly connection: McpServerStatus | undefined;
   readonly checking: boolean;
   readonly signIn: McpSignInProgress | undefined;
-  readonly disabled: boolean;
   readonly onSignIn: () => void;
   readonly onCancelSignIn: () => void;
   readonly onSignOut: () => void;
   readonly onToggle: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const rowKeys = useMemo(
+    () => [
+      mcpToggleKey(workspaceId, "bundled", server.name),
+      mcpSignInKey(workspaceId, "global", server.name),
+      mcpCancelSignInKey(workspaceId, server.name),
+    ],
+    [workspaceId, server.name],
+  );
+  const statuses = useActionStatuses(rowKeys);
+  const disabled = isActionBusy(statuses);
+  const cancelDisabled = statuses.some(
+    (status) => status.phase === "pending" && status.key !== rowKeys[1],
+  );
   return (
-    <div
-      className="settings-row"
-      data-testid="mcp-server-row"
-      data-server-name={server.name}
-      data-origin="bundled"
-    >
-      <div className="settings-row__label">
-        <div className="settings-row__title">
-          {server.name}{" "}
-          <span
-            className="mcp-bundled-tag"
-            data-testid="mcp-server-bundled"
-            title={t("mcp.bundled.title")}
-          >
-            {t("mcp.bundled")}
-          </span>
-        </div>
-        {server.description ? (
-          <div className="settings-row__description">{server.description}</div>
-        ) : null}
-        <div className="settings-row__description">{server.target}</div>
-        {server.enabled ? (
-          <McpConnectionLine checking={checking} connection={connection} signIn={signIn} />
-        ) : (
-          <div
-            className="settings-row__description mcp-state mcp-state--disabled"
-            data-testid="mcp-server-state"
-            data-state="disabled"
-          >
-            {t("mcp.state.off")}
+    <>
+      <div
+        className="settings-row"
+        data-testid="mcp-server-row"
+        data-server-name={server.name}
+        data-origin="bundled"
+        aria-busy={disabled || undefined}
+      >
+        <div className="settings-row__label">
+          <div className="settings-row__title">
+            {server.name}{" "}
+            <span
+              className="mcp-bundled-tag"
+              data-testid="mcp-server-bundled"
+              title={t("mcp.bundled.title")}
+            >
+              {t("mcp.bundled")}
+            </span>
           </div>
-        )}
+          {server.description ? (
+            <div className="settings-row__description">{server.description}</div>
+          ) : null}
+          <div className="settings-row__description">{server.target}</div>
+          {server.enabled ? (
+            <McpConnectionLine checking={checking} connection={connection} signIn={signIn} />
+          ) : (
+            <div
+              className="settings-row__description mcp-state mcp-state--disabled"
+              data-testid="mcp-server-state"
+              data-state="disabled"
+            >
+              {t("mcp.state.off")}
+            </div>
+          )}
+        </div>
+        <div className="settings-row__actions">
+          <ActionPendingIndicator statuses={statuses} />
+          <McpSignInButton
+            cancelDisabled={cancelDisabled}
+            connection={server.enabled ? connection : undefined}
+            disabled={disabled}
+            signIn={signIn}
+            onCancelSignIn={onCancelSignIn}
+            onSignIn={onSignIn}
+            onSignOut={onSignOut}
+          />
+          <SettingsSwitch
+            checked={server.enabled}
+            disabled={disabled}
+            label={t("ui.enableValue4", { name: server.name })}
+            onChange={onToggle}
+          />
+        </div>
       </div>
-      <div className="settings-row__actions">
-        <McpSignInButton
-          connection={server.enabled ? connection : undefined}
-          disabled={disabled}
-          signIn={signIn}
-          onCancelSignIn={onCancelSignIn}
-          onSignIn={onSignIn}
-          onSignOut={onSignOut}
-        />
-        <SettingsSwitch
-          checked={server.enabled}
-          disabled={disabled}
-          label={t("ui.enableValue4", { name: server.name })}
-          onChange={onToggle}
-        />
-      </div>
-    </div>
+      <ActionErrorAlert statuses={statuses} />
+    </>
   );
 }
 
@@ -398,6 +464,7 @@ function McpSignInButton({
   connection,
   signIn,
   disabled,
+  cancelDisabled,
   onSignIn,
   onCancelSignIn,
   onSignOut,
@@ -405,13 +472,19 @@ function McpSignInButton({
   readonly connection: McpServerStatus | undefined;
   readonly signIn: McpSignInProgress | undefined;
   readonly disabled: boolean;
+  readonly cancelDisabled: boolean;
   readonly onSignIn: () => void;
   readonly onCancelSignIn: () => void;
   readonly onSignOut: () => void;
 }) {
   const { t } = useTranslation();
   return signIn ? (
-    <button className="button button--secondary" type="button" onClick={onCancelSignIn}>
+    <button
+      className="button button--secondary"
+      disabled={cancelDisabled}
+      type="button"
+      onClick={onCancelSignIn}
+    >
       {t("settings.common.cancel")}
     </button>
   ) : connection?.usesOAuth && connection.state === "needs-auth" ? (
@@ -528,15 +601,17 @@ export function removeServerQuestion(server: McpServerRecord, t: Translate): str
 type ServerKind = "command" | "url";
 
 function AddMcpServerForm({
+  workspaceId,
   configPath,
-  disabled,
   onAdd,
 }: {
+  readonly workspaceId: string;
   readonly configPath: string;
-  readonly disabled: boolean;
-  readonly onAdd: (server: NewMcpServerInput) => Promise<string | undefined>;
+  readonly onAdd: (server: NewMcpServerInput) => Promise<ActionOutcome>;
 }) {
   const { t } = useTranslation();
+  const statuses = useActionStatuses(useMemo(() => [mcpAddServerKey(workspaceId)], [workspaceId]));
+  const disabled = isActionBusy(statuses);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -555,7 +630,7 @@ function AddMcpServerForm({
       kind === "command"
         ? { ...named, command: command.trim(), args: splitArguments(args) }
         : { ...named, url: url.trim() };
-    if (!(await onAdd(server))) {
+    if ((await onAdd(server)).kind === "succeeded") {
       setName("");
       setDescription("");
       setCommand("");
@@ -649,18 +724,21 @@ function AddMcpServerForm({
           {t("ui.openThreadsReloadToStartItAddEnvOrHeadersInThe")}
         </span>
         <div className="settings-row__control">
+          <ActionPendingIndicator statuses={statuses} />
           <button
+            aria-busy={disabled || undefined}
             className="button"
             disabled={disabled || !ready}
             type="button"
             onClick={() => {
-              submit().catch(() => undefined);
+              submit().catch(logUnexpectedActionError);
             }}
           >
             {t("ui.addServer")}
           </button>
         </div>
       </div>
+      <ActionErrorAlert statuses={statuses} />
     </SettingsGroup>
   );
 }

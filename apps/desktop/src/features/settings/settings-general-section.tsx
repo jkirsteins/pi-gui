@@ -2,20 +2,33 @@ import { useEffect, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ModelSettingsScopeMode } from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
+import {
+  SETTINGS_MODEL_SCOPE_KEY,
+  SETTINGS_TERMINAL_SHELL_KEY,
+  settingsSkillCommandsKey,
+} from "../../app/actions/action-keys";
+import { isActionBusy } from "../../app/actions/action-feedback";
+import {
+  logUnexpectedActionError,
+  useActionStatuses,
+  type ActionOutcome,
+} from "../../app/actions/use-desktop-actions";
 import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
 interface SettingsGeneralSectionProps {
   readonly runtime?: RuntimeSnapshot;
+  readonly workspaceId?: string;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
-  readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
+  readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
 }
 
 export function SettingsGeneralSection({
   runtime,
+  workspaceId,
   modelSettingsScopeMode,
   integratedTerminalShell,
   onSetModelSettingsScopeMode,
@@ -24,6 +37,9 @@ export function SettingsGeneralSection({
 }: SettingsGeneralSectionProps) {
   const { t } = useTranslation();
   const [terminalShellDraft, setTerminalShellDraft] = useState(integratedTerminalShell);
+  const scopeStatuses = useActionStatuses([SETTINGS_MODEL_SCOPE_KEY]);
+  const skillCommandsStatuses = useActionStatuses([settingsSkillCommandsKey(workspaceId ?? "")]);
+  const shellStatuses = useActionStatuses([SETTINGS_TERMINAL_SHELL_KEY]);
 
   useEffect(() => {
     setTerminalShellDraft(integratedTerminalShell);
@@ -31,7 +47,13 @@ export function SettingsGeneralSection({
 
   const commitTerminalShellDraft = () => {
     if (terminalShellDraft !== integratedTerminalShell) {
-      onSetIntegratedTerminalShell(terminalShellDraft);
+      onSetIntegratedTerminalShell(terminalShellDraft)
+        .then((outcome) => {
+          if (outcome.kind === "failed") {
+            setTerminalShellDraft(integratedTerminalShell);
+          }
+        })
+        .catch(logUnexpectedActionError);
     }
   };
 
@@ -41,6 +63,7 @@ export function SettingsGeneralSection({
         <SettingsRow
           title={t("settings.general.modelScope.title")}
           description={t("settings.general.modelScope.description")}
+          actionStatuses={scopeStatuses}
         >
           <SettingsSegmented
             label={t("settings.general.modelScope.label")}
@@ -49,15 +72,18 @@ export function SettingsGeneralSection({
               { value: "per-repo", label: t("settings.general.modelScope.perRepo") },
             ]}
             value={modelSettingsScopeMode}
+            disabled={isActionBusy(scopeStatuses)}
             onChange={onSetModelSettingsScopeMode}
           />
         </SettingsRow>
         <SettingsRow
           title={t("settings.general.skillCommands.title")}
           description={t("settings.general.skillCommands.description")}
+          actionStatuses={skillCommandsStatuses}
         >
           <SettingsSwitch
             checked={runtime?.settings.enableSkillCommands ?? true}
+            disabled={isActionBusy(skillCommandsStatuses)}
             label={t("settings.general.skillCommands.label")}
             onChange={onToggleSkillCommands}
           />
@@ -68,6 +94,7 @@ export function SettingsGeneralSection({
         <SettingsRow
           title={t("settings.general.shell.title")}
           description={t("settings.general.shell.description")}
+          actionStatuses={shellStatuses}
         >
           <input
             aria-label={t("settings.general.shell.label")}

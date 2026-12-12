@@ -14,6 +14,7 @@ import type {
   CustomProviderConfig,
   DesktopNotificationPermissionStatus,
 } from "../../../contracts/ipc";
+import type { ActionOutcome } from "../../app/actions/use-desktop-actions";
 import { useTranslation } from "../../i18n";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
@@ -40,7 +41,6 @@ interface SettingsViewProps {
   readonly turnSlotSettings: TurnSlotSettings;
   readonly onSetTurnSlotSettings: (settings: Partial<TurnSlotSettings>) => void;
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
-  readonly notificationPermissionPending: boolean;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
   readonly themeMode: "system" | "light" | "dark";
@@ -55,12 +55,12 @@ interface SettingsViewProps {
   readonly onSetScopedModelPatterns: (patterns: readonly string[]) => void;
   readonly onLoginProvider: (providerId: string) => void;
   readonly onLogoutProvider: (providerId: string) => void;
-  readonly onSetProviderApiKey: (providerId: string, apiKey: string) => Promise<string | undefined>;
-  readonly onRemoveProviderApiKey: (providerId: string) => Promise<string | undefined>;
-  readonly onSaveCustomProvider: (config: CustomProviderConfig) => Promise<string | undefined>;
-  readonly onDeleteCustomProvider: (providerId: string) => Promise<string | undefined>;
+  readonly onSetProviderApiKey: (providerId: string, apiKey: string) => Promise<ActionOutcome>;
+  readonly onRemoveProviderApiKey: (providerId: string) => Promise<ActionOutcome>;
+  readonly onSaveCustomProvider: (config: CustomProviderConfig) => Promise<ActionOutcome>;
+  readonly onDeleteCustomProvider: (providerId: string) => Promise<ActionOutcome>;
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
-  readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
+  readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly onRequestNotificationPermission: () => void;
   readonly onOpenSystemNotificationSettings: () => void;
   readonly onSetThemeMode: (mode: "system" | "light" | "dark") => void;
@@ -80,7 +80,6 @@ export function SettingsView({
   turnSlotSettings,
   onSetTurnSlotSettings,
   notificationPermissionStatus,
-  notificationPermissionPending,
   modelSettingsScopeMode,
   integratedTerminalShell,
   themeMode,
@@ -162,6 +161,7 @@ export function SettingsView({
           {section === "general" ? (
             <SettingsGeneralSection
               runtime={runtime}
+              workspaceId={workspace?.id}
               modelSettingsScopeMode={modelSettingsScopeMode}
               integratedTerminalShell={integratedTerminalShell}
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
@@ -187,6 +187,7 @@ export function SettingsView({
           {section === "models" ? (
             <SettingsModelsSection
               runtime={runtime}
+              workspaceId={workspace?.id}
               onOpenProviders={() => onSelectSection("providers")}
               onSetDefaultModel={onSetDefaultModel}
               onSetScopedModelPatterns={onSetScopedModelPatterns}
@@ -211,7 +212,6 @@ export function SettingsView({
             <SettingsNotificationsSection
               notificationPreferences={notificationPreferences}
               notificationPermissionStatus={notificationPermissionStatus}
-              notificationPermissionPending={notificationPermissionPending}
               onSetNotificationPreferences={onSetNotificationPreferences}
               onRequestNotificationPermission={onRequestNotificationPermission}
               onOpenSystemNotificationSettings={onOpenSystemNotificationSettings}

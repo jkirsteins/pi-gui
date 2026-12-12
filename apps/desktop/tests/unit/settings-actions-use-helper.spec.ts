@@ -124,13 +124,11 @@ test("settings screens call main only through the action helper", async () => {
           const method = callee.name.text;
           if (insideHelperRun(node)) {
             covered.add(method);
-          } else if (
-            !(
-              file.endsWith("use-mcp-status.ts") &&
-              method === "refreshMcpStatus" &&
-              isAutomaticRefresh(node)
-            )
-          ) {
+          } else if (!(
+            file.endsWith("use-mcp-status.ts") &&
+            method === "refreshMcpStatus" &&
+            isAutomaticRefresh(node)
+          )) {
             offenders.push(`${file}:${line} ${method}`);
           }
         }

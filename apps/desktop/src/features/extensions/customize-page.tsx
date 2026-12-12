@@ -8,6 +8,13 @@ import type {
   ExtensionCommandCompatibilityRecord,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import { customizeRefreshKey } from "../../app/actions/action-keys";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { RefreshIcon, SearchIcon } from "../../ui/icons";
 import { extensionScopeLabel } from "./extension-display";
 import { ExtensionsTab } from "./extensions-view";
@@ -52,6 +59,7 @@ export function CustomizePage({
   onToggleExtension,
   onOpenExtensionFolder,
 }: CustomizePageProps) {
+  const refreshStatuses = useActionStatuses(workspace ? [customizeRefreshKey(workspace.id)] : []);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const pupSkillsStatus = usePupSkillsStatus();
@@ -112,9 +120,12 @@ export function CustomizePage({
           </div>
           <div className="view-header__actions">
             {workspacePicker}
+            <ActionPendingIndicator statuses={refreshStatuses} />
             <button
+              aria-busy={isActionBusy(refreshStatuses) || undefined}
               aria-label="Refresh"
               className="icon-button resource-refresh"
+              disabled={isActionBusy(refreshStatuses)}
               title="Refresh"
               type="button"
               onClick={onRefresh}
@@ -132,6 +143,7 @@ export function CustomizePage({
             ) : null}
           </div>
         </header>
+        <ActionErrorAlert statuses={refreshStatuses} />
 
         <div className="resource-toolbar">
           <div

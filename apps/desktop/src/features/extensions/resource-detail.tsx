@@ -1,4 +1,10 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import type { ActionStatus } from "../../app/actions/action-tracker";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
 import { SettingsSwitch } from "../settings/settings-controls";
 
 /** Drill-in page for one skill or extension, in the style of Codex's Hooks detail. */
@@ -10,6 +16,7 @@ export function ResourceDetail({
   enabled,
   onToggle,
   actions,
+  actionStatuses = [],
   onBack,
   children,
 }: {
@@ -21,6 +28,8 @@ export function ResourceDetail({
   /** Undefined when pi cannot change this item. */
   readonly onToggle?: (enabled: boolean) => void;
   readonly actions?: ReactNode;
+  /** Feedback of this item's toggle and open-folder actions. */
+  readonly actionStatuses?: readonly ActionStatus[];
   readonly onBack: () => void;
   readonly children: ReactNode;
 }) {
@@ -49,7 +58,10 @@ export function ResourceDetail({
         <span aria-hidden="true">←</span>
         <span>{backLabel}</span>
       </button>
-      <div className="resource-detail__header">
+      <div
+        className="resource-detail__header"
+        aria-busy={isActionBusy(actionStatuses) || undefined}
+      >
         <span className="resource-row__icon resource-row__icon--large" aria-hidden="true">
           {icon}
         </span>
@@ -58,15 +70,17 @@ export function ResourceDetail({
           <div className="resource-detail__subtitle">{subtitle}</div>
         </div>
         <div className="resource-detail__actions">
+          <ActionPendingIndicator statuses={actionStatuses} />
           {actions}
           <SettingsSwitch
             checked={enabled}
-            disabled={!onToggle}
+            disabled={!onToggle || isActionBusy(actionStatuses)}
             label="Enabled"
             onChange={(next) => onToggle?.(next)}
           />
         </div>
       </div>
+      <ActionErrorAlert statuses={actionStatuses} />
       {children}
     </div>
   );

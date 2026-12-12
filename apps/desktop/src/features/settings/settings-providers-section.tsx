@@ -6,18 +6,30 @@ import {
 } from "../claude-code/use-claude-code-status";
 import type { RuntimeProviderRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { SearchIcon } from "../../ui/icons";
+import type { ActionStatus } from "../../app/actions/action-tracker";
 import type { CustomProviderConfig } from "../../../contracts/ipc";
 import { SettingsCustomEndpointsSection } from "./settings-custom-endpoints-section";
+import { providerApiKeyKey, CLAUDE_CODE_CHECK_KEY } from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import {
+  dismissAction,
+  useActionStatuses,
+  type ActionOutcome,
+} from "../../app/actions/use-desktop-actions";
 import { filterProviders, ProviderRow, SettingsGroup } from "./settings-utils";
 
 interface SettingsProvidersSectionProps {
   readonly runtime?: RuntimeSnapshot;
   readonly onLoginProvider: (providerId: string) => void;
   readonly onLogoutProvider: (providerId: string) => void;
-  readonly onSetProviderApiKey: (providerId: string, apiKey: string) => Promise<string | undefined>;
-  readonly onRemoveProviderApiKey: (providerId: string) => Promise<string | undefined>;
-  readonly onSaveCustomProvider: (config: CustomProviderConfig) => Promise<string | undefined>;
-  readonly onDeleteCustomProvider: (providerId: string) => Promise<string | undefined>;
+  readonly onSetProviderApiKey: (providerId: string, apiKey: string) => Promise<ActionOutcome>;
+  readonly onRemoveProviderApiKey: (providerId: string) => Promise<ActionOutcome>;
+  readonly onSaveCustomProvider: (config: CustomProviderConfig) => Promise<ActionOutcome>;
+  readonly onDeleteCustomProvider: (providerId: string) => Promise<ActionOutcome>;
 }
 
 const COLLAPSED_AVAILABLE_COUNT = 8;
@@ -45,8 +57,7 @@ export function SettingsProvidersSection({
   const [showAllAvailable, setShowAllAvailable] = useState(false);
   const [apiKeyProviderId, setApiKeyProviderId] = useState<string | undefined>();
   const [apiKeyDraft, setApiKeyDraft] = useState("");
-  const [apiKeyError, setApiKeyError] = useState<string | undefined>();
-  const [apiKeyPending, setApiKeyPending] = useState(false);
+  const claudeCodeStatuses = useActionStatuses([CLAUDE_CODE_CHECK_KEY]);
 
   const providers = runtime?.providers ?? [];
   const connectedProviders = providers.filter((provider) => provider.hasAuth);
@@ -75,13 +86,22 @@ export function SettingsProvidersSection({
 
   useEffect(() => {
     setApiKeyDraft("");
-    setApiKeyError(undefined);
-    setApiKeyPending(false);
   }, [apiKeyProviderId]);
+
+  const apiKeyStatuses = useActionStatuses(
+    useMemo(
+      () => (apiKeyProviderId ? [providerApiKeyKey(apiKeyProviderId)] : []),
+      [apiKeyProviderId],
+    ),
+  );
+  const apiKeyPending = isActionBusy(apiKeyStatuses);
 
   const closeApiKeyDialog = () => {
     if (apiKeyPending) {
       return;
+    }
+    if (apiKeyProviderId) {
+      dismissAction(providerApiKeyKey(apiKeyProviderId));
     }
     setApiKeyProviderId(undefined);
   };
@@ -90,30 +110,20 @@ export function SettingsProvidersSection({
     if (!apiKeyProvider) {
       return;
     }
-    setApiKeyPending(true);
-    setApiKeyError(undefined);
-    const nextError = await onSetProviderApiKey(apiKeyProvider.id, apiKeyDraft.trim());
-    if (nextError) {
-      setApiKeyPending(false);
-      setApiKeyError(nextError);
-      return;
+    const outcome = await onSetProviderApiKey(apiKeyProvider.id, apiKeyDraft.trim());
+    if (outcome.kind === "succeeded") {
+      setApiKeyProviderId(undefined);
     }
-    setApiKeyProviderId(undefined);
   };
 
   const handleRemoveApiKey = async () => {
     if (!apiKeyProvider) {
       return;
     }
-    setApiKeyPending(true);
-    setApiKeyError(undefined);
-    const nextError = await onRemoveProviderApiKey(apiKeyProvider.id);
-    if (nextError) {
-      setApiKeyPending(false);
-      setApiKeyError(nextError);
-      return;
+    const outcome = await onRemoveProviderApiKey(apiKeyProvider.id);
+    if (outcome.kind === "succeeded") {
+      setApiKeyProviderId(undefined);
     }
-    setApiKeyProviderId(undefined);
   };
 
   const claudeCodeNotice =
@@ -129,16 +139,23 @@ export function SettingsProvidersSection({
     <>
       {claudeCodeNeedsAttention(claudeCodeStatus) && claudeCodeNotice ? (
         <SettingsGroup title={t("claudeCode.notice.title")}>
-          <div className="settings-row" data-testid="claude-code-notice">
+          <div
+            className="settings-row"
+            data-testid="claude-code-notice"
+            aria-busy={isActionBusy(claudeCodeStatuses) || undefined}
+          >
             <span className="settings-row__description">{claudeCodeNotice}</span>
+            <ActionPendingIndicator statuses={claudeCodeStatuses} />
             <button
               className="button button--secondary"
+              disabled={isActionBusy(claudeCodeStatuses)}
               type="button"
               onClick={checkClaudeCodeAgain}
             >
               {t("claudeCode.checkAgain")}
             </button>
           </div>
+          <ActionErrorAlert statuses={claudeCodeStatuses} />
         </SettingsGroup>
       ) : null}
 
@@ -233,8 +250,7 @@ export function SettingsProvidersSection({
         <ProviderApiKeyDialog
           provider={apiKeyProvider}
           draft={apiKeyDraft}
-          error={apiKeyError}
-          pending={apiKeyPending}
+          statuses={apiKeyStatuses}
           onChangeDraft={setApiKeyDraft}
           onClose={closeApiKeyDialog}
           onRemove={apiKeyProvider.authSource === "auth_file" ? handleRemoveApiKey : undefined}
@@ -248,8 +264,7 @@ export function SettingsProvidersSection({
 function ProviderApiKeyDialog({
   provider,
   draft,
-  error,
-  pending,
+  statuses,
   onChangeDraft,
   onClose,
   onRemove,
@@ -257,14 +272,14 @@ function ProviderApiKeyDialog({
 }: {
   readonly provider: RuntimeSnapshot["providers"][number];
   readonly draft: string;
-  readonly error?: string;
-  readonly pending: boolean;
+  readonly statuses: readonly ActionStatus[];
   readonly onChangeDraft: (value: string) => void;
   readonly onClose: () => void;
   readonly onRemove?: () => Promise<void>;
   readonly onSave: () => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const pending = isActionBusy(statuses);
 
   const title =
     provider.authSource === "auth_file"
@@ -303,7 +318,7 @@ function ProviderApiKeyDialog({
             }
           }}
         />
-        {error ? <p className="extension-dialog__body settings-warning">{error}</p> : null}
+        <ActionErrorAlert statuses={statuses} />
         <div className="extension-dialog__actions">
           <button
             className="button button--secondary"
@@ -327,7 +342,9 @@ function ProviderApiKeyDialog({
               {t("ui.removeSavedKey")}
             </button>
           ) : null}
+          <ActionPendingIndicator statuses={statuses} />
           <button
+            aria-busy={pending || undefined}
             className="button"
             disabled={pending || draft.trim().length === 0}
             type="button"
