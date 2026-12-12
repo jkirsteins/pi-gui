@@ -18,7 +18,6 @@ import {
   releaseMainIpc,
   slowMainIpc,
   waitForMainIpcCalls,
-  waitForTimelineLayout,
   runOrchestrationRuntimeTool,
   writeProjectExtension,
   type DesktopHarness,
@@ -280,22 +279,8 @@ async function setup(
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-// The fake backlog cannot serve `backlog mcp start`, so the app asks to skip that MCP server. Remove with TASK-358.
-async function skipMcpCard(window: Page): Promise<void> {
-  const backlog = window
-    .getByTestId("transcript")
-    .locator('[data-testid="mcp-card-row"][data-server-name="backlog"]');
-  const skip = backlog.getByRole("button", { name: "Skip", exact: true });
-  await expect(skip).toBeEnabled();
-  await waitForTimelineLayout(window);
-  await skip.click();
-  await expect(backlog).toHaveAttribute("data-state", "skipped");
-  await expect(window.getByTestId("composer-mcp-blocked")).toHaveCount(0);
-}
-
 async function approveWorkflow(window: Page): Promise<SessionRef> {
   await createNamedThread(window, "Epic workflow");
-  await skipMcpCard(window);
   const composer = window.getByTestId("composer");
   await composer.fill("Run TASK-1 as a workflow");
   await composer.press("Enter");
@@ -344,7 +329,6 @@ test("the plan card makes the thread a workflow thread", async () => {
   const s = await setup();
   try {
     await createNamedThread(s.window, "Epic workflow");
-    await skipMcpCard(s.window);
     const composer = s.window.getByTestId("composer");
     await composer.fill("Run TASK-1 as a workflow");
     await composer.press("Enter");
