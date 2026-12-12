@@ -364,3 +364,12 @@ From the click on Start thread until the new thread opens, the New thread surfac
 - **THEN** the button named "Starting thread..." is disabled and has `aria-busy="true"`, and the prompt still holds the typed text
 - **AND** after the runtimes are released, the thread opens: the conversation composer is visible and no button is named "Starting thread..."
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a start held while pi starts shows its progress, then the thread opens"`
+
+### Requirement: The optimistic pin patch is stable across snapshots
+The pin patch SHALL pick its provisional `pinnedAt` once, when the patch is created. Applying the same patch to any snapshot SHALL give the same provisional `pinnedAt`.
+
+#### Scenario: Same pin patch on two snapshots taken at different times
+- **GIVEN** a thread with no `pinnedAt`
+- **WHEN** one pin patch is applied to a snapshot, the clock moves forward, and the same patch is applied to a second snapshot
+- **THEN** both results have the same `pinnedAt`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/state-patches.spec.ts -g "pin patch keeps the same pinnedAt across snapshots"`
