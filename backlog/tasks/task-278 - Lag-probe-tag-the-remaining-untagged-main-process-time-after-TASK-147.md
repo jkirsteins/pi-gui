@@ -1,10 +1,10 @@
 ---
 id: TASK-278
 title: 'Lag probe: tag the remaining untagged main-process time after TASK-147'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-09T17:21:04Z'
-updated_date: '2026-12-12T22:38:29Z'
+updated_date: '2026-12-12T23:19:27Z'
 labels:
   - desktop
   - performance
@@ -45,3 +45,9 @@ OpenSpec change: lag-probe-tag-untagged-main-time (epic workflow subtask of TASK
 
 Criterion 3 changed by user decision (option A): the original target (untagged < half of main stall) cannot be met honestly. Spike: the remaining untagged time is native Chromium teardown, title generation in main after an await, and native thread-start work; async hooks make the stall 2-3x longer. Follow-ups: TASK-281.34, note on TASK-281.3.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #118: https://github.com/jkirsteins/pi-gui/pull/118
+<!-- SECTION:FINAL_SUMMARY:END -->
