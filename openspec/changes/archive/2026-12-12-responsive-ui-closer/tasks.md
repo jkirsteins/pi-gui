@@ -70,6 +70,7 @@ Each task follows its plan in design.md "Review fix round 1". Write or change th
 - [x] R1.9 Run every scenario's `Verified by` command, the unit lane and `pnpm check`. In the PR description, add the new scenario and the three reworded ones.
 
 Refuted:
+
 - Finding 7 (sidebar patches): main runs both reorder channels one at a time in its window queue (`run` -> `windows.runStateAction` -> `enqueueAction`, `window-owner.ts` lines 291 and 535) and answers them in order. So a newer drag's answer can never arrive before an older drag's answer. The probe needed the `holdReply` test hook. No change.
 
 ## Review fix round 2

@@ -85,11 +85,18 @@ The approval button reuses the existing `hostUiResponseKey`.
     replacePending: true,
     optimistic: (state: DesktopAppState) => ({ ...state, [field]: order }),
   });
-  void runStateAction({ ...reorder("pinnedSessionOrder", newOrder), run: () => api.reorderPinnedSessions(newOrder) }).catch(logUnexpectedActionError);
-  void runStateAction({ ...reorder("workspaceOrder", newOrder), run: () => api.reorderWorkspaces(newOrder) }).catch(logUnexpectedActionError);
+  void runStateAction({
+    ...reorder("pinnedSessionOrder", newOrder),
+    run: () => api.reorderPinnedSessions(newOrder),
+  }).catch(logUnexpectedActionError);
+  void runStateAction({
+    ...reorder("workspaceOrder", newOrder),
+    run: () => api.reorderWorkspaces(newOrder),
+  }).catch(logUnexpectedActionError);
   ```
 
   The object literal passed to `runStateAction` is contextually typed `StateActionRequest`, also with the spread, so the guard accepts `run` (checked with the prototype guard).
+
 - `replacePending: true` lets a second drag start while the first is pending. The optimistic patch keeps the new order on screen until main answers, so the row does not snap back. On failure the helper drops the patch and the old order shows again. The helper never restores a whole older snapshot, so the concern in the old comment (an old model catalog) does not apply.
 - Feedback: `const reorderStatuses = useActionStatuses([SIDEBAR_REORDER_KEY])`. Render `<ActionPendingIndicator statuses={reorderStatuses} />` in the Threads section header's `.section__tools`, before the grouping control's indicator. Add `SIDEBAR_REORDER_KEY` to the key list of `threadsHeaderStatuses`, so its error shows in the existing `ActionErrorAlert` under the header.
 - Remove `setSnapshot` from the sidebar. Checked in `sidebar.tsx` at design time: the `applySnapshotIfNewer` import (line 116) and the `setSnapshot` prop (type at line 159, destructured at line 284) are used only by `applyOptimisticReorder` (lines 656 to 663). So delete the `applySnapshotIfNewer` import, the `setSnapshot` field of the props interface, its destructuring, and `setSnapshot={setSnapshot}` at the `<Sidebar>` in `App.tsx` (line 949; it is the only `<Sidebar>`). Keep the `Dispatch` and `SetStateAction` imports (lines 187 and 248 still use them) and the `DesktopAppState` import (the optimistic patch uses it).
@@ -152,6 +159,7 @@ Mechanism:
    ```
 
    Closing the scope (spike 10) means an error from background work started by the request has no owner and goes to the banner. The existing `action-error-scope.spec.ts` tests keep passing: the second parameter is optional.
+
 2. `electron/ipc/register-desktop-ipc.ts`: `run`, `immediate` and the `pickWorkspace` handler pass `event.sender.id` as `ownerWindowId`. This is the same number as `window.webContents.id` in `window-owner.ts`.
 3. `electron/conversation/session-state-map.ts`: export `interface SessionError { readonly message: string; readonly ownerWindowId?: number }` and type `sessionErrorsBySession` as `Map<string, SessionError>`.
 4. `electron/application/app-store.ts`:
@@ -177,14 +185,14 @@ Effect on other windows and requests: an error recorded by another window's requ
 
 Errors that a helper action of the window reports now show only inline. Existing banner lookups for such errors move to the inline alert of the action that started them. Expected moves (from reading which requests record each error):
 
-| Spec and line | Error | Started by | New lookup |
-|---|---|---|---|
-| `composer-draft-sync.spec.ts:461, 529, 540` | "Add a thread title after /name." | send | `composer-action-errors` |
-| `transcript-annotations.spec.ts:201` | "Simulated send failure" | send | `composer-action-errors` |
-| `runtime-process.spec.ts:1629` | "pi is not ready yet. Send the command again once it is." | send | `composer-action-errors` |
-| `extension-command-compatibility.spec.ts` second `toContainText` of the first test (the "local block" attempt, around line 115) | terminal-only message from learned compatibility | send | `composer-action-errors` |
-| `composer-image-limits.spec.ts:107, 116` | image limit messages from "Attach files" | attachment pick | `composer-action-errors`, with `toContainText` instead of `toHaveText` (the alert also holds a Dismiss button) |
-| `session-lease.spec.ts:72` | "This session is currently open in another pi instance" | thread selection (hydration is awaited inside `selectSession`) | `window-action-errors` |
+| Spec and line                                                                                                                   | Error                                                     | Started by                                                     | New lookup                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `composer-draft-sync.spec.ts:461, 529, 540`                                                                                     | "Add a thread title after /name."                         | send                                                           | `composer-action-errors`                                                                                       |
+| `transcript-annotations.spec.ts:201`                                                                                            | "Simulated send failure"                                  | send                                                           | `composer-action-errors`                                                                                       |
+| `runtime-process.spec.ts:1629`                                                                                                  | "pi is not ready yet. Send the command again once it is." | send                                                           | `composer-action-errors`                                                                                       |
+| `extension-command-compatibility.spec.ts` second `toContainText` of the first test (the "local block" attempt, around line 115) | terminal-only message from learned compatibility          | send                                                           | `composer-action-errors`                                                                                       |
+| `composer-image-limits.spec.ts:107, 116`                                                                                        | image limit messages from "Attach files"                  | attachment pick                                                | `composer-action-errors`, with `toContainText` instead of `toHaveText` (the alert also holds a Dismiss button) |
+| `session-lease.spec.ts:72`                                                                                                      | "This session is currently open in another pi instance"   | thread selection (hydration is awaited inside `selectSession`) | `window-action-errors`                                                                                         |
 
 `composer-image-limits.spec.ts:142` calls `addComposerAttachments` directly, outside the helper. The error now belongs to that window and shows nowhere. Delete only that banner assertion; keep the `lastError` state assertion and the attachment count.
 
@@ -269,18 +277,27 @@ Fix. `/tmp/t204r1/fixed.mjs` implements the steps below. On the probe it reports
    - `BindingElement` whose parent is an `ObjectBindingPattern`: with `name = node.propertyName ?? node.name`, a `ComputedPropertyName` gives `propertiesOf(node.parent, literalKeys(name.expression))`; anything else gives `[checker.getSymbolAtLocation(name)]`.
    - `ShorthandPropertyAssignment` or `PropertyAssignment` whose parent literal passes `isAssignmentPattern` and whose `name` is an `Identifier` (finding 1): `[checker.getPropertySymbolOfDestructuringAssignment(node.name)]`.
    - Anything else: `[]`.
-   A node is a use of method `m` when any symbol's `declarations` contains a state member declaration.
+     A node is a use of method `m` when any symbol's `declarations` contains a state member declaration.
 10. Imports (finding 4): scan every source file under `apps/desktop/src/`, including `app/actions/`. In the node visitor, the module specifier is `node.moduleSpecifier` for an `ImportDeclaration` or `ExportDeclaration`, `node.arguments[0]` for a `CallExpression` whose `expression.kind` is `SyntaxKind.ImportKeyword`, and `node.argument.literal` for an `ImportTypeNode` with a `LiteralTypeNode` argument. When it is string-literal-like and `checker.getSymbolAtLocation(specifier)` is undefined, throw the existing "does not resolve" error. Only the use check (step 9 and the exemptions) skips files under `app/actions/`. This also resolves `import("shiki/wasm")` and the CSS imports, which the real renderer has (checked: no throw).
 
 Self-test (extend `a call outside the action helper fails the check`): append these exact lines to `SAMPLE`. The four marked lines must be reported; the two legal lines must not:
 
 ```ts
-const method = "archive"; export const BAD_key = () => api[method]("k"); // BAD
-let assigned: PiDesktopApi["archive"]; ({ archive: assigned } = api); // BAD
-let archive: PiDesktopApi["archive"]; ({ archive } = api); // BAD
-{ interface StateActionRequest { run: () => unknown } const fake: StateActionRequest = { run: () => api.archive("f") }; void fake; } // BAD
-export const okQuoted = () => runStateAction({ key: "k", label: "l", "run": () => api.archive("q") });
-export const okParen = () => runStateAction({ key: "k", label: "l", run: (() => api.archive("p")) });
+const method = "archive";
+export const BAD_key = () => api[method]("k"); // BAD
+let assigned: PiDesktopApi["archive"];
+({ archive: assigned } = api); // BAD
+let archive: PiDesktopApi["archive"];
+({ archive } = api); // BAD
+{
+  interface StateActionRequest {
+    run: () => unknown;
+  }
+  const fake: StateActionRequest = { run: () => api.archive("f") };
+  void fake;
+} // BAD
+export const okQuoted = () => runStateAction({ key: "k", label: "l", run: () => api.archive("q") });
+export const okParen = () => runStateAction({ key: "k", label: "l", run: () => api.archive("p") });
 export { assigned, archive };
 ```
 
@@ -292,6 +309,7 @@ Then keep the `import "./missing"` throw check, and add two more fixture runs th
 Checked: `window-owner.ts` `stateForWindow` calls `stateOwner.getStateForView(view)`, and `register-desktop-ipc.ts` calls `getStateForView` without a viewer at lines 381 (state request), 1063 and 1096. `pickComposerAttachments` answers a canceled dialog with `windows.stateForWindow(window)`. So that reply has no flag, and the helper applies it. True.
 
 Fix: make the viewer a required argument, so the compiler finds every projection.
+
 - `app-store.ts`: `projectStateForView(view, viewerRendererId: number | undefined, state = this.state, previousView?)` (the viewer moves to the second place), and `getStateForView(view, viewerRendererId: number | undefined)`, which passes it on. `applyView` passes `undefined` (it sets the store's own state).
 - `window-owner.ts`: the same two signatures in `WindowStateOwner`. `resolveView` passes `undefined`. `projectState` passes `this.rendererIdFor(webContentsId)` (finding 6). `stateForWindow` passes `this.rendererIdFor(window.webContents.id)`.
 - `register-desktop-ipc.ts`: lines 381 and 1096 pass `windows.rendererId(event.sender)`; line 1063 passes `windows.rendererId(window.webContents)`.
@@ -304,6 +322,7 @@ Test: extend `composer-error-owner.spec.ts` `a failed send shows its error once,
 Checked: ownership is stored as `event.sender.id` (`register-desktop-ipc.ts` `run`), and `projectState` compares it with the same `webContentsId`. A reload keeps the id, so the first push after a reload hides the banner, though the new page has no inline alert. A request from the old page that records its error after the reload also gets the flag. True.
 
 Fix: the owner is the page, not the webContents.
+
 - `window-owner.ts`: `private nextRendererId = 1;` and `private readonly rendererIds = new Map<number, number>();`. `rendererIdFor(webContentsId: number): number` returns the map entry, and when there is none it allocates `this.nextRendererId++`, stores it and returns it. `rendererId(contents: WebContents): number` returns `this.rendererIdFor(contents.id)`. In `attachStatePublisher`, add `window.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) this.rendererIds.delete(webContentsId); })` (same event form as `register-desktop-ipc.ts` line 289), and delete the entry in the existing `render-process-gone` handler too. The next lookup allocates a new id.
 - `register-desktop-ipc.ts`: `run`, `immediate` and the `pickWorkspace` handler pass `windows.rendererId(event.sender)` to `withActionErrorScope` instead of `event.sender.id`. A request keeps the id it started with, so a late error of the old page does not match the new page.
 - Rename `ownerWindowId` to `ownerRendererId` in `action-error-scope.ts` and `session-state-map.ts` (`SessionError`), and `viewerWindowId` to `viewerRendererId` in `app-store.ts`. The values stay numbers, so the unit test of scenario "An error belongs to the window whose open request recorded it" keeps passing unchanged.
@@ -319,6 +338,7 @@ The claim is that an older drag's patch can override a newer drag's answer, when
 Checked: `app-store.ts` `respondToHostUiRequest` calls `removePendingExtensionDialog` (which emits) before it awaits the driver. So the cards leave `approvals` while the approval is pending, `workflow-designs` unmounts, and the status and any later error have nowhere to show. The scenario's `failWith` rejects before main's handler runs, so it never removes the cards. True.
 
 Fix in `workflow-board.tsx` `WorkflowBoard`:
+
 - `const approvalKey = (a: DesignApproval) => hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId);`
 - `const [submitted, setSubmitted] = useState<readonly DesignApproval[]>([]);`
 - `const approvalStatuses = useActionStatuses([...new Set([...approvals, ...submitted].map(approvalKey))]);` (it returns only pending and failed statuses, so settled keys drop out by themselves).
@@ -345,6 +365,7 @@ Fix (test, and the requirement's definition): in both helpers, read `const calls
 Checked: hiding a banner whose text equals a visible inline alert in the same window gives the same final output in both windows. True.
 
 Fix: change `multi-window.spec.ts` `a send error shows inline in the sending window and in the banner of another window on the same thread` to the reworded scenario:
+
 - Before the send, in the first window record the pushed error: `firstWindow.evaluate` registers `piApp.onStateChanged((push) => { const set = push.kind === "full" ? push.state : push.delta.set; if (set?.lastError !== undefined) globalThis.__pushedLastError = set.lastError; })`.
 - `await slowMainIpc(harness, { channels: [desktopIpc.submitComposer], holdReply: true })`, fill `/name`, click Send, `waitForMainIpcCalls(..., 1)`.
 - Expect the second window's banner to contain the message. Poll the first window until `__pushedLastError` is the message, then two animation frames (`waitForRendererToApplyReplies(firstWindow)`).
@@ -393,11 +414,15 @@ Result: `node /tmp/t204r2/probe.mjs /tmp/t204r2/fixed2.mjs` passes all 21 cases 
 Self-test: append these exact lines to `SAMPLE` in `scripts/check-action-helper.test.mjs`. Each must be reported as `: archive`:
 
 ```ts
-const unionKey = Math.random() > 0.5 ? "getState" : "archive"; export const BAD_union = () => api[unionKey]("u"); // BAD
-let quoted: PiDesktopApi["archive"]; ({ "archive": quoted } = api); // BAD
-const computedKey = "archive"; let computed: PiDesktopApi["archive"]; ({ [computedKey]: computed } = api); // BAD
+const unionKey = Math.random() > 0.5 ? "getState" : "archive";
+export const BAD_union = () => api[unionKey]("u"); // BAD
+let quoted: PiDesktopApi["archive"];
+({ archive: quoted } = api); // BAD
+const computedKey = "archive";
+let computed: PiDesktopApi["archive"];
+({ [computedKey]: computed } = api); // BAD
 export const BAD_param = ({ archive }: PiDesktopApi) => archive("s"); // BAD
-const { "archive": quotedBinding } = api; // BAD
+const { archive: quotedBinding } = api; // BAD
 export { quoted, computed, quotedBinding };
 ```
 
@@ -408,6 +433,7 @@ Then add a fixture run with `const lazyPath = "./sample"; export const lazy = ()
 Checked: `submitted` is `useState` in `WorkflowBoard`. A thread switch unmounts the board. When it mounts again, the removed cards are not in `approvals`, so their keys are not watched and the panel does not render. The tracker (`desktopActionTracker` in `use-desktop-actions.ts`) is module state and still holds the pending and failed statuses. It also already stores an `origin` on them (`tracker.begin(key, label, { origin })`, used by `runAction`). So the tracker is the right home, and the board needs no state of its own.
 
 Fix:
+
 - `apps/desktop/src/app/actions/use-desktop-actions.ts`: add `readonly origin?: string;` to `StateActionRequest`, with the same comment as `runAction`'s `origin`. In `createStateActionRunner`, call `tracker.begin(key, label, { replacePending, origin })`.
 - `apps/desktop/src/app/actions/action-keys.ts`: `export const DESIGN_APPROVAL_ORIGIN = "design-approval";`.
 - `workflow-board.tsx` `WorkflowPane`: add `origin: DESIGN_APPROVAL_ORIGIN` to each approval request.
