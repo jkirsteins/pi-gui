@@ -472,6 +472,23 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       return;
     }
 
+    // A pending send makes Enter do nothing, also in the slash menu, so the text stays and no
+    // command runs. The mention menu above only edits the text; an empty composer's Enter is Stop.
+    const sessionTarget = target();
+    if (
+      sessionTarget &&
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing &&
+      (composerDraft.trim().length > 0 ||
+        composerAttachments.length > 0 ||
+        annotations.list.length > 0) &&
+      isActionPending(composerSendKey(sessionTarget.workspaceId, sessionTarget.sessionId))
+    ) {
+      event.preventDefault();
+      return;
+    }
+
     if (handleSlashKeyDown(event)) {
       return;
     }

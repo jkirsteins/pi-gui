@@ -196,3 +196,43 @@ Run every command named below and report exit codes. For each regression test, a
 - [ ] R1.6 Run every scenario's "Verified by" command of this change (12), the two new regression tests, `pnpm check`, and `wc -l apps/desktop/src/app/App.tsx` (at most 1440). Update the PR description: add the two regression tests and the reworded scenarios. Tick `.pi/task/review-log.md` lines 7 to 11 with a "Fixed at <commit>" note each.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+Review of PR #100 at `cfcf82ce`. One finding stays open: the R1.1 finding on `use-session-composer.tsx:185`. It is ACCEPTED. `handleComposerKeyDown` calls `handleSlashKeyDown` before `submitComposerDraft`, so the R1.1 guard is never reached when the slash menu is open. With exact `/tree` the menu's Enter runs `applySlashCommandSelection(..., "enter")`, which empties the composer and opens the tree modal. For an "immediate" slash command the same Enter even calls `api.submitComposer` from `use-slash-menu.tsx`, outside the helper, so main gets a second send. Both break the existing requirement "A second Send or Enter on that thread SHALL then run nothing and SHALL leave the composer's text ... as they are".
+
+No contract change: the requirement text already covers it, and no scenario text or "Verified by" command changes.
+
+Which keys still work while a send is pending:
+- Only a plain Enter (no Shift, not composing) with input in the composer is consumed. Cmd/Ctrl+Enter is a plain Enter here too; it would be a skipped send anyway.
+- The mention menu goes first and keeps its Enter: it only inserts the picked mention into the text and sends nothing.
+- Escape, the arrow keys and Tab still reach the slash menu (close, move, fill in the text). Shift+Enter still adds a new line.
+- An empty composer is not guarded: on a running thread its Enter is Stop (own key, R1.1 rule), and on an idle thread it does nothing. The slash menu cannot be open with an empty composer.
+- Not covered and not in the contract: a mouse click on a slash menu item while a send is pending. The requirement is about Send and Enter.
+
+- [ ] R2.1 Guard Enter before the slash menu.
+  - In `apps/desktop/src/features/conversation/hooks/use-session-composer.tsx`, in `handleComposerKeyDown`, between the `handleMentionKeyDown` block and the `handleSlashKeyDown` block, add:
+    ```ts
+    // A pending send makes Enter do nothing, also in the slash menu, so the text stays and no
+    // command runs. The mention menu above only edits the text; an empty composer's Enter is Stop.
+    const sessionTarget = target();
+    if (
+      sessionTarget &&
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing &&
+      (composerDraft.trim().length > 0 ||
+        composerAttachments.length > 0 ||
+        annotations.list.length > 0) &&
+      isActionPending(composerSendKey(sessionTarget.workspaceId, sessionTarget.sessionId))
+    ) {
+      event.preventDefault();
+      return;
+    }
+    ```
+    Keep the R1.1 guard in `submitComposerDraft`; the Send button still goes through it. Change nothing in `use-slash-menu.tsx` or `use-mention-menu.tsx`.
+  - Regression test in `apps/desktop/tests/core/composer-responsive-actions.spec.ts`, next to the R1.1 test: `a pending send does not run a command from the slash menu`. Steps: `launchThread`, `installControlledDriver`, `hold(harness, desktopIpc.submitComposer)`, fill "first message", click `send`, `waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1)`, expect `actionStatus(window, /^Sending/)` visible. Fill the composer with exactly `/tree` and expect `window.getByTestId("slash-menu")` to contain "Tree". Press Enter in the composer, then `ping(window)`. Expect `window.getByTestId("tree-modal")` to have count 0, the composer to have the value `/tree`, and `readMainIpcCalls(harness, desktopIpc.submitComposer)` to be 1. Then press Escape in the composer and expect `window.getByTestId("slash-menu")` to have count 0 (the menu still takes Escape while the send is pending), and the composer still to have the value `/tree`.
+  - Proof: check out `cfcf82ce`'s `use-session-composer.tsx` (`git stash` the fix, or `git show cfcf82ce:apps/desktop/src/features/conversation/hooks/use-session-composer.tsx` into place), run the new test, and record that it fails because the tree modal count is 1 (or the composer is empty). Restore the fix and record that it passes.
+  - Command: `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a pending send does not run"` (runs the R1.1 and R2.1 regression tests).
+
+- [ ] R2.2 Run the whole `apps/desktop/tests/core/composer-responsive-actions.spec.ts` (covers the held-stop scenario, where Enter in the empty composer must still not call Stop twice), `apps/desktop/tests/core/tree-command.spec.ts` and `apps/desktop/tests/core/slash-command-attachments.spec.ts` with the same runner prefix, the "Verified by" command of "The existing composer specs still pass", the unit command of "Every composer call to main goes through the action runner", and `pnpm check`. Update the PR description with the new regression test, and tick the open finding in `.pi/task/review-log.md` with a "Fixed at <commit>" note.

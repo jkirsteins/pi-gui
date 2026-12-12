@@ -216,6 +216,36 @@ test("a pending send does not run a local /tree command", async () => {
   }
 });
 
+test("a pending send does not run a command from the slash menu", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchThread("composer-pending-slash");
+  try {
+    await installControlledDriver(harness, window);
+    await hold(harness, desktopIpc.submitComposer);
+    const composer = window.getByTestId("composer");
+
+    await composer.fill("first message");
+    await sendButton(window).click();
+    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
+    await expect(actionStatus(window, /^Sending/)).toBeVisible();
+
+    await composer.fill("/tree");
+    await expect(window.getByTestId("slash-menu")).toContainText("Tree");
+    await composer.press("Enter");
+    await ping(window);
+    await expect(window.getByTestId("tree-modal")).toHaveCount(0);
+    await expect(composer).toHaveValue("/tree");
+    expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
+
+    await composer.press("Escape");
+    await ping(window);
+    await expect(composer).toHaveValue("/tree");
+    await expect(window.getByTestId("tree-modal")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a send stops being pending once the thread runs, and a double click does not stop it", async () => {
   test.setTimeout(90_000);
   const { harness, window } = await launchThread("composer-double-click");
