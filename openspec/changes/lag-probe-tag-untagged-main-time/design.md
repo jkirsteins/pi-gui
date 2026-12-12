@@ -14,11 +14,11 @@ All spikes ran on this machine (10 cores, Electron 37.10.3, Node 22.21.1) at jk 
 
 Full size, 13 runs, with the S1 spike fix and without the S5 hook. Main had only 1 to 4 blocks per run, 165 to 400 ms in total. The blocks were of three kinds:
 
-| Block | When | Delay | Untagged | Main thread CPU in the window |
-| --- | --- | --- | --- | --- |
-| Startup | window creation | 50 to 100 ms | about 0 (`startup.window`) | about 50 ms |
-| Thread start | first new thread of `parallel-streaming` (in 10 of 13 runs) | 50 to 82 ms | all of it | 90 to 116 ms in a 100 to 131 ms window |
-| Teardown | after the last phase, while the test closes the app | 102 to 173 ms | all of it, no section at all | 150 to 181 ms in a 150 to 220 ms window |
+| Block        | When                                                        | Delay         | Untagged                     | Main thread CPU in the window           |
+| ------------ | ----------------------------------------------------------- | ------------- | ---------------------------- | --------------------------------------- |
+| Startup      | window creation                                             | 50 to 100 ms  | about 0 (`startup.window`)   | about 50 ms                             |
+| Thread start | first new thread of `parallel-streaming` (in 10 of 13 runs) | 50 to 82 ms   | all of it                    | 90 to 116 ms in a 100 to 131 ms window  |
+| Teardown     | after the last phase, while the test closes the app         | 102 to 173 ms | all of it, no section at all | 150 to 181 ms in a 150 to 220 ms window |
 
 Untagged share over all blocks: 0.62 to 1.00 per run. Over blocks inside the workload phases only: 0.00 to 1.00, and one run had no block inside the phases at all. The share of one run depends on whether the thread-start block happens, so it swings widely from run to run.
 
@@ -50,13 +50,13 @@ The report's overhead line stayed at "main 0.0%" in every spike run. Runtime sec
 
 ### Runtime message sections
 
-- In `createRuntimeSpawner` (`apps/desktop/electron/runtime/spawn-runtime.ts`), `onMessage` registers `(message) => section(\`runtime.receive:${message.kind}\`, () => handler(message))` instead of `handler`. `section` comes from `../diagnostics/lag-probe-active`; it runs the handler directly when the probe is off. The kinds are the `RuntimeToMain` kinds: `ready`, `response`, `call`, `cancel`, `event`, `pong`.
-- The listener section covers only the synchronous dispatch in `RuntimeClient.receive`. Event handling runs later, in the client's per-session queue. So `RuntimeRouter.startProcess` (`apps/desktop/electron/runtime/runtime-families.ts`) wraps its `onEvent` body: `onEvent: (event, subscription) => section(\`runtime.receive:event:${event.type}\`, async () => { ...the current body... })`. It covers delivery up to the first `await` that suspends. Event types are the fixed `SessionDriverEvent` union, so the tag count is bounded.
+- In `createRuntimeSpawner` (`apps/desktop/electron/runtime/spawn-runtime.ts`), `onMessage` registers `(message) => section(\`runtime.receive:${message.kind}\`, () => handler(message))`instead of`handler`. `section`comes from`../diagnostics/lag-probe-active`; it runs the handler directly when the probe is off. The kinds are the `RuntimeToMain`kinds:`ready`, `response`, `call`, `cancel`, `event`, `pong`.
+- The listener section covers only the synchronous dispatch in `RuntimeClient.receive`. Event handling runs later, in the client's per-session queue. So `RuntimeRouter.startProcess` (`apps/desktop/electron/runtime/runtime-families.ts`) wraps its `onEvent` body: `onEvent: (event, subscription) => section(\`runtime.receive:event:${event.type}\`, async () => { ...the current body... })`. It covers delivery up to the first `await`that suspends. Event types are the fixed`SessionDriverEvent` union, so the tag count is bounded.
 - `packages/pi-sdk-driver` does not change. The repository keeps it thin and free of probe code.
 
 ### Garbage collection
 
-- `LagProbe` gets `gcPause(kind: string, start: number, end: number): void`. It calls `recordSpan(\`gc:${kind}\`, start, end)` and adds the pause to the interval's counters: count, total of `end - start`, and max. It does nothing when the probe is disabled.
+- `LagProbe` gets `gcPause(kind: string, start: number, end: number): void`. It calls `recordSpan(\`gc:${kind}\`, start, end)`and adds the pause to the interval's counters: count, total of`end - start`, and max. It does nothing when the probe is disabled.
 - `summarize()` adds `gc: { count, total, max }` (ms, rounded like other fields) to the summary when the probe has seen at least one pause since it started, and then resets the counters. A probe that never saw a pause (the renderer) writes no `gc` field. `LagSummaryRecord` gets `readonly gc?: { readonly count: number; readonly total: number; readonly max: number }`. The format version stays 1: the field is optional and old recordings stay valid. `decodeRendererBatch` does not change.
 - Counters count each pause in full. The span can show less self time: a pause inside a section is reported after the section, so `recordSpan` treats it as covered and gives it 0 self time. Block attribution then stays as it is today, and the counters give the true garbage collection time.
 - `startLagProbe()` (`lag-probe.ts`) creates `new PerformanceObserver((list) => probe.measure(() => { for each entry: probe.gcPause(kindName, performance.timeOrigin + entry.startTime, performance.timeOrigin + entry.startTime + entry.duration) }))` and observes `{ entryTypes: ["gc"] }`. `kindName` maps `perf_hooks.constants.NODE_PERFORMANCE_GC_MINOR` to `minor`, `NODE_PERFORMANCE_GC_MAJOR` to `major`, `NODE_PERFORMANCE_GC_INCREMENTAL` to `incremental`, `NODE_PERFORMANCE_GC_WEAKCB` to `weakcb`, and any other value to `other`. The `will-quit` listener calls `observer.disconnect()` before `probe.shutdown()`.
