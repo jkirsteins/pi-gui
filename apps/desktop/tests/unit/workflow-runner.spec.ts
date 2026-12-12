@@ -425,3 +425,46 @@ test("a hung remote fails the subtask instead of hanging", async () => {
     }
   }
 });
+
+test("an added subtask starts once its dependencies are merged", async () => {
+  const { project } = makeRepo();
+  let leads = 0;
+  const fake = fakeHost(
+    [
+      record([
+        { ...node("TASK-1.1", 1), status: "merged" },
+        started("TASK-1.2", 2, { stage: "discuss" }),
+      ]),
+    ],
+    project,
+    {
+      startLead: async () => {
+        leads += 1;
+        return { ref: ref(`new-${leads}`), path: leadWith({ stage: "discuss" }).path };
+      },
+    },
+  );
+  const owner = createWorkflowOwner(fake.host);
+  const result = await owner.changeWorkflow(ref("wf"), {
+    satisfied: [],
+    drop: [],
+    add: [
+      { taskId: "TASK-1.3", title: "TASK-1.3", ordinal: 3, status: "waiting" },
+      { taskId: "TASK-1.4", title: "TASK-1.4", ordinal: 4, status: "waiting" },
+    ],
+    edges: [
+      { task: "TASK-1.3", waitsOn: "TASK-1.1" },
+      { task: "TASK-1.4", waitsOn: "TASK-1.2" },
+    ],
+    seen: { "TASK-1.1": "merged", "TASK-1.2": "running" },
+  });
+  expect(result).toEqual({ saved: true });
+  await owner.tick();
+  const nodes = fake.state.workflows[0]!.nodes;
+  const byId = (id: string) => nodes.find((entry) => entry.taskId === id)!;
+  expect(byId("TASK-1.3").status).toBe("running");
+  expect(byId("TASK-1.3").lead).toBeDefined();
+  expect(byId("TASK-1.4").status).toBe("waiting");
+  expect(byId("TASK-1.4").lead).toBeUndefined();
+  expect(leads).toBe(1);
+});

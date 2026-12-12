@@ -8,6 +8,7 @@ import {
   type WorkflowView,
 } from "../../contracts/workflows";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
+import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import {
   createProposeEpicPlanTool,
   createUpdateEpicPlanTool,
@@ -157,6 +158,18 @@ test("a title cannot change the card's table or list", async () => {
 
 const lead = (sessionId: string) => ({ workspaceId: "ws", sessionId, path: `/tmp/${sessionId}` });
 
+const changeBacklog: BacklogTaskList = {
+  statuses: ["To Do", "In Progress", "Done"],
+  tasks: [
+    task("TASK-1", "To Do"),
+    ...[1, 2, 3, 4, 5, 6, 7].map((n) => task(`TASK-1.${n}`, "To Do", "TASK-1")),
+    { ...task("TASK-1.8", "To Do", "TASK-1"), ordinal: 8000 },
+    task("TASK-1.9", "Done", "TASK-1"),
+    task("TASK-1.10", "To Do", "TASK-1"),
+    task("TASK-9", "To Do"),
+  ],
+};
+
 function changeSetup() {
   const node = (
     taskId: string,
@@ -206,7 +219,7 @@ function changeSetup() {
   let answer: (() => boolean | Promise<boolean>) | undefined;
   const tool = createUpdateEpicPlanTool({
     callerOf: (ctx) => (ctx as unknown as { ref: SessionRef }).ref,
-    loadBacklog: async () => backlog,
+    loadBacklog: async () => changeBacklog,
     workflowOf: (caller) => {
       const found = state.workflows.find((entry) => entry.sessionId === caller.sessionId);
       return found ? workflowView(found) : null;
@@ -307,4 +320,113 @@ test("plan changes that are refused, declined or out of date change nothing", as
   const expected = structuredClone(before);
   expected[0]!.nodes[4]!.status = "running";
   expect(state.workflows).toEqual(expected);
+});
+
+test("an approved add of subtasks is saved", async () => {
+  const { tool, state, cards, run } = changeSetup();
+  expect(tool.description).toContain("ask_user");
+  expect(tool.description).toContain("filed under the parent");
+  const instructions = workflowAgentInstructions({ parentTask: "TASK-1", parentTitle: "Epic" });
+  expect(instructions).toContain(
+    "joins the running workflow only when the user agrees and you add it with update_epic_plan",
+  );
+  expect(instructions).not.toContain("it is not part of the running workflow");
+  const before = structuredClone(state.workflows[0]!.nodes);
+  const first = await run({
+    add: ["TASK-1.8", "TASK-1.9"],
+    edges: [
+      edge("TASK-1.8", "TASK-1.1"),
+      edge("TASK-1.4", "TASK-1.8"),
+      edge("TASK-1.5", "TASK-1.4"),
+    ],
+  });
+  const second = await run({ add: ["TASK-1.10"] });
+  expect(cards).toHaveLength(2);
+  for (const text of [
+    "Add: TASK-1.8, TASK-1.9.",
+    "| TASK-1.8 | TASK-1.1 |",
+    "| TASK-1.4 | TASK-1.8 |",
+    "Done already: TASK-1.1, TASK-1.9.",
+  ])
+    expect(cards[0]?.message).toContain(text);
+  for (const text of ["Add: TASK-1.10.", "| TASK-1.10 | - |"])
+    expect(cards[1]?.message).toContain(text);
+  expect(first).toContain("approved the change");
+  expect(second).toContain("approved the change");
+  const nodes = state.workflows[0]!.nodes;
+  const byId = (id: string) => nodes.find((entry) => entry.taskId === id)!;
+  expect(byId("TASK-1.8")).toMatchObject({
+    status: "waiting",
+    waitsOn: ["TASK-1.1"],
+    title: "Title TASK-1.8",
+    ordinal: 8000,
+  });
+  expect(byId("TASK-1.9")).toMatchObject({
+    status: "merged",
+    waitsOn: [],
+    title: "Title TASK-1.9",
+  });
+  expect(byId("TASK-1.10")).toMatchObject({
+    status: "waiting",
+    waitsOn: [],
+    title: "Title TASK-1.10",
+  });
+  expect(byId("TASK-1.4").waitsOn).toEqual(["TASK-1.8"]);
+  expect(byId("TASK-1.5").waitsOn).toEqual(["TASK-1.4"]);
+  for (const id of ["TASK-1.1", "TASK-1.2", "TASK-1.3", "TASK-1.6", "TASK-1.7"])
+    expect(byId(id)).toEqual(before.find((entry) => entry.taskId === id));
+});
+
+test("adds that are refused, declined or out of date change nothing", async () => {
+  const { state, cards, run, setAnswer } = changeSetup();
+  const before = structuredClone(state.workflows);
+  const replies = [
+    await run({ add: ["TASK-9"] }),
+    await run({ add: ["TASK-1.4"] }),
+    await run({
+      add: ["TASK-1.8"],
+      edges: [edge("TASK-1.8", "TASK-1.4"), edge("TASK-1.4", "TASK-1.8")],
+    }),
+  ];
+  expect(replies[0]).toContain("TASK-9");
+  expect(replies[0]).toContain("is not a subtask of TASK-1");
+  expect(replies[1]).toContain("TASK-1.4");
+  expect(replies[1]).toContain("is already in the workflow");
+  expect(replies[2]).toContain("cycle");
+  expect(cards).toHaveLength(0);
+
+  setAnswer(() => false);
+  expect(await run({ add: ["TASK-1.8"] })).toContain("did not approve");
+  expect(cards).toHaveLength(1);
+  expect(state.workflows).toEqual(before);
+
+  setAnswer(() => {
+    state.workflows = state.workflows.map((workflow) => ({
+      ...workflow,
+      nodes: [
+        ...workflow.nodes,
+        {
+          taskId: "TASK-1.8",
+          title: "Title TASK-1.8",
+          ordinal: 8000,
+          waitsOn: [],
+          status: "waiting" as const,
+        },
+      ],
+    }));
+    return true;
+  });
+  const outdated = await run({ add: ["TASK-1.8"] });
+  expect(cards).toHaveLength(2);
+  expect(outdated).toContain("Nothing was changed");
+  const expected = structuredClone(before);
+  expected[0]!.nodes.push({
+    taskId: "TASK-1.8",
+    title: "Title TASK-1.8",
+    ordinal: 8000,
+    waitsOn: [],
+    status: "waiting",
+  });
+  expect(state.workflows).toEqual(expected);
+  expect(state.workflows[0]!.nodes.filter((entry) => entry.taskId === "TASK-1.8")).toHaveLength(1);
 });

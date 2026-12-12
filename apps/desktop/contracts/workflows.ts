@@ -78,11 +78,15 @@ export function hasCycle(ids: readonly string[], edges: readonly PlanEdge[]): bo
   return ids.some(visit);
 }
 
+export type AddedNode = Pick<WorkflowNodeView, "taskId" | "title" | "ordinal" | "status">;
+
 export interface PlanChange {
   /** Failed subtasks to count as done. */
   readonly satisfied: readonly string[];
   /** Waiting subtasks to remove. */
   readonly drop: readonly string[];
+  /** Subtasks of the parent to add; each starts with no dependencies before the edges apply. */
+  readonly add?: readonly AddedNode[];
   /** The full new edges of the subtasks that have not started; undefined keeps the current ones. */
   readonly edges?: readonly PlanEdge[];
   /** Each subtask's status as the card showed it. */
@@ -97,7 +101,15 @@ export function changePlan<N extends WorkflowNodeView>(
   nodes: readonly N[],
   change: PlanChange,
 ): N[] | string {
-  const byId = new Map(nodes.map((node) => [node.taskId, node]));
+  const added = change.add ?? [];
+  for (const [index, entry] of added.entries())
+    if (
+      nodes.some((node) => node.taskId === entry.taskId) ||
+      added.slice(0, index).some((other) => other.taskId === entry.taskId)
+    )
+      return `${entry.taskId} is already in the workflow.`;
+  const all = [...nodes, ...added.map((entry) => ({ ...entry, waitsOn: [] }) as unknown as N)];
+  const byId = new Map(all.map((node) => [node.taskId, node]));
   const edges = change.edges ?? [];
   for (const id of [
     ...change.satisfied,
@@ -124,7 +136,7 @@ export function changePlan<N extends WorkflowNodeView>(
       return `${edge.task} has already started, so it cannot wait on another subtask.`;
   }
 
-  const result = nodes
+  const result = all
     .filter((node) => !change.drop.includes(node.taskId))
     .map((node) => {
       let next: N = node;
