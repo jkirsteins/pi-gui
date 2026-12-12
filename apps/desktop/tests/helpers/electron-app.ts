@@ -2472,11 +2472,16 @@ async function wrapMainIpcChannels(
               created.invokeArgs.push(args.slice(1));
               if (created.delayMs > 0) {
                 await new Promise<void>((resolve) => {
-                  const timer = setTimeout(resolve, created.delayMs);
-                  created.delayResolvers.push(() => {
+                  const wake = () => {
                     clearTimeout(timer);
                     resolve();
-                  });
+                  };
+                  const timer = setTimeout(() => {
+                    const index = created.delayResolvers.indexOf(wake);
+                    if (index !== -1) created.delayResolvers.splice(index, 1);
+                    resolve();
+                  }, created.delayMs);
+                  created.delayResolvers.push(wake);
                 });
               }
               if (created.cleared) {

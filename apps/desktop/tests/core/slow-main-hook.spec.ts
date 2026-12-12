@@ -140,3 +140,27 @@ test("clearing the control frees a call that is still in its delay", async () =>
     await harness.close();
   }
 });
+
+test("a finished delay leaves no cancellation callback", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), { testMode: "background" });
+  try {
+    const window = await harness.firstWindow();
+    await getDesktopState(window);
+    await slowMainIpc(harness, { channels: [desktopIpc.ping], delayMs: 300 });
+
+    for (let i = 0; i < 3; i += 1) {
+      expect(await window.evaluate(() => globalThis.window.piApp?.ping())).toBe("pi desktop ready");
+    }
+
+    const pending = await harness.electronApp.evaluate((_electron, channel) => {
+      const store = globalThis as typeof globalThis & {
+        __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { delayResolvers: unknown[] }>;
+      };
+      return store.__PI_TEST_IPC_INVOKE_CONTROL__?.[channel]?.delayResolvers.length;
+    }, desktopIpc.ping);
+    expect(pending).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
