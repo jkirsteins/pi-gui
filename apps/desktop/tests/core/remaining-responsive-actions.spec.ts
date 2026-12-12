@@ -1,0 +1,453 @@
+import { basename, join } from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { SessionRef } from "@pi-gui/session-driver";
+import { desktopIpc } from "../../contracts/ipc";
+import {
+  clearSlowMainIpc,
+  createNamedThread,
+  emitTestSessionEvent,
+  getDesktopState,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  openNewThread,
+  readMainIpcCalls,
+  releaseMainIpc,
+  seedAgentDir,
+  slowMainIpc,
+  stubNextOpenDialog,
+  waitForMainIpcCalls,
+  waitForWorkspaceByPath,
+  type DesktopHarness,
+} from "../helpers/electron-app";
+
+async function launchSeeded(name: string) {
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir);
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [await makeWorkspace(name)],
+    testMode: "background",
+  });
+  const window = await harness.firstWindow();
+  return { harness, window };
+}
+
+async function hold(harness: DesktopHarness, channel: string, failWith?: string) {
+  await slowMainIpc(harness, { channels: [channel], hold: true, failWith });
+}
+
+async function release(harness: DesktopHarness, channel: string) {
+  await releaseMainIpc(harness, channel);
+}
+
+async function selectedSessionRef(window: Page): Promise<SessionRef> {
+  const state = await getDesktopState(window);
+  return { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId };
+}
+
+async function askHost(
+  harness: DesktopHarness,
+  sessionRef: SessionRef,
+  request: Record<string, unknown>,
+) {
+  await emitTestSessionEvent(harness, {
+    type: "hostUiRequest",
+    sessionRef,
+    timestamp: new Date().toISOString(),
+    request,
+  } as never);
+}
+
+const alertAfter = (locator: Locator): Locator =>
+  locator.locator("xpath=following-sibling::*[1][@role='alert']");
+
+test("a held start shows its progress and a second submit calls main once", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchSeeded("remaining-start");
+  try {
+    const sessionCount = async () =>
+      (await getDesktopState(window)).workspaces.reduce(
+        (count, workspace) => count + workspace.sessions.length,
+        0,
+      );
+    const before = await sessionCount();
+    await openNewThread(window);
+    const composer = window.getByTestId("new-thread-composer");
+    await composer.fill("start exactly one thread");
+    await expect(window.getByRole("button", { name: "Start thread" })).toBeEnabled();
+    await hold(harness, desktopIpc.startThread);
+
+    await window.getByRole("button", { name: "Start thread" }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.startThread, 1);
+    await composer.press("Enter");
+    const starting = window.getByRole("button", { name: "Starting thread...", exact: true });
+    await expect(starting).toBeDisabled();
+    await expect(starting).toHaveAttribute("aria-busy", "true");
+    expect(await readMainIpcCalls(harness, desktopIpc.startThread)).toBe(1);
+
+    await release(harness, desktopIpc.startThread);
+    await expect(window.getByTestId("composer")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(sessionCount).toBe(before + 1);
+    expect(await readMainIpcCalls(harness, desktopIpc.startThread)).toBe(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a held model change runs once across the picker and /model, and a failed thinking change shows its error under the composer", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchSeeded("remaining-model");
+  try {
+    await createNamedThread(window, "Model thread");
+    const composer = window.getByTestId("composer");
+    const footer = window.locator(".composer__bar");
+    await hold(harness, desktopIpc.setSessionModel);
+
+    await footer.getByRole("button", { name: "openai:gpt-5" }).click();
+    await footer.getByRole("button", { name: "GPT-4o" }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.setSessionModel, 1);
+    const badge = footer.getByRole("button", { name: "openai:gpt-5" });
+    await expect(badge).toBeDisabled();
+    await expect(badge).toHaveAttribute("aria-busy", "true");
+    await expect(
+      window.locator("footer.composer").getByRole("status", { name: /^Changing model/ }),
+    ).toBeVisible();
+
+    await composer.fill("/model");
+    await window
+      .getByTestId("slash-options-menu")
+      .getByRole("button", { name: /GPT-4o/ })
+      .first()
+      .click();
+    await window.waitForTimeout(300);
+    expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(1);
+
+    await release(harness, desktopIpc.setSessionModel);
+    await expect(footer.getByRole("button", { name: "openai:gpt-4o" })).toBeVisible();
+    expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(1);
+
+    const thinkingBadge = footer.locator(".model-selector__badge").nth(1);
+    const initialThinking = (await thinkingBadge.textContent())?.trim();
+    const nextThinking = initialThinking === "high" ? "Low" : "High";
+    await hold(harness, desktopIpc.setSessionThinkingLevel, "forced thinking failure");
+    await composer.fill("/thinking");
+    await window
+      .getByTestId("slash-options-menu")
+      .getByRole("button", { name: new RegExp(`^${nextThinking}`) })
+      .first()
+      .click();
+    await waitForMainIpcCalls(harness, desktopIpc.setSessionThinkingLevel, 1);
+    await release(harness, desktopIpc.setSessionThinkingLevel);
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
+      "forced thinking failure",
+    );
+    await expect(thinkingBadge).toHaveText(initialThinking ?? "");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("held sign-in and sign-out show progress next to the model picker, run once, and show their errors under their composer", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchSeeded("remaining-auth");
+  try {
+    await createNamedThread(window, "Auth thread");
+    const composer = window.getByTestId("composer");
+    const menu = window.getByTestId("slash-options-menu");
+    await hold(harness, desktopIpc.loginProvider, "forced login failure");
+
+    await composer.fill("/login");
+    await menu.getByRole("button", { name: /^Anthropic/ }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.loginProvider, 1);
+    await expect(
+      window
+        .locator("footer.composer .composer__config")
+        .getByRole("status", { name: /^Signing in/ }),
+    ).toBeVisible();
+    await composer.fill("/login");
+    await menu.getByRole("button", { name: /^OpenAI Codex/ }).click();
+    await window.waitForTimeout(300);
+    expect(await readMainIpcCalls(harness, desktopIpc.loginProvider)).toBe(1);
+    await release(harness, desktopIpc.loginProvider);
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
+      "forced login failure",
+    );
+
+    await openNewThread(window);
+    await hold(harness, desktopIpc.logoutProvider, "forced logout failure");
+    const newComposer = window.getByTestId("new-thread-composer");
+    await newComposer.fill("/logout");
+    await menu
+      .getByRole("button", { name: /^OpenAI/ })
+      .first()
+      .click();
+    await waitForMainIpcCalls(harness, desktopIpc.logoutProvider, 1);
+    await expect(
+      window.locator(".new-thread__hint").getByRole("status", { name: /^Signing out/ }),
+    ).toBeVisible();
+    await release(harness, desktopIpc.logoutProvider);
+    await expect(window.getByTestId("new-thread-action-errors")).toContainText(
+      "forced logout failure",
+    );
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a held pause shows progress on the row and runs once, and failed delete and Create with pi show their errors where they started", async () => {
+  test.setTimeout(120_000);
+  const { harness, window } = await launchSeeded("remaining-scheduled");
+  try {
+    await createNamedThread(window, "Scheduled target");
+    const target = await selectedSessionRef(window);
+    await window.evaluate(async (ref) => {
+      const app = globalThis.window.piApp;
+      if (!app) throw new Error("piApp IPC bridge is unavailable");
+      await app.createScheduledTask({
+        title: "Row task",
+        instruction: "Say hi",
+        schedule: { kind: "interval", everyMs: 600_000 },
+        target: { kind: "existing-thread", ...ref },
+      });
+    }, target);
+    await window.getByTestId("sidebar-scheduled").click();
+    const row = window.getByTestId("scheduled-task-row");
+    await expect(row).toContainText("Row task");
+    const actions = window.getByRole("button", { name: "Actions for Row task" });
+
+    await hold(harness, desktopIpc.updateScheduledTask);
+    await actions.click();
+    await window.getByRole("button", { name: "Pause", exact: true }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.updateScheduledTask, 1);
+    await actions.click();
+    await expect(row).toHaveAttribute("aria-busy", "true");
+    await expect(row.getByRole("status", { name: /^Pausing/ })).toBeVisible();
+    await expect(window.getByRole("button", { name: "Pause", exact: true })).toBeDisabled();
+    expect(await readMainIpcCalls(harness, desktopIpc.updateScheduledTask)).toBe(1);
+    await actions.click();
+    await release(harness, desktopIpc.updateScheduledTask);
+    await expect(row).toContainText("Paused");
+
+    await hold(harness, desktopIpc.updateScheduledTask);
+    await actions.click();
+    await window.getByRole("button", { name: "Resume", exact: true }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.updateScheduledTask, 2);
+    await expect(row.getByRole("status", { name: /^Resuming/ })).toBeVisible();
+    await release(harness, desktopIpc.updateScheduledTask);
+    await expect(row).not.toContainText("Paused");
+
+    await hold(harness, desktopIpc.deleteScheduledTask, "forced delete failure");
+    await actions.click();
+    await window.getByRole("button", { name: "Delete", exact: true }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.deleteScheduledTask, 1);
+    await release(harness, desktopIpc.deleteScheduledTask);
+    await expect(alertAfter(row)).toContainText("forced delete failure");
+    await expect(row).toBeVisible();
+
+    await hold(harness, desktopIpc.beginScheduledTaskInterview, "forced interview failure");
+    const create = window.getByTestId("scheduled-task-create");
+    await create.click();
+    await window.getByTestId("scheduled-task-create-with-pi").click();
+    await waitForMainIpcCalls(harness, desktopIpc.beginScheduledTaskInterview, 1);
+    await create.click();
+    await expect(create).toHaveAttribute("aria-busy", "true");
+    await expect(
+      window.locator(".scheduled-create").getByRole("status", { name: /^Starting interview/ }),
+    ).toBeVisible();
+    await expect(window.getByTestId("scheduled-task-create-with-pi")).toBeDisabled();
+    expect(await readMainIpcCalls(harness, desktopIpc.beginScheduledTaskInterview)).toBe(1);
+    await release(harness, desktopIpc.beginScheduledTaskInterview);
+    await expect(
+      window.locator(".scheduled-tasks-view > header.view-header + [role='alert']"),
+    ).toContainText("forced interview failure");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a failed save keeps the editor open with its error, and a later save closes it", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchSeeded("remaining-save");
+  try {
+    await window.getByTestId("sidebar-scheduled").click();
+    await window.getByTestId("scheduled-task-create").click();
+    await window.getByTestId("scheduled-task-setup-manually").click();
+    const editor = window.getByTestId("scheduled-task-editor");
+    await expect(editor).toBeVisible();
+    await window.getByTestId("scheduled-task-title").fill("Save me");
+    await window.getByTestId("scheduled-task-instruction").fill("Do it");
+    await window.getByTestId("scheduled-task-frequency").selectOption("interval");
+    await window.getByTestId("scheduled-task-interval").fill("10");
+    const save = window.getByTestId("scheduled-task-save");
+    await hold(harness, desktopIpc.createScheduledTask, "forced save failure");
+
+    await save.click();
+    await waitForMainIpcCalls(harness, desktopIpc.createScheduledTask, 1);
+    await expect(save).toBeDisabled();
+    await expect(save).toHaveAttribute("aria-busy", "true");
+    await expect(editor.getByRole("status", { name: /^Creating scheduled task/ })).toBeVisible();
+    await release(harness, desktopIpc.createScheduledTask);
+    await expect(editor.getByRole("alert")).toContainText("forced save failure");
+    await expect(editor).toBeVisible();
+
+    await clearSlowMainIpc(harness);
+    await save.click();
+    await expect(editor).toHaveCount(0);
+    await expect(window.getByTestId("scheduled-task-row")).toContainText("Save me");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("held answers to a question card and a text prompt run once and failures show inside them", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchSeeded("remaining-question");
+  try {
+    await createNamedThread(window, "Asking thread");
+    const sessionRef = await selectedSessionRef(window);
+    await askHost(harness, sessionRef, {
+      kind: "select",
+      requestId: "remaining-question",
+      title: "Pick one",
+      options: ["Alpha", "Beta"],
+    });
+    const card = window.locator("[data-question-card]");
+    await expect(card).toContainText("Pick one");
+    await hold(harness, desktopIpc.respondToHostUiRequest, "forced answer failure");
+    await card.getByRole("button", { name: "Alpha" }).dblclick();
+    await waitForMainIpcCalls(harness, desktopIpc.respondToHostUiRequest, 1);
+    await window.waitForTimeout(300);
+    expect(await readMainIpcCalls(harness, desktopIpc.respondToHostUiRequest)).toBe(1);
+    await expect(card).toHaveAttribute("aria-busy", "true");
+    await expect(card.getByRole("button", { name: "Alpha" })).toBeDisabled();
+    await expect(card.getByRole("button", { name: "Beta" })).toBeDisabled();
+    await expect(card.getByRole("status", { name: /^Answering/ })).toBeVisible();
+    await release(harness, desktopIpc.respondToHostUiRequest);
+    await expect(card).toBeVisible();
+    await expect(card.getByRole("alert")).toContainText("forced answer failure");
+
+    await clearSlowMainIpc(harness);
+    await card.getByRole("button", { name: "Beta" }).click();
+    await expect(card).toHaveCount(0);
+
+    await askHost(harness, sessionRef, {
+      kind: "input",
+      requestId: "remaining-prompt",
+      title: "Name it",
+    });
+    const prompt = window.getByRole("dialog");
+    await expect(prompt).toBeVisible();
+    await hold(harness, desktopIpc.respondToHostUiRequest, "forced prompt failure");
+    await prompt.getByTestId("extension-dialog-submit").dblclick();
+    await waitForMainIpcCalls(harness, desktopIpc.respondToHostUiRequest, 1);
+    await window.waitForTimeout(300);
+    expect(await readMainIpcCalls(harness, desktopIpc.respondToHostUiRequest)).toBe(1);
+    await expect(prompt).toHaveAttribute("aria-busy", "true");
+    await expect(prompt.getByTestId("extension-dialog-submit")).toBeDisabled();
+    await expect(prompt.getByTestId("extension-dialog-cancel")).toBeDisabled();
+    await expect(prompt.getByRole("status", { name: /^Answering/ })).toBeVisible();
+    await release(harness, desktopIpc.respondToHostUiRequest);
+    await expect(prompt).toBeVisible();
+    await expect(prompt.getByRole("alert")).toContainText("forced prompt failure");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a held quick answer runs once and a failure shows under its group", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchSeeded("remaining-quick");
+  try {
+    await createNamedThread(window, "Quick thread");
+    const sessionRef = await selectedSessionRef(window);
+    await askHost(harness, sessionRef, {
+      kind: "select",
+      requestId: "remaining-quick",
+      title: "Ship it?",
+      options: ["Yes", "No"],
+      quickAnswer: true,
+    });
+    await window.evaluate(() => {
+      localStorage.setItem("pi-gui:sidebar-quick-answers", "on");
+      globalThis.window.dispatchEvent(new Event("pi-gui:sidebar-quick-answers-change"));
+    });
+    await openNewThread(window);
+    const group = window.locator(".sidebar").getByRole("group", { name: "Ship it?" });
+    await expect(group).toBeVisible();
+    await hold(harness, desktopIpc.respondToHostUiRequest, "forced quick answer failure");
+    await group.getByRole("button", { name: "Yes" }).dblclick();
+    await waitForMainIpcCalls(harness, desktopIpc.respondToHostUiRequest, 1);
+    await window.waitForTimeout(300);
+    expect(await readMainIpcCalls(harness, desktopIpc.respondToHostUiRequest)).toBe(1);
+    await expect(group).toHaveAttribute("aria-busy", "true");
+    await expect(group.getByRole("button", { name: "Yes" })).toBeDisabled();
+    await expect(group.getByRole("button", { name: "No" })).toBeDisabled();
+    await expect(group.getByRole("status", { name: /^Answering/ })).toBeVisible();
+    await release(harness, desktopIpc.respondToHostUiRequest);
+    await expect(group).toBeVisible();
+    await expect(alertAfter(group)).toContainText("forced quick answer failure");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("add folder on the no-projects screen, the project picker and the sidebar share one open-folder action", async () => {
+  test.setTimeout(120_000);
+  const first = await makeWorkspace("remaining-folder-first");
+  const second = await makeWorkspace("remaining-folder-second");
+  const harness = await launchDesktop(await makeUserDataDir(), { testMode: "background" });
+  try {
+    const window = await harness.firstWindow();
+    await expect(window.getByTestId("empty-state")).toBeVisible();
+    await window.evaluate(async () => {
+      const app = globalThis.window.piApp;
+      if (!app) throw new Error("piApp IPC bridge is unavailable");
+      await app.setActiveView("new-thread");
+    });
+    const button = window.getByRole("button", { name: "Add folder..." });
+    await hold(harness, desktopIpc.pickWorkspace, "forced pick failure");
+    await button.dblclick();
+    await waitForMainIpcCalls(harness, desktopIpc.pickWorkspace, 1);
+    await window.waitForTimeout(300);
+    expect(await readMainIpcCalls(harness, desktopIpc.pickWorkspace)).toBe(1);
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button.locator("xpath=following-sibling::*[1][@role='status']")).toHaveAttribute(
+      "aria-label",
+      /^Opening folder/,
+    );
+    await release(harness, desktopIpc.pickWorkspace);
+    await expect(button.locator("xpath=following-sibling::*[@role='alert']").first()).toContainText(
+      "forced pick failure",
+    );
+
+    await clearSlowMainIpc(harness);
+    await stubNextOpenDialog(harness, [first]);
+    await button.click();
+    await waitForWorkspaceByPath(window, first);
+    await expect(window.getByTestId("new-thread-composer")).toBeVisible();
+
+    await hold(harness, desktopIpc.pickWorkspace);
+    await stubNextOpenDialog(harness, [second]);
+    await window.getByTestId("new-thread-project-picker").click();
+    await window
+      .getByRole("menu", { name: "Project" })
+      .getByRole("menuitem", { name: "Add folder..." })
+      .click();
+    await waitForMainIpcCalls(harness, desktopIpc.pickWorkspace, 1);
+    const tools = window.locator(".section__head .section__tools");
+    const sidebarButton = tools.getByRole("button", { name: "Open folder", exact: true });
+    await expect(sidebarButton).toBeDisabled();
+    await sidebarButton.click({ force: true });
+    await expect(tools.getByRole("status", { name: /^Opening folder/ })).toBeVisible();
+    expect(await readMainIpcCalls(harness, desktopIpc.pickWorkspace)).toBe(1);
+    await release(harness, desktopIpc.pickWorkspace);
+    await waitForWorkspaceByPath(window, second);
+    await expect(window.getByTestId("workspace-list")).toContainText(basename(second));
+    expect(await readMainIpcCalls(harness, desktopIpc.pickWorkspace)).toBe(1);
+  } finally {
+    await harness.close();
+  }
+});
