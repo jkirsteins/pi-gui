@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-07T11:15:44Z'
-updated_date: '2026-12-11T23:18:11Z'
+updated_date: '2026-12-12T04:28:26Z'
 labels:
   - desktop
   - renderer
@@ -42,4 +42,6 @@ Move the remaining updateSnapshot call sites to the shared action helper: use-sl
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: migrate-remaining-actions. Scope: every remaining updateSnapshot call site outside use-session-composer.tsx (TASK-204.6) and secondary-surfaces.tsx (TASK-204.7): use-slash-menu.tsx (5), use-new-thread-controller.tsx (login, logout, enable mention extension; start thread already migrated), scheduled-tasks-view.tsx (resume, pause, delete), App.tsx (session model, session thinking, extension dialog response, scheduled task interview, scheduled task save, enable mention extension), use-desktop-commands.ts (add folder), sidebar.tsx quick answer. Removes the now unused updateSnapshot props.
+
+Decisions (workflow thread): (1) Build waits for TASK-204.6 (PR #100). The design reuses 204.6's composer-action-errors area and composerSendKey; the first build step merges jk and stops until 204.6 is in it. (2) The workflow board's "Approve N designs" button (workflow-board.tsx, direct respondToHostUiRequest), sidebar drag reorder, the tree and fork modals and OS calls stay out of scope; the PR description names them as known bypasses for TASK-204.9's static check.
 <!-- SECTION:NOTES:END -->
