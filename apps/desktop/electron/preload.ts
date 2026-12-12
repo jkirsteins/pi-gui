@@ -122,7 +122,13 @@ if (devReloadMarkers) {
   contextBridge.exposeInMainWorld("__piDevReloadHost", devReloadMarkers);
 }
 
-const lagProbe = installPreloadLagProbe(ipcRenderer, process.argv, desktopIpc.lagProbeBatch);
+const lagProbe = installPreloadLagProbe(ipcRenderer, process.argv, {
+  batch: desktopIpc.lagProbeBatch,
+  stateRequest: desktopIpc.stateRequest,
+  stateChanged: desktopIpc.stateChanged,
+  selectedTranscriptRequest: desktopIpc.selectedTranscriptRequest,
+  selectedTranscriptChanged: desktopIpc.selectedTranscriptChanged,
+});
 
 function subscribeIpc<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, payload: T) => listener(payload);
@@ -734,7 +740,11 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly result: NavigateSessionTreeResult;
     }>,
   getBaseSync: (workspaceId: string, fetch: boolean) =>
-    ipcRenderer.invoke(desktopIpc.getBaseSync, workspaceId, fetch) as Promise<BaseSyncStatus | null>,
+    ipcRenderer.invoke(
+      desktopIpc.getBaseSync,
+      workspaceId,
+      fetch,
+    ) as Promise<BaseSyncStatus | null>,
   listWorkspaceFiles: (workspaceId: string, options?: { readonly force?: boolean }) =>
     ipcRenderer.invoke(desktopIpc.listWorkspaceFiles, workspaceId, options) as Promise<string[]>,
   readWorkspaceFile: (workspaceId: string, filePath: string) =>

@@ -272,3 +272,85 @@ The renderer SHALL derive an `interaction` record's target from the target's `da
 - **THEN** the `interaction` record has the target `workbench-tab-extension`
 - **AND** the target contains neither `0123456789abcdef01234567` nor `private-project`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "an extension workbench tab is recorded without its ids"`
+
+### Requirement: The recording has startup milestones measured from process start
+
+When the probe is on, the `start` record SHALL carry `processStartAt`, the OS start time of the main process. The recording SHALL have one `milestone` record per name and app run, with `at` and `sinceProcessStart`. Main SHALL write `app-ready`, `store-ready`, `window-created` and `window-shown` (first `ready-to-show`). Renderers SHALL send `first-paint`, `first-state` and `first-transcript`, stored with the window id. A name already recorded SHALL be ignored.
+
+#### Scenario: Milestones carry their offset from process start and are kept once per name
+
+- **WHEN** the probe core runs with a fake clock and a fake sink, its start info has `processStartAt` 1000, it starts at clock 4000, `milestone("app-ready")` is called at clock 4500 and again at clock 4600, main stores a renderer batch from window 1 with a `milestone` record `first-paint` at 5000, then a batch from window 2 with `first-paint` at 5200, then a batch from window 1 with a `milestone` named `app-ready`, then a batch from window 1 with a `milestone` named `bogus`, and the probe shuts down
+- **THEN** the start record has `processStartAt` 1000
+- **AND** the sink received exactly two `milestone` records: `app-ready` at 4500 with `sinceProcessStart` 3500 and no window id, and `first-paint` at 5000 with `sinceProcessStart` 4000 and window id 1
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "milestones carry their offset from process start and are kept once per name"`
+
+#### Scenario: Startup milestones are recorded from process start
+
+- **WHEN** the app starts with the probe on and two seeded threads, and the user selects a seeded thread
+- **THEN** the start record's `processStartAt` equals `process.getCreationTime()` read in the main process, and is earlier than the start record's `at`
+- **AND** the recording has exactly one `milestone` record each for `app-ready`, `store-ready`, `window-created`, `window-shown`, `first-paint`, `first-state` and `first-transcript`
+- **AND** each has a `sinceProcessStart` of at least 0 that differs from its `at` minus `processStartAt` by at most 0.01 ms
+- **AND** `app-ready`, `store-ready`, `window-created` and `window-shown` are in this order by time
+- **AND** `first-paint`, `first-state` and `first-transcript` carry as window id the `webContents.id` of the one app window, read in the main process
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "startup milestones are recorded from process start"`
+
+### Requirement: Synchronous startup steps are timed
+
+Main SHALL time the synchronous startup steps between app ready and the first window as sections `startup.services`, `startup.store`, `startup.owners`, `startup.ipc` and `startup.window`. Sections inside them SHALL keep their own time. In test mode only, `PI_APP_TEST_STARTUP_BLOCK_MS=<ms>` SHALL make main busy-wait that long inside `startup.store`.
+
+#### Scenario: A block during startup is attributed to its startup section
+
+- **WHEN** the app starts with the probe on, a summary interval of one hour and `PI_APP_TEST_STARTUP_BLOCK_MS=300`, the window shows the sidebar, and the app quits
+- **THEN** the recording has a main `block` record whose sections include `startup.store` with a self time of at least 300 ms
+- **AND** the one main summary written at quit lists `startup.services`, `startup.store`, `startup.owners`, `startup.ipc` and `startup.window` with at least one call each
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "a block during startup is attributed to its startup section"`
+
+### Requirement: The report has a Startup section
+
+When the start record has `processStartAt`, the single-recording report SHALL have a `## Startup` section after `## Recording`. It SHALL list each milestone's offset from process start, or `-` when missing, and the main and renderer blocks that started (`at` minus `delay`) before the window was shown. A recording without `processStartAt` SHALL get no Startup section.
+
+#### Scenario: The report lists startup milestones and the blocks before the window was shown
+
+- **WHEN** the report is made from the fixture recording `apps/desktop/tests/fixtures/lag-probe/startup.jsonl`, whose start record has `processStartAt` P, whose milestones are `app-ready` 3500, `store-ready` 4200, `window-created` 4300, `window-shown` 4800, `first-paint` 4900 and `first-state` 5000 ms after P, and whose blocks are a main block at P + 4400 with delay 300 (`startup.store` 250, untagged 50), a renderer block at P + 4850 with delay 220 (`render:app` 200, untagged 20), which starts before the window was shown and ends after it, and a main block at P + 6000 with delay 200 (`state.refresh` 150, untagged 50)
+- **THEN** the report's Startup section equals the expected text in the test: rows App ready 3500, Store ready 4200, Window created 4300, Window shown 4800, First renderer paint 4900, First state in renderer 5000, First transcript in renderer `-`
+- **AND** its blocks table has exactly the rows `main | 4100 | 300 | startup.store 250, (untagged) 50` and `renderer | 4630 | 220 | render:app 200, (untagged) 20`
+- **AND** the report has `## Recording`, then `## Startup`, then `## Machine load`, in this order
+- **AND** the report made from `apps/desktop/tests/fixtures/lag-probe/session.jsonl` has no `## Startup` heading
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts -g "the report lists startup milestones and the blocks before the window was shown"`
+
+### Requirement: A compare command reads a before and an after input
+
+`pnpm --silent --dir apps/desktop run lag-compare -- <before> <after> [--out <file>]` SHALL accept two inputs. Each input is a workload output folder, a run folder or a recording file. The command SHALL write the markdown comparison to `--out`, or else to standard output with nothing else on standard output. With any other number of inputs it SHALL exit non-zero and print its usage to standard error.
+
+#### Scenario: The compare command writes markdown and rejects a wrong number of inputs
+
+- **WHEN** the command `pnpm --silent --dir apps/desktop run lag-compare --` is run with `apps/desktop/tests/fixtures/lag-probe/runs` and `apps/desktop/tests/fixtures/lag-compare/after`
+- **THEN** it exits 0 and its standard output equals `apps/desktop/tests/fixtures/lag-compare/compare.expected.md`
+- **AND** run again with `--out` to a temporary file, it exits 0 and the file equals the same expected file
+- **AND** run with only the first input, and run with three inputs, it exits non-zero each time and its error output contains `Usage: lag-compare <before> <after> [--out <file>]`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-compare.spec.ts -g "the compare command writes markdown and rejects a wrong number of inputs"`
+
+### Requirement: The comparison gives the change per tag, per process and in slow interactions
+
+For main and the renderer, the comparison SHALL give each tag's count, total, p95 and max before and after, with the change, and mark a tag on one side only `new` or `gone`. It SHALL give untagged time on its own line per process, the blocked totals, and the slow interactions in total and per `<event> on <target>`. A side with several runs SHALL use the median of its runs.
+
+#### Scenario: The comparison gives per-tag deltas for main and the renderer
+
+- **WHEN** the comparison is rendered with before = the three runs in `apps/desktop/tests/fixtures/lag-probe/runs` (named `runs`) and after = the one run in `apps/desktop/tests/fixtures/lag-compare/after` (named `after`)
+- **THEN** the output equals `apps/desktop/tests/fixtures/lag-compare/compare.expected.md`
+- **AND** the output contains the lines `| Main blocked ms | 600 | 250 | -350, -58.3% |`, `Untagged: 50 -> 20 ms (-30, -60.0%)`, `| state.push |  | 1 -> 1 (0) | 280 -> 140 (-140, -50.0%) | 280 -> 140 (-140, -50.0%) | 280 -> 140 (-140, -50.0%) |`, `| ipc:pi-gui:get-turn-changes | new | 0 -> 1 (+1) | 0 -> 90 (+90) | 0 -> 90 (+90) | 0 -> 90 (+90) |`, `| render:sidebar | new | 0 -> 20 (+20) | 0 -> 1240 (+1240) | 0 -> 60 (+60) | 0 -> 100 (+100) |`, `| render:timeline |  | 1 -> 1 (0) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) |` and `| keydown on composer | new | 0 -> 2 (+2) | 0 -> 130 (+130) |`
+- **AND** the row of `session-event:assistantDelta` has the status `gone`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-compare.spec.ts -g "the comparison gives per-tag deltas for main and the renderer"`
+
+### Requirement: The comparison warns when a side was noisy
+
+When any run of a side is noisy (its `workload.json` load sample is busy, or its recording has a busy `load` record), the comparison header SHALL say `Noisy: the machine was busy during the <sides> runs. This comparison is unreliable.`, where `<sides>` is `before`, `after` or `before and after`. When no run is noisy, no line SHALL start with `Noisy:`.
+
+#### Scenario: A noisy side makes the comparison unreliable
+
+- **WHEN** the comparison is rendered with before = `apps/desktop/tests/fixtures/lag-probe/runs` and after = `apps/desktop/tests/fixtures/lag-compare/noisy`, whose load sample is busy
+- **THEN** the output contains `Noisy: the machine was busy during the after runs. This comparison is unreliable.`
+- **AND** with before = `noisy` and after = `after` it contains `Noisy: the machine was busy during the before runs. This comparison is unreliable.`
+- **AND** with both sides `noisy` it contains `Noisy: the machine was busy during the before and after runs. This comparison is unreliable.`
+- **AND** with before = `runs` and after = `after` no line starts with `Noisy:`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-compare.spec.ts -g "a noisy side makes the comparison unreliable"`
