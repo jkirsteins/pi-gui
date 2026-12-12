@@ -3,10 +3,10 @@ id: TASK-204.12
 title: >-
   Slow-main test control: drop a delay's cancellation callback when its timer
   fires
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T13:44:51Z'
-updated_date: '2026-12-12T14:37:18Z'
+updated_date: '2026-12-12T14:50:05Z'
 labels:
   - desktop
   - testing
@@ -35,3 +35,9 @@ Review note from TASK-204.2 (PR #47). In apps/desktop/tests/helpers/electron-app
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: drop-finished-delay-callbacks
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #106: https://github.com/jkirsteins/pi-gui/pull/106
+<!-- SECTION:FINAL_SUMMARY:END -->
