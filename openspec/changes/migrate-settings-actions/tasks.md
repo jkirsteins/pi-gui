@@ -66,3 +66,84 @@ Findings are in `.pi/task/review-log.md`, review of PR #102. For each task: writ
 - [x] R1.11 Commit the spec edits in `openspec/changes/migrate-settings-actions/specs/action-feedback/spec.md` and this section together with the fixes. Run `openspec validate migrate-settings-actions --strict`, `pnpm check`, and every Verified-by command of the change. Push.
 
 Refuted: none.
+
+## Review fix round 2
+
+Findings are in `.pi/task/review-log.md`, second pass on PR #102 at 887f82a4. The same working rules as round 1 apply: write or change the test first, see it fail for the reason given, fix, see it pass. Paths are under `apps/desktop/` unless they start with `openspec/`. This round supersedes R1.1 for the Cancel key, R1.5 for how the shell draft settles, and R1.7 and R1.10 in full.
+
+- [ ] R2.1 (finding 1: the regression list still misses specs) No code change. The Verified-by command of "The existing settings, skills, extensions and MCP specs still pass" now follows one mechanical rule, written into the scenario's WHEN line. It covers every core spec that opens these screens: through the Settings button, the settings shortcut, the Skills or Extensions palette helpers, or the surface test ids. The designer found 46 such files with `grep -l 'openExtensionsViaPalette\|openSkillsViaPalette\|settings-surface\|skills-surface\|extensions-surface\|desktopShortcut(",")\|name: "Settings", exact: true\|"Skills and extensions"' apps/desktop/tests/core/*.spec.ts`, and found no other route into these screens.
+  - The first runner call runs 41 of these files in full. That newly adds `approval-spec-layout`, `base-sync-chip`, `collapsed-folder-activity`, `command-palette`, `extension-examples`, `multi-window`, `side-panel-tab-shortcuts` and `sidebar-quick-answers`.
+  - The second runner call runs only the tests that open these screens in `runtime-process` (now 5 tests, adding "pi extensions load and run only outside the main process", "a slash command sent while pi starts is kept until pi is ready" and "the window opens and quit works while pi has not started"), `sidebar-hierarchy` (1 test) and `turn-gate` (4 tests). The designer checked with `playwright test --list` that its `-g` selects exactly these 10 tests.
+  - `workbench-tabs.spec.ts` is left out. Its only test that opens Settings ("restores each task's tabs and draft through Settings, switching, and restart") and one other test fail the same way on HEAD 887f82a4 and on the merge base 2f5136e1: the settings shortcut does not open Settings while the terminal has focus. The designer ran both on both commits.
+  - `responsive-settings-actions.spec.ts` is left out because scenarios 2 to 5 run it.
+  - The designer ran the 9 newly added files on 887f82a4: 45 passed, and the only 2 failures were the `workbench-tabs` tests above.
+  - Run the full command after R2.2 to R2.4 are in, and verify it passes.
+
+- [ ] R2.2 (finding 2: two rows can send the same Cancel) Main cancels by workspace and name only, and a sign-in progress entry has no scope, so both namesake rows show Cancel. Fix: one key per main request, with feedback shown only on the row that started it.
+  - In `src/app/actions/action-keys.ts`, set `mcpCancelSignInKey = (workspaceId: string, name: string) => \`mcp-cancel-sign-in:${workspaceId}:${name}\``.
+  - In `SettingsMcpSection` (`settings-mcp-section.tsx`), add `const [cancelOrigins, setCancelOrigins] = useState<ReadonlyMap<string, string>>(() => new Map())`. It maps a cancel key to the row id that started the cancel: `${server.scope}:${server.name}` for config rows, `bundled:${server.name}` for bundled rows.
+  - Change `cancelSignIn` to `cancelSignIn(rowId: string, name: string)`. It computes `key = mcpCancelSignInKey(workspaceId, name)`, returns at once when `desktopActionTracker.status(key).phase === "pending"` (`desktopActionTracker` is exported from `use-desktop-actions.ts`), then calls `setCancelOrigins((current) => new Map(current).set(key, rowId))`, then `runAction({ key, label: "Cancelling sign-in...", run: () => api.cancelMcpSignIn(workspaceId, name) })`.
+  - Both row components get a new prop `ownsCancel: boolean`, equal to `cancelOrigins.get(mcpCancelSignInKey(workspaceId, server.name)) === rowId`.
+  - In each row, `rowKeys` holds the name-only cancel key. Compute `const shown = statuses.filter((status) => status.key !== cancelKey || ownsCancel)`. Use `shown` for `aria-busy`, `ActionPendingIndicator`, `ActionErrorAlert` and the `disabled` of the other buttons and the switch. Compute `cancelDisabled` from the unfiltered `statuses`: true when any status other than the sign-in key is pending. So both rows' Cancel buttons are disabled while one cancel is pending.
+  - Test: add "a cancel shown on two same-named rows runs once and shows on the row that started it" to `tests/core/mcp-settings.spec.ts`.
+    - Setup is the same as R1.1's namesake test (global and project `shadowed`, both disabled). Get the workspace id with `waitForWorkspaceByPath`, open MCP servers, and wait for "Check again" to be enabled.
+    - Push one sign-in progress to the window with `harness.electronApp.evaluate(({ BrowserWindow }, { channel, id }) => BrowserWindow.getAllWindows()[0]?.webContents.send(channel, { workspaceId: id, checking: false, signIns: [{ name: "shadowed", phase: "starting" }] }), { channel: desktopIpc.mcpStatusChanged, id })`.
+    - Hold `desktopIpc.cancelMcpSignIn` with `failWith: "forced cancel failure"`, click Cancel on the global row, and wait for one call.
+    - Expect the project row's Cancel to be disabled, then click it with `{ force: true }`.
+    - Expect the project row to have no `aria-busy` and no `role="status"`, and the global row to have `aria-busy="true"`.
+    - Release, then `waitForRendererToApplyReplies(window)`.
+    - Expect `readMainIpcCallArgs(harness, desktopIpc.cancelMcpSignIn)` to have length 1, a visible alert containing "forced cancel failure" as the next sibling of the global row, and none after the project row.
+    - It fails before the fix because the scoped keys leave the project row's Cancel enabled, and main gets two identical requests.
+
+- [ ] R2.3 (finding 3: a stale shell answer restores an older value) In `settings-general-section.tsx`:
+  - Delete the `savedShell` ref, the effect keyed on `[integratedTerminalShell]`, and the `.then` draft handling in `commitTerminalShellDraft`. That function now only calls `void onSetIntegratedTerminalShell(terminalShellDraft).catch(logUnexpectedActionError)` when the draft differs.
+  - Add `useEffect(() => { if (!shellBusy) setTerminalShellDraft(integratedTerminalShell); }, [shellBusy, integratedTerminalShell])`. It runs after the render that shows the accepted state, so the field settles to the state the runner kept, never to an older answer. Keep R1.5's `disabled={shellBusy}` and `value={shellBusy ? integratedTerminalShell : terminalShellDraft}`.
+  - Test helper: in `tests/helpers/electron-app.ts`, add `holdReply?: boolean` to `SlowMainIpcOptions` and `holdReply: boolean` to the control (default `false`, set from `payload.slow.holdReply ?? false` next to `hold`). In the wrapped handler, after the `cleared` check and before `hold`: when `created.holdReply` is true, run `const result = await created.original(...args)`, then wait on a resolver pushed to `heldResolvers`, then return `result`. `holdReply` ignores `failWith`. `releaseMainIpc` and `clearSlowMainIpc` also set `holdReply = false`.
+  - Test: add "a late shell answer does not replace a newer saved value" to `tests/core/multi-window.spec.ts`.
+    - Open window B with that file's `openWindowViaShortcut(harness, windowA)`, and open Settings > General in both windows.
+    - Call `slowMainIpc(harness, { channels: [desktopIpc.setIntegratedTerminalShell], holdReply: true })`.
+    - In A, fill the "Shell of integrated terminal" field with `/bin/first-save` and press Enter. Wait for one call, and poll `getDesktopState(windowB)` until `integratedTerminalShell` is `/bin/first-save`.
+    - Call `slowMainIpc(harness, { channels: [desktopIpc.setIntegratedTerminalShell], holdReply: false })` so later calls pass. A's answer stays held.
+    - In B, fill `/bin/newer-save` and press Enter. Expect B's field to be enabled with `/bin/newer-save`, and A's field to show `/bin/newer-save`.
+    - `releaseMainIpc(harness, desktopIpc.setIntegratedTerminalShell)`, then `waitForMainIpcReplies(harness, desktopIpc.setIntegratedTerminalShell, 2)` and `waitForRendererToApplyReplies(windowA)`.
+    - Expect A's field to be enabled with `/bin/newer-save`, and main's state to be `/bin/newer-save`.
+    - It fails before the fix because the success callback sets A's draft to the answer's `/bin/first-save`.
+
+- [ ] R2.4 (findings 4 and 5: the static check misses wrapped calls and a renamed `refreshAfterChange`) Rewrite `tests/unit/settings-actions-use-helper.spec.ts` so it judges every reference, not only calls, and tests itself. A prototype that applies these rules is `/tmp/spike-204-7/check3.cjs`. On 887f82a4 it reports nothing. It reports an offender for each of the 10 bypasses below.
+  - Structure: move the logic into `function findOffenders(sources: ReadonlyMap<string, string>, otherSourceTexts: ReadonlyMap<string, string>): string[]`. The first map is file path to text for the five files. The second holds every other `.ts` and `.tsx` file under `src`. The test runs it on the real files, expects `[]`, and keeps the in-scope coverage list.
+  - `unwrap(e)` strips `ParenthesizedExpression`, `AsExpression`, `SatisfiesExpression`, `NonNullExpression` and `TypeAssertion`, repeatedly. `outer(e)` climbs through the same wrappers. "X is the callee" means `outer(X).parent` is a `CallExpression` whose `expression` is `outer(X)`.
+  - Rule A: an offender is any call whose unwrapped callee is the identifier `updateSnapshot`, and any call whose unwrapped callee is an `ElementAccessExpression`.
+  - Rule B: an offender is any `ElementAccessExpression` whose key is a string literal naming a main method (a `desktopIpc` key not in the read-only list), and any `BindingElement` whose property name (or name, when there is no property name) is such a method.
+  - Rule C: every `PropertyAccessExpression` whose name is such a method must be one of three things:
+    1. The callee of a call inside a helper `run` function (the existing `insideHelperRun`).
+    2. In `use-mcp-status.ts` only, the callee of a `refreshMcpStatus` call that is either inside the initializer of `refreshAfterChange`, or inside an arrow passed as the first argument of `useEffect`. The second argument must, after unwrapping, be a string literal in {`"unless-recent"`, `"folder-shown"`}, or a conditional whose two branches each meet this rule.
+    3. The operand of a `!` prefix expression (a presence check).
+
+    Anything else is an offender.
+  - Rule D: in `settings-mcp-section.tsx`, every identifier `refreshAfterChange` must be one of three things:
+    1. A `BindingElement` name with no property name, in an object binding pattern whose declaration's unwrapped initializer is a call of `useMcpStatus`.
+    2. The callee of a call inside the initializer of the variable `apply`.
+    3. An element of an array literal inside the initializer of `apply`.
+
+    Any `PropertyAccessExpression` named `refreshAfterChange` there is an offender. In `use-mcp-status.ts`, the identifier may only be a `PropertySignature` name, a `VariableDeclaration` name, or a `ShorthandPropertyAssignment` name. Any file in `otherSourceTexts` whose text contains `refreshAfterChange` is an offender.
+  - Rule E: in `settings-mcp-section.tsx`, every identifier `apply` or `run` that is in expression position must be one of three things. (Expression position means it is not a property-assignment name, not a property-access name, and not a variable-declaration name.)
+    1. The callee of a call whose first argument, unwrapped, is an arrow function with an expression body. After unwrapping, that body is a call whose callee is a property access on the identifier `actions`.
+    2. For `apply` only, the callee of a call inside the initializer of `run` whose first argument is the identifier `change`.
+    3. For `apply` only, an element of an array literal inside the initializer of `run`.
+  - Self-test, in the same test: for each bypass below, copy the real text of the named file, replace the anchor with the anchor plus the inserted code, and check that the text changed. Run `findOffenders` with that copy in place of the real file, and expect at least one offender naming that file. Anchors and inserts:
+    1. `secondary-surfaces.tsx`, after `const handleRequestNotificationPermission = () => {`: `(api["setModelSettingsScopeMode"] as any)("per-repo");`
+    2. same anchor: `(api.setThemeMode)!("dark");`
+    3. same anchor: `const f = api.setThemeMode; void f("dark");`
+    4. same anchor: `void api.setThemeMode.call(api, "dark");`
+    5. same anchor: `const { setThemeMode: s } = api; void s("dark");`
+    6. `settings-mcp-section.tsx`, replacing `onClick={checkAgain}` with `onClick={() => { checkAgain(); refreshAfterChange(); }}`
+    7. replacing `onClick={checkAgain}` with `onClick={() => { const mcp = { r: refreshAfterChange }; mcp.r(); }}`
+    8. replacing `onClick={checkAgain}` with `onClick={() => { void apply(async () => ({ kind: "skipped" }) as ActionOutcome); }}`
+    9. renaming: replace `const { status, checkAgain, refreshAfterChange }` with `const { status, checkAgain, refreshAfterChange: refresh }`, every `refreshAfterChange();` with `refresh();`, `[refreshAfterChange]` with `[refresh]`, and `onClick={checkAgain}` with `onClick={() => { checkAgain(); refresh(); }}`
+    10. `use-mcp-status.ts`, after `const stopFocusRefresh = api.onWindowFocused(() => {`: `void api.refreshMcpStatus(workspaceId, "check-again");`
+  - Verify the scenario command passes. Then temporarily delete one rule's code and see the self-test fail, once for each of rules B, C, D and E. Restore the code.
+  - This task carries the reworded scenario "Settings screens call main only through the action helper" in `specs/action-feedback/spec.md`. Three AND lines are new or reworded: references through wrappers, `refreshAfterChange`, `apply` and `run` placement, and the self-test. The automatic-refresh line now limits the mode.
+
+- [ ] R2.5 Commit the spec edits and this section together with the fixes. Run `openspec validate migrate-settings-actions --strict`, `pnpm check`, and every Verified-by command of the change. Push.
+
+Refuted: none.
