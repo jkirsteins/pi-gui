@@ -69,7 +69,7 @@ export const providerApiKeyKey = (providerId: string) => `provider-api-key:${pro
 export const CUSTOM_PROVIDER_SAVE_KEY = "custom-provider-save";
 export const customProviderDeleteKey = (providerId: string) =>
   `custom-provider-delete:${providerId}`;
-export const CUSTOM_PROVIDER_PROBE_KEY = "custom-provider-probe";
+export const customProviderProbeKey = (dialogId: number) => `custom-provider-probe:${dialogId}`;
 export const mcpAddServerKey = (workspaceId: string) => `mcp-add-server:${workspaceId}`;
 export const mcpRemoveServerKey = (workspaceId: string, name: string) =>
   `mcp-remove-server:${workspaceId}:${name}`;

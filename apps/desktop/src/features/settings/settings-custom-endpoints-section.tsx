@@ -7,7 +7,7 @@ import {
 import { trapDialogFocus } from "../../ui/dialog-focus";
 import type { CustomProviderConfig, CustomProviderModelConfig } from "../../../contracts/ipc";
 import {
-  CUSTOM_PROVIDER_PROBE_KEY,
+  customProviderProbeKey,
   CUSTOM_PROVIDER_SAVE_KEY,
   customProviderDeleteKey,
 } from "../../app/actions/action-keys";
@@ -24,6 +24,8 @@ import {
   type ActionOutcome,
 } from "../../app/actions/use-desktop-actions";
 import { SettingsGroup } from "./settings-utils";
+
+let nextEndpointDialogId = 0;
 
 interface SettingsCustomEndpointsSectionProps {
   readonly existingProviderIds: readonly string[];
@@ -221,7 +223,15 @@ function CustomEndpointDialog({
   const [probeCandidates, setProbeCandidates] = useState<readonly string[]>([]);
   const [probeError, setProbeError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | undefined>();
-  const probeStatuses = useActionStatuses([CUSTOM_PROVIDER_PROBE_KEY]);
+  const [probeKey] = useState(() => customProviderProbeKey(++nextEndpointDialogId));
+  const closedRef = useRef(false);
+  useEffect(
+    () => () => {
+      closedRef.current = true;
+    },
+    [],
+  );
+  const probeStatuses = useActionStatuses([probeKey]);
   const saveStatuses = useActionStatuses([CUSTOM_PROVIDER_SAVE_KEY]);
   const probePending = isActionBusy(probeStatuses);
   const savePending = isActionBusy(saveStatuses);
@@ -250,7 +260,7 @@ function CustomEndpointDialog({
   }, [probePending]);
 
   const closeDialog = () => {
-    dismissAction(CUSTOM_PROVIDER_PROBE_KEY);
+    dismissAction(probeKey);
     dismissAction(CUSTOM_PROVIDER_SAVE_KEY);
     onClose();
   };
@@ -268,7 +278,7 @@ function CustomEndpointDialog({
     restoreProbeFocusRef.current = document.activeElement === probeButtonRef.current;
     setProbeError(undefined);
     const outcome = await runAction({
-      key: CUSTOM_PROVIDER_PROBE_KEY,
+      key: probeKey,
       label: "Detecting models...",
       run: async () => {
         const result = await api.probeCustomProviderModels({
@@ -281,6 +291,10 @@ function CustomEndpointDialog({
         return result.models;
       },
     });
+    if (closedRef.current) {
+      dismissAction(probeKey);
+      return;
+    }
     if (outcome.kind === "succeeded") {
       setProbeCandidates(outcome.value);
     } else if (outcome.kind === "failed") {
