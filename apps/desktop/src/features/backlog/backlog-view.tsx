@@ -49,6 +49,7 @@ export interface BacklogOpenRequest {
 interface BacklogViewProps {
   readonly api: PiDesktopApi;
   readonly repositories: readonly BacklogRepository[];
+  readonly onRefreshRepositories: (counts: boolean) => void;
   /** The repository of the selected workspace, preferred when the view opens. */
   readonly defaultRepositoryId?: string;
   readonly request?: BacklogOpenRequest;
@@ -250,6 +251,7 @@ function ProblemPanel({ problem }: { readonly problem: BacklogProblem }) {
 export function BacklogView({
   api,
   repositories,
+  onRefreshRepositories,
   defaultRepositoryId,
   request,
   threads,
@@ -265,7 +267,6 @@ export function BacklogView({
   const [pendingTaskId, setPendingTaskId] = useState<string | undefined>(request?.taskId);
   const [notice, setNotice] = useState<string | undefined>();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerRepositories, setPickerRepositories] = useState<readonly BacklogRepository[]>();
   const [sortOpen, setSortOpen] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -403,12 +404,7 @@ export function BacklogView({
 
   const openPicker = () => {
     setPickerOpen(true);
-    void api
-      .listBacklogRepositories({ counts: true })
-      .then(setPickerRepositories)
-      .catch((error: unknown) => {
-        console.error("[renderer] listBacklogRepositories failed", error);
-      });
+    onRefreshRepositories(true);
   };
   const closePicker = useCallback(() => setPickerOpen(false), []);
   const closeSort = useCallback(() => setSortOpen(false), []);
@@ -435,7 +431,6 @@ export function BacklogView({
   const subtitle = ready
     ? `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} · ${inProgress} in progress`
     : "";
-  const menuRepositories = pickerRepositories ?? repositories;
 
   const renderLayoutButton = (layout: BacklogLayout, label: string, glyph: ReactNode) => (
     <button
@@ -571,7 +566,7 @@ export function BacklogView({
                     if (event.key === "Escape") closePicker();
                   }}
                 >
-                  {menuRepositories.map((entry) => (
+                  {repositories.map((entry) => (
                     <button
                       key={entry.id}
                       className="workspace-menu__item review-menu__item backlog-menu__item"

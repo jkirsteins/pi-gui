@@ -16,6 +16,7 @@ import {
   createSessionViaIpc,
   getDesktopState,
   replaceToolLaunchers,
+  seedNamedTextSessionFixture,
   makeGitWorkspace,
   waitForWorkspaceByPath,
   type DesktopHarness,
@@ -156,6 +157,40 @@ test("repo picker lists repositories with and without a backlog", async () => {
     await expect(beta).toContainText("1 in progress");
     await expect(gamma).toBeDisabled();
   });
+});
+
+test("a backlog created after the view loaded can be chosen", async () => {
+  const title = "[Build] TASK-1: Beta first task";
+  const fixture = await createBacklogFixture({});
+  await seedNamedTextSessionFixture(fixture.agentDir, fixture.gamma, {
+    title,
+    userText: `Synthetic ${title}`,
+    assistantText: "Reply",
+  });
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [fixture.alpha, fixture.gamma],
+  });
+  try {
+    await waitForBacklogDiscovery(window);
+    const open = stagedThread(window, title).getByRole("button", {
+      name: "Open TASK-1 in Backlog",
+    });
+    await expect(open).toHaveCount(0);
+    await openBacklogOn(window, "alpha");
+    await writeBacklogFixture(fixture.gamma, "beta");
+    await picker(window).click();
+    const gamma = window
+      .getByRole("menu", { name: "Repository" })
+      .getByRole("menuitemradio", { name: /^gamma/ });
+    await expect(gamma).toBeEnabled();
+    await expect(gamma).toContainText("3 tasks");
+    await gamma.click();
+    await expect(picker(window)).toHaveText("gamma");
+    await expect(taskRow(window, "TASK-1")).toContainText("Beta first task");
+    await expect(open).toBeVisible();
+  } finally {
+    await harness.close();
+  }
 });
 
 test("choosing another repository shows its tasks", async () => {
