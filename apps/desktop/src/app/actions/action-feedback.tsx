@@ -12,10 +12,22 @@ export function ActionPendingIndicator({
   readonly statuses: readonly ActionStatus[];
   readonly showLabel?: boolean;
 }) {
+  const shown = statuses.filter(
+    (status): status is Extract<ActionStatus, { phase: "pending" }> =>
+      status.phase === "pending" && status.indicatorVisible,
+  );
   return (
     <>
-      {statuses.map((status) =>
-        status.phase === "pending" && status.indicatorVisible ? (
+      {shown.map((status, index) =>
+        showLabel && index < shown.length - 1 ? (
+          <span
+            key={status.key}
+            className="action-indicator action-indicator--stacked"
+            role="status"
+            aria-label={status.label}
+            title={status.label}
+          />
+        ) : (
           <span
             key={status.key}
             className={
@@ -32,7 +44,7 @@ export function ActionPendingIndicator({
               </span>
             ) : null}
           </span>
-        ) : null,
+        ),
       )}
     </>
   );

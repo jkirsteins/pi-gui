@@ -19,7 +19,7 @@
 .action-indicator--labelled {
   width: auto;
   height: auto;
-  min-width: 0;
+  min-width: 46px;
   gap: 4px;
 }
 
@@ -28,7 +28,7 @@
 }
 
 .action-indicator__label {
-  min-width: 0;
+  min-width: 28px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -143,4 +143,50 @@
   margin: 0;
   background: var(--surface, var(--danger-tint-bg));
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+}
+
+.action-indicator--stacked {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.session-row:has(.action-indicator--labelled) {
+  grid-template-columns: var(--thread-disclosure-width) minmax(40px, 1fr) minmax(0, auto);
+}
+
+.session-row__trailing .action-indicator--labelled {
+  flex: 0 1 auto;
+}
+
+.session-row__trailing:has(.action-indicator--labelled) {
+  padding-left: 0;
+}
+
+.session-row__trailing:has(.action-indicator--labelled) .session-row__workspace-icon {
+  display: none;
+}
+
+.session-row:is(:hover, :focus-within) .session-row__trailing:has(.action-indicator--labelled),
+.session-row--pinned .session-row__trailing:has(.action-indicator--labelled) {
+  min-width: var(--thread-action-cluster-width);
+}
+
+.workspace-row:has(.action-indicator--labelled):not(:hover):not(:has(:focus-visible))
+  .workspace-row__actions
+  > .workspace-row__action-button {
+  display: none;
+}
+
+.workspace-row:has(.action-indicator--labelled):is(:hover, :has(:focus-visible))
+  .action-indicator--labelled {
+  min-width: 0;
+}
+
+.workspace-row:has(.action-indicator--labelled):is(:hover, :has(:focus-visible))
+  .action-indicator__label {
+  display: none;
 }

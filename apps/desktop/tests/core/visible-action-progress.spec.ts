@@ -58,11 +58,38 @@ async function expectLabelLeftOf(label: Locator, other: Locator) {
   expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(otherBox!.x);
 }
 
-async function expectVisibleLabel(status: Locator, text: string) {
+async function setNarrowestSidebar(window: Page) {
+  const separator = window.getByRole("separator", { name: "Sidebar width" });
+  await separator.focus();
+  await separator.press("Home");
+  await expect
+    .poll(async () => (await window.locator("aside.sidebar").boundingBox())?.width)
+    .toBe(200);
+}
+
+async function expectReadableText(window: Page, label: Locator) {
+  await expect(label).toBeVisible();
+  const box = await label.boundingBox();
+  expect(box).not.toBeNull();
+  const full = await label.evaluate((el) => el.scrollWidth);
+  expect(box!.width).toBeGreaterThanOrEqual(Math.min(28, full) - 0.5);
+  const shown = await window.screenshot({ clip: box!, animations: "disabled" });
+  await label.evaluate((el) => {
+    (el as HTMLElement).style.visibility = "hidden";
+  });
+  const hidden = await window.screenshot({ clip: box!, animations: "disabled" });
+  await label.evaluate((el) => {
+    (el as HTMLElement).style.visibility = "";
+  });
+  expect(shown.equals(hidden)).toBe(false);
+}
+
+async function expectVisibleLabel(window: Page, status: Locator, text: string) {
   const label = status.locator(".action-indicator__label");
   await expect(label).toBeVisible();
   await expect(label).toHaveText(text);
   await expect(label).toHaveAttribute("aria-hidden", "true");
+  await expectReadableText(window, label);
   return label;
 }
 
@@ -81,11 +108,11 @@ test("a slowed archive shows its progress text on the thread row", async () => {
     await window.getByTestId("composer").hover();
 
     const status = row.getByRole("status", { name: "Archiving..." });
-    await expectVisibleLabel(status, "Archiving...");
+    await expectVisibleLabel(window, status, "Archiving...");
     await captureProof(window, "visible-row.png");
 
     await row.hover();
-    const label = await expectVisibleLabel(status, "Archiving...");
+    const label = await expectVisibleLabel(window, status, "Archiving...");
     await expectLabelLeftOf(label, row.locator(".session-row__action-cluster"));
     await captureProof(window, "visible-row-hovered.png");
 
@@ -101,6 +128,7 @@ test("a slowed project rename shows its progress text on the folder row", async 
   const { harness, window } = await launchWith([project]);
   try {
     const workspace = await waitForWorkspaceByPath(window, project);
+    await setNarrowestSidebar(window);
     await chooseThreadGrouping(window, "workspace");
     const row = folderRow(window, workspace.id);
     await hold(harness, desktopIpc.renameWorkspace);
@@ -112,13 +140,66 @@ test("a slowed project rename shows its progress text on the folder row", async 
     await input.press("Enter");
     await waitForMainIpcCalls(harness, desktopIpc.renameWorkspace, 1);
 
+    await window.getByTestId("topbar").hover();
     const status = row.getByRole("status", { name: "Renaming..." });
-    const label = await expectVisibleLabel(status, "Renaming...");
-    await expect(row.locator(".workspace-row__name")).toBeVisible();
-    await expectLabelLeftOf(label, row.getByRole("button", { name: /^New thread in / }));
+    const label = await expectVisibleLabel(window, status, "Renaming...");
+    expect((await row.locator(".workspace-row__name").boundingBox())!.width).toBeGreaterThan(0);
+    const runButton = row.getByRole("button", { name: /^Run a script in / });
+    const newThread = row.getByRole("button", { name: /^New thread in / });
+    await expect(runButton).toBeHidden();
+    await expect(newThread).toBeHidden();
+    await expectLabelLeftOf(label, row.getByRole("button", { name: /^Workspace actions for / }));
     await captureProof(window, "visible-folder.png");
 
+    await row.hover();
+    await expect(newThread).toBeVisible();
+    await expect(status.locator(".action-indicator__label")).toBeHidden();
+    await expect(status.locator(".action-indicator__spinner")).toBeVisible();
+
     await releaseMainIpc(harness, desktopIpc.renameWorkspace);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("two pending actions on a thread row at the narrowest sidebar show one progress text inside the row", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchWith([await makeWorkspace("visible-two")]);
+  try {
+    await createNamedThread(window, "Keep me");
+    await createNamedThread(window, "Archive me");
+    await setNarrowestSidebar(window);
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.archiveSession, desktopIpc.setSessionPinned],
+      hold: true,
+    });
+
+    const row = threadRow(window, "Archive me");
+    await row.hover();
+    await row.getByLabel("Archive Archive me").click();
+    await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
+    await row.hover();
+    await row.getByRole("button", { name: /^Pin Archive me/ }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.setSessionPinned, 1);
+    await row.hover();
+
+    await expect(row.getByRole("status", { name: "Pinning...", exact: true })).toHaveCount(1);
+    await expect(row.getByRole("status", { name: "Archiving...", exact: true })).toHaveCount(1);
+    await expect(row.locator(".action-indicator__spinner")).toHaveCount(1);
+    await expect(row.locator(".action-indicator__spinner")).toBeVisible();
+    const label = row.locator(".action-indicator__label");
+    await expect(label).toHaveCount(1);
+    await expect(label).toHaveText("Archiving...");
+    await expectReadableText(window, label);
+    const rowBox = await row.boundingBox();
+    const labelBox = await label.boundingBox();
+    expect(labelBox!.x).toBeGreaterThanOrEqual(rowBox!.x);
+    await expectLabelLeftOf(label, row.locator(".session-row__action-cluster"));
+    expect((await row.locator(".session-row__title").boundingBox())!.width).toBeGreaterThan(0);
+    await captureProof(window, "visible-row-two-actions.png");
+
+    await releaseMainIpc(harness, desktopIpc.archiveSession);
+    await releaseMainIpc(harness, desktopIpc.setSessionPinned);
   } finally {
     await harness.close();
   }
@@ -139,7 +220,7 @@ test("a slowed header pin shows its progress text next to the thread menu", asyn
 
     const headerControl = window.locator(".chat-header__menu-wrap");
     const status = headerControl.getByRole("status", { name: "Pinning..." });
-    const label = await expectVisibleLabel(status, "Pinning...");
+    const label = await expectVisibleLabel(window, status, "Pinning...");
     await expectLabelLeftOf(label, headerControl.getByRole("button", { name: "Thread actions" }));
     await captureProof(window, "visible-header.png");
 
@@ -167,6 +248,7 @@ test("a slowed grouping change shows only a spinner on the Threads section tools
     const status = threadsControls.getByRole("status", { name: "Changing grouping..." });
     await expect(status).toBeVisible();
     await expect(status).toHaveAttribute("title", "Changing grouping...");
+    await expect(status.locator(".action-indicator__spinner")).toBeVisible();
     await expect(threadsControls.locator(".action-indicator__label")).toHaveCount(0);
 
     await releaseMainIpc(harness, desktopIpc.setThreadGrouping);
