@@ -352,15 +352,15 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       return;
     }
 
+    if (slashOptionActionKey && isActionPending(slashOptionActionKey)) {
+      return;
+    }
+
     if (!activeSlashQuery?.isPrimary) {
       closeSlashOptionMenu();
       fillComposerFromSlash(`${activeSlashOptionCommand.command} ${option.value}`, {
         suppressMenu: true,
       });
-      return;
-    }
-
-    if (slashOptionActionKey && isActionPending(slashOptionActionKey)) {
       return;
     }
 

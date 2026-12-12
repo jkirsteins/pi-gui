@@ -142,3 +142,25 @@ Findings from the review of PR #103 at `c5e381c1`. All 8 are accepted. Do the ta
   - Failed: replace `following-sibling::*[@role='alert']).first()` with `const pickAlert = button.locator("xpath=following-sibling::*[1][@role='alert']"); await expect(pickAlert).toBeVisible(); await expect(pickAlert).toContainText("forced pick failure");`. The indicator is gone once the action failed, so the alert is then the first sibling.
 
 - [ ] R1.9 Run the unit test, then `remaining-responsive-actions.spec.ts` in full, then every scenario's `Verified by` command, then `pnpm check`. All pass. Commit and push. Report the negative-control results of R1.3 in the PR description.
+
+## Review fix round 2
+
+Findings from the second review pass of PR #103 at `3bd68b8d`. All 3 are accepted. Each fix is narrow. No scenario text and no `Verified by` command changes. Each e2e command uses the prefix from the top of this file.
+
+- [ ] R2.1 The send-key check rejects any key it cannot read (finding: computed key override, `apps/desktop/tests/unit/remaining-action-calls.spec.ts`, `hasEffectiveSendKey`). Today it counts only properties whose name is an identifier, so `[["k", "ey"].join("")]: "other-action-key"` or `"key": ...` after the good key passes, and JavaScript then uses the later key.
+  - In `hasEffectiveSendKey`, after the spread check, add: `if (request.properties.some((p) => !p.name || !ts.isIdentifier(p.name))) return false;`. This rejects computed names, string and number literal names, and anything without a name. Keep the rest: exactly one property named `key`, a `PropertyAssignment` whose initializer is a call of the identifier `composerSendKey`.
+  - Negative controls: (a) add `[["k", "ey"].join("")]: "other-action-key",` after the `key:` line of the slash menu's `submitComposer` request; (b) instead add `"key": "other-action-key",`. The unit test must fail for each. Restore the file and check `git diff` is clean for it. Also rerun the round 1 mutants (eager IIFE `run`, spread key) and see them still fail.
+
+- [ ] R2.2 A pick on a disabled slash option is a no-op in every branch (finding: guard after the prefill branch, `apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx`, `applySlashOptionSelection`). Today the pending guard sits after the `if (!activeSlashQuery?.isPrimary) { ... fillComposerFromSlash(...) }` branch. So with the options shown disabled, Enter still inserts text: in prose (`Keep this prose /model` -> `Keep this prose /model gpt-4o`) and in an option flow opened with Tab from `/mode` (empty draft -> `/model gpt-4o`).
+  - Move the existing line `if (slashOptionActionKey && isActionPending(slashOptionActionKey)) { return; }` up to directly after `if (!activeSlashOptionCommand) { return; }`, before the `isPrimary` branch. `slashOptionActionKey` is the same key that drives `slashOptionsDisabled`, so Enter, Tab and the buttons now agree. Change nothing else.
+  - Regression checks in test 9.2 (`a held model change runs once across the picker and /model, ...`), while the set-model handler is still held, right after the existing exact `/model` Enter check and before its `composer.fill("")`:
+    1. `await composer.fill("Keep this prose /model")`; expect the first `slash-options-menu` button named `/GPT-4o/` to be disabled; `await composer.press("Enter")`; wait 300 ms; expect `composer` to have value `"Keep this prose /model"`.
+    2. `await composer.fill("/mode")`; `await composer.press("Tab")`; expect `slash-options-menu` to be visible and its first button named `/GPT-4o/` to be disabled; `await composer.press("Enter")`; wait 300 ms; expect `composer` to have value `""`.
+    3. Expect `readMainIpcCalls(..., setSessionModel)` still to be 1. Then continue as today (`composer.fill("")`, release).
+  - Both new checks fail before the move (reviewer's `probes.log`) and pass after it.
+
+- [ ] R2.3 The held-save test sends Escape to the editor itself (finding: Escape lands on the document, test 9.5 `a failed save keeps the editor open with its error, and a later save closes it`). After the click on Save, Save becomes disabled and focus leaves it, so `window.keyboard.press("Escape")` never reaches the editor's `onKeyDown`.
+  - Replace `await window.keyboard.press("Escape")` with `await window.getByTestId("scheduled-task-title").press("Escape")`. Directly after it, before the backdrop click, expect `editor` to be visible and `scheduled-task-title` to have value `"Save me"`. Keep the backdrop click and the checks after it.
+  - Negative control: in `apps/desktop/src/features/scheduled-tasks/scheduled-task-editor.tsx`, temporarily change the Escape branch to `if (event.key === "Escape") { event.preventDefault(); dialogRef.current!.style.display = "none"; }`. The test must fail at the editor visibility check right after Escape. Before this fix it passed with the same mutant. Restore the file and check `git diff` is clean for it.
+
+- [ ] R2.4 Run the unit test, then `remaining-responsive-actions.spec.ts` in full, then every scenario's `Verified by` command, then `pnpm check`. All pass. Commit and push. Add the R2.1 and R2.3 negative-control results to the PR description.

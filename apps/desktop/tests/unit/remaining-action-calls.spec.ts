@@ -119,6 +119,7 @@ function isInRunBody(node: ts.Node): ts.ObjectLiteralExpression | undefined {
 function hasEffectiveSendKey(request: ts.ObjectLiteralExpression | undefined): boolean {
   if (!request) return false;
   if (request.properties.some((p) => ts.isSpreadAssignment(p))) return false;
+  if (request.properties.some((p) => !p.name || !ts.isIdentifier(p.name))) return false;
   const keys = request.properties.filter(
     (p) => p.name && ts.isIdentifier(p.name) && p.name.text === "key",
   );

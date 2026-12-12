@@ -125,6 +125,25 @@ test("a held model change runs once across the picker and /model, and a failed t
     await composer.press("Enter");
     await window.waitForTimeout(300);
     await expect(composer).toHaveValue("/model");
+
+    const firstOption = window
+      .getByTestId("slash-options-menu")
+      .getByRole("button", { name: /GPT-4o/ })
+      .first();
+    await composer.fill("Keep this prose /model");
+    await expect(firstOption).toBeDisabled();
+    await composer.press("Enter");
+    await window.waitForTimeout(300);
+    await expect(composer).toHaveValue("Keep this prose /model");
+
+    await composer.fill("/mode");
+    await composer.press("Tab");
+    await expect(window.getByTestId("slash-options-menu")).toBeVisible();
+    await expect(firstOption).toBeDisabled();
+    await composer.press("Enter");
+    await window.waitForTimeout(300);
+    await expect(composer).toHaveValue("");
+
     expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(1);
     await composer.fill("");
 
@@ -308,7 +327,9 @@ test("a failed save keeps the editor open with its error, and a later save close
     await expect(editor.getByRole("status", { name: /^Creating scheduled task/ })).toBeVisible();
     await expect(editor.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
     await expect(editor.getByRole("button", { name: "Close" })).toBeDisabled();
-    await window.keyboard.press("Escape");
+    await window.getByTestId("scheduled-task-title").press("Escape");
+    await expect(editor).toBeVisible();
+    await expect(window.getByTestId("scheduled-task-title")).toHaveValue("Save me");
     await window.locator(".scheduled-editor-backdrop").click({ position: { x: 5, y: 5 } });
     await expect(editor).toBeVisible();
     await expect(window.getByTestId("scheduled-task-title")).toHaveValue("Save me");
