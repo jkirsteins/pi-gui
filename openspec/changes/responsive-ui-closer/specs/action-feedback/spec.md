@@ -42,7 +42,7 @@ The fork dialog's "Fork thread" button SHALL run through the action helper. The 
 
 ### Requirement: Approving designs uses the action helper
 
-The workflow board's "Approve N designs" button SHALL send each approval through the action helper. While any of them is pending, the button SHALL be disabled with `aria-busy="true"` and a status "Approving..." SHALL show next to it. A failed approval SHALL show its error as an alert under the button, inside the designs panel.
+The workflow board's "Approve N designs" button SHALL send each approval through the action helper. While any of them is pending, the button SHALL be disabled with `aria-busy="true"` and a status "Approving..." SHALL show next to it. A failed approval SHALL show its error as an alert under the button, inside the designs panel. The panel SHALL keep showing the progress and the error of submitted approvals until they settle, also after main has removed their cards.
 
 #### Scenario: Held design approvals show progress at once and a failure shows under the button
 
@@ -51,17 +51,23 @@ The workflow board's "Approve N designs" button SHALL send each approval through
 - **WHEN** the handler is released
 - **THEN** an alert containing "forced approval failure" is shown in the designs panel
 - **AND** both designs are still listed
+- **WHEN** main's handler is then set to run and hold only its answer, and the user clicks "Approve 2 designs" again
+- **THEN** after main has removed both design cards from its state, and while it has answered neither of these approvals, the designs panel still shows a status named "Approving..."
+- **WHEN** the answers are released
+- **THEN** the designs panel is gone
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "held design approvals show progress at once and a failure shows under the button"`
 
 ### Requirement: An error has one owner
 
-A thread error recorded by a window's state request while that request runs SHALL be owned by that window. Main SHALL set `lastErrorShownInline: true` only in the state it sends to the owning window. Errors recorded later, outside any request, or by a run failure SHALL have no owner. The composer error banner SHALL NOT show `lastError` when `lastErrorShownInline` is true. No message text SHALL be compared.
+A thread error recorded by a state request while it runs SHALL be owned by the page that sent it; a reload starts a new page. Main SHALL set `lastErrorShownInline: true` in every reply and push to the owning page, and in no other. Errors recorded later, outside any request, or by a run failure SHALL have no owner. The composer banner SHALL NOT show `lastError` when the flag is true. No message text SHALL be compared.
 
 #### Scenario: A failed send shows its error once, under the composer
 
 - **WHEN** the user sends `/name` with no title in a thread
 - **THEN** the text "Add a thread title after /name." is shown exactly once in the window, inside the alert area under the composer (`composer-action-errors`)
 - **AND** the composer error banner is not shown
+- **WHEN** the user then clicks "Attach files" and cancels the file dialog, and main has answered
+- **THEN** the error still shows exactly once, in `composer-action-errors`, and the composer error banner is not shown
 - **WHEN** a run failure with the message "Provider rejected the request" then arrives for that thread
 - **THEN** the composer error banner shows "Provider rejected the request"
 - **WHEN** the user sends `/name` with no title again, and then sends `/tree extra`, which the window refuses itself
@@ -70,11 +76,22 @@ A thread error recorded by a window's state request while that request runs SHAL
 
 #### Scenario: Another window on the same thread shows the error in its banner
 
-- **WHEN** two windows show the same thread and the user sends `/name` with no title from the first window
+- **WHEN** two windows show the same thread, main's `submitComposer` handler is set to run and hold only its answer, and the user sends `/name` with no title from the first window
+- **THEN** the second window shows "Add a thread title after /name." in its composer error banner
+- **AND** once the first window has received main's state push with that error, while main's answer is still held, the first window shows the error neither in a composer error banner nor in `composer-action-errors`, and it still shows the "Sending..." status
+- **WHEN** the answer is released
 - **THEN** the first window shows "Add a thread title after /name." in `composer-action-errors` and shows no composer error banner
-- **AND** the second window shows "Add a thread title after /name." in its composer error banner and has no `composer-action-errors`
-- **AND** so the same message text is hidden from one banner and shown in the other, which proves the banner does not decide by text
+- **AND** the second window still shows it in its composer error banner and has no `composer-action-errors`
+- **AND** the first window hid its banner before any inline alert with that text existed, which proves the banner does not decide by text
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/multi-window.spec.ts -g "a send error shows inline in the sending window and in the banner of another window on the same thread"`
+
+#### Scenario: After a reload the banner shows the error the old page owned
+
+- **WHEN** the user sends `/name` with no title, the error shows in `composer-action-errors`, and the user reloads the window
+- **THEN** the composer error banner shows "Add a thread title after /name." and `composer-action-errors` is not shown
+- **WHEN** main then pushes a state change that keeps the error (the thread is renamed by a session event)
+- **THEN** the composer error banner still shows the error
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-error-owner.spec.ts -g "after a reload the banner shows the error the old page owned"`
 
 #### Scenario: An error belongs to the window whose open request recorded it
 
@@ -85,7 +102,7 @@ A thread error recorded by a window's state request while that request runs SHAL
 
 ### Requirement: The main flows react at once while main is slow
 
-With every main IPC handler slowed by 2 seconds, each step of the main flows SHALL show its reaction and its pending state before main answers that step's call. "Before main answers" means the slowed handler's answer count for that step's channel has not changed since the step started. A thread's draft SHALL show once main has answered the switch to that thread; showing it before that answer is out of scope here (TASK-281.27).
+With every main IPC handler slowed by 2 seconds, each step of the main flows SHALL show its reaction and its pending state before main answers that step's call. "Before main answers" means the slowed handler has received a new call on that step's channel and its answer count for that channel has not changed since the step started. A thread's draft SHALL show once main has answered the switch to that thread; showing it before that answer is out of scope here (TASK-281.27).
 
 #### Scenario: The main flows react at once and show pending states while main is slow
 

@@ -2,15 +2,15 @@
 
 ### Requirement: Renderer calls that change app state go through the action helper
 
-A typed guard SHALL fail when code under `apps/desktop/src` uses a `PiDesktopApi` method that returns `Promise<DesktopAppState>` outside the `run` function of an object literal typed as `StateActionRequest`. It SHALL have no list of allowed call sites. It SHALL exempt only `getState`, `updateComposerDraft` in `use-composer-draft-sync.ts`, and files under `apps/desktop/src/app/actions/`. It SHALL stop with an error when an import does not resolve.
+A typed guard SHALL fail when renderer code uses a `PiDesktopApi` method returning `Promise<DesktopAppState>` outside the `run` function of a literal typed as the helper's own `StateActionRequest`. It SHALL have no list of allowed call sites. It SHALL exempt only `getState`, `updateComposerDraft` in `use-composer-draft-sync.ts`, and uses under `app/actions/`. It SHALL stop when any renderer import, static or dynamic, does not resolve.
 
 #### Scenario: A call outside the action helper fails the check
 
-- **WHEN** the guard scans a sample renderer project that calls a state method directly, reads it as a value, destructures it, calls it through an element access, and calls it inside a `run` property of an untyped object
-- **THEN** the guard reports each of these five uses with its file and line
-- **AND** it reports no use inside the `run` of a `runStateAction` request, inside the `run` of a request built by a function that returns `StateActionRequest`, of `getState`, or of a method that does not return `Promise<DesktopAppState>`
+- **WHEN** the guard scans a sample renderer project that calls a state method directly, reads it as a value, destructures it in a declaration, calls it through an element access with a literal key, calls it inside a `run` property of an untyped object, calls it through an element access with a constant key, destructures it in two assignments (shorthand and renamed), and calls it inside the `run` of an object typed by a local interface also named `StateActionRequest`
+- **THEN** the guard reports each of these nine uses with its file and line
+- **AND** it reports no use inside the `run` of a `runStateAction` request, inside a `run` property written as `"run"`, inside a parenthesized `run` arrow, inside the `run` of a request built by a function that returns `StateActionRequest`, of `getState`, or of a method that does not return `Promise<DesktopAppState>`
 - **AND** it reports no direct call in a file under `apps/desktop/src/app/actions/` and no direct `updateComposerDraft` call in `apps/desktop/src/features/conversation/hooks/use-composer-draft-sync.ts`, but it reports a direct `updateComposerDraft` call in any other file
-- **AND** the guard throws when the sample has an import that does not resolve
+- **AND** the guard throws when the sample has a static import that does not resolve, a dynamic `import()` that does not resolve, or a static import under `apps/desktop/src/app/actions/` that does not resolve
 - **Verified by:** `node --test --test-name-pattern="a call outside the action helper fails the check" scripts/check-action-helper.test.mjs`
 
 #### Scenario: The renderer passes the check

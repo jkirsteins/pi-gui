@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
+import ts from "typescript";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
 
 const HELPER_DIR = "apps/desktop/src/app/actions/";
 const DRAFT_SYNC_FILE = "apps/desktop/src/features/conversation/hooks/use-composer-draft-sync.ts";
@@ -39,65 +39,152 @@ export function stateMethodNames(root) {
   return [...loadProgram(path.resolve(root)).stateMembers.values()];
 }
 
+const HELPER_FILE = "apps/desktop/src/app/actions/use-desktop-actions.ts";
+function unwrapOuter(node) {
+  while (
+    node.parent &&
+    (ts.isParenthesizedExpression(node.parent) ||
+      ts.isAsExpression(node.parent) ||
+      ts.isSatisfiesExpression(node.parent) ||
+      ts.isTypeAssertionExpression(node.parent) ||
+      ts.isNonNullExpression(node.parent))
+  )
+    node = node.parent;
+  return node;
+}
 export function actionHelperBypasses(root) {
   root = path.resolve(root);
   const { program, checker, stateMembers } = loadProgram(root);
-
+  const helperFile = program.getSourceFile(path.join(root, HELPER_FILE));
+  const requestDecl = helperFile?.statements.find(
+    (s) =>
+      (ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s)) &&
+      s.name.text === "StateActionRequest",
+  );
+  if (!requestDecl) throw new Error(`StateActionRequest not found in ${HELPER_FILE}`);
+  const literalKeys = (expression) => {
+    const type = checker.getTypeAtLocation(expression);
+    return (type.isUnion() ? type.types : [type]).flatMap((t) =>
+      t.isStringLiteral() || t.isNumberLiteral() ? [String(t.value)] : [],
+    );
+  };
+  const nameText = (name) => {
+    if (
+      ts.isIdentifier(name) ||
+      ts.isStringLiteral(name) ||
+      ts.isNumericLiteral(name) ||
+      ts.isNoSubstitutionTemplateLiteral(name)
+    )
+      return name.text;
+    if (ts.isComputedPropertyName(name)) {
+      const keys = literalKeys(name.expression);
+      return keys.length === 1 ? keys[0] : undefined;
+    }
+    return undefined;
+  };
   const isRequestLiteral = (literal) => {
     const type = checker.getContextualType(literal);
-    return (type?.aliasSymbol ?? type?.symbol)?.name === "StateActionRequest";
+    const symbol =
+      type &&
+      (checker.getNonNullableType(type).aliasSymbol ?? checker.getNonNullableType(type).symbol);
+    return Boolean(symbol?.declarations?.includes(requestDecl));
   };
   const inRunPosition = (node) => {
     for (let current = node.parent; current; current = current.parent) {
       if (!ts.isFunctionLike(current)) continue;
-      const holder = current.parent;
+      if (ts.isMethodDeclaration(current)) {
+        if (
+          nameText(current.name) === "run" &&
+          ts.isObjectLiteralExpression(current.parent) &&
+          isRequestLiteral(current.parent)
+        )
+          return true;
+        continue;
+      }
+      const outer = unwrapOuter(current);
+      const holder = outer.parent;
       if (
+        holder &&
         ts.isPropertyAssignment(holder) &&
-        holder.initializer === current &&
-        holder.name.getText() === "run" &&
+        holder.initializer === outer &&
+        nameText(holder.name) === "run" &&
         isRequestLiteral(holder.parent)
-      ) {
+      )
         return true;
-      }
-      if (
-        ts.isMethodDeclaration(current) &&
-        current.name.getText() === "run" &&
-        ts.isObjectLiteralExpression(holder) &&
-        isRequestLiteral(holder)
-      ) {
-        return true;
-      }
     }
     return false;
   };
-
+  const propertiesOf = (receiver, keys) => {
+    const type = checker.getNonNullableType(checker.getTypeAtLocation(receiver));
+    return keys.flatMap((key) => {
+      const p = checker.getPropertyOfType(checker.getApparentType(type), key);
+      return p ? [p] : [];
+    });
+  };
+  const usedSymbols = (node) => {
+    if (ts.isPropertyAccessExpression(node)) return [checker.getSymbolAtLocation(node.name)];
+    if (ts.isElementAccessExpression(node))
+      return propertiesOf(node.expression, literalKeys(node.argumentExpression));
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const name = node.propertyName ?? node.name;
+      if (ts.isComputedPropertyName(name))
+        return propertiesOf(node.parent, literalKeys(name.expression));
+      return [checker.getSymbolAtLocation(name)];
+    }
+    if (ts.isShorthandPropertyAssignment(node) || ts.isPropertyAssignment(node)) {
+      const literal = node.parent;
+      if (!ts.isObjectLiteralExpression(literal) || !isAssignmentPattern(literal)) return [];
+      const name = ts.isShorthandPropertyAssignment(node) ? node.name : node.name;
+      if (ts.isIdentifier(name)) return [checker.getPropertySymbolOfDestructuringAssignment(name)];
+      if (ts.isComputedPropertyName(name)) return [];
+      return [];
+    }
+    return [];
+  };
+  const isAssignmentPattern = (literal) => {
+    let node = literal;
+    while (ts.isParenthesizedExpression(node.parent)) node = node.parent;
+    const parent = node.parent;
+    if (
+      ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      parent.left === node
+    )
+      return true;
+    if ((ts.isForOfStatement(parent) || ts.isForInStatement(parent)) && parent.initializer === node)
+      return true;
+    if (ts.isPropertyAssignment(parent) && ts.isObjectLiteralExpression(parent.parent))
+      return isAssignmentPattern(parent.parent);
+    if (ts.isArrayLiteralExpression(parent)) return isAssignmentPattern(parent);
+    return false;
+  };
   const errors = [];
   for (const sourceFile of program.getSourceFiles()) {
     const rel = path.relative(root, sourceFile.fileName).split(path.sep).join("/");
-    if (!rel.startsWith("apps/desktop/src/") || rel.startsWith(HELPER_DIR)) continue;
-    for (const statement of sourceFile.statements) {
+    if (!rel.startsWith("apps/desktop/src/")) continue;
+    const scanUses = !rel.startsWith(HELPER_DIR);
+    const visit = (node) => {
+      const specifier =
+        ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+          ? node.moduleSpecifier
+          : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
+            ? node.arguments[0]
+            : ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+              ? node.argument.literal
+              : undefined;
       if (
-        (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
-        statement.moduleSpecifier &&
-        !checker.getSymbolAtLocation(statement.moduleSpecifier)
+        specifier &&
+        ts.isStringLiteralLike(specifier) &&
+        !checker.getSymbolAtLocation(specifier)
       ) {
         throw new Error(
-          `${rel}: import ${statement.moduleSpecifier.getText()} does not resolve; build the shared packages first (pnpm build:shared)`,
+          `${rel}: import ${specifier.getText()} does not resolve; build the shared packages first (pnpm build:shared)`,
         );
       }
-    }
-    const visit = (node) => {
-      const nameNode = ts.isPropertyAccessExpression(node)
-        ? node.name
-        : ts.isElementAccessExpression(node)
-          ? node.argumentExpression
-          : ts.isBindingElement(node)
-            ? (node.propertyName ?? node.name)
-            : undefined;
-      if (nameNode) {
-        const declaration = checker
-          .getSymbolAtLocation(nameNode)
-          ?.declarations?.find((d) => stateMembers.has(d));
+      if (scanUses) {
+        const declaration = usedSymbols(node)
+          .flatMap((s) => s?.declarations ?? [])
+          .find((d) => stateMembers.has(d));
         const method = declaration && stateMembers.get(declaration);
         if (
           method &&

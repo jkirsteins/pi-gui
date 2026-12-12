@@ -24,6 +24,13 @@ export const BAD_ref = api.archive; // BAD
 const { archive: BAD_destructure } = api; // BAD
 export const BAD_elem = () => api["archive"]("z"); // BAD
 export { BAD_destructure };
+const method = "archive"; export const BAD_key = () => api[method]("k"); // BAD
+let assigned: PiDesktopApi["archive"]; ({ archive: assigned } = api); // BAD
+let archive: PiDesktopApi["archive"]; ({ archive } = api); // BAD
+{ interface StateActionRequest { run: () => unknown } const fake: StateActionRequest = { run: () => api.archive("f") }; void fake; } // BAD
+export const okQuoted = () => runStateAction({ key: "k", label: "l", "run": () => api.archive("q") });
+export const okParen = () => runStateAction({ key: "k", label: "l", run: (() => api.archive("p")) });
+export { assigned, archive };
 `;
 
 function writeFixture(root, extraFiles = {}) {
@@ -80,14 +87,21 @@ test("a call outside the action helper fails the check", () => {
           : [],
       )
       .concat("apps/desktop/src/features/other-draft.ts:3: updateComposerDraft");
-    assert.equal(expected.length, 6);
+    assert.equal(expected.length, 10);
     assert.deepEqual(actionHelperBypasses(root).sort(), expected.sort());
 
-    writeFileSync(
-      path.join(root, "apps/desktop/src/features/missing-import.ts"),
-      'import "./missing";\n',
-    );
-    assert.throws(() => actionHelperBypasses(root), /does not resolve/);
+    const brokenFiles = {
+      "apps/desktop/src/features/missing-import.ts": 'import "./missing";\n',
+      "apps/desktop/src/features/lazy-import.ts":
+        'export const lazy = () => import("./missing");\n',
+      "apps/desktop/src/app/actions/broken.ts": 'import "./missing";\n',
+    };
+    for (const [file, text] of Object.entries(brokenFiles)) {
+      const target = path.join(root, file);
+      writeFileSync(target, text);
+      assert.throws(() => actionHelperBypasses(root), /does not resolve/, file);
+      rmSync(target);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

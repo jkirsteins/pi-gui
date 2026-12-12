@@ -54,3 +54,20 @@ Read design.md first. It names every file, key, label, function and test. Write 
 - [x] 9.2 In the PR description, list every banner check that moved to `composer-action-errors` or `window-action-errors`, with its spec file and line, and the deleted check at `composer-image-limits.spec.ts:142` (design.md Decision 5).
 - [x] 9.3 In the PR description, list the left-out items of design.md.
 - [x] 9.4 In the PR description, name TASK-281.27 (instant drafts on thread switch) as the follow-up for the walkthrough's relaxed draft check.
+
+## Review fix round 1
+
+Each task follows its plan in design.md "Review fix round 1". Write or change the test first and see it fail (except for the test-only tasks 9, 10 and 12, where the test change is the fix). Commit the contract edits under `openspec/changes/responsive-ui-closer/` with the first fix. Commit and push after each task.
+
+- [x] R1.1 Findings 1 to 4, guard: extend `scripts/check-action-helper.test.mjs` with the samples and the two extra throw checks of the plan, see the first test fail, then change `scripts/check-action-helper.mjs` as the plan's steps 1 to 10 say (`/tmp/t204r1/fixed.mjs` is a working reference). Check: `node --test scripts/check-action-helper.test.mjs`, all three tests pass.
+- [ ] R1.2 Finding 6, page owner: add `rendererIdFor`, `rendererId` and the navigation and crash resets to `window-owner.ts`. Pass `windows.rendererId(event.sender)` from `run`, `immediate` and `pickWorkspace`. Rename `ownerWindowId` to `ownerRendererId` and `viewerWindowId` to `viewerRendererId`. Write the test `after a reload the banner shows the error the old page owned` in `composer-error-owner.spec.ts` first.
+- [ ] R1.3 Finding 5, viewer on every projection: make `viewerRendererId` a required argument of `projectStateForView` (second place) and `getStateForView`. Update every caller the compiler names, as the plan says, including the fake in `tests/unit/window-owner-pushes.spec.ts`. Add the Attach-files cancel step to `a failed send shows its error once, under the composer` first.
+- [ ] R1.4 Finding 8, approvals: change `epic-workflow.spec.ts` `held design approvals show progress at once and a failure shows under the button` to the plan's two parts, see the held part fail, then change `WorkflowBoard` in `workflow-board.tsx` as the plan says.
+- [ ] R1.5 Finding 11, two windows: change `multi-window.spec.ts` `a send error shows inline in the sending window and in the banner of another window on the same thread` as the plan says. It must pass on the R1.2 and R1.3 code. To prove it can fail, temporarily change `App.tsx` so the banner is hidden whenever its text equals a visible inline alert text instead of using the flag, see the held-answer check fail, and revert.
+- [ ] R1.6 Finding 9: reorder the success checks in `sidebar-ordering.spec.ts` `a held project reorder moves the folder at once, keeps main's order, and a failure puts the old order back` as the plan says.
+- [ ] R1.7 Finding 10: add the call-count wait to `beforeMainAnswers` and `switchTo` in `slow-main-walkthrough.spec.ts`. Run it with `--repeat-each=3`.
+- [ ] R1.8 Finding 12: add `waitForTimelineLayout(window)` to the fork test in `fork-from-message.spec.ts` before the hover.
+- [ ] R1.9 Run every scenario's `Verified by` command, the unit lane and `pnpm check`. In the PR description, add the new scenario and the three reworded ones.
+
+Refuted:
+- Finding 7 (sidebar patches): main runs both reorder channels one at a time in its window queue (`run` -> `windows.runStateAction` -> `enqueueAction`, `window-owner.ts` lines 291 and 535) and answers them in order. So a newer drag's answer can never arrive before an older drag's answer. The probe needed the `holdReply` test hook. No change.

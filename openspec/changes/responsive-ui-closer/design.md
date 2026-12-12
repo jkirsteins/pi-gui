@@ -233,6 +233,10 @@ In `finally`: resolve `pause`, close the harness, close the server.
 
 Delete `updateSnapshot` from `apps/desktop/src/app/desktop-app-state.ts`. Remove its tests from `apps/desktop/tests/unit/desktop-app-state.spec.ts` and its import there. In `apps/desktop/tests/unit/remaining-action-calls.spec.ts`, delete `ALLOWED_UPDATE_SNAPSHOT` and the first part of the test that lists files mentioning `updateSnapshot` (the `mentions` lines); keep the rest. In `apps/desktop/tests/unit/settings-actions-use-helper.spec.ts` and `composer-action-calls.spec.ts`, remove the lines that look for `updateSnapshot` (the identifier check near line 181, and `expect(text).not.toContain("updateSnapshot")` near line 49), so no file mentions the name.
 
+## Size
+
+Review fix round 1 added the scenario "After a reload the banner shows the error the old page owned", so the change has 13 scenarios, one over 12. Keep one change: the work is built, and the PR is in review. The new scenario guards a defect the review found in this change's own error ownership, so it cannot ship apart from it. Splitting now would leave the ownership feature without its reload guard.
+
 ## Left out
 
 - `loginProvider` inline error (Decision 6).
@@ -240,3 +244,115 @@ Delete `updateSnapshot` from `apps/desktop/src/app/desktop-app-state.ts`. Remove
 - The tree dialog (`navigateSessionTree` returns `{ state, result }`, not `Promise<DesktopAppState>`, so the rule does not cover it) and OS calls that return no app state.
 - TASK-281.17: errors the window sets itself still vanish on the next state push.
 - Removing the older per-file helper checks (`remaining-action-calls.spec.ts`, `composer-action-calls.spec.ts`, `settings-actions-use-helper.spec.ts`), which the new guard overlaps. They keep passing; removing them is cleanup outside this change.
+
+## Review fix round 1
+
+Review of PR #112 at `c3de4ba5`. The designer checked every finding against the code. Probes ran outside the worktree in `/tmp/t204r1`: `probe.mjs` builds small fixture projects and runs a guard module on them; `fixed.mjs` is a corrected copy of the guard. Accepted: 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12. Refuted: 7.
+
+### Finding 1, 2, 3, 4: the guard (`scripts/check-action-helper.mjs`)
+
+Checked: `node /tmp/t204r1/probe.mjs scripts/check-action-helper.mjs` on the current guard. It reports nothing for `const method = "archive"; api[method]("x")`, for `({ archive } = api)` and `({ archive: a2 } = api)`, and for a local `interface StateActionRequest { run: () => unknown }`. It reports the legal `"run": () => api.archive()` and `run: (() => api.archive())` inside a real helper request. It does not throw for `import("./missing")` in a feature file or for a missing static import under `app/actions/`. All four findings are true.
+
+Fix. `/tmp/t204r1/fixed.mjs` implements the steps below. On the probe it reports exactly the bad uses and throws on both missing imports. With the existing self-test (`scripts/check-action-helper.test.mjs`, pointed at it) all three tests pass, and the real renderer reports nothing (2.2 s). Change `scripts/check-action-helper.mjs` like this:
+
+1. Find the helper type once. After `loadProgram`, get `program.getSourceFile(path.join(root, "apps/desktop/src/app/actions/use-desktop-actions.ts"))` and in it the statement that is an `InterfaceDeclaration` or `TypeAliasDeclaration` named `StateActionRequest`. Throw `Error("StateActionRequest not found in apps/desktop/src/app/actions/use-desktop-actions.ts")` when it is missing. Call it `requestDeclaration`.
+2. `isRequestLiteral(literal)` (finding 2): `const type = checker.getContextualType(literal)`; if none, false. `const plain = checker.getNonNullableType(type)`; `const symbol = plain.aliasSymbol ?? plain.symbol`; return `Boolean(symbol?.declarations?.includes(requestDeclaration))`. No name comparison remains.
+3. `literalKeys(expression)`: `const type = checker.getTypeAtLocation(expression)`; take `type.isUnion() ? type.types : [type]`; keep each `t` with `t.isStringLiteral() || t.isNumberLiteral()` and map it to `String(t.value)`.
+4. `nameText(name)` (finding 3): for an `Identifier`, `StringLiteral`, `NumericLiteral` or `NoSubstitutionTemplateLiteral`, return `name.text`. For a `ComputedPropertyName`, return the single key of `literalKeys(name.expression)`, or `undefined` when there is not exactly one. Otherwise `undefined`.
+5. `unwrapOuter(node)` (finding 3): while `node.parent` is a `ParenthesizedExpression`, `AsExpression`, `SatisfiesExpression`, `TypeAssertion` or `NonNullExpression`, set `node = node.parent`; return `node`.
+6. `inRunPosition(node)`: walk every function-like ancestor `current`. If it is a `MethodDeclaration`: allowed when `nameText(current.name) === "run"`, its parent is an `ObjectLiteralExpression` and `isRequestLiteral(current.parent)`. Otherwise: `const outer = unwrapOuter(current)`; allowed when `outer.parent` is a `PropertyAssignment` whose `initializer === outer`, `nameText(outer.parent.name) === "run"` and `isRequestLiteral(outer.parent.parent)`.
+7. `propertiesOf(receiver, keys)`: `const type = checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(receiver)))`; for each key return `checker.getPropertyOfType(type, key)` when defined.
+8. `isAssignmentPattern(literal)` (finding 1): skip `ParenthesizedExpression` parents; true when the parent is a `BinaryExpression` with `EqualsToken` whose `left` is the node, or a `ForOfStatement` / `ForInStatement` whose `initializer` is the node; when the parent is a `PropertyAssignment` inside an `ObjectLiteralExpression`, or an `ArrayLiteralExpression`, recurse on that outer literal; otherwise false.
+9. `usedSymbols(node)` replaces the `nameNode` code:
+   - `PropertyAccessExpression`: `[checker.getSymbolAtLocation(node.name)]`.
+   - `ElementAccessExpression` (finding 1): `propertiesOf(node.expression, literalKeys(node.argumentExpression))`.
+   - `BindingElement` whose parent is an `ObjectBindingPattern`: with `name = node.propertyName ?? node.name`, a `ComputedPropertyName` gives `propertiesOf(node.parent, literalKeys(name.expression))`; anything else gives `[checker.getSymbolAtLocation(name)]`.
+   - `ShorthandPropertyAssignment` or `PropertyAssignment` whose parent literal passes `isAssignmentPattern` and whose `name` is an `Identifier` (finding 1): `[checker.getPropertySymbolOfDestructuringAssignment(node.name)]`.
+   - Anything else: `[]`.
+   A node is a use of method `m` when any symbol's `declarations` contains a state member declaration.
+10. Imports (finding 4): scan every source file under `apps/desktop/src/`, including `app/actions/`. In the node visitor, the module specifier is `node.moduleSpecifier` for an `ImportDeclaration` or `ExportDeclaration`, `node.arguments[0]` for a `CallExpression` whose `expression.kind` is `SyntaxKind.ImportKeyword`, and `node.argument.literal` for an `ImportTypeNode` with a `LiteralTypeNode` argument. When it is string-literal-like and `checker.getSymbolAtLocation(specifier)` is undefined, throw the existing "does not resolve" error. Only the use check (step 9 and the exemptions) skips files under `app/actions/`. This also resolves `import("shiki/wasm")` and the CSS imports, which the real renderer has (checked: no throw).
+
+Self-test (extend `a call outside the action helper fails the check`): append these exact lines to `SAMPLE`. The four marked lines must be reported; the two legal lines must not:
+
+```ts
+const method = "archive"; export const BAD_key = () => api[method]("k"); // BAD
+let assigned: PiDesktopApi["archive"]; ({ archive: assigned } = api); // BAD
+let archive: PiDesktopApi["archive"]; ({ archive } = api); // BAD
+{ interface StateActionRequest { run: () => unknown } const fake: StateActionRequest = { run: () => api.archive("f") }; void fake; } // BAD
+export const okQuoted = () => runStateAction({ key: "k", label: "l", "run": () => api.archive("q") });
+export const okParen = () => runStateAction({ key: "k", label: "l", run: (() => api.archive("p")) });
+export { assigned, archive };
+```
+
+Checked with `/tmp/t204r1/probe2.mjs`: these lines type-check with no diagnostics, and `fixed.mjs` reports exactly the four marked lines.
+Then keep the `import "./missing"` throw check, and add two more fixture runs that must throw `/does not resolve/`: one with `export const lazy = () => import("./missing");` in a feature file, and one with `import "./missing";` in `apps/desktop/src/app/actions/broken.ts`. Write the test changes first and see them fail on the current guard.
+
+### Finding 5: ordinary replies lose the flag
+
+Checked: `window-owner.ts` `stateForWindow` calls `stateOwner.getStateForView(view)`, and `register-desktop-ipc.ts` calls `getStateForView` without a viewer at lines 381 (state request), 1063 and 1096. `pickComposerAttachments` answers a canceled dialog with `windows.stateForWindow(window)`. So that reply has no flag, and the helper applies it. True.
+
+Fix: make the viewer a required argument, so the compiler finds every projection.
+- `app-store.ts`: `projectStateForView(view, viewerRendererId: number | undefined, state = this.state, previousView?)` (the viewer moves to the second place), and `getStateForView(view, viewerRendererId: number | undefined)`, which passes it on. `applyView` passes `undefined` (it sets the store's own state).
+- `window-owner.ts`: the same two signatures in `WindowStateOwner`. `resolveView` passes `undefined`. `projectState` passes `this.rendererIdFor(webContentsId)` (finding 6). `stateForWindow` passes `this.rendererIdFor(window.webContents.id)`.
+- `register-desktop-ipc.ts`: lines 381 and 1096 pass `windows.rendererId(event.sender)`; line 1063 passes `windows.rendererId(window.webContents)`.
+- `tests/unit/window-owner-pushes.spec.ts`: update its fake state owner to the new signatures.
+
+Test: extend `composer-error-owner.spec.ts` `a failed send shows its error once, under the composer`, right after the first exact-once check: `await slowMainIpc(harness, { channels: [desktopIpc.pickComposerAttachments] })` (counts only), `await stubNextOpenDialogResult(harness, { canceled: true, filePaths: [] })`, click the button named "Attach files", `await waitForMainIpcReplies(harness, desktopIpc.pickComposerAttachments, 1)`, `await waitForRendererToApplyReplies(window)`, then expect `inline` to contain the error, `window.getByText(nameError)` count 1 and `banner` count 0. It fails before the fix (the reviewer's probe: 1/1).
+
+### Finding 6: a reload keeps the old owner
+
+Checked: ownership is stored as `event.sender.id` (`register-desktop-ipc.ts` `run`), and `projectState` compares it with the same `webContentsId`. A reload keeps the id, so the first push after a reload hides the banner, though the new page has no inline alert. A request from the old page that records its error after the reload also gets the flag. True.
+
+Fix: the owner is the page, not the webContents.
+- `window-owner.ts`: `private nextRendererId = 1;` and `private readonly rendererIds = new Map<number, number>();`. `rendererIdFor(webContentsId: number): number` returns the map entry, and when there is none it allocates `this.nextRendererId++`, stores it and returns it. `rendererId(contents: WebContents): number` returns `this.rendererIdFor(contents.id)`. In `attachStatePublisher`, add `window.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) this.rendererIds.delete(webContentsId); })` (same event form as `register-desktop-ipc.ts` line 289), and delete the entry in the existing `render-process-gone` handler too. The next lookup allocates a new id.
+- `register-desktop-ipc.ts`: `run`, `immediate` and the `pickWorkspace` handler pass `windows.rendererId(event.sender)` to `withActionErrorScope` instead of `event.sender.id`. A request keeps the id it started with, so a late error of the old page does not match the new page.
+- Rename `ownerWindowId` to `ownerRendererId` in `action-error-scope.ts` and `session-state-map.ts` (`SessionError`), and `viewerWindowId` to `viewerRendererId` in `app-store.ts`. The values stay numbers, so the unit test of scenario "An error belongs to the window whose open request recorded it" keeps passing unchanged.
+
+Test: new test `after a reload the banner shows the error the old page owned` in `composer-error-owner.spec.ts`. Launch as the first test, create thread "Owner", send `/name`, wait for `inline` to contain the error and `banner` count 0. `await reloadDesktopRenderer(window)`, wait for `.chat-header__title` "Owner", expect `banner` to contain the error and `inline` count 0. Then cause a push that keeps the error: `emitTestSessionEvent` a `sessionUpdated` event for the selected thread with `title: "Owner renamed"`, `status: "idle"` (a draft save would clear the error, `app-store.ts` `clearConversationError`). Wait for the header title "Owner renamed", `waitForRendererToApplyReplies(window)`, then expect `banner` still to contain the error. It fails before the fix (the banner disappears).
+
+### Finding 7: refuted
+
+The claim is that an older drag's patch can override a newer drag's answer, when the newer answer arrives first. In the app, that order cannot happen. Both reorder channels use `run` (`register-desktop-ipc.ts`, `reorderWorkspaces` and `reorderPinnedSessions`), which goes through `windows.runStateAction` -> `enqueueAction` -> `SerializedActionQueue` (`window-owner.ts` lines 291 and 535). Main runs the second reorder only after the first has resolved, so it answers the first one first, over one ordered IPC pipe. When the first answer lands, its patch is removed; the newer patch then sits on top and shows the newer order. The probe needed `holdReply`, a test hook that holds an answer after main finished the work; nothing in the app does that. No change.
+
+### Finding 8: approval feedback disappears with the cards
+
+Checked: `app-store.ts` `respondToHostUiRequest` calls `removePendingExtensionDialog` (which emits) before it awaits the driver. So the cards leave `approvals` while the approval is pending, `workflow-designs` unmounts, and the status and any later error have nowhere to show. The scenario's `failWith` rejects before main's handler runs, so it never removes the cards. True.
+
+Fix in `workflow-board.tsx` `WorkflowBoard`:
+- `const approvalKey = (a: DesignApproval) => hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId);`
+- `const [submitted, setSubmitted] = useState<readonly DesignApproval[]>([]);`
+- `const approvalStatuses = useActionStatuses([...new Set([...approvals, ...submitted].map(approvalKey))]);` (it returns only pending and failed statuses, so settled keys drop out by themselves).
+- The button's `onClick`: `setSubmitted(approvals); onApproveDesigns(approvals);`.
+- Render `workflow-designs` when `approvals.length > 0 || approvalStatuses.length > 0`. Inside: the heading always; the design list and the button only when `approvals.length > 0`; `ActionPendingIndicator` and `ActionErrorAlert` always.
+- No change to `WorkflowPane` or main.
+
+Test: change `epic-workflow.spec.ts` `held design approvals show progress at once and a failure shows under the button` to the reworded scenario. First the failure: hold with `failWith: "forced approval failure"`, click, check busy button and "Approving..." status with 0 replies, release, check the alert and that A and B are still listed. Then the held success: `slowMainIpc(harness, { channels: [desktopIpc.respondToHostUiRequest], holdReply: true })` (the same call replaces the earlier setting), click "Approve 2 designs", `waitForMainIpcCalls(harness, desktopIpc.respondToHostUiRequest, 4)` (2 from the failure, 2 now), poll until the two design leads have no pending dialogs in `getDesktopState` (the `dialogs` helper of `one click approves every listed design and nothing else`), then expect `readMainIpcReplies(...)` to be 2 and `workflow-designs` to show a status named "Approving...". Then `releaseMainIpc`, and expect `workflow-designs` to have count 0. The held part fails before the fix (the reviewer's probe).
+
+### Finding 9: the project reorder success check
+
+Checked: in `sidebar-ordering.spec.ts` the rows are checked right after release, while the optimistic patch still holds them. A snap-back when the answer applies would not fail, because the next drag starts from whatever order shows. True.
+
+Fix (test only): after `releaseMainIpc`, first wait for the "Saving order..." status count 0 and for `workspaceOrder[0]` to be the moved id, then `await waitForRendererToApplyReplies(window)`, then check the rows `[bottom, top]`. Remove the earlier row check right after release.
+
+### Finding 10: walkthrough steps must reach main
+
+Checked: `beforeMainAnswers` and `switchTo` in `slow-main-walkthrough.spec.ts` only compare reply counts. A step that never calls main also keeps the count. True.
+
+Fix (test, and the requirement's definition): in both helpers, read `const callsBefore = await readMainIpcCalls(harness, channel)` next to `before`. After the reaction checks, `await waitForMainIpcCalls(harness, channel, callsBefore + 1)`, and only then assert the reply count is still `before`. The hook counts a call when it arrives, before its 2 s delay, so the call shows well before its answer. The requirement now says "before main answers" includes that main received the call (spec change below).
+
+### Finding 11: the two-window test does not rule out text matching
+
+Checked: hiding a banner whose text equals a visible inline alert in the same window gives the same final output in both windows. True.
+
+Fix: change `multi-window.spec.ts` `a send error shows inline in the sending window and in the banner of another window on the same thread` to the reworded scenario:
+- Before the send, in the first window record the pushed error: `firstWindow.evaluate` registers `piApp.onStateChanged((push) => { const set = push.kind === "full" ? push.state : push.delta.set; if (set?.lastError !== undefined) globalThis.__pushedLastError = set.lastError; })`.
+- `await slowMainIpc(harness, { channels: [desktopIpc.submitComposer], holdReply: true })`, fill `/name`, click Send, `waitForMainIpcCalls(..., 1)`.
+- Expect the second window's banner to contain the message. Poll the first window until `__pushedLastError` is the message, then two animation frames (`waitForRendererToApplyReplies(firstWindow)`).
+- Expect in the first window: banner count 0, `composer-action-errors` count 0, and a status named `/^Sending/` in `.composer__actions` (the answer is still held). With text matching there is no inline alert yet, so its banner would show.
+- `releaseMainIpc`; then the first window's `composer-action-errors` contains the message and its banner count is 0; the second window's banner contains it and it has no `composer-action-errors`.
+
+### Finding 12: the fork test clicks before the timeline settles
+
+Checked: the new fork test hovers and clicks inside the transcript right after `selectSession`, with no `waitForTimelineLayout`, which `apps/desktop/tests/AGENTS.md` requires. True.
+
+Fix (test only): add `await waitForTimelineLayout(window)` after the transcript contains "Third fork question" and before the hover, and import it.
