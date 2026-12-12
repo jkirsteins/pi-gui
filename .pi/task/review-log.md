@@ -1,10 +1,6 @@
-# Review of PR #107
+Head: e4a62e621b4841af3d53baa7c8e989ceeb6e479a
+Fix round 1 reviewed at: 5de3ffc817ff64c83e7c099675d4edd552a7e636
 
-Head: `849332e371398e563f366bcff55b8099e40ffdc3`
-
-0 blocking findings, 0 notes. The approved spec matches the PR. The fixture creates the specified running thread and long queued row. The test checks pane width, all three right edges, text overflow, and separation from the row actions before and after the side panel opens. Reviewed the column changes against the question card, extension notices, attachments, slash menus, the editing banner, and queued row actions. No regression found in the diff. Did not rerun the PR gate checks. Model: `openai-codex/gpt-6.2-sol`, medium effort.
-
-# Review of PR #105
-Head: 70e819edc55e66de1800cdab401e567c42848f02
-
-No findings.
+- [x] BLOCKING: packages/pi-sdk-driver/src/process/runtime-view-host.ts:98 A connect already awaiting the host can add its transport after the new unregister cleanup has removed the host and swept its connections. Reproduced with `node --input-type=module` against the built host (exit 1): activate a view, start `views.connect` without awaiting it, then publish an empty list in the same generation. The host disposed once, but connect fulfilled and `views.receive` still found the orphan connection. -- Fixed: Connect rechecks host promise identity after awaiting, before adding a transport.
+- [x] BLOCKING: packages/pi-sdk-driver/src/process/runtime-view-host.ts:98 Unregistering and immediately re-registering the same declaration object during activation reuses its wire ID but deletes its host. Main's `extension-view-owner.ts:177` reuses the pending activation by ID and can mark the re-registered view ready even though it has no backend. Reproduced the runtime sequence with `node --input-type=module` against the built host (exit 1): start activation with a deferred `env.onActivate`, publish an empty list, republish the same object, then resolve activation. The ID stayed the same and activation fulfilled, but the backend disposed once and connect rejected with "Desktop view backend is unavailable". The main-side effect was traced in code, not run in Electron. -- Fixed: IDs are reused only for declarations present in the previous snapshot of the same generation.
+- [x] BLOCKING: packages/pi-sdk-driver/test/runtime-view-host.test.mts:107 The reload scenario requires the 19 older backends to be disposed, but the check only counts cleanup calls. The WeakRef checks cover declaration identity, not backend disposal: if one older backend is dropped without disposal and the latest backend is disposed instead, all current assertions can still pass. Compare the recorded disposal IDs with the 19 expected IDs. Reasoned from the assertions; no mutation run. -- Fixed: Both reload runs compare the recorded disposal IDs against exactly view-0 through view-18.
