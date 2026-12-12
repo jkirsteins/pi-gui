@@ -28,3 +28,53 @@ All code changes are in `apps/desktop/electron/platform/backlog/backlog-owner.ts
 - [x] R1.4 Finding 4 (removed-repository test proves only a handle count). Rewrite test "a removed repository's cache watcher closes" to match the reworded scenario 4, in this order: cache alpha and beta, read `cached = watchHandles()`. Remove beta and list; poll `watchHandles()` below `cached`. Record `h.calls`, list again, assert `h.calls.alpha` is unchanged (alpha's entry is kept). Write `backlog/tasks/after-removal.md` under alpha, then poll: call `listRepositories({ counts: true })` until `h.calls.alpha` grows (alpha's watcher is still open). Add beta back to `h.repositories`, list, assert `h.calls.beta` grew by 2 (beta's entry was deleted). Then set `h.repositories = []`, list, poll `watchHandles()` to `h.baseline`. No owner code change.
 - [x] R1.5 Finding 5 (in-flight test races a 100 ms timer). Rewrite test "a change during a count read is not kept" to match the reworded scenario 5: replace `await new Promise((resolve) => setTimeout(resolve, 100));` with `await expect.poll(watchHandles).toBe(h.baseline);`. The drop closes the entry's handles, so the count reaching the baseline proves the watcher handled the write while the read is still pending. Keep the rest. No owner code change.
 - [x] R1.6 Commit the designer's edits to `openspec/changes/cache-backlog-picker-counts/` (spec and this section) together with the fixes, then run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts`, `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer`, and push.
+
+## Review fix round 2
+
+Findings from `.pi/task/review-log.md` at bd9e3539. All three are accepted. Scenarios 1 to 6 are reworded to use a fake watcher, and scenario 7 "A real file write under backlog reaches the cache" is added in `specs/backlog-viewer/spec.md`. Every existing scenario keeps its name and its `Verified by` command. design.md gains decision 7 and two spikes.
+
+Spikes (recorded in design.md): in 38 of 40 runs, FSEvents delivered setup writes made before `fs.watch()` to the new watcher. A write right after `watch()` returned was missed in 0 of 40 runs. A nested write reports the file name `tasks/real.md` on macOS and on Linux. So real watchers get events the test did not cause, and there is no ready signal. The scenario tests therefore use a fake watcher.
+
+- [x] R2.1 Finding 1 (a root config added after caching leaves the repository cached). Accepted: in `readCounts` in `apps/desktop/electron/platform/backlog/backlog-owner.ts`, the root config check at line 187 runs only after the cache lookup misses. Fix: make the root config check the first statement of `readCounts`:
+  ```ts
+  if (existsSync(join(repository.path, ROOT_CONFIG_FILE))) {
+    this.countCache.get(repository.id)?.close();
+    this.countCache.delete(repository.id);
+    return this.computeCounts(repository);
+  }
+  const cached = this.countCache.get(repository.id);
+  if (cached) return cached.counts;
+  ```
+  Change no other owner code. Regression test in `apps/desktop/tests/unit/backlog-picker-cache.spec.ts`: "adding a root config to a cached repository stops caching". Use the fake harness from R2.2 with only alpha. List once and assert alpha has one open fake watcher. Write `backlog.config.yml` at alpha's root. List again and assert `h.calls.alpha` grew by 2 and alpha's fake watcher is closed. List a third time and assert `h.calls.alpha` grew by 2 again. Before the fix, the second list call runs no CLI.
+- [x] R2.2 Finding 2 (`settle()` timers and rewriting files on each poll). Accepted: `settle()` at line 16 waits 300 ms for FSEvents, and lines 134 and 246 write a new file on every poll attempt. Both break the rule in `apps/desktop/tests/AGENTS.md`. Fix the tests only. In `apps/desktop/tests/unit/backlog-picker-cache.spec.ts`:
+  - Delete `settle`, every call to it, `watchHandles`, and the `baseline` field of `Harness`.
+  - Add a fake watcher class at the top of the file:
+    ```ts
+    class FakeWatcher extends EventEmitter {
+      closed = false;
+      constructor(readonly dir: string, private readonly listener: (event: string, filename: string) => void) { super(); }
+      close(): void { this.closed = true; }
+      ref(): this { return this; }
+      unref(): this { return this; }
+      emitChange(): void {
+        if (this.closed) throw new Error("watcher is closed");
+        this.listener("change", "tasks/change.md");
+      }
+    }
+    ```
+    Import `EventEmitter` from `node:events` and `dirname` from `node:path`.
+  - Change `createHarness` to a plain function (not async) with the signature `createHarness(options: { watch?: (fake: typeof watch) => typeof watch; countFromFiles?: boolean } = {}): Harness`. Inside it, build `fakeWatch` as `((dir: string, _options: unknown, listener: (event: string, filename: string) => void) => { const watcher = new FakeWatcher(String(dir), listener); h.watchers.push(watcher); return watcher as unknown as FSWatcher; }) as unknown as typeof watch`. Pass `watch: options.watch ? options.watch(fakeWatch) : fakeWatch` to the owner.
+  - Add to `Harness`: `readonly watchers: FakeWatcher[]` (starts empty); `open(key: "alpha" | "beta"): FakeWatcher[]`, which returns the watchers with `!closed` and `dirname(watcher.dir) === h.dirs[key]`; and `fire(key)`, which runs `const open = h.open(key); expect(open).toHaveLength(1); open[0]!.emitChange();`.
+  - When `countFromFiles` is true, `run` returns for alpha as many tasks as `readdirSync(join(alpha, "backlog", "tasks")).filter((name) => name.endsWith(".md")).length`, all "To Do", instead of `h.counts.alpha`.
+  - Change every `await createHarness(...)` to `createHarness(...)`.
+  - Rewrite the scenario tests to match scenarios 1 to 6 in the spec. Replace each file write that stands for a change with `h.fire(key)`. Replace each `FSEventWrap` count with checks on `h.open(key)` or on a specific watcher's `closed`. Use no `expect.poll` in these tests: the fake runs its listener synchronously.
+    - "a backlog file change rereads only that repository": after caching, keep `const alphaWatcher = h.open("alpha")[0]`. Set beta's new count and call `h.fire("beta")`. Assert `h.open("beta")` is empty and `alphaWatcher.closed` is false. List, then assert beta's count is new, `h.calls.beta` grew by 2, `h.calls.alpha` is unchanged, and `h.open("beta")` has length 1. Do the same for alpha, firing it once.
+    - "a failed count read is retried on the next open": after the failed first call, assert `h.open("alpha")` is empty and `h.watchers.length` is 1.
+    - "a removed repository's cache watcher closes": follow scenario 4 step by step, using `h.fire("alpha")` for the change event. At the end, assert `h.watchers.every((watcher) => watcher.closed)`.
+    - "a repository with a root backlog config is not cached": assert `h.watchers.length` is 0.
+    - "a folder that cannot be watched turns off caching" (round 1 regression): pass `watch: (fake) => ((dir: string, ...rest: unknown[]) => { if (String(dir).endsWith(".backlog")) throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); return (fake as (...args: unknown[]) => FSWatcher)(dir, ...rest); }) as unknown as typeof watch`. After the first list, assert `h.open("alpha")` is empty. After the second, assert `h.calls.alpha` is 4.
+    - "a failed read without a cache entry returns the repository without counts" (round 1 regression): keep it, minus `await` on `createHarness`.
+  - Add the scenario 7 test "a real file write under backlog reaches the cache". Use `createHarness({ countFromFiles: true, watch: () => recordingWatch })` with only alpha. `recordingWatch` is `((dir: string, opts: unknown, listener: (event: string, filename: string | null) => void) => watch(dir, opts as { recursive: boolean }, (event, filename) => { names.push(String(filename)); listener(event, filename as string); })) as unknown as typeof watch`, where `const names: string[] = []`. Steps: list once and assert alpha's task count is 0. Then `writeFileSync(join(h.dirs.alpha, "backlog", "tasks", "real.md"), "x\n")`, exactly once. Then `await expect.poll(async () => { await h.owner.listRepositories({ counts: true }); return names.some((name) => name.endsWith("real.md")); }).toBe(true);`. Then list once more and assert alpha's task count is 1. Write no file inside the poll and use no timer.
+  - `afterEach` stays: empty the repository list, list once, then remove the temp folders.
+- [x] R2.3 Finding 3 (the in-flight check passes with no watcher at all). Accepted: the reviewer's `ENOSPC` probe shows the old assertions pass with zero watchers. Fix the test only. Rewrite "a change during a count read is not kept" to match scenario 5. Start the gated list call, then `await expect.poll(() => h.calls.alpha).toBeGreaterThan(0)` (this waits for the read to start; it does not race a deadline). Then assert `h.open("alpha")` has length 1, keep it as `const watcher = h.open("alpha")[0]!`, call `watcher.emitChange()`, and assert `watcher.closed` is true. Then release the gate, await the call, and assert its counts. Assert the next list grows `h.calls.alpha` by 2. With the `ENOSPC` injection, the length-1 assertion fails, which is the reviewer's case.
+- [x] R2.4 Commit the designer's edits in `openspec/changes/cache-backlog-picker-counts/` (spec.md, design.md, this section) together with the fixes. Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts` three times in a row, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-cli.spec.ts`, `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer`. Then push.

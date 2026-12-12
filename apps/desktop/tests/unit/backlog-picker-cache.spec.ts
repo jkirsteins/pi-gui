@@ -1,6 +1,16 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  watch,
+  writeFileSync,
+  type FSWatcher,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
   BacklogOwner,
@@ -13,27 +23,50 @@ const fixtureList = JSON.parse(
 ) as { tasks: Array<Record<string, unknown>> };
 const template = fixtureList.tasks[0]!;
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+type Key = "alpha" | "beta";
 
-const watchHandles = () =>
-  process.getActiveResourcesInfo().filter((resource) => resource === "FSEventWrap").length;
+class FakeWatcher extends EventEmitter {
+  closed = false;
+  constructor(
+    readonly dir: string,
+    private readonly listener: (event: string, filename: string) => void,
+  ) {
+    super();
+  }
+  close(): void {
+    this.closed = true;
+  }
+  ref(): this {
+    return this;
+  }
+  unref(): this {
+    return this;
+  }
+  emitChange(): void {
+    if (this.closed) throw new Error("watcher is closed");
+    this.listener("change", "tasks/change.md");
+  }
+}
 
 interface Harness {
   readonly owner: BacklogOwner;
-  readonly baseline: number;
-  readonly dirs: Record<"alpha" | "beta", string>;
-  readonly counts: Record<"alpha" | "beta", { tasks: number; inProgress: number }>;
-  readonly calls: Record<"alpha" | "beta", number>;
+  readonly dirs: Record<Key, string>;
+  readonly counts: Record<Key, { tasks: number; inProgress: number }>;
+  readonly calls: Record<Key, number>;
+  readonly watchers: FakeWatcher[];
   repositories: BacklogRepositoryRef[];
   gate?: { alpha?: Promise<void> };
-  failNext: Record<"alpha" | "beta", boolean>;
+  failNext: Record<Key, boolean>;
+  open(key: Key): FakeWatcher[];
+  fire(key: Key): void;
 }
 
 let temps: string[] = [];
 let harness: Harness | undefined;
 
-async function createHarness(options: { watch?: typeof watch } = {}): Promise<Harness> {
-  const baseline = watchHandles();
+function createHarness(
+  options: { watch?: (fake: typeof watch) => typeof watch; countFromFiles?: boolean } = {},
+): Harness {
   const alpha = mkdtempSync(join(tmpdir(), "picker-cache-alpha-"));
   const beta = mkdtempSync(join(tmpdir(), "picker-cache-beta-"));
   temps.push(alpha, beta);
@@ -44,18 +77,34 @@ async function createHarness(options: { watch?: typeof watch } = {}): Promise<Ha
 
   const h: Harness = {
     owner: undefined as unknown as BacklogOwner,
-    baseline,
     dirs: { alpha, beta },
     counts: { alpha: { tasks: 2, inProgress: 1 }, beta: { tasks: 3, inProgress: 0 } },
     calls: { alpha: 0, beta: 0 },
+    watchers: [],
     repositories: [
       { id: "alpha", name: "alpha", path: alpha },
       { id: "beta", name: "beta", path: beta },
     ],
     failNext: { alpha: false, beta: false },
+    open: (key) =>
+      h.watchers.filter((watcher) => !watcher.closed && dirname(watcher.dir) === h.dirs[key]),
+    fire: (key) => {
+      const open = h.open(key);
+      expect(open).toHaveLength(1);
+      open[0]!.emitChange();
+    },
   };
+  const fakeWatch = ((
+    dir: string,
+    _options: unknown,
+    listener: (event: string, filename: string) => void,
+  ) => {
+    const watcher = new FakeWatcher(String(dir), listener);
+    h.watchers.push(watcher);
+    return watcher as unknown as FSWatcher;
+  }) as unknown as typeof watch;
   const run: BacklogRun = async (cwd, args) => {
-    const key = cwd === alpha ? "alpha" : "beta";
+    const key: Key = cwd === alpha ? "alpha" : "beta";
     h.calls[key] += 1;
     if (args[0] === "config") return { stdout: "To Do, In Progress, Done\n" };
     if (h.failNext[key]) {
@@ -63,7 +112,13 @@ async function createHarness(options: { watch?: typeof watch } = {}): Promise<Ha
       throw new Error("boom");
     }
     if (key === "alpha" && h.gate?.alpha) await h.gate.alpha;
-    const { tasks, inProgress } = h.counts[key];
+    let { tasks, inProgress } = h.counts[key];
+    if (options.countFromFiles && key === "alpha") {
+      tasks = readdirSync(join(alpha, "backlog", "tasks")).filter((name) =>
+        name.endsWith(".md"),
+      ).length;
+      inProgress = 0;
+    }
     const list = Array.from({ length: tasks }, (_, index) => ({
       ...template,
       id: `TASK-${index + 1}`,
@@ -75,13 +130,15 @@ async function createHarness(options: { watch?: typeof watch } = {}): Promise<Ha
     repositories: () => h.repositories,
     run,
     onChanged: () => {},
-    ...(options.watch ? { watch: options.watch } : {}),
+    watch: options.watch ? options.watch(fakeWatch) : fakeWatch,
   });
   harness = h;
-  // Let FSEvents flush the temp folders' creation events so they do not look like a change.
-  await settle();
   return h;
 }
+
+const onlyAlpha = (h: Harness) => {
+  h.repositories = h.repositories.filter((repository) => repository.id === "alpha");
+};
 
 test.afterEach(async () => {
   if (harness) {
@@ -99,7 +156,7 @@ const countsOf = (list: Awaited<ReturnType<BacklogOwner["listRepositories"]>>, i
 };
 
 test("a second picker open runs no backlog cli", async () => {
-  const h = await createHarness();
+  const h = createHarness();
   const first = await h.owner.listRepositories({ counts: true });
   expect(h.calls).toEqual({ alpha: 2, beta: 2 });
   const second = await h.owner.listRepositories({ counts: true });
@@ -110,45 +167,43 @@ test("a second picker open runs no backlog cli", async () => {
 });
 
 test("a backlog file change rereads only that repository", async () => {
-  const h = await createHarness();
+  const h = createHarness();
   await h.owner.listRepositories({ counts: true });
-  await settle();
-  const cached = watchHandles();
-  expect(cached).toBeGreaterThan(h.baseline);
+  const alphaWatcher = h.open("alpha")[0]!;
 
   h.counts.beta = { tasks: 4, inProgress: 0 };
-  writeFileSync(join(h.dirs.beta, ".backlog", "tasks", "new.md"), "x\n");
-  await expect.poll(watchHandles).toBeLessThan(cached);
+  h.fire("beta");
+  expect(h.open("beta")).toHaveLength(0);
+  expect(alphaWatcher.closed).toBe(false);
 
   const callsBefore = { ...h.calls };
   const afterBeta = await h.owner.listRepositories({ counts: true });
   expect(countsOf(afterBeta, "beta").taskCount).toBe(4);
   expect(h.calls.beta).toBe(callsBefore.beta + 2);
   expect(h.calls.alpha).toBe(callsBefore.alpha);
-  expect(watchHandles()).toBeGreaterThanOrEqual(cached);
+  expect(h.open("beta")).toHaveLength(1);
 
   h.counts.alpha = { tasks: 5, inProgress: 1 };
-  let writes = 0;
-  await expect
-    .poll(async () => {
-      writeFileSync(join(h.dirs.alpha, "backlog", "tasks", `new-${writes++}.md`), "x\n");
-      const list = await h.owner.listRepositories({ counts: true });
-      return countsOf(list, "alpha").taskCount;
-    })
-    .toBe(5);
+  h.fire("alpha");
+  expect(h.open("alpha")).toHaveLength(0);
+  const afterAlpha = await h.owner.listRepositories({ counts: true });
+  expect(countsOf(afterAlpha, "alpha").taskCount).toBe(5);
+  expect(h.calls.alpha).toBe(callsBefore.alpha + 2);
   expect(h.calls.beta).toBe(callsBefore.beta + 2);
+  expect(h.open("alpha")).toHaveLength(1);
 });
 
 test("a failed count read is retried on the next open", async () => {
-  const h = await createHarness();
-  h.repositories = h.repositories.filter((repository) => repository.id === "alpha");
+  const h = createHarness();
+  onlyAlpha(h);
   h.failNext.alpha = true;
   const first = await h.owner.listRepositories({ counts: true });
   const alpha = first.find((entry) => entry.id === "alpha")!;
   expect(alpha.hasBacklog).toBe(true);
   expect(alpha.taskCount).toBeUndefined();
   expect(alpha.inProgressCount).toBeUndefined();
-  await expect.poll(watchHandles).toBe(h.baseline);
+  expect(h.open("alpha")).toHaveLength(0);
+  expect(h.watchers).toHaveLength(1);
   const alphaCalls = h.calls.alpha;
 
   const second = await h.owner.listRepositories({ counts: true });
@@ -157,27 +212,22 @@ test("a failed count read is retried on the next open", async () => {
 });
 
 test("a removed repository's cache watcher closes", async () => {
-  const h = await createHarness();
+  const h = createHarness();
   const beta = h.repositories[1]!;
   await h.owner.listRepositories({ counts: true });
-  const cached = watchHandles();
 
-  h.repositories = h.repositories.filter((repository) => repository.id === "alpha");
+  onlyAlpha(h);
   await h.owner.listRepositories({ counts: true });
-  await expect.poll(watchHandles).toBeLessThan(cached);
+  expect(h.open("beta")).toHaveLength(0);
+  expect(h.open("alpha")).toHaveLength(1);
 
   const alphaCalls = h.calls.alpha;
   await h.owner.listRepositories({ counts: true });
   expect(h.calls.alpha).toBe(alphaCalls);
-  await settle();
 
-  writeFileSync(join(h.dirs.alpha, "backlog", "tasks", "after-removal.md"), "x\n");
-  await expect
-    .poll(async () => {
-      await h.owner.listRepositories({ counts: true });
-      return h.calls.alpha;
-    })
-    .toBeGreaterThan(alphaCalls);
+  h.fire("alpha");
+  await h.owner.listRepositories({ counts: true });
+  expect(h.calls.alpha).toBe(alphaCalls + 2);
 
   const betaCalls = h.calls.beta;
   h.repositories = [...h.repositories, beta];
@@ -186,14 +236,14 @@ test("a removed repository's cache watcher closes", async () => {
 
   h.repositories = [];
   await h.owner.listRepositories({ counts: true });
-  await expect.poll(watchHandles).toBe(h.baseline);
+  expect(h.watchers.every((watcher) => watcher.closed)).toBe(true);
 });
 
 test("a failed read without a cache entry returns the repository without counts", async () => {
-  const h = await createHarness();
+  const h = createHarness();
   rmSync(join(h.dirs.alpha, "backlog"), { recursive: true, force: true });
   writeFileSync(join(h.dirs.alpha, "backlog.config.yml"), "x: 1\n");
-  h.repositories = h.repositories.filter((repository) => repository.id === "alpha");
+  onlyAlpha(h);
   h.failNext.alpha = true;
   const list = await h.owner.listRepositories({ counts: true });
   expect(list[0]!.hasBacklog).toBe(true);
@@ -201,36 +251,54 @@ test("a failed read without a cache entry returns the repository without counts"
 });
 
 test("a repository with a root backlog config is not cached", async () => {
-  const h = await createHarness();
+  const h = createHarness();
   writeFileSync(join(h.dirs.alpha, "backlog.config.yml"), "x: 1\n");
-  h.repositories = h.repositories.filter((repository) => repository.id === "alpha");
+  onlyAlpha(h);
   for (let i = 0; i < 2; i += 1) {
     const list = await h.owner.listRepositories({ counts: true });
     expect(countsOf(list, "alpha")).toEqual({ taskCount: 2, inProgressCount: 1 });
-    expect(watchHandles()).toBe(h.baseline);
   }
   expect(h.calls.alpha).toBe(4);
+  expect(h.watchers).toHaveLength(0);
+});
+
+test("adding a root config to a cached repository stops caching", async () => {
+  const h = createHarness();
+  onlyAlpha(h);
+  await h.owner.listRepositories({ counts: true });
+  expect(h.open("alpha")).toHaveLength(1);
+  const watcher = h.open("alpha")[0]!;
+  const callsBefore = h.calls.alpha;
+
+  writeFileSync(join(h.dirs.alpha, "backlog.config.yml"), "x: 1\n");
+  await h.owner.listRepositories({ counts: true });
+  expect(h.calls.alpha).toBe(callsBefore + 2);
+  expect(watcher.closed).toBe(true);
+  await h.owner.listRepositories({ counts: true });
+  expect(h.calls.alpha).toBe(callsBefore + 4);
 });
 
 test("a folder that cannot be watched turns off caching", async () => {
-  const failing = ((path: string, ...rest: unknown[]) => {
-    if (String(path).endsWith(".backlog")) {
-      throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
-    }
-    return (watch as (...args: unknown[]) => ReturnType<typeof watch>)(path, ...rest);
-  }) as typeof watch;
-  const h = await createHarness({ watch: failing });
+  const h = createHarness({
+    watch: (fake) =>
+      ((dir: string, ...rest: unknown[]) => {
+        if (String(dir).endsWith(".backlog")) {
+          throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+        }
+        return (fake as (...args: unknown[]) => FSWatcher)(dir, ...rest);
+      }) as unknown as typeof watch,
+  });
   mkdirSync(join(h.dirs.alpha, ".backlog", "tasks"), { recursive: true });
-  h.repositories = h.repositories.filter((repository) => repository.id === "alpha");
+  onlyAlpha(h);
   await h.owner.listRepositories({ counts: true });
+  expect(h.open("alpha")).toHaveLength(0);
   await h.owner.listRepositories({ counts: true });
   expect(h.calls.alpha).toBe(4);
-  await expect.poll(watchHandles).toBe(h.baseline);
 });
 
 test("a change during a count read is not kept", async () => {
-  const h = await createHarness();
-  h.repositories = h.repositories.filter((repository) => repository.id === "alpha");
+  const h = createHarness();
+  onlyAlpha(h);
   let release!: () => void;
   h.gate = {
     alpha: new Promise<void>((resolve) => {
@@ -239,14 +307,10 @@ test("a change during a count read is not kept", async () => {
   };
   const pending = h.owner.listRepositories({ counts: true });
   await expect.poll(() => h.calls.alpha).toBeGreaterThan(0);
-  // Rewrite the file until the watcher reports it: a write right after the watch starts can be missed.
-  let writes = 0;
-  await expect
-    .poll(() => {
-      writeFileSync(join(h.dirs.alpha, "backlog", "tasks", `mid-${writes++}.md`), "x\n");
-      return watchHandles();
-    })
-    .toBe(h.baseline);
+  expect(h.open("alpha")).toHaveLength(1);
+  const watcher = h.open("alpha")[0]!;
+  watcher.emitChange();
+  expect(watcher.closed).toBe(true);
   release();
   const first = await pending;
   expect(countsOf(first, "alpha")).toEqual({ taskCount: 2, inProgressCount: 1 });
@@ -254,4 +318,31 @@ test("a change during a count read is not kept", async () => {
   const callsBefore = h.calls.alpha;
   await h.owner.listRepositories({ counts: true });
   expect(h.calls.alpha).toBe(callsBefore + 2);
+});
+
+test("a real file write under backlog reaches the cache", async () => {
+  const names: string[] = [];
+  const recordingWatch = ((
+    dir: string,
+    opts: unknown,
+    listener: (event: string, filename: string | null) => void,
+  ) =>
+    watch(dir, opts as { recursive: boolean }, (event, filename) => {
+      names.push(String(filename));
+      listener(event, filename);
+    })) as unknown as typeof watch;
+  const h = createHarness({ countFromFiles: true, watch: () => recordingWatch });
+  onlyAlpha(h);
+  const first = await h.owner.listRepositories({ counts: true });
+  expect(countsOf(first, "alpha").taskCount).toBe(0);
+
+  writeFileSync(join(h.dirs.alpha, "backlog", "tasks", "real.md"), "x\n");
+  await expect
+    .poll(async () => {
+      await h.owner.listRepositories({ counts: true });
+      return names.some((name) => name.endsWith("real.md"));
+    })
+    .toBe(true);
+  const last = await h.owner.listRepositories({ counts: true });
+  expect(countsOf(last, "alpha").taskCount).toBe(1);
 });

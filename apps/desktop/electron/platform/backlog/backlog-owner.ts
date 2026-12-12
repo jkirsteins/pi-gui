@@ -182,9 +182,13 @@ export class BacklogOwner {
 
   /** Counts stay cached until a change under the repository's backlog folders; failed reads are not kept. */
   private readCounts(repository: BacklogRepositoryRef): Promise<RepositoryCounts | null> {
+    if (existsSync(join(repository.path, ROOT_CONFIG_FILE))) {
+      this.countCache.get(repository.id)?.close();
+      this.countCache.delete(repository.id);
+      return this.computeCounts(repository);
+    }
     const cached = this.countCache.get(repository.id);
     if (cached) return cached.counts;
-    if (existsSync(join(repository.path, ROOT_CONFIG_FILE))) return this.computeCounts(repository);
 
     let entry: CountEntry | undefined;
     const handles: FSWatcher[] = [];

@@ -25,5 +25,5 @@ None.
 
 ## Impact
 
-- `apps/desktop/electron/platform/backlog/backlog-owner.ts`: count cache and cache watchers, and an optional `watch` in `BacklogOwnerOptions` that tests use to make a folder watch fail.
+- `apps/desktop/electron/platform/backlog/backlog-owner.ts`: count cache and cache watchers, and an optional `watch` in `BacklogOwnerOptions` that tests use to drive a fake watcher or make a folder watch fail.
 - New unit test file `apps/desktop/tests/unit/backlog-picker-cache.spec.ts`.
