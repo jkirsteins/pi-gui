@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { appendFile, cp, mkdtemp, readFile, readdir } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -135,6 +135,50 @@ test.describe("lag workload runner", () => {
     expect(again.exitCode).toBe(1);
     expect(again.message).toContain("not empty");
     expect(await readFile(join(out, "report.md"), "utf8")).toContain("Median of 3 runs");
+  });
+
+  test("extensions are copied into each run's agent folder and listed", async () => {
+    const sources = await mkdtemp(join(tmpdir(), "lag-workload-ext-"));
+    await writeFile(join(sources, "slow.ts"), "export default function slow() {}\n");
+    await mkdir(join(sources, "heavy"));
+    await writeFile(join(sources, "heavy", "index.ts"), "export default function heavy() {}\n");
+    const seen: { slow: string; heavy: string; listing: string[] }[] = [];
+    const options = (out: string, extensions?: readonly string[]): WorkloadOptions => ({
+      ...baseOptions(out),
+      runs: 2,
+      ...(extensions ? { extensions } : {}),
+      sampleLoad: async () => calm,
+      runOnce: async (input) => {
+        const dir = join(input.userDataDir, "agent", "extensions");
+        seen.push({
+          slow: await readFile(join(dir, "slow.ts"), "utf8").catch(() => ""),
+          heavy: await readFile(join(dir, "heavy", "index.ts"), "utf8").catch(() => ""),
+          listing: await readdir(dir).catch(() => []),
+        });
+        await copyFixture((index) => index)(input);
+      },
+    });
+    const out = await newOut();
+    const result = await runWorkload(
+      options(out, [join(sources, "slow.ts"), join(sources, "heavy")]),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(seen).toHaveLength(2);
+    for (const entry of seen) {
+      expect(entry.slow).toBe("export default function slow() {}\n");
+      expect(entry.heavy).toBe("export default function heavy() {}\n");
+    }
+    for (const run of ["run-1", "run-2"]) {
+      const workload = JSON.parse(await readFile(join(out, run, "workload.json"), "utf8"));
+      expect(workload.extensions).toEqual(["slow.ts", "heavy"]);
+    }
+    const plainOut = await newOut();
+    expect((await runWorkload(options(plainOut))).exitCode).toBe(0);
+    expect(seen.slice(2).every((entry) => entry.listing.length === 0)).toBe(true);
+    for (const run of ["run-1", "run-2"]) {
+      const workload = JSON.parse(await readFile(join(plainOut, run, "workload.json"), "utf8"));
+      expect(workload.extensions, run).toEqual([]);
+    }
   });
 
   test("the workload uses no main-process test hooks", async () => {
