@@ -36,11 +36,13 @@ export function SettingsSegmented<T extends string>({
   label,
   options,
   value,
+  disabled,
   onChange,
 }: {
   readonly label: string;
   readonly options: readonly SettingsSegmentedOption<T>[];
   readonly value: T | undefined;
+  readonly disabled?: boolean;
   readonly onChange: (value: T) => void;
 }) {
   return (
@@ -49,6 +51,7 @@ export function SettingsSegmented<T extends string>({
         <button
           aria-pressed={option.value === value}
           className="settings-segmented__option"
+          disabled={disabled}
           key={option.value}
           type="button"
           onClick={() => onChange(option.value)}
@@ -64,11 +67,13 @@ export function SettingsSelect<T extends string>({
   label,
   options,
   value,
+  disabled,
   onChange,
 }: {
   readonly label: string;
   readonly options: readonly SettingsSegmentedOption<T>[];
   readonly value: T | undefined;
+  readonly disabled?: boolean;
   readonly onChange: (value: T) => void;
 }) {
   const { t } = useTranslation();
@@ -79,6 +84,7 @@ export function SettingsSelect<T extends string>({
     <span className="settings-select-control">
       <select
         aria-label={label}
+        disabled={disabled}
         value={hasValue ? value : ""}
         onChange={(event) => {
           const selected = options.find((option) => option.value === event.currentTarget.value);

@@ -82,10 +82,16 @@ export type ValueActionOutcome<T> =
 
 /** Same lifecycle for a call that does not return app state. */
 export async function runAction<T>(
-  request: { readonly key: string; readonly label: string; readonly run: () => Promise<T> },
+  request: {
+    readonly key: string;
+    readonly label: string;
+    readonly run: () => Promise<T>;
+    /** Which of several controls sharing the key started it; kept on its pending and failed status. */
+    readonly origin?: string;
+  },
   tracker: ActionTracker = desktopActionTracker,
 ): Promise<ValueActionOutcome<T>> {
-  const ticket = tracker.begin(request.key, request.label);
+  const ticket = tracker.begin(request.key, request.label, { origin: request.origin });
   if (!ticket) {
     return { kind: "skipped" };
   }

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import type { McpWorkspaceStatus } from "../../../contracts/ipc";
+import { mcpCheckAgainKey } from "../../app/actions/action-keys";
+import { logUnexpectedActionError, runAction } from "../../app/actions/use-desktop-actions";
 
 export interface McpStatusView {
   /** Undefined until main has answered for this folder. */
   readonly status: McpWorkspaceStatus | undefined;
-  /** Reads the state again, whatever the last read's age. */
+  /** The "Check again" button: reads the state again with action feedback. */
   readonly checkAgain: () => void;
+  /** The re-check after a server change: never skipped as a duplicate of a pending click. */
+  readonly refreshAfterChange: () => void;
 }
 
 /**
@@ -56,11 +60,29 @@ export function useMcpStatus(
   }, [workspaceId, isSelectedFolder]);
 
   const checkAgain = useCallback(() => {
+    const api = window.piApp;
+    if (!api || !workspaceId) return;
+    void runAction({
+      key: mcpCheckAgainKey(workspaceId),
+      label: "Checking servers...",
+      run: async () => {
+        const next = await api.refreshMcpStatus(workspaceId, "check-again");
+        if (next.readError !== undefined) throw new Error(next.readError);
+        return next;
+      },
+    }).catch(logUnexpectedActionError);
+  }, [workspaceId]);
+
+  const refreshAfterChange = useCallback(() => {
     if (!workspaceId) return;
     window.piApp
       ?.refreshMcpStatus(workspaceId, "check-again")
       .catch((error: unknown) => console.error("[renderer] MCP status refresh failed", error));
   }, [workspaceId]);
 
-  return { status: latest?.workspaceId === workspaceId ? latest : undefined, checkAgain };
+  return {
+    status: latest?.workspaceId === workspaceId ? latest : undefined,
+    checkAgain,
+    refreshAfterChange,
+  };
 }

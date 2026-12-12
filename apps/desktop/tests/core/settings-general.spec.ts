@@ -3,14 +3,61 @@ import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   desktopShortcut,
+  getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcCalls,
+  releaseMainIpc,
+  slowMainIpc,
   spawnDesktopProcess,
+  waitForMainIpcCalls,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+
+test("the shell field shows the saved value and is locked while a save is pending", async () => {
+  test.setTimeout(90_000);
+  const workspacePath = await makeWorkspace("shell-field-locked");
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await window.keyboard.press(desktopShortcut(","));
+    await expect(window.getByTestId("settings-surface")).toBeVisible();
+    await window.getByRole("button", { name: "General", exact: true }).click();
+    const old = (await getDesktopState(window)).integratedTerminalShell;
+    const field = window.getByLabel("Shell of integrated terminal");
+    const row = window.locator(".settings-row", {
+      has: window.getByLabel("Shell of integrated terminal"),
+    });
+
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.setIntegratedTerminalShell],
+      hold: true,
+      failWith: "forced shell failure",
+    });
+    await field.fill("/bin/held-draft");
+    await field.press("Enter");
+    await waitForMainIpcCalls(harness, desktopIpc.setIntegratedTerminalShell, 1);
+    await expect(field).toBeDisabled();
+    await expect(field).toHaveValue(old);
+
+    await releaseMainIpc(harness, desktopIpc.setIntegratedTerminalShell);
+    const alert = row.locator("xpath=following-sibling::*[1][@role='alert']");
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("forced shell failure");
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveValue(old);
+    expect(await readMainIpcCalls(harness, desktopIpc.setIntegratedTerminalShell)).toBe(1);
+  } finally {
+    await harness.close();
+  }
+});
 
 test("ignores persisted multiple app instance opt-in and hides the setting", async () => {
   const userDataDir = await makeUserDataDir();

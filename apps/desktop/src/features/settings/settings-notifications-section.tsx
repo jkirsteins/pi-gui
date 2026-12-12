@@ -1,13 +1,19 @@
 import type { DesktopNotificationPermissionStatus } from "../../../contracts/ipc";
 import type { NotificationPreferences } from "../../../contracts/desktop-state";
 import { useTranslation, type Translate } from "../../i18n";
+import {
+  NOTIFICATION_PERMISSION_REQUEST_KEY,
+  NOTIFICATION_SETTINGS_OPEN_KEY,
+  notificationPreferenceKey,
+} from "../../app/actions/action-keys";
+import { isActionBusy } from "../../app/actions/action-feedback";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
 interface SettingsNotificationsSectionProps {
   readonly notificationPreferences: NotificationPreferences;
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
-  readonly notificationPermissionPending: boolean;
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
   readonly onRequestNotificationPermission: () => void;
   readonly onOpenSystemNotificationSettings: () => void;
@@ -16,12 +22,18 @@ interface SettingsNotificationsSectionProps {
 export function SettingsNotificationsSection({
   notificationPreferences,
   notificationPermissionStatus,
-  notificationPermissionPending,
   onSetNotificationPreferences,
   onRequestNotificationPermission,
   onOpenSystemNotificationSettings,
 }: SettingsNotificationsSectionProps) {
   const { t } = useTranslation();
+  const permissionStatuses = useActionStatuses([
+    NOTIFICATION_PERMISSION_REQUEST_KEY,
+    NOTIFICATION_SETTINGS_OPEN_KEY,
+  ]);
+  const failuresStatuses = useActionStatuses([notificationPreferenceKey("backgroundFailure")]);
+  const attentionStatuses = useActionStatuses([notificationPreferenceKey("attentionNeeded")]);
+  const permissionBusy = isActionBusy(permissionStatuses);
   const statusLabel = labelForPermissionStatus(t, notificationPermissionStatus);
   const statusDescription = descriptionForPermissionStatus(t, notificationPermissionStatus);
   const showAskMacOs = notificationPermissionStatus === "default";
@@ -48,12 +60,13 @@ export function SettingsNotificationsSection({
                 ? t("settings.notifications.turnOn.descriptionAsk")
                 : t("settings.notifications.turnOn.descriptionOpen")
             }
+            actionStatuses={permissionStatuses}
           >
             <div className="settings-row__actions">
               {showAskMacOs ? (
                 <button
                   className="button button--secondary"
-                  disabled={notificationPermissionPending}
+                  disabled={permissionBusy}
                   type="button"
                   onClick={onRequestNotificationPermission}
                 >
@@ -63,7 +76,7 @@ export function SettingsNotificationsSection({
               {showOpenSystemSettings ? (
                 <button
                   className="button button--secondary"
-                  disabled={notificationPermissionPending}
+                  disabled={permissionBusy}
                   type="button"
                   onClick={onOpenSystemNotificationSettings}
                 >
@@ -82,9 +95,11 @@ export function SettingsNotificationsSection({
         <SettingsRow
           title={t("settings.notifications.failures.title")}
           description={t("settings.notifications.failures.description")}
+          actionStatuses={failuresStatuses}
         >
           <SettingsSwitch
             checked={notificationPreferences.backgroundFailure}
+            disabled={isActionBusy(failuresStatuses)}
             label={t("settings.notifications.failures.title")}
             onChange={(checked) => onSetNotificationPreferences({ backgroundFailure: checked })}
           />
@@ -92,9 +107,11 @@ export function SettingsNotificationsSection({
         <SettingsRow
           title={t("settings.notifications.attention.title")}
           description={t("settings.notifications.attention.description")}
+          actionStatuses={attentionStatuses}
         >
           <SettingsSwitch
             checked={notificationPreferences.attentionNeeded}
+            disabled={isActionBusy(attentionStatuses)}
             label={t("settings.notifications.attention.title")}
             onChange={(checked) => onSetNotificationPreferences({ attentionNeeded: checked })}
           />
