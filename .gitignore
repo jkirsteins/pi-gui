@@ -6,7 +6,7 @@ dist/
 build/
 out/
 release/
-release-*/
+/apps/desktop/release-*/
 .cache/
 # Local verification evidence, app backups, and package-manager cache.
 /.artifacts/
