@@ -881,9 +881,38 @@ test("a send error shows inline in the sending window and in the banner of anoth
     await expectSelected(secondWindow, workspacePath, "Shared error thread");
 
     const message = "Add a thread title after /name.";
+    // The first window learns of the error by a push while main still holds the send's answer.
+    await firstWindow.evaluate(() => {
+      const probe = globalThis as typeof globalThis & { __pushedLastError?: string };
+      globalThis.window.piApp?.onStateChanged((push) => {
+        const set = push.kind === "full" ? push.state : push.delta.set;
+        if (set?.lastError !== undefined) probe.__pushedLastError = set.lastError;
+      });
+    });
+    await slowMainIpc(harness, { channels: [desktopIpc.submitComposer], holdReply: true });
     await firstWindow.getByTestId("composer").fill("/name");
     await firstWindow.getByTestId("send").click();
+    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
 
+    await expect(secondWindow.getByTestId("composer-error-banner")).toContainText(message);
+    await expect
+      .poll(() =>
+        firstWindow.evaluate(
+          () =>
+            (globalThis as typeof globalThis & { __pushedLastError?: string }).__pushedLastError,
+        ),
+      )
+      .toBe(message);
+    await waitForRendererToApplyReplies(firstWindow);
+    // The answer is still held: the first window has pushed state but no inline alert yet, and a
+    // banner that decided by text would show the message here.
+    await expect(firstWindow.getByTestId("composer-error-banner")).toHaveCount(0);
+    await expect(firstWindow.getByTestId("composer-action-errors")).toHaveCount(0);
+    await expect(
+      firstWindow.locator(".composer__actions").getByRole("status", { name: /^Sending/ }),
+    ).toBeVisible();
+
+    await releaseMainIpc(harness, desktopIpc.submitComposer);
     await expect(firstWindow.getByTestId("composer-action-errors")).toContainText(message);
     await expect(firstWindow.getByTestId("composer-error-banner")).toHaveCount(0);
     await expect(secondWindow.getByTestId("composer-error-banner")).toContainText(message);
