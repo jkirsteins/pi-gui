@@ -1,11 +1,15 @@
 import { expect, test } from "@playwright/test";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
+import { desktopIpc } from "../../contracts/ipc";
+import { stubNextOpenDialogResult } from "../helpers/native-input";
 import {
   createNamedThread,
   emitTestSessionEvent,
   getDesktopState,
   launchDesktop,
   reloadDesktopRenderer,
+  slowMainIpc,
+  waitForMainIpcReplies,
   waitForRendererToApplyReplies,
   makeUserDataDir,
   makeWorkspace,
@@ -30,6 +34,16 @@ test("a failed send shows its error once, under the composer", async () => {
 
     await composer.fill("/name");
     await window.getByTestId("send").click();
+    await expect(inline).toContainText(nameError);
+    await expect(window.getByText(nameError)).toHaveCount(1);
+    await expect(banner).toHaveCount(0);
+
+    // An ordinary reply (a canceled Attach files dialog) must keep the flag.
+    await slowMainIpc(harness, { channels: [desktopIpc.pickComposerAttachments] });
+    await stubNextOpenDialogResult(harness, { canceled: true, filePaths: [] });
+    await window.getByRole("button", { name: "Attach files" }).click();
+    await waitForMainIpcReplies(harness, desktopIpc.pickComposerAttachments, 1);
+    await waitForRendererToApplyReplies(window);
     await expect(inline).toContainText(nameError);
     await expect(window.getByText(nameError)).toHaveCount(1);
     await expect(banner).toHaveCount(0);
