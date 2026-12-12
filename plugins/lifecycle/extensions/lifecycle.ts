@@ -91,13 +91,20 @@ import {
 } from "../src/roles.ts";
 import {
   CONTINUE_OPTION,
+  failedStatus,
   hasDeclined,
   NEXT_THREAD_STATUS,
   OFF_STATUS,
+  recoveryQuestion,
   rememberDecline,
+  RETRY_OPTION,
   setUpLifecycle,
+  SETUP_FAILED_BLOCK,
+  setupFailedSection,
   SETUP_OPTION,
   SETUP_QUESTION,
+  SKIP_HOOKS_OPTION,
+  type SetupResult,
 } from "../src/setup.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
@@ -240,6 +247,41 @@ function lifecycle(
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
   let firstRunDone = false;
+  /** The last setup failure the user has not recovered from or opted out of. */
+  let setupFailure: SetupResult | undefined;
+
+  function failSetup(ctx: ExtensionContext, result: SetupResult): void {
+    setupFailure = result;
+    showStatus(ctx, failedStatus(result.report));
+  }
+
+  /**
+   * Holds the run on the recovery card until a setup succeeds, the user opts out, or the card
+   * closes. Closing the card (or stopping the run) is neither: the caller keeps the failure.
+   */
+  async function recover(
+    ctx: ExtensionContext,
+    dir: string,
+    first: SetupResult,
+    signal: AbortSignal | undefined,
+  ): Promise<{ result?: SetupResult; optedOut: boolean }> {
+    let failure = first;
+    for (;;) {
+      const options = [
+        RETRY_OPTION,
+        ...(failure.rolledBack ? [SKIP_HOOKS_OPTION] : []),
+        CONTINUE_OPTION,
+      ];
+      const answer = await ctx.ui.select(recoveryQuestion(failure.report), options, { signal });
+      if (answer === CONTINUE_OPTION) return { optedOut: true };
+      if (answer !== RETRY_OPTION && !(answer === SKIP_HOOKS_OPTION && failure.rolledBack))
+        return { optedOut: false };
+      const result = await setUpLifecycle({ dir, skipHooks: answer === SKIP_HOOKS_OPTION }, exec);
+      if (result.ok) return { result, optedOut: false };
+      failure = result;
+      failSetup(ctx, result);
+    }
+  }
 
   async function locate(ctx: ExtensionContext): Promise<Place> {
     const checkout = await findCheckout(ctx.cwd, exec);
@@ -597,12 +639,46 @@ function lifecycle(
     }
     if (answer !== SETUP_OPTION) return {};
     const result = await setUpLifecycle({ dir: p.checkout.primary }, exec);
-    if (!result.ok) {
+    if (result.ok) return afterSetup(ctx, p, input, result);
+    failSetup(ctx, result);
+    return settleRecovery(
+      ctx,
+      p,
+      input,
+      await recover(ctx, p.checkout.primary, result, ctx.signal),
+    );
+  }
+
+  /** What follows a recovery card: a success, an opt-out, or a card closed without a choice. */
+  async function settleRecovery(
+    ctx: ExtensionContext,
+    p: Place,
+    input: string,
+    outcome: { result?: SetupResult; optedOut: boolean },
+  ): Promise<{ section?: string; notice?: string }> {
+    if (outcome.result) {
+      setupFailure = undefined;
+      return afterSetup(ctx, p, input, outcome.result);
+    }
+    if (outcome.optedOut) {
+      setupFailure = undefined;
+      showStatus(ctx, OFF_STATUS);
       return {
-        section: `# Lifecycle setup failed\nThe user chose to set up the task lifecycle, but the setup stopped:\n${result.report}\nTell the user what failed and how to fix it. After that, \`lifecycle_setup\` runs the setup again.`,
-        notice: `Lifecycle setup failed:\n${result.report}`,
+        notice: "Lifecycle setup failed. The user chose to continue without the lifecycle.",
       };
     }
+    // The model must not get a turn. This is not awaited: the run waits for this handler.
+    ctx.abort();
+    return { notice: `Lifecycle setup failed:\n${setupFailure?.report ?? ""}` };
+  }
+
+  async function afterSetup(
+    ctx: ExtensionContext,
+    p: Place,
+    input: string,
+    result: SetupResult,
+  ): Promise<{ section?: string; notice?: string }> {
+    setupFailure = undefined;
     const untouched = await fastForward(p);
     place = await locate(ctx);
     if (untouched && place.active) {
@@ -631,9 +707,21 @@ function lifecycle(
     const firstRun = !firstRunDone;
     firstRunDone = true;
     if (place.noOpenSpec) {
-      showStatus(ctx, OFF_STATUS);
       const input = event.messageType === "user" ? event.prompt : undefined;
+      if (setupFailure) {
+        if (ctx.hasUI && input !== undefined) {
+          const outcome = await settleRecovery(
+            ctx,
+            place,
+            input,
+            await recover(ctx, place.checkout.primary, setupFailure, ctx.signal),
+          );
+          if (outcome.section) sections.push(outcome.section);
+          setupNotice = outcome.notice;
+        } else sections.push(setupFailedSection(setupFailure.report));
+      } else showStatus(ctx, OFF_STATUS);
       if (
+        !setupFailure &&
         firstRun &&
         ctx.hasUI &&
         input !== undefined &&
@@ -760,6 +848,8 @@ function lifecycle(
   }
 
   pi.on("tool_call", async (event, ctx) => {
+    if (setupFailure && event.toolName !== "lifecycle_setup")
+      return { block: true, terminate: true, reason: SETUP_FAILED_BLOCK };
     if (event.toolName === "create_child_thread") {
       place ??= await locate(ctx);
       if (!place?.active) return;
@@ -975,9 +1065,25 @@ function lifecycle(
           );
       }
       const result = await setUpLifecycle({ dir }, exec);
-      if (!result.ok) return text(`The lifecycle could not be set up.\n${result.report}`);
+      let done = result;
+      if (!result.ok) {
+        failSetup(ctx, result);
+        if (ctx.hasUI) {
+          const outcome = await recover(ctx, dir, result, signal);
+          if (outcome.optedOut) {
+            setupFailure = undefined;
+            return text(
+              "The user chose to continue without the lifecycle. Do what they asked, without the lifecycle.",
+            );
+          }
+          if (!outcome.result)
+            return text(setupFailedSection(setupFailure?.report ?? result.report));
+          done = outcome.result;
+        } else return text(setupFailedSection(result.report));
+      }
+      setupFailure = undefined;
       return text(
-        `${result.report}\nThreads started from now on in new task worktrees of this project run under the task lifecycle. This thread keeps running as it is.`,
+        `${done.report}\nThreads started from now on in new task worktrees of this project run under the task lifecycle. This thread keeps running as it is.`,
       );
     },
   });

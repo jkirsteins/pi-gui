@@ -234,10 +234,18 @@ function writeInstructions(
  * missing, writes the agent instruction files, and commits only those in one commit. Every step
  * that is already done is skipped. Nothing is pushed.
  */
-export async function setUpLifecycle(setup: { dir: string; skipHooks?: boolean }, exec: Exec): Promise<SetupResult> {
+export async function setUpLifecycle(
+  setup: { dir: string; skipHooks?: boolean },
+  exec: Exec,
+): Promise<SetupResult> {
   const { dir } = setup;
   const run = (cmd: string, args: string[]) => exec(cmd, args, { cwd: dir });
-  const stop = (report: string): SetupResult => ({ ok: false, committed: [], rolledBack: false, report });
+  const stop = (report: string): SetupResult => ({
+    ok: false,
+    committed: [],
+    rolledBack: false,
+    report,
+  });
   const stopBefore = (why: string, files: string[]) =>
     stop(`The setup stopped before changing anything: ${why}\n${files.join("\n")}`);
 

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,6 +25,8 @@ const prompt = (name: string) =>
 
 const SETUP_OPTION = "Set up OpenSpec and the lifecycle (recommended)";
 const CONTINUE_OPTION = "Continue without the lifecycle";
+const RETRY_OPTION = "Retry setup";
+const SKIP_HOOKS_OPTION = "Commit without hooks";
 const OFF_STATUS = "Lifecycle off: no OpenSpec in this project";
 const OFF_HEADING = prompt("no-lifecycle").split("\n")[0] ?? "";
 const BASE_PROMPT = "BASE SYSTEM PROMPT";
@@ -106,6 +110,7 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
   const statuses: (string | undefined)[] = [];
   const cards: Card[] = [];
   const confirms: string[] = [];
+  let aborts = 0;
   const pi = {
     on: (name: string, handler: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
@@ -125,6 +130,9 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
     cwd,
     hasUI: options.hasUI ?? true,
     signal: undefined,
+    abort: () => {
+      aborts += 1;
+    },
     model: undefined,
     sessionManager: { getSessionId: () => sessionId, getEntries: () => [] },
     ui: {
@@ -146,6 +154,19 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
     statuses,
     entries,
     confirms,
+    get aborts() {
+      return aborts;
+    },
+    async toolCall(
+      toolName: string,
+    ): Promise<{ block?: boolean; terminate?: boolean } | undefined> {
+      return (await emit("tool_call", {
+        type: "tool_call",
+        toolName,
+        toolCallId: "t",
+        input: {},
+      })) as { block?: boolean; terminate?: boolean } | undefined;
+    },
     /** The user sends a message: the input event, then the run's start. */
     send(text: string): Promise<RunResult> {
       return (async () => {
@@ -400,4 +421,149 @@ test("the lifecycle_setup tool refuses outside a git repository", async () => {
   assert.match(text, /needs a git repository/i);
   assert.deepEqual(readdirSync(folder), []);
   assert.equal(thread.confirms.length, 0);
+});
+
+/** A pre-commit hook in the primary checkout that rejects every commit. */
+function failingHook(primary: string): void {
+  const hook = join(primary, ".git", "hooks", "pre-commit");
+  writeFileSync(hook, '#!/bin/sh\necho "hook says no" >&2\nexit 1\n');
+  chmodSync(hook, 0o755);
+}
+
+const snapshot = (primary: string) => ({
+  head: git(primary, "rev-parse", "HEAD"),
+  status: git(primary, "status", "--porcelain", "--untracked-files=all"),
+});
+
+test("a failed setup holds the run on a recovery card and Retry setup recovers", async () => {
+  const p = project();
+  writeFileSync(join(p.primary, "AGENTS.md"), "# Untracked\n");
+  const worktree = p.worktree();
+  const before = git(p.primary, "rev-parse", "HEAD");
+  const thread = await startThread(worktree);
+  let started = false;
+  const run = thread.send("Add a dark mode toggle.").then((result) => {
+    started = true;
+    return result;
+  });
+  (await waitForCard(thread)).answer(SETUP_OPTION);
+  const card = await waitForCard(thread, 2);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(started, false, "the run has not started");
+  assert.match(thread.statuses.at(-1) ?? "", /^Lifecycle setup failed: /);
+  assert.deepEqual(card.options, [RETRY_OPTION, CONTINUE_OPTION]);
+  assert.match(card.question, /AGENTS\.md/);
+  rmSync(join(p.primary, "AGENTS.md"));
+  card.answer(RETRY_OPTION);
+  const result = await run;
+  assert.notEqual(git(p.primary, "rev-parse", "HEAD"), before, "a new setup commit");
+  assert.equal(git(p.primary, "rev-parse", "HEAD~1"), before);
+  assert.equal(readState(worktree)?.stage, "discuss");
+  const system = result.systemPrompt ?? "";
+  assert.ok(system.includes(prompt("always")));
+  assert.ok(system.includes(prompt("lead")));
+  assert.equal(thread.statuses.at(-1), "Stage: Discuss");
+  assert.equal(thread.aborts, 0);
+});
+
+test("after a hook rejects the setup commit, Commit without hooks on the recovery card commits it", async () => {
+  const p = project();
+  failingHook(p.primary);
+  const worktree = p.worktree();
+  const before = git(p.primary, "rev-parse", "HEAD");
+  const thread = await startThread(worktree);
+  const run = thread.send("Add a dark mode toggle.");
+  (await waitForCard(thread)).answer(SETUP_OPTION);
+  const card = await waitForCard(thread, 2);
+  assert.deepEqual(card.options, [RETRY_OPTION, SKIP_HOOKS_OPTION, CONTINUE_OPTION]);
+  assert.match(card.question, /hook says no/);
+  card.answer(SKIP_HOOKS_OPTION);
+  await run;
+  assert.equal(git(p.primary, "rev-parse", "HEAD~1"), before, "a new setup commit");
+  assert.equal(readState(worktree)?.stage, "discuss");
+  assert.equal(thread.statuses.at(-1), "Stage: Discuss");
+});
+
+test("closing the recovery card aborts the run, blocks tools and asks again on the next message", async () => {
+  const p = project();
+  failingHook(p.primary);
+  const before = snapshot(p.primary);
+  const thread = await startThread(p.worktree());
+  const run = thread.send("Add a dark mode toggle.");
+  (await waitForCard(thread)).answer(SETUP_OPTION);
+  (await waitForCard(thread, 2)).answer(undefined);
+  await run;
+  assert.equal(thread.aborts, 1);
+  assert.match(thread.statuses.at(-1) ?? "", /^Lifecycle setup failed: /);
+  for (const name of ["bash", "edit"]) {
+    const blocked = await thread.toolCall(name);
+    assert.equal(blocked?.block, true, name);
+    assert.equal(blocked?.terminate, true, name);
+  }
+  assert.equal(await thread.toolCall("lifecycle_setup"), undefined);
+  assert.deepEqual(snapshot(p.primary), before);
+  assert.equal(p.declined(), undefined, "no decline is remembered");
+
+  const second = thread.send("Please go on.");
+  const again = await waitForCard(thread, 3);
+  assert.equal(again.options[0], RETRY_OPTION);
+  assert.match(again.question, /hook says no/);
+  again.answer(CONTINUE_OPTION);
+  await second;
+});
+
+test("Continue without the lifecycle on the recovery card lets the run go on without skipping hooks", async () => {
+  const p = project();
+  failingHook(p.primary);
+  const before = snapshot(p.primary);
+  const thread = await startThread(p.worktree());
+  const run = thread.send("Add a dark mode toggle.");
+  (await waitForCard(thread)).answer(SETUP_OPTION);
+  (await waitForCard(thread, 2)).answer(CONTINUE_OPTION);
+  const result = await run;
+  assert.ok((result.systemPrompt ?? "").includes(OFF_HEADING));
+  assert.equal(thread.aborts, 0);
+  assert.equal(await thread.toolCall("bash"), undefined);
+  assert.equal(thread.statuses.at(-1), OFF_STATUS);
+  assert.deepEqual(snapshot(p.primary), before);
+  assert.equal(p.declined(), undefined);
+});
+
+test("after a hook rejects the setup commit, Commit without hooks in the lifecycle_setup tool commits it", async () => {
+  const p = project();
+  failingHook(p.primary);
+  const before = git(p.primary, "rev-parse", "HEAD");
+  const thread = await startThread(p.worktree());
+  const run = thread.tool("lifecycle_setup");
+  const card = await waitForCard(thread);
+  assert.equal(card.options[1], SKIP_HOOKS_OPTION);
+  card.answer(SKIP_HOOKS_OPTION);
+  const text = await run;
+  assert.equal(git(p.primary, "rev-parse", "HEAD~1"), before);
+  for (const file of ["openspec/config.yaml", "AGENTS.md", "CLAUDE.md"])
+    assert.ok(text.includes(file), `the result names ${file}`);
+});
+
+test("a failed lifecycle_setup tells the agent to stop and blocks its tools", async () => {
+  for (const hasUI of [false, true]) {
+    const p = project();
+    failingHook(p.primary);
+    const before = snapshot(p.primary);
+    const thread = await startThread(p.worktree(), { hasUI });
+    const run = thread.tool("lifecycle_setup");
+    if (hasUI) (await waitForCard(thread)).answer(undefined);
+    const text = await run;
+    assert.deepEqual(snapshot(p.primary), before, `hasUI ${hasUI}`);
+    assert.match(text, /hook says no/);
+    assert.match(text, /Do not work on the user's request/);
+    assert.match(text, /lifecycle_setup/);
+    const blocked = await thread.toolCall("bash");
+    assert.equal(blocked?.block, true);
+    assert.equal(blocked?.terminate, true);
+    if (!hasUI) {
+      assert.equal(thread.cards.length, 0, "no card without a UI");
+      const next = await thread.send("next");
+      assert.ok((next.systemPrompt ?? "").includes("# Lifecycle setup failed"));
+    }
+  }
 });
