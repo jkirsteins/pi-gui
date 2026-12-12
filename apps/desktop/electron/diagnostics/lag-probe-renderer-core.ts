@@ -49,13 +49,17 @@ export interface RendererLagProbe {
   onEvent(entry: LagEventEntry): void;
 }
 
-const DYNAMIC_TEST_ID_PREFIXES = ["diff-panel-reviewed-", "tree-row-"];
+const DYNAMIC_TEST_IDS: readonly (readonly [prefix: string, target: string])[] = [
+  ["diff-panel-reviewed-", "diff-panel-reviewed"],
+  ["tree-row-", "tree-row"],
+  ["workbench-tab-[", "workbench-tab-extension"],
+];
 
 function safeInteractionTarget(target: LagEventEntry["target"]): string {
   const testId = target?.getAttribute?.("data-testid");
   if (testId) {
-    const prefix = DYNAMIC_TEST_ID_PREFIXES.find((candidate) => testId.startsWith(candidate));
-    return prefix ? prefix.slice(0, -1) : testId;
+    const match = DYNAMIC_TEST_IDS.find(([prefix]) => testId.startsWith(prefix));
+    return match ? match[1] : testId;
   }
   return target?.tagName?.toLowerCase() || "unknown";
 }

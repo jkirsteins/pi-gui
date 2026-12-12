@@ -20,7 +20,7 @@ The renderer SHALL write a `frame` record for every long animation frame of 50 m
 
 ### Requirement: Interaction targets carry no project data
 
-The renderer SHALL derive an `interaction` record's target from the target's `data-testid`. A test id that starts with `diff-panel-reviewed-` or `tree-row-` SHALL be recorded as that prefix without the trailing dash. Any other test id SHALL be recorded unchanged. Without a test id the target SHALL be the lowercased tag name, else `unknown`.
+The renderer SHALL derive an `interaction` record's target from the target's `data-testid`. A test id that starts with `diff-panel-reviewed-` or `tree-row-` SHALL be recorded as that prefix without the trailing dash. A test id that starts with `workbench-tab-[` (an extension workbench tab) SHALL be recorded as `workbench-tab-extension`. Any other test id SHALL be recorded unchanged. Without a test id the target SHALL be the lowercased tag name, else `unknown`.
 
 #### Scenario: A test id with a file path is recorded as its prefix
 
@@ -34,3 +34,10 @@ The renderer SHALL derive an `interaction` record's target from the target's `da
 - **WHEN** the renderer probe gets slow click entries whose targets have the test ids `composer`, `sidebar-toggle`, `timeline-pane` and `workbench-tab-files`
 - **THEN** the `interaction` records have exactly these test ids as targets
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "other test ids are recorded unchanged"`
+
+#### Scenario: An extension workbench tab is recorded without its ids
+
+- **WHEN** the renderer probe gets a slow click entry whose target has the test id `workbench-tab-` followed by `toolRefId({ kind: "extension", extensionId: "0123456789abcdef01234567", viewId: "private-project" })`
+- **THEN** the `interaction` record has the target `workbench-tab-extension`
+- **AND** the target contains neither `0123456789abcdef01234567` nor `private-project`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "an extension workbench tab is recorded without its ids"`

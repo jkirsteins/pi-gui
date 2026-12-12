@@ -23,6 +23,7 @@ import {
   recordingFileName,
   type LagRecord,
 } from "../../electron/diagnostics/lag-probe-format";
+import { toolRefId } from "../../contracts/workbench";
 import { createRendererLagProbe } from "../../electron/diagnostics/lag-probe-renderer-core";
 
 const START_INFO = {
@@ -638,6 +639,13 @@ test.describe("lag probe core", () => {
   test("other test ids are recorded unchanged", () => {
     const ids = ["composer", "sidebar-toggle", "timeline-pane", "workbench-tab-files"];
     expect(recordedTargets(ids)).toEqual(ids);
+  });
+
+  test("an extension workbench tab is recorded without its ids", () => {
+    const id = `workbench-tab-${toolRefId({ kind: "extension", extensionId: "0123456789abcdef01234567", viewId: "private-project" })}`;
+    const targets = recordedTargets([id]);
+    expect(targets).toEqual(["workbench-tab-extension"]);
+    expect(targets.join(" ")).not.toMatch(/0123456789abcdef01234567|private-project/);
   });
 });
 

@@ -26,9 +26,9 @@ A grep of `apps/desktop/src` finds six template-literal test ids. We checked whe
 |---|---|---|
 | `diff-panel-reviewed-${file.path}` | repository file path | yes |
 | `tree-row-${row.node.id}` | session tree entry id | yes (session data, unbounded) |
-| `open-in-editor-${editor.id}` | fixed list of editors | no |
+| `open-in-editor-${editor.id}` | fixed editor catalog (`editor-catalog.ts`) | no |
 | `scheduled-task-filter-${entry.id}` | fixed `FILTERS` constant | no |
-| `workbench-tab-${toolId}` | app workbench tool ids | no |
+| `workbench-tab-${toolId}` | `toolRefId`: a built-in kind, or for an extension `["extension",<hash of its source path>,<view id>]` | yes, for extension tabs |
 | `${textareaTestId}-surface` | `composer`, `new-thread-composer` | no |
 
 Non-literal test ids (`secondary-surface` `testId`, `resource-list` `testId`, `${customizeTab}-surface`) also come from fixed app values.
@@ -43,3 +43,11 @@ Only the first two carry project or session data. The others are a small fixed s
 ## Risks and left out
 
 - No generic guard for future dynamic test ids. Every current non-prefixed test id comes from fixed app values, so a guard would serve only a later need. A future test id with project data in it would be recorded as is. Whoever adds such an id must add its prefix to `DYNAMIC_TEST_ID_PREFIXES`.
+
+## Review fix round 1
+
+The review found that extension workbench tabs leak data. `toolRefId` in `apps/desktop/contracts/workbench.ts` returns `JSON.stringify(["extension", extensionId, viewId])` for an extension tool. `extensionId` is a SHA-256 prefix of the extension's resolved source path (`electron/extensions/extension-view-source.ts`), and `viewId` is chosen by the extension, which can be project-local. Built-in kinds are only `files`, `changes` and `terminal`, so no built-in tab id starts with `workbench-tab-[`.
+
+Decision: a test id that starts with `workbench-tab-[` is recorded as the fixed target `workbench-tab-extension`. Built-in tab ids stay unchanged. The prefix list becomes a list of pairs: a prefix and the target to record.
+
+Re-check of the other dynamic ids: `open-in-editor-` uses ids from the fixed editor catalog, `scheduled-task-filter-` uses the fixed `FILTERS` constant, `${textareaTestId}-surface` and `${customizeTab}-surface` use fixed app values (`composer`, `new-thread-composer`, `skills`, `extensions`). None carries project data.
