@@ -18,6 +18,18 @@ import {
   workflowSteps,
 } from "../../../contracts/workflow-order";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../../../plugins/lifecycle/src/approval-title";
+import type { PiDesktopApi } from "../../../contracts/ipc";
+import { hostUiResponseKey } from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import {
+  logUnexpectedActionError,
+  useActionStatuses,
+  type RunStateAction,
+} from "../../app/actions/use-desktop-actions";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
 interface LeadRef {
@@ -218,6 +230,10 @@ function WorkflowBoard({
   readonly onApproveDesigns: (approvals: readonly DesignApproval[]) => void;
 }) {
   const approvals = designApprovals(workflow, sessionExtensionUiBySession);
+  const approvalStatuses = useActionStatuses(
+    approvals.map((a) => hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId)),
+  );
+  const approving = isActionBusy(approvalStatuses);
   const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [hoveredTask, setHoveredTask] = useState<string | null>(null);
   const [focusedTask, setFocusedTask] = useState<string | null>(null);
@@ -399,10 +415,14 @@ function WorkflowBoard({
           <button
             type="button"
             className="button button--primary"
+            disabled={approving}
+            aria-busy={approving || undefined}
             onClick={() => onApproveDesigns(approvals)}
           >
             Approve {approvals.length} {approvals.length === 1 ? "design" : "designs"}
           </button>
+          <ActionPendingIndicator statuses={approvalStatuses} />
+          <ActionErrorAlert statuses={approvalStatuses} />
         </div>
       ) : null}
     </section>
@@ -412,9 +432,13 @@ function WorkflowBoard({
 /** The board of the selected thread, when that thread is a workflow thread. */
 export function WorkflowPane({
   snapshot,
+  api,
+  runStateAction,
   onOpen,
 }: {
   readonly snapshot: DesktopAppState;
+  readonly api: PiDesktopApi | undefined;
+  readonly runStateAction: RunStateAction;
   readonly onOpen: (lead: LeadRef) => void;
 }) {
   const workflow = snapshot.workflows.find(
@@ -430,15 +454,17 @@ export function WorkflowPane({
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
       onOpenLead={onOpen}
       onApproveDesigns={(approvals) => {
+        if (!api) return;
         for (const { lead, requestId } of approvals) {
-          window
-            .piApp!.respondToHostUiRequest(lead.workspaceId, lead.sessionId, {
-              requestId,
-              confirmed: true,
-            })
-            .catch((error: unknown) =>
-              console.error("[renderer] approving a design failed", error),
-            );
+          void runStateAction({
+            key: hostUiResponseKey(lead.workspaceId, lead.sessionId, requestId),
+            label: "Approving...",
+            run: () =>
+              api.respondToHostUiRequest(lead.workspaceId, lead.sessionId, {
+                requestId,
+                confirmed: true,
+              }),
+          }).catch(logUnexpectedActionError);
         }
       }}
     />

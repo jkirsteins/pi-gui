@@ -179,7 +179,11 @@ import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../c
 import { composerImageSavedSkipMessage } from "../../contracts/composer-attachments";
 import { extensionToolLabels } from "../../contracts/tool-labels";
 import { quarantinePersistedComposerAttachments } from "../ipc/composer-attachment-pixels";
-import { SessionStateMap, type QueuedComposerEditState } from "../conversation/session-state-map";
+import {
+  SessionStateMap,
+  type QueuedComposerEditState,
+  type SessionError,
+} from "../conversation/session-state-map";
 import {
   createEmptyExtensionUiState,
   serializeExtensionUiState,
@@ -882,9 +886,9 @@ export class DesktopAppStore {
       isTranscriptLoaded: (sessionRef) =>
         this.sessionState.loadedTranscriptKeys.has(sessionKey(sessionRef)),
       getSessionError: (sessionRef) =>
-        this.sessionState.sessionErrorsBySession.get(sessionKey(sessionRef)),
+        this.sessionState.sessionErrorsBySession.get(sessionKey(sessionRef))?.message,
       setSessionError: (sessionRef, message) => {
-        this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
+        this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), { message });
       },
       submitComposerToSession: (sessionRef, text, attachments, submitOptions) =>
         this.conversationOwner.submitComposerToSession(
@@ -1112,12 +1116,18 @@ export class DesktopAppStore {
     view: DesktopAppViewState,
     state: DesktopAppState = this.state,
     previousView?: DesktopAppViewState,
+    viewerWindowId?: number,
   ): DesktopAppState {
     const selectedWorkspaceId = this.resolveViewWorkspaceId(view.selectedWorkspaceId, state);
     const selectedSessionId = this.resolveViewSessionId(
       selectedWorkspaceId,
       view.selectedSessionId,
       state,
+    );
+    const sessionError = this.resolveSelectedSessionError(
+      selectedWorkspaceId,
+      selectedSessionId,
+      false,
     );
     const previousWorkspaceId = previousView
       ? this.resolveViewWorkspaceId(previousView.selectedWorkspaceId, state)
@@ -1182,9 +1192,11 @@ export class DesktopAppStore {
         selectedWorkspaceId,
         selectedSessionId,
       ),
-      lastError:
-        this.resolveSelectedSessionError(selectedWorkspaceId, selectedSessionId, false) ??
-        (selectedSessionId ? undefined : state.lastError),
+      lastError: sessionError?.message ?? (selectedSessionId ? undefined : state.lastError),
+      lastErrorShownInline:
+        sessionError?.ownerWindowId !== undefined && sessionError.ownerWindowId === viewerWindowId
+          ? true
+          : undefined,
     };
   }
 
@@ -3723,7 +3735,7 @@ export class DesktopAppStore {
           selection.workspaceId,
           selection.sessionId,
           options.clearLastError,
-        ),
+        )?.message,
         revision: this.state.revision + 1,
       };
       await this.orchestrationOwner.hydrateOrchestrationChildren();
@@ -4433,7 +4445,7 @@ export class DesktopAppStore {
           updatedAt: timestamp,
         },
       );
-      this.sessionState.sessionErrorsBySession.set(key, message);
+      this.sessionState.sessionErrorsBySession.set(key, { message });
       return;
     }
 
@@ -4445,7 +4457,7 @@ export class DesktopAppStore {
 
     seen.add(fingerprint);
     this.reportedCompatibilityIssuesBySession.set(key, seen);
-    this.sessionState.sessionErrorsBySession.set(key, issue.message);
+    this.sessionState.sessionErrorsBySession.set(key, { message: issue.message });
   }
 
   private sessionRefsForWorkspace(workspaceId: string): SessionRef[] {
@@ -4757,7 +4769,7 @@ export class DesktopAppStore {
       }
 
       if (event.type === "runFailed") {
-        this.sessionState.sessionErrorsBySession.set(key, event.error.message);
+        this.sessionState.sessionErrorsBySession.set(key, { message: event.error.message });
       } else if (event.type === "runCompleted" || event.type === "sessionClosed") {
         this.sessionState.sessionErrorsBySession.delete(key);
       }
@@ -5138,7 +5150,7 @@ export class DesktopAppStore {
         state.selectedWorkspaceId,
         state.selectedSessionId,
         false,
-      ),
+      )?.message,
     };
   }
 
@@ -5748,10 +5760,13 @@ export class DesktopAppStore {
 
   async withError(error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
-    recordActionError(message);
+    const ownerWindowId = recordActionError(message);
     const sessionRef = this.selectedSessionRef();
     if (sessionRef) {
-      this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
+      this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), {
+        message,
+        ownerWindowId,
+      });
     }
     this.state = {
       ...this.state,
@@ -5764,8 +5779,11 @@ export class DesktopAppStore {
 
   async withSessionError(sessionRef: SessionRef, error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
-    recordActionError(message);
-    this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
+    const ownerWindowId = recordActionError(message);
+    this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), {
+      message,
+      ownerWindowId,
+    });
     this.state = {
       ...this.state,
       lastError: this.isSelectedSession(sessionRef) ? message : this.state.lastError,
@@ -5873,7 +5891,7 @@ export class DesktopAppStore {
     error: unknown,
   ): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
-    this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
+    this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), { message });
     if (this.isCurrentSelectionEpoch(sessionRef, selectionEpoch)) {
       await this.withError(error);
       return;
@@ -6144,7 +6162,7 @@ export class DesktopAppStore {
     selectedWorkspaceId: string,
     selectedSessionId: string,
     clearLastError?: boolean,
-  ): string | undefined {
+  ): SessionError | undefined {
     if (!selectedWorkspaceId || !selectedSessionId) {
       return undefined;
     }

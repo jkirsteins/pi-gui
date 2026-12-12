@@ -860,3 +860,35 @@ test("a late shell answer does not replace a newer saved value", async () => {
     await harness.close();
   }
 });
+
+test("a send error shows inline in the sending window and in the banner of another window on the same thread", async () => {
+  test.setTimeout(120_000);
+
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("multi-window-shared-error");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const workspaceName = basename(workspacePath);
+    const firstWindow = await harness.firstWindow();
+    await waitForWorkspaceByPath(firstWindow, workspacePath);
+    await createNamedThread(firstWindow, "Shared error thread", { workspaceName });
+
+    const secondWindow = await openWindowViaShortcut(harness, firstWindow);
+    await expectSelected(secondWindow, workspacePath, "Shared error thread");
+
+    const message = "Add a thread title after /name.";
+    await firstWindow.getByTestId("composer").fill("/name");
+    await firstWindow.getByTestId("send").click();
+
+    await expect(firstWindow.getByTestId("composer-action-errors")).toContainText(message);
+    await expect(firstWindow.getByTestId("composer-error-banner")).toHaveCount(0);
+    await expect(secondWindow.getByTestId("composer-error-banner")).toContainText(message);
+    await expect(secondWindow.getByTestId("composer-action-errors")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});

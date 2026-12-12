@@ -303,10 +303,14 @@ export function registerDesktopIpc({
     (input, request) => workbench.save(trackWorkbenchSender(request.contents), input),
   );
   const run = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
-    withActionErrorScope(() => windows.runStateAction(senderWindow(windows, event), action));
+    withActionErrorScope(
+      () => windows.runStateAction(senderWindow(windows, event), action),
+      event.sender.id,
+    );
   const immediate = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
-    withActionErrorScope(() =>
-      windows.runImmediateStateAction(senderWindow(windows, event), action),
+    withActionErrorScope(
+      () => windows.runImmediateStateAction(senderWindow(windows, event), action),
+      event.sender.id,
     );
   const requireWorkspacePath = (event: IpcMainInvokeEvent, rawWorkspaceId: unknown): string => {
     windows.windowForSender(event.sender);
@@ -393,7 +397,10 @@ export function registerDesktopIpc({
     run(event, () => owners.workspace.addWorkspace(expectNonEmptyString(rawPath, "workspacePath"))),
   );
   ipcMain.handle(desktopIpc.pickWorkspace, (event) =>
-    withActionErrorScope(() => capabilities.pickWorkspace(senderWindow(windows, event))),
+    withActionErrorScope(
+      () => capabilities.pickWorkspace(senderWindow(windows, event)),
+      event.sender.id,
+    ),
   );
   ipcMain.handle(desktopIpc.selectWorkspace, (event, rawWorkspaceId: unknown) =>
     run(event, () =>

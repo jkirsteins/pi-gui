@@ -28,6 +28,7 @@ export interface WindowStateOwner {
     view: DesktopAppViewState,
     state: DesktopAppState,
     previousView?: DesktopAppViewState,
+    viewerWindowId?: number,
   ): DesktopAppState;
   getState(): Promise<DesktopAppState>;
   getStateForView(view: DesktopAppViewState): Promise<DesktopAppState>;
@@ -375,7 +376,12 @@ export class WindowOwner {
     view: WindowViewState = this.views.get(webContentsId) ?? viewFromState(state),
     previousView: WindowViewState | undefined = this.views.get(webContentsId),
   ): DesktopAppState {
-    const projected = this.stateOwner.projectStateForView(view, state, previousView);
+    const projected = this.stateOwner.projectStateForView(
+      view,
+      state,
+      previousView,
+      webContentsId,
+    );
     if (
       projected.composerDraftSyncSource === "persist" &&
       this.composerDraftPersistOriginWebContentsId !== undefined &&

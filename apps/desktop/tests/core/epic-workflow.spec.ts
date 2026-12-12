@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState } from "../../contracts/desktop-state";
+import { desktopIpc } from "../../contracts/ipc";
 import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
 import {
   startThreadFromSurface,
@@ -13,6 +14,10 @@ import {
   emitTestSessionEvent,
   getDesktopState,
   getSelectedTranscript,
+  readMainIpcReplies,
+  releaseMainIpc,
+  slowMainIpc,
+  waitForMainIpcCalls,
   runOrchestrationRuntimeTool,
   writeProjectExtension,
   type DesktopHarness,
@@ -465,6 +470,50 @@ test("one click approves every listed design and nothing else", async () => {
     await expect.poll(async () => (await dialogs("TASK-1.3"))?.length ?? 0).toBe(0);
     await expect(s.window.getByTestId("workflow-designs")).toHaveCount(0);
     expect((await dialogs("TASK-1.4"))?.map((dialog) => dialog.title)).toEqual(["Merge it?"]);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("held design approvals show progress at once and a failure shows under the button", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ noEdges: true, askCards: true });
+  try {
+    await approveWorkflow(s.window);
+    const dialogCount = async (taskId: string) => {
+      const state = await getDesktopState(s.window);
+      const lead = leadOf(state, taskId);
+      if (!lead) return 0;
+      return (
+        state.sessionExtensionUiBySession[`${lead.workspaceId}:${lead.sessionId}`]?.pendingDialogs
+          ?.length ?? 0
+      );
+    };
+    for (const taskId of ["TASK-1.2", "TASK-1.3", "TASK-1.4"])
+      await expect.poll(() => dialogCount(taskId)).toBe(1);
+
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    const designs = s.window.getByTestId("workflow-designs");
+    await expect(designs.locator(".workflow-board__design strong")).toHaveText(["A", "B"]);
+
+    await slowMainIpc(s.harness, {
+      channels: [desktopIpc.respondToHostUiRequest],
+      hold: true,
+      failWith: "forced approval failure",
+    });
+    const approve = designs.getByRole("button", { name: "Approve 2 designs" });
+    await approve.click();
+
+    await waitForMainIpcCalls(s.harness, desktopIpc.respondToHostUiRequest, 1);
+    await expect(approve).toBeDisabled();
+    await expect(approve).toHaveAttribute("aria-busy", "true");
+    await expect(designs.getByRole("status", { name: "Approving..." }).first()).toBeVisible();
+    expect(await readMainIpcReplies(s.harness, desktopIpc.respondToHostUiRequest)).toBe(0);
+
+    await releaseMainIpc(s.harness, desktopIpc.respondToHostUiRequest);
+    await expect(designs.getByRole("alert").first()).toContainText("forced approval failure");
+    await expect(designs.locator(".workflow-board__design strong")).toHaveText(["A", "B"]);
   } finally {
     await s.harness.close();
     await s.server.close();

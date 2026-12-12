@@ -1119,7 +1119,12 @@ export default function App() {
                   {schemaSkew.visible ? (
                     <SchemaSkewNotice onDismiss={() => schemaSkew.dismiss(selectedSessionKey)} />
                   ) : null}
-                  <WorkflowPane snapshot={snapshot} onOpen={handleSelectSession} />
+                  <WorkflowPane
+                    snapshot={snapshot}
+                    api={api}
+                    runStateAction={runStateAction}
+                    onOpen={handleSelectSession}
+                  />
                   <ConversationTimeline
                     key={selectedSessionKey}
                     transcript={pins.timeline}
@@ -1204,7 +1209,7 @@ export default function App() {
                 onSubmit={submitComposerDraft}
                 onStop={stopCurrentRun}
                 selectedSession={selectedSession}
-                lastError={snapshot.lastError}
+                lastError={snapshot.lastErrorShownInline ? undefined : snapshot.lastError}
                 selectedSlashCommand={
                   slashMenu.activeSlashOptionCommand ?? slashMenu.selectedSlashCommand
                 }

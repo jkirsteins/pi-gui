@@ -44,6 +44,12 @@ export interface QueuedComposerEditState {
  * makes pruning and deletion consistent — every map is cleaned in one
  * place instead of manually repeating the list across call sites.
  */
+export interface SessionError {
+  readonly message: string;
+  /** The window whose request recorded the error while it ran; only that window shows it inline. */
+  readonly ownerWindowId?: number;
+}
+
 export class SessionStateMap {
   readonly transcriptCache = new Map<string, readonly TranscriptMessage[]>();
   readonly composerDraftsBySession = new Map<string, string>();
@@ -57,7 +63,7 @@ export class SessionStateMap {
   /** Flag values each thread's pi session started with; re-applied when it reopens. */
   readonly extensionFlagsBySession = new Map<string, ExtensionFlagValues>();
   pinnedSessionOrder: string[] = [];
-  readonly sessionErrorsBySession = new Map<string, string>();
+  readonly sessionErrorsBySession = new Map<string, SessionError>();
   readonly sessionSubscriptions = new Map<string, () => void>();
   readonly activeAssistantMessageBySession = new Map<string, string>();
   readonly pendingAssistantMessageBySession = new Map<string, string>();
