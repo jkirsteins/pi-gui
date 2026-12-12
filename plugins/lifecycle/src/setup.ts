@@ -21,6 +21,7 @@ export const LIFECYCLE_SECTION = `${SECTION_START}
 
 - Behaviour changes start as an OpenSpec change in \`openspec/changes/\` and are built only after the change is approved. This holds for every agent and tool, inside or outside the task lifecycle.
 - The living specs are in \`openspec/specs/\`. Read the spec for an area before changing it, and keep its scenarios and their checks in step with the code.
+
 ${SECTION_END}`;
 
 export const INSTALL_HINT =
@@ -32,6 +33,43 @@ export const SETUP_QUESTION =
   "This project has no OpenSpec, so the task lifecycle is off in this thread: no stages, no edit guard and no always-push. Set up OpenSpec and the lifecycle now? This initialises OpenSpec and adds agent instructions in the primary checkout, and commits only those files.";
 export const SETUP_OPTION = "Set up OpenSpec and the lifecycle (recommended)";
 export const CONTINUE_OPTION = "Continue without the lifecycle";
+export const RETRY_OPTION = "Retry setup";
+export const SKIP_HOOKS_OPTION = "Commit without hooks";
+export const SETUP_FAILED_STATUS = "Lifecycle setup failed";
+export const SETUP_FAILED_BLOCK =
+  "The lifecycle setup failed. Do no task work: tell the user what failed and how to recover, then end your turn and wait for the user.";
+
+/** The status line after a failed setup: the first non-empty line of the report. */
+export function failedStatus(report: string): string {
+  const first = report.split("\n").find((line) => line.trim() !== "") ?? "";
+  return `${SETUP_FAILED_STATUS}: ${first.trim()}`;
+}
+
+/** The recovery card: its first line is the heading, the rest is its context. */
+export function recoveryQuestion(report: string): string {
+  return [
+    "Lifecycle setup failed. The lifecycle stays off until you choose.",
+    "",
+    "```",
+    report,
+    "```",
+    "",
+    `- "${RETRY_OPTION}" runs the setup again after you fixed the cause.`,
+    `- "${SKIP_HOOKS_OPTION}" runs it again with \`git commit --no-verify\`.`,
+    `- "${CONTINUE_OPTION}" lets the agent work on your request without the lifecycle.`,
+  ].join("\n");
+}
+
+/** What the agent is told when the setup failed and the user has not recovered or opted out. */
+export function setupFailedSection(report: string): string {
+  return [
+    "# Lifecycle setup failed",
+    "",
+    report,
+    "",
+    "Do not work on the user's request. Tell the user what failed and how to recover: fix the cause and ask for `lifecycle_setup` again, or open the thread in pi-gui and choose on the recovery card. Then end your turn.",
+  ].join("\n");
+}
 
 const COMMIT_MESSAGE = "chore: set up OpenSpec and agent instructions";
 const DECLINE_KEY = "lifecycle.setup";
@@ -41,6 +79,8 @@ export interface SetupResult {
   ok: boolean;
   /** Paths the setup commit holds; empty when nothing was committed. */
   committed: string[];
+  /** True when a failed commit was undone and the checkout is as before. */
+  rolledBack: boolean;
   /** What happened, for the user and the agent. */
   report: string;
 }
@@ -194,10 +234,10 @@ function writeInstructions(
  * missing, writes the agent instruction files, and commits only those in one commit. Every step
  * that is already done is skipped. Nothing is pushed.
  */
-export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promise<SetupResult> {
+export async function setUpLifecycle(setup: { dir: string; skipHooks?: boolean }, exec: Exec): Promise<SetupResult> {
   const { dir } = setup;
   const run = (cmd: string, args: string[]) => exec(cmd, args, { cwd: dir });
-  const stop = (report: string): SetupResult => ({ ok: false, committed: [], report });
+  const stop = (report: string): SetupResult => ({ ok: false, committed: [], rolledBack: false, report });
   const stopBefore = (why: string, files: string[]) =>
     stop(`The setup stopped before changing anything: ${why}\n${files.join("\n")}`);
 
@@ -272,21 +312,37 @@ export async function setUpLifecycle(setup: { dir: string }, exec: Exec): Promis
     return {
       ok: true,
       committed: [],
+      rolledBack: false,
       report: `Nothing to do: the lifecycle is already set up.${noteText}`,
     };
   }
   await run("git", ["add", "--", ...changed]);
-  const commit = await run("git", ["commit", "-m", COMMIT_MESSAGE, "--", ...changed]);
-  if (commit.code !== 0)
-    return stop(
-      `The setup files were written but could not be committed; commit them by hand: ${changed.join(", ")}\n${output(commit)}${noteText}`,
-    );
+  const commit = await run("git", [
+    "commit",
+    ...(setup.skipHooks ? ["--no-verify"] : []),
+    "-m",
+    COMMIT_MESSAGE,
+    "--",
+    ...changed,
+  ]);
+  if (commit.code !== 0) {
+    // The preflight found these paths clean, so HEAD holds their state before the setup.
+    await run("git", ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...changed]);
+    await run("git", ["clean", "-fdq", "--", ...changed]);
+    return {
+      ok: false,
+      committed: [],
+      rolledBack: true,
+      report: `The setup commit failed, so the setup was undone and nothing changed.\n${output(commit)}${noteText}`,
+    };
+  }
   const files = await run("git", ["show", "-z", "--name-only", "--format=", "HEAD"]);
   const committed = nulList(files.stdout);
   await clearDecline(dir, exec);
   return {
     ok: true,
     committed,
+    rolledBack: false,
     report: `Committed "${COMMIT_MESSAGE}" in ${dir} with:\n${committed.map((f) => `- ${f}`).join("\n")}${noteText}`,
   };
 }

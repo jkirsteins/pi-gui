@@ -9,12 +9,15 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  chmodSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import * as prettier from "prettier";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { LIFECYCLE_SECTION, setUpLifecycle } from "../src/setup.ts";
 
@@ -402,4 +405,47 @@ test("instruction files in folders with non-ASCII names are matched by their rea
   const stopped = await setUpLifecycle({ dir: dirty }, standIn({ calls: [] }));
   assert.equal(stopped.ok, false);
   assert.ok(stopped.report.includes("pkg-\u00e9/AGENTS.md"), stopped.report);
+});
+
+test("the generated AGENTS.md passes prettier check, new and appended", async () => {
+  const clean = "# Rules\n\nSome text.\n\n- a\n- b\n";
+  assert.equal(await prettier.check(clean, { parser: "markdown" }), true);
+  for (const files of [{}, { "AGENTS.md": clean }]) {
+    const dir = repo(files);
+    const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+    assert.equal(result.ok, true, result.report);
+    const text = git(dir, "show", "HEAD:AGENTS.md");
+    assert.equal(await prettier.check(text, { parser: "markdown" }), true, text);
+  }
+});
+
+test("a commit rejected by a hook undoes the setup so a retry works", async () => {
+  const dir = repo({
+    "AGENTS.md": "# Rules\n\nOwn text.\n",
+    "CLAUDE.md": "# Claude\n\nOther text.\n",
+    "openspec/specs/a/spec.md": "keep\n",
+  });
+  write(dir, "unrelated.txt", "x\n");
+  git(dir, "add", "unrelated.txt");
+  const hook = join(dir, ".git", "hooks", "pre-commit");
+  writeFileSync(hook, '#!/bin/sh\necho "hook says no" >&2\nexit 1\n');
+  chmodSync(hook, 0o755);
+  const paths = ["AGENTS.md", "CLAUDE.md", "openspec/specs/a/spec.md"];
+  const before = { head: head(dir), status: status(dir), texts: paths.map((p) => read(dir, p)) };
+  const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.match(result.report, /hook says no/);
+  assert.equal(head(dir), before.head);
+  assert.equal(status(dir), before.status);
+  assert.deepEqual(
+    paths.map((p) => read(dir, p)),
+    before.texts,
+  );
+  assert.ok(lstatSync(join(dir, "CLAUDE.md")).isFile());
+  assert.equal(existsSync(join(dir, "openspec", "config.yaml")), false);
+  rmSync(hook);
+  const retry = await setUpLifecycle({ dir }, standIn({ calls: [] }));
+  assert.equal(retry.ok, true, retry.report);
+  assert.notEqual(head(dir), before.head);
 });
