@@ -1,43 +1,15 @@
 ---
 id: TASK-281
 title: 'Epic: pi-gui stays responsive (lag and performance improvements)'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-09T17:23:27Z'
-updated_date: '2026-12-09T18:42:22Z'
+updated_date: '2026-12-12T21:59:37Z'
 labels:
   - desktop
   - performance
   - epic
-dependencies:
-  - TASK-62
-  - TASK-187
-  - TASK-198
-  - TASK-204.1
-  - TASK-204.3
-  - TASK-204.4
-  - TASK-204.5
-  - TASK-204.6
-  - TASK-204.7
-  - TASK-204.8
-  - TASK-204.9
-  - TASK-204.10
-  - TASK-204.11
-  - TASK-204.12
-  - TASK-215
-  - TASK-230
-  - TASK-242
-  - TASK-248
-  - TASK-249
-  - TASK-251
-  - TASK-252
-  - TASK-255
-  - TASK-257
-  - TASK-275
-  - TASK-276
-  - TASK-277
-  - TASK-278
-  - TASK-279
+dependencies: []
 references:
   - >-
     backlog/tasks/task-246 -
@@ -97,3 +69,9 @@ Running as an epic workflow (TASK-219): the workflow runs this task's subtasks. 
 - [ ] #2 A real session recorded with the lag probe on jk after the last linked task shows a median slow keydown in the composer under 100 ms and no main-process stall over 500 ms on a calm machine
 - [ ] #3 Each new large source of lag found by a re-measurement has its own task linked here
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: dependency links to the 28 original tasks removed. They are subtasks of this epic since the re-parenting (commits c98718e8, b4a3dc30, c60a561f), so the links were redundant and made the board show the epic as blocked. Status set to In Progress: the epic runs as an epic workflow from the workflow thread. Note for the description: since TASK-290, a subtask that ends completed with nothing to merge counts as merged in the workflow, and TASK-270 is not a blocker (user's investigation). New subtasks filed after the plan was approved (TASK-281.x) are not in the running workflow (TASK-300).
+<!-- SECTION:NOTES:END -->

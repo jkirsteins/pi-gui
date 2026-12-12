@@ -1,0 +1,7 @@
+{
+  "size": "smoke",
+  "commit": "def5678",
+  "label": "noisy",
+  "phases": [],
+  "loadSample": { "busy": true, "otherCpuPct": 90 }
+}

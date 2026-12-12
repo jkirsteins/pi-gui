@@ -1,9 +1,10 @@
 ---
 id: TASK-251
 title: 'Lag workload: default results folder is wiped by Playwright between runs'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-08T17:34:20Z'
+updated_date: '2026-12-12T21:59:38Z'
 labels:
   - desktop
   - performance
@@ -33,3 +34,9 @@ Direction: move the default out of Playwright's outputDir, for example to `apps/
 - [ ] #2 The default results folder is outside every Playwright outputDir, checked by a test
 - [ ] #3 Running the unit or e2e suites does not delete earlier workload results
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #75 (2026-12-10): the lag workload's default results folder moved outside Playwright's outputDir, so runs no longer wipe earlier results. The status had been left at To Do after the merge; set to Done by the TASK-281 workflow thread.
+<!-- SECTION:FINAL_SUMMARY:END -->
