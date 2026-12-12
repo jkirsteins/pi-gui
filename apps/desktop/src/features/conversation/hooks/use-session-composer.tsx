@@ -191,6 +191,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
           ? {
               ...current,
               lastError: treeCommand.message,
+              lastErrorShownInline: undefined,
             }
           : current,
       );
@@ -440,7 +441,9 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   function setComposerLimitError(error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    setSnapshot((current) => (current ? { ...current, lastError: message } : current));
+    setSnapshot((current) =>
+      current ? { ...current, lastError: message, lastErrorShownInline: undefined } : current,
+    );
   }
 
   function handlePastedClipboardImage(clipboardImage: ClipboardImageRead) {

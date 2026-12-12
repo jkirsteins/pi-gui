@@ -458,7 +458,7 @@ test("a slow send that fails keeps its text and its error", async () => {
     );
     await expect.poll(readEvents).toContain("submit:replied");
     await expect(composer).toHaveValue("/name");
-    await expect(window.getByTestId("composer-error-banner")).toContainText(
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
       "Add a thread title after /name.",
     );
     expect((await getDesktopState(window)).composerDraft).toBe("/name");
@@ -526,7 +526,7 @@ test("a failed send keeps its text when its earlier draft save is still on the w
     await composer.fill("/name");
     await waitForMainIpcCalls(harness, channel, 1);
     await window.getByTestId("send").click();
-    await expect(window.getByTestId("composer-error-banner")).toContainText(
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
       "Add a thread title after /name.",
     );
     await releaseMainIpc(harness, channel);
@@ -537,7 +537,7 @@ test("a failed send keeps its text when its earlier draft save is still on the w
     });
     expect((await getDesktopState(window)).composerDraft).toBe("/name");
     await expect(composer).toHaveValue("/name");
-    await expect(window.getByTestId("composer-error-banner")).toContainText(
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
       "Add a thread title after /name.",
     );
   } finally {

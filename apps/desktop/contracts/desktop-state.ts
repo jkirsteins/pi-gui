@@ -597,6 +597,8 @@ export interface DesktopAppState {
   readonly workspaceRuntimeStatus?: "starting" | "restarting";
   readonly revision: number;
   readonly lastError?: string;
+  /** True only in the window whose own request reported lastError; that window's action helper shows it inline. */
+  readonly lastErrorShownInline?: boolean;
   /** Set only on the answer to the request whose own work failed; never stored or pushed. */
   readonly actionError?: string;
 }

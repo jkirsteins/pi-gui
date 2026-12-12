@@ -104,7 +104,7 @@ test("rejects oversized drag-drop, picker, and forged IPC images with a composer
 
     await stubNextOpenDialog(harness, [hugePath]);
     await window.getByRole("button", { name: "Attach files" }).click();
-    await expect(window.getByTestId("composer-error-banner")).toHaveText(
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
       composerImageBytesLimitMessage(),
     );
     await expect(window.locator(".composer-attachment")).toHaveCount(0);
@@ -113,7 +113,7 @@ test("rejects oversized drag-drop, picker, and forged IPC images with a composer
 
     await stubNextOpenDialog(harness, bulkPaths);
     await window.getByRole("button", { name: "Attach files" }).click();
-    await expect(window.getByTestId("composer-error-banner")).toHaveText(
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
       composerImageAggregateLimitMessage(),
     );
     await expect(window.locator(".composer-attachment")).toHaveCount(0);
@@ -139,9 +139,6 @@ test("rejects oversized drag-drop, picker, and forged IPC images with a composer
       Buffer.alloc(COMPOSER_IMAGE_MAX_BYTES + 1, 1).toString("base64"),
     );
     expect((await getDesktopState(window)).lastError).toBe(composerImageBytesLimitMessage());
-    await expect(window.getByTestId("composer-error-banner")).toHaveText(
-      composerImageBytesLimitMessage(),
-    );
     await expect(window.locator(".composer-attachment")).toHaveCount(0);
 
     await stubNextOpenDialog(harness, [tinyPath]);

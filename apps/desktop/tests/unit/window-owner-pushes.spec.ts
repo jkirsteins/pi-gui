@@ -33,7 +33,7 @@ test("a crash drops the waiting push so the reloaded page gets a full push first
   const stateOwner: WindowStateOwner = {
     snapshot: () => snapshot,
     applyView: () => snapshot,
-    projectStateForView: (view, state) => ({ ...state, ...view }),
+    projectStateForView: (view, _viewer, state) => ({ ...state, ...view }),
     getState: async () => snapshot,
     getStateForView: async () => snapshot,
     getSelectedTranscriptForView: async () => null,

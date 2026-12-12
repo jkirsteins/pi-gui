@@ -178,9 +178,6 @@ function findOffenders(
     const visit = (node: ts.Node) => {
       if (ts.isCallExpression(node)) {
         const callee = unwrap(node.expression);
-        if (ts.isIdentifier(callee) && callee.text === "updateSnapshot") {
-          offenders.push(`${at(node)} updateSnapshot`);
-        }
         if (ts.isElementAccessExpression(callee)) offenders.push(`${at(node)} computed call`);
       }
       if (

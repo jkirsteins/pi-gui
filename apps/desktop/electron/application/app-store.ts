@@ -179,7 +179,11 @@ import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../c
 import { composerImageSavedSkipMessage } from "../../contracts/composer-attachments";
 import { extensionToolLabels } from "../../contracts/tool-labels";
 import { quarantinePersistedComposerAttachments } from "../ipc/composer-attachment-pixels";
-import { SessionStateMap, type QueuedComposerEditState } from "../conversation/session-state-map";
+import {
+  SessionStateMap,
+  type QueuedComposerEditState,
+  type SessionError,
+} from "../conversation/session-state-map";
 import {
   createEmptyExtensionUiState,
   serializeExtensionUiState,
@@ -882,9 +886,9 @@ export class DesktopAppStore {
       isTranscriptLoaded: (sessionRef) =>
         this.sessionState.loadedTranscriptKeys.has(sessionKey(sessionRef)),
       getSessionError: (sessionRef) =>
-        this.sessionState.sessionErrorsBySession.get(sessionKey(sessionRef)),
+        this.sessionState.sessionErrorsBySession.get(sessionKey(sessionRef))?.message,
       setSessionError: (sessionRef, message) => {
-        this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
+        this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), { message });
       },
       submitComposerToSession: (sessionRef, text, attachments, submitOptions) =>
         this.conversationOwner.submitComposerToSession(
@@ -1065,7 +1069,7 @@ export class DesktopAppStore {
   }
 
   applyView(view: DesktopAppViewState): DesktopAppState {
-    this.state = this.projectStateForView(view);
+    this.state = this.projectStateForView(view, undefined);
     return structuredClone(this.state);
   }
 
@@ -1081,9 +1085,12 @@ export class DesktopAppStore {
     return transcriptImageResponse(requestUrl, (key) => this.sessionState.transcriptCache.get(key));
   }
 
-  async getStateForView(view: DesktopAppViewState): Promise<DesktopAppState> {
+  async getStateForView(
+    view: DesktopAppViewState,
+    viewerRendererId: number | undefined,
+  ): Promise<DesktopAppState> {
     await this.initialize();
-    return this.projectStateForView(view);
+    return this.projectStateForView(view, viewerRendererId);
   }
 
   async getSelectedTranscript(): Promise<SelectedTranscriptRecord | null> {
@@ -1110,6 +1117,7 @@ export class DesktopAppStore {
 
   projectStateForView(
     view: DesktopAppViewState,
+    viewerRendererId: number | undefined,
     state: DesktopAppState = this.state,
     previousView?: DesktopAppViewState,
   ): DesktopAppState {
@@ -1118,6 +1126,11 @@ export class DesktopAppStore {
       selectedWorkspaceId,
       view.selectedSessionId,
       state,
+    );
+    const sessionError = this.resolveSelectedSessionError(
+      selectedWorkspaceId,
+      selectedSessionId,
+      false,
     );
     const previousWorkspaceId = previousView
       ? this.resolveViewWorkspaceId(previousView.selectedWorkspaceId, state)
@@ -1182,9 +1195,12 @@ export class DesktopAppStore {
         selectedWorkspaceId,
         selectedSessionId,
       ),
-      lastError:
-        this.resolveSelectedSessionError(selectedWorkspaceId, selectedSessionId, false) ??
-        (selectedSessionId ? undefined : state.lastError),
+      lastError: sessionError?.message ?? (selectedSessionId ? undefined : state.lastError),
+      lastErrorShownInline:
+        sessionError?.ownerRendererId !== undefined &&
+        sessionError.ownerRendererId === viewerRendererId
+          ? true
+          : undefined,
     };
   }
 
@@ -3723,7 +3739,7 @@ export class DesktopAppStore {
           selection.workspaceId,
           selection.sessionId,
           options.clearLastError,
-        ),
+        )?.message,
         revision: this.state.revision + 1,
       };
       await this.orchestrationOwner.hydrateOrchestrationChildren();
@@ -4433,7 +4449,7 @@ export class DesktopAppStore {
           updatedAt: timestamp,
         },
       );
-      this.sessionState.sessionErrorsBySession.set(key, message);
+      this.sessionState.sessionErrorsBySession.set(key, { message });
       return;
     }
 
@@ -4445,7 +4461,7 @@ export class DesktopAppStore {
 
     seen.add(fingerprint);
     this.reportedCompatibilityIssuesBySession.set(key, seen);
-    this.sessionState.sessionErrorsBySession.set(key, issue.message);
+    this.sessionState.sessionErrorsBySession.set(key, { message: issue.message });
   }
 
   private sessionRefsForWorkspace(workspaceId: string): SessionRef[] {
@@ -4757,7 +4773,7 @@ export class DesktopAppStore {
       }
 
       if (event.type === "runFailed") {
-        this.sessionState.sessionErrorsBySession.set(key, event.error.message);
+        this.sessionState.sessionErrorsBySession.set(key, { message: event.error.message });
       } else if (event.type === "runCompleted" || event.type === "sessionClosed") {
         this.sessionState.sessionErrorsBySession.delete(key);
       }
@@ -5138,7 +5154,7 @@ export class DesktopAppStore {
         state.selectedWorkspaceId,
         state.selectedSessionId,
         false,
-      ),
+      )?.message,
     };
   }
 
@@ -5748,10 +5764,13 @@ export class DesktopAppStore {
 
   async withError(error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
-    recordActionError(message);
+    const ownerRendererId = recordActionError(message);
     const sessionRef = this.selectedSessionRef();
     if (sessionRef) {
-      this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
+      this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), {
+        message,
+        ownerRendererId,
+      });
     }
     this.state = {
       ...this.state,
@@ -5764,8 +5783,11 @@ export class DesktopAppStore {
 
   async withSessionError(sessionRef: SessionRef, error: unknown): Promise<DesktopAppState> {
     const message = describeStoreError(error);
-    recordActionError(message);
-    this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
+    const ownerRendererId = recordActionError(message);
+    this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), {
+      message,
+      ownerRendererId,
+    });
     this.state = {
       ...this.state,
       lastError: this.isSelectedSession(sessionRef) ? message : this.state.lastError,
@@ -5873,7 +5895,7 @@ export class DesktopAppStore {
     error: unknown,
   ): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
-    this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), message);
+    this.sessionState.sessionErrorsBySession.set(sessionKey(sessionRef), { message });
     if (this.isCurrentSelectionEpoch(sessionRef, selectionEpoch)) {
       await this.withError(error);
       return;
@@ -6144,7 +6166,7 @@ export class DesktopAppStore {
     selectedWorkspaceId: string,
     selectedSessionId: string,
     clearLastError?: boolean,
-  ): string | undefined {
+  ): SessionError | undefined {
     if (!selectedWorkspaceId || !selectedSessionId) {
       return undefined;
     }

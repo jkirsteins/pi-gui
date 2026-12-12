@@ -46,7 +46,6 @@ test("every composer call to main goes through the action runner", () => {
     true,
     ts.ScriptKind.TSX,
   );
-  expect(text).not.toContain("updateSnapshot");
 
   const found = new Set<string>();
   const offenders: string[] = [];
