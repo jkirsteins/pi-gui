@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T22:34:07Z'
+updated_date: '2026-12-12T23:30:54Z'
 labels:
   - tests
   - desktop
@@ -39,3 +40,9 @@ Fix it properly, either by making the fake backlog CLI serve `mcp start` or by h
 - [ ] #1 The core e2e lane starts threads with no MCP card about the backlog server, so no test needs to click Skip
 - [ ] #2 The skipMcpCard workaround in apps/desktop/tests/core/epic-workflow.spec.ts is removed and the whole epic-workflow.spec.ts core suite passes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+PR #112 (TASK-204.9, merged) added a spec-local `makeBacklogMcpHealthy` to setup() in apps/desktop/tests/core/epic-workflow.spec.ts. It is a stand-in backlog CLI wrapper that serves a minimal stdio MCP server for `mcp start`. It also removed `skipMcpCard` and its 2 call sites, and the whole file passes 18/18. AC #2 is effectively met for that file. AC #1 (no backlog MCP card anywhere in the core lane) is still open: the fix is not in the shared backlog-fixtures.ts, so other specs that use the fake backlog do not have it yet.
+<!-- SECTION:NOTES:END -->
