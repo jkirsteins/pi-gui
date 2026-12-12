@@ -20,6 +20,12 @@ import {
   type Weekday,
 } from "../../../contracts/scheduled-tasks";
 import { trapDialogFocus } from "../../ui/dialog-focus";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 
 export type ScheduledEditorState =
   | { readonly mode: "create"; readonly prefill?: Partial<CreateScheduledTaskInput> }
@@ -32,8 +38,7 @@ interface ScheduledTaskEditorProps {
   readonly task?: ScheduledTaskRecord;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly selectedWorkspaceId: string;
-  readonly busy: boolean;
-  readonly error?: string;
+  readonly saveKey: string;
   readonly onClose: () => void;
   readonly onSubmit: (input: CreateScheduledTaskInput) => void;
   readonly onOpenChat?: (target: { workspaceId: string; sessionId: string }) => void;
@@ -78,12 +83,13 @@ export function ScheduledTaskEditor({
   task,
   workspaces,
   selectedWorkspaceId,
-  busy,
-  error,
+  saveKey,
   onClose,
   onSubmit,
   onOpenChat,
 }: ScheduledTaskEditorProps) {
+  const saveStatuses = useActionStatuses([saveKey]);
+  const busy = isActionBusy(saveStatuses);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const source = editor.mode === "edit" ? task : undefined;
   const prefill = editor.mode === "create" ? editor.prefill : undefined;
@@ -227,7 +233,13 @@ export function ScheduledTaskEditor({
           <h2 id="scheduled-editor-title">
             {editor.mode === "edit" ? "Edit scheduled task" : "Set up scheduled task"}
           </h2>
-          <button className="icon-button" type="button" aria-label="Close" onClick={onClose}>
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="Close"
+            disabled={busy}
+            onClick={onClose}
+          >
             ×
           </button>
         </header>
@@ -384,24 +396,32 @@ export function ScheduledTaskEditor({
           </label>
         ) : null}
 
-        {error ? <p className="scheduled-editor__error">{error}</p> : null}
+        <ActionErrorAlert statuses={saveStatuses} />
 
         <div className="scheduled-editor__actions">
           {openChatTarget && onOpenChat ? (
             <button
               className="button button--secondary"
               type="button"
+              disabled={busy}
               onClick={() => onOpenChat(openChatTarget)}
             >
               Open chat
             </button>
           ) : null}
-          <button className="button button--secondary" type="button" onClick={onClose}>
+          <button
+            className="button button--secondary"
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+          >
             Cancel
           </button>
+          <ActionPendingIndicator statuses={saveStatuses} />
           <button
             className="button button--primary"
             data-testid="scheduled-task-save"
+            aria-busy={busy || undefined}
             type="button"
             disabled={!canSubmit || busy}
             onClick={() => {

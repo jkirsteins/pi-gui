@@ -13,6 +13,8 @@ interface ModelSelectorProps {
   readonly modelId: string | undefined;
   readonly thinkingLevel: string | undefined;
   readonly disabled?: boolean;
+  readonly modelBusy?: boolean;
+  readonly thinkingBusy?: boolean;
   readonly dropdownPlacement?: "above" | "below";
   readonly showEmptyModelControl?: boolean;
   readonly unselectedModelLabel?: string;
@@ -30,6 +32,8 @@ export function ModelSelector({
   modelId,
   thinkingLevel,
   disabled,
+  modelBusy,
+  thinkingBusy,
   dropdownPlacement = "above",
   showEmptyModelControl = false,
   unselectedModelLabel = "Choose model",
@@ -104,7 +108,8 @@ export function ModelSelector({
           <button
             className="model-selector__badge"
             type="button"
-            disabled={disabled}
+            disabled={disabled || modelBusy}
+            aria-busy={modelBusy || undefined}
             onClick={() => setOpen(open === "model" ? "none" : "model")}
           >
             {modelBadgeLabel}
@@ -168,7 +173,8 @@ export function ModelSelector({
           <button
             className="model-selector__badge"
             type="button"
-            disabled={disabled}
+            disabled={disabled || thinkingBusy}
+            aria-busy={thinkingBusy || undefined}
             onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
           >
             {thinkingLevel}

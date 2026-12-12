@@ -33,6 +33,19 @@ import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
 import type { TaskKind } from "./task-kind-choice";
 import { ProjectPickerMenu } from "./project-picker-menu";
+import {
+  composerAuthKey,
+  mentionExtensionKey,
+  newThreadComposerScope,
+  PICK_WORKSPACE_KEY,
+} from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
+import type { ActionStatus } from "../../app/actions/action-tracker";
 
 interface NewThreadViewProps {
   readonly workspaces: readonly WorkspaceRecord[];
@@ -57,6 +70,7 @@ interface NewThreadViewProps {
   readonly showSlashMenu: boolean;
   readonly showSlashOptionMenu: boolean;
   readonly slashOptionEmptyState?: ComposerSlashOptionEmptyState;
+  readonly slashOptionsDisabled?: boolean;
   readonly showMentionMenu: boolean;
   readonly mentionOptions: readonly MentionOption[];
   readonly selectedMentionIndex: number;
@@ -111,6 +125,7 @@ export function NewThreadView({
   showSlashMenu,
   showSlashOptionMenu,
   slashOptionEmptyState,
+  slashOptionsDisabled,
   showMentionMenu,
   mentionOptions,
   selectedMentionIndex,
@@ -142,6 +157,11 @@ export function NewThreadView({
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspace = workspaces.find((entry) => entry.id === selectedWorkspaceId);
+  const composerScope = newThreadComposerScope(workspace?.id ?? "");
+  const composerActionStatuses = useActionStatuses([
+    composerAuthKey(composerScope),
+    mentionExtensionKey(composerScope),
+  ]);
 
   useEffect(() => {
     composerRef.current?.focus();
@@ -219,6 +239,7 @@ export function NewThreadView({
               showSlashMenu={showSlashMenu}
               showSlashOptionMenu={showSlashOptionMenu}
               slashOptionEmptyState={slashOptionEmptyState}
+              slashOptionsDisabled={slashOptionsDisabled}
               onClearSlashCommand={onClearSlashCommand}
               onComposerKeyDown={onComposerKeyDown}
               onComposerPaste={onComposerPaste}
@@ -261,9 +282,15 @@ export function NewThreadView({
                   onAddAttachments={onAddAttachments}
                   onSubmit={onSubmit}
                   starting={starting}
+                  actionStatuses={composerActionStatuses}
                 />
               }
             />
+            {composerActionStatuses.some((status) => status.phase === "failed") ? (
+              <div className="composer__action-errors" data-testid="new-thread-action-errors">
+                <ActionErrorAlert statuses={composerActionStatuses} />
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
@@ -272,6 +299,8 @@ export function NewThreadView({
 }
 
 export function NewThreadNoProjects({ onAddFolder }: { readonly onAddFolder: () => void }) {
+  const pickStatuses = useActionStatuses([PICK_WORKSPACE_KEY]);
+  const picking = isActionBusy(pickStatuses);
   return (
     <section className="canvas canvas--empty">
       <div className="empty-panel">
@@ -279,9 +308,17 @@ export function NewThreadNoProjects({ onAddFolder }: { readonly onAddFolder: () 
         <h1>Open a folder to start</h1>
         <p>Add a project folder before creating a new thread.</p>
         <div className="empty-panel__actions">
-          <button className="button button--primary" type="button" onClick={onAddFolder}>
+          <button
+            className="button button--primary"
+            type="button"
+            disabled={picking}
+            aria-busy={picking || undefined}
+            onClick={onAddFolder}
+          >
             Add folder...
           </button>
+          <ActionPendingIndicator statuses={pickStatuses} />
+          <ActionErrorAlert statuses={pickStatuses} />
         </div>
       </div>
     </section>
@@ -309,6 +346,7 @@ interface NewThreadComposerFooterProps {
   readonly onAddAttachments: (files: File[]) => void;
   readonly onSubmit: () => void;
   readonly starting: boolean;
+  readonly actionStatuses: readonly ActionStatus[];
 }
 
 function NewThreadComposerFooter({
@@ -332,6 +370,7 @@ function NewThreadComposerFooter({
   onAddAttachments,
   onSubmit,
   starting,
+  actionStatuses,
 }: NewThreadComposerFooterProps) {
   return (
     <>
@@ -369,6 +408,7 @@ function NewThreadComposerFooter({
               onSetModel={onSetModel}
               onSetThinking={onSetThinking}
             />
+            <ActionPendingIndicator statuses={actionStatuses} />
             {showTaskKindChoice ? (
               <div className="new-thread__environment-group" data-testid="task-kind-choice">
                 {(["spec", "plan"] as const).map((kind) => (

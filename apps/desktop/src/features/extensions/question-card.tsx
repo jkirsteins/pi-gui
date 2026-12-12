@@ -6,6 +6,22 @@ import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { MessageMarkdown } from "../conversation/message-markdown";
 import { FoldedOutline, OutlinePanes, useShowsPanes } from "./tab-outline";
 import { ExtensionDialog } from "./extension-session-ui";
+import { hostUiResponseKey } from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import type { ActionStatus } from "../../app/actions/action-tracker";
+import { useActionStatuses } from "../../app/actions/use-desktop-actions";
+
+function useCardStatuses(card: ThreadCard | undefined): readonly ActionStatus[] {
+  return useActionStatuses(
+    card
+      ? [hostUiResponseKey(card.owner.workspaceId, card.owner.sessionId, card.dialog.requestId)]
+      : [],
+  );
+}
 
 interface PendingDialogsProps {
   readonly cards: readonly ThreadCard[];
@@ -17,8 +33,10 @@ interface PendingDialogsProps {
 /** The thread's oldest open question, as a card. Nothing when there is none. */
 export function PendingQuestionCard({ cards, onRespond, canReply }: PendingDialogsProps) {
   const card = cards.find((entry) => isQuestionDialog(entry.dialog));
+  const statuses = useCardStatuses(card);
   return card ? (
     <QuestionCard
+      statuses={statuses}
       key={card.dialog.requestId}
       dialog={card.dialog}
       subtask={card.subtask}
@@ -31,9 +49,11 @@ export function PendingQuestionCard({ cards, onRespond, canReply }: PendingDialo
 /** The thread's oldest open text prompt, as a modal. Nothing when there is none. */
 export function ModalPrompt({ cards, onRespond }: PendingDialogsProps) {
   const card = cards.find((entry) => !isQuestionDialog(entry.dialog));
+  const statuses = useCardStatuses(card);
   return card ? (
     // One instance per request: a state update hands over a new but equal dialog, which must keep the typed text.
     <ExtensionDialog
+      statuses={statuses}
       key={`${card.owner.workspaceId}:${card.owner.sessionId}:${card.dialog.requestId}`}
       dialog={card.dialog}
       subtask={card.subtask}
@@ -51,13 +71,16 @@ export function QuestionCard({
   subtask,
   onRespond,
   canReply = false,
+  statuses = [],
 }: {
+  readonly statuses?: readonly ActionStatus[];
   readonly dialog: SessionExtensionDialogRecord;
   readonly subtask?: ThreadCard["subtask"];
   readonly onRespond: (response: HostUiResponse) => void;
   readonly canReply?: boolean;
 }) {
   const titleId = useId();
+  const busy = isActionBusy(statuses);
   if (dialog.kind !== "confirm" && dialog.kind !== "select") {
     return null;
   }
@@ -70,6 +93,7 @@ export function QuestionCard({
     <section
       aria-labelledby={titleId}
       className="question-card"
+      aria-busy={busy || undefined}
       data-testid="extension-dialog"
       data-question-card={dialog.kind}
     >
@@ -95,6 +119,7 @@ export function QuestionCard({
               className="button button--secondary question-card__option"
               key={option}
               type="button"
+              disabled={busy}
               onClick={() => onRespond({ requestId: dialog.requestId, value: option })}
             >
               {option}
@@ -103,10 +128,12 @@ export function QuestionCard({
         </div>
       ) : null}
       <div className="question-card__actions">
+        <ActionPendingIndicator statuses={statuses} />
         {dialog.kind === "confirm" ? (
           <button
             className="button button--primary"
             data-testid="extension-dialog-confirm"
+            disabled={busy}
             type="button"
             onClick={() => onRespond({ requestId: dialog.requestId, confirmed: true })}
           >
@@ -116,6 +143,7 @@ export function QuestionCard({
         <button
           className="button button--ghost question-card__dismiss"
           data-testid="extension-dialog-cancel"
+          disabled={busy}
           type="button"
           // Cancel is the "no" answer, which the record shows as "Cancel".
           onClick={() =>
@@ -130,6 +158,7 @@ export function QuestionCard({
         </button>
         {canReply ? <span className="question-card__hint">or type a reply below</span> : null}
       </div>
+      <ActionErrorAlert statuses={statuses} />
     </section>
   );
 }

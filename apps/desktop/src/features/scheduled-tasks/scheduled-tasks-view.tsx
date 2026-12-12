@@ -1,26 +1,33 @@
 import { useMemo, useState } from "react";
-import type {
-  DesktopAppState,
-  ScheduledTaskFilter,
-  ScheduledTaskRecord,
-} from "../../../contracts/desktop-state";
+import type { ScheduledTaskFilter, ScheduledTaskRecord } from "../../../contracts/desktop-state";
 import {
   filterScheduledTasks,
   formatScheduledTaskRowMeta,
 } from "../../../contracts/scheduled-tasks";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import type { Dispatch, SetStateAction } from "react";
+import {
+  scheduledTaskDeleteKey,
+  scheduledTaskStatusKey,
+  SCHEDULED_TASK_INTERVIEW_KEY,
+} from "../../app/actions/action-keys";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import {
+  logUnexpectedActionError,
+  useActionStatuses,
+  usePendingKeys,
+  type RunStateAction,
+} from "../../app/actions/use-desktop-actions";
 import type { ScheduledEditorState } from "./scheduled-task-editor";
 
 interface ScheduledTasksViewProps {
   readonly tasks: readonly ScheduledTaskRecord[];
   readonly lastError?: string;
   readonly api: PiDesktopApi;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
-  readonly updateSnapshot: (
-    setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
-    action: () => Promise<DesktopAppState>,
-  ) => Promise<DesktopAppState>;
+  readonly runStateAction: RunStateAction;
   readonly onCreateWithPi: () => void;
   readonly onOpenEditor: (editor: ScheduledEditorState) => void;
 }
@@ -36,8 +43,7 @@ export function ScheduledTasksView({
   tasks,
   lastError,
   api,
-  setSnapshot,
-  updateSnapshot,
+  runStateAction,
   onCreateWithPi,
   onOpenEditor,
 }: ScheduledTasksViewProps) {
@@ -45,6 +51,8 @@ export function ScheduledTasksView({
   const [filter, setFilter] = useState<ScheduledTaskFilter>("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [menuTaskId, setMenuTaskId] = useState<string | undefined>();
+  const interviewStatuses = useActionStatuses([SCHEDULED_TASK_INTERVIEW_KEY]);
+  const interviewBusy = isActionBusy(interviewStatuses);
   const visible = useMemo(() => filterScheduledTasks(tasks, filter, query), [tasks, filter, query]);
 
   return (
@@ -64,15 +72,18 @@ export function ScheduledTasksView({
               type="button"
               aria-haspopup="menu"
               aria-expanded={createOpen}
+              aria-busy={interviewBusy || undefined}
               onClick={() => setCreateOpen((open) => !open)}
             >
               Create
             </button>
+            <ActionPendingIndicator statuses={interviewStatuses} />
             {createOpen ? (
               <div className="workspace-menu scheduled-create__menu" role="menu">
                 <button
                   className="workspace-menu__item"
                   data-testid="scheduled-task-create-with-pi"
+                  disabled={interviewBusy}
                   type="button"
                   onClick={() => {
                     setCreateOpen(false);
@@ -97,6 +108,7 @@ export function ScheduledTasksView({
           </div>
         </div>
       </header>
+      <ActionErrorAlert statuses={interviewStatuses} />
 
       <div className="scheduled-toolbar">
         <input
@@ -138,98 +150,136 @@ export function ScheduledTasksView({
       ) : (
         <div className="scheduled-task-list">
           {visible.map((task) => (
-            <article
-              className="scheduled-task-row"
-              data-testid="scheduled-task-row"
-              data-task-id={task.id}
+            <ScheduledTaskRow
               key={task.id}
-            >
-              <button
-                className="scheduled-task-row__body"
-                type="button"
-                onClick={() => onOpenEditor({ mode: "edit", taskId: task.id })}
-              >
-                <strong className="scheduled-task-row__title">{task.title}</strong>
-                <span className="scheduled-task-row__meta">{formatScheduledTaskRowMeta(task)}</span>
-              </button>
-              <span className="scheduled-task-row__menu-wrap">
-                <button
-                  className="icon-button"
-                  type="button"
-                  aria-label={`Actions for ${task.title}`}
-                  aria-haspopup="menu"
-                  aria-expanded={menuTaskId === task.id}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setMenuTaskId((current) => (current === task.id ? undefined : task.id));
-                  }}
-                >
-                  …
-                </button>
-                {menuTaskId === task.id ? (
-                  <div className="workspace-menu scheduled-task-row__menu" role="menu">
-                    {task.status === "paused" ? (
-                      <button
-                        className="workspace-menu__item"
-                        type="button"
-                        onClick={() => {
-                          setMenuTaskId(undefined);
-                          void updateSnapshot(setSnapshot, () =>
-                            api.updateScheduledTask(task.id, { status: "active" }),
-                          ).catch((error: unknown) => {
-                            console.error("[renderer] updateScheduledTask failed", error);
-                          });
-                        }}
-                      >
-                        Resume
-                      </button>
-                    ) : task.status !== "completed" ? (
-                      <button
-                        className="workspace-menu__item"
-                        type="button"
-                        onClick={() => {
-                          setMenuTaskId(undefined);
-                          void updateSnapshot(setSnapshot, () =>
-                            api.updateScheduledTask(task.id, { status: "paused" }),
-                          ).catch((error: unknown) => {
-                            console.error("[renderer] updateScheduledTask failed", error);
-                          });
-                        }}
-                      >
-                        Pause
-                      </button>
-                    ) : null}
-                    <button
-                      className="workspace-menu__item"
-                      type="button"
-                      onClick={() => {
-                        setMenuTaskId(undefined);
-                        onOpenEditor({ mode: "edit", taskId: task.id });
-                      }}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      className="workspace-menu__item workspace-menu__item--danger"
-                      type="button"
-                      onClick={() => {
-                        setMenuTaskId(undefined);
-                        void updateSnapshot(setSnapshot, () =>
-                          api.deleteScheduledTask(task.id),
-                        ).catch((error: unknown) => {
-                          console.error("[renderer] deleteScheduledTask failed", error);
-                        });
-                      }}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                ) : null}
-              </span>
-            </article>
+              task={task}
+              api={api}
+              runStateAction={runStateAction}
+              menuOpen={menuTaskId === task.id}
+              onToggleMenu={() =>
+                setMenuTaskId((current) => (current === task.id ? undefined : task.id))
+              }
+              onCloseMenu={() => setMenuTaskId(undefined)}
+              onOpenEditor={onOpenEditor}
+            />
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function ScheduledTaskRow({
+  task,
+  api,
+  runStateAction,
+  menuOpen,
+  onToggleMenu,
+  onCloseMenu,
+  onOpenEditor,
+}: {
+  readonly task: ScheduledTaskRecord;
+  readonly api: PiDesktopApi;
+  readonly runStateAction: RunStateAction;
+  readonly menuOpen: boolean;
+  readonly onToggleMenu: () => void;
+  readonly onCloseMenu: () => void;
+  readonly onOpenEditor: (editor: ScheduledEditorState) => void;
+}) {
+  const statusKey = scheduledTaskStatusKey(task.id);
+  const deleteKey = scheduledTaskDeleteKey(task.id);
+  const statuses = useActionStatuses([statusKey, deleteKey]);
+  const pending = usePendingKeys([statusKey, deleteKey]);
+  const setStatus = (status: "active" | "paused", label: string) => {
+    onCloseMenu();
+    void runStateAction({
+      key: statusKey,
+      label,
+      run: () => api.updateScheduledTask(task.id, { status }),
+    }).catch(logUnexpectedActionError);
+  };
+  return (
+    <>
+      <article
+        className="scheduled-task-row"
+        data-testid="scheduled-task-row"
+        data-task-id={task.id}
+        aria-busy={isActionBusy(statuses) || undefined}
+      >
+        <button
+          className="scheduled-task-row__body"
+          type="button"
+          onClick={() => onOpenEditor({ mode: "edit", taskId: task.id })}
+        >
+          <strong className="scheduled-task-row__title">{task.title}</strong>
+          <span className="scheduled-task-row__meta">{formatScheduledTaskRowMeta(task)}</span>
+        </button>
+        <span className="scheduled-task-row__menu-wrap">
+          <ActionPendingIndicator statuses={statuses} />
+          <button
+            className="icon-button"
+            type="button"
+            aria-label={`Actions for ${task.title}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleMenu();
+            }}
+          >
+            …
+          </button>
+          {menuOpen ? (
+            <div className="workspace-menu scheduled-task-row__menu" role="menu">
+              {task.status === "paused" ? (
+                <button
+                  className="workspace-menu__item"
+                  type="button"
+                  disabled={pending.has(statusKey)}
+                  onClick={() => setStatus("active", "Resuming...")}
+                >
+                  Resume
+                </button>
+              ) : task.status !== "completed" ? (
+                <button
+                  className="workspace-menu__item"
+                  type="button"
+                  disabled={pending.has(statusKey)}
+                  onClick={() => setStatus("paused", "Pausing...")}
+                >
+                  Pause
+                </button>
+              ) : null}
+              <button
+                className="workspace-menu__item"
+                type="button"
+                onClick={() => {
+                  onCloseMenu();
+                  onOpenEditor({ mode: "edit", taskId: task.id });
+                }}
+              >
+                Edit
+              </button>
+              <button
+                className="workspace-menu__item workspace-menu__item--danger"
+                type="button"
+                disabled={pending.has(deleteKey)}
+                onClick={() => {
+                  onCloseMenu();
+                  void runStateAction({
+                    key: deleteKey,
+                    label: "Deleting...",
+                    run: () => api.deleteScheduledTask(task.id),
+                  }).catch(logUnexpectedActionError);
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          ) : null}
+        </span>
+      </article>
+      <ActionErrorAlert statuses={statuses} />
+    </>
   );
 }
