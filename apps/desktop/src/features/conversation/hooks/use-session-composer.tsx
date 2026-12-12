@@ -28,6 +28,7 @@ import {
   queuedMessageSteerKey,
 } from "../../../app/actions/action-keys";
 import {
+  isActionPending,
   logUnexpectedActionError,
   type RunStateAction,
 } from "../../../app/actions/use-desktop-actions";
@@ -158,6 +159,10 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       return;
     }
 
+    const key = composerSendKey(sessionTarget.workspaceId, sessionTarget.sessionId);
+    // A pending send blocks every other submit on this thread, local commands too. Stop has its own key.
+    if (isActionPending(key)) return;
+
     if (!hasComposerInput) {
       return;
     }
@@ -195,7 +200,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     const previousDraft = composerDraft;
     const startedRunning = selectedSession.status === "running";
     const sendAttachments = composerAttachments;
-    const key = composerSendKey(sessionTarget.workspaceId, sessionTarget.sessionId);
     let sentAnnotations: ReturnType<TranscriptAnnotations["take"]> | null = null;
     let text = previousDraft;
     let submittedIds: ReadonlySet<string> = EMPTY_ID_SET;

@@ -158,6 +158,30 @@ test("a held send shows progress and a second send runs nothing", async () => {
   }
 });
 
+test("a pending send does not run a local /tree command", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchThread("composer-pending-tree");
+  try {
+    await installControlledDriver(harness, window);
+    await hold(harness, desktopIpc.submitComposer);
+    const composer = window.getByTestId("composer");
+
+    await composer.fill("first message");
+    await sendButton(window).click();
+    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
+    await expect(actionStatus(window, /^Sending/)).toBeVisible();
+
+    await composer.fill("/tree ");
+    await composer.press("Enter");
+    await ping(window);
+    await expect(window.getByTestId("tree-modal")).toHaveCount(0);
+    await expect(composer).toHaveValue("/tree ");
+    expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a send stops being pending once the thread runs, and a double click does not stop it", async () => {
   test.setTimeout(90_000);
   const { harness, window } = await launchThread("composer-double-click");

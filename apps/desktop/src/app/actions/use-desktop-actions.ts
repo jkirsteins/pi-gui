@@ -136,6 +136,11 @@ export function usePendingKeys(keys: readonly string[]): ReadonlySet<string> {
   return useMemo(() => new Set(signature ? signature.split("\n") : []), [signature]);
 }
 
+/** True while an action with this key is pending. */
+export function isActionPending(key: string): boolean {
+  return desktopActionTracker.status(key).phase === "pending";
+}
+
 export function dismissAction(key: string): void {
   desktopActionTracker.dismiss(key);
 }

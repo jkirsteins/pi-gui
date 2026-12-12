@@ -63,3 +63,136 @@ All in `apps/desktop/src/features/conversation/hooks/use-session-composer.tsx` u
 - [x] 7.2 Run the "Verified by" command of "The existing composer specs still pass" and the `composer-send` scenarios already in `openspec/specs/composer-send/spec.md`. Also run `apps/desktop/tests/core/responsive-actions.spec.ts` and all of `apps/desktop/tests/unit/action-tracker.spec.ts`, since the helper changed.
 - [x] 7.3 Run `pnpm check`.
 - [x] 7.4 In the PR description, under known items, list the temporary duplicate error: a send failure that main reports shows both in the composer error banner (`lastError`) and in the new inline alert under the composer. Say that TASK-204.9 owns the decision about the banner, and that the three lookups in `composer-draft-sync.spec.ts` were changed to the banner's test id for this reason.
+
+## Review fix round 1
+
+Review of PR #100 at `bca1e9be`, `.pi/task/review-log.md` lines 7 to 11. All 5 BLOCKING findings are accepted. The NOTE on line 12 is not part of this round (the lead files it as a backlog task).
+
+Contract change in this round (the lead records it with `amend_contract` after the fixes are pushed). Scenario names and "Verified by" commands do not change. Commit the spec edits under `openspec/changes/migrate-composer-actions/specs/` together with the first fix commit.
+- `composer-send` "A held send shows progress and a second send runs nothing": the WHEN now holds main's draft-save handler and ends the first send's turn; a new THEN line requires "second message" to survive main's answer (R1.4).
+- `composer-send` "A send stops being pending once the thread runs, and a double click does not stop it": the WHEN now sends a follow-up; new THEN lines require "Sending" to show while held and the follow-up to reach main before the first send is answered (R1.3).
+- `composer-send` "A send that fails after the thread showed running still shows its error": the WHEN now holds main's send handler first; a new THEN line requires "Sending" to show while held (R1.3).
+- `action-feedback` "Every composer call to main goes through the action runner": the call must be made directly in the body of the request's `run` function (R1.5).
+
+Run every command named below and report exit codes. For each regression test, also run it once against the code before its fix (stash the fix, run, restore) and record that it fails.
+
+- [ ] R1.1 A pending send runs no local command (finding 1, `use-session-composer.tsx:185`).
+  - Cause: `submitComposerDraft` checks for a pending send only inside `runStateAction`. The `/tree` path (`openTreeModal()`), the `/tree` error path (sets `lastError`), the MCP-blocked path (`showMcpCard()`) and the bare `!` path run before it, so a second Enter while a send is pending can still open the tree modal and empty the composer.
+  - In `apps/desktop/src/app/actions/use-desktop-actions.ts` add, next to `dismissAction`:
+    ```ts
+    /** True while an action with this key is pending. */
+    export function isActionPending(key: string): boolean {
+      return desktopActionTracker.status(key).phase === "pending";
+    }
+    ```
+  - In `submitComposerDraft` (`apps/desktop/src/features/conversation/hooks/use-session-composer.tsx`), move `const key = composerSendKey(sessionTarget.workspaceId, sessionTarget.sessionId);` up to directly after the block `if (selectedSession.status === "running" && !hasComposerInput) { stopCurrentRun(); return; }`, and directly after it add:
+    ```ts
+    // A pending send blocks every other submit on this thread, local commands too. Stop has its own key.
+    if (isActionPending(key)) return;
+    ```
+    Remove the old `const key = ...` line further down. The Stop branch stays above the guard, so Stop on an empty composer still works while a follow-up is pending.
+  - Regression test in `apps/desktop/tests/core/composer-responsive-actions.spec.ts`: `a pending send does not run a local /tree command`. Steps: `launchThread`, `installControlledDriver`, `hold(harness, desktopIpc.submitComposer)`, fill "first message", click `send`, `waitForMainIpcCalls(..., 1)`, expect `actionStatus(window, /^Sending/)` visible. Fill the composer with `/tree ` (with the trailing space, so no slash menu takes Enter), press Enter, `ping(window)`. Expect `window.getByTestId("tree-modal")` to have count 0, the composer to have the value `/tree `, and `readMainIpcCalls(harness, desktopIpc.submitComposer)` to be 1. It fails before the fix because the tree modal opens.
+  - Command: `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a pending send does not run a local /tree command"`
+
+- [ ] R1.2 A drop's feedback follows the thread that gets the files (finding 2, `use-session-composer.tsx:363`).
+  - Cause: `addAttachmentsToSessionComposer` awaits the file read, then calls `addComposerAttachmentsToSession`, which takes the key from `target()` of the render in which the drop happened (thread A). Main adds the files to the thread selected when its handler runs (`windows.targetForSender`), which is thread B after a switch. Routing to B is older than this PR and stays as it is; the fix puts the busy mark and the error on the thread that gets the files.
+  - In `use-session-composer.tsx`: import `useLayoutEffect` from `react` and the type `WorkspaceSessionTarget` from `../../../../contracts/desktop-state`. Next to `target`, add:
+    ```ts
+    // The thread shown now. An add that finishes reading files after a switch goes to the thread
+    // main has selected then, so its feedback must go there too.
+    const latestTargetRef = useRef<WorkspaceSessionTarget | undefined>(undefined);
+    const selectedSessionId = selectedSession?.id;
+    useLayoutEffect(() => {
+      latestTargetRef.current =
+        workspaceId && selectedSessionId ? { workspaceId, sessionId: selectedSessionId } : undefined;
+    }, [workspaceId, selectedSessionId]);
+    ```
+    In `addComposerAttachmentsToSession`, replace `const sessionTarget = target();` with `const sessionTarget = latestTargetRef.current;`. Change nothing else.
+  - Regression test in `composer-responsive-actions.spec.ts`: `a drop read across a thread switch shows its feedback on the thread that gets it`. Steps: `launchThread` (thread "Composer actions"), write a tiny PNG, `createNamedThread(window, "Other thread")`, `clickSession(window, "Composer actions")` (import `clickSession` from `../helpers/electron-app`). In the renderer, hold the file read:
+    ```ts
+    await window.evaluate(() => {
+      const holder = globalThis as unknown as { __heldReads: number; __releaseReads: () => void };
+      const original = FileReader.prototype.readAsDataURL;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      holder.__heldReads = 0;
+      holder.__releaseReads = release;
+      FileReader.prototype.readAsDataURL = function (this: FileReader, blob: Blob) {
+        holder.__heldReads += 1;
+        void gate.then(() => original.call(this, blob));
+      };
+    });
+    ```
+    `hold(harness, desktopIpc.addComposerAttachments, "forced add failure")`. `dropFilesOnComposer(window, [pngPath], "composer-surface")`. Poll until `__heldReads` is 1. `clickSession(window, "Other thread")` and expect `.chat-header__title` to have the text "Other thread". Call `__releaseReads()` in the renderer. `waitForMainIpcCalls(harness, desktopIpc.addComposerAttachments, 1)`. Expect "Attach files" to have `aria-busy="true"` and `actionStatus(window, /^Adding attachments/)` to be visible. `releaseMainIpc`. Expect `actionErrors(window).getByRole("alert")` to contain "forced add failure". Then `clickSession(window, "Composer actions")` and expect `actionErrors(window)` to have count 0. It fails before the fix: "Other thread" shows no busy mark and no alert.
+  - Command: same runner prefix as R1.1 with `-g "a drop read across a thread switch shows its feedback on the thread that gets it"`.
+
+- [ ] R1.3 The running-state send tests prove the early release (finding 3, `composer-responsive-actions.spec.ts:177`).
+  - Cause: the Stop button's `aria-busy` reads the stop key, and "no Sending status" can be true before the 150 ms indicator delay. So both tests pass with `entry.release()` removed. The fix is in the tests only; the spec text for both scenarios is reworded as listed above.
+  - In `installControlledDriver`, add `patches.replaceQueuedMessages = async () => undefined;` so a follow-up queued while the fake turn runs succeeds in main without a real streaming session.
+  - Test `a send stops being pending once the thread runs, and a double click does not stop it`: after `waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1)` and before `releaseMainIpc`, add `await expect(actionStatus(window, /^Sending/)).toBeVisible();`. Keep the three checks after the release. Then, before the double click, add: fill "follow up while running", press Enter, `waitForMainIpcCalls(harness, desktopIpc.submitComposer, 2)`, expect the composer to have the value "" and the `send` button the label "Stop run". The first send is still unanswered here because the fake driver holds it until Stop. Without the release the follow-up is skipped and the wait for 2 calls times out.
+  - Test `a send that fails after the thread showed running still shows its error`: before filling the composer, `hold(harness, desktopIpc.submitComposer)`. After the click, `waitForMainIpcCalls(..., 1)`, expect `actionStatus(window, /^Sending/)` visible, then `releaseMainIpc(harness, desktopIpc.submitComposer)`. Then keep the existing checks ("Stop run", Sending count 0) and the rest. Without the release the indicator, already shown, stays, and the count-0 check fails.
+  - Proof: remove only the `entry.release();` line in the `useEffect` of `use-session-composer.tsx`, run both tests, and record that both fail; restore the line.
+  - Commands: runner prefix with `-g "a send stops being pending once the thread runs, and a double click does not stop it"` and with `-g "a send that fails after the thread showed running still shows its error"`.
+
+- [ ] R1.4 The held-send test checks the draft after main answers (finding 4, `composer-responsive-actions.spec.ts:155`).
+  - Cause: the fake driver never ends the first send, so main never answers it and the draft-adoption code (`composerDraftRef.current === ""`) never runs in the test.
+  - In `installControlledDriver`:
+    - Wrap main's submit handler before any `slowMainIpc` call on that channel, so the hold wrapper calls through it, and keep its last promise:
+      ```ts
+      const handlers = (ipcMain as typeof ipcMain & {
+        readonly _invokeHandlers?: Map<string, (...args: unknown[]) => unknown>;
+      })._invokeHandlers;
+      const submit = handlers?.get(input.submitChannel);
+      if (!handlers || !submit) throw new Error("Missing submit handler");
+      handlers.set(input.submitChannel, (...args: unknown[]) => {
+        const answered = Promise.resolve(submit(...args));
+        (globalThis as { __lastTestSubmission?: Promise<unknown> }).__lastTestSubmission = answered;
+        return answered;
+      });
+      ```
+      Take `ipcMain` from the evaluate's first argument (`async ({ ipcMain }, input) => ...`) and pass `submitChannel: desktopIpc.submitComposer` in `input`. This is the pattern of `stop-running-prompt.spec.ts`.
+    - Add `(globalThis as { __completePendingTestSend?: () => void }).__completePendingTestSend = () => endSend?.();`.
+  - Test `a held send shows progress and a second send runs nothing`: as the first step after `installControlledDriver`, `await hold(harness, desktopIpc.updateComposerDraft);` so main's saved draft stays empty and its answer carries an empty draft. Keep every existing step. After the existing final checks, add:
+    ```ts
+    await harness.electronApp.evaluate(async () => {
+      const hooks = globalThis as {
+        __completePendingTestSend?: () => void;
+        __lastTestSubmission?: Promise<unknown>;
+      };
+      hooks.__completePendingTestSend?.();
+      await hooks.__lastTestSubmission;
+    });
+    // Main's answer reaches the renderer before this ping's answer; two frames let React commit.
+    await ping(window);
+    await window.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    await expect(composer).toHaveValue("second message");
+    ```
+  - Proof: remove the `if (composerDraftRef.current === "")` guard around `setComposerDraft(returnedToComposer ? previousDraft : nextState.composerDraft)` (keep the call), run the test, record that it fails with an empty composer; restore the guard.
+  - Command: runner prefix with `-g "a held send shows progress and a second send runs nothing"`.
+
+- [ ] R1.5 The static check requires the IPC call in the body of `run` (finding 5, `composer-action-calls.spec.ts:51`).
+  - In `apps/desktop/tests/unit/composer-action-calls.spec.ts`, replace the ancestor loop with a function:
+    ```ts
+    /** The call's nearest enclosing function is the `run` of an object passed first to runStateAction. */
+    function isInRunBody(node: ts.Node): boolean {
+      let fn: ts.Node | undefined = node.parent;
+      while (fn && !ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) fn = fn.parent;
+      if (!fn) return false;
+      const property = fn.parent;
+      if (!property || !ts.isPropertyAssignment(property) || property.initializer !== fn) return false;
+      if (!ts.isIdentifier(property.name) || property.name.text !== "run") return false;
+      const request = property.parent;
+      if (!ts.isObjectLiteralExpression(request)) return false;
+      const call = request.parent;
+      return isCallOf(call, "runStateAction") && (call as ts.CallExpression).arguments[0] === request;
+    }
+    ```
+    and set `inRunner = isInRunBody(node)`. Keep the other checks as they are.
+  - Proof: in `stopCurrentRun`, change `run: () => api.cancelCurrentRun()` to `run: (() => { const started = api.cancelCurrentRun(); return () => started; })()`, run the test, record that it fails with `cancelCurrentRun@<line>`; restore the line. Also confirm the unmodified hook passes.
+  - Command: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-action-calls.spec.ts -g "every composer call to main goes through the action runner"`
+
+- [ ] R1.6 Run every scenario's "Verified by" command of this change (12), the two new regression tests, `pnpm check`, and `wc -l apps/desktop/src/app/App.tsx` (at most 1440). Update the PR description: add the two regression tests and the reworded scenarios. Tick `.pi/task/review-log.md` lines 7 to 11 with a "Fixed at <commit>" note each.
+
+Refuted findings: none.

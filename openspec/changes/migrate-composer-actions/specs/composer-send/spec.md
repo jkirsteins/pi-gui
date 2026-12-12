@@ -8,11 +8,12 @@ A send SHALL count as pending from the click or Enter until main answers it, or,
 
 #### Scenario: A held send shows progress and a second send runs nothing
 
-- **WHEN** main's send handler is held, the user types "first message" and double-clicks "Send message", then types "second message" and presses Enter
+- **WHEN** main's draft-save handler is held (so main's saved draft for the thread stays empty), main's send handler is held, the user types "first message" and double-clicks "Send message", then types "second message" and presses Enter; then the send handler is released; then the first send's turn ends and main answers that send
 - **THEN** main's send handler has been called exactly once
 - **AND** the "Send message" button is disabled, has `aria-busy="true"` and shows a status whose name starts with "Sending"
 - **AND** the composer still shows "second message"
-- **AND** after the handler is released the "first message" shows in the thread, no status whose name starts with "Sending" is shown, and the composer still shows "second message"
+- **AND** after the handler is released the "first message" shows in the thread and no status whose name starts with "Sending" is shown
+- **AND** after main has answered the first send, the composer still shows "second message"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a held send shows progress and a second send runs nothing"`
 
 ### Requirement: A double click on Send never stops the run
@@ -21,8 +22,10 @@ The second click of a double click on the Send/Stop button SHALL NOT stop a run,
 
 #### Scenario: A send stops being pending once the thread runs, and a double click does not stop it
 
-- **WHEN** main's send handler is held, the user sends a message to an idle thread, the handler is released, and the thread then shows as running while main has not answered the send yet; then the second click of a double click lands on the button; then the user clicks "Stop run" once
-- **THEN** after the release and before main answers, the button is "Stop run" without `aria-busy="true"` and no status whose name starts with "Sending" is shown
+- **WHEN** main's send handler is held, the user sends a message to an idle thread, the handler is released, and the thread then shows as running while main has not answered the send yet; then the user sends a follow-up with Enter; then the second click of a double click lands on the button; then the user clicks "Stop run" once
+- **THEN** while the handler is held a status whose name starts with "Sending" is shown
+- **AND** after the release and before main answers, the button is "Stop run" without `aria-busy="true"` and no status whose name starts with "Sending" is shown
+- **AND** the follow-up reaches main (a second call of main's send handler) while the first send is still unanswered
 - **AND** after the second click main's stop handler has not been called and the thread still shows as running
 - **AND** after the single click main's stop handler has been called once and the button is "Send message"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a send stops being pending once the thread runs, and a double click does not stop it"`
@@ -41,8 +44,9 @@ When a send fails, the composer SHALL show the sent text again under the existin
 
 #### Scenario: A send that fails after the thread showed running still shows its error
 
-- **WHEN** the user sends "late failure text" to an idle thread, the thread shows as running, and pi then fails the send with "forced late send failure"
-- **THEN** while the thread shows as running the button is "Stop run" and no status whose name starts with "Sending" is shown
+- **WHEN** main's send handler is held, the user sends "late failure text" to an idle thread, the handler is released, the thread shows as running, and pi then fails the send with "forced late send failure"
+- **THEN** while the handler is held a status whose name starts with "Sending" is shown
+- **AND** while the thread shows as running and before the failure, the button is "Stop run" and no status whose name starts with "Sending" is shown
 - **AND** after the failure the composer shows "late failure text"
 - **AND** the alert area under the composer shows an alert containing "forced late send failure"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a send that fails after the thread showed running still shows its error"`

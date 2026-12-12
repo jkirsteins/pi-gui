@@ -23,7 +23,7 @@ Every composer request to main for the open thread SHALL use the shared action l
 
 - **WHEN** the source of the composer hook is parsed
 - **THEN** it does not reference `updateSnapshot`
-- **AND** every call of `cancelCurrentRun`, `submitComposer`, `pickComposerAttachments`, `addComposerAttachments`, `removeComposerAttachment`, `editQueuedComposerMessage`, `cancelQueuedComposerEdit`, `removeQueuedComposerMessage` and `steerQueuedComposerMessage` on the desktop API sits inside a request passed to the action runner
+- **AND** every call of `cancelCurrentRun`, `submitComposer`, `pickComposerAttachments`, `addComposerAttachments`, `removeComposerAttachment`, `editQueuedComposerMessage`, `cancelQueuedComposerEdit`, `removeQueuedComposerMessage` and `steerQueuedComposerMessage` on the desktop API is made directly in the body of the `run` function of a request passed to the action runner, so it starts only when the runner starts the action
 - **AND** each of these nine methods is called at least once
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-action-calls.spec.ts -g "every composer call to main goes through the action runner"`
 
