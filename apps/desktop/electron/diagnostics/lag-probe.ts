@@ -54,6 +54,17 @@ function testIntervalMs(): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
+/** Test mode only: busy-waits PI_APP_TEST_STARTUP_BLOCK_MS so a core test gets a startup block. */
+export function blockStartupForTest(): void {
+  if (!process.env.PI_APP_TEST_MODE) return;
+  const ms = Number(process.env.PI_APP_TEST_STARTUP_BLOCK_MS);
+  if (!Number.isFinite(ms) || ms <= 0) return;
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    // Hold main inside the startup section.
+  }
+}
+
 /** Starts the probe when `PI_GUI_LAG_PROBE=1`; call once, before the app store is created. */
 export function startLagProbe(): LagProbe | undefined {
   if (process.env.PI_GUI_LAG_PROBE !== "1" || getActiveLagProbe()) return getActiveLagProbe();
@@ -96,6 +107,7 @@ export function startLagProbe(): LagProbe | undefined {
       platform: process.platform,
       cores: os.cpus().length,
       pid: process.pid,
+      processStartAt: process.getCreationTime() ?? performance.timeOrigin,
     },
   });
   setActiveLagProbe(probe);

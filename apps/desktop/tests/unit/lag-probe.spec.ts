@@ -32,6 +32,7 @@ const START_INFO = {
   platform: "darwin",
   cores: 10,
   pid: 42,
+  processStartAt: 1000,
 };
 
 interface Harness {
@@ -101,6 +102,31 @@ function lateTick(h: Harness, delayMs: number): void {
 }
 
 test.describe("lag probe core", () => {
+  test("milestones carry their offset from process start and are kept once per name", () => {
+    const h = harness({}, 4000);
+    h.clock.time = 4500;
+    h.probe.milestone("app-ready");
+    h.clock.time = 4600;
+    h.probe.milestone("app-ready");
+    storeRendererBatch(h.probe, 1, [{ type: "milestone", at: 5000, name: "first-paint" }]);
+    storeRendererBatch(h.probe, 2, [{ type: "milestone", at: 5200, name: "first-paint" }]);
+    storeRendererBatch(h.probe, 1, [{ type: "milestone", at: 5300, name: "app-ready" }]);
+    storeRendererBatch(h.probe, 1, [{ type: "milestone", at: 5400, name: "bogus" }]);
+    h.probe.shutdown();
+    const records = h.writes.flat();
+    const start = records.find((record) => record.type === "start");
+    expect(start?.type === "start" ? start.processStartAt : undefined).toBe(1000);
+    expect(records.filter((record) => record.type === "milestone")).toEqual([
+      { type: "milestone", at: 4500, name: "app-ready", sinceProcessStart: 3500 },
+      {
+        type: "milestone",
+        at: 5000,
+        name: "first-paint",
+        sinceProcessStart: 4000,
+        windowId: 1,
+      },
+    ]);
+  });
   test("a disabled probe starts no timers and runs sections directly", () => {
     const timerCalls: number[] = [];
     const writes: unknown[] = [];
