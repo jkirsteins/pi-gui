@@ -24,7 +24,8 @@ export type ActionOutcome =
 export interface StateActionRequest {
   readonly key: string;
   readonly label: string;
-  readonly run: () => Promise<DesktopAppState>;
+  /** Calling release ends the pending state now; the outcome still arrives when the promise settles. */
+  readonly run: (release: () => void) => Promise<DesktopAppState>;
   /** Shown on top of the live state until the action settles. Must be pure. */
   readonly optimistic?: OptimisticPatch;
   /** A start while one is pending replaces it instead of being skipped. */
@@ -58,7 +59,7 @@ export function createStateActionRunner(
       }
     };
     try {
-      const state = await run();
+      const state = await run(() => tracker.release(ticket));
       applyAnswer(state);
       if (state.actionError !== undefined) {
         tracker.settle(ticket, { ok: false, error: state.actionError });
@@ -133,6 +134,11 @@ export function usePendingKeys(keys: readonly string[]): ReadonlySet<string> {
     keys.filter((key) => desktopActionTracker.status(key).phase === "pending").join("\n"),
   );
   return useMemo(() => new Set(signature ? signature.split("\n") : []), [signature]);
+}
+
+/** True while an action with this key is pending. */
+export function isActionPending(key: string): boolean {
+  return desktopActionTracker.status(key).phase === "pending";
 }
 
 export function dismissAction(key: string): void {

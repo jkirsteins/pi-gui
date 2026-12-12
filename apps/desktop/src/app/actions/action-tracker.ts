@@ -28,6 +28,8 @@ export interface ActionTracker {
     options?: { readonly replacePending?: boolean },
   ): ActionTicket | null;
   settle(ticket: ActionTicket, result: ActionResult): void;
+  /** Ends the ticket's pending state now; a later failed settle still records the failure. */
+  release(ticket: ActionTicket): void;
   status(key: string): ActionStatus;
   /** The keys that are pending or failed now. */
   activeKeys(): readonly string[];
@@ -57,6 +59,7 @@ export function createActionTracker(
   };
   const statuses = new Map<string, ActionStatus>();
   const tickets = new Map<string, { id: number; timer: unknown }>();
+  const released = new Set<number>();
   const listeners = new Set<() => void>();
   let nextId = 1;
 
@@ -88,7 +91,29 @@ export function createActionTracker(
       notify();
       return { key, id };
     },
+    release(ticket) {
+      const entry = tickets.get(ticket.key);
+      if (entry?.id !== ticket.id) {
+        return;
+      }
+      timers.clear(entry.timer);
+      tickets.delete(ticket.key);
+      statuses.delete(ticket.key);
+      released.add(ticket.id);
+      notify();
+    },
     settle(ticket, result) {
+      if (released.delete(ticket.id)) {
+        if (!result.ok && !tickets.has(ticket.key)) {
+          statuses.set(ticket.key, {
+            phase: "failed",
+            key: ticket.key,
+            error: describeActionError(result.error),
+          });
+          notify();
+        }
+        return;
+      }
       const entry = tickets.get(ticket.key);
       if (!entry || entry.id !== ticket.id) {
         return;
