@@ -459,13 +459,16 @@ export function registerDesktopIpc({
       return capabilities.editors.open(workspacePath, editorId);
     },
   );
-  ipcMain.handle(desktopIpc.getBaseSync, async (event, rawWorkspaceId: unknown, rawFetch: unknown) => {
-    windows.windowForSender(event.sender);
-    const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
-    const fetch = expectBoolean(rawFetch, "fetch");
-    const workspacePath = owners.workspace.getWorkspacePath(workspaceId);
-    return workspacePath ? capabilities.getBaseSync(workspacePath, fetch) : null;
-  });
+  ipcMain.handle(
+    desktopIpc.getBaseSync,
+    async (event, rawWorkspaceId: unknown, rawFetch: unknown) => {
+      windows.windowForSender(event.sender);
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const fetch = expectBoolean(rawFetch, "fetch");
+      const workspacePath = owners.workspace.getWorkspacePath(workspaceId);
+      return workspacePath ? capabilities.getBaseSync(workspacePath, fetch) : null;
+    },
+  );
   ipcMain.handle(desktopIpc.createWorktree, (event, rawInput: unknown) =>
     run(event, () => owners.workspace.createWorktree(expectCreateWorktreeInput(rawInput))),
   );

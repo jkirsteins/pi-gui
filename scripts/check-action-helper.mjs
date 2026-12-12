@@ -17,14 +17,17 @@ function loadProgram(root) {
   const program = ts.createProgram(parsed.fileNames, parsed.options);
   const checker = program.getTypeChecker();
   const ipc = program.getSourceFile(path.join(root, "apps/desktop/contracts/ipc.ts"));
-  const api = ipc?.statements.find((s) => ts.isInterfaceDeclaration(s) && s.name.text === "PiDesktopApi");
+  const api = ipc?.statements.find(
+    (s) => ts.isInterfaceDeclaration(s) && s.name.text === "PiDesktopApi",
+  );
   if (!api) throw new Error("PiDesktopApi not found in apps/desktop/contracts/ipc.ts");
   const stateMembers = new Map();
   for (const member of api.members) {
     const signature = checker.getTypeAtLocation(member).getCallSignatures()[0];
     if (
       signature &&
-      checker.typeToString(checker.getReturnTypeOfSignature(signature)) === "Promise<DesktopAppState>"
+      checker.typeToString(checker.getReturnTypeOfSignature(signature)) ===
+        "Promise<DesktopAppState>"
     ) {
       stateMembers.set(member, member.name.getText());
     }
@@ -102,7 +105,9 @@ export function actionHelperBypasses(root) {
           !(method === "updateComposerDraft" && rel === DRAFT_SYNC_FILE) &&
           !inRunPosition(node)
         ) {
-          errors.push(`${rel}:${sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${method}`);
+          errors.push(
+            `${rel}:${sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${method}`,
+          );
         }
       }
       ts.forEachChild(node, visit);
@@ -115,7 +120,9 @@ export function actionHelperBypasses(root) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const errors = actionHelperBypasses(process.cwd());
   if (errors.length) {
-    console.error(`Renderer calls main for app state outside the action helper:\n${errors.join("\n")}`);
+    console.error(
+      `Renderer calls main for app state outside the action helper:\n${errors.join("\n")}`,
+    );
     process.exitCode = 1;
   } else console.log("Action helper guard passed.");
 }

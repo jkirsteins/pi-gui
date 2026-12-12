@@ -198,7 +198,9 @@ test("adds transcript selections to chat with comments and sends them before the
     });
     await page.getByTestId("composer").fill("Thanks, one more thing.");
     await page.getByTestId("send").click();
-    await expect(page.getByTestId("composer-action-errors")).toContainText("Simulated send failure");
+    await expect(page.getByTestId("composer-action-errors")).toContainText(
+      "Simulated send failure",
+    );
     await expect(page.getByTestId("composer")).toHaveValue("Thanks, one more thing.");
     await expect(chip).toContainText("1 annotation");
     await expect(page.getByTestId("annotation-marker")).toHaveText(["1"]);

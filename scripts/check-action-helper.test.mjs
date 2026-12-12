@@ -29,10 +29,18 @@ export { BAD_destructure };
 function writeFixture(root, extraFiles = {}) {
   const files = {
     "apps/desktop/tsconfig.json": JSON.stringify({
-      compilerOptions: { strict: true, target: "ES2022", module: "ESNext", moduleResolution: "Bundler", noEmit: true, lib: ["ES2022", "DOM"] },
+      compilerOptions: {
+        strict: true,
+        target: "ES2022",
+        module: "ESNext",
+        moduleResolution: "Bundler",
+        noEmit: true,
+        lib: ["ES2022", "DOM"],
+      },
       include: ["src"],
     }),
-    "apps/desktop/contracts/desktop-state.ts": "export interface DesktopAppState { readonly revision: number }\n",
+    "apps/desktop/contracts/desktop-state.ts":
+      "export interface DesktopAppState { readonly revision: number }\n",
     "apps/desktop/contracts/ipc.ts": `import type { DesktopAppState } from "./desktop-state";
 export interface PiDesktopApi { getState(): Promise<DesktopAppState>; archive(id: string): Promise<DesktopAppState>; ping(): Promise<string>; updateComposerDraft(draft: string): Promise<DesktopAppState>; }
 `,
@@ -50,7 +58,9 @@ export type RunStateAction = (request: StateActionRequest) => Promise<unknown>;
   }
 }
 
-const DIRECT = (name) => `import type { PiDesktopApi } from "${name === "helper" ? "../../../contracts/ipc" : name === "draft" ? "../../../../contracts/ipc" : "../../contracts/ipc"}";
+const DIRECT = (
+  name,
+) => `import type { PiDesktopApi } from "${name === "helper" ? "../../../contracts/ipc" : name === "draft" ? "../../../../contracts/ipc" : "../../contracts/ipc"}";
 declare const api: PiDesktopApi;
 export const x = () => api.${name === "helper" ? "archive" : "updateComposerDraft"}("a");
 `;
@@ -64,12 +74,19 @@ test("a call outside the action helper fails the check", () => {
       "apps/desktop/src/features/other-draft.ts": DIRECT("other"),
     });
     const expected = SAMPLE.split("\n")
-      .flatMap((line, index) => (line.endsWith("// BAD") ? [`apps/desktop/src/features/sample.ts:${index + 1}: archive`] : []))
+      .flatMap((line, index) =>
+        line.endsWith("// BAD")
+          ? [`apps/desktop/src/features/sample.ts:${index + 1}: archive`]
+          : [],
+      )
       .concat("apps/desktop/src/features/other-draft.ts:3: updateComposerDraft");
     assert.equal(expected.length, 6);
     assert.deepEqual(actionHelperBypasses(root).sort(), expected.sort());
 
-    writeFileSync(path.join(root, "apps/desktop/src/features/missing-import.ts"), 'import "./missing";\n');
+    writeFileSync(
+      path.join(root, "apps/desktop/src/features/missing-import.ts"),
+      'import "./missing";\n',
+    );
     assert.throws(() => actionHelperBypasses(root), /does not resolve/);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -79,7 +96,13 @@ test("a call outside the action helper fails the check", () => {
 test("the renderer calls main for app state only through the action helper", () => {
   assert.deepEqual(actionHelperBypasses(repoRoot), []);
   const names = stateMethodNames(repoRoot);
-  for (const name of ["submitComposer", "selectSession", "forkThread", "reorderPinnedSessions", "respondToHostUiRequest"]) {
+  for (const name of [
+    "submitComposer",
+    "selectSession",
+    "forkThread",
+    "reorderPinnedSessions",
+    "respondToHostUiRequest",
+  ]) {
     assert.ok(names.includes(name), `missing ${name}`);
   }
 });

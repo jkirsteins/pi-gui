@@ -310,9 +310,7 @@ test("a held project reorder moves the folder at once, keeps main's order, and a
     await releaseMainIpc(harness, desktopIpc.reorderWorkspaces);
     await expect(names).toHaveText([bottom, top]);
     await expect(header.getByRole("status", { name: "Saving order..." })).toHaveCount(0);
-    await expect
-      .poll(async () => (await getDesktopState(window)).workspaceOrder[0])
-      .toBe(movedId);
+    await expect.poll(async () => (await getDesktopState(window)).workspaceOrder[0]).toBe(movedId);
 
     await slowMainIpc(harness, {
       channels: [desktopIpc.reorderWorkspaces],

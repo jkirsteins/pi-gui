@@ -376,12 +376,7 @@ export class WindowOwner {
     view: WindowViewState = this.views.get(webContentsId) ?? viewFromState(state),
     previousView: WindowViewState | undefined = this.views.get(webContentsId),
   ): DesktopAppState {
-    const projected = this.stateOwner.projectStateForView(
-      view,
-      state,
-      previousView,
-      webContentsId,
-    );
+    const projected = this.stateOwner.projectStateForView(view, state, previousView, webContentsId);
     if (
       projected.composerDraftSyncSource === "persist" &&
       this.composerDraftPersistOriginWebContentsId !== undefined &&
