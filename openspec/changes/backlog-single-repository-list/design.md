@@ -7,6 +7,7 @@
 **Goals:**
 - One repository list in the renderer, read by the picker, the guard and the sidebar.
 - Opening the picker refreshes that list with counts.
+- Only the answer to the newest list request replaces the list.
 
 **Non-Goals:**
 - Refreshing the list when pi-gui's `backlog_init` tool creates a backlog.
@@ -15,7 +16,7 @@
 
 ## Decisions
 
-- `useBacklogRepositories(api, workspaceSignature)` returns `{ repositories, ready, refresh }`. `refresh(counts: boolean)` calls `api.listBacklogRepositories({ counts })` and stores the answer in the same state as today, with the same signature check. The initial load and the window-focus reload call `refresh(false)`.
+- `useBacklogRepositories(api, workspaceSignature)` returns `{ repositories, ready, refresh }`. `refresh(counts: boolean)` calls `api.listBacklogRepositories({ counts })` and stores the answer in the same state as today. Each call takes the next number from `latestRequestRef`. An answer is stored only when its number is still the newest and the workspace signature has not changed. Answers can arrive out of order: main shares an in-flight count read between picker opens, and a later open can also wait on a repository the earlier one did not read. Without this rule a late older answer replaced a newer list and the guard reset the choice. A failed newest request keeps the last stored list. The initial load and the window-focus reload call `refresh(false)`.
 - `BacklogView` gets a new prop `onRefreshRepositories: (counts: boolean) => void`. `use-backlog-integration.tsx` passes the hook's `refresh`. `openPicker` calls `onRefreshRepositories(true)`. The menu renders `repositories`.
 - Alternative rejected: make the guard trust the picker's list. That keeps two lists, and the sidebar would still be stale.
 
