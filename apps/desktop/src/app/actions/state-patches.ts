@@ -2,6 +2,7 @@ import type {
   AppView,
   DesktopAppState,
   SessionRecord,
+  ThreadGrouping,
   WorkspaceRecord,
   WorkspaceSessionTarget,
 } from "../../../contracts/desktop-state";
@@ -59,9 +60,10 @@ export function renameSessionPatch(target: WorkspaceSessionTarget, title: string
 /** Mirrors main: a pinned thread goes first in the pinned order. */
 export function pinSessionPatch(target: WorkspaceSessionTarget, pinned: boolean): StatePatch {
   const key = `${target.workspaceId}:${target.sessionId}`;
+  const fallbackPinnedAt = new Date().toISOString();
   const setPinnedAt = patchSession(target, (session) => ({
     ...session,
-    pinnedAt: pinned ? (session.pinnedAt ?? new Date().toISOString()) : undefined,
+    pinnedAt: pinned ? (session.pinnedAt ?? fallbackPinnedAt) : undefined,
   }));
   return (state) => {
     const next = setPinnedAt(state);
@@ -139,4 +141,28 @@ export function selectWorkspacePatch(workspaceId: string): StatePatch {
       activeView: "threads",
     };
   };
+}
+
+export function sidebarCollapsedPatch(collapsed: boolean): StatePatch {
+  return (state) =>
+    state.sidebarCollapsed === collapsed ? state : { ...state, sidebarCollapsed: collapsed };
+}
+
+export function workspaceCollapsedPatch(workspaceId: string, collapsed: boolean): StatePatch {
+  return (state) => {
+    if (state.collapsedWorkspaceIds.includes(workspaceId) === collapsed) {
+      return state;
+    }
+    return {
+      ...state,
+      collapsedWorkspaceIds: collapsed
+        ? [...state.collapsedWorkspaceIds, workspaceId]
+        : state.collapsedWorkspaceIds.filter((id) => id !== workspaceId),
+    };
+  };
+}
+
+export function threadGroupingPatch(grouping: ThreadGrouping): StatePatch {
+  return (state) =>
+    state.threadGrouping === grouping ? state : { ...state, threadGrouping: grouping };
 }

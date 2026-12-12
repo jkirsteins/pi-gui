@@ -3,9 +3,10 @@ id: TASK-204.12
 title: >-
   Slow-main test control: drop a delay's cancellation callback when its timer
   fires
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T13:44:51Z'
+updated_date: '2026-12-12T14:50:05Z'
 labels:
   - desktop
   - testing
@@ -28,3 +29,15 @@ Review note from TASK-204.2 (PR #47). In apps/desktop/tests/helpers/electron-app
 <!-- AC:BEGIN -->
 - [ ] #1 After a delayed call finishes normally, the slow-main control holds no cancellation callback for it, covered by a test
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: drop-finished-delay-callbacks
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #106: https://github.com/jkirsteins/pi-gui/pull/106
+<!-- SECTION:FINAL_SUMMARY:END -->

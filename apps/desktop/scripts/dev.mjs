@@ -23,6 +23,8 @@ async function main() {
     desktopDir,
   );
 
+  await run("pnpm", ["run", "build:bundled-tools"], desktopDir);
+
   const children = [
     start(
       "pnpm",

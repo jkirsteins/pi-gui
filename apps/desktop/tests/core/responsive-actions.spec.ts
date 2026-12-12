@@ -569,9 +569,20 @@ test("grouping and open folder show progress on their controls and run once", as
   const second = await makeWorkspace("responsive-controls-second");
   const { harness, window } = await launchWith([first]);
   try {
-    await waitForWorkspaceByPath(window, first);
+    const firstWorkspace = await waitForWorkspaceByPath(window, first);
+    await createNamedThread(window, "Grouped thread");
     const before = (await getDesktopState(window)).threadGrouping;
     const target = before === "time" ? "workspace" : "time";
+    const timeSections = window.locator(".recency-thread-group");
+    const groupedThread =
+      target === "workspace"
+        ? window.locator(
+            `.workspace-group[data-workspace-id="${firstWorkspace.id}"] .session-row`,
+            {
+              hasText: "Grouped thread",
+            },
+          )
+        : timeSections.locator(".session-row", { hasText: "Grouped thread" });
 
     const threadsControls = window.locator(".section__head .section__tools");
     await hold(harness, desktopIpc.setThreadGrouping);
@@ -581,6 +592,12 @@ test("grouping and open folder show progress on their controls and run once", as
       .getByRole("menuitemradio", { name: target === "time" ? "Time" : "Workspace", exact: true })
       .click();
     await waitForMainIpcCalls(harness, desktopIpc.setThreadGrouping, 1);
+    if (target === "time") {
+      await expect(timeSections.first()).toBeVisible({ timeout: 1000 });
+    } else {
+      await expect(timeSections).toHaveCount(0, { timeout: 1000 });
+    }
+    await expect(groupedThread).toBeVisible({ timeout: 1000 });
     await expect(threadsControls.getByRole("button", { name: "Customize Sidebar" })).toBeDisabled();
     await expect(threadsControls.getByRole("status", { name: /^Changing grouping/ })).toBeVisible();
     await release(harness, desktopIpc.setThreadGrouping);
@@ -607,6 +624,34 @@ test("grouping and open folder show progress on their controls and run once", as
     await expect(openFolder).toBeEnabled();
     await expect(window.getByTestId("workspace-list")).toContainText("responsive-controls-second");
     expect((await getDesktopState(window)).threadGrouping).toBe(target);
+    await expect(groupedThread).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a failed grouping change goes back and shows the error", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchWith([await makeWorkspace("responsive-grouping-fail")]);
+  try {
+    await createNamedThread(window, "Grouped thread");
+    await chooseThreadGrouping(window, "time");
+    const timeSections = window.locator(".recency-thread-group");
+    await expect(timeSections.first()).toBeVisible();
+
+    await hold(harness, desktopIpc.setThreadGrouping, "forced grouping failure");
+    await window.getByRole("button", { name: "Customize Sidebar" }).click();
+    await window.getByRole("menuitem", { name: "Grouping" }).click();
+    await window.getByRole("menuitemradio", { name: "Workspace", exact: true }).click();
+    await expect(timeSections).toHaveCount(0, { timeout: 1000 });
+
+    await release(harness, desktopIpc.setThreadGrouping);
+    await expect(timeSections.first()).toBeVisible();
+    await expect(
+      window
+        .locator(".sidebar__section .section__head")
+        .locator("xpath=following-sibling::*[1][@role='alert']"),
+    ).toContainText("forced grouping failure");
   } finally {
     await harness.close();
   }
@@ -711,7 +756,7 @@ test("an unpinned thread in a collapsed folder keeps a row for its feedback", as
   }
 });
 
-test("a failed show-sidebar request shows its error under the header", async () => {
+test("a failed show-sidebar request shows its error at the top of the window", async () => {
   test.setTimeout(90_000);
   const { harness, window } = await launchWith([await makeWorkspace("responsive-sidebar-fail")]);
   try {
@@ -726,13 +771,11 @@ test("a failed show-sidebar request shows its error under the header", async () 
     await window.keyboard.press(desktopShortcut("Shift+R"));
     await waitForMainIpcCalls(harness, desktopIpc.setSidebarCollapsed, 1);
 
-    const underHeader = window
-      .getByTestId("topbar")
-      .locator("xpath=following-sibling::*[1][@data-testid='header-action-errors']");
-    await expect(underHeader.getByRole("alert")).toContainText("forced sidebar failure");
+    const windowErrors = window.getByTestId("window-action-errors");
+    await expect(windowErrors.getByRole("alert")).toContainText("forced sidebar failure");
     await expect(window.locator(".action-indicator")).toHaveCount(0);
-    await underHeader.getByRole("button", { name: "Dismiss" }).click();
-    await expect(underHeader.getByRole("alert")).toHaveCount(0);
+    await windowErrors.getByRole("button", { name: "Dismiss" }).click();
+    await expect(windowErrors.getByRole("alert")).toHaveCount(0);
   } finally {
     await harness.close();
   }

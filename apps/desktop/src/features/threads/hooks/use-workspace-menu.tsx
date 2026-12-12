@@ -28,11 +28,6 @@ import {
 
 interface UseWorkspaceMenuParams {
   readonly api: PiDesktopApi | undefined;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
-  readonly updateSnapshot: (
-    setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
-    action: () => Promise<DesktopAppState>,
-  ) => Promise<DesktopAppState>;
   readonly runStateAction: RunStateAction;
   readonly selectWorkspace: (workspaceId: string) => void;
 }
@@ -67,7 +62,7 @@ export interface WorkspaceMenuState {
 }
 
 export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuState {
-  const { api, setSnapshot, updateSnapshot, runStateAction, selectWorkspace } = params;
+  const { api, runStateAction, selectWorkspace } = params;
 
   const [workspaceMenuId, setWorkspaceMenuId] = useState<string | null>(null);
   const [workspaceRenameId, setWorkspaceRenameId] = useState<string | null>(null);

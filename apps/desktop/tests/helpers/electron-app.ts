@@ -1,5 +1,14 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -86,6 +95,22 @@ export interface DesktopHarness {
   firstWindow(): Promise<Page>;
   focusWindow(): Promise<void>;
   close(): Promise<void>;
+}
+
+/** Replaces the app's `<userData>/bin` launchers with the given scripts, so a bare tool name runs them. */
+export async function replaceToolLaunchers(
+  harness: DesktopHarness,
+  scripts: { readonly openspec?: string; readonly backlog?: string },
+): Promise<void> {
+  const userData = await harness.electronApp.evaluate(({ app }) => app.getPath("userData"));
+  for (const [name, script] of Object.entries(scripts)) {
+    const file = join(userData, "bin", name);
+    await access(file).catch(() => {
+      throw new Error(`No ${name} launcher at ${file}`);
+    });
+    await writeFile(file, script, "utf8");
+    await chmod(file, 0o755);
+  }
 }
 
 export interface LaunchDesktopOptions {
@@ -2451,11 +2476,16 @@ async function wrapMainIpcChannels(
               created.invokeArgs.push(args.slice(1));
               if (created.delayMs > 0) {
                 await new Promise<void>((resolve) => {
-                  const timer = setTimeout(resolve, created.delayMs);
-                  created.delayResolvers.push(() => {
+                  const wake = () => {
                     clearTimeout(timer);
                     resolve();
-                  });
+                  };
+                  const timer = setTimeout(() => {
+                    const index = created.delayResolvers.indexOf(wake);
+                    if (index !== -1) created.delayResolvers.splice(index, 1);
+                    resolve();
+                  }, created.delayMs);
+                  created.delayResolvers.push(wake);
                 });
               }
               if (created.cleared) {

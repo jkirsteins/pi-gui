@@ -7,6 +7,20 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import {
+  composerAddAttachmentsKey,
+  composerPickAttachmentsKey,
+  composerRemoveAttachmentKey,
+  composerAuthKey,
+  composerSendKey,
+  composerStopKey,
+  mentionExtensionKey,
+  sessionModelKey,
+  sessionThinkingKey,
+  threadComposerScope,
+} from "../../app/actions/action-keys";
+import { ActionErrorAlert, ActionPendingIndicator } from "../../app/actions/action-feedback";
+import { useActionStatuses, usePendingKeys } from "../../app/actions/use-desktop-actions";
 import { useRenderSection } from "../../lib/lag-probe";
 import { useRenderCount } from "../../lib/render-counts";
 import type { McpOpenCard } from "./hooks/use-mcp-open-card";
@@ -44,6 +58,7 @@ import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 
 interface ComposerPanelProps {
   readonly preparingTaskDraft?: boolean;
+  readonly workspaceId: string;
   readonly loadingThread?: boolean;
   readonly selectedSession: SessionRecord;
   readonly lastError?: string;
@@ -71,6 +86,7 @@ interface ComposerPanelProps {
   readonly showSlashMenu: boolean;
   readonly showSlashOptionMenu: boolean;
   readonly slashOptionEmptyState?: ComposerSlashOptionEmptyState;
+  readonly slashOptionsDisabled?: boolean;
   readonly onClearSlashCommand: () => void;
   readonly onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
@@ -109,6 +125,7 @@ interface ComposerPanelProps {
 
 export function ComposerPanel({
   preparingTaskDraft = false,
+  workspaceId,
   loadingThread = false,
   selectedSession,
   lastError,
@@ -134,6 +151,7 @@ export function ComposerPanel({
   showSlashMenu,
   showSlashOptionMenu,
   slashOptionEmptyState,
+  slashOptionsDisabled,
   onClearSlashCommand,
   onComposerKeyDown,
   onComposerPaste,
@@ -186,6 +204,38 @@ export function ComposerPanel({
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
 
+  const sendKey = composerSendKey(workspaceId, selectedSession.id);
+  const stopKey = composerStopKey(workspaceId, selectedSession.id);
+  const pickKey = composerPickAttachmentsKey(workspaceId, selectedSession.id);
+  const addKey = composerAddAttachmentsKey(workspaceId, selectedSession.id);
+  const removeKeys = attachments.map((attachment) =>
+    composerRemoveAttachmentKey(workspaceId, selectedSession.id, attachment.id),
+  );
+  const pendingKeys = usePendingKeys([sendKey, stopKey, pickKey, addKey]);
+  const sendStopStatuses = useActionStatuses([sendKey, stopKey]);
+  const attachStatuses = useActionStatuses([pickKey, addKey]);
+  const modelKey = sessionModelKey(workspaceId, selectedSession.id);
+  const thinkingKey = sessionThinkingKey(workspaceId, selectedSession.id);
+  const composerScope = threadComposerScope(workspaceId, selectedSession.id);
+  const authKey = composerAuthKey(composerScope);
+  const mentionKey = mentionExtensionKey(composerScope);
+  const pickerStatuses = useActionStatuses([modelKey, thinkingKey, authKey, mentionKey]);
+  const pickerPending = usePendingKeys([modelKey, thinkingKey]);
+  const actionErrorStatuses = useActionStatuses([
+    sendKey,
+    stopKey,
+    pickKey,
+    addKey,
+    ...removeKeys,
+    modelKey,
+    thinkingKey,
+    authKey,
+    mentionKey,
+  ]);
+  const sendPending = pendingKeys.has(sendKey);
+  const stopPending = pendingKeys.has(stopKey);
+  const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
+
   return (
     <footer className="composer" aria-busy={preparingTaskDraft || loadingThread}>
       <div
@@ -217,6 +267,7 @@ export function ComposerPanel({
           showSlashMenu={showSlashMenu}
           showSlashOptionMenu={showSlashOptionMenu}
           slashOptionEmptyState={slashOptionEmptyState}
+          slashOptionsDisabled={slashOptionsDisabled}
           onClearSlashCommand={onClearSlashCommand}
           onComposerKeyDown={onComposerKeyDown}
           onComposerPaste={onComposerPaste}
@@ -237,6 +288,7 @@ export function ComposerPanel({
           textareaTestId="composer"
           textareaPlaceholder="Ask pi to inspect the repo, run a fix, or continue the current thread..."
           pinnedCards={pinnedCards}
+          actionTarget={{ workspaceId, sessionId: selectedSession.id }}
           extensionDock={extensionDock}
           extensionDockExpanded={extensionDockExpanded}
           onToggleExtensionDock={onToggleExtensionDock}
@@ -254,36 +306,51 @@ export function ComposerPanel({
                     modelId={modelId}
                     thinkingLevel={thinkingLevel}
                     disabled={selectedSession.status === "running"}
+                    modelBusy={pickerPending.has(modelKey)}
+                    thinkingBusy={pickerPending.has(thinkingKey)}
                     unselectedModelLabel={modelOnboarding.unselectedModelLabel}
                     emptyModelTitle={modelOnboarding.emptyModelTitle}
                     onSetModel={onSetModel}
                     onSetThinking={onSetThinking}
                   />
+                  <ActionPendingIndicator statuses={pickerStatuses} />
                   <ExtensionFlagsBadge values={extensionFlags} />
                   <ContextMeter usage={usage} />
                 </div>
                 <div className="composer__actions">
+                  <ActionPendingIndicator statuses={attachStatuses} />
                   <button
                     aria-label="Attach files"
+                    aria-busy={attachBusy || undefined}
                     className="icon-button composer__attach"
                     type="button"
+                    disabled={pendingKeys.has(pickKey)}
                     onClick={onPickAttachments}
                   >
                     <PlusIcon />
                   </button>
+                  <ActionPendingIndicator statuses={sendStopStatuses} />
                   <button
                     aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
+                    aria-busy={(primaryActionIsStop ? stopPending : sendPending) || undefined}
                     title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
                     className="button button--primary button--cta-icon"
                     data-testid="send"
                     type="button"
                     disabled={
-                      !primaryActionIsStop &&
-                      (!hasComposerInput ||
-                        modelOnboarding.requiresModelSelection ||
-                        mcp?.sendBlocked)
+                      (primaryActionIsStop ? stopPending : sendPending) ||
+                      (!primaryActionIsStop &&
+                        (!hasComposerInput ||
+                          modelOnboarding.requiresModelSelection ||
+                          mcp?.sendBlocked))
                     }
-                    onClick={onSubmit}
+                    onClick={(event) => {
+                      // The second click of a double click on Send can land on the Stop button.
+                      if (primaryActionIsStop && event.detail > 1) {
+                        return;
+                      }
+                      onSubmit();
+                    }}
                   >
                     {primaryActionIsStop ? <StopSquareIcon /> : <ArrowUpIcon />}
                   </button>
@@ -292,6 +359,11 @@ export function ComposerPanel({
             </div>
           }
         />
+        {actionErrorStatuses.some((status) => status.phase === "failed") ? (
+          <div className="composer__action-errors" data-testid="composer-action-errors">
+            <ActionErrorAlert statuses={actionErrorStatuses} />
+          </div>
+        ) : null}
         {mcp?.sendBlocked ? (
           <McpComposerBlockedNotice rows={mcp.openRows ?? []} onShowCard={mcp.showCard} />
         ) : null}

@@ -1,10 +1,10 @@
 ---
 id: TASK-204.6
 title: 'Responsive UI: migrate composer actions to the shared action helper'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T11:15:29Z'
-updated_date: '2026-12-11T20:28:08Z'
+updated_date: '2026-12-12T10:01:56Z'
 labels:
   - desktop
   - renderer
@@ -41,3 +41,9 @@ OpenSpec change: migrate-composer-actions. Decisions: a send counts as pending u
 
 Decision (design): a failed send shows its error both in the existing composer-error-banner and in the new inline alert. Only the 3 strict getByText lookups in composer-draft-sync.spec.ts (lines 461, 527, 536) change to getByTestId("composer-error-banner") with toContainText; nothing else changes. The PR description must list the temporary duplicate error as a known item for TASK-204.9.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #100: https://github.com/jkirsteins/pi-gui/pull/100
+<!-- SECTION:FINAL_SUMMARY:END -->

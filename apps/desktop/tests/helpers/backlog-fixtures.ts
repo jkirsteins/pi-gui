@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
 import {
   commitAllInGitRepo,
@@ -134,7 +136,35 @@ export async function createBacklogFixture(
   };
 }
 
+const execFileAsync = promisify(execFile);
+
+/** The real Backlog.md binary the app bundles, for this machine's platform and CPU. */
+export function bundledBacklogBinary(): string {
+  const os = process.platform === "win32" ? "windows" : process.platform;
+  return join(
+    __dirname,
+    "..",
+    "..",
+    "bundled-tools",
+    "node_modules",
+    `backlog.md-${os}-${process.arch}`,
+    process.platform === "win32" ? "backlog.exe" : "backlog",
+  );
+}
+
+/** Makes a backlog in `repoPath` with the real Backlog.md and one task titled `title`. */
+export async function makeRealBacklog(repoPath: string, title: string): Promise<void> {
+  const backlog = (...args: string[]) =>
+    execFileAsync(bundledBacklogBinary(), args, { cwd: repoPath });
+  await backlog("init", "Bundled", "--defaults", "--integration-mode", "none");
+  await backlog("config", "set", "autoCommit", "false");
+  await backlog("config", "set", "remoteOperations", "false");
+  await backlog("task", "create", title);
+}
+
 export interface LaunchBacklogOptions {
+  /** Run the app with its bundled openspec and backlog, as a release does. */
+  readonly bundledTools?: boolean;
   readonly repositories?: readonly string[];
   /** Run with no `backlog` executable on PATH. */
   readonly withoutCli?: boolean;
@@ -160,6 +190,7 @@ export async function launchBacklogFixture(
         ? [fixture.emptyBinDir, "/usr/bin", "/bin"].join(delimiter)
         : [fixture.fakeBinDir, process.env.PATH ?? ""].join(delimiter),
       PI_APP_TEST_EXACT_PATH: "1",
+      ...(options.bundledTools ? { PI_APP_TEST_BUNDLED_TOOLS: "1" } : {}),
       PI_FAKE_BACKLOG_LOG: fixture.logPath,
       PI_FAKE_BACKLOG_FAIL: options.failWith,
     },

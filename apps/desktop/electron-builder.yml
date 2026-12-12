@@ -23,6 +23,12 @@ extraResources:
       - prompts/**
       - roles.json
       - skills/**
+  # Pinned openspec and backlog; main runs them by absolute path from Resources/tools.
+  - from: bundled-tools/node_modules
+    to: tools/node_modules
+    filter:
+      - "**/*"
+      - "!.bin/**"
 
 asar: true
 asarUnpack:

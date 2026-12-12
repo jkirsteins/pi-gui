@@ -2,6 +2,12 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 import type { HostUiResponse } from "@pi-gui/session-driver";
 import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { trapDialogFocus } from "../../ui/dialog-focus";
+import {
+  ActionErrorAlert,
+  ActionPendingIndicator,
+  isActionBusy,
+} from "../../app/actions/action-feedback";
+import type { ActionStatus } from "../../app/actions/action-tracker";
 import { focusComposerAfter } from "./focus-composer";
 import { ChevronDownIcon, ChevronRightIcon, CloseIcon } from "../../ui/icons";
 import type {
@@ -154,11 +160,14 @@ export function ExtensionDialog({
   dialog,
   subtask,
   onRespond,
+  statuses = [],
 }: {
   readonly dialog: SessionExtensionDialogRecord;
   readonly subtask?: ThreadCard["subtask"];
   readonly onRespond: (response: HostUiResponse) => void;
+  readonly statuses?: readonly ActionStatus[];
 }) {
+  const busy = isActionBusy(statuses);
   const [draft, setDraft] = useState(() =>
     dialog.kind === "input" || dialog.kind === "editor" ? (dialog.initialValue ?? "") : "",
   );
@@ -214,6 +223,7 @@ export function ExtensionDialog({
         aria-modal="true"
         className="extension-dialog"
         data-testid="extension-dialog"
+        aria-busy={busy || undefined}
         ref={dialogRef}
         role="dialog"
         onKeyDown={handleKeyDown}
@@ -239,6 +249,7 @@ export function ExtensionDialog({
                 <button
                   className="extension-dialog__option"
                   key={option}
+                  disabled={busy}
                   ref={index === 0 ? firstOptionButtonRef : undefined}
                   type="button"
                   onClick={() => onRespond({ requestId: dialog.requestId, value: option })}
@@ -269,9 +280,12 @@ export function ExtensionDialog({
           ) : null}
         </div>
 
+        <ActionErrorAlert statuses={statuses} />
         <div className="extension-dialog__actions">
+          <ActionPendingIndicator statuses={statuses} />
           <button
             ref={cancelButtonRef}
+            disabled={busy}
             className="button button--secondary"
             data-testid="extension-dialog-cancel"
             type="button"
@@ -283,6 +297,7 @@ export function ExtensionDialog({
             <button
               className="button button--primary"
               data-testid="extension-dialog-confirm"
+              disabled={busy}
               type="button"
               onClick={respondWithSubmit}
             >
@@ -293,6 +308,7 @@ export function ExtensionDialog({
             <button
               className="button button--primary"
               data-testid="extension-dialog-submit"
+              disabled={busy}
               type="button"
               onClick={respondWithSubmit}
             >

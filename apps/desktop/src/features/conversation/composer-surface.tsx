@@ -8,7 +8,10 @@ import {
   type RefObject,
 } from "react";
 import { shellDraftMode } from "@pi-gui/session-driver";
-import type { ComposerAttachment } from "../../../contracts/desktop-state";
+import type { ComposerAttachment, WorkspaceSessionTarget } from "../../../contracts/desktop-state";
+import { composerRemoveAttachmentKey } from "../../app/actions/action-keys";
+import { ActionPendingIndicator } from "../../app/actions/action-feedback";
+import { useActionStatuses, usePendingKeys } from "../../app/actions/use-desktop-actions";
 import { useTranslation } from "../../i18n";
 import type { MentionOption } from "./hooks/use-mention-menu";
 import type {
@@ -54,6 +57,7 @@ interface ComposerSurfaceProps {
   readonly showSlashMenu: boolean;
   readonly showSlashOptionMenu: boolean;
   readonly slashOptionEmptyState?: ComposerSlashOptionEmptyState;
+  readonly slashOptionsDisabled?: boolean;
   readonly onClearSlashCommand: () => void;
   readonly onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
@@ -83,6 +87,8 @@ interface ComposerSurfaceProps {
   readonly footer: ReactNode;
   /** Transcript annotations waiting to go with the next message. */
   readonly annotationChip?: ReactNode;
+  /** The thread whose action progress and errors show here; the new-thread composer has none. */
+  readonly actionTarget?: WorkspaceSessionTarget;
 }
 
 export function ComposerSurface({
@@ -103,6 +109,7 @@ export function ComposerSurface({
   showSlashMenu,
   showSlashOptionMenu,
   slashOptionEmptyState,
+  slashOptionsDisabled = false,
   onClearSlashCommand,
   onComposerKeyDown,
   onComposerPaste,
@@ -130,8 +137,20 @@ export function ComposerSurface({
   onDismissExtensionDock,
   footer,
   annotationChip,
+  actionTarget,
 }: ComposerSurfaceProps) {
   const { t } = useTranslation();
+  const removeKeys = actionTarget
+    ? attachments.map((attachment) =>
+        composerRemoveAttachmentKey(
+          actionTarget.workspaceId,
+          actionTarget.sessionId,
+          attachment.id,
+        ),
+      )
+    : [];
+  const removeStatuses = useActionStatuses(removeKeys);
+  const pendingRemoveKeys = usePendingKeys(removeKeys);
   const [isDragActive, setIsDragActive] = useState(false);
   const imageGroup = attachments.flatMap((attachment) =>
     attachment.kind === "image"
@@ -224,40 +243,52 @@ export function ComposerSurface({
         onCancelEdit={onCancelQueuedEdit}
         onRemoveMessage={onRemoveQueuedMessage}
         onSteerMessage={onSteerQueuedMessage}
+        actionTarget={actionTarget}
       />
       {annotationChip}
       {attachments.length > 0 ? (
         <div className="composer__attachments">
-          {attachments.map((attachment) => (
-            <div
-              className={`composer-attachment composer-attachment--${attachment.kind}`}
-              key={attachment.id}
-            >
-              {attachment.kind === "image" ? (
-                <ImageAttachmentThumb
-                  className="composer-attachment__preview"
-                  group={imageGroup}
-                  name={attachment.name}
-                  src={`data:${attachment.mimeType};base64,${attachment.data}`}
-                />
-              ) : (
-                <>
-                  <span className="composer-attachment__icon" aria-hidden="true">
-                    <FileIcon />
-                  </span>
-                  <span className="composer-attachment__name">{attachment.name}</span>
-                </>
-              )}
-              <button
-                aria-label={`Remove ${attachment.name}`}
-                className="composer-attachment__remove"
-                type="button"
-                onClick={() => onRemoveAttachment(attachment.id)}
+          {attachments.map((attachment, index) => {
+            const removeKey = removeKeys[index];
+            const removing = removeKey !== undefined && pendingRemoveKeys.has(removeKey);
+            return (
+              <div
+                className={`composer-attachment composer-attachment--${attachment.kind}`}
+                key={attachment.id}
               >
-                ×
-              </button>
-            </div>
-          ))}
+                {attachment.kind === "image" ? (
+                  <ImageAttachmentThumb
+                    className="composer-attachment__preview"
+                    group={imageGroup}
+                    name={attachment.name}
+                    src={`data:${attachment.mimeType};base64,${attachment.data}`}
+                  />
+                ) : (
+                  <>
+                    <span className="composer-attachment__icon" aria-hidden="true">
+                      <FileIcon />
+                    </span>
+                    <span className="composer-attachment__name">{attachment.name}</span>
+                  </>
+                )}
+                <ActionPendingIndicator
+                  statuses={removeStatuses.filter(
+                    (status) => status.phase !== "idle" && status.key === removeKey,
+                  )}
+                />
+                <button
+                  aria-label={`Remove ${attachment.name}`}
+                  aria-busy={removing || undefined}
+                  className="composer-attachment__remove"
+                  type="button"
+                  disabled={removing}
+                  onClick={() => onRemoveAttachment(attachment.id)}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {pinnedCards}
@@ -386,6 +417,7 @@ export function ComposerSurface({
                       className={`slash-menu__option ${selectedSlashOption?.value === option.value ? "slash-menu__option--active" : ""}`}
                       key={option.value}
                       type="button"
+                      disabled={slashOptionsDisabled}
                       onClick={() => onSelectSlashOption(option)}
                     >
                       <span className="slash-menu__option-title">{option.label}</span>

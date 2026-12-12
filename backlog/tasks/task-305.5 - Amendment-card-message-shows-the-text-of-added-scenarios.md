@@ -4,10 +4,15 @@ title: Amendment card message shows the text of added scenarios
 status: To Do
 assignee: []
 created_date: '2026-12-11T13:18:04Z'
+updated_date: '2026-12-12T11:36:41Z'
 labels:
   - lifecycle
   - approval-card
 dependencies: []
+references:
+  - >-
+    backlog/tasks/task-305.13 -
+    Approval-card-change-view-rendered-text-with-word-level-changes-instead-of-a-raw-markdown-line-diff.md
 parent_task_id: TASK-305
 priority: low
 type: enhancement
@@ -24,3 +29,9 @@ Review NOTE on PR #88 (TASK-305.1), `plugins/lifecycle/extensions/lifecycle.ts:1
 <!-- AC:BEGIN -->
 - [ ] #1 An amendment card answered from the workflow board shows the full text of each added scenario
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: TASK-305.13 (High) replaces the raw markdown line diff in the card's Changes tab with rendered text and word-level changes. If the workflow board shows the added scenario text, use the same rendering there.
+<!-- SECTION:NOTES:END -->

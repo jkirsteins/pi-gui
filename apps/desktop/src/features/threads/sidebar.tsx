@@ -82,6 +82,7 @@ import {
   type ScriptRunActions,
 } from "../project-runs/run-row";
 import { scriptRunKey } from "../../app/actions/action-keys";
+import { threadGroupingRequest, workspaceCollapsedRequest } from "../../app/actions/layout-toggles";
 import { PaneResizeHandle, type PaneWidthBounds } from "../../ui/pane-resize-handle";
 import { usePersistedPaneWidth } from "../../ui/use-persisted-pane-width";
 import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
@@ -119,6 +120,7 @@ import {
   isActionBusy,
 } from "../../app/actions/action-feedback";
 import {
+  hostUiResponseKey,
   threadActionKeys,
   PICK_WORKSPACE_KEY,
   THREAD_GROUPING_KEY,
@@ -126,6 +128,7 @@ import {
   threadPinKey,
   workspaceActionKeys,
   workspaceIconKey,
+  workspaceCollapseKey,
   workspaceRemoveKey,
   workspaceRenameKey,
   worktreeCreateKey,
@@ -154,10 +157,6 @@ interface SidebarProps {
   readonly threadMenu: ThreadMenuState;
   readonly api: PiDesktopApi;
   readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
-  readonly updateSnapshot: (
-    setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
-    action: () => Promise<DesktopAppState>,
-  ) => Promise<DesktopAppState>;
   readonly runStateAction: RunStateAction;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
@@ -222,7 +221,11 @@ const ThreadListContext = createContext<
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
-      readonly answerQuickQuestion: (thread: ThreadListEntry, requestId: string, option: string) => void;
+      readonly answerQuickQuestion: (
+        thread: ThreadListEntry,
+        requestId: string,
+        option: string,
+      ) => void;
       readonly backlogWorkspaceIds: ReadonlySet<string>;
       readonly openBacklogTask: (workspaceId: string, taskId: string) => void;
       readonly selectedKey: string;
@@ -279,7 +282,6 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     threadMenu,
     api,
     setSnapshot,
-    updateSnapshot,
     onNewThread,
     onSetActiveView,
     onOpenSkills,
@@ -372,10 +374,8 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     }).catch(logUnexpectedActionError);
   };
   const setFolderCollapsed = (workspaceId: string, collapsed: boolean) => {
-    void updateSnapshot(setSnapshot, () => api.setWorkspaceCollapsed(workspaceId, collapsed)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setWorkspaceCollapsed failed", error);
-      },
+    void runStateAction(workspaceCollapsedRequest(api, workspaceId, collapsed)).catch(
+      logUnexpectedActionError,
     );
   };
   const shortcutOrder = visibleThreadShortcutOrder({
@@ -410,16 +410,17 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
   const selectedKey = `${selectedWorkspace?.id}:${selectedSession?.id}`;
   const answerQuickQuestion = useCallback(
     (thread: ThreadListEntry, requestId: string, option: string) => {
-      void updateSnapshot(setSnapshot, () =>
-        api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
-          requestId,
-          value: option,
-        }),
-      ).catch((error: unknown) => {
-        console.error("[renderer] quick answer failed", error);
-      });
+      void runStateAction({
+        key: hostUiResponseKey(thread.workspaceId, thread.session.id, requestId),
+        label: "Answering...",
+        run: () =>
+          api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
+            requestId,
+            value: option,
+          }),
+      }).catch(logUnexpectedActionError);
     },
-    [api, setSnapshot, updateSnapshot],
+    [api, runStateAction],
   );
   const threadListContext = useMemo(
     () => ({
@@ -760,11 +761,9 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
               grouping={threadGrouping}
               busy={groupingBusy}
               onChange={(grouping) => {
-                void runStateAction({
-                  key: THREAD_GROUPING_KEY,
-                  label: "Changing grouping...",
-                  run: () => api.setThreadGrouping(grouping),
-                }).catch(logUnexpectedActionError);
+                void runStateAction(threadGroupingRequest(api, grouping)).catch(
+                  logUnexpectedActionError,
+                );
               }}
             />
             <ActionPendingIndicator statuses={pickFolderStatuses} />
@@ -1112,6 +1111,7 @@ function WorkspaceFolderContent(
     workspace.iconUrl && iconState?.url === workspace.iconUrl ? iconState.state : undefined;
   const folderActionKeys = workspaceActionKeys(workspace.id, linkedWorktree?.id);
   const folderStatuses = useActionStatuses(folderActionKeys);
+  const collapseStatuses = useActionStatuses([workspaceCollapseKey(workspace.id)]);
   const pendingFolderActions = usePendingKeys(folderActionKeys);
   const folderActivityOn = useFolderActivity();
   const activity =
@@ -1167,7 +1167,7 @@ function WorkspaceFolderContent(
           ) : null}
         </button>
         <span className="workspace-row__actions">
-          <ActionPendingIndicator statuses={folderStatuses} />
+          <ActionPendingIndicator statuses={folderStatuses} showLabel />
           {onNewThread && workspace.kind === "primary" ? (
             <RunMenuButton workspace={workspace} />
           ) : null}
@@ -1298,6 +1298,7 @@ function WorkspaceFolderContent(
           </span>
         </span>
       </div>
+      <ActionErrorAlert statuses={[...collapseStatuses, ...folderStatuses]} />
       {wsMenu.workspaceRenameId === workspace.id ? (
         <form
           className="workspace-rename"
@@ -1339,7 +1340,6 @@ function WorkspaceFolderContent(
           </div>
         </form>
       ) : null}
-      <ActionErrorAlert statuses={folderStatuses} />
       {history && onSelectSession && onArchiveSession && onSetSessionPinned ? (
         <>
           <div className="session-list session-list--history">
@@ -2123,7 +2123,9 @@ const ThreadSessionRow = memo(
                 <RelativeTime value={sessionLastInteractedAt(thread.session)} />
               </span>
             )}
-            {showActionFeedback ? <ActionPendingIndicator statuses={actionStatuses} /> : null}
+            {showActionFeedback ? (
+              <ActionPendingIndicator statuses={actionStatuses} showLabel />
+            ) : null}
             <span className="session-row__action-cluster">
               {!archived ? (
                 <button
@@ -2255,32 +2257,42 @@ function QuickAnswer({
 }) {
   const tree = useContext(ThreadListContext);
   const { heading } = splitQuestionTitle(dialog.title);
+  const statuses = useActionStatuses([
+    hostUiResponseKey(thread.workspaceId, thread.session.id, dialog.requestId),
+  ]);
+  const busy = isActionBusy(statuses);
   return (
-    <div
-      className="session-row__quick-answer"
-      role="group"
-      aria-label={heading}
-      data-request-id={dialog.requestId}
-    >
-      <span className="session-row__quick-answer-question" title={dialog.title}>
-        {heading}
-      </span>
-      <span className="session-row__quick-answer-options">
-        {dialog.options.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className="button button--secondary session-row__quick-answer-option"
-            onClick={(event) => {
-              event.stopPropagation();
-              tree?.answerQuickQuestion(thread, dialog.requestId, option);
-            }}
-          >
-            {option}
-          </button>
-        ))}
-      </span>
-    </div>
+    <>
+      <div
+        className="session-row__quick-answer"
+        role="group"
+        aria-label={heading}
+        aria-busy={busy || undefined}
+        data-request-id={dialog.requestId}
+      >
+        <span className="session-row__quick-answer-question" title={dialog.title}>
+          {heading}
+        </span>
+        <span className="session-row__quick-answer-options">
+          {dialog.options.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className="button button--secondary session-row__quick-answer-option"
+              disabled={busy}
+              onClick={(event) => {
+                event.stopPropagation();
+                tree?.answerQuickQuestion(thread, dialog.requestId, option);
+              }}
+            >
+              {option}
+            </button>
+          ))}
+          <ActionPendingIndicator statuses={statuses} />
+        </span>
+      </div>
+      <ActionErrorAlert statuses={statuses} />
+    </>
   );
 }
 

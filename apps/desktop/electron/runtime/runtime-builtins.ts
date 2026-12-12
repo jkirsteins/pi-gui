@@ -22,7 +22,7 @@ import {
 
 /** pi-gui's built-in extensions, built inside the runtime process from its configuration. */
 export function buildRuntimeBuiltins(
-  config: Pick<RuntimeStaticConfig, "claudeBridgeBundled" | "lifecycleRoot">,
+  config: Pick<RuntimeStaticConfig, "claudeBridgeBundled" | "lifecycleRoot" | "bundledTools">,
   services: { readonly callMain: CallMain; readonly notifyMain: NotifyMain },
 ): BuiltinExtension[] {
   return [
@@ -53,7 +53,7 @@ export function buildRuntimeBuiltins(
       }),
     },
     {
-      ...createLifecycleBuiltin(config.lifecycleRoot),
+      ...createLifecycleBuiltin(config.lifecycleRoot, config.bundledTools),
       name: LIFECYCLE_BUILTIN_NAME,
     },
     ...(config.claudeBridgeBundled ? [bundledClaudeBridge()] : []),

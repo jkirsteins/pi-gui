@@ -4,12 +4,17 @@ title: Settings > Projects page to manage projects and discovered repositories
 status: To Do
 assignee: []
 created_date: '2026-12-06T09:58:17Z'
+updated_date: '2026-12-12T11:33:15Z'
 labels:
   - fork
   - ux
 milestone: m-1
 dependencies:
   - TASK-59
+references:
+  - >-
+    backlog/tasks/task-347 -
+    New-project-bootstrap-a-git-repo-with-best-practice-guardrails-driven-by-an-agent-that-interviews-the-user.md
 priority: medium
 type: feature
 ordinal: 60000
@@ -38,3 +43,9 @@ UX notes from the discussion: management/action entries belong at the bottom of 
 - [ ] #5 A small indicator shows while the background scan is running, and Rescan starts a new scan
 - [ ] #6 The New thread project picker has a Manage projects... entry that opens this section
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: TASK-347 (High) adds a New project action that creates and bootstraps a repo, with a remembered default base folder. If this Projects page is built, it is a natural place to show or change that default; keep the two consistent.
+<!-- SECTION:NOTES:END -->

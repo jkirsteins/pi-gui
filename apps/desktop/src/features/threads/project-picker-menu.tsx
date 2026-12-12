@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CheckIcon, ChevronDownIcon } from "../../ui/icons";
+import { PICK_WORKSPACE_KEY } from "../../app/actions/action-keys";
+import { usePendingKeys } from "../../app/actions/use-desktop-actions";
 
 export interface ProjectPickerProject {
   readonly id: string;
@@ -20,6 +22,7 @@ export function ProjectPickerMenu({
   onAddFolder,
 }: ProjectPickerMenuProps) {
   const [open, setOpen] = useState(false);
+  const picking = usePendingKeys([PICK_WORKSPACE_KEY]).has(PICK_WORKSPACE_KEY);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -139,6 +142,7 @@ export function ProjectPickerMenu({
             className="workspace-menu__item review-menu__item"
             type="button"
             role="menuitem"
+            disabled={picking}
             tabIndex={focusIndex === projects.length ? 0 : -1}
             onClick={() => {
               setOpen(false);

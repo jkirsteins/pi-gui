@@ -25,6 +25,35 @@ import {
   type DesktopHarness,
 } from "../helpers/electron-app";
 
+// A state push replaces the renderer's snapshot, and with it any error the renderer set itself.
+// Main marks a newly opened thread as viewed a moment after it opens and pushes that. A renderer-side
+// error set just before that push is lost, so wait until the renderer has received it.
+async function recordPushedRevision(window: Page): Promise<void> {
+  await window.evaluate(() => {
+    const record = globalThis as typeof globalThis & { pushedRevision?: number };
+    record.pushedRevision = 0;
+    globalThis.window.piApp?.onStateChanged((push) => {
+      const revision = push.kind === "full" ? push.state.revision : push.delta.set?.revision;
+      if (revision !== undefined) record.pushedRevision = revision;
+    });
+  });
+}
+
+async function waitForThreadViewedPush(window: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      const state = await getDesktopState(window);
+      const session = state.workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .find((entry) => entry.id === state.selectedSessionId);
+      const pushed = await window.evaluate(
+        () => (globalThis as typeof globalThis & { pushedRevision?: number }).pushedRevision ?? 0,
+      );
+      return Boolean(session?.lastViewedAt) && pushed >= state.revision;
+    })
+    .toBe(true);
+}
+
 test("rejects oversized drag-drop, picker, and forged IPC images with a composer error", async () => {
   test.setTimeout(120_000);
   const userDataDir = await makeUserDataDir();
@@ -45,7 +74,9 @@ test("rejects oversized drag-drop, picker, and forged IPC images with a composer
 
   try {
     const window = await harness.firstWindow();
+    await recordPushedRevision(window);
     await createNamedThread(window, "Image limits");
+    await waitForThreadViewedPush(window);
 
     await window.evaluate(
       ({ surfaceTestId, byteLength }) => {
