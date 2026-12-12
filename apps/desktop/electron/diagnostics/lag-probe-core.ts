@@ -277,7 +277,11 @@ export class LagProbe implements LagSectionRunner {
   }
 
   /** Records a startup milestone once per name; main only (it needs `processStartAt`). */
-  milestone(name: LagMilestoneName, at: number = this.options.clock.now(), windowId?: number): void {
+  milestone(
+    name: LagMilestoneName,
+    at: number = this.options.clock.now(),
+    windowId?: number,
+  ): void {
     const processStartAt = this.options.startInfo?.processStartAt;
     if (!this.enabled || !this.started || processStartAt === undefined) return;
     if (this.milestones.has(name)) return;

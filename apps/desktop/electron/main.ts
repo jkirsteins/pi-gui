@@ -59,7 +59,12 @@ import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
 import { RENDER_COUNTS_ARGUMENT } from "../contracts/render-counts";
-import { lagProbeWindowArguments, startLagProbe } from "./diagnostics/lag-probe";
+import {
+  blockStartupForTest,
+  lagProbeWindowArguments,
+  startLagProbe,
+} from "./diagnostics/lag-probe";
+import { beginSection, milestone, section } from "./diagnostics/lag-probe-active";
 import { installLagProbeIpc } from "./diagnostics/lag-probe-ipc";
 import {
   createOrchestrationRuntimeExtension,
@@ -563,6 +568,7 @@ function createWindow(): BrowserWindow {
       ],
     },
   });
+  milestone("window-created");
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (!isInAppNavigationUrl(url)) {
@@ -624,6 +630,7 @@ function createWindow(): BrowserWindow {
       });
   });
   window.once("ready-to-show", () => {
+    milestone("window-shown");
     if (!backgroundTestMode) {
       window.show();
     }
@@ -1068,6 +1075,7 @@ app
     }
     dockVisibleAtReady = app.dock?.isVisible();
     startLagProbe();
+    milestone("app-ready");
 
     // On macOS, packaged builds already render the dock icon from `icon.icns`
     // in the app bundle. In dev we override the generic Electron dock icon with
@@ -1107,6 +1115,11 @@ app
     if (pupSkillsStatus.state !== "ok") {
       console.warn("[main] Datadog skills from pup are unavailable:", pupSkillsStatus);
     }
+    const frameBridgeBody = await readFile(
+      createRequire(__filename).resolve("@pi-gui/extension-ui/frame-bridge"),
+      "utf8",
+    );
+    const endServices = beginSection("startup.services");
     const bundledServers = bundledMcpServers({
       env: process.env,
       execPath: process.execPath,
@@ -1151,10 +1164,7 @@ app
       frameDocument: extensionFrameDocument,
       hostAssets: {
         "frame-bridge.js": {
-          body: await readFile(
-            createRequire(__filename).resolve("@pi-gui/extension-ui/frame-bridge"),
-            "utf8",
-          ),
+          body: frameBridgeBody,
           contentType: "text/javascript; charset=utf-8",
         },
       },
@@ -1223,6 +1233,9 @@ app
           ?.workspaceId,
       onDiagnostic: (source, message) => console.error("[extension-view]", source, message),
     });
+    endServices();
+    const endStore = beginSection("startup.store");
+    blockStartupForTest();
     store = new DesktopAppStore({
       userDataDir: configuredUserDataDir,
       initialWorkspacePaths: resolveInitialWorkspacePaths(),
@@ -1270,7 +1283,10 @@ app
       },
     });
     store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
+    endStore();
     await store.initialize();
+    milestone("store-ready");
+    const endOwners = beginSection("startup.owners");
     store.subscribeToScriptRunOutput((chunk) => {
       for (const window of windowOwner.allWindows()) {
         if (canPublishToWindow(window)) {
@@ -1323,7 +1339,9 @@ app
     });
     claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
+    endOwners();
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
+    const endIpc = beginSection("startup.ipc");
     nativeTheme.on("updated", refreshWindowBackgrounds);
     let windowBackgroundPresetId = store.snapshot().themePresetId;
     stopPruningTerminals = store.subscribe((state) => {
@@ -1573,7 +1591,8 @@ app
       },
     });
 
-    createAppWindow();
+    endIpc();
+    section("startup.window", () => createAppWindow());
     void notificationPermissionService.getCurrentStatus().catch((error: unknown) => {
       console.error("[main] getCurrentStatus failed", error);
     });

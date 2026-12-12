@@ -132,6 +132,78 @@ test.describe("lag probe in the app", () => {
     }
   });
 
+  test("startup milestones are recorded from process start", async () => {
+    await withProbe(async ({ window, userDataDir, harness }) => {
+      const creationTime = await harness.electronApp.evaluate(() => process.getCreationTime());
+      await selectSeeded(window);
+      const names = [
+        "app-ready",
+        "store-ready",
+        "window-created",
+        "window-shown",
+        "first-paint",
+        "first-state",
+        "first-transcript",
+      ] as const;
+      const milestones = async () => ofType(await readRecordings(userDataDir), "milestone");
+      await expect
+        .poll(async () => new Set((await milestones()).map((record) => record.name)).size, {
+          timeout: 30_000,
+        })
+        .toBe(names.length);
+      const records = await readRecordings(userDataDir);
+      const start = ofType(records, "start")[0];
+      if (!start) throw new Error("no start record");
+      expect(start.processStartAt).toBe(creationTime);
+      expect(start.processStartAt as number).toBeLessThan(start.at);
+      const all = await milestones();
+      expect(all).toHaveLength(names.length);
+      const byName = new Map(all.map((record) => [record.name, record]));
+      for (const name of names) {
+        const record = byName.get(name);
+        if (!record) throw new Error(`no ${name} milestone`);
+        expect(record.sinceProcessStart, name).toBeGreaterThanOrEqual(0);
+        expect(
+          Math.abs((record.sinceProcessStart ?? NaN) - (record.at - (start.processStartAt ?? 0))),
+          name,
+        ).toBeLessThanOrEqual(0.01);
+      }
+      const at = (name: (typeof names)[number]) => byName.get(name)?.at ?? NaN;
+      expect(at("app-ready")).toBeLessThanOrEqual(at("store-ready"));
+      expect(at("store-ready")).toBeLessThanOrEqual(at("window-created"));
+      expect(at("window-created")).toBeLessThanOrEqual(at("window-shown"));
+      for (const name of ["first-paint", "first-state", "first-transcript"] as const) {
+        expect(byName.get(name)?.windowId, name).toEqual(expect.any(Number));
+      }
+    });
+  });
+
+  test("a block during startup is attributed to its startup section", async () => {
+    let userDataDir = "";
+    await withScene({ ...ONE_SUMMARY_ENV, PI_APP_TEST_STARTUP_BLOCK_MS: "300" }, async (scene) => {
+      userDataDir = scene.userDataDir;
+      await scene.window.getByTestId("sidebar-toggle").waitFor();
+    });
+    const records = await readRecordings(userDataDir);
+    const mainBlocks = ofType(records, "block").filter((block) => block.process === "main");
+    const startupSelf = mainBlocks.flatMap((block) =>
+      block.sections.filter(([tag]) => tag === "startup.store").map(([, self]) => self),
+    );
+    expect(
+      Math.max(0, ...startupSelf),
+      "startup.store self time in a main block",
+    ).toBeGreaterThanOrEqual(300);
+    const summaries = summariesOf(records, "main");
+    expect(summaries, "one main summary").toHaveLength(1);
+    expectSections(summaries[0] as LagSummaryRecord, [
+      "startup.services",
+      "startup.store",
+      "startup.owners",
+      "startup.ipc",
+      "startup.window",
+    ]);
+  });
+
   test("the probe turned on writes a start record", async () => {
     await withProbe(async ({ window, userDataDir, harness }) => {
       const pid = await harness.electronApp.evaluate(() => process.pid);

@@ -13,19 +13,19 @@
 
 ## 3. Main and renderer milestones in the app
 
-- [ ] 3.1 Write the core test "startup milestones are recorded from process start" in `apps/desktop/tests/core/lag-probe.spec.ts`, as the scenario and `design.md` "Tests" describe.
-- [ ] 3.2 Add `milestone` and `beginSection` to `lag-probe-active.ts`, and pass `processStartAt` in `startLagProbe()` in `lag-probe.ts`, as `design.md` "Main process" says.
-- [ ] 3.3 In `main.ts`, add the four main milestones: step 1 and step 6 (only the `milestone("store-ready")` line) of the startup list, and the two lines in `createWindow()`, as `design.md` "Main process" says.
-- [ ] 3.4 Add `RendererLagProbe.milestone` in `lag-probe-renderer-core.ts`, and the paint observer, listeners and `invoke` wrapper in `lag-probe-preload.ts` with the new `LagProbePreloadChannels` parameter; update the call in `preload.ts`. Follow `design.md` "Renderer".
-- [ ] 3.5 Run `pnpm --dir apps/desktop run build`, then the scenario's command, and see it pass. Also run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts` and see every test in the file pass, including "the app records nothing when the probe is off".
+- [x] 3.1 Write the core test "startup milestones are recorded from process start" in `apps/desktop/tests/core/lag-probe.spec.ts`, as the scenario and `design.md` "Tests" describe.
+- [x] 3.2 Add `milestone` and `beginSection` to `lag-probe-active.ts`, and pass `processStartAt` in `startLagProbe()` in `lag-probe.ts`, as `design.md` "Main process" says.
+- [x] 3.3 In `main.ts`, add the four main milestones: step 1 and step 6 (only the `milestone("store-ready")` line) of the startup list, and the two lines in `createWindow()`, as `design.md` "Main process" says.
+- [x] 3.4 Add `RendererLagProbe.milestone` in `lag-probe-renderer-core.ts`, and the paint observer, listeners and `invoke` wrapper in `lag-probe-preload.ts` with the new `LagProbePreloadChannels` parameter; update the call in `preload.ts`. Follow `design.md` "Renderer".
+- [x] 3.5 Run `pnpm --dir apps/desktop run build`, then the scenario's command, and see it pass. Also run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts` and see every test in the file pass, including "the app records nothing when the probe is off".
 
 ## 4. Named startup sections
 
-- [ ] 4.1 Write the core test "a block during startup is attributed to its startup section" in `apps/desktop/tests/core/lag-probe.spec.ts`, as the scenario and `design.md` "Tests" describe. Run it and see it fail.
-- [ ] 4.2 Add `blockStartupForTest()` to `lag-probe.ts`, and in `main.ts` add the startup spans: steps 2 to 9 of the startup list in `design.md` "Main process".
-- [ ] 4.3 Run the scenario's command and see it pass. Run the whole `apps/desktop/tests/core/lag-probe.spec.ts` file again.
+- [x] 4.1 Write the core test "a block during startup is attributed to its startup section" in `apps/desktop/tests/core/lag-probe.spec.ts`, as the scenario and `design.md` "Tests" describe. Run it and see it fail.
+- [x] 4.2 Add `blockStartupForTest()` to `lag-probe.ts`, and in `main.ts` add the startup spans: steps 2 to 9 of the startup list in `design.md` "Main process".
+- [x] 4.3 Run the scenario's command and see it pass. Run the whole `apps/desktop/tests/core/lag-probe.spec.ts` file again.
 
 ## 5. Docs and checks
 
-- [ ] 5.1 In `apps/desktop/README.md`, section "Measuring lag", add one sentence: the report of one recording has a Startup section that gives each startup milestone's time from process start and the blocks before the window was shown.
-- [ ] 5.2 Run `pnpm --dir apps/desktop run typecheck` and `pnpm check` and fix what fails.
+- [x] 5.1 In `apps/desktop/README.md`, section "Measuring lag", add one sentence: the report of one recording has a Startup section that gives each startup milestone's time from process start and the blocks before the window was shown.
+- [x] 5.2 Run `pnpm --dir apps/desktop run typecheck` and `pnpm check` and fix what fails.

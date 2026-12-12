@@ -371,9 +371,7 @@ const STARTUP_MILESTONES: readonly (readonly [LagMilestoneName, string])[] = [
 ];
 
 function blockSections(block: LagBlockRecord): string {
-  const parts = block.sections
-    .slice(0, 3)
-    .map(([tag, self]) => `${tag} ${formatNumber(self)}`);
+  const parts = block.sections.slice(0, 3).map(([tag, self]) => `${tag} ${formatNumber(self)}`);
   if (block.untagged > 0) parts.push(`(untagged) ${formatNumber(block.untagged)}`);
   return parts.join(", ");
 }
