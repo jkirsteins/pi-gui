@@ -67,7 +67,18 @@ async function installControlledDriver(harness: DesktopHarness, window: Page): P
   const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
   if (!workspace) throw new Error("Expected a selected workspace");
   await harness.electronApp.evaluate(
-    async (_electron, input) => {
+    async ({ ipcMain }, input) => {
+      type InvokeHandler = (...args: unknown[]) => unknown;
+      const handlers = (
+        ipcMain as typeof ipcMain & { readonly _invokeHandlers?: Map<string, InvokeHandler> }
+      )._invokeHandlers;
+      const submit = handlers?.get(input.submitChannel);
+      if (!handlers || !submit) throw new Error("Missing submit handler");
+      handlers.set(input.submitChannel, (...args: unknown[]) => {
+        const answered = Promise.resolve(submit(...args));
+        (globalThis as { __lastTestSubmission?: Promise<unknown> }).__lastTestSubmission = answered;
+        return answered;
+      });
       const { createRequire } = process.getBuiltinModule("module");
       const load = createRequire(input.entry);
       const { RuntimeClient: Client } = load("@pi-gui/pi-sdk-driver") as {
@@ -116,6 +127,9 @@ async function installControlledDriver(harness: DesktopHarness, window: Page): P
         await emit(ref, "idle");
         endSend?.();
       };
+      patches.replaceQueuedMessages = async () => undefined;
+      (globalThis as { __completePendingTestSend?: () => void }).__completePendingTestSend = () =>
+        endSend?.();
       (globalThis as { __failPendingTestSend?: () => void }).__failPendingTestSend = () =>
         endSend?.(new Error("forced late send failure"));
     },
@@ -123,6 +137,7 @@ async function installControlledDriver(harness: DesktopHarness, window: Page): P
       entry: resolve("apps/desktop/out/main/main.js"),
       workspacePath: workspace.path,
       title: "Composer actions",
+      submitChannel: desktopIpc.submitComposer,
     },
   );
 }
@@ -132,6 +147,7 @@ test("a held send shows progress and a second send runs nothing", async () => {
   const { harness, window } = await launchThread("composer-held-send");
   try {
     await installControlledDriver(harness, window);
+    await hold(harness, desktopIpc.updateComposerDraft);
     await hold(harness, desktopIpc.submitComposer);
     const composer = window.getByTestId("composer");
 
@@ -153,6 +169,23 @@ test("a held send shows progress and a second send runs nothing", async () => {
     await releaseMainIpc(harness, desktopIpc.submitComposer);
     await expect(window.getByTestId("transcript")).toContainText("first message");
     await expect(actionStatus(window, /^Sending/)).toHaveCount(0);
+
+    await harness.electronApp.evaluate(async () => {
+      const hooks = globalThis as {
+        __completePendingTestSend?: () => void;
+        __lastTestSubmission?: Promise<unknown>;
+      };
+      hooks.__completePendingTestSend?.();
+      await hooks.__lastTestSubmission;
+    });
+    // Main's answer reaches the renderer before this ping's answer; two frames let React commit.
+    await ping(window);
+    await window.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
     await expect(composer).toHaveValue("second message");
   } finally {
     await harness.close();
@@ -195,11 +228,21 @@ test("a send stops being pending once the thread runs, and a double click does n
     await composer.fill("a message to an idle thread");
     await sendButton(window).click();
     await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
+    await expect(actionStatus(window, /^Sending/)).toBeVisible();
     await releaseMainIpc(harness, desktopIpc.submitComposer);
 
     await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
     await expect(sendButton(window)).not.toHaveAttribute("aria-busy", "true");
     await expect(actionStatus(window, /^Sending/)).toHaveCount(0);
+
+    // The first send is still unanswered: without the early release this follow-up is skipped.
+    // Hold it too: main's answer would refresh the thread from the real catalog, which is idle.
+    await hold(harness, desktopIpc.submitComposer);
+    await composer.fill("follow up while running");
+    await composer.press("Enter");
+    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 2);
+    await expect(composer).toHaveValue("");
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
 
     const box = await sendButton(window).boundingBox();
     if (!box) throw new Error("The send button has no box");
@@ -291,10 +334,14 @@ test("a send that fails after the thread showed running still shows its error", 
   const { harness, window } = await launchThread("composer-late-failure");
   try {
     await installControlledDriver(harness, window);
+    await hold(harness, desktopIpc.submitComposer);
     const composer = window.getByTestId("composer");
 
     await composer.fill("late failure text");
     await sendButton(window).click();
+    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
+    await expect(actionStatus(window, /^Sending/)).toBeVisible();
+    await releaseMainIpc(harness, desktopIpc.submitComposer);
     await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
     await expect(actionStatus(window, /^Sending/)).toHaveCount(0);
 
