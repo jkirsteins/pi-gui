@@ -79,6 +79,8 @@ Sections are joined with a blank line, and the text ends with one newline, like 
 
 `apps/desktop/scripts/lag-probe/compare-cli.ts`, package script `"lag-compare": "jiti scripts/lag-probe/compare-cli.ts"`. It follows `report-cli.ts`: drop `--` arguments, read `--out <file>`, reject other options. It needs exactly two inputs. Otherwise it fails with `Usage: lag-compare <before> <after> [--out <file>]`. Each input becomes `{ name: basename(resolve(input)), runs: await loadRuns([input]) }`. Errors print `lag-compare: <message>` to standard error and set exit code 1.
 
+`pnpm run` prints a banner with the script name and command to standard output before the script runs. So the stdout form of the command is `pnpm --silent --dir apps/desktop run lag-compare -- <before> <after>`. The README shows both this form and `--out`. Review fix round 1 (finding B1) records this.
+
 ### Fixtures and expected output
 
 - Before: the existing `apps/desktop/tests/fixtures/lag-probe/runs` (3 runs, label `fixture`, commit `abc1234`, calm, no interactions). It is not changed.
@@ -86,6 +88,7 @@ Sections are joined with a blank line, and the text ends with one newline, like 
   - main block, delay 150: `state.push` 140, untagged 10
   - main block, delay 100: `ipc:pi-gui:get-turn-changes` 90, untagged 10
   - renderer block, delay 100: `render:timeline` 80, untagged 20
+  - 20 renderer blocks of `render:sidebar` with untagged 0: 19 with delay 60 and one with delay 100. With 20 blocks, p95 (60) differs from max (100). With fewer than 20 blocks, p95 always equals max (review fix round 1, finding B2).
   - interactions `keydown` on `composer` with durations 120 and 140
   - an `end` record
 - Noisy: new `apps/desktop/tests/fixtures/lag-compare/noisy/run-1/`, a copy of the after recording with a `workload.json` whose `label` is `noisy` and `loadSample` is `{ "busy": true, "otherCpuPct": 90 }`.
@@ -101,11 +104,11 @@ Each value is the median of a side's runs.
 
 ## Totals
 
-| Measure             | Before | After | Change       |
-| ------------------- | ------ | ----- | ------------ |
-| Main blocked ms     | 600    | 250   | -350, -58.3% |
-| Renderer blocked ms | 200    | 100   | -100, -50.0% |
-| Slow interactions   | 0      | 2     | +2           |
+| Measure             | Before | After | Change         |
+| ------------------- | ------ | ----- | -------------- |
+| Main blocked ms     | 600    | 250   | -350, -58.3%   |
+| Renderer blocked ms | 200    | 1340  | +1140, +570.0% |
+| Slow interactions   | 0      | 2     | +2             |
 
 ## Main process
 
@@ -122,10 +125,11 @@ Untagged: 50 -> 20 ms (-30, -60.0%)
 
 Untagged: 40 -> 20 ms (-20, -50.0%)
 
-| Tag             | Status | Count      | Total ms                | p95 ms                  | Max ms                  |
-| --------------- | ------ | ---------- | ----------------------- | ----------------------- | ----------------------- |
-| render:timeline |        | 1 -> 1 (0) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) |
-| (untagged)      |        | 1 -> 1 (0) | 40 -> 20 (-20, -50.0%)  | 40 -> 20 (-20, -50.0%)  | 40 -> 20 (-20, -50.0%)  |
+| Tag             | Status | Count         | Total ms                | p95 ms                  | Max ms                  |
+| --------------- | ------ | ------------- | ----------------------- | ----------------------- | ----------------------- |
+| render:sidebar  | new    | 0 -> 20 (+20) | 0 -> 1240 (+1240)       | 0 -> 60 (+60)           | 0 -> 100 (+100)         |
+| render:timeline |        | 1 -> 1 (0)    | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) |
+| (untagged)      |        | 1 -> 1 (0)    | 40 -> 20 (-20, -50.0%)  | 40 -> 20 (-20, -50.0%)  | 40 -> 20 (-20, -50.0%)  |
 
 ## Slow interactions
 
@@ -134,13 +138,14 @@ Untagged: 40 -> 20 ms (-20, -50.0%)
 | keydown on composer | new    | 0 -> 2 (+2) | 0 -> 130 (+130) |
 ```
 
-The before values come from spike B. The two list lines are one block, so the blank line comes after them.
+The before values come from spike B. Spike D checked the after values of the `render:sidebar` rows. The two list lines are one block, so the blank line comes after them.
 
 ## Spikes
 
 - **A. Reuse works.** A copy of `lag-report.ts` in `/tmp/lagcmp-spike` with `analyze`, `median` and `medianSources` exported, run with the repository's `jiti`. `loadRuns(["tests/fixtures/lag-probe/runs"])` gives 3 runs (`run-1`, `run-2`, `run-3`) and `loadRuns(["tests/fixtures/lag-probe/runs/run-1"])` gives 1 run. The median main total is 600 for the 3 runs. Workload label `fixture`, commit `abc1234`, no run noisy.
 - **B. Before values.** Main median sources: `state.push` blocks 1, total 280, p95 280, max 280; `session-event:assistantDelta` 1, 270, 270, 270; `(untagged)` 2, 50, 30, 30. Renderer median total 200, `render:timeline` 1, 160, 160, 160, `(untagged)` 1, 40, 40, 40. No interactions in any run.
 - **C. Test command.** After `pnpm install --frozen-lockfile`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts -g "several runs get per-run rows and medians|the report command writes a file"` passed 2 tests in 1.2 s from the repository root. A `-g` that matches no test exits 1, so a scenario command fails until its test exists.
+- **D. Review fix round 1.** `pnpm --dir apps/desktop run lag-compare -- <runs> <after>` prints 4 pnpm lines (blank, `> @pi-gui/desktop@1.0.1 lag-compare ...`, `> jiti ...`, blank) before `# pi-gui lag comparison`. With `pnpm --silent` the output equals `compare.expected.md` with no diff. With `--silent` and one input, it exits 1 and standard error has only `lag-compare: Usage: ...`. A scratch copy of the after fixture with the 20 `render:sidebar` blocks, rendered with the current `renderLagCompare`, differs from the old expected file in exactly two lines: `| Renderer blocked ms | 200 | 1340 | +1140, +570.0% |` and the new row `| render:sidebar | new | 0 -> 20 (+20) | 0 -> 1240 (+1240) | 0 -> 60 (+60) | 0 -> 100 (+100) |`, first in the renderer table.
 - Percentages in the fixture avoid exact halves at one decimal (such as -43.75), because `formatPct` rounds halves toward positive infinity.
 
 ## Risks / Trade-offs

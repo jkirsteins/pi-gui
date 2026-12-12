@@ -32,6 +32,12 @@ function change(before: number, after: number): string {
 const cell = (before: number, after: number) =>
   `${formatNumber(before)} -> ${formatNumber(after)} (${change(before, after)})`;
 
+const tableText = (text: string) =>
+  text
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/\r\n|\r|\n/g, " ");
+
 const status = (inBefore: boolean, inAfter: boolean) =>
   !inBefore ? "new" : !inAfter ? "gone" : "";
 
@@ -81,7 +87,7 @@ function tagSection(
             const b = before.get(tag) ?? NO_STATS;
             const a = after.get(tag) ?? NO_STATS;
             return [
-              tag,
+              tableText(tag),
               status(before.has(tag), after.has(tag)),
               cell(b.blocks, a.blocks),
               cell(b.total, a.total),
@@ -111,7 +117,7 @@ function interactionSection(
     const b = before.get(key) ?? none;
     const a = after.get(key) ?? none;
     return [
-      key,
+      tableText(key),
       status(before.has(key), after.has(key)),
       cell(b.count, a.count),
       cell(b.p50, a.p50),

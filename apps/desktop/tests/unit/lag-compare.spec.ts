@@ -12,15 +12,13 @@ const afterDir = join(fixtures, "lag-compare/after");
 const noisyDir = join(fixtures, "lag-compare/noisy");
 const expectedPath = join(fixtures, "lag-compare/compare.expected.md");
 const desktopDir = resolve(__dirname, "../..");
-const jiti = resolve(desktopDir, "../../node_modules/.bin/jiti");
 
 async function side(name: string, dir: string): Promise<CompareSide> {
   return { name, runs: await loadRuns([dir]) };
 }
 
 function compareCli(...args: string[]) {
-  return spawnSync(jiti, ["scripts/lag-probe/compare-cli.ts", ...args], {
-    cwd: desktopDir,
+  return spawnSync("pnpm", ["--silent", "--dir", desktopDir, "run", "lag-compare", "--", ...args], {
     encoding: "utf8",
   });
 }
@@ -35,6 +33,7 @@ test.describe("lag compare", () => {
       "Untagged: 50 -> 20 ms (-30, -60.0%)",
       "| state.push |  | 1 -> 1 (0) | 280 -> 140 (-140, -50.0%) | 280 -> 140 (-140, -50.0%) | 280 -> 140 (-140, -50.0%) |",
       "| ipc:pi-gui:get-turn-changes | new | 0 -> 1 (+1) | 0 -> 90 (+90) | 0 -> 90 (+90) | 0 -> 90 (+90) |",
+      "| render:sidebar | new | 0 -> 20 (+20) | 0 -> 1240 (+1240) | 0 -> 60 (+60) | 0 -> 100 (+100) |",
       "| render:timeline |  | 1 -> 1 (0) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) |",
       "| keydown on composer | new | 0 -> 2 (+2) | 0 -> 130 (+130) |",
     ]) {
@@ -42,6 +41,42 @@ test.describe("lag compare", () => {
     }
     const gone = lines.find((line) => line.startsWith("| session-event:assistantDelta |"));
     expect(gone?.split(" | ")[1]).toBe("gone");
+  });
+
+  test("a tag with a pipe stays in its table cell", async () => {
+    const after = await side("after", afterDir);
+    const rename: Record<string, string> = {
+      "state.push": "A|B",
+      "ipc:pi-gui:get-turn-changes": "C\\|D",
+    };
+    const piped: CompareSide = {
+      name: "piped",
+      runs: after.runs.map((run) => ({
+        ...run,
+        records: run.records.map((record) => {
+          if (record.type === "block" && record.process === "main") {
+            return {
+              ...record,
+              sections: record.sections.map(
+                ([tag, ms]) => [rename[tag] ?? tag, ms] as [string, number],
+              ),
+            };
+          }
+          if (record.type === "interaction") return { ...record, target: "x|y" };
+          return record;
+        }),
+      })),
+    };
+    const lines = renderLagCompare(after, piped).split("\n");
+    const expected: [string, number][] = [
+      ["| A\\|B | new | 0 -> 1 (+1) | 0 -> 140 (+140) | 0 -> 140 (+140) | 0 -> 140 (+140) |", 6],
+      ["| C\\\\\\|D | new | 0 -> 1 (+1) | 0 -> 90 (+90) | 0 -> 90 (+90) | 0 -> 90 (+90) |", 6],
+      ["| keydown on x\\|y | new | 0 -> 2 (+2) | 0 -> 130 (+130) |", 4],
+    ];
+    for (const [line, cells] of expected) {
+      expect(lines).toContain(line);
+      expect(line.match(/(?:\\.|[^|\\])+/g)).toHaveLength(cells);
+    }
   });
 
   test("a noisy side makes the comparison unreliable", async () => {

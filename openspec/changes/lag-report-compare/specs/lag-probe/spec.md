@@ -2,11 +2,11 @@
 
 ### Requirement: A compare command reads a before and an after input
 
-`pnpm --dir apps/desktop run lag-compare -- <before> <after> [--out <file>]` SHALL accept two inputs. Each input is a workload output folder, a run folder or a recording file. The command SHALL write the markdown comparison to `--out` or to standard output. With any other number of inputs it SHALL exit non-zero and print its usage to standard error.
+`pnpm --silent --dir apps/desktop run lag-compare -- <before> <after> [--out <file>]` SHALL accept two inputs. Each input is a workload output folder, a run folder or a recording file. The command SHALL write the markdown comparison to `--out`, or else to standard output with nothing else on standard output. With any other number of inputs it SHALL exit non-zero and print its usage to standard error.
 
 #### Scenario: The compare command writes markdown and rejects a wrong number of inputs
 
-- **WHEN** the command is run with `apps/desktop/tests/fixtures/lag-probe/runs` and `apps/desktop/tests/fixtures/lag-compare/after`
+- **WHEN** the command `pnpm --silent --dir apps/desktop run lag-compare --` is run with `apps/desktop/tests/fixtures/lag-probe/runs` and `apps/desktop/tests/fixtures/lag-compare/after`
 - **THEN** it exits 0 and its standard output equals `apps/desktop/tests/fixtures/lag-compare/compare.expected.md`
 - **AND** run again with `--out` to a temporary file, it exits 0 and the file equals the same expected file
 - **AND** run with only the first input, and run with three inputs, it exits non-zero each time and its error output contains `Usage: lag-compare <before> <after> [--out <file>]`
@@ -20,7 +20,7 @@ For main and the renderer, the comparison SHALL give each tag's count, total, p9
 
 - **WHEN** the comparison is rendered with before = the three runs in `apps/desktop/tests/fixtures/lag-probe/runs` (named `runs`) and after = the one run in `apps/desktop/tests/fixtures/lag-compare/after` (named `after`)
 - **THEN** the output equals `apps/desktop/tests/fixtures/lag-compare/compare.expected.md`
-- **AND** the output contains the lines `| Main blocked ms | 600 | 250 | -350, -58.3% |`, `Untagged: 50 -> 20 ms (-30, -60.0%)`, `| state.push |  | 1 -> 1 (0) | 280 -> 140 (-140, -50.0%) | 280 -> 140 (-140, -50.0%) | 280 -> 140 (-140, -50.0%) |`, `| ipc:pi-gui:get-turn-changes | new | 0 -> 1 (+1) | 0 -> 90 (+90) | 0 -> 90 (+90) | 0 -> 90 (+90) |`, `| render:timeline |  | 1 -> 1 (0) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) |` and `| keydown on composer | new | 0 -> 2 (+2) | 0 -> 130 (+130) |`
+- **AND** the output contains the lines `| Main blocked ms | 600 | 250 | -350, -58.3% |`, `Untagged: 50 -> 20 ms (-30, -60.0%)`, `| state.push |  | 1 -> 1 (0) | 280 -> 140 (-140, -50.0%) | 280 -> 140 (-140, -50.0%) | 280 -> 140 (-140, -50.0%) |`, `| ipc:pi-gui:get-turn-changes | new | 0 -> 1 (+1) | 0 -> 90 (+90) | 0 -> 90 (+90) | 0 -> 90 (+90) |`, `| render:sidebar | new | 0 -> 20 (+20) | 0 -> 1240 (+1240) | 0 -> 60 (+60) | 0 -> 100 (+100) |`, `| render:timeline |  | 1 -> 1 (0) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) |` and `| keydown on composer | new | 0 -> 2 (+2) | 0 -> 130 (+130) |`
 - **AND** the row of `session-event:assistantDelta` has the status `gone`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-compare.spec.ts -g "the comparison gives per-tag deltas for main and the renderer"`
 

@@ -10,7 +10,7 @@ Each value is the median of a side's runs.
 | Measure | Before | After | Change |
 | --- | --- | --- | --- |
 | Main blocked ms | 600 | 250 | -350, -58.3% |
-| Renderer blocked ms | 200 | 100 | -100, -50.0% |
+| Renderer blocked ms | 200 | 1340 | +1140, +570.0% |
 | Slow interactions | 0 | 2 | +2 |
 
 ## Main process
@@ -30,6 +30,7 @@ Untagged: 40 -> 20 ms (-20, -50.0%)
 
 | Tag | Status | Count | Total ms | p95 ms | Max ms |
 | --- | --- | --- | --- | --- | --- |
+| render:sidebar | new | 0 -> 20 (+20) | 0 -> 1240 (+1240) | 0 -> 60 (+60) | 0 -> 100 (+100) |
 | render:timeline |  | 1 -> 1 (0) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) | 160 -> 80 (-80, -50.0%) |
 | (untagged) |  | 1 -> 1 (0) | 40 -> 20 (-20, -50.0%) | 40 -> 20 (-20, -50.0%) | 40 -> 20 (-20, -50.0%) |
 
