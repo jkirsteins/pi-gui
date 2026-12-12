@@ -19,7 +19,7 @@ import {
 } from "../../../contracts/workflow-order";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../../../plugins/lifecycle/src/approval-title";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import { hostUiResponseKey } from "../../app/actions/action-keys";
+import { DESIGN_APPROVAL_ORIGIN, hostUiResponseKey } from "../../app/actions/action-keys";
 import {
   ActionErrorAlert,
   ActionPendingIndicator,
@@ -28,6 +28,7 @@ import {
 import {
   logUnexpectedActionError,
   useActionStatuses,
+  useActiveActionKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
 import { MessageMarkdown } from "../conversation/message-markdown";
@@ -232,11 +233,24 @@ function WorkflowBoard({
   const approvals = designApprovals(workflow, sessionExtensionUiBySession);
   const approvalKey = (a: DesignApproval) =>
     hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId);
-  // The cards leave `approvals` while their answers are pending; keep the submitted ones to show them.
-  const [submitted, setSubmitted] = useState<readonly DesignApproval[]>([]);
-  const approvalStatuses = useActionStatuses([
-    ...new Set([...approvals, ...submitted].map(approvalKey)),
-  ]);
+  // The cards leave `approvals` while their answers are pending; the tracker still holds those
+  // answers, so the panel also watches this workflow's leads' approval keys that carry the origin.
+  const listedKeys = new Set(approvals.map(approvalKey));
+  const leadPrefixes = workflow.nodes.flatMap((node) =>
+    node.lead ? [hostUiResponseKey(node.lead.workspaceId, node.lead.sessionId, "")] : [],
+  );
+  const activeKeys = useActiveActionKeys();
+  const watchedKeys = [
+    ...new Set([
+      ...listedKeys,
+      ...[...activeKeys].filter((key) => leadPrefixes.some((prefix) => key.startsWith(prefix))),
+    ]),
+  ];
+  const approvalStatuses = useActionStatuses(watchedKeys).filter(
+    (status) =>
+      status.phase !== "idle" &&
+      (listedKeys.has(status.key) || status.origin === DESIGN_APPROVAL_ORIGIN),
+  );
   const approving = isActionBusy(approvalStatuses);
   const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [hoveredTask, setHoveredTask] = useState<string | null>(null);
@@ -422,10 +436,7 @@ function WorkflowBoard({
               className="button button--primary"
               disabled={approving}
               aria-busy={approving || undefined}
-              onClick={() => {
-                setSubmitted(approvals);
-                onApproveDesigns(approvals);
-              }}
+              onClick={() => onApproveDesigns(approvals)}
             >
               Approve {approvals.length} {approvals.length === 1 ? "design" : "designs"}
             </button>
@@ -468,6 +479,7 @@ export function WorkflowPane({
           void runStateAction({
             key: hostUiResponseKey(lead.workspaceId, lead.sessionId, requestId),
             label: "Approving...",
+            origin: DESIGN_APPROVAL_ORIGIN,
             run: () =>
               api.respondToHostUiRequest(lead.workspaceId, lead.sessionId, {
                 requestId,

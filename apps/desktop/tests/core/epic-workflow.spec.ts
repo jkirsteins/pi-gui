@@ -564,6 +564,19 @@ test("held design approvals show progress at once and a failure shows under the 
       await expect.poll(() => dialogCount(taskId)).toBe(0);
     expect(await readMainIpcReplies(s.harness, desktopIpc.respondToHostUiRequest)).toBe(2);
     await expect(designs.getByRole("status", { name: "Approving..." }).first()).toBeVisible();
+
+    // Leaving the thread unmounts the board; coming back must show the answers still held.
+    await row(s.window, "TASK-1.4").click();
+    await expect(s.window.getByTestId("workflow-board")).toHaveCount(0);
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    await expect(s.window.getByTestId("workflow-board")).toBeVisible();
+    expect(await readMainIpcReplies(s.harness, desktopIpc.respondToHostUiRequest)).toBe(2);
+    await expect(
+      s.window
+        .getByTestId("workflow-designs")
+        .getByRole("status", { name: "Approving..." })
+        .first(),
+    ).toBeVisible();
     await releaseMainIpc(s.harness, desktopIpc.respondToHostUiRequest);
     await expect(s.window.getByTestId("workflow-designs")).toHaveCount(0);
   } finally {

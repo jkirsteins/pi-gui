@@ -21,6 +21,7 @@ export const TURN_SLOT_SETTINGS_KEY = "turn-slot-settings";
 export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
 export const THREAD_GROUPING_KEY = "thread-grouping";
 export const PICK_WORKSPACE_KEY = "pick-workspace";
+export const DESIGN_APPROVAL_ORIGIN = "design-approval";
 export const SIDEBAR_REORDER_KEY = "sidebar-reorder";
 export const forkThreadKey = (workspaceId: string, sessionId: string) =>
   `fork-thread:${workspaceId}:${sessionId}`;
