@@ -111,6 +111,8 @@ export interface LagSummaryRecord extends RecordBase {
   readonly sectionCalls: number;
   /** This process's own measured cost of one section call. */
   readonly sectionCostNs?: number;
+  /** Garbage collection pauses in this interval (ms); absent when none was seen. */
+  readonly gc?: { readonly count: number; readonly total: number; readonly max: number };
 }
 
 export interface LagLoadRecord extends RecordBase, LagLoadSample {

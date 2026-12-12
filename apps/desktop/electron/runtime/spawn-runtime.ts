@@ -1,5 +1,6 @@
 import { utilityProcess } from "electron";
 import type { RuntimeProcessHandle } from "@pi-gui/pi-sdk-driver/process";
+import { section } from "../diagnostics/lag-probe-active";
 import { PROCESS_ROLE_ENV, RUNTIME_CONFIG_ENV, type RuntimeStaticConfig } from "./runtime-config";
 
 /** Forwards a stream to the app's own output, one marked line at a time. */
@@ -46,7 +47,11 @@ export function createRuntimeSpawner(options: {
       },
       postMessage: (message) => child.postMessage(message),
       onMessage: (handler) => {
-        child.on("message", handler);
+        child.on("message", (message) =>
+          section(`runtime.receive:${(message as { kind?: string })?.kind ?? "unknown"}`, () =>
+            handler(message),
+          ),
+        );
       },
       onExit: (handler) => {
         child.on("exit", (code) => handler({ code, signal: null }));
