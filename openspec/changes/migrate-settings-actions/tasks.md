@@ -147,3 +147,5 @@ Findings are in `.pi/task/review-log.md`, second pass on PR #102 at 887f82a4. Th
 - [x] R2.5 Commit the spec edits and this section together with the fixes. Run `openspec validate migrate-settings-actions --strict`, `pnpm check`, and every Verified-by command of the change. Push.
 
 Refuted: none.
+
+Follow-up to R2.1: `multi-window.spec.ts` moves to the second runner call and runs only its 2 tests that open these screens ("a view switch in one window leaves the other window's view" and R2.3's "a late shell answer does not replace a newer saved value"). Its test "projects sender state emissions from the in-flight selection" fails on 1e41c462, 66889620 and the merge base 2f5136e1 on the implementer's machine, and it does not open these screens. The first runner call now runs 40 files in full. The second runner call's `-g` selects exactly 12 tests in 4 files (`playwright test --list`).
