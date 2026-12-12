@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import {
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
+  replaceToolLaunchers,
   seedAgentDir,
   startThreadFromSurface,
   waitForWorkspaceByPath,
@@ -63,7 +64,7 @@ export default function scriptedProvider(pi) {
 }
 `;
 
-async function launchUnsetProject() {
+async function launchUnsetProject(envOverrides?: Record<string, string>) {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const repo = await makeGitWorkspace("lifecycle-setup-offer");
@@ -88,6 +89,7 @@ async function launchUnsetProject() {
     initialWorkspaces: [worktree],
     scrubProviderEnv: true,
     testMode: "background",
+    ...(envOverrides ? { envOverrides } : {}),
   });
   const window = await harness.firstWindow();
   await waitForWorkspaceByPath(window, worktree);
@@ -139,6 +141,39 @@ test("stop closes the setup card without setting up or declining", async () => {
     await expect(window.locator(".timeline-item--assistant")).toHaveCount(0);
     expect(await head()).toBe(primaryHead);
     expect(await declined()).toBe("");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("setup from the card runs the bundled openspec", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const standIns = join(userDataDir, "stand-ins");
+  const log = join(userDataDir, "stand-in.log");
+  await mkdir(standIns, { recursive: true });
+  const standIn = `#!/bin/sh\necho "$@" >> '${log}'\nexit 1\n`;
+  await writeFile(join(standIns, "openspec"), standIn);
+  await chmod(join(standIns, "openspec"), 0o755);
+  const { harness, card, repo, primaryHead, head } = await launchUnsetProject({
+    PATH: [standIns, process.env.PATH ?? ""].join(delimiter),
+    PI_APP_TEST_EXACT_PATH: "1",
+    PI_APP_TEST_BUNDLED_TOOLS: "1",
+  });
+  try {
+    await replaceToolLaunchers(harness, { openspec: standIn });
+    await card.locator(".question-card__option", { hasText: SETUP_OPTION }).click();
+    await expect.poll(head, { timeout: 60_000 }).not.toBe(primaryHead);
+    const added = (
+      await run("git", ["diff", "--name-status", `${primaryHead}..HEAD`], { cwd: repo })
+    ).stdout;
+    expect(added).toContain("A\topenspec/config.yaml");
+    expect(
+      (
+        await run("git", ["rev-list", "--count", `${primaryHead}..HEAD`], { cwd: repo })
+      ).stdout.trim(),
+    ).toBe("1");
+    expect(await readFile(log, "utf8").catch(() => "")).toBe("");
   } finally {
     await harness.close();
   }
