@@ -9,6 +9,13 @@ import {
   type WorkspaceRecord,
 } from "../../../../contracts/desktop-state";
 import { applySnapshotIfNewer } from "../../../app/desktop-app-state";
+import { forkThreadKey } from "../../../app/actions/action-keys";
+import {
+  dismissAction,
+  logUnexpectedActionError,
+  useActionStatuses,
+  type RunStateAction,
+} from "../../../app/actions/use-desktop-actions";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import { resolveRepoWorkspaceId } from "../../../../contracts/workspace-roots";
 
@@ -22,15 +29,15 @@ interface TreeModalState {
 
 interface ForkModalState {
   readonly open: boolean;
-  readonly submitting: boolean;
   readonly sourceMessageIndex: number;
   readonly messagePreview?: string;
-  readonly error?: string;
+  readonly forkSource?: { readonly workspaceId: string; readonly sessionId: string };
 }
 
 interface UseTreeForkModalsParams {
   readonly api: PiDesktopApi | undefined;
   readonly snapshot: DesktopAppState | null;
+  readonly runStateAction: RunStateAction;
   readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
   readonly selectedWorkspace: WorkspaceRecord | undefined;
   readonly selectedSession: SessionRecord | undefined;
@@ -45,6 +52,7 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
   const {
     api,
     snapshot,
+    runStateAction,
     setSnapshot,
     selectedWorkspace,
     selectedSession,
@@ -62,9 +70,14 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
   });
   const [forkModalState, setForkModalState] = useState<ForkModalState>({
     open: false,
-    submitting: false,
     sourceMessageIndex: -1,
   });
+  const forkKey = forkModalState.forkSource
+    ? forkThreadKey(forkModalState.forkSource.workspaceId, forkModalState.forkSource.sessionId)
+    : "";
+  const [forkStatus] = useActionStatuses(forkKey ? [forkKey] : []);
+  const forkSubmitting = forkStatus?.phase === "pending";
+  const forkError = forkStatus?.phase === "failed" ? forkStatus.error : undefined;
 
   const closeTreeModal = useCallback(() => {
     setTreeModalState((current) =>
@@ -157,16 +170,14 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
   );
 
   const closeForkModal = useCallback(() => {
-    setForkModalState((current) =>
-      current.submitting
-        ? current
-        : {
-            open: false,
-            submitting: false,
-            sourceMessageIndex: -1,
-          },
-    );
-  }, []);
+    if (forkSubmitting) {
+      return;
+    }
+    if (forkKey) {
+      dismissAction(forkKey);
+    }
+    setForkModalState({ open: false, sourceMessageIndex: -1 });
+  }, [forkKey, forkSubmitting]);
 
   const openForkModal = useCallback(
     (sourceMessageIndex: number, preview?: string) => {
@@ -174,10 +185,11 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
         return;
       }
       const trimmed = preview?.trim();
+      dismissAction(forkThreadKey(selectedWorkspace.id, selectedSession.id));
       setForkModalState({
         open: true,
-        submitting: false,
         sourceMessageIndex,
+        forkSource: { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id },
         messagePreview: trimmed ? trimmed.slice(0, 280) : undefined,
       });
     },
@@ -201,33 +213,26 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
         sourceMessageIndex: forkModalState.sourceMessageIndex,
         position: "after",
       };
-      setForkModalState((current) => ({ ...current, submitting: true, error: undefined }));
-      void api
-        .forkThread(input)
-        .then((state) => {
-          applySnapshotIfNewer(setSnapshot, state);
-          setForkModalState({
-            open: false,
-            submitting: false,
-            sourceMessageIndex: -1,
-          });
+      void runStateAction({
+        key: forkKey,
+        label: "Forking...",
+        run: () => api.forkThread(input),
+      })
+        .then((outcome) => {
+          if (outcome.kind !== "succeeded") return;
+          setForkModalState({ open: false, sourceMessageIndex: -1 });
           focusComposer();
         })
-        .catch((error) => {
-          setForkModalState((current) => ({
-            ...current,
-            submitting: false,
-            error: error instanceof Error ? error.message : String(error),
-          }));
-        });
+        .catch(logUnexpectedActionError);
     },
     [
       api,
+      forkKey,
       forkModalState.sourceMessageIndex,
+      runStateAction,
       selectedSession,
       selectedWorkspace,
       snapshot,
-      setSnapshot,
       focusComposer,
     ],
   );
@@ -250,6 +255,8 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
     closeTreeModal,
     openTreeModal,
     navigateTreeSelection,
+    forkSubmitting,
+    forkError,
     closeForkModal,
     openForkModal,
     handleForkSubmit,

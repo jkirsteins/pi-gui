@@ -490,6 +490,8 @@ export default function App() {
   const {
     treeModalState,
     forkModalState,
+    forkSubmitting,
+    forkError,
     closeTreeModal,
     openTreeModal,
     navigateTreeSelection,
@@ -500,6 +502,7 @@ export default function App() {
   } = useTreeForkModals({
     api,
     snapshot,
+    runStateAction,
     setSnapshot,
     selectedWorkspace,
     selectedSession,
@@ -1248,8 +1251,8 @@ export default function App() {
               ) : null}
               {forkModalState.open ? (
                 <ForkModal
-                  error={forkModalState.error}
-                  submitting={forkModalState.submitting}
+                  error={forkError}
+                  submitting={forkSubmitting}
                   messagePreview={forkModalState.messagePreview}
                   canUseWorktree={canUseWorktree}
                   onClose={closeForkModal}
