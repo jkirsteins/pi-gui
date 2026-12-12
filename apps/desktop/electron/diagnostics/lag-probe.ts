@@ -48,17 +48,26 @@ function createCpuReader(): LagProbeCpu {
   };
 }
 
+export function isAppTestMode(env: NodeJS.ProcessEnv): boolean {
+  return env.PI_APP_TEST_MODE === "foreground" || env.PI_APP_TEST_MODE === "background";
+}
+
 function testIntervalMs(): number | undefined {
-  if (!process.env.PI_APP_TEST_MODE) return undefined;
+  if (!isAppTestMode(process.env)) return undefined;
   const value = Number(process.env.PI_APP_TEST_LAG_PROBE_INTERVAL_MS);
   return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
+export function startupBlockMs(env: NodeJS.ProcessEnv): number {
+  if (!isAppTestMode(env)) return 0;
+  const ms = Number(env.PI_APP_TEST_STARTUP_BLOCK_MS);
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
+
 /** Test mode only: busy-waits PI_APP_TEST_STARTUP_BLOCK_MS so a core test gets a startup block. */
 export function blockStartupForTest(): void {
-  if (!process.env.PI_APP_TEST_MODE) return;
-  const ms = Number(process.env.PI_APP_TEST_STARTUP_BLOCK_MS);
-  if (!Number.isFinite(ms) || ms <= 0) return;
+  const ms = startupBlockMs(process.env);
+  if (ms === 0) return;
   const end = performance.now() + ms;
   while (performance.now() < end) {
     // Hold main inside the startup section.

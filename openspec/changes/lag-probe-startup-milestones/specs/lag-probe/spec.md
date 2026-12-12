@@ -18,7 +18,7 @@ When the probe is on, the `start` record SHALL carry `processStartAt`, the OS st
 - **AND** the recording has exactly one `milestone` record each for `app-ready`, `store-ready`, `window-created`, `window-shown`, `first-paint`, `first-state` and `first-transcript`
 - **AND** each has a `sinceProcessStart` of at least 0 that differs from its `at` minus `processStartAt` by at most 0.01 ms
 - **AND** `app-ready`, `store-ready`, `window-created` and `window-shown` are in this order by time
-- **AND** `first-paint`, `first-state` and `first-transcript` carry a window id
+- **AND** `first-paint`, `first-state` and `first-transcript` carry as window id the `webContents.id` of the one app window, read in the main process
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts -g "startup milestones are recorded from process start"`
 
 ### Requirement: Synchronous startup steps are timed
@@ -38,8 +38,9 @@ When the start record has `processStartAt`, the single-recording report SHALL ha
 
 #### Scenario: The report lists startup milestones and the blocks before the window was shown
 
-- **WHEN** the report is made from the fixture recording `apps/desktop/tests/fixtures/lag-probe/startup.jsonl`, whose start record has `processStartAt` P, whose milestones are `app-ready` 3500, `store-ready` 4200, `window-created` 4300, `window-shown` 4800, `first-paint` 4900 and `first-state` 5000 ms after P, and whose blocks are a main block at P + 4400 with delay 300 (`startup.store` 250, untagged 50), a renderer block at P + 4750 with delay 120 (`render:app` 100, untagged 20) and a main block at P + 6000 with delay 200 (`state.refresh` 150, untagged 50)
+- **WHEN** the report is made from the fixture recording `apps/desktop/tests/fixtures/lag-probe/startup.jsonl`, whose start record has `processStartAt` P, whose milestones are `app-ready` 3500, `store-ready` 4200, `window-created` 4300, `window-shown` 4800, `first-paint` 4900 and `first-state` 5000 ms after P, and whose blocks are a main block at P + 4400 with delay 300 (`startup.store` 250, untagged 50), a renderer block at P + 4850 with delay 220 (`render:app` 200, untagged 20), which starts before the window was shown and ends after it, and a main block at P + 6000 with delay 200 (`state.refresh` 150, untagged 50)
 - **THEN** the report's Startup section equals the expected text in the test: rows App ready 3500, Store ready 4200, Window created 4300, Window shown 4800, First renderer paint 4900, First state in renderer 5000, First transcript in renderer `-`
-- **AND** its blocks table has exactly the rows `main | 4100 | 300 | startup.store 250, (untagged) 50` and `renderer | 4630 | 120 | render:app 100, (untagged) 20`
+- **AND** its blocks table has exactly the rows `main | 4100 | 300 | startup.store 250, (untagged) 50` and `renderer | 4630 | 220 | render:app 200, (untagged) 20`
+- **AND** the report has `## Recording`, then `## Startup`, then `## Machine load`, in this order
 - **AND** the report made from `apps/desktop/tests/fixtures/lag-probe/session.jsonl` has no `## Startup` heading
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts -g "the report lists startup milestones and the blocks before the window was shown"`

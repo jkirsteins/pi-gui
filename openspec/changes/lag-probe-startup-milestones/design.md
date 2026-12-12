@@ -86,11 +86,20 @@ In `lag-probe.ts`:
 - New export, next to `testIntervalMs()`:
 
 ```ts
+export function isAppTestMode(env: NodeJS.ProcessEnv): boolean {
+  return env.PI_APP_TEST_MODE === "foreground" || env.PI_APP_TEST_MODE === "background";
+}
+
+export function startupBlockMs(env: NodeJS.ProcessEnv): number {
+  if (!isAppTestMode(env)) return 0;
+  const ms = Number(env.PI_APP_TEST_STARTUP_BLOCK_MS);
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
+
 /** Test mode only: busy-waits PI_APP_TEST_STARTUP_BLOCK_MS so a core test gets a startup block. */
 export function blockStartupForTest(): void {
-  if (!process.env.PI_APP_TEST_MODE) return;
-  const ms = Number(process.env.PI_APP_TEST_STARTUP_BLOCK_MS);
-  if (!Number.isFinite(ms) || ms <= 0) return;
+  const ms = startupBlockMs(process.env);
+  if (ms === 0) return;
   const end = performance.now() + ms;
   while (performance.now() < end) {
     // Hold main inside the startup section.
@@ -172,10 +181,12 @@ Expected Startup section for the fixture `startup.jsonl` (the unit test compares
 | Process | Start ms | Delay ms | Sections |
 | --- | --- | --- | --- |
 | main | 4100 | 300 | startup.store 250, (untagged) 50 |
-| renderer | 4630 | 120 | render:app 100, (untagged) 20 |
+| renderer | 4630 | 220 | render:app 200, (untagged) 20 |
 ```
 
-The fixture uses `P = 1700000000000`. It has a full start record (copy the field set of `session.jsonl`'s start record, with `at` P + 3500 and `processStartAt` P), the six milestone records (`first-paint` and `first-state` with `windowId` 1), the three block records (the renderer one with `windowId` 1, `busy: false`, `focused: true`), one main summary and an `end` record. `session.jsonl` and `session.expected.md` stay unchanged.
+The renderer block ends at P + 4850, after `window-shown` at P + 4800. So a report that filters by block end (`at`) instead of block start (`at - delay`) leaves it out and fails the test.
+
+The fixture uses `P = 1700000000000`. It has a full start record (copy the field set of `session.jsonl`'s start record, with `at` P + 3500 and `processStartAt` P), the six milestone records (`first-paint` and `first-state` with `windowId` 1), the three block records (the renderer one at P + 4850 with delay 220, sections `render:app` 200, untagged 20, `windowId` 1, `busy: false`, `focused: true`), one main summary and an `end` record. `session.jsonl` and `session.expected.md` stay unchanged.
 
 ### Tests
 

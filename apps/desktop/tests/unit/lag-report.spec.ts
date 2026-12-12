@@ -54,10 +54,14 @@ test.describe("lag report", () => {
         "| Process | Start ms | Delay ms | Sections |",
         "| --- | --- | --- | --- |",
         "| main | 4100 | 300 | startup.store 250, (untagged) 50 |",
-        "| renderer | 4630 | 120 | render:app 100, (untagged) 20 |",
+        "| renderer | 4630 | 220 | render:app 200, (untagged) 20 |",
       ].join("\n"),
     );
-    expect(output.indexOf("## Recording")).toBeLessThan(from);
+    const recording = output.indexOf("\n## Recording\n");
+    const machineLoad = output.indexOf("\n## Machine load\n");
+    expect(recording).toBeGreaterThanOrEqual(0);
+    expect(from).toBeGreaterThan(recording);
+    expect(machineLoad).toBeGreaterThan(from);
     expect(await report(join(fixtures, "session.jsonl"))).not.toContain("## Startup");
   });
 

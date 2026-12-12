@@ -151,6 +151,10 @@ test.describe("lag probe in the app", () => {
           timeout: 30_000,
         })
         .toBe(names.length);
+      const windowIds = await harness.electronApp.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().map((window) => window.webContents.id),
+      );
+      expect(windowIds).toHaveLength(1);
       const records = await readRecordings(userDataDir);
       const start = ofType(records, "start")[0];
       if (!start) throw new Error("no start record");
@@ -173,7 +177,7 @@ test.describe("lag probe in the app", () => {
       expect(at("store-ready")).toBeLessThanOrEqual(at("window-created"));
       expect(at("window-created")).toBeLessThanOrEqual(at("window-shown"));
       for (const name of ["first-paint", "first-state", "first-transcript"] as const) {
-        expect(byName.get(name)?.windowId, name).toEqual(expect.any(Number));
+        expect(byName.get(name)?.windowId, name).toBe(windowIds[0]);
       }
     });
   });

@@ -23,6 +23,7 @@ import {
   recordingFileName,
   type LagRecord,
 } from "../../electron/diagnostics/lag-probe-format";
+import { startupBlockMs } from "../../electron/diagnostics/lag-probe";
 import { toolRefId } from "../../contracts/workbench";
 import { createRendererLagProbe } from "../../electron/diagnostics/lag-probe-renderer-core";
 
@@ -102,6 +103,24 @@ function lateTick(h: Harness, delayMs: number): void {
 }
 
 test.describe("lag probe core", () => {
+  test("the startup block hook runs only in the app's test modes", () => {
+    const block = "120";
+    expect(startupBlockMs({ PI_APP_TEST_STARTUP_BLOCK_MS: block })).toBe(0);
+    for (const mode of ["0", "1"]) {
+      expect(startupBlockMs({ PI_APP_TEST_MODE: mode, PI_APP_TEST_STARTUP_BLOCK_MS: block })).toBe(
+        0,
+      );
+    }
+    for (const mode of ["background", "foreground"]) {
+      expect(startupBlockMs({ PI_APP_TEST_MODE: mode, PI_APP_TEST_STARTUP_BLOCK_MS: block })).toBe(
+        120,
+      );
+    }
+    expect(
+      startupBlockMs({ PI_APP_TEST_MODE: "background", PI_APP_TEST_STARTUP_BLOCK_MS: "x" }),
+    ).toBe(0);
+  });
+
   test("milestones carry their offset from process start and are kept once per name", () => {
     const h = harness({}, 4000);
     h.clock.time = 4500;
