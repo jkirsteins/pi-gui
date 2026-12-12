@@ -1,10 +1,10 @@
 ---
 id: TASK-252
 title: 'Lag workload: option to load the user''s pi extensions and MCP servers'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-08T17:35:42Z'
-updated_date: '2026-12-12T18:37:01Z'
+updated_date: '2026-12-12T19:34:53Z'
 labels:
   - desktop
   - performance
@@ -46,3 +46,9 @@ Direction: an opt-in flag (for example `--with-extensions <list>` or `--agent-di
 
 2026-12-12: picked up by the TASK-281 epic workflow, OpenSpec change `lag-workload-extensions`. Decisions by the user: TASK-147 is merged, so extensions now run in per-family runtime utility processes and the old criterion 3 (block shows in main before TASK-147) cannot be met. Chosen: repeatable `--extension <path>` flag that copies chosen extensions into the workload's temporary agent folder, plus a shipped test extension that blocks N ms on each new thread; isolation is proved by absence (no main stall as long as the block), not by probing runtime processes. No runtime-process probing in this task and no follow-up task for it. Left out on purpose, with no follow-up task: MCP servers (pi-gui's bundled MCP servers start on first use since TASK-214, so a workload that never calls their tools would measure little) and the Claude bridge (streaming through it needs a paid real `claude` call or an untested fake executable).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #111: https://github.com/jkirsteins/pi-gui/pull/111
+<!-- SECTION:FINAL_SUMMARY:END -->
