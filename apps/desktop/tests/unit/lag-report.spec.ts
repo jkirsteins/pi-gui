@@ -56,9 +56,18 @@ test.describe("lag report", () => {
       },
       { ...second, name: "run-2", workload: { phases: [], extensions: [] } },
     ]);
-    expect(output.indexOf("## Extensions")).toBeGreaterThan(output.indexOf("## Runs"));
-    expect(output).toContain("\n- run-1: block-on-new-thread.ts, heavy\n");
-    expect(output).toContain("\n- run-2: none\n");
+    const runs = output.indexOf("\n## Runs\n");
+    const extensions = output.indexOf("\n## Extensions\n");
+    const medianRow = output.indexOf("\n| Median of 2 runs |");
+    expect(runs).toBeGreaterThan(-1);
+    expect(medianRow).toBeGreaterThan(runs);
+    expect(extensions).toBeGreaterThan(medianRow);
+    const body = output.slice(extensions + "\n## Extensions\n".length);
+    const section = body.slice(0, body.search(/\n#+ /)).trim();
+    expect(section.split("\n")).toEqual([
+      "- run-1: block-on-new-thread.ts, heavy",
+      "- run-2: none",
+    ]);
   });
 
   test("several runs get per-run rows and medians", async () => {

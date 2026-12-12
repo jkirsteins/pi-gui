@@ -168,6 +168,7 @@ test(
       .split("\n")
       .map((line) => JSON.parse(line));
     const mainPid = records.find((record) => record.type === "start").pid;
+    assert.ok(Number.isInteger(mainPid), `main pid ${mainPid}`);
     const markers = readFileSync(path.join(runDir, "block-on-new-thread.log"), "utf8")
       .trim()
       .split("\n")
@@ -175,6 +176,7 @@ test(
     assert.ok(markers.length >= 3, `at least 3 marker lines: ${markers.length}`);
     for (const marker of markers) {
       assert.ok(marker.blockedMs >= 1000, `blockedMs ${marker.blockedMs}`);
+      assert.ok(Number.isInteger(marker.pid), `marker pid ${marker.pid}`);
       assert.notEqual(marker.pid, mainPid);
     }
     const mainBlocks = records.filter(
