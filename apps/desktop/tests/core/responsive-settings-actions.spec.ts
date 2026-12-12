@@ -3,13 +3,11 @@ import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { desktopIpc } from "../../contracts/ipc";
 import {
-  createNamedThread,
   desktopShortcut,
   getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
-  openSkillsViaPalette,
   readMainIpcCalls,
   releaseMainIpc,
   slowMainIpc,
@@ -28,7 +26,6 @@ async function captureProof(window: Page, filename: string): Promise<void> {
 async function launchWith(workspaces: readonly string[]) {
   const harness = await launchDesktop(await makeUserDataDir(), {
     initialWorkspaces: [...workspaces],
-    testMode: "background",
   });
   const window = await harness.firstWindow();
   return { harness, window };
@@ -79,8 +76,11 @@ test("a theme change shows at once and a failure restores the old theme", async 
     await releaseMainIpc(harness, desktopIpc.setThemeMode);
     await expect(dark).toBeChecked();
     const alert = alertUnder(group);
+    await expect(alert).toBeVisible();
     await expect(alert).toContainText("forced theme failure");
     await expect(alert).not.toContainText("Error invoking remote method");
+    await expect(dark).toBeChecked();
+    expect((await getDesktopState(window)).themeMode).toBe("dark");
     await captureProof(window, "settings-alert.png");
     await alert.getByRole("button", { name: "Dismiss" }).click();
     await expect(alertUnder(group)).toHaveCount(0);
@@ -121,8 +121,11 @@ test("a model scope change shows progress, runs once and keeps the saved value o
     await releaseMainIpc(harness, desktopIpc.setModelSettingsScopeMode);
     await expect(perRepo).toHaveAttribute("aria-pressed", "true");
     const alert = alertUnder(row);
+    await expect(alert).toBeVisible();
     await expect(alert).toContainText("forced scope failure");
     await expect(alert).not.toContainText("Error invoking remote method");
+    await expect(perRepo).toHaveAttribute("aria-pressed", "true");
+    expect((await getDesktopState(window)).modelSettingsScopeMode).toBe("per-repo");
   } finally {
     await harness.close();
   }
@@ -175,8 +178,10 @@ test("a skill switch shows progress on its own row and a failure shows under tha
   }
   const { harness, window } = await launchWith([workspacePath]);
   try {
-    await createNamedThread(window, "Skill responsiveness");
-    await openSkillsViaPalette(window);
+    await window.keyboard.press(desktopShortcut(","));
+    await expect(window.getByTestId("settings-surface")).toBeVisible();
+    await window.getByRole("button", { name: "Skills and extensions", exact: true }).click();
+    await expect(window.getByTestId("skills-list")).toContainText("Alpha Skill");
     const alphaRow = window.locator(".resource-row", { hasText: "Alpha Skill" });
     const betaRow = window.locator(".resource-row", { hasText: "Beta Skill" });
     const alphaSwitch = alphaRow.getByRole("switch", { name: "Enable Alpha Skill" });
@@ -209,8 +214,11 @@ test("a skill switch shows progress on its own row and a failure shows under tha
     await releaseMainIpc(harness, desktopIpc.setSkillEnabled);
     await expect(alphaSwitch).not.toBeChecked();
     const alert = alertUnder(alphaRow);
+    await expect(alert).toBeVisible();
     await expect(alert).toContainText("forced skill failure");
     await expect(alert).not.toContainText("Error invoking remote method");
+    await expect(alphaSwitch).not.toBeChecked();
+    await expect(betaSwitch).not.toBeChecked();
     await expect(alertUnder(betaRow)).toHaveCount(0);
   } finally {
     await harness.close();
