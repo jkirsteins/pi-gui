@@ -216,9 +216,13 @@ test("a removed repository's cache watcher closes", async () => {
   const beta = h.repositories[1]!;
   await h.owner.listRepositories({ counts: true });
 
+  const betaOpen = h.open("beta");
+  expect(betaOpen).toHaveLength(1);
+  const betaWatcher = betaOpen[0]!;
+
   onlyAlpha(h);
   await h.owner.listRepositories({ counts: true });
-  expect(h.open("beta")).toHaveLength(0);
+  expect(betaWatcher.closed).toBe(true);
   expect(h.open("alpha")).toHaveLength(1);
 
   const alphaCalls = h.calls.alpha;
@@ -354,6 +358,10 @@ test("a real file write under backlog reaches the cache", async () => {
       })
       .toBe(true);
   }
+
+  const callsBeforeWrites = { ...h.calls };
+  await h.owner.listRepositories({ counts: true });
+  expect(h.calls).toEqual(callsBeforeWrites);
 
   const alphaDir = join(h.dirs.alpha, "backlog");
   const betaDir = join(h.dirs.beta, ".backlog");

@@ -101,3 +101,31 @@ Spikes (recorded in design.md): in 38 of 40 runs, FSEvents delivered setup write
     6. List once. Assert task count 1 for alpha and task count 1 for beta.
   - The test uses no `setTimeout` or other timer of its own. The only polls are step 3 (readiness, with a new probe file each try) and step 5 (the outcome of the single real writes).
   - Commit the designer's spec.md, design.md and tasks.md edits with this change. Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts --grep "a real file write under backlog reaches the cache" --repeat-each 30`, then the whole cache spec once and `pnpm --filter @pi-gui/desktop run typecheck`. Then push.
+
+## Review fix round 3
+
+Two test-proof findings from `.pi/task/review-log.md` at 4452862c, both accepted. Scope set by the user: test assertions and the matching scenario wording only, no app code. Only scenarios 4 and 7 are reworded in `specs/backlog-viewer/spec.md`. Their names and `Verified by` commands are unchanged. Do not change `apps/desktop/electron/` or any other test.
+
+- [x] R3.1 Finding 1 (scenario 4 never shows beta had a watcher). In `apps/desktop/tests/unit/backlog-picker-cache.spec.ts`, test "a removed repository's cache watcher closes": right after the first `await h.owner.listRepositories({ counts: true })` and before `onlyAlpha(h)`, add `const betaOpen = h.open("beta"); expect(betaOpen).toHaveLength(1); const betaWatcher = betaOpen[0]!;`. After the second list call, replace `expect(h.open("beta")).toHaveLength(0);` with `expect(betaWatcher.closed).toBe(true);`. Keep every other line.
+- [x] R3.2 Finding 2 (scenario 7 never shows the counts are served from the cache). Same file, test "a real file write under backlog reaches the cache": after the readiness `for` loop ends and before the two `real-*.md` writes, add:
+  ```ts
+  const callsBeforeWrites = { ...h.calls };
+  await h.owner.listRepositories({ counts: true });
+  expect(h.calls).toEqual(callsBeforeWrites);
+  ```
+  The wrapper passes neither probe events nor stale setup events to the owner, so the cache is still filled at this point. Keep every other line.
+- [x] R3.3 Prove each strengthened test against the reviewer's mutations in a scratch copy outside the worktree. The designer checked that this setup runs the tests. From the worktree root:
+  ```sh
+  W="$PWD"; M=/tmp/t230-mutant
+  rm -rf "$M" && mkdir "$M"
+  git ls-files -z | tar --null -T - -cf - | tar -x -C "$M"
+  ln -s "$W/node_modules" "$M/node_modules"
+  ln -s "$W/apps/desktop/node_modules" "$M/apps/desktop/node_modules"
+  for d in packages/* plugins/*; do [ -d "$W/$d/node_modules" ] && ln -s "$W/$d/node_modules" "$M/$d/node_modules"; done
+  ```
+  (`git ls-files` plus `tar` copies the working-tree versions, so the R3.1 and R3.2 test edits are included before they are committed.) Then, in `$M/apps/desktop/electron/platform/backlog/backlog-owner.ts`:
+  - Mutation A (beta bypasses cache and watch): add `if (repository.id === "beta") return this.computeCounts(repository);` as the first line of `readCounts`. From `$M`, run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts --grep "a removed repository's cache watcher closes"`. It must FAIL at `expect(betaOpen).toHaveLength(1)`. Then undo mutation A.
+  - Mutation B (change callbacks do nothing, every request rereads): change `if (cached) return cached.counts;` to `if (cached && false) return cached.counts;`, and change `this.watchFolder(dir, { recursive: true }, drop)` to `this.watchFolder(dir, { recursive: true }, () => {})`. Run the same command with `--grep "a real file write under backlog reaches the cache"`. It must FAIL at `expect(h.calls).toEqual(callsBeforeWrites)`. Then undo mutation B.
+  - With no mutation in `$M`, run both greps there and confirm both pass. Then run both greps in the worktree and confirm both pass. Then `rm -rf /tmp/t230-mutant`.
+  - Report each of the four results (A fails, B fails, both pass in `$M`, both pass in the worktree) with the failing assertion's line.
+- [x] R3.4 Commit the designer's spec.md and tasks.md edits with the R3.1 and R3.2 test changes. Run the whole cache spec once, plus `pnpm --filter @pi-gui/desktop run typecheck`. Push.
