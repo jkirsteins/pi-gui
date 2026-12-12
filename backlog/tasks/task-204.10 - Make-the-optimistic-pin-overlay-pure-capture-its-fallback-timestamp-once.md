@@ -1,9 +1,10 @@
 ---
 id: TASK-204.10
 title: 'Make the optimistic pin overlay pure: capture its fallback timestamp once'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T12:27:55Z'
+updated_date: '2026-12-12T10:02:45Z'
 labels:
   - desktop
   - renderer
@@ -26,3 +27,9 @@ Review note from TASK-204.2 (PR #47). apps/desktop/src/app/actions/state-patches
 <!-- AC:BEGIN -->
 - [ ] #1 Applying the same pin overlay to two snapshots at different times yields the same provisional pinnedAt, covered by a unit test
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: pure-pin-overlay
+<!-- SECTION:NOTES:END -->
