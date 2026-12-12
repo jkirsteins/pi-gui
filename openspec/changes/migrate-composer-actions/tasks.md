@@ -69,6 +69,7 @@ All in `apps/desktop/src/features/conversation/hooks/use-session-composer.tsx` u
 Review of PR #100 at `bca1e9be`, `.pi/task/review-log.md` lines 7 to 11. All 5 BLOCKING findings are accepted. The NOTE on line 12 is not part of this round (the lead files it as a backlog task).
 
 Contract change in this round (the lead records it with `amend_contract` after the fixes are pushed). Scenario names and "Verified by" commands do not change. Commit the spec edits under `openspec/changes/migrate-composer-actions/specs/` together with the first fix commit.
+
 - `composer-send` "A held send shows progress and a second send runs nothing": the WHEN now holds main's draft-save handler and ends the first send's turn; a new THEN line requires "second message" to survive main's answer (R1.4).
 - `composer-send` "A send stops being pending once the thread runs, and a double click does not stop it": the WHEN now sends a follow-up; new THEN lines require "Sending" to show while held and the follow-up to reach main before the first send is answered (R1.3).
 - `composer-send` "A send that fails after the thread showed running still shows its error": the WHEN now holds main's send handler first; a new THEN line requires "Sending" to show while held (R1.3).
@@ -104,7 +105,9 @@ Run every command named below and report exit codes. For each regression test, a
     const selectedSessionId = selectedSession?.id;
     useLayoutEffect(() => {
       latestTargetRef.current =
-        workspaceId && selectedSessionId ? { workspaceId, sessionId: selectedSessionId } : undefined;
+        workspaceId && selectedSessionId
+          ? { workspaceId, sessionId: selectedSessionId }
+          : undefined;
     }, [workspaceId, selectedSessionId]);
     ```
     In `addComposerAttachmentsToSession`, replace `const sessionTarget = target();` with `const sessionTarget = latestTargetRef.current;`. Change nothing else.
@@ -139,9 +142,11 @@ Run every command named below and report exit codes. For each regression test, a
   - In `installControlledDriver`:
     - Wrap main's submit handler before any `slowMainIpc` call on that channel, so the hold wrapper calls through it, and keep its last promise:
       ```ts
-      const handlers = (ipcMain as typeof ipcMain & {
-        readonly _invokeHandlers?: Map<string, (...args: unknown[]) => unknown>;
-      })._invokeHandlers;
+      const handlers = (
+        ipcMain as typeof ipcMain & {
+          readonly _invokeHandlers?: Map<string, (...args: unknown[]) => unknown>;
+        }
+      )._invokeHandlers;
       const submit = handlers?.get(input.submitChannel);
       if (!handlers || !submit) throw new Error("Missing submit handler");
       handlers.set(input.submitChannel, (...args: unknown[]) => {
@@ -165,7 +170,10 @@ Run every command named below and report exit codes. For each regression test, a
     // Main's answer reaches the renderer before this ping's answer; two frames let React commit.
     await ping(window);
     await window.evaluate(
-      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
     );
     await expect(composer).toHaveValue("second message");
     ```
@@ -181,12 +189,15 @@ Run every command named below and report exit codes. For each regression test, a
       while (fn && !ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) fn = fn.parent;
       if (!fn) return false;
       const property = fn.parent;
-      if (!property || !ts.isPropertyAssignment(property) || property.initializer !== fn) return false;
+      if (!property || !ts.isPropertyAssignment(property) || property.initializer !== fn)
+        return false;
       if (!ts.isIdentifier(property.name) || property.name.text !== "run") return false;
       const request = property.parent;
       if (!ts.isObjectLiteralExpression(request)) return false;
       const call = request.parent;
-      return isCallOf(call, "runStateAction") && (call as ts.CallExpression).arguments[0] === request;
+      return (
+        isCallOf(call, "runStateAction") && (call as ts.CallExpression).arguments[0] === request
+      );
     }
     ```
     and set `inRunner = isInRunBody(node)`. Keep the other checks as they are.
@@ -204,6 +215,7 @@ Review of PR #100 at `cfcf82ce`. One finding stays open: the R1.1 finding on `us
 No contract change: the requirement text already covers it, and no scenario text or "Verified by" command changes.
 
 Which keys still work while a send is pending:
+
 - Only a plain Enter (no Shift, not composing) with input in the composer is consumed. Cmd/Ctrl+Enter is a plain Enter here too; it would be a skipped send anyway.
 - The mention menu goes first and keeps its Enter: it only inserts the picked mention into the text and sends nothing.
 - Escape, the arrow keys and Tab still reach the slash menu (close, move, fill in the text). Shift+Enter still adds a new line.
