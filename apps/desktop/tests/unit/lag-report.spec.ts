@@ -29,6 +29,44 @@ test.describe("lag report", () => {
     expect(calm).not.toContain("OVER BUDGET");
   });
 
+  test("the report lists startup milestones and the blocks before the window was shown", async () => {
+    const output = await report(join(fixtures, "startup.jsonl"));
+    const heading = output.indexOf("\n## Startup\n");
+    expect(heading, "a level-two Startup heading").toBeGreaterThanOrEqual(0);
+    const from = heading + 1;
+    const rest = output.slice(from + 1);
+    const next = rest.indexOf("\n## ");
+    const startup = (next < 0 ? output.slice(from) : output.slice(from, from + 1 + next)).trim();
+    expect(startup).toBe(
+      [
+        "## Startup",
+        "",
+        "| Milestone | ms from process start |",
+        "| --- | --- |",
+        "| App ready | 3500 |",
+        "| Store ready | 4200 |",
+        "| Window created | 4300 |",
+        "| Window shown | 4800 |",
+        "| First renderer paint | 4900 |",
+        "| First state in renderer | 5000 |",
+        "| First transcript in renderer | - |",
+        "",
+        "### Blocks before the window was shown",
+        "",
+        "| Process | Start ms | Delay ms | Sections |",
+        "| --- | --- | --- | --- |",
+        "| main | 4100 | 300 | startup.store 250, (untagged) 50 |",
+        "| renderer | 4630 | 220 | render:app 200, (untagged) 20 |",
+      ].join("\n"),
+    );
+    const recording = output.indexOf("\n## Recording\n");
+    const machineLoad = output.indexOf("\n## Machine load\n");
+    expect(recording).toBeGreaterThanOrEqual(0);
+    expect(from).toBeGreaterThan(recording);
+    expect(machineLoad).toBeGreaterThan(from);
+    expect(await report(join(fixtures, "session.jsonl"))).not.toContain("## Startup");
+  });
+
   test("one recording is summarized", async () => {
     const output = await report(join(fixtures, "session.jsonl"));
     expect(output).toBe(readFileSync(join(fixtures, "session.expected.md"), "utf8"));

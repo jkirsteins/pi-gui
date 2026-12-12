@@ -1,3 +1,4 @@
+import type { LagMainMilestone } from "./lag-probe-format";
 import { tagMethodGroups, tagMethods, type LagProbe } from "./lag-probe-core";
 
 let active: LagProbe | undefined;
@@ -8,6 +9,17 @@ export function setActiveLagProbe(probe: LagProbe | undefined): void {
 
 export function getActiveLagProbe(): LagProbe | undefined {
   return active;
+}
+
+const NOOP = () => undefined;
+
+export function milestone(name: LagMainMilestone): void {
+  active?.milestone(name);
+}
+
+/** Starts a named startup section; call the result before the next `await`. Costs nothing when the probe is off. */
+export function beginSection(tag: string): () => void {
+  return active ? active.beginSpan(tag) : NOOP;
 }
 
 /** Runs `fn` directly when the probe is off; otherwise times its synchronous part as `tag`. */
