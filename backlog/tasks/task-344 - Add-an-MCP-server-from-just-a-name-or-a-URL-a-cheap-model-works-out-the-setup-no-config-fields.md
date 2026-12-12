@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:14:34Z'
-updated_date: '2026-12-12T11:19:18Z'
+updated_date: '2026-12-12T11:42:41Z'
 labels:
   - mcp
   - desktop
@@ -25,6 +25,9 @@ references:
   - >-
     backlog/tasks/task-244.4 -
     Intent-tab-in-the-right-side-panel-every-thread-shows-what-it-is-trying-to-achieve.md
+  - >-
+    backlog/tasks/task-350 -
+    Rethink-MCP-add-and-sign-in-UX-from-first-principles-finish-setup-where-it-started-never-in-an-unrelated-thread.md
 priority: high
 type: feature
 ordinal: 385000
@@ -63,4 +66,6 @@ Related: TASK-69 (inline sign-in card), TASK-17 (bundled Vercel, Cloudflare, Ope
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-12: TASK-244.4 (Intent tab) also needs a user-chosen cheap model, to write the intent of plain threads. Make the model setting general (one cheap-model setting), not MCP-only.
+
+2026-12-12: TASK-350 (High) rethinks where sign-in happens. The add-by-name-or-URL flow here should end in the sign-in step TASK-350 decides (likely in the same place the user added the server).
 <!-- SECTION:NOTES:END -->
