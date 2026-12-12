@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ModelSettingsScopeMode } from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
@@ -40,6 +40,9 @@ export function SettingsGeneralSection({
   const scopeStatuses = useActionStatuses([SETTINGS_MODEL_SCOPE_KEY]);
   const skillCommandsStatuses = useActionStatuses([settingsSkillCommandsKey(workspaceId ?? "")]);
   const shellStatuses = useActionStatuses([SETTINGS_TERMINAL_SHELL_KEY]);
+  const shellBusy = isActionBusy(shellStatuses);
+  const savedShell = useRef(integratedTerminalShell);
+  savedShell.current = integratedTerminalShell;
 
   useEffect(() => {
     setTerminalShellDraft(integratedTerminalShell);
@@ -49,8 +52,10 @@ export function SettingsGeneralSection({
     if (terminalShellDraft !== integratedTerminalShell) {
       onSetIntegratedTerminalShell(terminalShellDraft)
         .then((outcome) => {
-          if (outcome.kind === "failed") {
-            setTerminalShellDraft(integratedTerminalShell);
+          if (outcome.kind === "succeeded") {
+            setTerminalShellDraft(outcome.state.integratedTerminalShell);
+          } else if (outcome.kind === "failed") {
+            setTerminalShellDraft(savedShell.current);
           }
         })
         .catch(logUnexpectedActionError);
@@ -101,8 +106,9 @@ export function SettingsGeneralSection({
             className="settings-text-input"
             placeholder="/bin/zsh"
             spellCheck={false}
+            disabled={shellBusy}
             type="text"
-            value={terminalShellDraft}
+            value={shellBusy ? integratedTerminalShell : terminalShellDraft}
             onBlur={commitTerminalShellDraft}
             onChange={(event) => setTerminalShellDraft(event.target.value)}
             onKeyDown={(event) => {
