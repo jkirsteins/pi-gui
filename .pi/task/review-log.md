@@ -1,3 +1,13 @@
+Head: abd7555403b2f7c6c27cc00103a327f172a87844
+
+- [ ] BLOCKING: apps/desktop/tests/unit/lag-report.spec.ts:59 The report check does not prove that `## Extensions` is after the Runs table or that the entries are in that section. Reproduced with `node --input-type=module` using the check's predicates: they accepted output with no Runs table, with Extensions before the table, and with both entries under a different heading (exit 0).
+- [ ] BLOCKING: apps/desktop/tests/unit/lag-workload.spec.ts:178 The no-flag branch runs twice but checks `extensions: []` only in `run-1`. The per-run metadata requirement also applies to `run-2`. Reproduced with `node --input-type=module`: applying the assertion to fixture metadata `[{ extensions: [] }, {}]` succeeded (exit 0).
+- [ ] BLOCKING: apps/desktop/scripts/lag-probe/workload-cli.test.mjs:178 The smoke check accepts markers with no `pid`, and accepts the main PID encoded as a string. Neither proves each marker has a PID different from main. Reproduced with `node --input-type=module`: both marker forms passed the loop's predicates against a numeric main PID (exit 0).
+- [ ] BLOCKING: apps/desktop/electron/diagnostics/lag-report.ts:581 A valid POSIX extension basename containing a newline breaks the requirement of one Extensions line per run. Reproduced with `JITI_FS_CACHE=0 node --input-type=module` using `loadRuns`, the real `renderLagReport`, and basename `slow\nextra.ts`: the section had two lines for one run (assertion failed, exit 1).
+- [ ] NOTE: The smoke scenario asserts the marker's configured `blockedMs`, not elapsed time. The existing loop implements the wait, but removing only the loop would leave the marker unchanged, so the check does not independently establish that the extension still creates the intended load.
+
+Prior review log (unrelated change):
+
 Head: 0c7353570f6765a0ea24a89da6fb5b0076501ede
 Fix round 1 reviewed at: 012f04af15151e84904afb6fadfe730f2337462c
 
