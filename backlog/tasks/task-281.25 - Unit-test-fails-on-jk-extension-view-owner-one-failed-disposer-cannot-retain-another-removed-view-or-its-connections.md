@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T16:04:04Z'
+updated_date: '2026-12-12T16:04:26Z'
 labels:
   - desktop
   - testing
@@ -40,3 +41,9 @@ To do: find the commit that broke it, fix the product or the test.
 - [ ] #1 The test passes on jk in repeated runs
 - [ ] #2 The commit that broke it and the cause (product or test) are named in the task notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Lead to check first: TASK-242 (PR #108, merged into jk 2026-12-12) changed packages/pi-sdk-driver/src/process/runtime-view-host.ts (commits e4a62e62, 3287a8ee) to release view declarations on unregister, reload and invalidation. It did not touch extension-view-owner.spec.ts, but it is the most recent change near this code. Run the test at a32a9b9a^1 and a32a9b9a to see whether that merge broke it.
+<!-- SECTION:NOTES:END -->
