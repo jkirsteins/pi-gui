@@ -129,6 +129,8 @@ pnpm --dir apps/desktop run perf:lag-workload -- --force --runs 3 --size full --
 
 `--size smoke` is a short run for checks. The output folder defaults to `apps/desktop/lag-results/<timestamp>-<label>/`; pass `--out <folder>` to choose it. Each run keeps its Playwright output in `run-<n>/playwright/`. `--extension <path>` (repeatable) copies a pi extension into each run's temporary agent folder, and `apps/desktop/scripts/lag-probe/extensions/block-on-new-thread.ts` is a test extension that blocks each thread start for `PI_GUI_BLOCK_EXTENSION_MS` ms (default 1000).
 
+`lag-compare` compares two workload output folders (or run folders or recordings): `pnpm --dir apps/desktop run lag-compare -- <before folder> <after folder> --out compare.md`. It gives the per-tag, untagged, total and slow interaction changes for main and the renderer, uses the median of each side's runs, and says when a side was noisy.
+
 ## Marketing media
 
 The root commands own published marketing outputs:
