@@ -93,3 +93,8 @@ Do R1.1 first and confirm that the tests named there fail on 38347b28. Then do R
 - [x] R1.4 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts`. All five tests must pass. Then run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts apps/desktop/tests/core/composer-responsive-actions.spec.ts`, and the typecheck and lint from `docs/ci-baseline.md`. Commit the spec edit (`openspec/changes/show-visible-action-progress-text/specs/action-feedback/spec.md`), this `tasks.md` and `design.md` together with the fix, and push. Replace the PR screenshots with ones from `PI_APP_RESPONSIVE_PROOF_DIR` that include the two-action thread row and the 200 px folder row.
 
 Refuted findings: none.
+
+- [x] R1.5 (amendment check: the folder rename scenario must not weaken approved checks) In the test "a slowed project rename shows its progress text on the folder row" in `apps/desktop/tests/core/visible-action-progress.spec.ts`:
+  - Next to the existing width check on `.workspace-row__name` (line ~146), add `await expect(row.locator(".workspace-row__name")).toBeVisible();`. Keep the width check.
+  - After the hover assertions (after the visible-spinner check, line ~157), add `await expectLabelLeftOf(status, newThread);`. Here `status` is the status named "Renaming..." and `newThread` is the "New thread in" button the test already locates. The helper only compares boxes, so it works on the status.
+  - Run the test with its Verified-by command and see it pass. Commit with the spec edit and push.

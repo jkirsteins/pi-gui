@@ -144,6 +144,7 @@ test("a slowed project rename shows its progress text on the folder row", async 
     const status = row.getByRole("status", { name: "Renaming..." });
     const label = await expectVisibleLabel(window, status, "Renaming...");
     expect((await row.locator(".workspace-row__name").boundingBox())!.width).toBeGreaterThan(0);
+    await expect(row.locator(".workspace-row__name")).toBeVisible();
     const runButton = row.getByRole("button", { name: /^Run a script in / });
     const newThread = row.getByRole("button", { name: /^New thread in / });
     await expect(runButton).toBeHidden();
@@ -155,6 +156,7 @@ test("a slowed project rename shows its progress text on the folder row", async 
     await expect(newThread).toBeVisible();
     await expect(status.locator(".action-indicator__label")).toBeHidden();
     await expect(status.locator(".action-indicator__spinner")).toBeVisible();
+    await expectLabelLeftOf(status, newThread);
 
     await releaseMainIpc(harness, desktopIpc.renameWorkspace);
   } finally {
