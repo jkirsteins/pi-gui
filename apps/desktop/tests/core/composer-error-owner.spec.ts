@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import { desktopIpc } from "../../contracts/ipc";
-import { stubNextOpenDialogResult } from "../helpers/native-input";
 import {
   createNamedThread,
   emitTestSessionEvent,
@@ -9,6 +8,7 @@ import {
   launchDesktop,
   reloadDesktopRenderer,
   slowMainIpc,
+  stubNextOpenDialogResult,
   waitForMainIpcReplies,
   waitForRendererToApplyReplies,
   makeUserDataDir,
