@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-08T17:29:43Z'
-updated_date: '2026-12-09T20:29:21Z'
+updated_date: '2026-12-12T12:37:28Z'
 labels:
   - desktop
   - runtime
@@ -18,6 +18,9 @@ references:
   - https://github.com/jkirsteins/pi-gui/pull/49
   - apps/desktop/electron/runtime/runtime-families.ts
   - apps/desktop/electron/runtime/child-tracking.ts
+  - >-
+    backlog/tasks/task-305.14 -
+    Confirmation-cards-show-evidence-a-screenshot-carousel-by-default-plus-a-live-preview-link-when-one-runs.md
 priority: high
 type: feature
 ordinal: 259000
@@ -51,4 +54,6 @@ Until this lands, a background process started with `&` dies about 60 s after it
 2026-12-08: TASK-147 dropped the 60 s idle stop. A family's pi process now lives until its task is archived or done, or the app quits, so background processes started with `&` survive while their task is open. This task is still useful for visibility and explicit stop, but no longer urgent for dev servers.
 
 2026-12-09: TASK-283 (project actions, user-run scripts) builds the run owner, run records, sidebar run rows nested under the project, and the main-area run view, all outside the pi runtime processes. This task should reuse them: an agent-started process is the same run object with "started by <thread>" in its header, so this task mainly adds the agent tool. Consider TASK-283 a prerequisite.
+
+2026-12-12: TASK-305.14 (High) lets a merge card carry a live preview link, for example to a dev server. A managed background process from this task is the natural way to keep that preview running while the card waits.
 <!-- SECTION:NOTES:END -->
