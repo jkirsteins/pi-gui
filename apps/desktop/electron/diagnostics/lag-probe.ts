@@ -1,6 +1,6 @@
 import os from "node:os";
 import { join } from "node:path";
-import { monitorEventLoopDelay, performance } from "node:perf_hooks";
+import { constants, monitorEventLoopDelay, performance, PerformanceObserver } from "node:perf_hooks";
 import { app, BrowserWindow, powerMonitor } from "electron";
 import { setActiveLagProbe, getActiveLagProbe } from "./lag-probe-active";
 import {
@@ -46,6 +46,21 @@ function createCpuReader(): LagProbeCpu {
       return { load1: os.loadavg()[0] ?? 0, cores, machineCpuPct, appCpuPct };
     },
   };
+}
+
+function gcKindName(kind: number | undefined): string {
+  switch (kind) {
+    case constants.NODE_PERFORMANCE_GC_MINOR:
+      return "minor";
+    case constants.NODE_PERFORMANCE_GC_MAJOR:
+      return "major";
+    case constants.NODE_PERFORMANCE_GC_INCREMENTAL:
+      return "incremental";
+    case constants.NODE_PERFORMANCE_GC_WEAKCB:
+      return "weakcb";
+    default:
+      return "other";
+  }
 }
 
 export function isAppTestMode(env: NodeJS.ProcessEnv): boolean {
@@ -121,6 +136,16 @@ export function startLagProbe(): LagProbe | undefined {
   });
   setActiveLagProbe(probe);
   probe.start();
+  const gcObserver = new PerformanceObserver((list) =>
+    probe.measure(() => {
+      for (const entry of list.getEntries()) {
+        const start = performance.timeOrigin + entry.startTime;
+        const kind = (entry as unknown as { detail?: { kind?: number } }).detail?.kind;
+        probe.gcPause(gcKindName(kind), start, start + entry.duration);
+      }
+    }),
+  );
+  gcObserver.observe({ entryTypes: ["gc"] });
   app
     .whenReady()
     .then(() => {
@@ -130,6 +155,7 @@ export function startLagProbe(): LagProbe | undefined {
     .catch((error: unknown) => console.error("[lag-probe] power monitor failed", error));
   app.on("will-quit", () => {
     loopDelay.disable();
+    gcObserver.disconnect();
     probe.shutdown();
   });
   return probe;

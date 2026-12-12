@@ -131,6 +131,7 @@ export class LagProbe implements LagSectionRunner {
   private skipNextTick = false;
   private sectionCalls = 0;
   private ownMs = 0;
+  private gc = { count: 0, total: 0, max: 0 };
   private latestLoad: LagLoadSample = EMPTY_LOAD;
   private readonly loadHistory: { at: number; busy: boolean }[] = [];
   private sectionCostNs = 0;
@@ -187,6 +188,16 @@ export class LagProbe implements LagSectionRunner {
       reach = Math.max(reach, to);
     }
     this.record(tag, start, end, Math.max(0, end - start - nested));
+  }
+
+  /** Records one garbage collection pause as `gc:<kind>` and counts it in full in the summary. */
+  gcPause(kind: string, start: number, end: number): void {
+    if (!this.enabled) return;
+    const duration = Math.max(0, end - start);
+    this.gc.count++;
+    this.gc.total += duration;
+    if (duration > this.gc.max) this.gc.max = duration;
+    this.recordSpan(`gc:${kind}`, start, end);
   }
 
   private record(tag: string, start: number, end: number, self: number): void {
@@ -409,7 +420,17 @@ export class LagProbe implements LagSectionRunner {
       probeMs: round(this.ownMs),
       sectionCostNs: this.sectionCostNs,
       sectionCalls: this.sectionCalls,
+      ...(this.gc.count > 0
+        ? {
+            gc: {
+              count: this.gc.count,
+              total: round(this.gc.total),
+              max: round(this.gc.max),
+            },
+          }
+        : {}),
     });
+    this.gc = { count: 0, total: 0, max: 0 };
     this.totals.clear();
     this.tickDelays.length = 0;
     this.ownMs = 0;
