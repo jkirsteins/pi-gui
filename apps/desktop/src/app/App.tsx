@@ -566,7 +566,7 @@ export default function App() {
     runStateAction,
     scheduledTasks: snapshot?.scheduledTasks ?? [],
     sidebarCollapsed: snapshot?.sidebarCollapsed ?? false,
-    openScheduledEditor: setScheduledEditor,
+    openScheduledEditor: appActions.openScheduledEditor,
     flushComposerDraft,
   });
   const newThread = useNewThreadController({
@@ -1046,7 +1046,7 @@ export default function App() {
               api={api}
               runStateAction={runStateAction}
               onCreateWithPi={appActions.createScheduledTaskWithPi}
-              onOpenEditor={setScheduledEditor}
+              onOpenEditor={appActions.openScheduledEditor}
             />
           ) : snapshot.activeView === "new-thread" ? (
             rootWorkspaceOptions.length > 0 ? (
@@ -1076,6 +1076,7 @@ export default function App() {
                 showSlashMenu={newThread.slashMenu.showSlashMenu}
                 showSlashOptionMenu={newThread.slashMenu.showSlashOptionMenu}
                 slashOptionEmptyState={newThread.slashMenu.slashOptionEmptyState}
+                slashOptionsDisabled={newThread.slashMenu.slashOptionsDisabled}
                 showMentionMenu={newThread.mentionMenu.showMentionMenu}
                 mentionOptions={newThread.mentionMenu.mentionOptions}
                 selectedMentionIndex={newThread.mentionMenu.selectedIndex}
@@ -1147,7 +1148,9 @@ export default function App() {
               {scheduledBinding ? (
                 <ScheduledTaskChip
                   task={scheduledBinding}
-                  onOpen={() => setScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })}
+                  onOpen={() =>
+                    appActions.openScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })
+                  }
                 />
               ) : null}
               <RuntimeStatusLine ws={selectedWorkspace.id} session={selectedSession} api={api} />
@@ -1205,6 +1208,7 @@ export default function App() {
                 }
                 selectedSlashOption={slashMenu.selectedSlashOption}
                 slashOptionEmptyState={slashMenu.slashOptionEmptyState}
+                slashOptionsDisabled={slashMenu.slashOptionsDisabled}
                 setComposerDraft={setComposerDraft}
                 showSlashOptionMenu={slashMenu.showSlashOptionMenu}
                 showSlashMenu={slashMenu.showSlashMenu}

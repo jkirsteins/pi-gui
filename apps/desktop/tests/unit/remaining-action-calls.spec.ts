@@ -79,6 +79,60 @@ function parse(path: string): ts.SourceFile {
   );
 }
 
+const SLASH_FILE = "features/conversation/hooks/use-slash-menu.tsx";
+
+/** The request object of the runner call whose deferred `run` function holds this node. */
+function isInRunBody(node: ts.Node): ts.ObjectLiteralExpression | undefined {
+  let fn: ts.Node | undefined = node.parent;
+  while (
+    fn &&
+    !ts.isArrowFunction(fn) &&
+    !ts.isFunctionExpression(fn) &&
+    !ts.isMethodDeclaration(fn)
+  ) {
+    fn = fn.parent;
+  }
+  if (!fn) return undefined;
+  let holder: ts.Node | undefined;
+  if (ts.isMethodDeclaration(fn)) {
+    if (!ts.isIdentifier(fn.name) || fn.name.text !== "run") return undefined;
+    holder = fn.parent;
+  } else {
+    const property = fn.parent;
+    if (
+      !property ||
+      !ts.isPropertyAssignment(property) ||
+      property.initializer !== fn ||
+      !ts.isIdentifier(property.name) ||
+      property.name.text !== "run"
+    ) {
+      return undefined;
+    }
+    holder = property.parent;
+  }
+  if (!holder || !ts.isObjectLiteralExpression(holder)) return undefined;
+  const call = holder.parent;
+  if (!isRunnerCall(call) || (call as ts.CallExpression).arguments[0] !== holder) return undefined;
+  return holder;
+}
+
+function hasEffectiveSendKey(request: ts.ObjectLiteralExpression | undefined): boolean {
+  if (!request) return false;
+  if (request.properties.some((p) => ts.isSpreadAssignment(p))) return false;
+  const keys = request.properties.filter(
+    (p) => p.name && ts.isIdentifier(p.name) && p.name.text === "key",
+  );
+  const key = keys[0];
+  return (
+    keys.length === 1 &&
+    !!key &&
+    ts.isPropertyAssignment(key) &&
+    ts.isCallExpression(key.initializer) &&
+    ts.isIdentifier(key.initializer.expression) &&
+    key.initializer.expression.text === "composerSendKey"
+  );
+}
+
 function isRunnerCall(node: ts.Node): boolean {
   if (!ts.isCallExpression(node)) return false;
   const callee = node.expression;
@@ -97,6 +151,8 @@ test("every remaining call to main goes through the action runner", () => {
   expect(mentions.filter((path) => !ALLOWED_UPDATE_SNAPSHOT.includes(path))).toEqual([]);
 
   const offenders: string[] = [];
+  let sendCalls = 0;
+  const badSendKeys: number[] = [];
   const missing: string[] = [];
   for (const [file, required] of Object.entries(FILES)) {
     const source = parse(join(srcDir, file));
@@ -109,17 +165,17 @@ test("every remaining call to main goes through the action runner", () => {
       ) {
         const name = node.expression.name.text;
         found.add(name);
-        let inRunner = false;
-        for (let up: ts.Node | undefined = node.parent; up; up = up.parent) {
-          if (isRunnerCall(up)) {
-            inRunner = true;
-            break;
-          }
-        }
-        if (!inRunner) {
+        const request = isInRunBody(node);
+        if (!request) {
           offenders.push(
             `${file}:${name}@${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`,
           );
+        }
+        if (file === SLASH_FILE && name === "submitComposer") {
+          sendCalls += 1;
+          if (!hasEffectiveSendKey(request)) {
+            badSendKeys.push(source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+          }
         }
       }
       ts.forEachChild(node, visit);
@@ -130,30 +186,6 @@ test("every remaining call to main goes through the action runner", () => {
   expect(offenders).toEqual([]);
   expect(missing).toEqual([]);
 
-  const slash = parse(join(srcDir, "features/conversation/hooks/use-slash-menu.tsx"));
-  let sendKeyOk = false;
-  const visitSend = (node: ts.Node) => {
-    if (isRunnerCall(node)) {
-      const call = node as ts.CallExpression;
-      const request = call.arguments[0];
-      if (
-        request &&
-        ts.isObjectLiteralExpression(request) &&
-        request.getText().includes("submitComposer")
-      ) {
-        const key = request.properties.find(
-          (p): p is ts.PropertyAssignment =>
-            ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "key",
-        );
-        sendKeyOk =
-          !!key &&
-          ts.isCallExpression(key.initializer) &&
-          ts.isIdentifier(key.initializer.expression) &&
-          key.initializer.expression.text === "composerSendKey";
-      }
-    }
-    ts.forEachChild(node, visitSend);
-  };
-  visitSend(slash);
-  expect(sendKeyOk).toBe(true);
+  expect(sendCalls).toBeGreaterThan(0);
+  expect(badSendKeys).toEqual([]);
 });

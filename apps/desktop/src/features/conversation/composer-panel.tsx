@@ -86,6 +86,7 @@ interface ComposerPanelProps {
   readonly showSlashMenu: boolean;
   readonly showSlashOptionMenu: boolean;
   readonly slashOptionEmptyState?: ComposerSlashOptionEmptyState;
+  readonly slashOptionsDisabled?: boolean;
   readonly onClearSlashCommand: () => void;
   readonly onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
@@ -150,6 +151,7 @@ export function ComposerPanel({
   showSlashMenu,
   showSlashOptionMenu,
   slashOptionEmptyState,
+  slashOptionsDisabled,
   onClearSlashCommand,
   onComposerKeyDown,
   onComposerPaste,
@@ -265,6 +267,7 @@ export function ComposerPanel({
           showSlashMenu={showSlashMenu}
           showSlashOptionMenu={showSlashOptionMenu}
           slashOptionEmptyState={slashOptionEmptyState}
+          slashOptionsDisabled={slashOptionsDisabled}
           onClearSlashCommand={onClearSlashCommand}
           onComposerKeyDown={onComposerKeyDown}
           onComposerPaste={onComposerPaste}

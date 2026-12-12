@@ -116,13 +116,17 @@ test("a held model change runs once across the picker and /model, and a failed t
     ).toBeVisible();
 
     await composer.fill("/model");
-    await window
-      .getByTestId("slash-options-menu")
-      .getByRole("button", { name: /GPT-4o/ })
-      .first()
-      .click();
+    await expect(
+      window
+        .getByTestId("slash-options-menu")
+        .getByRole("button", { name: /GPT-4o/ })
+        .first(),
+    ).toBeDisabled();
+    await composer.press("Enter");
     await window.waitForTimeout(300);
+    await expect(composer).toHaveValue("/model");
     expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(1);
+    await composer.fill("");
 
     await release(harness, desktopIpc.setSessionModel);
     await expect(footer.getByRole("button", { name: "openai:gpt-4o" })).toBeVisible();
@@ -140,9 +144,11 @@ test("a held model change runs once across the picker and /model, and a failed t
       .click();
     await waitForMainIpcCalls(harness, desktopIpc.setSessionThinkingLevel, 1);
     await release(harness, desktopIpc.setSessionThinkingLevel);
-    await expect(window.getByTestId("composer-action-errors")).toContainText(
-      "forced thinking failure",
-    );
+    const thinkingAlert = window
+      .getByTestId("composer-action-errors")
+      .getByRole("alert")
+      .filter({ hasText: "forced thinking failure" });
+    await expect(thinkingAlert).toBeVisible();
     await expect(thinkingBadge).toHaveText(initialThinking ?? "");
   } finally {
     await harness.close();
@@ -167,13 +173,19 @@ test("held sign-in and sign-out show progress next to the model picker, run once
         .getByRole("status", { name: /^Signing in/ }),
     ).toBeVisible();
     await composer.fill("/login");
-    await menu.getByRole("button", { name: /^OpenAI Codex/ }).click();
+    await expect(menu.getByRole("button", { name: /^OpenAI Codex/ })).toBeDisabled();
+    await composer.press("Enter");
     await window.waitForTimeout(300);
+    await expect(composer).toHaveValue("/login");
     expect(await readMainIpcCalls(harness, desktopIpc.loginProvider)).toBe(1);
+    await composer.fill("");
     await release(harness, desktopIpc.loginProvider);
-    await expect(window.getByTestId("composer-action-errors")).toContainText(
-      "forced login failure",
-    );
+    await expect(
+      window
+        .getByTestId("composer-action-errors")
+        .getByRole("alert")
+        .filter({ hasText: "forced login failure" }),
+    ).toBeVisible();
 
     await openNewThread(window);
     await hold(harness, desktopIpc.logoutProvider, "forced logout failure");
@@ -188,9 +200,12 @@ test("held sign-in and sign-out show progress next to the model picker, run once
       window.locator(".new-thread__hint").getByRole("status", { name: /^Signing out/ }),
     ).toBeVisible();
     await release(harness, desktopIpc.logoutProvider);
-    await expect(window.getByTestId("new-thread-action-errors")).toContainText(
-      "forced logout failure",
-    );
+    await expect(
+      window
+        .getByTestId("new-thread-action-errors")
+        .getByRole("alert")
+        .filter({ hasText: "forced logout failure" }),
+    ).toBeVisible();
   } finally {
     await harness.close();
   }
@@ -243,6 +258,7 @@ test("a held pause shows progress on the row and runs once, and failed delete an
     await window.getByRole("button", { name: "Delete", exact: true }).click();
     await waitForMainIpcCalls(harness, desktopIpc.deleteScheduledTask, 1);
     await release(harness, desktopIpc.deleteScheduledTask);
+    await expect(alertAfter(row)).toBeVisible();
     await expect(alertAfter(row)).toContainText("forced delete failure");
     await expect(row).toBeVisible();
 
@@ -253,15 +269,17 @@ test("a held pause shows progress on the row and runs once, and failed delete an
     await waitForMainIpcCalls(harness, desktopIpc.beginScheduledTaskInterview, 1);
     await create.click();
     await expect(create).toHaveAttribute("aria-busy", "true");
-    await expect(
-      window.locator(".scheduled-create").getByRole("status", { name: /^Starting interview/ }),
-    ).toBeVisible();
+    const interviewStatus = create.locator("xpath=following-sibling::*[1][@role='status']");
+    await expect(interviewStatus).toBeVisible();
+    await expect(interviewStatus).toHaveAttribute("aria-label", /^Starting interview/);
     await expect(window.getByTestId("scheduled-task-create-with-pi")).toBeDisabled();
     expect(await readMainIpcCalls(harness, desktopIpc.beginScheduledTaskInterview)).toBe(1);
     await release(harness, desktopIpc.beginScheduledTaskInterview);
-    await expect(
-      window.locator(".scheduled-tasks-view > header.view-header + [role='alert']"),
-    ).toContainText("forced interview failure");
+    const headerAlert = window.locator(
+      ".scheduled-tasks-view > header.view-header + [role='alert']",
+    );
+    await expect(headerAlert).toBeVisible();
+    await expect(headerAlert).toContainText("forced interview failure");
   } finally {
     await harness.close();
   }
@@ -288,6 +306,12 @@ test("a failed save keeps the editor open with its error, and a later save close
     await expect(save).toBeDisabled();
     await expect(save).toHaveAttribute("aria-busy", "true");
     await expect(editor.getByRole("status", { name: /^Creating scheduled task/ })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+    await expect(editor.getByRole("button", { name: "Close" })).toBeDisabled();
+    await window.keyboard.press("Escape");
+    await window.locator(".scheduled-editor-backdrop").click({ position: { x: 5, y: 5 } });
+    await expect(editor).toBeVisible();
+    await expect(window.getByTestId("scheduled-task-title")).toHaveValue("Save me");
     await release(harness, desktopIpc.createScheduledTask);
     await expect(editor.getByRole("alert")).toContainText("forced save failure");
     await expect(editor).toBeVisible();
@@ -387,6 +411,7 @@ test("a held quick answer runs once and a failure shows under its group", async 
     await expect(group.getByRole("status", { name: /^Answering/ })).toBeVisible();
     await release(harness, desktopIpc.respondToHostUiRequest);
     await expect(group).toBeVisible();
+    await expect(alertAfter(group)).toBeVisible();
     await expect(alertAfter(group)).toContainText("forced quick answer failure");
   } finally {
     await harness.close();
@@ -414,14 +439,13 @@ test("add folder on the no-projects screen, the project picker and the sidebar s
     expect(await readMainIpcCalls(harness, desktopIpc.pickWorkspace)).toBe(1);
     await expect(button).toBeDisabled();
     await expect(button).toHaveAttribute("aria-busy", "true");
-    await expect(button.locator("xpath=following-sibling::*[1][@role='status']")).toHaveAttribute(
-      "aria-label",
-      /^Opening folder/,
-    );
+    const pickStatus = button.locator("xpath=following-sibling::*[1][@role='status']");
+    await expect(pickStatus).toBeVisible();
+    await expect(pickStatus).toHaveAttribute("aria-label", /^Opening folder/);
     await release(harness, desktopIpc.pickWorkspace);
-    await expect(button.locator("xpath=following-sibling::*[@role='alert']").first()).toContainText(
-      "forced pick failure",
-    );
+    const pickAlert = button.locator("xpath=following-sibling::*[1][@role='alert']");
+    await expect(pickAlert).toBeVisible();
+    await expect(pickAlert).toContainText("forced pick failure");
 
     await clearSlowMainIpc(harness);
     await stubNextOpenDialog(harness, [first]);

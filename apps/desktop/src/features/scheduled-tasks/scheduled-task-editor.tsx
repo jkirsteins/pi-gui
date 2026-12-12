@@ -233,7 +233,13 @@ export function ScheduledTaskEditor({
           <h2 id="scheduled-editor-title">
             {editor.mode === "edit" ? "Edit scheduled task" : "Set up scheduled task"}
           </h2>
-          <button className="icon-button" type="button" aria-label="Close" onClick={onClose}>
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="Close"
+            disabled={busy}
+            onClick={onClose}
+          >
             ×
           </button>
         </header>
@@ -397,12 +403,18 @@ export function ScheduledTaskEditor({
             <button
               className="button button--secondary"
               type="button"
+              disabled={busy}
               onClick={() => onOpenChat(openChatTarget)}
             >
               Open chat
             </button>
           ) : null}
-          <button className="button button--secondary" type="button" onClick={onClose}>
+          <button
+            className="button button--secondary"
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+          >
             Cancel
           </button>
           <ActionPendingIndicator statuses={saveStatuses} />

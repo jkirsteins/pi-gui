@@ -32,8 +32,9 @@ A model change ("Changing model...") or thinking change ("Changing thinking leve
 
 #### Scenario: A held model change runs once across the picker and /model, and a failed thinking change shows its error under the composer
 
-- **WHEN** main's set-model handler is held, the user picks GPT-4o in the composer's footer model picker, then types "/model" and picks GPT-4o in the slash options, and the handler is released; then main's thinking-level handler is held and set to fail with "forced thinking failure", the user types "/thinking" and picks a level other than the current one, and the handler is released
+- **WHEN** main's set-model handler is held, the user picks GPT-4o in the composer's footer model picker, then types "/model" and presses Enter on the highlighted slash option, and the handler is released; then main's thinking-level handler is held and set to fail with "forced thinking failure", the user types "/thinking" and picks a level other than the current one, and the handler is released
 - **THEN** while the model change is held, the badge "openai:gpt-5" is disabled with `aria-busy="true"`, the composer shows a status whose name starts with "Changing model", and main's set-model handler has been called exactly once
+- **AND** while it is held the GPT-4o option in the "/model" slash options is disabled, and after Enter the composer still shows "/model" and main's set-model handler has still been called exactly once
 - **AND** after its release the badge shows "openai:gpt-4o" and main's set-model handler has still been called exactly once
 - **AND** after the failing release the thinking badge still shows the old level, and the alert area under the composer shows an alert containing "forced thinking failure"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a held model change runs once across the picker and /model, and a failed thinking change shows its error under the composer"`
@@ -44,8 +45,9 @@ A model change ("Changing model...") or thinking change ("Changing thinking leve
 
 #### Scenario: Held sign-in and sign-out show progress next to the model picker, run once, and show their errors under their composer
 
-- **WHEN** in a thread's composer main's login handler is held and set to fail with "forced login failure", the user types "/login" and picks Anthropic, then types "/login" again and picks OpenAI Codex, and the handler is released; then on the New thread surface main's logout handler is held and set to fail with "forced logout failure", the user types "/logout" and picks OpenAI, and the handler is released
+- **WHEN** in a thread's composer main's login handler is held and set to fail with "forced login failure", the user types "/login" and picks Anthropic, then types "/login" again and presses Enter on the highlighted slash option, and the handler is released; then on the New thread surface main's logout handler is held and set to fail with "forced logout failure", the user types "/logout" and picks OpenAI, and the handler is released
 - **THEN** while the login is held, the thread composer's model picker area shows a status whose name starts with "Signing in", and main's login handler has been called exactly once
+- **AND** while it is held the OpenAI Codex option in the second "/login" slash options is disabled, and after Enter the composer still shows "/login" and main's login handler has still been called exactly once
 - **AND** after its release the alert area under the thread composer shows an alert containing "forced login failure"
 - **AND** while the logout is held, the New thread surface's model picker area shows a status whose name starts with "Signing out"
 - **AND** after its release the alert area under the New thread composer shows an alert containing "forced logout failure"
@@ -68,12 +70,13 @@ Pause ("Pausing..."), Resume ("Resuming...") and Delete ("Deleting...") SHALL ma
 
 ### Requirement: Saving a scheduled task gives feedback in the editor
 
-Saving in the editor ("Creating scheduled task..." or "Saving scheduled task...") SHALL disable the editor's Save or Create button and mark it busy while pending, show its error inside the editor, and close the editor only when the save succeeded.
+Saving in the editor ("Creating scheduled task..." or "Saving scheduled task...") SHALL disable the editor's Save or Create button and mark it busy while pending, show its error inside the editor, and close the editor only when the save succeeded. While the save is pending, the editor SHALL stay open: its Cancel and Close buttons SHALL be disabled, and Escape or a click outside it SHALL NOT close it.
 
 #### Scenario: A failed save keeps the editor open with its error, and a later save closes it
 
-- **WHEN** the user fills in the scheduled task editor, main's create handler is held and set to fail with "forced save failure", the user clicks Create, and the handler is released; then the hook is cleared and the user clicks Create again
+- **WHEN** the user fills in the scheduled task editor, main's create handler is held and set to fail with "forced save failure", the user clicks Create, then presses Escape and clicks outside the editor, and the handler is released; then the hook is cleared and the user clicks Create again
 - **THEN** while held the Create button is disabled with `aria-busy="true"` and the editor shows a status whose name starts with "Creating scheduled task"
+- **AND** while held the Cancel and Close buttons are disabled, and after Escape and the click outside the editor it is still open with the typed title
 - **AND** after the failing release the editor is still open and shows an alert containing "forced save failure"
 - **AND** after the second click the editor is closed and the task's row is listed
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a failed save keeps the editor open with its error, and a later save closes it"`

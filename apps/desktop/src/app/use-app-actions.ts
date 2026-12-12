@@ -19,6 +19,7 @@ import {
 } from "./actions/action-keys";
 import {
   dismissAction,
+  isActionPending,
   logUnexpectedActionError,
   type RunStateAction,
 } from "./actions/use-desktop-actions";
@@ -124,6 +125,7 @@ export function useAppActions(params: UseAppActionsParams) {
       if (!api) {
         return;
       }
+      const editorAtSubmit = scheduledEditor;
       void runStateAction({
         key: scheduledTaskSaveKey(editedTaskId),
         label: editedTaskId ? "Saving scheduled task..." : "Creating scheduled task...",
@@ -134,18 +136,31 @@ export function useAppActions(params: UseAppActionsParams) {
       })
         .then((outcome) => {
           if (outcome.kind === "succeeded") {
-            setScheduledEditor(null);
+            setScheduledEditor((current) => (current === editorAtSubmit ? null : current));
           }
         })
         .catch(logUnexpectedActionError);
     },
-    [api, runStateAction, editedTaskId, setScheduledEditor],
+    [api, runStateAction, editedTaskId, scheduledEditor, setScheduledEditor],
   );
 
   const closeScheduledEditor = useCallback(() => {
+    if (isActionPending(scheduledSaveKey)) {
+      return;
+    }
     dismissAction(scheduledSaveKey);
     setScheduledEditor(null);
   }, [scheduledSaveKey, setScheduledEditor]);
+
+  const openScheduledEditor = useCallback(
+    (next: ScheduledEditorState) => {
+      if (scheduledEditor && isActionPending(scheduledSaveKey)) {
+        return;
+      }
+      setScheduledEditor(next);
+    },
+    [scheduledEditor, scheduledSaveKey, setScheduledEditor],
+  );
 
   const enableMentionExtension = useCallback(
     (filePath: string) => {
@@ -172,6 +187,7 @@ export function useAppActions(params: UseAppActionsParams) {
     createScheduledTaskWithPi,
     submitScheduledTask,
     closeScheduledEditor,
+    openScheduledEditor,
     enableMentionExtension,
     scheduledSaveKey,
   };

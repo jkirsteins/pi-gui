@@ -5,7 +5,9 @@ import {
   sessionThinkingKey,
 } from "../../../app/actions/action-keys";
 import {
+  isActionPending,
   logUnexpectedActionError,
+  usePendingKeys,
   type RunStateAction,
 } from "../../../app/actions/use-desktop-actions";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
@@ -108,6 +110,7 @@ export interface SlashMenuState {
   ) => void;
   readonly applySlashOptionSelection: (option: ComposerSlashOption) => void;
   readonly handleSlashKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  readonly slashOptionsDisabled: boolean;
   readonly fillComposerFromSlash: (draft: string, options?: { suppressMenu?: boolean }) => void;
 }
 
@@ -160,6 +163,20 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
   const activeSlashOptionCommand =
     activeSlashFlow?.command ??
     (exactSlashCommand?.submitMode === "pick-option" ? exactSlashCommand : undefined);
+  const slashOptionKind = activeSlashOptionCommand?.kind;
+  const slashOptionActionKey: string | undefined =
+    slashOptionKind === "model" && !onSelectModelOption && selectedWorkspace && selectedSession
+      ? sessionModelKey(selectedWorkspace.id, selectedSession.id)
+      : slashOptionKind === "thinking" &&
+          !onSelectThinkingOption &&
+          selectedWorkspace &&
+          selectedSession
+        ? sessionThinkingKey(selectedWorkspace.id, selectedSession.id)
+        : slashOptionKind === "login" || slashOptionKind === "logout"
+          ? authActionKey
+          : undefined;
+  const slashOptionsDisabled =
+    usePendingKeys(slashOptionActionKey ? [slashOptionActionKey] : []).size > 0;
   const showSlashMenu =
     !isRunning &&
     Boolean(activeSlashQuery) &&
@@ -343,6 +360,10 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       return;
     }
 
+    if (slashOptionActionKey && isActionPending(slashOptionActionKey)) {
+      return;
+    }
+
     if (activeSlashOptionCommand.kind === "model") {
       const modelOption = option as Extract<ComposerSlashOption, { value: string }> & {
         providerId?: string;
@@ -521,6 +542,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     slashOptionEmptyState: modelSlashEmptyState ?? activeSlashOptionEmptyState,
     activeSlashFlow,
     activeSlashOptionCommand,
+    slashOptionsDisabled,
     resetSlashUi,
     applySlashCommandSelection,
     applySlashOptionSelection,

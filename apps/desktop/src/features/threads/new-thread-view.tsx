@@ -70,6 +70,7 @@ interface NewThreadViewProps {
   readonly showSlashMenu: boolean;
   readonly showSlashOptionMenu: boolean;
   readonly slashOptionEmptyState?: ComposerSlashOptionEmptyState;
+  readonly slashOptionsDisabled?: boolean;
   readonly showMentionMenu: boolean;
   readonly mentionOptions: readonly MentionOption[];
   readonly selectedMentionIndex: number;
@@ -124,6 +125,7 @@ export function NewThreadView({
   showSlashMenu,
   showSlashOptionMenu,
   slashOptionEmptyState,
+  slashOptionsDisabled,
   showMentionMenu,
   mentionOptions,
   selectedMentionIndex,
@@ -237,6 +239,7 @@ export function NewThreadView({
               showSlashMenu={showSlashMenu}
               showSlashOptionMenu={showSlashOptionMenu}
               slashOptionEmptyState={slashOptionEmptyState}
+              slashOptionsDisabled={slashOptionsDisabled}
               onClearSlashCommand={onClearSlashCommand}
               onComposerKeyDown={onComposerKeyDown}
               onComposerPaste={onComposerPaste}
