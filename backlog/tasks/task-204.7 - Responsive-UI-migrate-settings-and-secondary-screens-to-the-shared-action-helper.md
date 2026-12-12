@@ -3,10 +3,10 @@ id: TASK-204.7
 title: >-
   Responsive UI: migrate settings and secondary screens to the shared action
   helper
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T11:15:36Z'
-updated_date: '2026-12-11T22:43:40Z'
+updated_date: '2026-12-12T16:37:58Z'
 labels:
   - desktop
   - renderer
@@ -41,3 +41,9 @@ Move the 20 updateSnapshot call sites in apps/desktop/src/app/secondary-surfaces
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: migrate-settings-actions. Scope (user decision via workflow thread): all user actions in secondary-surfaces.tsx, plus MCP Sign in / Cancel sign-in / Sign out in settings-mcp-section.tsx and the custom-endpoint probe-models button. Read-only loads on screen open stay out of scope.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #102: https://github.com/jkirsteins/pi-gui/pull/102
+<!-- SECTION:FINAL_SUMMARY:END -->
