@@ -68,3 +68,30 @@ All spikes ran in `/tmp/spike-242` against the built `dist` of the primary check
 
 - [Garbage collection timing could make the test flaky] -> The spikes were stable in every run. The test runs gc five times with 10 ms waits after a 20 ms settle.
 - [Main may activate a view of a generation the runtime already released] -> It gets the existing "unknown" error, which main already handles as an activation failure.
+
+## Review fix round 1
+
+The review of PR #108 at e4a62e62 raised three blocking findings. All three are accepted. The checkbox tasks are in `tasks.md`, section "Review fix round 1". No scenario text and no `Verified by` command changes. The two races break the existing rule "Releasing a declaration SHALL dispose the backend host built from it", so they get regression tests, not new scenarios.
+
+### Finding 1: a connect that waits on a host can outlive its release (accepted)
+
+`views.connect` awaits `hosts.get(key)`. While it waits, an unregister can call `disposeHost(key)`, which removes the host and sweeps connections. The connect then resumes and adds a connection to a disposed host.
+
+Fix: keep the promise before the await, and after the await check that `hosts.get(key)` is still that same promise. If not, throw "Desktop view backend is unavailable". This also closes the same race on invalidation, which existed before this change.
+
+### Finding 2: a re-registered declaration object keeps its wire ID (accepted)
+
+The `ids` WeakMap gives one object the same wire ID forever. After unregister and re-register of the same object in one generation, main sees the same ID and reuses its pending activation (`extension-view-owner.ts`, `runtime.pending.get(id)`), but the runtime already disposed that host.
+
+Fix in the runtime only: remove the `ids` WeakMap. An ID lives only in the generation's `declarations` map. In `onChanged`, a declaration reuses its ID only when the same object is in this generation's previous map. Otherwise it gets a new `randomUUID()`. So a re-registered object gets a new ID. Main then starts a new activation for the new ID. Main already drops the old activation, because the old ID is no longer in `runtime.desired` (checks at `extension-view-owner.ts` lines 420, 429 and 468). No main change is needed.
+
+### Finding 3: the reload test counts disposals but not which ones (accepted)
+
+`assert.equal(disposed.length, 19)` passes even if the latest backend is disposed and one older backend is not. Fix: compare the sorted list of disposed view ids with `view-0` to `view-18`.
+
+### Spike results (round 1)
+
+Run in `/tmp/spike-242-r1` against this worktree's built host, and against a copy patched as described above.
+
+- Finding 1, current code: connect fulfilled, and `views.receive` found the orphan connection. Patched: connect rejected with "Desktop view backend is unavailable", and receive found no connection.
+- Finding 2, current code: the republished ID was the same as the old one. Patched: the ID was new. Activating the new ID and connecting to it both succeeded, and the old backend was disposed once.

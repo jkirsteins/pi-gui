@@ -34,7 +34,9 @@ function setup() {
   } as never;
   const { observer, handlers } = createRuntimeViewHost(services);
 
-  const declare = (id: string): { declaration: DesktopViewDeclaration; ref: WeakRef<DesktopViewDeclaration> } => {
+  let release: () => void = () => undefined;
+  const declare = (id: string, deferFirst = false): { declaration: DesktopViewDeclaration; ref: WeakRef<DesktopViewDeclaration> } => {
+    let deferred = false;
     const declaration: DesktopViewDeclaration = {
       id,
       title: id,
@@ -44,6 +46,10 @@ function setup() {
         defineFacet({
           id: `backend-${id}`,
           setup(env) {
+            if (deferFirst && !deferred) {
+              deferred = true;
+              env.onActivate(() => new Promise<void>((resolve) => { release = resolve; }));
+            }
             env.own(() => {
               disposed.push(id);
             });
@@ -60,7 +66,7 @@ function setup() {
   const activateById = (generation: string, declarationId: string) =>
     handlers["views.activate"]!([undefined, generation, declarationId], new AbortController().signal);
   const activate = (generation: string, id: string) => activateById(generation, declarationIdOf(id));
-  return { observer, disposed, declare, declarationIdOf, activate, activateById };
+  return { observer, handlers, changes, disposed, declare, declarationIdOf, activate, activateById, releaseFirst: () => release() };
 }
 
 const targetOf = (name: string): SessionRef => ({ workspaceId: "w", sessionId: name }) as SessionRef;
@@ -104,7 +110,10 @@ for (const invalidateFirst of [true, false]) {
 
     assert.equal(refs.filter((ref) => ref.deref()).length, 1);
     assert.ok(refs[19]!.deref());
-    assert.equal(disposed.length, 19);
+    assert.deepEqual(
+      [...disposed].sort(),
+      Array.from({ length: 19 }, (_, n) => `view-${n}`).sort(),
+    );
   });
 }
 
@@ -131,4 +140,50 @@ await test("invalidating a generation releases its declarations", async () => {
   assert.equal(firstRef.deref(), undefined);
   await assert.rejects(activateById("g1", firstId), new RegExp(UNKNOWN));
   await activate("g2", "view-two");
+});
+
+const signal = new AbortController().signal;
+
+await test("a connect waiting on a host does not survive the view's unregister", async () => {
+  const { observer, handlers, declare, declarationIdOf, activate } = setup();
+  const target = targetOf("t1");
+  const view = declare("view-a");
+  await observer.onChanged({ target, generation: "g1", extensions: [], declarations: [view.declaration] });
+  await activate("g1", "view-a");
+  const id = declarationIdOf("view-a");
+  const connect = handlers["views.connect"]!(["c1", "g1", id], signal);
+  const settled = connect instanceof Promise ? connect : Promise.resolve(connect);
+  const result = settled.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  await observer.onChanged({ target, generation: "g1", extensions: [], declarations: [] });
+  const error = await result;
+  assert.match(String((error as Error | undefined)?.message), /Desktop view backend is unavailable/);
+  await assert.rejects(
+    Promise.resolve(handlers["views.receive"]!(["c1", {}], signal)),
+    /Desktop view connection is unavailable/,
+  );
+});
+
+await test("re-registering the same declaration object gives it a new id and a working backend", async () => {
+  const { observer, handlers, disposed, changes, declare, activateById, releaseFirst } = setup();
+  const target = targetOf("t1");
+  const publish = (list: DesktopViewDeclaration[]) =>
+    observer.onChanged({ target, generation: "g1", extensions: [], declarations: list });
+  const declaration = declare("view-a", true);
+  await publish([declaration.declaration]);
+  const id1 = changes.at(-1)!.declarations[0]!.declarationId;
+  const first = Promise.resolve(activateById("g1", id1));
+  await sleep(5);
+  await publish([]);
+  await publish([declaration.declaration]);
+  const id2 = changes.at(-1)!.declarations[0]!.declarationId;
+  releaseFirst();
+  await first.catch(() => undefined);
+  assert.notEqual(id2, id1);
+  await activateById("g1", id2);
+  await Promise.resolve(handlers["views.connect"]!(["c2", "g1", id2], signal));
+  await collect();
+  assert.deepEqual(disposed, ["view-a"]);
 });
