@@ -22,8 +22,10 @@ import {
   decodeRendererBatch,
   recordingFileName,
   type LagRecord,
+  type LagSummaryRecord,
 } from "../../electron/diagnostics/lag-probe-format";
-import { startupBlockMs } from "../../electron/diagnostics/lag-probe";
+import { constants } from "node:perf_hooks";
+import { drainGcObserver, startupBlockMs } from "../../electron/diagnostics/lag-probe";
 import { toolRefId } from "../../contracts/workbench";
 import { createRendererLagProbe } from "../../electron/diagnostics/lag-probe-renderer-core";
 
@@ -691,6 +693,69 @@ test.describe("lag probe core", () => {
     const targets = recordedTargets([id]);
     expect(targets).toEqual(["workbench-tab-extension"]);
     expect(targets.join(" ")).not.toMatch(/0123456789abcdef01234567|private-project/);
+  });
+
+  test("a garbage collection pause delivered after a tick is not counted twice", () => {
+    const h = harness();
+    h.clock.time = 1_000_100;
+    h.probe.section("work", () => {
+      h.clock.time = 1_000_250;
+    });
+    h.fire("tick");
+    h.probe.gcPause("minor", 1_000_150, 1_000_200);
+    h.fire("summary");
+    const summary = h
+      .records()
+      .filter((r): r is LagSummaryRecord => r.type === "summary" && r.process === "main")
+      .at(-1) as LagSummaryRecord;
+    expect(summary.sections["work"]?.total).toBe(150);
+    expect(summary.sections["gc:minor"]?.total).toBe(0);
+    expect(summary.gc).toEqual({ count: 1, total: 50, max: 50 });
+  });
+
+  test("every main summary after the first pause has a gc field", () => {
+    const h = harness();
+    h.fire("summary");
+    h.probe.gcPause("minor", h.clock.time, h.clock.time + 3);
+    h.fire("summary");
+    h.fire("summary");
+    h.probe.shutdown();
+    const summaries = h
+      .records()
+      .filter((r): r is LagSummaryRecord => r.type === "summary" && r.process === "main");
+    expect(summaries.length).toBeGreaterThanOrEqual(4);
+    expect(summaries[0]?.gc).toBeUndefined();
+    expect(summaries[1]?.gc).toEqual({ count: 1, total: 3, max: 3 });
+    expect(summaries[2]?.gc).toEqual({ count: 0, total: 0, max: 0 });
+    expect(summaries.at(-1)?.gc).toEqual({ count: 0, total: 0, max: 0 });
+  });
+
+  test("pauses the garbage collection observer holds at quit are counted", () => {
+    const h = harness();
+    let disconnected = 0;
+    const observer = {
+      takeRecords: () => [
+        {
+          entryType: "gc",
+          name: "gc",
+          startTime: 10,
+          duration: 4,
+          detail: { kind: constants.NODE_PERFORMANCE_GC_MINOR },
+        },
+      ],
+      disconnect: () => {
+        disconnected++;
+      },
+    };
+    drainGcObserver(observer as never, h.probe);
+    h.probe.shutdown();
+    expect(disconnected).toBe(1);
+    const last = h
+      .records()
+      .filter((r): r is LagSummaryRecord => r.type === "summary" && r.process === "main")
+      .at(-1) as LagSummaryRecord;
+    expect(last.gc).toEqual({ count: 1, total: 4, max: 4 });
+    expect(Object.keys(last.sections)).toContain("gc:minor");
   });
 });
 
