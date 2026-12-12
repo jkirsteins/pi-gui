@@ -3,10 +3,10 @@ id: TASK-204.9
 title: >-
   Responsive UI closer: static check against bypassing the action helper,
   slow-main end-to-end test
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T11:15:52Z'
-updated_date: '2026-12-12T04:28:26Z'
+updated_date: '2026-12-12T17:16:21Z'
 labels:
   - desktop
   - renderer
@@ -50,4 +50,6 @@ From TASK-204.2 design: main failures can show both inline (new per-request acti
 From TASK-204.6: composer actions now show their errors inline. A send failure that main reports also still shows in the composer-error-banner (lastError), so the same text appears twice. This task decides whether to merge or drop the banner. If it drops it, the 3 lookups in composer-draft-sync.spec.ts that now target the banner need to target the inline alert.
 
 From TASK-204.8: these renderer actions call main directly and never used updateSnapshot, so 204.8 left them: the workflow board's "Approve N designs" button (features/workflows/workflow-board.tsx, respondToHostUiRequest; can reuse hostUiResponseKey), sidebar drag reorder, the tree and fork modals (own pending and error state), and OS calls (window maximize, open external, reveal in Finder). The static check here will flag them. Also: loginProvider is answered unscoped by main, so a login error main catches still shows only in the lastError banner.
+
+OpenSpec change: responsive-ui-closer. Decisions (via workflow thread): migrate the 3 remaining bypasses (sidebar drag reorder, fork modal, workflow board Approve N designs) onto the action helper so the static check ships with no allowlist; delete updateSnapshot. Duplicate composer error: one owner per error - main tags lastError with the action/request it came from, the banner skips errors the helper owns; no text matching. TASK-204 is archived (read-only), so it is not edited here.
 <!-- SECTION:NOTES:END -->

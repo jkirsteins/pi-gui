@@ -1,9 +1,10 @@
 ---
 id: TASK-249
 title: 'Lag probe: keep file paths out of slow-interaction targets in recordings'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-08T17:28:09Z'
+updated_date: '2026-12-12T15:33:53Z'
 labels:
   - desktop
   - performance
@@ -31,3 +32,9 @@ Direction: normalize targets before they are recorded. Keep a stable prefix (for
 - [ ] #1 A slow interaction on an element whose data-testid contains a file path is recorded with a target that contains no part of the path
 - [ ] #2 Targets of the known kinds (composer, sidebar, timeline and others already used) are recorded as before
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: lag-probe-safe-targets (Spec task, epic TASK-281 workflow).
+<!-- SECTION:NOTES:END -->

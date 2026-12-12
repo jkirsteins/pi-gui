@@ -3,13 +3,19 @@ import type { AddressInfo } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page, type Video } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   desktopShortcut,
   getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcCalls,
+  releaseMainIpc,
   seedAgentDir,
+  slowMainIpc,
+  waitForMainIpcCalls,
+  waitForRendererToApplyReplies,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 
@@ -576,5 +582,50 @@ test("custom endpoint dialog supports a long-list keyboard flow with sticky acti
     await harness.close();
     await saveCustomEndpointVideo(video, proofDir);
     await modelServer.close();
+  }
+});
+
+test("an abandoned detection does not show in the next dialog", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace("custom-endpoints-abandoned-probe");
+  await seedAgentDir(agentDir, { enabledModels: [] });
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await openProvidersSettings(window);
+    await window.getByRole("button", { name: "Add endpoint", exact: true }).click();
+    const dialog = window.getByTestId("custom-endpoint-dialog");
+    await dialog.getByLabel("Provider ID").fill("first-endpoint");
+    await dialog.getByLabel("Base URL").fill("http://localhost:9/v1");
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.probeCustomProviderModels],
+      hold: true,
+      failWith: "forced abandoned probe failure",
+    });
+    await dialog.getByRole("button", { name: "Detect models", exact: true }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.probeCustomProviderModels, 1);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await window.getByRole("button", { name: "Add endpoint", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Detect models", exact: true })).toBeEnabled();
+    await expect(dialog.getByRole("status", { name: /^Detecting models/ })).toHaveCount(0);
+
+    await releaseMainIpc(harness, desktopIpc.probeCustomProviderModels);
+    await waitForRendererToApplyReplies(window);
+    await expect(dialog.getByRole("button", { name: "Detect models", exact: true })).toBeEnabled();
+    await expect(
+      dialog.getByRole("alert").filter({ hasText: "forced abandoned probe failure" }),
+    ).toHaveCount(0);
+    expect(await readMainIpcCalls(harness, desktopIpc.probeCustomProviderModels)).toBe(1);
+  } finally {
+    await harness.close();
   }
 });
