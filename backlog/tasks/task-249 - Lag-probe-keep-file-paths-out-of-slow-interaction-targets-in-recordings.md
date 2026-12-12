@@ -1,10 +1,10 @@
 ---
 id: TASK-249
 title: 'Lag probe: keep file paths out of slow-interaction targets in recordings'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-08T17:28:09Z'
-updated_date: '2026-12-12T15:33:53Z'
+updated_date: '2026-12-12T17:20:14Z'
 labels:
   - desktop
   - performance
@@ -38,3 +38,9 @@ Direction: normalize targets before they are recorded. Keep a stable prefix (for
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: lag-probe-safe-targets (Spec task, epic TASK-281 workflow).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #110: https://github.com/jkirsteins/pi-gui/pull/110
+<!-- SECTION:FINAL_SUMMARY:END -->
