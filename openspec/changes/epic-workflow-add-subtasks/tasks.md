@@ -35,3 +35,22 @@
   - Add the test "the add card is shown and approved in the app" after "the plan card makes the thread a workflow thread", with `test.setTimeout(120_000)` and the same `try`/`finally` cleanup. Call `const s = await setup();` and `await approveWorkflow(s.window);`. Read `join(s.project, "backlog", "fixture", "list.json")`, push `backlogTask("TASK-1.4", "Late", "To Do", "TASK-1", 5)` onto its `tasks`, and write it back. Fill the composer with "Add TASK-1.4" and press Enter. Take `const card = s.window.locator("[data-question-card]");`. Expect it to contain "Change the TASK-1 workflow?" and "Add: TASK-1.4.". Expect `card.locator("tbody tr").filter({ hasText: "TASK-1.4" }).locator("td")` to have the text `["TASK-1.4", "TASK-1.2"]`. Click `card.getByTestId("extension-dialog-confirm")`. Expect `row(s.window, "TASK-1.4")` to be visible. Then `await expect.poll(async () => (await getDesktopState(s.window)).workflows[0]?.nodes.find((node) => node.taskId === "TASK-1.4")).toMatchObject({ title: "Late", status: "waiting", waitsOn: ["TASK-1.2"] });`.
   - Run the scenario command. It passes, because this add has no edge from a Done subtask. Then break it on purpose: remove the `Add:` line from the card in `createUpdateEpicPlanTool`, run the command, see it fail, and revert.
 - [x] R1.4 Commit the spec edits in `openspec/changes/epic-workflow-add-subtasks/specs/epic-workflow/spec.md` with these fixes. Run all four scenario commands of the requirement "The workflow thread adds subtasks of the parent after the user approves", the two of "The workflow thread changes its plan after the user approves", and the unit and typecheck commands of task 4.2. All pass. Push.
+
+## Review fix round 2
+
+- [x] R2.1 (finding: `skipMcpCard` clicks before layout settles and does not wait for send readiness) In `apps/desktop/tests/core/epic-workflow.spec.ts`, replace the `skipMcpCard` constant with this async function. Keep its one-line comment, and add "Remove with TASK-358." to the comment:
+  ```ts
+  async function skipMcpCard(window: Page): Promise<void> {
+    const backlog = window
+      .getByTestId("transcript")
+      .locator('[data-testid="mcp-card-row"][data-server-name="backlog"]');
+    const skip = backlog.getByRole("button", { name: "Skip", exact: true });
+    await expect(skip).toBeEnabled();
+    await waitForTimelineLayout(window);
+    await skip.click();
+    await expect(backlog).toHaveAttribute("data-state", "skipped");
+    await expect(window.getByTestId("composer-mcp-blocked")).toHaveCount(0);
+  }
+  ```
+  Import `waitForTimelineLayout` from `../helpers/electron-app`, next to the other helpers already imported from it. Do not catch errors. The card always appears in this spec, because every test uses the same fixture project and its fake backlog CLI cannot serve `backlog mcp start`. A silent skip would hide a lost click. `composer-mcp-blocked` is gone only when the thread has no open MCP card (`useMcpOpenCard`), and that is the state that lets Enter send. Leave the two call sites, in `approveWorkflow` and in "the plan card makes the thread a workflow thread", as they are. They already `await skipMcpCard(...)` right after `createNamedThread`.
+- [x] R2.2 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the add card is shown and approved in the app|the plan card makes the thread a workflow thread" --repeat-each=3`. All 6 runs pass. Then run the whole `apps/desktop/tests/core/epic-workflow.spec.ts` once. Every test passes, or fails exactly as it does on origin/jk. Name any test that fails on both. Commit and push.
