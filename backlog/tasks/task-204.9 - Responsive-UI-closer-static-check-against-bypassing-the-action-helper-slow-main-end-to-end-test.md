@@ -3,10 +3,10 @@ id: TASK-204.9
 title: >-
   Responsive UI closer: static check against bypassing the action helper,
   slow-main end-to-end test
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T11:15:52Z'
-updated_date: '2026-12-12T17:16:21Z'
+updated_date: '2026-12-12T23:31:03Z'
 labels:
   - desktop
   - renderer
@@ -53,3 +53,9 @@ From TASK-204.8: these renderer actions call main directly and never used update
 
 OpenSpec change: responsive-ui-closer. Decisions (via workflow thread): migrate the 3 remaining bypasses (sidebar drag reorder, fork modal, workflow board Approve N designs) onto the action helper so the static check ships with no allowlist; delete updateSnapshot. Duplicate composer error: one owner per error - main tags lastError with the action/request it came from, the banner skips errors the helper owns; no text matching. TASK-204 is archived (read-only), so it is not edited here.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #112: https://github.com/jkirsteins/pi-gui/pull/112
+<!-- SECTION:FINAL_SUMMARY:END -->
