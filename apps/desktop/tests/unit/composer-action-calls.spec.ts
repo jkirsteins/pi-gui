@@ -23,6 +23,20 @@ function isCallOf(node: ts.Node, name: string): boolean {
   );
 }
 
+/** The call's nearest enclosing function is the `run` of an object passed first to runStateAction. */
+function isInRunBody(node: ts.Node): boolean {
+  let fn: ts.Node | undefined = node.parent;
+  while (fn && !ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) fn = fn.parent;
+  if (!fn) return false;
+  const property = fn.parent;
+  if (!property || !ts.isPropertyAssignment(property) || property.initializer !== fn) return false;
+  if (!ts.isIdentifier(property.name) || property.name.text !== "run") return false;
+  const request = property.parent;
+  if (!ts.isObjectLiteralExpression(request)) return false;
+  const call = request.parent;
+  return isCallOf(call, "runStateAction") && (call as ts.CallExpression).arguments[0] === request;
+}
+
 test("every composer call to main goes through the action runner", () => {
   const text = readFileSync(hookFile, "utf8");
   const source = ts.createSourceFile(
@@ -46,13 +60,7 @@ test("every composer call to main goes through the action runner", () => {
     ) {
       const name = node.expression.name.text;
       found.add(name);
-      let inRunner = false;
-      for (let parent = node.parent; parent; parent = parent.parent) {
-        if (isCallOf(parent, "runStateAction")) {
-          inRunner = true;
-          break;
-        }
-      }
+      const inRunner = isInRunBody(node);
       if (!inRunner) {
         const { line } = source.getLineAndCharacterOfPosition(node.getStart());
         offenders.push(`${name}@${line + 1}`);
