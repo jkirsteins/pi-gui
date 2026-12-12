@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -99,6 +99,43 @@ export default function mixedCards(pi) {
  * A git project with OpenSpec, a bare `origin` and a backlog with the epic TASK-1, and a model
  * that calls `propose_epic_plan` when asked to run the epic as a workflow.
  */
+/**
+ * The lifecycle registers the project's `backlog mcp start` server in every thread. The stand-in
+ * CLI cannot run it, so under load the "MCP servers need attention" card can appear before the
+ * first send and block it. `mcp start` here answers like an MCP server with no tools; every other
+ * call goes to the stand-in unchanged.
+ */
+async function makeBacklogMcpHealthy(fakeBinDir: string): Promise<void> {
+  const cli = join(fakeBinDir, "backlog");
+  const real = join(fakeBinDir, "backlog-cli");
+  await rename(cli, real);
+  const server = `
+const readline = require("node:readline");
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const request = JSON.parse(line);
+  if (request.id === undefined) return;
+  if (request.method === "initialize") {
+    send({
+      id: request.id,
+      result: {
+        protocolVersion: request.params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: "fake-backlog", version: "0" },
+      },
+    });
+  } else if (request.method === "tools/list") send({ id: request.id, result: { tools: [] } });
+  else send({ id: request.id, result: {} });
+});
+`;
+  await writeFile(`${cli}.mcp.js`, server);
+  await writeFile(
+    cli,
+    `#!/bin/sh\nif [ "$1 $2" = "mcp start" ]; then exec node "$0.mcp.js"; fi\nexec "${real}" "$@"\n`,
+    { mode: 0o755 },
+  );
+}
+
 async function setup(
   options: {
     readonly noEdges?: boolean;
@@ -221,6 +258,7 @@ async function setup(
     return { text: "Noted." };
   });
   await seedScriptedModelAgentDir(fixture.userDataDir, server.baseUrl);
+  await makeBacklogMcpHealthy(fixture.fakeBinDir);
   const launched = await launchBacklogFixture(fixture, {
     repositories: [project],
     notificationLogPath: options.notificationLogPath,
