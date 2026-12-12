@@ -189,7 +189,7 @@ function readTree(dir: string, base: string): GateFile[] {
 }
 
 /** The stage shares pi-gui's single status line with any warning; see src/dock.ts. */
-function showStatus(ctx: ExtensionContext, status: string): void {
+function showStatus(ctx: ExtensionContext, status: string | undefined): void {
   if (!ctx.hasUI) return;
   const sessionId = ctx.sessionManager.getSessionId();
   setDockStage(sessionId, status);
@@ -253,6 +253,18 @@ function lifecycle(
   function failSetup(ctx: ExtensionContext, result: SetupResult): void {
     setupFailure = result;
     showStatus(ctx, failedStatus(result.report));
+  }
+
+  /** The status a thread shows when nothing is pending. */
+  function restingStatus(p: Place): string | undefined {
+    if (p.noOpenSpec) return OFF_STATUS;
+    if (p.active) return `Stage: ${stageLabel(stateOf(p).stage)}`;
+    return undefined;
+  }
+
+  function clearFailure(ctx: ExtensionContext, p: Place, status = restingStatus(p)): void {
+    setupFailure = undefined;
+    showStatus(ctx, status);
   }
 
   /**
@@ -657,12 +669,14 @@ function lifecycle(
     outcome: { result?: SetupResult; optedOut: boolean },
   ): Promise<{ section?: string; notice?: string }> {
     if (outcome.result) {
-      setupFailure = undefined;
+      if (!p.noOpenSpec) {
+        clearFailure(ctx, p);
+        return { notice: `Lifecycle set up. ${outcome.result.report}` };
+      }
       return afterSetup(ctx, p, input, outcome.result);
     }
     if (outcome.optedOut) {
-      setupFailure = undefined;
-      showStatus(ctx, OFF_STATUS);
+      clearFailure(ctx, p);
       return {
         notice: "Lifecycle setup failed. The user chose to continue without the lifecycle.",
       };
@@ -706,20 +720,21 @@ function lifecycle(
 
     const firstRun = !firstRunDone;
     firstRunDone = true;
+    const input = event.messageType === "user" ? event.prompt : undefined;
+    if (setupFailure) {
+      if (ctx.hasUI && input !== undefined) {
+        const outcome = await settleRecovery(
+          ctx,
+          place,
+          input,
+          await recover(ctx, place.checkout.primary, setupFailure, ctx.signal),
+        );
+        if (outcome.section) sections.push(outcome.section);
+        setupNotice = outcome.notice;
+      } else sections.push(setupFailedSection(setupFailure.report));
+    }
     if (place.noOpenSpec) {
-      const input = event.messageType === "user" ? event.prompt : undefined;
-      if (setupFailure) {
-        if (ctx.hasUI && input !== undefined) {
-          const outcome = await settleRecovery(
-            ctx,
-            place,
-            input,
-            await recover(ctx, place.checkout.primary, setupFailure, ctx.signal),
-          );
-          if (outcome.section) sections.push(outcome.section);
-          setupNotice = outcome.notice;
-        } else sections.push(setupFailedSection(setupFailure.report));
-      } else showStatus(ctx, OFF_STATUS);
+      if (!setupFailure) showStatus(ctx, OFF_STATUS);
       if (
         !setupFailure &&
         firstRun &&
@@ -1071,7 +1086,7 @@ function lifecycle(
         if (ctx.hasUI) {
           const outcome = await recover(ctx, dir, result, signal);
           if (outcome.optedOut) {
-            setupFailure = undefined;
+            clearFailure(ctx, place);
             return text(
               "The user chose to continue without the lifecycle. Do what they asked, without the lifecycle.",
             );
@@ -1081,7 +1096,7 @@ function lifecycle(
           done = outcome.result;
         } else return text(setupFailedSection(result.report));
       }
-      setupFailure = undefined;
+      clearFailure(ctx, place, place.noOpenSpec ? NEXT_THREAD_STATUS : restingStatus(place));
       return text(
         `${done.report}\nThreads started from now on in new task worktrees of this project run under the task lifecycle. This thread keeps running as it is.`,
       );

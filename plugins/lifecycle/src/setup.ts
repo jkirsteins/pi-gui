@@ -140,8 +140,13 @@ function exists(path: string): boolean {
 /** Replaces `path` itself, never a file a symlink at `path` points to. */
 function writeRegular(path: string, content: string): void {
   const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, content);
-  renameSync(temp, path);
+  try {
+    writeFileSync(temp, content);
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
 /** The root, and every folder with a tracked AGENTS.md or CLAUDE.md, relative to `dir`. */
@@ -175,14 +180,15 @@ function linksToSiblingClaude(dir: string, folder: string, ignored: Set<string>)
 
 /**
  * Makes every folder in `folders` hold an AGENTS.md and a CLAUDE.md symlink to it. Ignored files
- * are left alone. Returns the changed paths and anything left for the user.
+ * are left alone. Each changed path is pushed into `changed` right after its write succeeds, so
+ * a throw in a later folder still leaves the earlier paths there. Returns what is left for the user.
  */
 function writeInstructions(
   dir: string,
   folders: string[],
   ignored: Set<string>,
-): { changed: string[]; notes: string[] } {
-  const changed: string[] = [];
+  changed: string[],
+): string[] {
   const notes: string[] = [];
   for (const folder of folders) {
     const rel = (name: string) => inFolder(folder, name);
@@ -226,7 +232,7 @@ function writeInstructions(
       );
     }
   }
-  return { changed, notes };
+  return notes;
 }
 
 /**
@@ -249,110 +255,143 @@ export async function setUpLifecycle(
   const stopBefore = (why: string, files: string[]) =>
     stop(`The setup stopped before changing anything: ${why}\n${files.join("\n")}`);
 
-  const dirty = await run("git", [
-    "status",
-    "--porcelain",
-    "-z",
-    "--untracked-files=all",
-    "--",
-    "openspec",
-    ":(glob)**/AGENTS.md",
-    ":(glob)**/CLAUDE.md",
-  ]);
-  if (dirty.code !== 0) return stop(`git status failed:\n${output(dirty)}`);
-  const pending = nulList(dirty.stdout);
-  if (pending.length > 0)
-    return stopBefore(
-      "these files have uncommitted changes. Commit or discard them, then run the setup again.",
-      pending,
-    );
-
-  const folders = await instructionFolders(dir, exec);
-  const candidates = folders.flatMap((f) => [inFolder(f, "AGENTS.md"), inFolder(f, "CLAUDE.md")]);
-  const checked = await exec("git", ["check-ignore", "--stdin", "-z"], {
-    cwd: dir,
-    input: `${candidates.join("\0")}\0`,
-  });
-  if (checked.code > 1) return stop(`git check-ignore failed:\n${output(checked)}`);
-  const ignored = new Set(nulList(checked.stdout));
-  const ignoredAgents = candidates.filter((p) => basename(p) === "AGENTS.md" && ignored.has(p));
-  if (ignoredAgents.length > 0)
-    return stopBefore(
-      "AGENTS.md is ignored by git, so the setup could not commit it. Stop ignoring it, then run the setup again.",
-      ignoredAgents,
-    );
-  const agentsLinks = folders
-    .filter((f) => isLink(join(dir, f, "AGENTS.md")))
-    .filter((f) => !linksToSiblingClaude(dir, f, ignored))
-    .map((f) => `${inFolder(f, "AGENTS.md")} -> ${readlinkSync(join(dir, f, "AGENTS.md"))}`);
-  if (agentsLinks.length > 0)
-    return stopBefore(
-      "these AGENTS.md files are symlinks to another file, which the setup does not change. Make each a regular file, then run the setup again.",
-      agentsLinks,
-    );
-
   const changed: string[] = [];
-  const hasOpenSpec = existsSync(join(dir, "openspec", "config.yaml"));
-  if (!hasOpenSpec) {
-    const version = await run("openspec", ["--version"]);
-    if (version.code !== 0) return stop(INSTALL_HINT);
-    const hadFolder = existsSync(join(dir, "openspec"));
-    const init = await run("openspec", ["init", "--tools", "none", "--no-animation", "."]);
-    if (init.code !== 0 || !existsSync(join(dir, "openspec", "config.yaml"))) {
-      if (!hadFolder) rmSync(join(dir, "openspec"), { recursive: true, force: true });
-      else {
-        // The preflight found openspec/ clean, so whatever is changed or new there came from init.
-        await run("git", ["checkout", "--", "openspec"]);
-        await run("git", ["clean", "-fdq", "--", "openspec"]);
+  let staged: string[] | undefined;
+  let noteText = "";
+  /** The files `git add` staged: exactly what the setup may undo. */
+  const stagedFiles = async (paths: string[]) => {
+    await run("git", ["add", "--", ...paths]);
+    const diff = await run("git", ["diff", "--cached", "--name-only", "-z", "--", ...paths]);
+    return nulList(diff.stdout);
+  };
+  const undo = async (files: string[]): Promise<ExecResult | undefined> => {
+    if (files.length === 0) return undefined;
+    const restored = await run("git", [
+      "restore",
+      "--source=HEAD",
+      "--staged",
+      "--worktree",
+      "--",
+      ...files,
+    ]);
+    return restored.code === 0 ? undefined : restored;
+  };
+  const notUndone = (why: ExecResult | string, failedUndo: ExecResult): SetupResult =>
+    stop(
+      `The setup failed and could not be undone. These files are still written and staged; unstage and remove them, or commit them by hand:\n${(staged ?? []).join("\n")}\n${typeof why === "string" ? why : output(why)}\n${output(failedUndo)}${noteText}`,
+    );
+
+  try {
+    const dirty = await run("git", [
+      "status",
+      "--porcelain",
+      "-z",
+      "--untracked-files=all",
+      "--",
+      "openspec",
+      ":(glob)**/AGENTS.md",
+      ":(glob)**/CLAUDE.md",
+    ]);
+    if (dirty.code !== 0) return stop(`git status failed:\n${output(dirty)}`);
+    const pending = nulList(dirty.stdout);
+    if (pending.length > 0)
+      return stopBefore(
+        "these files have uncommitted changes. Commit or discard them, then run the setup again.",
+        pending,
+      );
+
+    const folders = await instructionFolders(dir, exec);
+    const candidates = folders.flatMap((f) => [inFolder(f, "AGENTS.md"), inFolder(f, "CLAUDE.md")]);
+    const checked = await exec("git", ["check-ignore", "--stdin", "-z"], {
+      cwd: dir,
+      input: `${candidates.join("\0")}\0`,
+    });
+    if (checked.code > 1) return stop(`git check-ignore failed:\n${output(checked)}`);
+    const ignored = new Set(nulList(checked.stdout));
+    const ignoredAgents = candidates.filter((p) => basename(p) === "AGENTS.md" && ignored.has(p));
+    if (ignoredAgents.length > 0)
+      return stopBefore(
+        "AGENTS.md is ignored by git, so the setup could not commit it. Stop ignoring it, then run the setup again.",
+        ignoredAgents,
+      );
+    const agentsLinks = folders
+      .filter((f) => isLink(join(dir, f, "AGENTS.md")))
+      .filter((f) => !linksToSiblingClaude(dir, f, ignored))
+      .map((f) => `${inFolder(f, "AGENTS.md")} -> ${readlinkSync(join(dir, f, "AGENTS.md"))}`);
+    if (agentsLinks.length > 0)
+      return stopBefore(
+        "these AGENTS.md files are symlinks to another file, which the setup does not change. Make each a regular file, then run the setup again.",
+        agentsLinks,
+      );
+
+    const hasOpenSpec = existsSync(join(dir, "openspec", "config.yaml"));
+    if (!hasOpenSpec) {
+      const version = await run("openspec", ["--version"]);
+      if (version.code !== 0) return stop(INSTALL_HINT);
+      const hadFolder = existsSync(join(dir, "openspec"));
+      const init = await run("openspec", ["init", "--tools", "none", "--no-animation", "."]);
+      if (init.code !== 0 || !existsSync(join(dir, "openspec", "config.yaml"))) {
+        if (!hadFolder) rmSync(join(dir, "openspec"), { recursive: true, force: true });
+        else {
+          // The preflight found openspec/ clean, so whatever is changed or new there came from init.
+          await run("git", ["checkout", "--", "openspec"]);
+          await run("git", ["clean", "-fdq", "--", "openspec"]);
+        }
+        return stop(`openspec init failed:\n${output(init)}`);
       }
-      return stop(`openspec init failed:\n${output(init)}`);
+      changed.push("openspec");
     }
-    changed.push("openspec");
-  }
 
-  const instructions = writeInstructions(dir, folders, ignored);
-  changed.push(...instructions.changed);
-  const notes = instructions.notes;
-  const noteText = notes.length > 0 ? `\nNote:\n${notes.join("\n")}` : "";
+    const notes = writeInstructions(dir, folders, ignored, changed);
+    noteText = notes.length > 0 ? `\nNote:\n${notes.join("\n")}` : "";
 
-  if (changed.length === 0) {
+    if (changed.length === 0) {
+      await clearDecline(dir, exec);
+      return {
+        ok: true,
+        committed: [],
+        rolledBack: false,
+        report: `Nothing to do: the lifecycle is already set up.${noteText}`,
+      };
+    }
+    staged = await stagedFiles(changed);
+    const commit = await run("git", [
+      "commit",
+      ...(setup.skipHooks ? ["--no-verify"] : []),
+      "-m",
+      COMMIT_MESSAGE,
+      "--",
+      ...changed,
+    ]);
+    if (commit.code !== 0) {
+      // Only what the setup staged is undone: the preflight found these paths clean, so HEAD holds
+      // their state before the setup.
+      const failed = await undo(staged);
+      if (failed) return notUndone(commit, failed);
+      return {
+        ok: false,
+        committed: [],
+        rolledBack: true,
+        report: `The setup commit failed, so the setup was undone and nothing changed.\n${output(commit)}${noteText}`,
+      };
+    }
+    const files = await run("git", ["show", "-z", "--name-only", "--format=", "HEAD"]);
+    const committed = nulList(files.stdout);
     await clearDecline(dir, exec);
     return {
       ok: true,
-      committed: [],
+      committed,
       rolledBack: false,
-      report: `Nothing to do: the lifecycle is already set up.${noteText}`,
+      report: `Committed "${COMMIT_MESSAGE}" in ${dir} with:\n${committed.map((f) => `- ${f}`).join("\n")}${noteText}`,
     };
+  } catch (error) {
+    if (changed.length === 0)
+      return stop(`The setup failed before changing anything: ${String(error)}`);
+    staged ??= await stagedFiles(changed);
+    const failed = await undo(staged);
+    if (failed) return notUndone(String(error), failed);
+    return stop(`The setup failed, so the setup was undone and nothing changed:\n${String(error)}`);
   }
-  await run("git", ["add", "--", ...changed]);
-  const commit = await run("git", [
-    "commit",
-    ...(setup.skipHooks ? ["--no-verify"] : []),
-    "-m",
-    COMMIT_MESSAGE,
-    "--",
-    ...changed,
-  ]);
-  if (commit.code !== 0) {
-    // The preflight found these paths clean, so HEAD holds their state before the setup.
-    await run("git", ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...changed]);
-    await run("git", ["clean", "-fdq", "--", ...changed]);
-    return {
-      ok: false,
-      committed: [],
-      rolledBack: true,
-      report: `The setup commit failed, so the setup was undone and nothing changed.\n${output(commit)}${noteText}`,
-    };
-  }
-  const files = await run("git", ["show", "-z", "--name-only", "--format=", "HEAD"]);
-  const committed = nulList(files.stdout);
-  await clearDecline(dir, exec);
-  return {
-    ok: true,
-    committed,
-    rolledBack: false,
-    report: `Committed "${COMMIT_MESSAGE}" in ${dir} with:\n${committed.map((f) => `- ${f}`).join("\n")}${noteText}`,
-  };
 }
 
 /** The user declined the setup for this project. Kept in the repository's local git config. */

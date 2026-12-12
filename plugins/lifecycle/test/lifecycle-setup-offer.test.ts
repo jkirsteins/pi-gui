@@ -450,7 +450,10 @@ test("a failed setup holds the run on a recovery card and Retry setup recovers",
   const card = await waitForCard(thread, 2);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(started, false, "the run has not started");
-  assert.match(thread.statuses.at(-1) ?? "", /^Lifecycle setup failed: /);
+  assert.equal(
+    thread.statuses.at(-1),
+    "Lifecycle setup failed: The setup stopped before changing anything: these files have uncommitted changes. Commit or discard them, then run the setup again.",
+  );
   assert.deepEqual(card.options, [RETRY_OPTION, CONTINUE_OPTION]);
   assert.match(card.question, /AGENTS\.md/);
   rmSync(join(p.primary, "AGENTS.md"));
@@ -536,6 +539,11 @@ test("after a hook rejects the setup commit, Commit without hooks in the lifecyc
   const thread = await startThread(p.worktree());
   const run = thread.tool("lifecycle_setup");
   const card = await waitForCard(thread);
+  assert.deepEqual(
+    thread.confirms,
+    ["Set up OpenSpec and the task lifecycle?"],
+    "the user confirmed before the recovery card",
+  );
   assert.equal(card.options[1], SKIP_HOOKS_OPTION);
   card.answer(SKIP_HOOKS_OPTION);
   const text = await run;
@@ -565,5 +573,67 @@ test("a failed lifecycle_setup tells the agent to stop and blocks its tools", as
       const next = await thread.send("next");
       assert.ok((next.systemPrompt ?? "").includes("# Lifecycle setup failed"));
     }
+  }
+});
+
+test("a failed lifecycle_setup in the primary checkout asks again on the next message", async () => {
+  const p = project();
+  failingHook(p.primary);
+  const thread = await startThread(p.primary);
+  const tool = thread.tool("lifecycle_setup");
+  (await waitForCard(thread)).answer(undefined);
+  await tool;
+  const run = thread.send("Go on.");
+  const card = await waitForCard(thread, 2);
+  assert.match(card.question, /^Lifecycle setup failed/);
+  card.answer(undefined);
+  await run;
+  assert.equal(thread.aborts, 1);
+  const blocked = await thread.toolCall("bash");
+  assert.equal(blocked?.block, true);
+  assert.equal(blocked?.terminate, true);
+});
+
+test("a setup that throws shows the recovery card and blocks tools", async () => {
+  const p = project();
+  mkdirSync(join(p.primary, "AGENTS.md"));
+  writeFileSync(join(p.primary, "AGENTS.md", "keep.txt"), "x\n");
+  git(p.primary, "add", ".");
+  git(p.primary, "commit", "-q", "-m", "folder");
+  const thread = await startThread(p.worktree());
+  const run = thread.send("Add a dark mode toggle.");
+  (await waitForCard(thread)).answer(SETUP_OPTION);
+  const card = await waitForCard(thread, 2);
+  assert.match(card.question, /EISDIR/);
+  card.answer(undefined);
+  await run;
+  assert.equal(thread.aborts, 1);
+  assert.equal((await thread.toolCall("bash"))?.block, true);
+});
+
+test("a lifecycle_setup recovery that ends clears the failed status", async () => {
+  const cases: [string, boolean, string, string | undefined][] = [
+    ["primary, opt out", true, CONTINUE_OPTION, undefined],
+    ["primary, skip hooks", true, SKIP_HOOKS_OPTION, undefined],
+    ["worktree, opt out", false, CONTINUE_OPTION, OFF_STATUS],
+  ];
+  for (const [label, inPrimary, answer, status] of cases) {
+    const p = project();
+    failingHook(p.primary);
+    const thread = await startThread(inPrimary ? p.primary : p.worktree());
+    const tool = thread.tool("lifecycle_setup");
+    (await waitForCard(thread)).answer(answer);
+    await tool;
+    assert.equal(thread.statuses.at(-1), status, label);
+    if (label !== "primary, opt out") continue;
+    assert.equal(await thread.toolCall("bash"), undefined);
+    const cards = thread.cards.length;
+    const seen = thread.statuses.length;
+    await thread.send("Go on.");
+    assert.equal(thread.cards.length, cards, "no new card");
+    assert.ok(
+      !thread.statuses.slice(seen).some((s) => s?.startsWith("Lifecycle setup failed")),
+      "status cleared",
+    );
   }
 });
