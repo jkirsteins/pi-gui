@@ -11,6 +11,7 @@ import {
   readMainIpcCalls,
   readMainIpcReplies,
   waitForMainIpcReplies,
+  waitForMainIpcCalls,
   slowMainIpc,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -39,8 +40,10 @@ async function beforeMainAnswers(
 ): Promise<void> {
   await settle(harness, channel);
   const before = await readMainIpcReplies(harness, channel);
+  const callsBefore = await readMainIpcCalls(harness, channel);
   await step();
   await reaction();
+  await waitForMainIpcCalls(harness, channel, callsBefore + 1);
   expect(await readMainIpcReplies(harness, channel)).toBe(before);
 }
 
@@ -53,8 +56,10 @@ async function switchTo(
 ): Promise<void> {
   await settle(harness, desktopIpc.selectSession);
   const before = await readMainIpcReplies(harness, desktopIpc.selectSession);
+  const callsBefore = await readMainIpcCalls(harness, desktopIpc.selectSession);
   await clickSession(window, name);
   await title(window, name);
+  await waitForMainIpcCalls(harness, desktopIpc.selectSession, callsBefore + 1);
   expect(await readMainIpcReplies(harness, desktopIpc.selectSession)).toBe(before);
   await waitForMainIpcReplies(harness, desktopIpc.selectSession, before + 1);
   await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");

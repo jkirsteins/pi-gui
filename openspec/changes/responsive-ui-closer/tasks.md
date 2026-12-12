@@ -64,9 +64,9 @@ Each task follows its plan in design.md "Review fix round 1". Write or change th
 - [x] R1.3 Finding 5, viewer on every projection: make `viewerRendererId` a required argument of `projectStateForView` (second place) and `getStateForView`. Update every caller the compiler names, as the plan says, including the fake in `tests/unit/window-owner-pushes.spec.ts`. Add the Attach-files cancel step to `a failed send shows its error once, under the composer` first.
 - [x] R1.4 Finding 8, approvals: change `epic-workflow.spec.ts` `held design approvals show progress at once and a failure shows under the button` to the plan's two parts, see the held part fail, then change `WorkflowBoard` in `workflow-board.tsx` as the plan says.
 - [x] R1.5 Finding 11, two windows: change `multi-window.spec.ts` `a send error shows inline in the sending window and in the banner of another window on the same thread` as the plan says. It must pass on the R1.2 and R1.3 code. To prove it can fail, temporarily change `App.tsx` so the banner is hidden whenever its text equals a visible inline alert text instead of using the flag, see the held-answer check fail, and revert.
-- [ ] R1.6 Finding 9: reorder the success checks in `sidebar-ordering.spec.ts` `a held project reorder moves the folder at once, keeps main's order, and a failure puts the old order back` as the plan says.
-- [ ] R1.7 Finding 10: add the call-count wait to `beforeMainAnswers` and `switchTo` in `slow-main-walkthrough.spec.ts`. Run it with `--repeat-each=3`.
-- [ ] R1.8 Finding 12: add `waitForTimelineLayout(window)` to the fork test in `fork-from-message.spec.ts` before the hover.
+- [x] R1.6 Finding 9: reorder the success checks in `sidebar-ordering.spec.ts` `a held project reorder moves the folder at once, keeps main's order, and a failure puts the old order back` as the plan says.
+- [x] R1.7 Finding 10: add the call-count wait to `beforeMainAnswers` and `switchTo` in `slow-main-walkthrough.spec.ts`. Run it with `--repeat-each=3`.
+- [x] R1.8 Finding 12: add `waitForTimelineLayout(window)` to the fork test in `fork-from-message.spec.ts` before the hover.
 - [ ] R1.9 Run every scenario's `Verified by` command, the unit lane and `pnpm check`. In the PR description, add the new scenario and the three reworded ones.
 
 Refuted:

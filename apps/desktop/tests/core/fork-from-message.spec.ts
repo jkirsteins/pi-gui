@@ -13,6 +13,7 @@ import {
   selectSession,
   slowMainIpc,
   waitForMainIpcCalls,
+  waitForTimelineLayout,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 
@@ -107,6 +108,7 @@ test("a held fork shows progress at once and a failure keeps the dialog open wit
     await selectSession(window, "Fork fixture session");
     const transcript = window.getByTestId("transcript");
     await expect(transcript).toContainText("Third fork question");
+    await waitForTimelineLayout(window);
 
     const secondAnswer = transcript.locator(".timeline-item--assistant", {
       hasText: "Second fork answer",

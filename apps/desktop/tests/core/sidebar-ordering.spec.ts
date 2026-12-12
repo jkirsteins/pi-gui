@@ -12,6 +12,7 @@ import {
   releaseMainIpc,
   slowMainIpc,
   waitForMainIpcCalls,
+  waitForRendererToApplyReplies,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 
@@ -308,9 +309,10 @@ test("a held project reorder moves the folder at once, keeps main's order, and a
     await expect(header.getByRole("status", { name: "Saving order..." })).toBeVisible();
 
     await releaseMainIpc(harness, desktopIpc.reorderWorkspaces);
-    await expect(names).toHaveText([bottom, top]);
     await expect(header.getByRole("status", { name: "Saving order..." })).toHaveCount(0);
     await expect.poll(async () => (await getDesktopState(window)).workspaceOrder[0]).toBe(movedId);
+    await waitForRendererToApplyReplies(window);
+    await expect(names).toHaveText([bottom, top]);
 
     await slowMainIpc(harness, {
       channels: [desktopIpc.reorderWorkspaces],
