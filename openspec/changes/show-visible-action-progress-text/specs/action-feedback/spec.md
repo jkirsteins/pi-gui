@@ -2,7 +2,7 @@
 
 ### Requirement: Rows and the header show the progress text next to the spinner
 
-On the thread row, the folder row and the chat header, a pending indicator SHALL show its progress text as painted, `aria-hidden` text next to the spinner, without hovering. Several pending actions in one place SHALL show one spinner and the last one's text, and each SHALL keep a status named with its text. At every sidebar width, at least 28 px of the text SHALL show, inside the row and left of the nearby controls.
+On the thread row, the folder row and the chat header, a pending indicator SHALL show its progress text as painted, `aria-hidden` text next to the spinner, without hovering. Several pending actions in one place SHALL show one spinner and the text of the one last in the place's fixed action order, not start order. Each SHALL keep a status named with its text. At every sidebar width, at least 28 px of the text SHALL show, inside the row and left of the nearby controls.
 
 #### Scenario: A slowed archive shows its progress text on the thread row
 
@@ -16,7 +16,7 @@ On the thread row, the folder row and the chat header, a pending indicator SHALL
 
 - **WHEN** the sidebar is set to its narrowest width (200 px), main's archive and pin handlers are held, and the user clicks the row's Archive button and then its Pin button, and hovers the row
 - **THEN** the row has a status named "Pinning..." and a status named "Archiving..."
-- **AND** the row shows exactly one visible spinner and exactly one progress text, "Archiving...", which is painted and at least 28 px wide or as wide as the whole text
+- **AND** the row shows exactly one visible spinner and exactly one progress text, "Archiving..." (archive comes after pin in the fixed thread action order, so its text shows although Pin started later), which is painted and at least 28 px wide or as wide as the whole text
 - **AND** the text's left edge is at or right of the row's left edge, its right edge is at or left of the left edge of the row's action buttons, and the thread title is more than 0 px wide
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts -g "two pending actions on a thread row at the narrowest sidebar show one progress text inside the row"`
 

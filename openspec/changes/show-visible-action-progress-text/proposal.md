@@ -5,7 +5,7 @@ A slow desktop action shows a small spinner after 150 ms. Its progress text ("Ar
 - `ActionPendingIndicator` gets an opt-in prop `showLabel`. With it, the indicator shows the progress text as visible text next to the spinner.
 - Three places use it: the sidebar thread row, the sidebar folder row, and the chat header next to the "Thread actions" button.
 - The status keeps its accessible name. The visible text is hidden from assistive technology, so a screen reader does not read the text twice.
-- When several actions are pending in one place, that place shows one spinner and one progress text: the text of the last pending action. Every pending action keeps its own status with its accessible name and tooltip.
+- When several actions are pending in one place, that place shows one spinner and one progress text. The text is that of the pending action that comes last in a fixed order, not the one started last. The order on a thread row and in the header is: rename, pin, unpin, archive, restore, mark as read. On a folder row it is: rename, remove, hide or detect icon, create worktree, remove worktree. So with archive and pin both pending, a thread row shows "Archiving...". Every pending action keeps its own status with its accessible name and tooltip.
 - At narrow sidebar widths the text stays readable:
   - The progress text is never narrower than 28 px (or the whole text, when shorter). It cuts off with an ellipsis.
   - On a thread row, the title keeps at least 40 px. The text takes the place of the time, and of the worktree icon on a worktree thread.

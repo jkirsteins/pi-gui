@@ -27,7 +27,7 @@
 
 ### Several pending actions in one place (review fix round 1)
 - With `showLabel`, only the last shown pending status renders the spinner and the text. Each earlier one renders as an empty, visually hidden status (`action-indicator--stacked`) that keeps its `aria-label` and `title`. So a row never shows two texts side by side, and every action keeps its status for screen readers and tests.
-- Statuses come in the fixed order of the place's action keys, not in start order. For a thread row with pin and archive pending, the text shown is "Archiving...".
+- "Last" means last in the fixed order of the place's action keys (`threadActionKeys` and `workspaceActionKeys` in `apps/desktop/src/app/actions/action-keys.ts`), not the most recently started action. `useActionStatuses` returns statuses in that key order. Thread row and header: rename, pin (pin and unpin), archive (archive and restore), mark as read. Folder row: rename, remove, icon (hide and detect), create worktree, remove worktree. For a thread row with archive started first and pin second, the text shown is "Archiving...".
 
 ### Folder row at narrow widths (review fix round 1)
 - At the narrowest sidebar (200 px), the folder name (48 px minimum) and three 28 px buttons leave about 17 px for the indicator. That is not enough for any text.
