@@ -45,7 +45,7 @@ Read design.md first. It names every file, key, label, function and test. Write 
 
 ## 8. Delete updateSnapshot (scenario "No file refers to updateSnapshot")
 
-- [ ] 8.1 Apply design.md Decision 8. Run `sh -c '! grep -rn updateSnapshot apps/desktop/src apps/desktop/tests'` and the unit lane.
+- [x] 8.1 Apply design.md Decision 8. Run `sh -c '! grep -rn updateSnapshot apps/desktop/src apps/desktop/tests'` and the unit lane.
 
 ## 9. Close
 
