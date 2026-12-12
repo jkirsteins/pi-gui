@@ -119,7 +119,7 @@ open -a pi-gui --env PI_GUI_LAG_PROBE=1
 pnpm --dir apps/desktop run lag-report -- --latest --out lag-report.md
 ```
 
-Recordings are written to `~/Library/Application Support/pi/lag-probe/` (one JSONL file per run, the newest 20 are kept). `lag-report` also takes recording files or workload output folders; several runs get one row each and medians. The report lists `Probe overhead` and marks it `OVER BUDGET` above 1%. The report of one recording has a Startup section that gives each startup milestone's time from process start and the blocks before the window was shown.
+Recordings are written to `~/Library/Application Support/pi/lag-probe/` (one JSONL file per run, the newest 20 are kept). `lag-report` also takes recording files or workload output folders; several runs get one row each and medians. The report lists `Probe overhead` and marks it `OVER BUDGET` above 1%. The report of one recording has a Startup section that gives each startup milestone's time from process start and the blocks before the window was shown. Main times runtime messages as `runtime.receive:<kind>` and records garbage collection pauses as `gc:<kind>`, and the report has a garbage collection line for main.
 
 For a repeatable measurement, run the scripted workload. It uses a local scripted model (no provider, no cost), refuses to start on a busy machine unless `--force` is given (the report is then marked noisy), runs 3 times by default and writes `run-<n>/` folders and one `report.md`:
 

@@ -1,6 +1,11 @@
 import os from "node:os";
 import { join } from "node:path";
-import { constants, monitorEventLoopDelay, performance, PerformanceObserver } from "node:perf_hooks";
+import {
+  constants,
+  monitorEventLoopDelay,
+  performance,
+  PerformanceObserver,
+} from "node:perf_hooks";
 import { app, BrowserWindow, powerMonitor } from "electron";
 import { setActiveLagProbe, getActiveLagProbe } from "./lag-probe-active";
 import {
