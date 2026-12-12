@@ -1,9 +1,10 @@
 ---
 id: TASK-278
 title: 'Lag probe: tag the remaining untagged main-process time after TASK-147'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-09T17:21:04Z'
+updated_date: '2026-12-12T21:50:23Z'
 labels:
   - desktop
   - performance
@@ -36,3 +37,9 @@ Direction: add sections around the runtime-process message receive and dispatch 
 - [ ] #2 Garbage collection pauses in main are recorded and shown in the report
 - [ ] #3 In the scripted lag workload on jk, untagged time is less than half of main stall time
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: lag-probe-tag-untagged-main-time (epic workflow subtask of TASK-281).
+<!-- SECTION:NOTES:END -->
