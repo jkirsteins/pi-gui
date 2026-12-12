@@ -1,0 +1,8 @@
+{
+  "name": "pi-gui-bundled-tools",
+  "private": true,
+  "dependencies": {
+    "@fission-ai/openspec": "2.3.0",
+    "backlog.md": "1.57.4"
+  }
+}

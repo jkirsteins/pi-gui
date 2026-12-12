@@ -1,3 +1,5 @@
+import type { Tools } from "../../../../plugins/lifecycle/src/exec";
+
 export const RUNTIME_CONFIG_ENV = "PI_GUI_RUNTIME_CONFIG";
 export const PROCESS_ROLE_ENV = "PI_GUI_PROCESS_ROLE";
 export const START_GATE_ENV = "PI_APP_TEST_RUNTIME_START_GATE";
@@ -10,6 +12,8 @@ export interface RuntimeStaticConfig {
   readonly turnCaptureTimeoutMs: number;
   readonly lifecycleRoot: string;
   readonly claudeBridgeBundled: boolean;
+  /** The pinned openspec and backlog the lifecycle runs by path; absent when main found none. */
+  readonly bundledTools?: Tools;
   /** Main's own executable: spawned tools run it as Node, as they did when pi ran in main. */
   readonly execPath: string;
   readonly testMode: boolean;
