@@ -293,8 +293,9 @@ test("removing a global server leaves its project namesake idle", async () => {
       hold: true,
       failWith: "forced global removal failure",
     });
-    window.once("dialog", (dialog) => void dialog.accept());
+    const accepted = window.waitForEvent("dialog").then((dialog) => dialog.accept());
     await globalRow.getByRole("button", { name: "Remove" }).click();
+    await accepted;
     await waitForMainIpcCalls(harness, desktopIpc.removeMcpServer, 1);
     await expect(globalRow).toHaveAttribute("aria-busy", "true");
     await expect(projectRow).not.toHaveAttribute("aria-busy", /.*/);
