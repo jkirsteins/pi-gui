@@ -78,3 +78,26 @@ Spikes (recorded in design.md): in 38 of 40 runs, FSEvents delivered setup write
   - `afterEach` stays: empty the repository list, list once, then remove the temp folders.
 - [x] R2.3 Finding 3 (the in-flight check passes with no watcher at all). Accepted: the reviewer's `ENOSPC` probe shows the old assertions pass with zero watchers. Fix the test only. Rewrite "a change during a count read is not kept" to match scenario 5. Start the gated list call, then `await expect.poll(() => h.calls.alpha).toBeGreaterThan(0)` (this waits for the read to start; it does not race a deadline). Then assert `h.open("alpha")` has length 1, keep it as `const watcher = h.open("alpha")[0]!`, call `watcher.emitChange()`, and assert `watcher.closed` is true. Then release the gate, await the call, and assert its counts. Assert the next list grows `h.calls.alpha` by 2. With the `ENOSPC` injection, the length-1 assertion fails, which is the reviewer's case.
 - [x] R2.4 Commit the designer's edits in `openspec/changes/cache-backlog-picker-counts/` (spec.md, design.md, this section) together with the fixes. Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts` three times in a row, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-cli.spec.ts`, `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer`. Then push.
+- [x] R2.5 Amendment fix, revised after the flaky first attempt: scenario 7 covers both folder names and is deterministic. Test changes only, in `apps/desktop/tests/unit/backlog-picker-cache.spec.ts`. Owner code does not change. Cause of the flakiness (see the design.md spike "Real writes in two folders"): FSEvents replays stale setup events, which closed beta's watcher before the real write. It also misses writes in the first moments after `fs.watch()` returns (3 of 100 runs).
+  - In `createHarness`, extend `countFromFiles` to beta. When `options.countFromFiles` is true, `run` returns for each repository as many tasks as there are `.md` files in its tasks folder, all "To Do". The folder is `join(alpha, "backlog", "tasks")` for alpha and `join(beta, ".backlog", "tasks")` for beta. Remove the `key === "alpha"` condition.
+  - Rewrite "a real file write under backlog reaches the cache" as follows. Do not call `onlyAlpha(h)`.
+    1. `const seen: Array<{ dir: string; name: string }> = []` and `const passed: Array<{ dir: string; name: string }> = []`. The wrapper:
+       ```ts
+       const recordingWatch = ((dir: string, opts: unknown, listener: (event: string, filename: string | null) => void) =>
+         watch(dir, opts as { recursive: boolean }, (event, filename) => {
+           const name = String(filename);
+           seen.push({ dir, name });
+           if (/real-(alpha|beta)\.md$/.test(name)) {
+             passed.push({ dir, name });
+             listener(event, filename);
+           }
+         })) as unknown as typeof watch;
+       ```
+       Create the harness with `createHarness({ countFromFiles: true, watch: () => recordingWatch })`.
+    2. List once. Assert task count 0 for alpha and for beta.
+    3. Readiness, for each `[key, folder]` of `[["alpha", "backlog"], ["beta", ".backlog"]]`: `const watched = join(h.dirs[key], folder); let probe = 0; await expect.poll(() => { writeFileSync(join(watched, `probe-${key}-${probe++}.md`), "p\n"); return seen.some((event) => event.dir === watched && /probe-/.test(event.name)); }).toBe(true);`. Probes go in the watched folder itself, not in `tasks/`, so they do not change the counts. The wrapper does not pass them to the owner. This loop only waits for the stream to go live. It is not the asserted write.
+    4. Write `join(h.dirs.alpha, "backlog", "tasks", "real-alpha.md")` once and `join(h.dirs.beta, ".backlog", "tasks", "real-beta.md")` once.
+    5. `await expect.poll(() => passed.some((event) => event.dir === join(h.dirs.alpha, "backlog") && event.name.endsWith("real-alpha.md")) && passed.some((event) => event.dir === join(h.dirs.beta, ".backlog") && event.name.endsWith("real-beta.md"))).toBe(true);`. Write nothing inside this poll, and do not call `listRepositories` in it.
+    6. List once. Assert task count 1 for alpha and task count 1 for beta.
+  - The test uses no `setTimeout` or other timer of its own. The only polls are step 3 (readiness, with a new probe file each try) and step 5 (the outcome of the single real writes).
+  - Commit the designer's spec.md, design.md and tasks.md edits with this change. Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts --grep "a real file write under backlog reaches the cache" --repeat-each 30`, then the whole cache spec once and `pnpm --filter @pi-gui/desktop run typecheck`. Then push.

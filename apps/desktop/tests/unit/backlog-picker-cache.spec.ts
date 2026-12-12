@@ -113,10 +113,10 @@ function createHarness(
     }
     if (key === "alpha" && h.gate?.alpha) await h.gate.alpha;
     let { tasks, inProgress } = h.counts[key];
-    if (options.countFromFiles && key === "alpha") {
-      tasks = readdirSync(join(alpha, "backlog", "tasks")).filter((name) =>
-        name.endsWith(".md"),
-      ).length;
+    if (options.countFromFiles) {
+      const tasksDir =
+        key === "alpha" ? join(alpha, "backlog", "tasks") : join(beta, ".backlog", "tasks");
+      tasks = readdirSync(tasksDir).filter((name) => name.endsWith(".md")).length;
       inProgress = 0;
     }
     const list = Array.from({ length: tasks }, (_, index) => ({
@@ -321,28 +321,52 @@ test("a change during a count read is not kept", async () => {
 });
 
 test("a real file write under backlog reaches the cache", async () => {
-  const names: string[] = [];
+  const seen: Array<{ dir: string; name: string }> = [];
+  const passed: Array<{ dir: string; name: string }> = [];
   const recordingWatch = ((
     dir: string,
     opts: unknown,
     listener: (event: string, filename: string | null) => void,
   ) =>
     watch(dir, opts as { recursive: boolean }, (event, filename) => {
-      names.push(String(filename));
-      listener(event, filename);
+      const name = String(filename);
+      seen.push({ dir, name });
+      if (/real-(alpha|beta)\.md$/.test(name)) {
+        passed.push({ dir, name });
+        listener(event, filename);
+      }
     })) as unknown as typeof watch;
   const h = createHarness({ countFromFiles: true, watch: () => recordingWatch });
-  onlyAlpha(h);
   const first = await h.owner.listRepositories({ counts: true });
   expect(countsOf(first, "alpha").taskCount).toBe(0);
+  expect(countsOf(first, "beta").taskCount).toBe(0);
 
-  writeFileSync(join(h.dirs.alpha, "backlog", "tasks", "real.md"), "x\n");
+  for (const [key, folder] of [
+    ["alpha", "backlog"],
+    ["beta", ".backlog"],
+  ] as const) {
+    const watched = join(h.dirs[key], folder);
+    let probe = 0;
+    await expect
+      .poll(() => {
+        writeFileSync(join(watched, `probe-${key}-${probe++}.md`), "p\n");
+        return seen.some((event) => event.dir === watched && /probe-/.test(event.name));
+      })
+      .toBe(true);
+  }
+
+  const alphaDir = join(h.dirs.alpha, "backlog");
+  const betaDir = join(h.dirs.beta, ".backlog");
+  writeFileSync(join(alphaDir, "tasks", "real-alpha.md"), "x\n");
+  writeFileSync(join(betaDir, "tasks", "real-beta.md"), "x\n");
   await expect
-    .poll(async () => {
-      await h.owner.listRepositories({ counts: true });
-      return names.some((name) => name.endsWith("real.md"));
-    })
+    .poll(
+      () =>
+        passed.some((event) => event.dir === alphaDir && event.name.endsWith("real-alpha.md")) &&
+        passed.some((event) => event.dir === betaDir && event.name.endsWith("real-beta.md")),
+    )
     .toBe(true);
   const last = await h.owner.listRepositories({ counts: true });
   expect(countsOf(last, "alpha").taskCount).toBe(1);
+  expect(countsOf(last, "beta").taskCount).toBe(1);
 });
