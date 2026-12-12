@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:33:07Z'
+updated_date: '2026-12-12T11:34:15Z'
 labels:
   - desktop
   - ux
@@ -22,6 +23,10 @@ references:
   - >-
     backlog/tasks/task-343 -
     Lifecycle-off-status-line-offers-a-Set-up-action-in-any-thread-not-only-before-the-first-run.md
+  - >-
+    backlog/tasks/task-344 -
+    Add-an-MCP-server-from-just-a-name-or-a-URL-a-cheap-model-works-out-the-setup-no-config-fields.md
+  - backlog/tasks/task-25 - Limits-on-what-agents-may-do-without-asking.md
 priority: high
 type: feature
 ordinal: 390000
@@ -58,4 +63,12 @@ Fits with existing pieces: the New thread project picker and its "Add folder..."
 - [ ] #9 The pre-commit hook warns about or blocks oversized files and likely secrets
 - [ ] #10 The agent ends with a short summary of what was set up and how to run the checks, and the checks pass on the first commit
 - [ ] #11 End-to-end tests cover the entry point, the remembered base folder, the non-empty folder refusal, and that the bootstrap thread starts inside the new git repository
+- [ ] #12 The bootstrap thread can use the user's MCP servers (bundled and user-added), so setup steps such as generating an app icon through OpenRouter, or buying a domain and pointing it at Vercel, can be part of the initial setup
+- [ ] #13 Any bootstrap step that spends money or changes an external account (for example buying a domain or changing DNS) is shown to the user with its cost and effect, and runs only after the user approves it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: User asked that bootstrap threads have access to MCP servers, so the initial setup can go beyond local files. Examples from the user: an iOS project that generates its app icon with OpenRouter; a web project that buys a domain through a Namecheap MCP server and configures it on Vercel. The interview should offer such steps as opt-ins where they fit the goal, with tradeoffs and a recommendation like any other choice. Spending money and changing external accounts needs the user's explicit approval (see TASK-25, limits on what agents may do without asking). A server the user lacks (for example Namecheap) can be added on the spot through TASK-344 (add an MCP server from just a name or URL).
+<!-- SECTION:NOTES:END -->
