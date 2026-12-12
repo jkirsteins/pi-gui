@@ -791,7 +791,8 @@ function lifecycle(
         announced = true;
       }
       nameLead(place);
-      showStage(ctx, state.stage);
+      if (setupFailure) showStatus(ctx, failedStatus(setupFailure.report));
+      else showStage(ctx, state.stage);
     } else if (
       !place.checkout.isTaskWorktree &&
       existsSync(join(place.checkout.root, "openspec", "config.yaml"))

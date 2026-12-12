@@ -1,14 +1,17 @@
+import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   renameSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, posix, resolve } from "node:path";
+import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
 
 export const SECTION_START = "<!-- lifecycle:start -->";
@@ -149,6 +152,34 @@ function writeRegular(path: string, content: string): void {
   }
 }
 
+/**
+ * Every file and folder under `root`, relative to `dir`. A file maps to a digest of its content, a
+ * symlink to its target; symlinks are not followed. A missing `root` gives empty sets.
+ */
+function snapshot(dir: string, root: string): { files: Map<string, string>; dirs: Set<string> } {
+  const files = new Map<string, string>();
+  const dirs = new Set<string>();
+  const relPath = (abs: string) => relative(dir, abs).split(sep).join("/");
+  const walk = (abs: string) => {
+    dirs.add(relPath(abs));
+    for (const entry of readdirSync(abs, { withFileTypes: true })) {
+      const child = join(abs, entry.name);
+      if (entry.isDirectory()) walk(child);
+      else {
+        const rel = relPath(child);
+        files.set(
+          rel,
+          entry.isSymbolicLink()
+            ? `link:${readlinkSync(child)}`
+            : createHash("sha256").update(readFileSync(child)).digest("hex"),
+        );
+      }
+    }
+  };
+  if (existsSync(root)) walk(root);
+  return { files, dirs };
+}
+
 /** The root, and every folder with a tracked AGENTS.md or CLAUDE.md, relative to `dir`. */
 async function instructionFolders(dir: string, exec: Exec): Promise<string[]> {
   const listed = await exec("git", ["ls-files", "-z"], { cwd: dir });
@@ -256,29 +287,55 @@ export async function setUpLifecycle(
     stop(`The setup stopped before changing anything: ${why}\n${files.join("\n")}`);
 
   const changed: string[] = [];
-  let staged: string[] | undefined;
   let noteText = "";
-  /** The files `git add` staged: exactly what the setup may undo. */
-  const stagedFiles = async (paths: string[]) => {
-    await run("git", ["add", "--", ...paths]);
-    const diff = await run("git", ["diff", "--cached", "--name-only", "-z", "--", ...paths]);
-    return nulList(diff.stdout);
-  };
+  let dirsBefore = new Set<string>();
+  /** Puts back exactly `files`; returns the git result that failed, or undefined when all is back. */
   const undo = async (files: string[]): Promise<ExecResult | undefined> => {
     if (files.length === 0) return undefined;
-    const restored = await run("git", [
-      "restore",
-      "--source=HEAD",
-      "--staged",
-      "--worktree",
-      "--",
-      ...files,
-    ]);
-    return restored.code === 0 ? undefined : restored;
+    const tree = await run("git", ["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ...files]);
+    if (tree.code !== 0) return tree;
+    const inHead = new Set(nulList(tree.stdout));
+    const tracked = files.filter((f) => inHead.has(f));
+    if (tracked.length > 0) {
+      const restored = await run("git", [
+        "restore",
+        "--source=HEAD",
+        "--staged",
+        "--worktree",
+        "--",
+        ...tracked,
+      ]);
+      if (restored.code !== 0) return restored;
+    }
+    const fresh = files.filter((f) => !inHead.has(f));
+    if (fresh.length > 0) {
+      const removed = await run("git", [
+        "rm",
+        "-q",
+        "--cached",
+        "--ignore-unmatch",
+        "--",
+        ...fresh,
+      ]);
+      if (removed.code !== 0) return removed;
+      for (const file of fresh) {
+        rmSync(join(dir, file), { force: true });
+        let folder = posix.dirname(file);
+        while (folder !== "." && !dirsBefore.has(folder)) {
+          try {
+            rmdirSync(join(dir, folder));
+          } catch {
+            break;
+          }
+          folder = posix.dirname(folder);
+        }
+      }
+    }
+    return undefined;
   };
   const notUndone = (why: ExecResult | string, failedUndo: ExecResult): SetupResult =>
     stop(
-      `The setup failed and could not be undone. These files are still written and staged; unstage and remove them, or commit them by hand:\n${(staged ?? []).join("\n")}\n${typeof why === "string" ? why : output(why)}\n${output(failedUndo)}${noteText}`,
+      `The setup failed and could not be fully undone. Check these files and remove or commit them by hand:\n${changed.join("\n")}\n${typeof why === "string" ? why : output(why)}\n${output(failedUndo)}${noteText}`,
     );
 
   try {
@@ -329,6 +386,8 @@ export async function setUpLifecycle(
       const version = await run("openspec", ["--version"]);
       if (version.code !== 0) return stop(INSTALL_HINT);
       const hadFolder = existsSync(join(dir, "openspec"));
+      const before = snapshot(dir, join(dir, "openspec"));
+      dirsBefore = before.dirs;
       const init = await run("openspec", ["init", "--tools", "none", "--no-animation", "."]);
       if (init.code !== 0 || !existsSync(join(dir, "openspec", "config.yaml"))) {
         if (!hadFolder) rmSync(join(dir, "openspec"), { recursive: true, force: true });
@@ -339,7 +398,12 @@ export async function setUpLifecycle(
         }
         return stop(`openspec init failed:\n${output(init)}`);
       }
-      changed.push("openspec");
+      const after = snapshot(dir, join(dir, "openspec"));
+      const touched = new Set<string>();
+      for (const [file, value] of after.files)
+        if (before.files.get(file) !== value) touched.add(file);
+      for (const file of before.files.keys()) if (!after.files.has(file)) touched.add(file);
+      changed.push(...[...touched].sort());
     }
 
     const notes = writeInstructions(dir, folders, ignored, changed);
@@ -354,7 +418,12 @@ export async function setUpLifecycle(
         report: `Nothing to do: the lifecycle is already set up.${noteText}`,
       };
     }
-    staged = await stagedFiles(changed);
+    const added = await run("git", ["add", "--", ...changed]);
+    if (added.code !== 0) {
+      const failed = await undo(changed);
+      if (failed) return notUndone(added, failed);
+      return stop(`git add failed, so the setup was undone and nothing changed:\n${output(added)}`);
+    }
     const commit = await run("git", [
       "commit",
       ...(setup.skipHooks ? ["--no-verify"] : []),
@@ -364,9 +433,9 @@ export async function setUpLifecycle(
       ...changed,
     ]);
     if (commit.code !== 0) {
-      // Only what the setup staged is undone: the preflight found these paths clean, so HEAD holds
-      // their state before the setup.
-      const failed = await undo(staged);
+      // Only the files the setup wrote are undone: the preflight found their paths clean, so HEAD
+      // holds their state before the setup.
+      const failed = await undo(changed);
       if (failed) return notUndone(commit, failed);
       return {
         ok: false,
@@ -387,8 +456,7 @@ export async function setUpLifecycle(
   } catch (error) {
     if (changed.length === 0)
       return stop(`The setup failed before changing anything: ${String(error)}`);
-    staged ??= await stagedFiles(changed);
-    const failed = await undo(staged);
+    const failed = await undo(changed);
     if (failed) return notUndone(String(error), failed);
     return stop(`The setup failed, so the setup was undone and nothing changed:\n${String(error)}`);
   }

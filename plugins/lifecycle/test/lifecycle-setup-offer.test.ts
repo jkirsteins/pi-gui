@@ -637,3 +637,25 @@ test("a lifecycle_setup recovery that ends clears the failed status", async () =
     );
   }
 });
+
+test("a dismissed recovery in an active worktree keeps the failed status", async () => {
+  const p = project();
+  const thread = await startThread(p.worktree());
+  await answerFirst(thread, SETUP_OPTION);
+  assert.equal(thread.statuses.at(-1), "Stage: Discuss");
+  writeFileSync(
+    join(p.primary, "AGENTS.md"),
+    `${readFileSync(join(p.primary, "AGENTS.md"), "utf8")}\nmore\n`,
+  );
+  const tool = thread.tool("lifecycle_setup");
+  (await waitForCard(thread, 2)).answer(undefined);
+  await tool;
+  const run = thread.send("Go on.");
+  (await waitForCard(thread, 3)).answer(undefined);
+  await run;
+  assert.equal(thread.aborts, 1);
+  const blocked = await thread.toolCall("bash");
+  assert.equal(blocked?.block, true);
+  assert.equal(blocked?.terminate, true);
+  assert.match(thread.statuses.at(-1) ?? "", /^Lifecycle setup failed: /);
+});

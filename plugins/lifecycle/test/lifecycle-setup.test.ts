@@ -491,7 +491,46 @@ test("a failed undo says the setup files are still staged", async () => {
   const result = await setUpLifecycle({ dir }, standIn({ calls: [] }));
   assert.equal(result.ok, false);
   assert.equal(result.rolledBack, false);
-  assert.match(result.report, /could not be undone/);
+  assert.match(result.report, /could not be fully undone/);
   assert.match(result.report, /AGENTS\.md/);
   assert.match(git(dir, "diff", "--cached", "--name-only"), /AGENTS\.md/);
+});
+
+test("a user file saved into openspec during setup survives the undo", async () => {
+  const dir = repo();
+  failingHook(dir);
+  const base = standIn({ calls: [] });
+  const exec: Exec = async (cmd, args, options) => {
+    if (cmd === "git" && args[0] === "add") write(dir, "openspec/local-notes.md", "user\n");
+    return base(cmd, args, options);
+  };
+  const result = await setUpLifecycle({ dir }, exec);
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(read(dir, "openspec/local-notes.md"), "user\n");
+  assert.equal(git(dir, "ls-files", "--stage", "openspec/local-notes.md"), "");
+  for (const path of ["AGENTS.md", "CLAUDE.md", "openspec/config.yaml"])
+    assert.equal(existsSync(join(dir, path)), false, path);
+});
+
+test("a git add that fails is reported, not claimed as undone", async () => {
+  const dir = repo();
+  const before = head(dir);
+  const lock = join(dir, ".git", "index.lock");
+  const base = standIn({ calls: [] });
+  const exec: Exec = async (cmd, args, options) => {
+    if (cmd === "git" && args[0] === "add") writeFileSync(lock, "");
+    return base(cmd, args, options);
+  };
+  try {
+    const result = await setUpLifecycle({ dir }, exec);
+    assert.equal(result.ok, false);
+    assert.equal(result.rolledBack, false);
+    assert.match(result.report, /could not be fully undone/);
+    assert.match(result.report, /AGENTS\.md/);
+    assert.match(result.report, /index\.lock/);
+    assert.equal(head(dir), before);
+  } finally {
+    rmSync(lock, { force: true });
+  }
 });
