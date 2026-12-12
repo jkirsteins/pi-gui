@@ -40,7 +40,10 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
   handlers: Record<string, RuntimeRequestHandler>;
 } {
   const ids = new WeakMap<DesktopViewDeclaration, string>();
-  const declarations = new Map<string, DesktopViewDeclaration>();
+  const generations = new Map<
+    string,
+    { readonly target: SessionRef; declarations: Map<string, DesktopViewDeclaration> }
+  >();
   const hosts = new Map<string, Promise<FacetHost>>();
   const connections = new Map<string, ConnectionEntry>();
 
@@ -50,7 +53,6 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
       id = randomUUID();
       ids.set(declaration, id);
     }
-    declarations.set(id, declaration);
     return id;
   };
 
@@ -74,8 +76,28 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
     );
   };
 
+  const releaseGeneration = (generation: string): void => {
+    generations.delete(generation);
+    void disposeGeneration(generation).catch(() => undefined);
+  };
+
   const observer: PiDesktopExtensionObserver = {
     async onChanged(runtime) {
+      for (const [generation, entry] of [...generations]) {
+        if (
+          generation !== runtime.generation &&
+          entry.target.workspaceId === runtime.target.workspaceId &&
+          entry.target.sessionId === runtime.target.sessionId
+        ) {
+          releaseGeneration(generation);
+        }
+      }
+      const current = new Map<string, DesktopViewDeclaration>();
+      for (const declaration of runtime.declarations) current.set(declarationId(declaration), declaration);
+      for (const id of generations.get(runtime.generation)?.declarations.keys() ?? []) {
+        if (!current.has(id)) void disposeHost(hostKeyOf(runtime.generation, id)).catch(() => undefined);
+      }
+      generations.set(runtime.generation, { target: runtime.target, declarations: current });
       const payload: WireDesktopExtensionRuntime = {
         target: runtime.target,
         generation: runtime.generation,
@@ -95,14 +117,14 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
     },
     async onInvalidated({ target, generation }) {
       // A stalled backend must not hold back the invalidation: revoke first, clean up after.
-      void disposeGeneration(generation).catch(() => undefined);
+      releaseGeneration(generation);
       await services.callMain("views.invalidated", [target, generation]);
     },
   };
 
   const handlers: Record<string, RuntimeRequestHandler> = {
     "views.activate": async ([, generation, id]) => {
-      const declaration = declarations.get(id as string);
+      const declaration = generations.get(generation as string)?.declarations.get(id as string);
       if (!declaration) throw new Error("Desktop view declaration is unknown");
       const key = hostKeyOf(generation as string, id as string);
       if (!hosts.has(key)) {
