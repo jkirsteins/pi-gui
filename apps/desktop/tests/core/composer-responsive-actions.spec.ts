@@ -449,7 +449,10 @@ test("a drop read across a thread switch shows its feedback on the thread that g
       holder.__releaseReads = release;
       FileReader.prototype.readAsDataURL = function (this: FileReader, blob: Blob) {
         holder.__heldReads += 1;
-        void gate.then(() => original.call(this, blob));
+        gate.then(
+          () => original.call(this, blob),
+          () => undefined,
+        );
       };
     });
     await hold(harness, desktopIpc.addComposerAttachments, "forced add failure");
