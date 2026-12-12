@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:07:34Z'
-updated_date: '2026-12-12T11:15:01Z'
+updated_date: '2026-12-12T11:19:19Z'
 labels:
   - lifecycle
 dependencies: []
@@ -16,6 +16,9 @@ references:
   - >-
     backlog/tasks/task-342 -
     Cards-above-the-composer-options-toggle-on-click-send-carries-the-chosen-option-plus-typed-context-or-text-alone.md
+  - >-
+    backlog/tasks/task-244.4 -
+    Intent-tab-in-the-right-side-panel-every-thread-shows-what-it-is-trying-to-achieve.md
 parent_task_id: TASK-305
 priority: high
 type: enhancement
@@ -62,4 +65,6 @@ Notes:
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-12: User asked that the understanding summary always carry a visual aid: a Mermaid diagram showing what is understood. Pick whatever is relevant to the task: a flow or lifecycle diagram, an architecture or data-flow diagram, a before/after state diagram, and so on. Skip it only when a diagram is completely irrelevant to the task. The desktop transcript already renders Mermaid code blocks (see apps/desktop/tests/core/mermaid-diagrams.spec.ts). The lifecycle plugin runs in many repositories, so the rule must not depend on pi-gui; in a client that does not render Mermaid, the fenced code block still reads as text.
+
+2026-12-12: TASK-244.4 (High) shows the confirmed understanding summary in an Intent tab in the right side panel, for the lead and all worker threads of the task. Store the confirmed summary somewhere the app can read it, not only in the transcript.
 <!-- SECTION:NOTES:END -->
