@@ -60,9 +60,10 @@ export function renameSessionPatch(target: WorkspaceSessionTarget, title: string
 /** Mirrors main: a pinned thread goes first in the pinned order. */
 export function pinSessionPatch(target: WorkspaceSessionTarget, pinned: boolean): StatePatch {
   const key = `${target.workspaceId}:${target.sessionId}`;
+  const fallbackPinnedAt = new Date().toISOString();
   const setPinnedAt = patchSession(target, (session) => ({
     ...session,
-    pinnedAt: pinned ? (session.pinnedAt ?? new Date().toISOString()) : undefined,
+    pinnedAt: pinned ? (session.pinnedAt ?? fallbackPinnedAt) : undefined,
   }));
   return (state) => {
     const next = setPinnedAt(state);

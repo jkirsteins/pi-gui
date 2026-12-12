@@ -1,3 +1,13 @@
+# Review of PR #104
+
+Head: `88177c5c4fb5967959ad0437cbdd41a0f2770315`
+
+- [x] BLOCKING: apps/desktop/src/app/actions/state-patches.ts:63 - The changed optimistic pin flow has no recorded Electron verification on this head. Root `AGENTS.md` says desktop work is not done until verified on the real Electron surface; `apps/desktop/AGENTS.md` repeats that rule. Evidence check only, no reproduction run: `gh pr view 104 --json body,headRefOid,statusCheckRollup`, `.pi/task/checks.json`, and the implementer report show a Node unit test and typecheck, but no Electron result. The existing Core cases `a pinned thread moves to Pinned at once` and `an unpinned thread leaves Pinned at once` in `apps/desktop/tests/core/responsive-actions.spec.ts` exercise this path without requiring new scope. -- Confirmed fixed at `2e2f62f0`: `gh pr view 104 --json headRefOid,body` confirms the PR records the Core runner command, build command, tested SHA `88177c5c`, and 2 passing Electron cases. `git diff 88177c5c 2e2f62f0` confirms only `tasks.md` changed after the run. No rerun or new findings in round 1.
+
+The scenario check matches its WHEN and THEN: it applies one patch to two fresh snapshots with no previous `pinnedAt`, advances the fake clock by one minute between applies, and requires a present and equal timestamp. The old code reads the clock on both applies and gets two different timestamps, consistent with the implementer's recorded fail-before/pass-after check. `finally` restores the original global `Date` even if an assertion throws. Existing `pinnedAt` precedence, unpinning, and ordering are unchanged by inspection.
+
+Ran `gh pr view`, `gh pr diff 104`, and local Git/source inspection. Did not rerun the gate checks. Model: `openai-codex/gpt-6.2-sol`, medium effort, no fallback.
+
 # Review of PR #100
 
 Head: `bca1e9bee24cc0d09079f05152217f422604e57e`
