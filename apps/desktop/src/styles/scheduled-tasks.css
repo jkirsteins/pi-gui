@@ -189,12 +189,6 @@
   border-color: var(--line-strong);
 }
 
-.scheduled-editor__error {
-  margin: 0;
-  color: var(--error-ink);
-  font-size: 13px;
-}
-
 .scheduled-editor__actions {
   display: flex;
   justify-content: flex-end;

@@ -3,9 +3,10 @@ id: TASK-204.11
 title: >-
   Show progress text visibly next to the action spinner, not only as accessible
   name and tooltip
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T12:27:55Z'
+updated_date: '2026-12-12T11:08:04Z'
 labels:
   - desktop
   - renderer
@@ -29,3 +30,9 @@ Review note from TASK-204.2 (PR #47). In apps/desktop/src/app/actions/action-fee
 <!-- AC:BEGIN -->
 - [ ] #1 A pending action's progress text is visible next to its spinner without hovering, covered by a core e2e test
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: show-visible-action-progress-text. Scope decided 2026-12-12: visible text only in the thread row, folder row and chat header (opt-in on ActionPendingIndicator); compact controls keep spinner plus tooltip.
+<!-- SECTION:NOTES:END -->

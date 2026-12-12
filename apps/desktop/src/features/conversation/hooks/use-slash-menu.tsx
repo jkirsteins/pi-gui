@@ -1,7 +1,17 @@
 import { useEffect, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
+import {
+  composerSendKey,
+  sessionModelKey,
+  sessionThinkingKey,
+} from "../../../app/actions/action-keys";
+import {
+  isActionPending,
+  logUnexpectedActionError,
+  usePendingKeys,
+  type RunStateAction,
+} from "../../../app/actions/use-desktop-actions";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
-  DesktopAppState,
   ExtensionCommandCompatibilityRecord,
   SessionRecord,
   WorkspaceRecord,
@@ -69,13 +79,10 @@ interface UseSlashMenuParams {
   readonly selectedWorkspace: WorkspaceRecord | undefined;
   readonly isRunning: boolean;
   readonly api: PiDesktopApi | undefined;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
+  readonly runStateAction: RunStateAction;
+  readonly authActionKey: string;
   readonly focusComposer: () => void;
   readonly openSettings: (workspaceId?: string, section?: SettingsSection) => void;
-  readonly updateSnapshot: (
-    setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
-    action: () => Promise<DesktopAppState>,
-  ) => Promise<DesktopAppState>;
   readonly allowTreeCommand?: boolean;
   readonly immediateCommandMode?: "submit" | "prefill";
   readonly onRunTreeCommand?: () => void;
@@ -103,6 +110,7 @@ export interface SlashMenuState {
   ) => void;
   readonly applySlashOptionSelection: (option: ComposerSlashOption) => void;
   readonly handleSlashKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  readonly slashOptionsDisabled: boolean;
   readonly fillComposerFromSlash: (draft: string, options?: { suppressMenu?: boolean }) => void;
 }
 
@@ -119,10 +127,10 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     selectedWorkspace,
     isRunning,
     api,
-    setSnapshot,
+    runStateAction,
+    authActionKey,
     focusComposer,
     openSettings,
-    updateSnapshot,
     allowTreeCommand = true,
     immediateCommandMode = "submit",
     onRunTreeCommand,
@@ -155,6 +163,20 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
   const activeSlashOptionCommand =
     activeSlashFlow?.command ??
     (exactSlashCommand?.submitMode === "pick-option" ? exactSlashCommand : undefined);
+  const slashOptionKind = activeSlashOptionCommand?.kind;
+  const slashOptionActionKey: string | undefined =
+    slashOptionKind === "model" && !onSelectModelOption && selectedWorkspace && selectedSession
+      ? sessionModelKey(selectedWorkspace.id, selectedSession.id)
+      : slashOptionKind === "thinking" &&
+          !onSelectThinkingOption &&
+          selectedWorkspace &&
+          selectedSession
+        ? sessionThinkingKey(selectedWorkspace.id, selectedSession.id)
+        : slashOptionKind === "login" || slashOptionKind === "logout"
+          ? authActionKey
+          : undefined;
+  const slashOptionsDisabled =
+    usePendingKeys(slashOptionActionKey ? [slashOptionActionKey] : []).size > 0;
   const showSlashMenu =
     !isRunning &&
     Boolean(activeSlashQuery) &&
@@ -297,18 +319,22 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
 
     if (submitMode === "immediate") {
       if (mode === "enter" && immediateCommandMode === "submit") {
-        if (!api) {
+        if (!api || !selectedWorkspace || !selectedSession) {
           return;
         }
         resetSlashUi();
         setComposerDraft(command.command);
-        void updateSnapshot(setSnapshot, () => api.submitComposer(command.command))
-          .then((state) => {
-            setComposerDraft(state.composerDraft);
+        void runStateAction({
+          key: composerSendKey(selectedWorkspace.id, selectedSession.id),
+          label: "Sending...",
+          run: () => api.submitComposer(command.command),
+        })
+          .then((outcome) => {
+            if (outcome.kind === "succeeded") {
+              setComposerDraft(outcome.state.composerDraft);
+            }
           })
-          .catch((error: unknown) => {
-            console.error("[renderer] submitComposer failed", error);
-          });
+          .catch(logUnexpectedActionError);
         return;
       }
 
@@ -323,6 +349,10 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
 
   const applySlashOptionSelection = (option: ComposerSlashOption) => {
     if (!activeSlashOptionCommand) {
+      return;
+    }
+
+    if (slashOptionActionKey && isActionPending(slashOptionActionKey)) {
       return;
     }
 
@@ -354,12 +384,19 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       const target = { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id };
       // The pick consumed the command text: save the cleared draft now rather than after the
       // debounce, so quitting right away cannot bring "/model" back.
-      void updateSnapshot(setSnapshot, async () => {
-        await api.updateComposerDraft("", target);
-        return api.setSessionModel(target.workspaceId, target.sessionId, providerId, option.value);
-      }).catch((error: unknown) => {
-        console.error("[renderer] updateSnapshot failed", error);
-      });
+      void runStateAction({
+        key: sessionModelKey(target.workspaceId, target.sessionId),
+        label: "Changing model...",
+        run: async () => {
+          await api.updateComposerDraft("", target);
+          return api.setSessionModel(
+            target.workspaceId,
+            target.sessionId,
+            providerId,
+            option.value,
+          );
+        },
+      }).catch(logUnexpectedActionError);
       return;
     }
 
@@ -374,16 +411,18 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
         return;
       }
       const target = { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id };
-      void updateSnapshot(setSnapshot, async () => {
-        await api.updateComposerDraft("", target);
-        return api.setSessionThinkingLevel(
-          target.workspaceId,
-          target.sessionId,
-          option.value as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
-        );
-      }).catch((error: unknown) => {
-        console.error("[renderer] updateSnapshot failed", error);
-      });
+      void runStateAction({
+        key: sessionThinkingKey(target.workspaceId, target.sessionId),
+        label: "Changing thinking level...",
+        run: async () => {
+          await api.updateComposerDraft("", target);
+          return api.setSessionThinkingLevel(
+            target.workspaceId,
+            target.sessionId,
+            option.value as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
+          );
+        },
+      }).catch(logUnexpectedActionError);
       return;
     }
 
@@ -397,13 +436,17 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       if (!selectedWorkspace || !api) {
         return;
       }
-      void updateSnapshot(setSnapshot, () => api.loginProvider(selectedWorkspace.id, option.value))
-        .then((state) => {
-          setComposerDraft(state.composerDraft);
+      void runStateAction({
+        key: authActionKey,
+        label: "Signing in...",
+        run: () => api.loginProvider(selectedWorkspace.id, option.value),
+      })
+        .then((outcome) => {
+          if (outcome.kind === "succeeded") {
+            setComposerDraft(outcome.state.composerDraft);
+          }
         })
-        .catch((error: unknown) => {
-          console.error("[renderer] loginProvider failed", error);
-        });
+        .catch(logUnexpectedActionError);
       return;
     }
 
@@ -417,13 +460,17 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       if (!selectedWorkspace || !api) {
         return;
       }
-      void updateSnapshot(setSnapshot, () => api.logoutProvider(selectedWorkspace.id, option.value))
-        .then((state) => {
-          setComposerDraft(state.composerDraft);
+      void runStateAction({
+        key: authActionKey,
+        label: "Signing out...",
+        run: () => api.logoutProvider(selectedWorkspace.id, option.value),
+      })
+        .then((outcome) => {
+          if (outcome.kind === "succeeded") {
+            setComposerDraft(outcome.state.composerDraft);
+          }
         })
-        .catch((error: unknown) => {
-          console.error("[renderer] logoutProvider failed", error);
-        });
+        .catch(logUnexpectedActionError);
       return;
     }
 
@@ -495,6 +542,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     slashOptionEmptyState: modelSlashEmptyState ?? activeSlashOptionEmptyState,
     activeSlashFlow,
     activeSlashOptionCommand,
+    slashOptionsDisabled,
     resetSlashUi,
     applySlashCommandSelection,
     applySlashOptionSelection,

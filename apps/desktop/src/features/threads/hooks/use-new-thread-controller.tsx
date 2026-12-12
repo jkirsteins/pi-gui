@@ -20,8 +20,12 @@ import {
   type WorkspaceRecord,
 } from "../../../../contracts/desktop-state";
 import { acceptComposerAttachments } from "../../../../contracts/composer-attachments";
-import { updateSnapshot } from "../../../app/desktop-app-state";
-import { newThreadStartKey } from "../../../app/actions/action-keys";
+import {
+  composerAuthKey,
+  mentionExtensionKey,
+  newThreadComposerScope,
+  newThreadStartKey,
+} from "../../../app/actions/action-keys";
 import {
   dismissAction,
   logUnexpectedActionError,
@@ -73,7 +77,6 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     switchView,
     flushComposerDraft,
   } = params;
-  const setSnapshot = desktop.setSnapshot;
   const runStateAction = useStateActionRunner(desktop);
 
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState("");
@@ -256,10 +259,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     selectedWorkspace: workspace,
     isRunning: false,
     api,
-    setSnapshot,
+    runStateAction,
+    authActionKey: composerAuthKey(newThreadComposerScope(workspace?.id ?? "")),
     focusComposer,
     openSettings,
-    updateSnapshot,
     allowTreeCommand: false,
     immediateCommandMode: "prefill",
     onSelectModelOption: (nextProvider, nextModelId) => {
@@ -271,21 +274,21 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       if (!api || !workspace) {
         return;
       }
-      void updateSnapshot(setSnapshot, () => api.loginProvider(workspace.id, providerId)).catch(
-        (error: unknown) => {
-          console.error("[renderer] loginProvider failed", error);
-        },
-      );
+      void runStateAction({
+        key: composerAuthKey(newThreadComposerScope(workspace.id)),
+        label: "Signing in...",
+        run: () => api.loginProvider(workspace.id, providerId),
+      }).catch(logUnexpectedActionError);
     },
     onSelectLogoutProvider: (providerId) => {
       if (!api || !workspace) {
         return;
       }
-      void updateSnapshot(setSnapshot, () => api.logoutProvider(workspace.id, providerId)).catch(
-        (error: unknown) => {
-          console.error("[renderer] logoutProvider failed", error);
-        },
-      );
+      void runStateAction({
+        key: composerAuthKey(newThreadComposerScope(workspace.id)),
+        label: "Signing out...",
+        run: () => api.logoutProvider(workspace.id, providerId),
+      }).catch(logUnexpectedActionError);
     },
   });
 
@@ -294,11 +297,17 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       if (!api || !workspace) {
         return Promise.resolve();
       }
-      return updateSnapshot(setSnapshot, () =>
-        api.setExtensionEnabled(workspace.id, filePath, true),
-      ).then(() => undefined);
+      return runStateAction({
+        key: mentionExtensionKey(newThreadComposerScope(workspace.id)),
+        label: "Enabling extension...",
+        run: () => api.setExtensionEnabled(workspace.id, filePath, true),
+      }).then((outcome) => {
+        if (outcome.kind !== "succeeded") {
+          throw new Error("The extension was not enabled.");
+        }
+      });
     },
-    [api, setSnapshot, workspace],
+    [api, runStateAction, workspace],
   );
 
   const mentionMenu = useMentionMenu({

@@ -4,6 +4,7 @@ title: Limits on what agents may do without asking
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:04:01Z'
+updated_date: '2026-12-12T11:28:17Z'
 labels:
   - safety
   - mcp
@@ -16,6 +17,9 @@ references:
   - >-
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
     design.md
+  - >-
+    backlog/tasks/task-346 -
+    Epic-browser-assistant-the-agent-drives-a-visible-browser-logs-in-with-one-time-approved-credentials-and-hands-off-to-the-user-when-needed.md
 priority: medium
 type: feature
 ordinal: 25000
@@ -59,3 +63,9 @@ This is deferred item 5.
 - [ ] #4 If the recommendation is adopted: a lead's call to an MCP tool that deploys, deletes or spends shows a confirm popup, and declining it stops the call
 - [ ] #5 A backlog MCP tool call from any role still succeeds
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: The browser assistant epic TASK-346 adds a new class of action needing limits: logging into the user's accounts with keychain credentials and acting on websites. Its discovery TASK-346.1 covers approval, unattended workers and irreversible site actions; keep the two consistent.
+<!-- SECTION:NOTES:END -->

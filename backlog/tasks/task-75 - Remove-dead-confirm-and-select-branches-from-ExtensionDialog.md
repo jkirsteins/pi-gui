@@ -4,11 +4,15 @@ title: Remove dead confirm and select branches from ExtensionDialog
 status: To Do
 assignee: []
 created_date: '2026-12-06T12:14:03Z'
+updated_date: '2026-12-12T11:07:42Z'
 labels: []
 dependencies: []
 references:
   - apps/desktop/src/features/extensions/extension-session-ui.tsx
   - https://github.com/jkirsteins/pi-gui/pull/9
+  - >-
+    backlog/tasks/task-342 -
+    Cards-above-the-composer-options-toggle-on-click-send-carries-the-chosen-option-plus-typed-context-or-text-alone.md
 priority: low
 type: chore
 ordinal: 74000
@@ -25,3 +29,9 @@ Found in the review of PR #9 (long-dialogs-keep-actions-visible). ModalPrompt on
 - [ ] #1 ExtensionDialog no longer has code paths for confirm or select prompts
 - [ ] #2 question-cards.spec.ts, extensions-dialogs.spec.ts and long-dialogs.spec.ts still pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: TASK-342 (High) reworks every card above the composer (options toggle on click, send carries option plus typed text, or text alone). Do this dead-branch cleanup together with or before TASK-342 to avoid conflicts in the same dialog code.
+<!-- SECTION:NOTES:END -->

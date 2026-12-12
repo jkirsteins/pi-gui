@@ -79,3 +79,22 @@ export const queuedMessageActionKeys = (
   queuedMessageDeleteKey(workspaceId, sessionId, messageId),
   queuedMessageSteerKey(workspaceId, sessionId, messageId),
 ];
+
+export const sessionModelKey = (workspaceId: string, sessionId: string) =>
+  `session-model:${workspaceId}:${sessionId}`;
+export const sessionThinkingKey = (workspaceId: string, sessionId: string) =>
+  `session-thinking:${workspaceId}:${sessionId}`;
+export const threadComposerScope = (workspaceId: string, sessionId: string) =>
+  `${workspaceId}:${sessionId}`;
+export const newThreadComposerScope = (workspaceId: string) => `new-thread:${workspaceId}`;
+export const composerAuthKey = (scope: string) => `composer-auth:${scope}`;
+export const mentionExtensionKey = (scope: string) => `mention-extension:${scope}`;
+
+export const scheduledTaskStatusKey = (taskId: string) => `scheduled-task-status:${taskId}`;
+export const scheduledTaskDeleteKey = (taskId: string) => `scheduled-task-delete:${taskId}`;
+export const scheduledTaskSaveKey = (taskId: string | undefined) =>
+  taskId === undefined ? "scheduled-task-create" : `scheduled-task-save:${taskId}`;
+export const SCHEDULED_TASK_INTERVIEW_KEY = "scheduled-task-interview";
+
+export const hostUiResponseKey = (workspaceId: string, sessionId: string, requestId: string) =>
+  `host-ui-response:${workspaceId}:${sessionId}:${requestId}`;

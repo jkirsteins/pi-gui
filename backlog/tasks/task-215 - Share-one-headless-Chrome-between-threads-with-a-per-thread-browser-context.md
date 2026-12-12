@@ -4,11 +4,16 @@ title: Share one headless Chrome between threads with a per-thread browser conte
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:39:17Z'
+updated_date: '2026-12-12T11:28:16Z'
 labels:
   - mcp
   - performance
 dependencies:
   - TASK-214
+references:
+  - >-
+    backlog/tasks/task-346 -
+    Epic-browser-assistant-the-agent-drives-a-visible-browser-logs-in-with-one-time-approved-credentials-and-hands-off-to-the-user-when-needed.md
 parent_task_id: TASK-281
 priority: low
 type: spike
@@ -31,3 +36,9 @@ Start with a spike: prove that a thread can neither see nor act on another threa
 - [ ] #2 The spike measures memory for N browsing threads against TASK-214's one-copy-per-thread approach and records the result
 - [ ] #3 A recommendation to build or drop the approach is recorded in this task
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: The browser assistant epic TASK-346 needs a visible, per-task browser with logged-in sessions that are wiped afterwards. Its discovery TASK-346.1 should weigh this shared-Chrome idea, since per-thread isolation matters even more once credentials are involved.
+<!-- SECTION:NOTES:END -->

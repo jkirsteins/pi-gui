@@ -4,13 +4,19 @@ title: Inline "needs your OK" card for MCP sign-in and backlog setup
 status: To Do
 assignee: []
 created_date: '2026-12-06T11:22:00Z'
-updated_date: '2026-12-06T14:36:55Z'
+updated_date: '2026-12-12T11:42:40Z'
 labels:
   - mcp
   - backlog
 dependencies: []
 references:
   - openspec/changes/mcp-sign-in-ui/design.md
+  - >-
+    backlog/tasks/task-344 -
+    Add-an-MCP-server-from-just-a-name-or-a-URL-a-cheap-model-works-out-the-setup-no-config-fields.md
+  - >-
+    backlog/tasks/task-350 -
+    Rethink-MCP-add-and-sign-in-UX-from-first-principles-finish-setup-where-it-started-never-in-an-unrelated-thread.md
 priority: high
 type: feature
 ordinal: 68000
@@ -44,6 +50,14 @@ Open questions: whether the tool blocks the turn while waiting, or ends the turn
 - [ ] #6 A request from a worker thread also shows in its lead thread or the sidebar, so it does not wait unseen
 - [ ] #7 backlog_init never creates a backlog without the user's OK, including in a thread with no UI
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: TASK-344 (High) adds MCP servers from just a name or URL, worked out by a user-chosen cheap model. Its flow ends in a sign-in for OAuth servers and may ask for secrets, so the inline card built here should serve both.
+
+2026-12-12: TASK-350 (High) rethinks MCP add and sign-in UX from first principles, after a sign-in card appeared in a thread unrelated to a newly added server. Settle this task's scope (when a thread may ask for sign-in) after TASK-350's UX pass.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

@@ -6,10 +6,15 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T19:07:09Z'
+updated_date: '2026-12-12T11:42:42Z'
 labels:
   - mcp
   - desktop
 dependencies: []
+references:
+  - >-
+    backlog/tasks/task-350 -
+    Rethink-MCP-add-and-sign-in-UX-from-first-principles-finish-setup-where-it-started-never-in-an-unrelated-thread.md
 priority: low
 type: chore
 ordinal: 136000
@@ -25,3 +30,9 @@ From the review of PR #14 (mcp-inline-sign-in-card), all in apps/desktop/electro
 3. Line 367 (seesServer, used at 225 and 265): the fan-out for a global server runs `/mcp reconnect <name>` in other folders' threads by name only, even where a project server with the same name shadows the global one.
 4. Line 81: MCP_SEND_BLOCKED_MESSAGE duplicates the English `mcpCard.composerBlocked` copy, and the main-process error is English only. Use a single source.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-12: TASK-350 (High) may change when and where MCP thread cards appear at all. Check it before working on these follow-ups; some may become moot.
+<!-- SECTION:NOTES:END -->
