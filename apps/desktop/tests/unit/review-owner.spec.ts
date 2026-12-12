@@ -389,3 +389,64 @@ test("task changes above the file cap are marked incomplete", async () => {
     complete: true,
   });
 });
+
+test("50 uncached turns run at most 4 git processes at a time", async () => {
+  test.skip(process.platform === "win32", "The counting git wrapper is a POSIX shell script.");
+  const { checkoutPath, options } = await fixture();
+  const beforeTreeOid = await git(checkoutPath, ["rev-parse", "HEAD^{tree}"]);
+  await git(checkoutPath, ["add", "example.txt"]);
+  const afterTreeOid = await git(checkoutPath, ["write-tree"]);
+  const wrapperDir = await mkdtemp(join(tmpdir(), "pi-gui-review-owner-git-"));
+  const runsDir = join(wrapperDir, "runs");
+  await mkdir(runsDir);
+  const peaks = join(wrapperDir, "peaks");
+  const realGit = (await execFileAsync("sh", ["-c", "command -v git"])).stdout.trim();
+  await writeFile(
+    join(wrapperDir, "git"),
+    [
+      "#!/bin/sh",
+      'mkdir "$PI_TEST_GIT_RUNS/$$"',
+      'ls "$PI_TEST_GIT_RUNS" | wc -l >> "$PI_TEST_GIT_PEAKS"',
+      "sleep 0.05",
+      '"$PI_TEST_REAL_GIT" "$@"',
+      "code=$?",
+      'rmdir "$PI_TEST_GIT_RUNS/$$"',
+      "exit $code",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const turns = Array.from({ length: 50 }, (_, index) => ({
+    state: "available" as const,
+    checkpointId: `turn-${index}`,
+    checkoutId: "checkout",
+    repositoryPath: checkoutPath,
+    beforeTreeOid,
+    afterTreeOid,
+    capturedAt: "2026-09-22T12:00:00.000Z",
+    coverage: { state: "complete" as const, notes: [] },
+    entryIds: [`entry-${index}`],
+  }));
+  const owner = new ReviewOwner({
+    ...options,
+    checkpoints: {
+      listTurns: async () => turns,
+      resolve: async () => ({ state: "unavailable", code: "unused", message: "unused" }),
+    },
+  });
+  const saved = { ...process.env };
+  process.env.PATH = `${wrapperDir}:${process.env.PATH ?? ""}`;
+  process.env.PI_TEST_GIT_RUNS = runsDir;
+  process.env.PI_TEST_GIT_PEAKS = peaks;
+  process.env.PI_TEST_REAL_GIT = realGit;
+  let result;
+  try {
+    result = await owner.getTurnChanges({ target: firstTask });
+  } finally {
+    process.env = saved;
+  }
+  expect(result.state === "available" && result.turns.length).toBe(50);
+  const counts = (await readFile(peaks, "utf8")).trim().split("\n").map(Number);
+  expect(counts).toHaveLength(50);
+  expect(Math.max(...counts)).toBeLessThanOrEqual(4);
+});
