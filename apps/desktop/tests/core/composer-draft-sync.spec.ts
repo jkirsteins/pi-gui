@@ -458,7 +458,9 @@ test("a slow send that fails keeps its text and its error", async () => {
     );
     await expect.poll(readEvents).toContain("submit:replied");
     await expect(composer).toHaveValue("/name");
-    await expect(window.getByText("Add a thread title after /name.")).toBeVisible();
+    await expect(window.getByTestId("composer-error-banner")).toContainText(
+      "Add a thread title after /name.",
+    );
     expect((await getDesktopState(window)).composerDraft).toBe("/name");
     await window.evaluate(() => globalThis.window.piApp?.ping());
     expect(await readEvents()).not.toContain("draft:");
@@ -524,7 +526,9 @@ test("a failed send keeps its text when its earlier draft save is still on the w
     await composer.fill("/name");
     await waitForMainIpcCalls(harness, channel, 1);
     await window.getByTestId("send").click();
-    await expect(window.getByText("Add a thread title after /name.")).toBeVisible();
+    await expect(window.getByTestId("composer-error-banner")).toContainText(
+      "Add a thread title after /name.",
+    );
     await releaseMainIpc(harness, channel);
     // A window action queued after the released save runs only once that save has run.
     await window.evaluate(async () => {
@@ -533,7 +537,9 @@ test("a failed send keeps its text when its earlier draft save is still on the w
     });
     expect((await getDesktopState(window)).composerDraft).toBe("/name");
     await expect(composer).toHaveValue("/name");
-    await expect(window.getByText("Add a thread title after /name.")).toBeVisible();
+    await expect(window.getByTestId("composer-error-banner")).toContainText(
+      "Add a thread title after /name.",
+    );
   } finally {
     await harness.close();
   }

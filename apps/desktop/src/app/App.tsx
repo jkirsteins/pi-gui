@@ -599,8 +599,8 @@ export default function App() {
     handleComposerKeyDown,
   } = useSessionComposer({
     api,
-    snapshot,
-    setSnapshot,
+    desktop,
+    workspaceId: selectedWorkspace?.id,
     selectedSession,
     composerDraft,
     setComposerDraft,
@@ -1221,6 +1221,7 @@ export default function App() {
               <RuntimeStatusLine ws={selectedWorkspace.id} session={selectedSession} api={api} />
               <ComposerPanel
                 key={selectedSessionKey}
+                workspaceId={selectedWorkspace.id}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                 loadingThread={desktop.selectionPending}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}

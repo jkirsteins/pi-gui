@@ -155,3 +155,61 @@ test("a pending action does not hide the error or progress of another key", () =
     { phase: "pending", key: "read", indicatorVisible: true },
   ]);
 });
+
+test("a released action frees its key and still reports a late failure", async () => {
+  const clock = fakeTimers();
+  const tracker = createActionTracker({ timers: clock.timers });
+  const runAction = createStateActionRunner(
+    { setSnapshot: () => undefined, addOptimistic: () => 1, settleOptimistic: () => undefined },
+    tracker,
+  );
+  const key = "composer-send:w:1";
+
+  let answerFirst: (state: DesktopAppState) => void = () => undefined;
+  const first = runAction({
+    key,
+    label: "Sending...",
+    run: (release) => {
+      release();
+      return new Promise<DesktopAppState>((resolve) => {
+        answerFirst = resolve;
+      });
+    },
+  });
+  expect(tracker.status(key).phase).toBe("idle");
+  clock.advanceTo(200);
+  expect(tracker.status(key).phase).toBe("idle");
+  expect(indicatorVisible(tracker.status(key))).toBe(false);
+
+  let secondRan = false;
+  const second = await runAction({
+    key,
+    label: "Sending...",
+    run: async () => {
+      secondRan = true;
+      return createEmptyDesktopAppState();
+    },
+  });
+  expect(secondRan).toBe(true);
+  expect(second.kind).toBe("succeeded");
+
+  answerFirst({ ...createEmptyDesktopAppState(), actionError: "late failure" });
+  expect((await first).kind).toBe("failed");
+  expect(tracker.status(key)).toEqual({ phase: "failed", key, error: "late failure" });
+
+  const otherKey = "composer-send:w:2";
+  let answerOther: (state: DesktopAppState) => void = () => undefined;
+  const other = runAction({
+    key: otherKey,
+    label: "Sending...",
+    run: (release) => {
+      release();
+      return new Promise<DesktopAppState>((resolve) => {
+        answerOther = resolve;
+      });
+    },
+  });
+  answerOther(createEmptyDesktopAppState());
+  expect((await other).kind).toBe("succeeded");
+  expect(tracker.status(otherKey).phase).toBe("idle");
+});
