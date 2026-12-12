@@ -46,6 +46,21 @@ test.describe("lag report", () => {
     expect(output).toContain("Machine busy:");
   });
 
+  test("the report lists each run's extensions", async () => {
+    const [first, second] = await loadRuns([join(fixtures, "runs")]);
+    const output = renderLagReport([
+      {
+        ...first,
+        name: "run-1",
+        workload: { phases: [], extensions: ["block-on-new-thread.ts", "heavy"] },
+      },
+      { ...second, name: "run-2", workload: { phases: [], extensions: [] } },
+    ]);
+    expect(output.indexOf("## Extensions")).toBeGreaterThan(output.indexOf("## Runs"));
+    expect(output).toContain("\n- run-1: block-on-new-thread.ts, heavy\n");
+    expect(output).toContain("\n- run-2: none\n");
+  });
+
   test("several runs get per-run rows and medians", async () => {
     const output = await report(join(fixtures, "runs"));
     const row = (label: string) =>

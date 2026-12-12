@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { isBusy } from "../../electron/diagnostics/lag-probe-format";
 import { renderLagReport, type WorkloadInfo } from "../../electron/diagnostics/lag-report";
 import { loadRuns } from "./load-runs";
@@ -38,6 +38,8 @@ export interface WorkloadOptions {
   readonly force: boolean;
   readonly out?: string;
   readonly label: string;
+  /** Absolute paths of pi extensions (files or folders) copied into each run's temporary agent folder. */
+  readonly extensions?: readonly string[];
   readonly sampleLoad: () => Promise<MachineLoadSample>;
   /** Builds the app; runs only after the machine passed the load gate. */
   readonly build?: () => Promise<void>;
@@ -85,6 +87,11 @@ export async function runWorkload(options: WorkloadOptions): Promise<WorkloadRes
       await mkdir(runDir, { recursive: true });
       const before = await options.sampleLoad();
       const userDataDir = await mkdtemp(join(os.tmpdir(), "pi-gui-lag-workload-"));
+      for (const extension of options.extensions ?? []) {
+        await cp(extension, join(userDataDir, "agent", "extensions", basename(extension)), {
+          recursive: true,
+        });
+      }
       await options.runOnce({
         index,
         outDir: runDir,
@@ -102,7 +109,11 @@ export async function runWorkload(options: WorkloadOptions): Promise<WorkloadRes
       const workloadPath = join(runDir, "workload.json");
       const workload = JSON.parse(await readFile(workloadPath, "utf8")) as WorkloadInfo;
       const loadSample = { ...before, otherCpuPct: before.machineCpuPct, busy: busy(before) };
-      await writeFile(workloadPath, `${JSON.stringify({ ...workload, loadSample }, null, 2)}\n`);
+      const extensions = (options.extensions ?? []).map((path) => basename(path));
+      await writeFile(
+        workloadPath,
+        `${JSON.stringify({ ...workload, loadSample, extensions }, null, 2)}\n`,
+      );
     }
     await writeFile(join(outDir, "report.md"), renderLagReport(await loadRuns([outDir])));
   } catch (error) {

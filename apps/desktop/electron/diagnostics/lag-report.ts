@@ -21,6 +21,8 @@ export interface WorkloadInfo {
   readonly commit?: string;
   readonly label?: string;
   readonly phases: readonly WorkloadPhase[];
+  /** Base names of the extensions the run loaded. */
+  readonly extensions?: readonly string[];
   /** The load sample taken just before the run. */
   readonly loadSample?: { readonly busy: boolean; readonly otherCpuPct?: number };
 }
@@ -573,6 +575,12 @@ function multiReport(analyses: readonly RunAnalysis[], header: readonly string[]
     ...header,
     "## Runs",
     runRows(analyses),
+    "## Extensions",
+    analyses
+      .map(
+        (entry) => `- ${entry.run.name}: ${entry.run.workload?.extensions?.join(", ") || "none"}`,
+      )
+      .join("\n"),
     medianCalmBusy(analyses),
     medianLoad(analyses),
     "## Main process (median of runs)",
