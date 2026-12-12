@@ -120,6 +120,7 @@ import {
   isActionBusy,
 } from "../../app/actions/action-feedback";
 import {
+  hostUiResponseKey,
   threadActionKeys,
   PICK_WORKSPACE_KEY,
   THREAD_GROUPING_KEY,
@@ -156,10 +157,6 @@ interface SidebarProps {
   readonly threadMenu: ThreadMenuState;
   readonly api: PiDesktopApi;
   readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
-  readonly updateSnapshot: (
-    setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
-    action: () => Promise<DesktopAppState>,
-  ) => Promise<DesktopAppState>;
   readonly runStateAction: RunStateAction;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
@@ -285,7 +282,6 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     threadMenu,
     api,
     setSnapshot,
-    updateSnapshot,
     onNewThread,
     onSetActiveView,
     onOpenSkills,
@@ -414,16 +410,17 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
   const selectedKey = `${selectedWorkspace?.id}:${selectedSession?.id}`;
   const answerQuickQuestion = useCallback(
     (thread: ThreadListEntry, requestId: string, option: string) => {
-      void updateSnapshot(setSnapshot, () =>
-        api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
-          requestId,
-          value: option,
-        }),
-      ).catch((error: unknown) => {
-        console.error("[renderer] quick answer failed", error);
-      });
+      void runStateAction({
+        key: hostUiResponseKey(thread.workspaceId, thread.session.id, requestId),
+        label: "Answering...",
+        run: () =>
+          api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
+            requestId,
+            value: option,
+          }),
+      }).catch(logUnexpectedActionError);
     },
-    [api, setSnapshot, updateSnapshot],
+    [api, runStateAction],
   );
   const threadListContext = useMemo(
     () => ({
@@ -2258,32 +2255,42 @@ function QuickAnswer({
 }) {
   const tree = useContext(ThreadListContext);
   const { heading } = splitQuestionTitle(dialog.title);
+  const statuses = useActionStatuses([
+    hostUiResponseKey(thread.workspaceId, thread.session.id, dialog.requestId),
+  ]);
+  const busy = isActionBusy(statuses);
   return (
-    <div
-      className="session-row__quick-answer"
-      role="group"
-      aria-label={heading}
-      data-request-id={dialog.requestId}
-    >
-      <span className="session-row__quick-answer-question" title={dialog.title}>
-        {heading}
-      </span>
-      <span className="session-row__quick-answer-options">
-        {dialog.options.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className="button button--secondary session-row__quick-answer-option"
-            onClick={(event) => {
-              event.stopPropagation();
-              tree?.answerQuickQuestion(thread, dialog.requestId, option);
-            }}
-          >
-            {option}
-          </button>
-        ))}
-      </span>
-    </div>
+    <>
+      <div
+        className="session-row__quick-answer"
+        role="group"
+        aria-label={heading}
+        aria-busy={busy || undefined}
+        data-request-id={dialog.requestId}
+      >
+        <span className="session-row__quick-answer-question" title={dialog.title}>
+          {heading}
+        </span>
+        <span className="session-row__quick-answer-options">
+          {dialog.options.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className="button button--secondary session-row__quick-answer-option"
+              disabled={busy}
+              onClick={(event) => {
+                event.stopPropagation();
+                tree?.answerQuickQuestion(thread, dialog.requestId, option);
+              }}
+            >
+              {option}
+            </button>
+          ))}
+          <ActionPendingIndicator statuses={statuses} />
+        </span>
+      </div>
+      <ActionErrorAlert statuses={statuses} />
+    </>
   );
 }
 

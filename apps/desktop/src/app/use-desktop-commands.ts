@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type {
   AppView,
@@ -53,7 +45,7 @@ import {
   closableSurfaceFromTarget,
   isEventInsideTerminal,
 } from "./app-shell-utils";
-import { updateSnapshot } from "./desktop-app-state";
+import { PICK_WORKSPACE_KEY } from "./actions/action-keys";
 import { sidebarCollapsedRequest } from "./actions/layout-toggles";
 import { logUnexpectedActionError, type RunStateAction } from "./actions/use-desktop-actions";
 
@@ -63,7 +55,6 @@ type CommandHandler = (source: ChordSource) => boolean | void;
 interface DesktopCommandsInput {
   readonly api: PiDesktopApi | undefined;
   readonly snapshot: DesktopAppState | null;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
   readonly hasWorkspace: boolean;
   readonly selectedRootWorkspaceId: string | undefined;
   /** The thread open in the main pane, with the actions its menus show. */
@@ -101,7 +92,7 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
   const {
     api,
     snapshot,
-    setSnapshot,
+    runStateAction,
     selectedRootWorkspaceId,
     selectedThread,
     threadSidebarModel,
@@ -115,13 +106,13 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
   } = input;
   const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null);
   const sidebarToggleStateRef = useRef({
-    runStateAction: input.runStateAction,
+    runStateAction,
     api,
     activeView: undefined as AppView | undefined,
     sidebarCollapsed: false,
   });
   sidebarToggleStateRef.current = {
-    runStateAction: input.runStateAction,
+    runStateAction,
     api,
     activeView: snapshot?.activeView,
     sidebarCollapsed: snapshot?.sidebarCollapsed ?? false,
@@ -451,10 +442,12 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
 
   const addFolder = useCallback(() => {
     if (!api) return;
-    void updateSnapshot(setSnapshot, () => api.pickWorkspace()).catch((error: unknown) => {
-      console.error("[renderer] pickWorkspace failed", error);
-    });
-  }, [api, setSnapshot]);
+    void runStateAction({
+      key: PICK_WORKSPACE_KEY,
+      label: "Opening folder...",
+      run: () => api.pickWorkspace(),
+    }).catch(logUnexpectedActionError);
+  }, [api, runStateAction]);
 
   const paletteActions: readonly PaletteAction[] =
     paletteMode && threadSidebarModel && api

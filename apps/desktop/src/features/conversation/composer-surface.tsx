@@ -57,6 +57,7 @@ interface ComposerSurfaceProps {
   readonly showSlashMenu: boolean;
   readonly showSlashOptionMenu: boolean;
   readonly slashOptionEmptyState?: ComposerSlashOptionEmptyState;
+  readonly slashOptionsDisabled?: boolean;
   readonly onClearSlashCommand: () => void;
   readonly onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
@@ -108,6 +109,7 @@ export function ComposerSurface({
   showSlashMenu,
   showSlashOptionMenu,
   slashOptionEmptyState,
+  slashOptionsDisabled = false,
   onClearSlashCommand,
   onComposerKeyDown,
   onComposerPaste,
@@ -415,6 +417,7 @@ export function ComposerSurface({
                       className={`slash-menu__option ${selectedSlashOption?.value === option.value ? "slash-menu__option--active" : ""}`}
                       key={option.value}
                       type="button"
+                      disabled={slashOptionsDisabled}
                       onClick={() => onSelectSlashOption(option)}
                     >
                       <span className="slash-menu__option-title">{option.label}</span>
