@@ -1493,8 +1493,8 @@ app
           resolveCheckoutPath: (checkoutId) => store.getWorkspacePath(checkoutId),
           isTaskCheckout: (checkoutId) =>
             store
-              .snapshot()
-              .workspaces.some(
+              .getWorkspaceRecords()
+              .some(
                 (workspace) =>
                   workspace.id === checkoutId &&
                   workspace.kind === "worktree" &&
@@ -1502,8 +1502,8 @@ app
               ),
           validateTask: (target) =>
             store
-              .snapshot()
-              .workspaces.some(
+              .getWorkspaceRecords()
+              .some(
                 (workspace) =>
                   workspace.id === target.workspaceId &&
                   workspace.sessions.some((session) => session.id === target.sessionId),
