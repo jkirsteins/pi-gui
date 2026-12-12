@@ -78,6 +78,7 @@ interface OwnedReview {
 const MAX_RETAINED_REVIEWS = 16;
 /** Captured trees never change, so a turn's summary is computed once. */
 const MAX_CACHED_TURN_SUMMARIES = 500;
+const MAX_TURN_SUMMARY_GIT_RUNS = 4;
 
 /** Main owns comparison identities and reviewed state; the Git adapter owns Git semantics. */
 export class ReviewOwner {
@@ -85,6 +86,8 @@ export class ReviewOwner {
   private readonly reviewed: ReviewedStore;
   private readonly mutations = new Map<string, Promise<void>>();
   private readonly turnFiles = new Map<string, Promise<readonly TurnChangedFile[]>>();
+  private turnSummaryRuns = 0;
+  private readonly turnSummaryQueue: (() => void)[] = [];
 
   constructor(private readonly options: ReviewOwnerOptions) {
     this.reviewed = new ReviewedStore(options.userDataDir);
@@ -123,7 +126,9 @@ export class ReviewOwner {
   private turnChangedFiles(turn: ListedTurn): Promise<readonly TurnChangedFile[]> {
     let files = this.turnFiles.get(turn.checkpointId);
     if (!files) {
-      files = summarizeGitTreeChanges(turn.repositoryPath, turn.beforeTreeOid, turn.afterTreeOid);
+      files = this.limitTurnSummary(() =>
+        summarizeGitTreeChanges(turn.repositoryPath, turn.beforeTreeOid, turn.afterTreeOid),
+      );
       // A failed read is retried on the next request instead of being remembered.
       files.catch(() => this.turnFiles.delete(turn.checkpointId));
       this.turnFiles.set(turn.checkpointId, files);
@@ -134,6 +139,19 @@ export class ReviewOwner {
       }
     }
     return files;
+  }
+
+  private async limitTurnSummary<T>(run: () => Promise<T>): Promise<T> {
+    if (this.turnSummaryRuns >= MAX_TURN_SUMMARY_GIT_RUNS)
+      await new Promise<void>((resolve) => this.turnSummaryQueue.push(resolve));
+    else this.turnSummaryRuns += 1;
+    try {
+      return await run();
+    } finally {
+      const next = this.turnSummaryQueue.shift();
+      if (next) next();
+      else this.turnSummaryRuns -= 1;
+    }
   }
 
   async getTaskChanges(input: TaskChangesInput): Promise<TaskChangesResult> {
