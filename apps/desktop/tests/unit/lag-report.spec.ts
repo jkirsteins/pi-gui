@@ -53,16 +53,16 @@ test.describe("lag report", () => {
         workload: undefined,
       },
     ]);
-    expect(single).toContain(
-      "Garbage collection in main: 5 pauses, 20 ms in total, longest 9 ms\n",
+    expect(single.split("\n")).toContain(
+      "Garbage collection in main: 5 pauses, 20 ms in total, longest 9 ms",
     );
     const several = await renderLagReport([
       gcRun("a.jsonl", [{ count: 5, total: 20, max: 9 }]),
       gcRun("b.jsonl", [{ count: 7, total: 30, max: 4 }]),
       gcRun("c.jsonl", [{ count: 9, total: 40, max: 6 }]),
     ]);
-    expect(several).toContain(
-      "Garbage collection in main (median of runs): 7 pauses, 30 ms in total, longest 6 ms\n",
+    expect(several.split("\n")).toContain(
+      "Garbage collection in main (median of runs): 7 pauses, 30 ms in total, longest 6 ms",
     );
     const plain = await report(join(fixtures, "session.jsonl"));
     expect(plain.split("\n").some((line) => line.startsWith("Garbage collection in main"))).toBe(

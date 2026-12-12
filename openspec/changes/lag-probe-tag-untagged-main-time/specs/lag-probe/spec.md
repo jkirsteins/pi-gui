@@ -13,7 +13,7 @@ When the probe is on, main SHALL time each message it receives from a runtime pr
 
 ### Requirement: Garbage collection pauses in main are recorded
 
-When the probe is on, main SHALL record each garbage collection pause as a span `gc:<kind>`, where kind is `minor`, `major`, `incremental`, `weakcb` or `other`. Each main summary written after the first pause SHALL have a `gc` field with the number of pauses in its interval, their total duration and the longest pause, in ms. A pause SHALL count in full in `gc`, also when it happened inside a section.
+When the probe is on, main SHALL record each garbage collection pause as a span `gc:<kind>` (`minor`, `major`, `incremental`, `weakcb` or `other`). Each main summary after the first pause SHALL have a `gc` field: pause count, total and longest pause in its interval (ms), zeroes when it had none. A pause SHALL count in full, also inside a section. At quit, main SHALL take the pauses the observer holds; a pause Node has not passed to it yet is not counted.
 
 #### Scenario: Garbage collection pauses in main are recorded
 

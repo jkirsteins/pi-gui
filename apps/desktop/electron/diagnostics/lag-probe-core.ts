@@ -121,6 +121,7 @@ export class LagProbe implements LagSectionRunner {
   private readonly intervals: LagProbeIntervals;
   private readonly stack: Frame[] = [];
   private entries: SectionEntry[] = [];
+  private previousEntries: SectionEntry[] = [];
   private readonly totals = new Map<string, { calls: number; total: number; max: number }>();
   private pending: LagRecord[] = [];
   private readonly tickDelays: number[] = [];
@@ -131,6 +132,7 @@ export class LagProbe implements LagSectionRunner {
   private skipNextTick = false;
   private sectionCalls = 0;
   private ownMs = 0;
+  private gcSeen = false;
   private gc = { count: 0, total: 0, max: 0 };
   private latestLoad: LagLoadSample = EMPTY_LOAD;
   private readonly loadHistory: { at: number; busy: boolean }[] = [];
@@ -174,11 +176,12 @@ export class LagProbe implements LagSectionRunner {
   recordSpan(tag: string, start: number, end: number): void {
     if (!this.enabled) return;
     const covered: [number, number][] = [];
-    for (const entry of this.entries) {
-      if (!entry.top || entry.end <= start || entry.start >= end) continue;
-      covered.push([Math.max(entry.start, start), Math.min(entry.end, end)]);
-      if (entry.start >= start && entry.end <= end) entry.top = false;
-    }
+    for (const list of [this.previousEntries, this.entries])
+      for (const entry of list) {
+        if (!entry.top || entry.end <= start || entry.start >= end) continue;
+        covered.push([Math.max(entry.start, start), Math.min(entry.end, end)]);
+        if (entry.start >= start && entry.end <= end) entry.top = false;
+      }
     covered.sort((a, b) => a[0] - b[0]);
     let nested = 0;
     let reach = start;
@@ -194,6 +197,7 @@ export class LagProbe implements LagSectionRunner {
   gcPause(kind: string, start: number, end: number): void {
     if (!this.enabled) return;
     const duration = Math.max(0, end - start);
+    this.gcSeen = true;
     this.gc.count++;
     this.gc.total += duration;
     if (duration > this.gc.max) this.gc.max = duration;
@@ -258,6 +262,7 @@ export class LagProbe implements LagSectionRunner {
     const elapsed = clock.now() - began;
     this.totals.clear();
     this.entries = [];
+    this.previousEntries = [];
     this.sectionCalls = 0;
     return Math.max(1, Math.round((elapsed / CALIBRATION_CALLS) * 1e6));
   }
@@ -354,6 +359,7 @@ export class LagProbe implements LagSectionRunner {
     this.lastTick = now;
     const sections = this.entries;
     this.entries = [];
+    this.previousEntries = sections;
     if (this.paused || this.skipNextTick) {
       this.skipNextTick = false;
       return;
@@ -420,7 +426,7 @@ export class LagProbe implements LagSectionRunner {
       probeMs: round(this.ownMs),
       sectionCostNs: this.sectionCostNs,
       sectionCalls: this.sectionCalls,
-      ...(this.gc.count > 0
+      ...(this.gcSeen
         ? {
             gc: {
               count: this.gc.count,
