@@ -12,6 +12,7 @@ import {
   type LagBlockRecord,
   type LagBlockSection,
   type LagLoadSample,
+  type LagMilestoneName,
   type LagProbeProcess,
   type LagRecord,
   type LagSectionTotals,
@@ -58,7 +59,7 @@ export interface LagLoopDelay {
 
 export type LagStartInfo = Pick<
   LagStartRecord,
-  "appVersion" | "electronVersion" | "platform" | "cores" | "pid"
+  "appVersion" | "electronVersion" | "platform" | "cores" | "pid" | "processStartAt"
 >;
 
 export interface LagProbeOptions {
@@ -94,6 +95,7 @@ interface Frame {
   child: number;
 }
 
+const NOOP = () => undefined;
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
 const LOAD_HISTORY = 800;
 const MAX_ENTRIES = 20_000;
@@ -133,6 +135,7 @@ export class LagProbe implements LagSectionRunner {
   private readonly loadHistory: { at: number; busy: boolean }[] = [];
   private sectionCostNs = 0;
   private started = false;
+  private readonly milestones = new Set<LagMilestoneName>();
 
   constructor(options: LagProbeOptions) {
     this.options = options;
@@ -271,6 +274,32 @@ export class LagProbe implements LagSectionRunner {
   /** Adds a record made by an observer (slow frames, slow interactions). */
   add(record: LagRecord): void {
     if (this.enabled && this.started) this.push(record);
+  }
+
+  /** Records a startup milestone once per name; main only (it needs `processStartAt`). */
+  milestone(
+    name: LagMilestoneName,
+    at: number = this.options.clock.now(),
+    windowId?: number,
+  ): void {
+    const processStartAt = this.options.startInfo?.processStartAt;
+    if (!this.enabled || !this.started || processStartAt === undefined) return;
+    if (this.milestones.has(name)) return;
+    this.milestones.add(name);
+    this.push({
+      type: "milestone",
+      at,
+      name,
+      sinceProcessStart: round(at - processStartAt),
+      ...(windowId === undefined ? {} : { windowId }),
+    });
+  }
+
+  /** Starts a span named `tag`; call the result before the next `await`, as a span never crosses a tick. */
+  beginSpan(tag: string): () => void {
+    if (!this.enabled) return NOOP;
+    const start = this.options.clock.now();
+    return () => this.recordSpan(tag, start, this.options.clock.now());
   }
 
   private setLoad(at: number, sample: LagLoadSample): void {
@@ -519,6 +548,10 @@ export function storeRendererBatch(probe: LagProbe, windowId: number, raw: unkno
   const records = decodeRendererBatch(raw);
   if (!records) return;
   for (const record of records) {
+    if (record.type === "milestone") {
+      probe.milestone(record.name, record.at, windowId);
+      continue;
+    }
     probe.add(
       record.type === "block"
         ? fitBlockRecord({ ...record, windowId, busy: probe.busyAt(record.at) })

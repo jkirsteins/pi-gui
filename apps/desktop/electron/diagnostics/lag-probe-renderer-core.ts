@@ -6,7 +6,11 @@ import {
   type LagProbeSink,
   type LagProbeTimers,
 } from "./lag-probe-core";
-import { LAG_PROBE_SLOW_FRAME_MS, LAG_PROBE_SLOW_INTERACTION_MS } from "./lag-probe-format";
+import {
+  LAG_PROBE_SLOW_FRAME_MS,
+  LAG_PROBE_SLOW_INTERACTION_MS,
+  type LagRendererMilestone,
+} from "./lag-probe-format";
 
 export interface LagVisibilitySource {
   readonly visibilityState: string;
@@ -47,6 +51,8 @@ export interface RendererLagProbe {
   readonly probe: LagProbe;
   onLongAnimationFrame(entry: LagFrameEntry): void;
   onEvent(entry: LagEventEntry): void;
+  /** Sends a milestone once per name; main computes its offset from process start. */
+  milestone(name: LagRendererMilestone, at: number): void;
 }
 
 const DYNAMIC_TEST_IDS: readonly (readonly [prefix: string, target: string])[] = [
@@ -126,8 +132,15 @@ export function createRendererLagProbe(options: RendererLagProbeOptions): Render
       processing: Math.max(0, entry.processingEnd - entry.processingStart),
     });
   }
+  const sent = new Set<LagRendererMilestone>();
   return {
     probe,
+    milestone: (name, at) =>
+      probe.measure(() => {
+        if (sent.has(name)) return;
+        sent.add(name);
+        probe.add({ type: "milestone", at, name });
+      }),
     onLongAnimationFrame: (entry) => probe.measure(() => frame(entry)),
     onEvent: (entry) => probe.measure(() => interaction(entry)),
   };
