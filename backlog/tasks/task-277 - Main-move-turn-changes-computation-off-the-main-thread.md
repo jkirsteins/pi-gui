@@ -1,9 +1,10 @@
 ---
 id: TASK-277
 title: 'Main: move turn-changes computation off the main thread'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-09T17:21:04Z'
+updated_date: '2026-12-12T19:42:12Z'
 labels:
   - desktop
   - performance
@@ -31,3 +32,9 @@ Direction: find the synchronous part (diff building, file reads, parsing git out
 - [ ] #1 get-turn-changes on a turn that changed 50 files blocks the main event loop for less than 20 ms in total, checked by a core test with the lag probe on that reads the recording
 - [ ] #2 The turn changes card shows the same files and diffs as before, checked by the existing turn-changes core tests
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: turn-changes-no-main-block. Lead finding: the lag probe times only the synchronous part of an IPC handler (before its first await). In getTurnChanges that part is validateTask in apps/desktop/electron/main.ts:1485, which calls store.snapshot() = structuredClone of the whole app state on every call.
+<!-- SECTION:NOTES:END -->
