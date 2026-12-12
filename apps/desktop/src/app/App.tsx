@@ -896,7 +896,7 @@ export default function App() {
         <SecondarySurfaces
           api={api}
           snapshot={snapshot}
-          {...{ setSnapshot, runStateAction }}
+          {...{ runStateAction }}
           activeView={secondarySurfaceView}
           rootWorkspaceOptions={rootWorkspaceOptions}
           settingsSection={settingsSection}
