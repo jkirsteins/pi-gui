@@ -1,10 +1,10 @@
 ---
 id: TASK-215
 title: Share one headless Chrome between threads with a per-thread browser context
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T12:39:17Z'
-updated_date: '2026-12-12T14:59:15Z'
+updated_date: '2026-12-12T14:59:42Z'
 labels:
   - mcp
   - performance
@@ -69,3 +69,9 @@ The proxy (own Node process here) is about 120 MB RSS, 46 MB footprint, included
 
 Follow-up: none, since the recommendation is drop. If built anyway: 'Run chrome-devtools-mcp threads against one shared Chrome through a per-thread context proxy'.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: Spike answered. One shared Chrome behind a per-thread CDP proxy can isolate threads: all 11 probes passed, but only with Tracing.start refused. The memory saving is too small to justify the build: 135 MB (16%) at 3 threads and 606 MB (28%) at 8. The rule needed at least 500 MB and 40% at 3 threads. The proxy also polices 32 CDP methods, over the limit of 30. Recommendation: drop.
+<!-- SECTION:FINAL_SUMMARY:END -->
