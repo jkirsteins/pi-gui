@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import ts from "typescript";
 import { expect, test } from "@playwright/test";
@@ -96,6 +96,18 @@ function isAutomaticRefresh(node: ts.Node): boolean {
   return false;
 }
 
+async function sourceFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const nested = await Promise.all(
+    entries.map(async (entry) => {
+      const path = resolve(dir, entry.name);
+      if (entry.isDirectory()) return sourceFiles(path);
+      return /\.tsx?$/.test(entry.name) ? [path] : [];
+    }),
+  );
+  return nested.flat();
+}
+
 test("settings screens call main only through the action helper", async () => {
   const mainMethods = new Set(Object.keys(desktopIpc));
   const offenders: string[] = [];
@@ -116,6 +128,8 @@ test("settings screens call main only through the action helper", async () => {
         const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
         if (ts.isIdentifier(callee) && callee.text === "updateSnapshot") {
           offenders.push(`${file}:${line} updateSnapshot`);
+        } else if (ts.isElementAccessExpression(callee)) {
+          offenders.push(`${file}:${line} computed call`);
         } else if (
           ts.isPropertyAccessExpression(callee) &&
           mainMethods.has(callee.name.text) &&
@@ -133,9 +147,32 @@ test("settings screens call main only through the action helper", async () => {
           }
         }
       }
+      if (
+        file.endsWith("settings-mcp-section.tsx") &&
+        ts.isIdentifier(node) &&
+        node.text === "refreshAfterChange" &&
+        !ts.isBindingElement(node.parent)
+      ) {
+        let insideApply = false;
+        for (let up: ts.Node | undefined = node.parent; up; up = up.parent) {
+          if (ts.isVariableDeclaration(up) && up.name.getText() === "apply") insideApply = true;
+        }
+        if (!insideApply) {
+          const at = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+          offenders.push(`${file}:${at} refreshAfterChange outside apply`);
+        }
+      }
       ts.forEachChild(node, visit);
     };
     visit(source);
+  }
+
+  const srcRoot = resolve(__dirname, "../../src");
+  for (const path of await sourceFiles(srcRoot)) {
+    if (/settings-mcp-section\.tsx$|use-mcp-status\.ts$/.test(path)) continue;
+    if ((await readFile(path, "utf8")).includes("refreshAfterChange")) {
+      offenders.push(`${path.slice(srcRoot.length - 3)} mentions refreshAfterChange`);
+    }
   }
 
   expect(offenders).toEqual([]);
