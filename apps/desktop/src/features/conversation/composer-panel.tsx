@@ -54,6 +54,7 @@ import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 interface ComposerPanelProps {
   readonly preparingTaskDraft?: boolean;
   readonly workspaceId: string;
+  readonly loadingThread?: boolean;
   readonly selectedSession: SessionRecord;
   readonly lastError?: string;
   readonly runtime?: RuntimeSnapshot;
@@ -119,6 +120,7 @@ interface ComposerPanelProps {
 export function ComposerPanel({
   preparingTaskDraft = false,
   workspaceId,
+  loadingThread = false,
   selectedSession,
   lastError,
   runtime,
@@ -211,8 +213,11 @@ export function ComposerPanel({
   const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
 
   return (
-    <footer className="composer" aria-busy={preparingTaskDraft}>
-      <div className="conversation conversation--composer" inert={preparingTaskDraft}>
+    <footer className="composer" aria-busy={preparingTaskDraft || loadingThread}>
+      <div
+        className="conversation conversation--composer"
+        inert={preparingTaskDraft || loadingThread}
+      >
         <ExtensionNotices notices={extensionNotices} />
         {questionCard}
         <ComposerSurface

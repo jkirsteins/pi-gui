@@ -3,10 +3,10 @@ id: TASK-333
 title: >-
   Base branch sync status: topbar chip showing ahead/behind origin, with
   fast-forward Pull and Push (experimental flag)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11T16:26:56Z'
-updated_date: '2026-12-11T16:31:04Z'
+updated_date: '2026-12-11T20:34:45Z'
 labels:
   - desktop
   - git
@@ -74,3 +74,9 @@ Out of scope (possible follow-ups): merge or rebase, conflict handling, status f
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: base-branch-sync-chip. Scope decision (2026-12-11, user): show counts only; Pull and Push buttons removed from scope (AC #4/#5 become explanation-only).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #94: https://github.com/jkirsteins/pi-gui/pull/94
+<!-- SECTION:FINAL_SUMMARY:END -->

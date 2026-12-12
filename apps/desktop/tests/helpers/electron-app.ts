@@ -1,9 +1,19 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
+import { deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
@@ -49,7 +59,7 @@ const APP_EXIT_TIMEOUT_MS = 30_000;
 // is left. On a heavily loaded machine that alone was measured at up to about 40 s (exit code 0),
 // so it gets this much longer before the app counts as stuck.
 const APP_TEARDOWN_GRACE_MS = 90_000;
-const WILL_QUIT_MARKER = "[test quit] will-quit";
+export const WILL_QUIT_MARKER = "[test quit] will-quit";
 const APP_OUTPUT_TAIL_LINES = 40;
 const REAL_AUTH_SOURCE_DIR_ENV_VAR = "PI_APP_REAL_AUTH_SOURCE_DIR";
 const REQUIRED_REAL_AUTH_FILES = ["auth.json"] as const;
@@ -85,6 +95,22 @@ export interface DesktopHarness {
   firstWindow(): Promise<Page>;
   focusWindow(): Promise<void>;
   close(): Promise<void>;
+}
+
+/** Replaces the app's `<userData>/bin` launchers with the given scripts, so a bare tool name runs them. */
+export async function replaceToolLaunchers(
+  harness: DesktopHarness,
+  scripts: { readonly openspec?: string; readonly backlog?: string },
+): Promise<void> {
+  const userData = await harness.electronApp.evaluate(({ app }) => app.getPath("userData"));
+  for (const [name, script] of Object.entries(scripts)) {
+    const file = join(userData, "bin", name);
+    await access(file).catch(() => {
+      throw new Error(`No ${name} launcher at ${file}`);
+    });
+    await writeFile(file, script, "utf8");
+    await chmod(file, 0o755);
+  }
 }
 
 export interface LaunchDesktopOptions {
@@ -1206,6 +1232,60 @@ export async function writeTinyPng(filePath: string): Promise<void> {
   await writeFile(filePath, Buffer.from(TINY_PNG_BASE64, "base64"));
 }
 
+function crc32(bytes: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+
+/** A valid one-colour RGB PNG of the given size. */
+export function solidPng(
+  width: number,
+  height: number,
+  rgb: readonly [number, number, number] = [200, 80, 40],
+): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const row = Buffer.concat([
+    Buffer.from([0]),
+    Buffer.from(Array.from({ length: width }, () => rgb).flat()),
+  ]);
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** Writes a valid one-colour RGB PNG of the given size. */
+export async function writeSolidPng(
+  filePath: string,
+  width: number,
+  height: number,
+  rgb: readonly [number, number, number] = [200, 80, 40],
+): Promise<void> {
+  await writeFile(filePath, solidPng(width, height, rgb));
+}
+
 export async function writeTextFile(filePath: string, contents: string): Promise<void> {
   await writeFile(filePath, contents, "utf8");
 }
@@ -2046,8 +2126,29 @@ export async function startThreadFromSurface(
   }
   await expect(startButton).toBeEnabled({ timeout: 15_000 });
   await startButton.click();
-  await expect(window.getByTestId("composer")).toBeVisible({ timeout: 15_000 });
-  await expect(window.getByTestId("composer")).toBeFocused({ timeout: 15_000 });
+  const pending = window.getByRole("button", { name: "Starting thread...", exact: true });
+  const composer = window.getByTestId("composer");
+  const startError = window.getByTestId("composer-error-banner");
+  // A registered click shows the start as pending, opens the thread, or shows why it failed.
+  await expect(
+    pending.or(composer).or(startError),
+    "The Start thread click did not register: the button never showed the start as pending",
+  ).toBeVisible();
+  try {
+    await expect(composer.or(startError)).toBeVisible({ timeout: 15_000 });
+  } catch (error) {
+    if (await pending.isVisible()) {
+      throw new Error(
+        "The thread start is still in progress 15 s after clicking Start thread (the button still reads Starting thread...)",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+  if (!(await composer.isVisible())) {
+    throw new Error(`The thread start failed: ${(await startError.innerText()).trim()}`);
+  }
+  await expect(composer).toBeFocused({ timeout: 15_000 });
 }
 
 export async function startThreadViaIpc(
@@ -2312,6 +2413,7 @@ async function wrapMainIpcChannels(
       type Control = {
         mode: "passthrough" | "reject" | "replace" | "record";
         invokeCount: number;
+        replyCount: number;
         invokeArgs: unknown[][];
         rejectCount: number;
         sentinel: string;
@@ -2350,6 +2452,7 @@ async function wrapMainIpcChannels(
           const created: Control = {
             mode: "passthrough",
             invokeCount: 0,
+            replyCount: 0,
             invokeArgs: [],
             rejectCount: 0,
             sentinel: "",
@@ -2364,38 +2467,45 @@ async function wrapMainIpcChannels(
           controls[name] = created;
           ipcMain.removeHandler(name);
           ipcMain.handle(name, async (...args) => {
-            created.invokeCount += 1;
-            created.invokeArgs.push(args.slice(1));
-            if (created.delayMs > 0) {
-              await new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, created.delayMs);
-                created.delayResolvers.push(() => {
-                  clearTimeout(timer);
-                  resolve();
+            const answer = async () => {
+              created.invokeCount += 1;
+              created.invokeArgs.push(args.slice(1));
+              if (created.delayMs > 0) {
+                await new Promise<void>((resolve) => {
+                  const timer = setTimeout(resolve, created.delayMs);
+                  created.delayResolvers.push(() => {
+                    clearTimeout(timer);
+                    resolve();
+                  });
                 });
-              });
-            }
-            if (created.cleared) {
+              }
+              if (created.cleared) {
+                return created.original(...args);
+              }
+              if (created.hold) {
+                await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
+              }
+              if (created.failWith !== undefined) {
+                created.rejectCount += 1;
+                throw new Error(created.failWith);
+              }
+              if (created.mode === "reject") {
+                created.rejectCount += 1;
+                throw new Error(created.sentinel);
+              }
+              if (created.mode === "replace") {
+                return created.replacement;
+              }
+              if (created.mode === "record") {
+                return undefined;
+              }
               return created.original(...args);
+            };
+            try {
+              return await answer();
+            } finally {
+              created.replyCount += 1;
             }
-            if (created.hold) {
-              await new Promise<void>((resolve) => created.heldResolvers.push(resolve));
-            }
-            if (created.failWith !== undefined) {
-              created.rejectCount += 1;
-              throw new Error(created.failWith);
-            }
-            if (created.mode === "reject") {
-              created.rejectCount += 1;
-              throw new Error(created.sentinel);
-            }
-            if (created.mode === "replace") {
-              return created.replacement;
-            }
-            if (created.mode === "record") {
-              return undefined;
-            }
-            return created.original(...args);
           });
         }
         if (payload.mode !== undefined) {
@@ -2472,6 +2582,34 @@ export async function waitForMainIpcCalls(
   count: number,
 ): Promise<void> {
   await expect.poll(() => readMainIpcCalls(harness, channel)).toBeGreaterThanOrEqual(count);
+}
+
+export async function waitForMainIpcReplies(
+  harness: DesktopHarness,
+  channel: string,
+  count: number,
+): Promise<void> {
+  await expect
+    .poll(() =>
+      harness.electronApp.evaluate((_electron, target) => {
+        const store = globalThis as typeof globalThis & {
+          __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { replyCount: number }>;
+        };
+        return store.__PI_TEST_IPC_INVOKE_CONTROL__?.[target]?.replyCount ?? 0;
+      }, channel),
+    )
+    .toBeGreaterThanOrEqual(count);
+}
+
+/** Main answers in order over one pipe, so its state answer arrives after the earlier ones. */
+export async function waitForRendererToApplyReplies(window: Page): Promise<void> {
+  await getDesktopState(window);
+  await window.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
 }
 
 export async function clearSlowMainIpc(harness: DesktopHarness): Promise<void> {

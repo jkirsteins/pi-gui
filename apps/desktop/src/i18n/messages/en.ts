@@ -7,6 +7,9 @@
 import type { PluralCategory, PluralVariantKey } from "../plural";
 
 export const en = {
+  "conversation.mermaid.showSource": "Show source",
+  "conversation.mermaid.showDiagram": "Show diagram",
+  "conversation.mermaid.renderError": "Diagram could not be rendered: {message}",
   "models.enabledCount": "{enabled} of {total}",
   "models.count": "{count} models",
   "models.count_one": "{count} model",
@@ -224,6 +227,10 @@ export const en = {
   "settings.experimental.quickAnswers.description":
     "Simple two-choice questions, like Merge it? and Archive this thread?, show under their thread in the sidebar. Answer them there without opening the thread.",
   "settings.experimental.quickAnswers.label": "Answer simple questions from the sidebar",
+  "settings.experimental.baseSync.title": "Base branch sync status",
+  "settings.experimental.baseSync.description":
+    "Show in the top bar whether the project's base branch is ahead of or behind origin. It fetches only when you open it.",
+  "settings.experimental.baseSync.label": "Show base branch sync status",
   "settings.section.general.description": "App and runtime defaults.",
   "settings.section.appearance.description":
     "Choose light, dark or system mode and a color preset.",

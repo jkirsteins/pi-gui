@@ -85,6 +85,7 @@ interface NewThreadViewProps {
   readonly onAddAttachments: (files: File[]) => void;
   readonly onRemoveAttachment: (attachmentId: string) => void;
   readonly onSubmit: () => void;
+  readonly starting: boolean;
 }
 
 export function NewThreadView({
@@ -136,6 +137,7 @@ export function NewThreadView({
   onAddAttachments,
   onRemoveAttachment,
   onSubmit,
+  starting,
 }: NewThreadViewProps) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -258,6 +260,7 @@ export function NewThreadView({
                   onSelectTaskKind={onSelectTaskKind}
                   onAddAttachments={onAddAttachments}
                   onSubmit={onSubmit}
+                  starting={starting}
                 />
               }
             />
@@ -305,6 +308,7 @@ interface NewThreadComposerFooterProps {
   readonly onSelectTaskKind: (kind: TaskKind) => void;
   readonly onAddAttachments: (files: File[]) => void;
   readonly onSubmit: () => void;
+  readonly starting: boolean;
 }
 
 function NewThreadComposerFooter({
@@ -327,6 +331,7 @@ function NewThreadComposerFooter({
   onSelectTaskKind,
   onAddAttachments,
   onSubmit,
+  starting,
 }: NewThreadComposerFooterProps) {
   return (
     <>
@@ -409,13 +414,19 @@ function NewThreadComposerFooter({
               <PlusIcon />
             </button>
             <button
-              aria-label="Start thread"
+              aria-label={starting ? "Starting thread..." : "Start thread"}
+              title={starting ? "Starting thread..." : undefined}
+              aria-busy={starting || undefined}
               className="button button--primary button--cta-icon"
               type="button"
-              disabled={!hasContent || modelOnboarding.requiresModelSelection}
+              disabled={starting || !hasContent || modelOnboarding.requiresModelSelection}
               onClick={onSubmit}
             >
-              <ArrowUpIcon />
+              {starting ? (
+                <span className="action-indicator__spinner" aria-hidden="true" />
+              ) : (
+                <ArrowUpIcon />
+              )}
             </button>
           </div>
         </div>

@@ -9,6 +9,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  solidPng,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 
@@ -101,5 +102,73 @@ test("shows images a tool returned in its row, not their base64 text", async () 
   } finally {
     await harness.close();
     server.close();
+  }
+});
+
+test("the image viewer steps through a tool row's images", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("tool-output-images-viewer-workspace");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Tool output image viewer");
+    const sessionRef = await selectedSessionRef(window);
+    const timestamp = new Date().toISOString();
+    await emitTestSessionEvent(harness, {
+      type: "toolStarted",
+      sessionRef,
+      timestamp,
+      toolName: "read",
+      callId: CALL_ID,
+      input: { path: "screenshot.png" },
+    });
+    await emitTestSessionEvent(harness, {
+      type: "toolFinished",
+      sessionRef,
+      timestamp,
+      callId: CALL_ID,
+      success: true,
+      output: {
+        content: [
+          { type: "image", data: PNG_BASE64, mimeType: "image/png" },
+          {
+            type: "image",
+            data: solidPng(8, 8, [40, 80, 200]).toString("base64"),
+            mimeType: "image/png",
+          },
+        ],
+      },
+    });
+
+    const tool = window.locator(".timeline-tool", {
+      has: window.locator("[data-testid=timeline-tool-images]"),
+    });
+    await tool.getByRole("button", { name: "View read image 1" }).click({ timeout: 15_000 });
+    const viewer = window.getByTestId("image-viewer");
+    const name = window.getByTestId("image-viewer-name");
+    await expect(name).toHaveText("read image 1");
+    await expect(viewer.getByRole("button", { name: "Previous image" })).toBeDisabled();
+    await window.keyboard.press("ArrowRight");
+    await expect(name).toHaveText("read image 2");
+    const shown = viewer.getByRole("img", { name: "read image 2" });
+    await expect(shown).toBeVisible();
+    const secondSrc = await tool
+      .getByRole("button", { name: "View read image 2" })
+      .locator("img")
+      .getAttribute("src");
+    expect(secondSrc).toBeTruthy();
+    await expect(shown).toHaveAttribute("src", secondSrc ?? "");
+    await expect
+      .poll(() => shown.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
+      .toBe(8);
+    await expect(viewer.getByRole("button", { name: "Next image" })).toBeDisabled();
+  } finally {
+    await harness.close();
   }
 });

@@ -11,9 +11,9 @@ import {
   scheduledOriginsByMessageId,
 } from "../../contracts/scheduled-tasks";
 import { updateSnapshot, useDesktopAppState } from "./desktop-app-state";
-import { useStateActionRunner } from "./actions/use-desktop-actions";
-import { useViewSwitch } from "./actions/view-switch";
-import { ViewSwitchErrorAlert } from "./actions/view-switch-error";
+import { logUnexpectedActionError, useStateActionRunner } from "./actions/use-desktop-actions";
+import { useNavigation } from "./actions/view-switch";
+import { WindowActionErrorAlert } from "./actions/window-action-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
 import { buildFileWorkbenchContexts } from "./file-workbench-contexts";
 import { canTogglePrimarySidebar } from "./app-shell-utils";
@@ -137,7 +137,8 @@ export default function App() {
   } | null>(null);
   const [scheduledEditor, setScheduledEditor] = useState<ScheduledEditorState | null>(null);
   const api = window.piApp;
-  const switchView = useViewSwitch(api, runStateAction);
+  const navigation = useNavigation(api, runStateAction);
+  const switchView = navigation.switchView;
 
   useEffect(() => {
     const piApi = window.piApp;
@@ -296,9 +297,13 @@ export default function App() {
     ? nonCompletedBindingForSession(snapshot?.scheduledTasks ?? [], selectedSession.id)
     : undefined;
   const transcriptHydration = desktop.view.kind === "ready" ? desktop.view.transcript : undefined;
-  const transcriptFailed = transcriptHydration?.kind === "failed" ? transcriptHydration : null;
+  const transcriptFailed =
+    !desktop.selectionPending && transcriptHydration?.kind === "failed"
+      ? transcriptHydration
+      : null;
   const isTranscriptLoading =
-    Boolean(selectedSession) && !selectedTranscriptForSession && !transcriptFailed;
+    Boolean(selectedSession) &&
+    (desktop.selectionPending || (!selectedTranscriptForSession && !transcriptFailed));
   const selectedSessionRunning = selectedSession?.status === "running";
   const turnChanges = useTurnChanges({
     api,
@@ -550,6 +555,7 @@ export default function App() {
     setSnapshot,
     updateSnapshot,
     runStateAction,
+    selectWorkspace: navigation.selectWorkspace,
   });
   const openInEditor = useOpenInEditor({
     api,
@@ -566,7 +572,7 @@ export default function App() {
   const newThread = useNewThreadController({
     api,
     snapshot,
-    setSnapshot,
+    desktop,
     rootWorkspace,
     rootWorkspaceOptions,
     visibleWorkspaces,
@@ -726,6 +732,7 @@ export default function App() {
     openSkills,
     openExtensions,
     setActiveView: switchView,
+    runStateAction,
   });
   const sidebarDrawer = useNarrowSidebarDrawer(
     primarySidebarToggleVisible && snapshot?.sidebarCollapsed === false,
@@ -748,11 +755,11 @@ export default function App() {
   }, [handlePastedClipboardImage, newThread]);
 
   useEffect(() => {
-    // The composer is keyed by session: focus only after its new node commits.
-    // An IPC completion can precede that commit and focus the outgoing node.
-    if (snapshot?.activeView !== "threads" || !selectedSessionKey) return;
+    // Keyed by session: focus after the new node commits, and once the inert pending state ends.
+    if (snapshot?.activeView !== "threads" || !selectedSessionKey || desktop.selectionPending)
+      return;
     if (!restoreTopmostDialogFocus()) composerRef.current?.focus();
-  }, [selectedSessionKey, snapshot?.activeView]);
+  }, [selectedSessionKey, snapshot?.activeView, desktop.selectionPending]);
 
   const backlog = useBacklogIntegration(api, snapshot, selectedWorkspace, selectedSession, {
     newThread,
@@ -796,9 +803,7 @@ export default function App() {
     }
     void updateSnapshot(setSnapshot, () =>
       api.setSessionModel(selectedWorkspace.id, selectedSession.id, provider, modelId),
-    ).catch((error: unknown) => {
-      console.error("[renderer] updateSnapshot failed", error);
-    });
+    ).catch(logUnexpectedActionError);
   };
 
   const handleSetSessionThinking = (level: string) => {
@@ -828,9 +833,7 @@ export default function App() {
     viewport.savePosition();
     if (target.workspaceId === selectedWorkspace?.id && target.sessionId === selectedSession?.id)
       focusComposer();
-    void updateSnapshot(setSnapshot, () => api.selectSession(target)).catch((error: unknown) => {
-      console.error("[renderer] selectSession failed", error);
-    });
+    navigation.selectThread(target);
   };
   selectThreadRef.current = handleSelectSession;
 
@@ -976,7 +979,7 @@ export default function App() {
           onSelectView={switchView}
           onTrySkill={handleTrySkill}
         />
-        <ViewSwitchErrorAlert />
+        <WindowActionErrorAlert />
         {commandPalette}
       </>
     );
@@ -1171,7 +1174,7 @@ export default function App() {
                 onEnableMentionExtension={newThread.mentionMenu.enableMentionExtension}
                 onAddAttachments={newThread.addAttachments}
                 onRemoveAttachment={newThread.removeAttachment}
-                onSubmit={newThread.startThread}
+                {...newThread.submitControls}
               />
             ) : (
               <NewThreadNoProjects onAddFolder={commands.addFolder} />
@@ -1222,6 +1225,7 @@ export default function App() {
                 key={selectedSessionKey}
                 workspaceId={selectedWorkspace.id}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
+                loadingThread={desktop.selectionPending}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
                 attachments={composerAttachments}
@@ -1431,7 +1435,7 @@ export default function App() {
       {threadSwitcher.state?.overlayVisible ? (
         <ThreadSwitcher state={threadSwitcher.state} onChoose={threadSwitcher.choose} />
       ) : null}
-      <ViewSwitchErrorAlert />
+      <WindowActionErrorAlert />
       {commandPalette}
     </div>
   );

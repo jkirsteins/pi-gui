@@ -13,7 +13,8 @@ import {
   type WorkflowView,
   workflowView,
 } from "../../contracts/workflows";
-import { readBase, readState } from "../../../../plugins/lifecycle/src/state";
+import { readState } from "../../../../plugins/lifecycle/src/state";
+import { fetchBase, readProjectBase } from "../platform/files/base-branch-sync";
 import { nextStarts, subtaskResult } from "./workflow-scheduler";
 
 const run = promisify(execFile);
@@ -82,13 +83,8 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   }
 }
 
-/** Updates `origin/<base>` explicitly: a plain `git fetch origin <base>` leaves it alone in a single-branch clone. */
-function fetchBase(cwd: string, base: string): Promise<string> {
-  return git(cwd, "fetch", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`);
-}
-
 async function baseOf(projectPath: string): Promise<string> {
-  const base = readBase(projectPath, await git(projectPath, "rev-parse", "--abbrev-ref", "HEAD"));
+  const base = await readProjectBase(projectPath);
   if (!base) throw new Error("The project has no base branch (it is on a detached HEAD).");
   return base;
 }
@@ -125,7 +121,10 @@ export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, endin
   ].join("\n");
 }
 
-export function createWorkflowOwner(host: WorkflowOwnerHost) {
+export function createWorkflowOwner(
+  host: WorkflowOwnerHost,
+  options: { readonly fetchTimeoutMs?: number } = {},
+) {
   let chain: Promise<void> = Promise.resolve();
   const find = (id: string) => host.workflows().find((workflow) => workflow.id === id);
   const patch = (id: string, taskId: string, change: Partial<WorkflowNode>) =>
@@ -317,7 +316,7 @@ export function createWorkflowOwner(host: WorkflowOwnerHost) {
       await patch(id, node.taskId, { status: "running" });
       try {
         const base = await baseOf(projectPath);
-        await fetchBase(projectPath, base);
+        await fetchBase(projectPath, base, options.fetchTimeoutMs);
         // The saves and the fetch above are awaits; the workflow may have been archived during them.
         if (host.isArchived({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId })) {
           await patch(id, node.taskId, { status: "waiting" });

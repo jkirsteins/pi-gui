@@ -7,7 +7,7 @@ import {
 import { createActionTracker, type ActionTimers } from "../../src/app/actions/action-tracker";
 import { ACTIVE_VIEW_KEY } from "../../src/app/actions/action-keys";
 import { createStateActionRunner } from "../../src/app/actions/use-desktop-actions";
-import { createViewSwitch } from "../../src/app/actions/view-switch";
+import { createNavigation } from "../../src/app/actions/view-switch";
 import {
   initialDesktopHydrationModel,
   overlaidSnapshot,
@@ -50,13 +50,15 @@ function harness() {
     resolve: (state: DesktopAppState) => void;
     reject: (error: Error) => void;
   }> = [];
-  const switchView = createViewSwitch({
+  const switchView = createNavigation({
     runStateAction,
     setActiveView: (view) =>
       new Promise<DesktopAppState>((resolve, reject) => {
         requests.push({ view, resolve, reject });
       }),
-  });
+    selectSession: () => Promise.reject(new Error("unused")),
+    selectWorkspace: () => Promise.reject(new Error("unused")),
+  }).switchView;
   let pushSeq = 2;
   return {
     switchView,

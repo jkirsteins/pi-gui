@@ -77,10 +77,10 @@ test("merge readiness is refreshed only in monitor", async () => {
   const numbered = fakeExec({ code: 0, stdout: pr({ number: 21 }) });
   assert.equal((await refreshMergeReady(root, "ship it", "monitor", numbered.exec)).number, 21);
 
-  const broken = fakeExec({ code: 1, stdout: "" });
+  const broken = fakeExec({ code: 1, stdout: pr() });
   assert.equal(
     (await refreshMergeReady(root, "ship it", "monitor", broken.exec)).name,
-    "[Monitor] ship it",
+    "[Merge] ship it",
   );
   assert.equal(readState(root)?.mergeReady, false);
 

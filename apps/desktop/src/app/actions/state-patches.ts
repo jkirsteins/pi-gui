@@ -2,6 +2,7 @@ import type {
   AppView,
   DesktopAppState,
   SessionRecord,
+  ThreadGrouping,
   WorkspaceRecord,
   WorkspaceSessionTarget,
 } from "../../../contracts/desktop-state";
@@ -82,4 +83,85 @@ export function renameWorkspacePatch(workspaceId: string, name: string): StatePa
 
 export function activeViewPatch(view: AppView): StatePatch {
   return (state) => (state.activeView === view ? state : { ...state, activeView: view });
+}
+
+// Main's nonces are never negative, so the draft hook reloads main's draft once this overlay is gone.
+const OPTIMISTIC_DRAFT_SYNC_NONCE = -1;
+
+function clearedThreadFields(state: DesktopAppState): DesktopAppState {
+  return {
+    ...state,
+    composerDraft: "",
+    composerDraftSyncNonce: OPTIMISTIC_DRAFT_SYNC_NONCE,
+    composerDraftSyncSource: "selection",
+    composerAttachments: [],
+    queuedComposerMessages: [],
+    editingQueuedMessageId: undefined,
+    lastError: undefined,
+  };
+}
+
+/** Returns the state unchanged when the thread is gone; stops clearing once main has the thread selected. */
+export function selectThreadPatch(target: WorkspaceSessionTarget): StatePatch {
+  return (state) => {
+    const workspace = state.workspaces.find((entry) => entry.id === target.workspaceId);
+    if (!workspace?.sessions.some((entry) => entry.id === target.sessionId)) {
+      return state;
+    }
+    if (
+      state.selectedWorkspaceId === target.workspaceId &&
+      state.selectedSessionId === target.sessionId
+    ) {
+      return activeViewPatch("threads")(state);
+    }
+    return {
+      ...clearedThreadFields(state),
+      selectedWorkspaceId: target.workspaceId,
+      selectedSessionId: target.sessionId,
+      activeView: "threads",
+    };
+  };
+}
+
+/** Mirrors main: the project's first thread that is not archived, or none. */
+export function selectWorkspacePatch(workspaceId: string): StatePatch {
+  return (state) => {
+    const workspace = state.workspaces.find((entry) => entry.id === workspaceId);
+    if (!workspace) {
+      return state;
+    }
+    if (state.selectedWorkspaceId === workspaceId) {
+      return activeViewPatch("threads")(state);
+    }
+    return {
+      ...clearedThreadFields(state),
+      selectedWorkspaceId: workspaceId,
+      selectedSessionId: workspace.sessions.find((session) => !session.archivedAt)?.id ?? "",
+      activeView: "threads",
+    };
+  };
+}
+
+export function sidebarCollapsedPatch(collapsed: boolean): StatePatch {
+  return (state) =>
+    state.sidebarCollapsed === collapsed ? state : { ...state, sidebarCollapsed: collapsed };
+}
+
+export function workspaceCollapsedPatch(workspaceId: string, collapsed: boolean): StatePatch {
+  return (state) => {
+    if (state.collapsedWorkspaceIds.includes(workspaceId) === collapsed) {
+      return state;
+    }
+    return {
+      ...state,
+      collapsedWorkspaceIds: collapsed
+        ? [...state.collapsedWorkspaceIds, workspaceId]
+        : state.collapsedWorkspaceIds.filter((id) => id !== workspaceId),
+    };
+  };
+}
+
+export function threadGroupingPatch(grouping: ThreadGrouping): StatePatch {
+  return (state) =>
+    state.threadGrouping === grouping ? state : { ...state, threadGrouping: grouping };
 }

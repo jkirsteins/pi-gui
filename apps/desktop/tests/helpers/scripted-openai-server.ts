@@ -1,5 +1,5 @@
 import { createServer, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 
 export interface ScriptedChatMessage {
   readonly role: string;
@@ -45,6 +45,8 @@ export interface ScriptedOpenAiServer {
   readonly pendingRequestCount: () => number;
   /** Chunks sent so far by `stream` replies. */
   readonly streamedChunkCount: () => number;
+  /** Client connections to the server that are open now, including idle keep-alive ones. */
+  readonly openConnectionCount: () => number;
   readonly close: () => Promise<void>;
 }
 
@@ -171,12 +173,18 @@ export async function startScriptedOpenAiServer(
       response.end("data: [DONE]\n\n");
     }
   });
+  const sockets = new Set<Socket>();
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     requests,
     pendingRequestCount: () => pending.size,
     streamedChunkCount: () => streamedChunks,
+    openConnectionCount: () => sockets.size,
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

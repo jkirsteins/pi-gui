@@ -1,10 +1,10 @@
 ---
 id: TASK-204.5
 title: 'Responsive UI: instant sidebar and panel toggles'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T11:15:22Z'
-updated_date: '2026-12-07T11:33:48Z'
+updated_date: '2026-12-11T23:16:42Z'
 labels:
   - desktop
   - renderer
@@ -34,3 +34,15 @@ Sidebar collapse (setSidebarCollapsed, use-desktop-commands.ts:184), folder-grou
 - [ ] #2 Toggle state still persists across restart, and a late snapshot does not revert a newer toggle
 - [ ] #3 The thread grouping switch in the sidebar changes at once (optimistic, rollback on failure); in TASK-204.2 it is pending-only
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: instant-sidebar-toggles
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #101: https://github.com/jkirsteins/pi-gui/pull/101
+<!-- SECTION:FINAL_SUMMARY:END -->

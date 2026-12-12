@@ -33,15 +33,17 @@ import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
+import { LOCAL_IMAGE_SCHEME } from "../contracts/local-images";
+import { localImageResponse } from "./conversation/local-images";
 import { WORKSPACE_ICON_SCHEME } from "../contracts/workspace-icon";
 import { WindowOwner } from "./windows/window-owner";
 import { ClaudeCodeCheck } from "./claude-code/claude-code-check";
 import { McpStatusOwner } from "./mcp/mcp-status-owner";
+import { resolveBundledTools, writeToolLaunchers, type BundledTools } from "./bundled-tools";
 import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { projectOf } from "./mcp/project-dir";
-import { resolveBacklogExecutable } from "./mcp/resolve-backlog";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
@@ -77,6 +79,7 @@ import { NotificationManager } from "./platform/notification-manager";
 import { NotificationPermissionService } from "./platform/notification-permission";
 import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
 import { ThemeManager } from "./platform/theme-manager";
+import { readBaseSync } from "./platform/files/base-branch-sync";
 import { EditorService } from "./platform/editors/editor-service";
 import { windowBackgroundFor } from "../contracts/theme";
 import { TerminalService } from "./platform/terminal-service";
@@ -115,6 +118,7 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
   { scheme: TOOL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: LOCAL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: WORKSPACE_ICON_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
@@ -997,6 +1001,12 @@ if (augmentedPath.changed && !(appTestMode && process.env.PI_APP_TEST_EXACT_PATH
 }
 
 app.setName("pi");
+// Chromium writes its bounce-tracking database last at shutdown; under load that held quit for up to a minute.
+const disabledFeatures = app.commandLine.getSwitchValue("disable-features");
+app.commandLine.appendSwitch(
+  "disable-features",
+  disabledFeatures ? `${disabledFeatures},DIPS` : "DIPS",
+);
 
 // The bundled Claude bridge stays out of tests, which keep their model lists, unless one asks for it.
 const claudeBridgeBundled =
@@ -1013,6 +1023,29 @@ if (!hasSingleInstanceLock) {
   // app.quit() before ready can leave a windowless macOS process alive.
   // Duplicate instances have no store or windows, so exit immediately.
   app.exit(0);
+}
+
+// The pinned openspec and backlog stay out of tests, which keep the stand-ins on their PATH, unless one asks for them.
+let bundledTools: BundledTools | undefined;
+if (
+  hasSingleInstanceLock &&
+  (!process.env.PI_APP_TEST_MODE || process.env.PI_APP_TEST_BUNDLED_TOOLS === "1")
+) {
+  bundledTools = resolveBundledTools({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    execPath: process.execPath,
+    platform: process.platform,
+    arch: process.arch,
+  });
+  if (bundledTools) {
+    const launcherDir = path.join(configuredUserDataDir, "bin");
+    writeToolLaunchers(launcherDir, bundledTools, process.platform);
+    process.env.PATH = [launcherDir, process.env.PATH].filter(Boolean).join(path.delimiter);
+  } else {
+    console.warn("[main] Bundled openspec and backlog not found; using the ones on PATH.");
+  }
 }
 
 app.on("second-instance", () => {
@@ -1087,7 +1120,7 @@ app
       servers: () => bundledServers,
       isEnabled: (name) => store.isBundledMcpServerEnabled(name),
       projectForCwd: projectOf,
-      resolveBacklog: resolveBacklogExecutable,
+      resolveBacklog: async () => bundledTools?.backlog.command ?? "backlog",
       beforeRestart: () => hubRestartGate,
       launchHub: launchHubProcess,
     });
@@ -1154,6 +1187,7 @@ app
           appPath: app.getAppPath(),
         }),
         claudeBridgeBundled,
+        bundledTools,
         execPath: process.execPath,
         testMode: Boolean(appTestMode),
       },
@@ -1226,6 +1260,7 @@ app
       },
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
+    protocol.handle(LOCAL_IMAGE_SCHEME, (request) => localImageResponse(request.url));
     protocol.handle(WORKSPACE_ICON_SCHEME, (request) => store.workspaceIconResponse(request.url));
     windowOwner = new WindowOwner(store, {
       onActiveWindowChanged: (window) => {
@@ -1412,6 +1447,7 @@ app
     }
 
     const backlogOwner = new BacklogOwner({
+      command: bundledTools?.backlog,
       repositories: () =>
         store
           .snapshot()
@@ -1474,6 +1510,7 @@ app
             : "pi desktop ready",
         theme: themeManager,
         editors: editorService,
+        getBaseSync: (path, fetch) => readBaseSync(path, { fetch }),
         openExternal: openExternalLink,
         pickWorkspace: (window) => pickWorkspaceViaDialog(window),
         createLoginCallbacks: (window) => createRuntimeLoginCallbacks(window),

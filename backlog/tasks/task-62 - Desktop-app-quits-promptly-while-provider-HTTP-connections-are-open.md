@@ -1,10 +1,10 @@
 ---
 id: TASK-62
 title: Desktop app quits promptly while provider HTTP connections are open
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T10:41:19Z'
-updated_date: '2026-12-11T07:27:48Z'
+updated_date: '2026-12-11T22:41:38Z'
 labels:
   - desktop
   - tests
@@ -43,3 +43,9 @@ Also seen without any provider connection, in apps/desktop/tests/core/sidebar-st
 
 OpenSpec change: quit-promptly-with-open-connections (epic workflow subtask of TASK-281).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #85: https://github.com/jkirsteins/pi-gui/pull/85
+<!-- SECTION:FINAL_SUMMARY:END -->

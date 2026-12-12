@@ -205,15 +205,23 @@ Project rename ("Renaming..."), remove ("Removing..."), hide icon ("Hiding icon.
 
 ### Requirement: Sidebar controls give feedback on the control
 
-The thread grouping control ("Changing grouping..."), the "Open folder" button in the Threads section header and the "Open first folder" button of the empty folder list (both "Opening folder...", sharing one pending action) SHALL use the shared action lifecycle, be disabled and show their pending indicator while pending, and show their inline error under the Threads section header.
+The thread grouping control ("Changing grouping..."), the "Open folder" button in the Threads section header and the "Open first folder" button of the empty folder list (both "Opening folder...", one shared pending action) SHALL use the shared action lifecycle, be disabled and show their pending indicator while pending, and show their inline error under the Threads section header. The grouping control SHALL be an optimistic action: it SHALL show the new grouping at once.
 
 #### Scenario: Grouping and open folder show progress on their controls and run once
 
 - **WHEN** main's grouping handler is held and the user picks the other grouping, and then main's pick-folder handler is held (with the next folder dialog stubbed to a new folder) and the user clicks the "Open folder" button twice
-- **THEN** while held the grouping control is disabled and shows a status whose name starts with "Changing grouping"
+- **THEN** while held the threads are shown in the new grouping: the time sections are shown when the new grouping is Time, and no time section is shown when it is Workspace
+- **AND** while held the grouping control is disabled and shows a status whose name starts with "Changing grouping"
 - **AND** while held the "Open folder" button is disabled and shows a status whose name starts with "Opening folder", and main's pick-folder handler has been called exactly once
 - **AND** after the releases the new grouping is shown and the new folder is listed
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "grouping and open folder show progress on their controls and run once"`
+
+#### Scenario: A failed grouping change goes back and shows the error
+
+- **WHEN** a project with one thread is shown in Time grouping, main's grouping handler is held and set to fail with "forced grouping failure", the user picks Workspace grouping, and the handler is released
+- **THEN** no time section was shown while the handler was held
+- **AND** after release the time sections are shown again and an alert containing "forced grouping failure" is shown directly under the Threads section header
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failed grouping change goes back and shows the error"`
 
 #### Scenario: Open first folder shows progress and runs once
 
@@ -344,3 +352,15 @@ Moving the composer actions to the shared lifecycle SHALL NOT change what they d
 - **WHEN** the existing core specs for composer drafts, composer controls, attachments, image limits, shell commands, queued messages, question replies, stopping, annotations, slash-command attachments and model changes run
 - **THEN** they all pass
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/composer-draft-flush.spec.ts apps/desktop/tests/core/composer-controls.spec.ts apps/desktop/tests/core/composer-attachments-while-running.spec.ts apps/desktop/tests/core/composer-drag-drop.spec.ts apps/desktop/tests/core/composer-image-limits.spec.ts apps/desktop/tests/core/composer-shell-commands.spec.ts apps/desktop/tests/core/attach-image.spec.ts apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/queued-messages.spec.ts apps/desktop/tests/core/question-card-reply.spec.ts apps/desktop/tests/core/stop-running-prompt.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/slash-command-attachments.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts`
+
+### Requirement: Starting a thread shows its progress until the thread opens
+
+From the click on Start thread until the new thread opens, the New thread surface SHALL show that the start is in progress. The Start thread button SHALL be disabled, SHALL have `aria-busy="true"`, and SHALL be named "Starting thread...". The prompt SHALL keep its text until the thread opens. This SHALL hold however long main takes to start the thread, including while pi is still starting.
+
+#### Scenario: A start held while pi starts shows its progress, then the thread opens
+
+- **GIVEN** the app starts with every pi runtime held before it reports ready (`PI_APP_TEST_RUNTIME_START_GATE`), and the user has typed a prompt on the New thread surface
+- **WHEN** the user clicks Start thread
+- **THEN** the button named "Starting thread..." is disabled and has `aria-busy="true"`, and the prompt still holds the typed text
+- **AND** after the runtimes are released, the thread opens: the conversation composer is visible and no button is named "Starting thread..."
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a start held while pi starts shows its progress, then the thread opens"`

@@ -2,10 +2,20 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import lifecycle from "../extensions/lifecycle.ts";
+import { marked } from "marked";
 import { SIZE_NOTE_THRESHOLD } from "../src/gates.ts";
 
 const dir = new URL("../prompts/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
+
+function headings(text: string): { depth: number; text: string }[] {
+  const found: { depth: number; text: string }[] = [];
+  marked.walkTokens(marked.lexer(text), (token) => {
+    if (token.type === "heading") found.push({ depth: token.depth, text: token.text.trim() });
+  });
+  return found;
+}
 
 function section(text: string, heading: string): string {
   const start = text.indexOf(`## ${heading}\n`);
@@ -82,6 +92,14 @@ test("the lead is told to record the backlog task id with set_stage", () => {
   assert.match(read("backlog.md"), /`set_stage`/);
 });
 
+test("the lead is told how to answer the backlog task offer", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  for (const text of [discuss, read("backlog.md")]) {
+    for (const word of ["File a backlog task", "task_create", "dependencies", "Related tasks:"])
+      assert.ok(text.includes(word), word);
+  }
+});
+
 test("the lead starts a designer and never edits files itself", () => {
   const lead = read("lead.md");
   assert.match(lead, /never change files, not with the edit tools, and not through bash/i);
@@ -127,7 +145,7 @@ test("the shared rules say the lead edits no files and the designer edits only t
 });
 
 test("the lead treats the merge card as the go-ahead and does not ask in prose", () => {
-  const monitor = section(read("lead.md"), "Monitor");
+  const monitor = section(read("lead.md"), "Merge");
   assert.match(monitor, /merge card/i);
   assert.match(monitor, /`merge-approved` message is the user telling you to merge/);
   assert.match(monitor, /do not ask in prose whether to merge/i);
@@ -195,6 +213,39 @@ test("the ask guidance says what a question's context must explain", () => {
   assert.match(text, /Explain every task or name you mention that they have not seen/);
 });
 
+test("ask guidance tells agents to embed screenshots as local markdown images", () => {
+  const tools = new Map<
+    string,
+    { parameters: { properties: { context: { description: string } } } }
+  >();
+  const fakePi = {
+    on: () => {},
+    events: { emit: () => true, on: () => () => {} },
+    getSessionName: () => undefined,
+    setSessionName: () => {},
+    appendEntry: () => {},
+    registerTool: (tool: { name: string; parameters: never }) => tools.set(tool.name, tool),
+    registerFlag: () => {},
+    getFlag: () => undefined,
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+  };
+  lifecycle(fakePi as never);
+  const toolText = tools.get("ask_user")?.parameters.properties.context.description ?? "";
+  assert.notEqual(toolText, "", "the ask_user context description is missing");
+  for (const text of [toolText, read("ask.md")]) {
+    assert.ok(text.includes("![alt](/absolute/path.png)"), "missing the markdown image example");
+    assert.match(text, /embed[^.]*in (this|the) context( itself)?/);
+    assert.match(text, /Do not point the user to a folder/);
+    assert.match(text, /do not refer to images earlier in the thread/);
+    assert.match(text, /[Ww]rap a path that has spaces in angle brackets/);
+    assert.ok(
+      text.includes("![alt](</path/with space.png>)"),
+      "missing the angle-bracketed example with a space",
+    );
+  }
+});
+
 test("the babysitter re-checks the pull request before every push", () => {
   const text = read("babysitter.md");
   assert.match(
@@ -211,7 +262,7 @@ test("the babysitter creates its wake-up with session_id current", () => {
 });
 
 test("the lead stops the babysitter before merging", () => {
-  const monitor = section(read("lead.md"), "Monitor");
+  const monitor = section(read("lead.md"), "Merge");
   const stop = monitor.search(
     /^ {2}\d+\. Stop the PR Babysitter with `stop_child_thread` \(reason: merging\) unless it is idle\./m,
   );
@@ -539,7 +590,7 @@ test("the designer cuts scope to the MVP, reports every cut and writes a size no
 test("the lead shows the cuts and size note before approval and adds scope only on the user's word", () => {
   const design = section(read("lead.md"), "Design");
   hasLines(design, [
-    "- Then tell the user in the thread what they are about to approve: what changes, each scenario in one line, the designer's left-out list, any size note, and anything you decided for them. Then call `set_stage` with `stage: \"build\"`. This runs the script gate and an independent checklist check, and then asks the user to approve in a card above their message box that lists the scenarios and their checks. The user can confirm, cancel, or type a reply instead; a typed reply means not approved yet. If any of them says no, fix the cause; never work around a gate.",
+    '- Then tell the user in the thread what they are about to approve: what changes, each scenario in one line, the designer\'s left-out list, any size note, and anything you decided for them. Then call `set_stage` with `stage: "build"`. This runs the script gate and an independent checklist check, and then asks the user to approve in a card above their message box that lists the scenarios and their checks. The user can confirm, cancel, or type a reply instead; a typed reply means not approved yet. If any of them says no, fix the cause; never work around a gate.',
     "- You may suggest backlog tasks for cuts that seem worth keeping. Nothing comes back into scope, and no backlog task is filed, unless the user says so.",
     "- If the user picks an epic over one change, file a backlog parent task with the slices as subtasks. Then ask the user how to go on, and keep this task open until they say.",
   ]);
@@ -616,7 +667,7 @@ test("the lead keeps the backlog in step with the task", async () => {
 test("the lead passes a short summary at monitor and done", async () => {
   const lead = read("lead.md");
   assert.match(section(lead, "Review"), /`stage: "monitor"` and a `summary`/);
-  const monitor = section(lead, "Monitor");
+  const monitor = section(lead, "Merge");
   for (const word of [
     "already shows the pull request",
     "one or two sentences",
@@ -625,7 +676,7 @@ test("the lead passes a short summary at monitor and done", async () => {
     "800 characters",
     "another `set_stage` call",
   ])
-    assert.ok(monitor.includes(word), `Monitor lacks ${word}`);
+    assert.ok(monitor.includes(word), `Merge lacks ${word}`);
   assert.doesNotMatch(monitor, /The card already shows the task name/);
   assert.match(monitor, /`stage: "done"`[^\n]*a `summary`/);
   const ending = section(lead, "Ending without merging");
@@ -644,4 +695,24 @@ test("the lead passes a short summary at monitor and done", async () => {
   const description = tools.get("set_stage")?.parameters.properties.summary?.description ?? "";
   for (const word of ["monitor", "done", "800"])
     assert.ok(description.includes(word), `summary description lacks ${word}`);
+});
+
+test("the lead's prompts call the monitor stage Merge", () => {
+  const lead = read("lead.md");
+  const leadHeadings = headings(lead);
+  assert.equal(leadHeadings.filter((h) => h.depth === 2 && h.text === "Merge").length, 1);
+  assert.deepEqual(
+    leadHeadings.filter((h) => h.text === "Merge" && h.depth !== 2),
+    [],
+  );
+  assert.deepEqual(
+    leadHeadings.filter((h) => /^Monitor\b/.test(h.text)),
+    [],
+  );
+  const merge = section(lead, "Merge");
+  assert.match(merge, /called Merge/);
+  assert.match(merge, /`set_stage` id stays `monitor`/);
+  const workflow = read("workflow-lead.md");
+  assert.ok(workflow.includes("Merge section"));
+  assert.ok(!workflow.includes("Monitor section"));
 });
