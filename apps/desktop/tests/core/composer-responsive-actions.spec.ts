@@ -5,6 +5,7 @@ import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
 import type { SessionDriverEvent, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
 import { desktopIpc } from "../../contracts/ipc";
 import {
+  clickSession,
   createNamedThread,
   dropFilesOnComposer,
   emitTestSessionEvent,
@@ -378,6 +379,57 @@ test("dropped attachments show progress, both drops run, and a failure shows und
     await expect(window.locator(".composer-attachment")).toHaveCount(0);
     await expect(actionStatus(window, /^Adding attachments/)).toHaveCount(0);
     expect(await readMainIpcCalls(harness, desktopIpc.addComposerAttachments)).toBe(2);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a drop read across a thread switch shows its feedback on the thread that gets it", async () => {
+  test.setTimeout(90_000);
+  const { harness, window, workspacePath } = await launchThread("composer-drop-switch");
+  try {
+    const pngPath = join(workspacePath, "switch.png");
+    await writeTinyPng(pngPath);
+    await createNamedThread(window, "Other thread");
+    await clickSession(window, "Composer actions");
+
+    await window.evaluate(() => {
+      const holder = globalThis as unknown as { __heldReads: number; __releaseReads: () => void };
+      const original = FileReader.prototype.readAsDataURL;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      holder.__heldReads = 0;
+      holder.__releaseReads = release;
+      FileReader.prototype.readAsDataURL = function (this: FileReader, blob: Blob) {
+        holder.__heldReads += 1;
+        void gate.then(() => original.call(this, blob));
+      };
+    });
+    await hold(harness, desktopIpc.addComposerAttachments, "forced add failure");
+    await dropFilesOnComposer(window, [pngPath], "composer-surface");
+    await expect
+      .poll(() =>
+        window.evaluate(() => (globalThis as unknown as { __heldReads: number }).__heldReads),
+      )
+      .toBe(1);
+
+    await clickSession(window, "Other thread");
+    await expect(window.locator(".chat-header__title")).toHaveText("Other thread");
+    await window.evaluate(() =>
+      (globalThis as unknown as { __releaseReads: () => void }).__releaseReads(),
+    );
+    await waitForMainIpcCalls(harness, desktopIpc.addComposerAttachments, 1);
+    await expect(window.getByRole("button", { name: "Attach files" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await expect(actionStatus(window, /^Adding attachments/)).toBeVisible();
+
+    await releaseMainIpc(harness, desktopIpc.addComposerAttachments);
+    await expect(actionErrors(window).getByRole("alert")).toContainText("forced add failure");
+    await clickSession(window, "Composer actions");
+    await expect(window.locator(".chat-header__title")).toHaveText("Composer actions");
+    await expect(actionErrors(window)).toHaveCount(0);
   } finally {
     await harness.close();
   }

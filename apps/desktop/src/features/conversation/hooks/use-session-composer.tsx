@@ -7,6 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -14,6 +15,7 @@ import {
   type ComposerImageAttachment,
   type DesktopAppState,
   type SessionRecord,
+  type WorkspaceSessionTarget,
 } from "../../../../contracts/desktop-state";
 import type { ClipboardImageRead } from "../../../../contracts/composer-attachments";
 import {
@@ -116,6 +118,15 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   const target = () =>
     workspaceId && selectedSession ? { workspaceId, sessionId: selectedSession.id } : undefined;
+
+  // The thread shown now. An add that finishes reading files after a switch goes to the thread
+  // main has selected then, so its feedback must go there too.
+  const latestTargetRef = useRef<WorkspaceSessionTarget | undefined>(undefined);
+  const selectedSessionId = selectedSession?.id;
+  useLayoutEffect(() => {
+    latestTargetRef.current =
+      workspaceId && selectedSessionId ? { workspaceId, sessionId: selectedSessionId } : undefined;
+  }, [workspaceId, selectedSessionId]);
 
   // Sends to a thread that was not running, until the thread shows running (then the send ends
   // its pending state early, so follow-ups and Stop work while the turn runs).
@@ -360,7 +371,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   const addComposerAttachmentsToSession = (
     attachments: Parameters<PiDesktopApi["addComposerAttachments"]>[0],
   ) => {
-    const sessionTarget = target();
+    const sessionTarget = latestTargetRef.current;
     if (!api || !sessionTarget) {
       return;
     }
