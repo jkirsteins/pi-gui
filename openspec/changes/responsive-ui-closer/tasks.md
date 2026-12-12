@@ -26,8 +26,8 @@ Read design.md first. It names every file, key, label, function and test. Write 
 
 ## 5. Approve designs (scenario "Held design approvals show progress at once and a failure shows under the button")
 
-- [ ] 5.1 In `apps/desktop/tests/core/epic-workflow.spec.ts`, add the test `held design approvals show progress at once and a failure shows under the button`. Copy the setup of `one click approves every listed design and nothing else` up to the visible `workflow-designs` panel with designs A and B. Hold `desktopIpc.respondToHostUiRequest` with `failWith: "forced approval failure"`. Click "Approve 2 designs". Check: `waitForMainIpcCalls(..., 1)`, the button is disabled with `aria-busy="true"`, `designs.getByRole("status", { name: "Approving..." }).first()` is visible, `readMainIpcReplies` is 0. Release. Check: `designs.getByRole("alert").first()` contains "forced approval failure", and `designs.locator(".workflow-board__design strong")` still has text `["A", "B"]`.
-- [ ] 5.2 Change `workflow-board.tsx` and `App.tsx` as design.md Decision 3 "Approve designs" says. The new test and `one click approves every listed design and nothing else` pass. The guard repo test now passes: `pnpm build:shared && node --test scripts/check-action-helper.test.mjs`.
+- [x] 5.1 In `apps/desktop/tests/core/epic-workflow.spec.ts`, add the test `held design approvals show progress at once and a failure shows under the button`. Copy the setup of `one click approves every listed design and nothing else` up to the visible `workflow-designs` panel with designs A and B. Hold `desktopIpc.respondToHostUiRequest` with `failWith: "forced approval failure"`. Click "Approve 2 designs". Check: `waitForMainIpcCalls(..., 1)`, the button is disabled with `aria-busy="true"`, `designs.getByRole("status", { name: "Approving..." }).first()` is visible, `readMainIpcReplies` is 0. Release. Check: `designs.getByRole("alert").first()` contains "forced approval failure", and `designs.locator(".workflow-board__design strong")` still has text `["A", "B"]`.
+- [x] 5.2 Change `workflow-board.tsx` and `App.tsx` as design.md Decision 3 "Approve designs" says. The new test and `one click approves every listed design and nothing else` pass. The guard repo test now passes: `pnpm build:shared && node --test scripts/check-action-helper.test.mjs`.
 
 ## 6. One owner per error (scenarios "A failed send shows its error once, under the composer", "Another window on the same thread shows the error in its banner" and "An error belongs to the window whose open request recorded it")
 
@@ -50,5 +50,5 @@ Read design.md first. It names every file, key, label, function and test. Write 
 ## 9. Close
 
 - [ ] 9.1 Run every scenario's `Verified by` command, then `pnpm check`. Review the diff for unused imports and dead code (`use-tree-fork-modals.tsx` still needs `applySnapshotIfNewer` for the tree dialog).
-- [ ] 9.2 In the PR description, list every banner check that moved to `composer-action-errors` or `window-action-errors`, with its spec file and line, and the deleted check at `composer-image-limits.spec.ts:142` (design.md Decision 5).
-- [ ] 9.3 In the PR description, list the left-out items of design.md.
+- [x] 9.2 In the PR description, list every banner check that moved to `composer-action-errors` or `window-action-errors`, with its spec file and line, and the deleted check at `composer-image-limits.spec.ts:142` (design.md Decision 5).
+- [x] 9.3 In the PR description, list the left-out items of design.md.
