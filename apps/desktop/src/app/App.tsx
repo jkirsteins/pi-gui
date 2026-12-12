@@ -599,9 +599,7 @@ export default function App() {
     handleComposerKeyDown,
   } = useSessionComposer({
     api,
-    snapshot,
-    setSnapshot,
-    runStateAction,
+    desktop,
     workspaceId: selectedWorkspace?.id,
     selectedSession,
     composerDraft,

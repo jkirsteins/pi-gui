@@ -32,8 +32,9 @@ import {
 import {
   isActionPending,
   logUnexpectedActionError,
-  type RunStateAction,
+  useStateActionRunner,
 } from "../../../app/actions/use-desktop-actions";
+import type { DesktopAppSession } from "../../../app/desktop-app-state";
 import {
   extractFilesFromDataTransfer,
   extractImageFilesFromClipboardData,
@@ -46,9 +47,7 @@ import type { PiDesktopApi } from "../../../../contracts/ipc";
 
 interface UseSessionComposerParams {
   readonly api: PiDesktopApi | undefined;
-  readonly snapshot: DesktopAppState | null;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
-  readonly runStateAction: RunStateAction;
+  readonly desktop: DesktopAppSession;
   readonly workspaceId: string | undefined;
   readonly selectedSession: SessionRecord | undefined;
   readonly composerDraft: string;
@@ -77,9 +76,7 @@ const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 export function useSessionComposer(params: UseSessionComposerParams) {
   const {
     api,
-    snapshot,
-    setSnapshot,
-    runStateAction,
+    desktop,
     workspaceId,
     selectedSession,
     composerDraft,
@@ -99,6 +96,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     onNewThreadComposerError,
     annotations,
   } = params;
+  const { snapshot, setSnapshot } = desktop;
+  const runStateAction = useStateActionRunner(desktop);
 
   // Attachments optimistically hidden while their submit is in flight. Scoped to the
   // submitted ids (not a blanket flag) because the submit IPC resolves only after the
