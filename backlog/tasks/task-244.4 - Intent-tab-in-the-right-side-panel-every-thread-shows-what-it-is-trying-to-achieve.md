@@ -6,11 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:19:02Z'
+updated_date: '2026-12-12T11:19:17Z'
 labels:
   - desktop
   - ux
   - lifecycle
-dependencies: []
+dependencies:
+  - TASK-305.12
 references:
   - >-
     backlog/tasks/task-305.12 -
