@@ -9,4 +9,4 @@ The repository SHALL ignore the generated release launch folders under `apps/des
 - **GIVEN** the repository's `.gitignore`
 - **WHEN** git checks `openspec/changes/release-runtime-view-declarations/proposal.md`, `apps/desktop/release-candidate/x` and `apps/desktop/release-notification-onboarding/x`
 - **THEN** the change file is not ignored, and both desktop release paths are ignored
-- **Verified by:** `! git check-ignore -q openspec/changes/release-runtime-view-declarations/proposal.md && git check-ignore -q apps/desktop/release-candidate/x && git check-ignore -q apps/desktop/release-notification-onboarding/x`
+- **Verified by:** `! git check-ignore -q --no-index openspec/changes/release-runtime-view-declarations/proposal.md && git check-ignore -q --no-index apps/desktop/release-candidate/x && git check-ignore -q --no-index apps/desktop/release-notification-onboarding/x`

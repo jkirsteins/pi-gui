@@ -62,7 +62,12 @@ All spikes ran in `/tmp/spike-242` against the built `dist` of the primary check
 2. **A test file can enable gc itself.** A `node:test` file that calls `setFlagsFromString("--expose-gc")` and `runInNewContext("gc")`, run with plain `node --test`, collected a dropped `WeakRef` target in 3 of 3 runs. `node --expose-gc --test` also works, but the package `test` script does not pass that flag, so the test enables gc itself.
 3. **Unregister test fails before and passes after.** Publishing A and B, activating B, then publishing only A: the current code fails ("backend host disposed", 0 !== 1). The patched copy passes: B's host is disposed, B is collected, and activating B rejects with "Desktop view declaration is unknown".
 
-4. **The ignore check tells the rules apart.** The scenario's command, run in this worktree with today's `.gitignore`: exit 1, because the change file is ignored. In a scratch repo with only line 9 changed to `/apps/desktop/release-*/`: exit 0. With the rule `release-*/` alone: exit 1. With `/release-*/`: exit 1, because the desktop folders are no longer ignored. `git check-ignore` works on paths that do not exist.
+4. **The ignore check tells the rules apart, also when the change folder is tracked.** The check uses `git check-ignore --no-index`. Without `--no-index`, git reports a tracked file as not ignored, whatever `.gitignore` says. The scratch repo had the change file committed, and only the rule line differed:
+   - `release-*/`: exit 1. The old command without `--no-index` gave exit 0 here, so it proved nothing once the folder was tracked.
+   - `/release-*/`: exit 1, because the desktop folders are no longer ignored.
+   - `/apps/desktop/release-*/`: exit 0.
+   - This worktree, with the fixed `.gitignore` and the folder tracked (commit c5f496cb): exit 0.
+   - `git check-ignore` also works on paths that do not exist.
 
 ## Risks / Trade-offs
 

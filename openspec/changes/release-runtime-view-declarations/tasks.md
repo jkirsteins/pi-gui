@@ -11,7 +11,7 @@
 ## 3. Track the change folder
 
 - [x] 3.1 In `.gitignore`, replace the line `release-*/` with `/apps/desktop/release-*/`. Change no other line.
-- [x] 3.2 Run the repo-checks scenario check: `! git check-ignore -q openspec/changes/release-runtime-view-declarations/proposal.md && git check-ignore -q apps/desktop/release-candidate/x && git check-ignore -q apps/desktop/release-notification-onboarding/x`. It exits 0.
+- [x] 3.2 Run the repo-checks scenario check (its `Verified by` command in specs/repo-checks/spec.md). It exits 0.
 - [x] 3.3 Commit `.gitignore` and the whole folder `openspec/changes/release-runtime-view-declarations/` together, then push.
 
 ## Review fix round 1
@@ -31,3 +31,4 @@ See design.md, "Review fix round 1", for the reasons. Do these steps in order. C
   - In the payload, use `declarationId: wireIds.get(declaration)!`.
 - [x] R1.3 In `views.connect`, replace `const host = await hosts.get(key); if (!host) throw ...` with `const pending = hosts.get(key); const host = await pending; if (!host || hosts.get(key) !== pending) throw new Error("Desktop view backend is unavailable");`.
 - [x] R1.4 Run `pnpm --dir packages/pi-sdk-driver test`, the three runtime-processes `Verified by` commands and the repo-checks `Verified by` command. All pass. Commit and push.
+- [x] R1.5 The repo-checks `Verified by` command now uses `git check-ignore -q --no-index`, so it still detects a wrong rule after the change folder is tracked. Run it as written in specs/repo-checks/spec.md. It exits 0. Commit the openspec edits and push.
