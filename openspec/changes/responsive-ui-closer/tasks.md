@@ -40,8 +40,9 @@ Read design.md first. It names every file, key, label, function and test. Write 
 ## 7. Slow-main walkthrough (scenario "The main flows react at once and show pending states while main is slow")
 
 - [x] 7.1 Add `readMainIpcReplies` to `apps/desktop/tests/helpers/electron-app.ts` and use it in `waitForMainIpcReplies` (design.md Decision 7).
-- [ ] 7.2 Create `apps/desktop/tests/core/slow-main-walkthrough.spec.ts` with the test of design.md Decision 7. It should pass without product changes beyond this change. If a step fails because the UI waits for main, stop and report the step to the lead; do not change the step.
-- [ ] 7.3 Run it 3 times in a row (`--repeat-each=3`); all runs pass.
+- [x] 7.2 Create `apps/desktop/tests/core/slow-main-walkthrough.spec.ts` with the test of design.md Decision 7. It should pass without product changes beyond this change. If a step fails because the UI waits for main, stop and report the step to the lead; do not change the step.
+- [x] 7.2a Update the walkthrough to the reworded scenario: after each thread switch, wait for main's `selectSession` answer and a non-busy `footer.composer` before checking a draft or typing (design.md Decision 7, decision of 2026-12-12). Commit the spec edits of this contract change with it.
+- [x] 7.3 Run it 3 times in a row (`--repeat-each=3`); all runs pass.
 
 ## 8. Delete updateSnapshot (scenario "No file refers to updateSnapshot")
 
@@ -52,3 +53,4 @@ Read design.md first. It names every file, key, label, function and test. Write 
 - [ ] 9.1 Run every scenario's `Verified by` command, then `pnpm check`. Review the diff for unused imports and dead code (`use-tree-fork-modals.tsx` still needs `applySnapshotIfNewer` for the tree dialog).
 - [x] 9.2 In the PR description, list every banner check that moved to `composer-action-errors` or `window-action-errors`, with its spec file and line, and the deleted check at `composer-image-limits.spec.ts:142` (design.md Decision 5).
 - [x] 9.3 In the PR description, list the left-out items of design.md.
+- [x] 9.4 In the PR description, name TASK-281.27 (instant drafts on thread switch) as the follow-up for the walkthrough's relaxed draft check.

@@ -10,6 +10,7 @@ import {
   makeWorkspace,
   readMainIpcCalls,
   readMainIpcReplies,
+  waitForMainIpcReplies,
   slowMainIpc,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -43,6 +44,23 @@ async function beforeMainAnswers(
   expect(await readMainIpcReplies(harness, channel)).toBe(before);
 }
 
+// The title shows before main answers the switch; then main's answer and an idle composer are awaited.
+async function switchTo(
+  window: Page,
+  harness: DesktopHarness,
+  name: string,
+  afterAnswer?: () => Promise<void>,
+): Promise<void> {
+  await settle(harness, desktopIpc.selectSession);
+  const before = await readMainIpcReplies(harness, desktopIpc.selectSession);
+  await clickSession(window, name);
+  await title(window, name);
+  expect(await readMainIpcReplies(harness, desktopIpc.selectSession)).toBe(before);
+  await waitForMainIpcReplies(harness, desktopIpc.selectSession, before + 1);
+  await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
+  await afterAnswer?.();
+}
+
 const title = (window: Page, expected: string) =>
   expect(window.locator(".chat-header__title")).toHaveText(expected);
 
@@ -74,26 +92,11 @@ test("the main flows react at once and show pending states while main is slow", 
     // 1. Draft and thread switching.
     const composer = window.getByTestId("composer");
     await composer.fill("alpha draft");
-    await beforeMainAnswers(
-      harness,
-      desktopIpc.selectSession,
-      () => clickSession(window, "Bravo"),
-      () => title(window, "Bravo"),
-    );
-    await beforeMainAnswers(
-      harness,
-      desktopIpc.selectSession,
-      () => clickSession(window, "Alpha"),
-      async () => {
-        await title(window, "Alpha");
-        await expect(composer).toHaveValue("alpha draft");
-      },
-    );
+    await switchTo(window, harness, "Bravo");
+    await switchTo(window, harness, "Alpha", () => expect(composer).toHaveValue("alpha draft"));
 
     // 2. Send.
-    await clickSession(window, "Bravo");
-    await title(window, "Bravo");
-    await settle(harness, desktopIpc.selectSession);
+    await switchTo(window, harness, "Bravo");
     await composer.fill("hello there");
     const primary = window.getByTestId("send");
     await beforeMainAnswers(
@@ -169,12 +172,7 @@ test("the main flows react at once and show pending states while main is slow", 
     await slowMainIpc(harness, SLOW);
 
     // 8. Switch after the restart.
-    await beforeMainAnswers(
-      harness,
-      desktopIpc.selectSession,
-      () => clickSession(window, "Alpha"),
-      () => title(window, "Alpha"),
-    );
+    await switchTo(window, harness, "Alpha");
   } finally {
     release();
     await harness.close();

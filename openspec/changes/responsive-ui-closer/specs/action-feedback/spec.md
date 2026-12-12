@@ -85,13 +85,15 @@ A thread error recorded by a window's state request while that request runs SHAL
 
 ### Requirement: The main flows react at once while main is slow
 
-With every main IPC handler slowed by 2 seconds, each step of the main flows SHALL show its reaction and its pending state before main answers that step's call. "Before main answers" means the slowed handler's answer count for that step's channel has not changed since the step started.
+With every main IPC handler slowed by 2 seconds, each step of the main flows SHALL show its reaction and its pending state before main answers that step's call. "Before main answers" means the slowed handler's answer count for that step's channel has not changed since the step started. A thread's draft SHALL show once main has answered the switch to that thread; showing it before that answer is out of scope here (TASK-281.27).
 
 #### Scenario: The main flows react at once and show pending states while main is slow
 
 - **WHEN** a scripted model streams "Hello " and then waits, threads Alpha and Bravo exist, and every main IPC handler is slowed by 2 seconds
 - **AND** the user types a draft in Alpha, switches to Bravo and back to Alpha, switches to Bravo and sends a message, waits for the stream, stops the run, opens Settings, picks the Dark theme, goes back, types a draft, restarts the app, slows main again, and switches threads
-- **THEN** a thread switch shows the new thread's title in the header before main answered the switch, and switching back to Alpha shows Alpha's draft in the composer before main answered
+- **AND** after every thread switch, the walkthrough waits until main has answered the switch and the composer is no longer busy before it checks a draft or types, including before it types the message in Bravo and before any typing after the restart
+- **THEN** a thread switch shows the new thread's title in the header before main answered the switch
+- **AND** after main answered the switch back to Alpha and the composer is no longer busy, the composer shows Alpha's draft
 - **AND** the send shows the Send button with `aria-busy="true"` and a status "Sending..." before main answered the send
 - **AND** "Hello " shows in the transcript while the Stop button is shown
 - **AND** the stop shows the Stop button with `aria-busy="true"` and a status "Stopping..." before main answered the stop, and the Send button comes back afterwards

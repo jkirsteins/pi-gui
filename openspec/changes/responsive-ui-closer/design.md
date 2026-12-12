@@ -212,16 +212,20 @@ Setup, before slowing main:
 - `launchDesktop(userDataDir, { agentDir, initialWorkspaces: [await makeWorkspace("slow-main-walkthrough")], scrubProviderEnv: true })`; `createNamedThread(window, "Alpha")`, `createNamedThread(window, "Bravo")`; `clickSession(window, "Alpha")` and wait for the header title "Alpha".
 - `await slowMainIpc(harness, { channels: "all", delayMs: 2000 })`.
 
+Decided by the user (2026-12-12, during build): the implementer found that a thread's draft shows only when main answers `selectSession` (about 2.9 s with the 2 s delay). The composer hydrates from main's `snapshot.composerDraft`, and the optimistic selection patch does not carry the target thread's draft. While the switch is pending, the composer footer is `aria-busy` and `inert` (`composer-panel.tsx`, `loadingThread`), as TASK-204.4 approved. So the walkthrough checks the title at once, but waits for main's answer before it checks a draft or types. Showing the draft and accepting typing before main answers is the follow-up TASK-281.27 (already filed).
+
+"Wait for the switch answer" means: `await waitForMainIpcReplies(harness, desktopIpc.selectSession, before + 1)` (with `before` read right before the click), then `await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true")`.
+
 Steps and their checks (channel in brackets):
 
-1. Draft and switching [`desktopIpc.selectSession`]: fill the composer with "alpha draft". Click Bravo: `.chat-header__title` is "Bravo" before main answered. Click Alpha: the title is "Alpha" and the composer has "alpha draft" before main answered.
-2. Send [`desktopIpc.submitComposer`]: click Bravo and wait for its title. Fill "hello there", click Send. The button named "Send message" has `aria-busy="true"` and a status named `/^Sending/` is visible in `.composer__actions`, before main answered.
+1. Draft and switching [`desktopIpc.selectSession`]: fill the composer with "alpha draft". Click Bravo: `.chat-header__title` is "Bravo" before main answered; then wait for the switch answer. Click Alpha: the title is "Alpha" before main answered; then wait for the switch answer, and the composer has "alpha draft".
+2. Send [`desktopIpc.submitComposer`]: click Bravo, check the title is "Bravo", and wait for the switch answer. Fill "hello there", click Send. The button named "Send message" has `aria-busy="true"` and a status named `/^Sending/` is visible in `.composer__actions`, before main answered.
 3. Stream: `transcript` contains "Hello " and the primary button is named "Stop run".
 4. Stop [`desktopIpc.cancelCurrentRun`]: click "Stop run". The button has `aria-busy="true"` and a status named `/^Stopping/` is visible, before main answered. Then the button is named "Send message" again.
 5. Settings [`desktopIpc.setActiveView`]: click the sidebar "Settings" button; `settings-surface` is visible before main answered.
 6. Theme [`desktopIpc.setThemeMode`]: click the "Appearance" section button. In the radiogroup named "Theme", check "Dark" (`{ force: true }`). Dark is checked, the group has `aria-busy="true"` and a status named `/^Saving theme/` is visible, before main answered. Then click "Back to app" and wait for `composer`.
 7. Restart: fill the composer with "kept across restart". `await clearSlowMainIpc(harness)`. Poll `getDesktopState(window)` until `composerDraft` is "kept across restart" and `themeMode` is "dark". `harness.close()`. Relaunch with `launchDesktop(userDataDir, { agentDir, scrubProviderEnv: true })`. The composer has "kept across restart". `getDesktopState(window).themeMode` is "dark". `slowMainIpc(harness, { channels: "all", delayMs: 2000 })` again.
-8. Switch after restart [`desktopIpc.selectSession`]: click Alpha; the title is "Alpha" before main answered.
+8. Switch after restart [`desktopIpc.selectSession`]: click Alpha; the title is "Alpha" before main answered. Then wait for the switch answer before the test ends, so no switch is left in flight. The walkthrough types nothing after the restart; if a later edit adds typing after a switch, it must wait for the switch answer first.
 
 In `finally`: resolve `pause`, close the harness, close the server.
 
