@@ -24,7 +24,6 @@ import {
   isActionBusy,
 } from "../../app/actions/action-feedback";
 import {
-  desktopActionTracker,
   logUnexpectedActionError,
   runAction,
   useActionStatuses,
@@ -51,10 +50,6 @@ interface SettingsMcpSectionProps {
   readonly workspaceId: string;
   readonly actions: McpSettingsActions;
 }
-
-// Main cancels by name, so one key serves both same-named rows; this records which row asked.
-// Module level, like the action tracker that holds the status, so it outlives a section switch.
-const cancelOrigins = new Map<string, string>();
 
 export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionProps) {
   const { t } = useTranslation();
@@ -143,10 +138,9 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     const api = window.piApp;
     if (!api) return;
     const key = mcpCancelSignInKey(workspaceId, name);
-    if (desktopActionTracker.status(key).phase === "pending") return;
-    cancelOrigins.set(key, rowId);
     void runAction({
       key,
+      origin: rowId,
       label: "Cancelling sign-in...",
       run: () => api.cancelMcpSignIn(workspaceId, name),
     }).catch(logUnexpectedActionError);
@@ -217,10 +211,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             checking={status === undefined || status.checking}
             signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
             onSignIn={() => signIn(server.scope, server.name)}
-            ownsCancel={
-              cancelOrigins.get(mcpCancelSignInKey(workspaceId, server.name)) ===
-              `${server.scope}:${server.name}`
-            }
+            rowId={`${server.scope}:${server.name}`}
             onCancelSignIn={() => cancelSignIn(`${server.scope}:${server.name}`, server.name)}
             onSignOut={() => signOut(server.scope, server.name)}
             onRemove={() => {
@@ -244,10 +235,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             checking={status === undefined || status.checking}
             signIn={status?.signIns.find((signIn) => signIn.name === server.name)}
             onSignIn={() => signIn("global", server.name)}
-            ownsCancel={
-              cancelOrigins.get(mcpCancelSignInKey(workspaceId, server.name)) ===
-              `bundled:${server.name}`
-            }
+            rowId={`bundled:${server.name}`}
             onCancelSignIn={() => cancelSignIn(`bundled:${server.name}`, server.name)}
             onSignOut={() => signOut("global", server.name)}
             onToggle={(enabled) =>
@@ -287,7 +275,7 @@ function McpServerRow({
   connection,
   checking,
   signIn,
-  ownsCancel,
+  rowId,
   onSignIn,
   onCancelSignIn,
   onSignOut,
@@ -301,8 +289,8 @@ function McpServerRow({
   /** A read of the folder's servers is running, or none has finished yet. */
   readonly checking: boolean;
   readonly signIn: McpSignInProgress | undefined;
-  /** Whether this row started the pending or failed cancel that its same-named rows share. */
-  readonly ownsCancel: boolean;
+  /** Names this row as the origin of the cancel its same-named rows share. */
+  readonly rowId: string;
   readonly onSignIn: () => void;
   readonly onCancelSignIn: () => void;
   readonly onSignOut: () => void;
@@ -323,7 +311,7 @@ function McpServerRow({
   );
   const allStatuses = useActionStatuses(rowKeys);
   const statuses = allStatuses.filter(
-    (status) => status.phase === "idle" || status.key !== cancelKey || ownsCancel,
+    (status) => status.phase === "idle" || status.key !== cancelKey || status.origin === rowId,
   );
   const disabled = isActionBusy(statuses);
   const cancelDisabled = allStatuses.some(
@@ -395,7 +383,7 @@ function BundledMcpServerRow({
   connection,
   checking,
   signIn,
-  ownsCancel,
+  rowId,
   onSignIn,
   onCancelSignIn,
   onSignOut,
@@ -406,8 +394,8 @@ function BundledMcpServerRow({
   readonly connection: McpServerStatus | undefined;
   readonly checking: boolean;
   readonly signIn: McpSignInProgress | undefined;
-  /** Whether this row started the pending or failed cancel that its same-named rows share. */
-  readonly ownsCancel: boolean;
+  /** Names this row as the origin of the cancel its same-named rows share. */
+  readonly rowId: string;
   readonly onSignIn: () => void;
   readonly onCancelSignIn: () => void;
   readonly onSignOut: () => void;
@@ -422,7 +410,7 @@ function BundledMcpServerRow({
   );
   const allStatuses = useActionStatuses(rowKeys);
   const statuses = allStatuses.filter(
-    (status) => status.phase === "idle" || status.key !== cancelKey || ownsCancel,
+    (status) => status.phase === "idle" || status.key !== cancelKey || status.origin === rowId,
   );
   const disabled = isActionBusy(statuses);
   const cancelDisabled = allStatuses.some(

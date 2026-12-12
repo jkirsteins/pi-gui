@@ -5,8 +5,14 @@ export type ActionStatus =
       readonly key: string;
       readonly label: string;
       readonly indicatorVisible: boolean;
+      readonly origin?: string;
     }
-  | { readonly phase: "failed"; readonly key: string; readonly error: string };
+  | {
+      readonly phase: "failed";
+      readonly key: string;
+      readonly error: string;
+      readonly origin?: string;
+    };
 
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
 
@@ -25,7 +31,7 @@ export interface ActionTracker {
   begin(
     key: string,
     label: string,
-    options?: { readonly replacePending?: boolean },
+    options?: { readonly replacePending?: boolean; readonly origin?: string },
   ): ActionTicket | null;
   settle(ticket: ActionTicket, result: ActionResult): void;
   status(key: string): ActionStatus;
@@ -84,7 +90,14 @@ export function createActionTracker(
         }
       }, indicatorDelayMs);
       tickets.set(key, { id, timer });
-      statuses.set(key, { phase: "pending", key, label, indicatorVisible: false });
+      const origin = beginOptions?.origin;
+      statuses.set(key, {
+        phase: "pending",
+        key,
+        label,
+        indicatorVisible: false,
+        ...(origin === undefined ? {} : { origin }),
+      });
       notify();
       return { key, id };
     },
@@ -95,6 +108,8 @@ export function createActionTracker(
       }
       timers.clear(entry.timer);
       tickets.delete(ticket.key);
+      const pendingStatus = statuses.get(ticket.key);
+      const origin = pendingStatus?.phase === "pending" ? pendingStatus.origin : undefined;
       if (result.ok) {
         statuses.delete(ticket.key);
       } else {
@@ -102,6 +117,7 @@ export function createActionTracker(
           phase: "failed",
           key: ticket.key,
           error: describeActionError(result.error),
+          ...(origin === undefined ? {} : { origin }),
         });
       }
       notify();

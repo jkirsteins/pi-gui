@@ -561,16 +561,27 @@ test("a failed cancel's error stays under its row after a section switch", async
       },
       { channel: desktopIpc.mcpStatusChanged, id: workspace.id },
     );
+    const cancelGlobal = globalRow.getByRole("button", { name: "Cancel", exact: true });
+    await expect(cancelGlobal).toBeEnabled();
+    await expect(projectRow.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
     await slowMainIpc(harness, {
       channels: [desktopIpc.cancelMcpSignIn],
       hold: true,
       failWith: "forced cancel failure",
     });
-    await globalRow.getByRole("button", { name: "Cancel", exact: true }).click();
+    await cancelGlobal.click();
     await waitForMainIpcCalls(harness, desktopIpc.cancelMcpSignIn, 1);
+    // One read right after the row's own render: no retry can hide a stale origin.
+    await expect(cancelGlobal).toBeDisabled();
+    expect(await globalRow.getAttribute("aria-busy")).toBe("true");
+    expect(await projectRow.getAttribute("aria-busy")).toBeNull();
+
     await releaseMainIpc(harness, desktopIpc.cancelMcpSignIn);
-    await expect(alertUnder(globalRow)).toBeVisible();
+    await waitForMainIpcReplies(harness, desktopIpc.cancelMcpSignIn, 1);
+    await expect(cancelGlobal).toBeEnabled();
+    expect(await alertUnder(globalRow).isVisible()).toBe(true);
     await expect(alertUnder(globalRow)).toContainText("forced cancel failure");
+    await expect(alertUnder(projectRow)).toHaveCount(0);
 
     await window.getByRole("button", { name: "General", exact: true }).click();
     await expect(window.locator(".view-header__title")).toHaveText("General");
