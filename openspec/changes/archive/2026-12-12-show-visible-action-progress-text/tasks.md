@@ -133,4 +133,3 @@ Do R2.1 first and confirm that the folder test and the grouping test fail on 21a
 - [x] R2.4 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts`. All five tests must pass. Then run the responsive-actions and composer-responsive-actions specs from R1.4, plus the typecheck and lint. Commit `specs/action-feedback/spec.md`, this `tasks.md`, the test and the CSS together, and push.
 
 Refuted findings: none.
-
