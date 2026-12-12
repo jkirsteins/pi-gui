@@ -1,10 +1,10 @@
 ---
 id: TASK-230
 title: 'Backlog viewer: cache repository picker counts until the backlog changes'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T16:20:01Z'
-updated_date: '2026-12-09T17:21:05Z'
+updated_date: '2026-12-12T14:51:22Z'
 labels:
   - backlog
   - performance
@@ -31,4 +31,6 @@ From the review of PR #41 (backlog-viewer). apps/desktop/src/features/backlog/ba
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-09 lag probe data (TASK-246): `ipc:pi-gui:list-backlog-repositories` blocks Electron main about 135 ms per call (p95 166 ms, max 221 ms), 4-9 calls/h in real use, before and after TASK-147. Caching the counts should remove this; also check that the uncached path does not do synchronous file reads on main.
+
+Picked up by the TASK-281 epic workflow. OpenSpec change: cache-backlog-picker-counts.
 <!-- SECTION:NOTES:END -->
