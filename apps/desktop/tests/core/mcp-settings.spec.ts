@@ -517,3 +517,74 @@ test("a cancel shown on two same-named rows runs once and shows on the row that 
     await harness.close();
   }
 });
+
+test("a failed cancel's error stays under its row after a section switch", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("mcp-cancel-switch");
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir);
+  await writeFile(
+    join(agentDir, "mcp.json"),
+    JSON.stringify({ mcpServers: { shadowed: { command: "nocmdglobal", enabled: false } } }),
+  );
+  await mkdir(join(workspacePath, ".pi"), { recursive: true });
+  await writeFile(
+    join(workspacePath, ".pi", "mcp.json"),
+    JSON.stringify({ mcpServers: { shadowed: { command: "nocmdproject", enabled: false } } }),
+  );
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    const workspace = await waitForWorkspaceByPath(window, workspacePath);
+    await openMcpSettings(window);
+    const surface = window.getByTestId("settings-surface");
+    await expect(surface.getByRole("button", { name: "Check again", exact: true })).toBeEnabled();
+    const globalRow = surface.locator('[data-testid="mcp-server-row"]', {
+      hasText: "nocmdglobal",
+    });
+    const projectRow = surface.locator('[data-testid="mcp-server-row"]', {
+      hasText: "nocmdproject",
+    });
+
+    await harness.electronApp.evaluate(
+      ({ BrowserWindow }, { channel, id }) => {
+        BrowserWindow.getAllWindows()[0]?.webContents.send(channel, {
+          workspaceId: id,
+          checking: false,
+          signIns: [{ name: "shadowed", phase: "starting" }],
+        });
+      },
+      { channel: desktopIpc.mcpStatusChanged, id: workspace.id },
+    );
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.cancelMcpSignIn],
+      hold: true,
+      failWith: "forced cancel failure",
+    });
+    await globalRow.getByRole("button", { name: "Cancel", exact: true }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.cancelMcpSignIn, 1);
+    await releaseMainIpc(harness, desktopIpc.cancelMcpSignIn);
+    await expect(alertUnder(globalRow)).toBeVisible();
+    await expect(alertUnder(globalRow)).toContainText("forced cancel failure");
+
+    await window.getByRole("button", { name: "General", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("General");
+    await window.getByRole("button", { name: "MCP servers", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("MCP servers");
+    await expect(globalRow).toBeVisible();
+
+    const alert = alertUnder(globalRow);
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("forced cancel failure");
+    await expect(alertUnder(projectRow)).toHaveCount(0);
+    await alert.getByRole("button", { name: "Dismiss" }).click();
+    await expect(alertUnder(globalRow)).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});

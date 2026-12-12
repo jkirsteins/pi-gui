@@ -52,6 +52,10 @@ interface SettingsMcpSectionProps {
   readonly actions: McpSettingsActions;
 }
 
+// Main cancels by name, so one key serves both same-named rows; this records which row asked.
+// Module level, like the action tracker that holds the status, so it outlives a section switch.
+const cancelOrigins = new Map<string, string>();
+
 export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionProps) {
   const { t } = useTranslation();
 
@@ -63,8 +67,6 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
   const snapshot = loaded?.workspaceId === workspaceId ? loaded.snapshot : undefined;
   const [error, setError] = useState<string | undefined>();
   const [reloadKey, setReloadKey] = useState(0);
-  // Main cancels by name, so one key serves both same-named rows; this records which row asked.
-  const [cancelOrigins, setCancelOrigins] = useState<ReadonlyMap<string, string>>(() => new Map());
 
   useEffect(() => setError(undefined), [workspaceId]);
 
@@ -142,7 +144,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     if (!api) return;
     const key = mcpCancelSignInKey(workspaceId, name);
     if (desktopActionTracker.status(key).phase === "pending") return;
-    setCancelOrigins((current) => new Map(current).set(key, rowId));
+    cancelOrigins.set(key, rowId);
     void runAction({
       key,
       label: "Cancelling sign-in...",
