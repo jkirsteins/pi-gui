@@ -119,7 +119,7 @@ open -a pi-gui --env PI_GUI_LAG_PROBE=1
 pnpm --dir apps/desktop run lag-report -- --latest --out lag-report.md
 ```
 
-Recordings are written to `~/Library/Application Support/pi/lag-probe/` (one JSONL file per run, the newest 20 are kept). `lag-report` also takes recording files or workload output folders; several runs get one row each and medians. The report lists `Probe overhead` and marks it `OVER BUDGET` above 1%.
+Recordings are written to `~/Library/Application Support/pi/lag-probe/` (one JSONL file per run, the newest 20 are kept). `lag-report` also takes recording files or workload output folders; several runs get one row each and medians. The report lists `Probe overhead` and marks it `OVER BUDGET` above 1%. The report of one recording has a Startup section that gives each startup milestone's time from process start and the blocks before the window was shown.
 
 For a repeatable measurement, run the scripted workload. It uses a local scripted model (no provider, no cost), refuses to start on a busy machine unless `--force` is given (the report is then marked noisy), runs 3 times by default and writes `run-<n>/` folders and one `report.md`:
 
@@ -128,6 +128,8 @@ pnpm --dir apps/desktop run perf:lag-workload -- --force --runs 3 --size full --
 ```
 
 `--size smoke` is a short run for checks. The output folder defaults to `apps/desktop/lag-results/<timestamp>-<label>/`; pass `--out <folder>` to choose it. Each run keeps its Playwright output in `run-<n>/playwright/`. `--extension <path>` (repeatable) copies a pi extension into each run's temporary agent folder, and `apps/desktop/scripts/lag-probe/extensions/block-on-new-thread.ts` is a test extension that blocks each thread start for `PI_GUI_BLOCK_EXTENSION_MS` ms (default 1000).
+
+`lag-compare` compares two workload output folders (or run folders or recordings): `pnpm --dir apps/desktop run lag-compare -- <before folder> <after folder> --out compare.md`. To print the comparison to standard output, add `--silent` so pnpm prints no banner: `pnpm --silent --dir apps/desktop run lag-compare -- <before folder> <after folder>`. It gives the per-tag, untagged, total and slow interaction changes for main and the renderer, uses the median of each side's runs, and says when a side was noisy.
 
 ## Marketing media
 

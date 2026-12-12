@@ -4,6 +4,8 @@ import {
   type LagFrameRecord,
   type LagInteractionRecord,
   type LagLoadRecord,
+  type LagMilestoneName,
+  type LagMilestoneRecord,
   type LagProbeProcess,
   type LagRecord,
   type LagStartRecord,
@@ -43,9 +45,9 @@ const INTERACTION_HEADER = [
 ];
 const TOP_SOURCES = 15;
 const TOP_SECTIONS = 10;
-const UNTAGGED = "(untagged)";
+export const UNTAGGED = "(untagged)";
 
-interface SourceStats {
+export interface SourceStats {
   readonly blocks: number;
   readonly total: number;
   readonly p50: number;
@@ -53,7 +55,7 @@ interface SourceStats {
   readonly max: number;
 }
 
-interface ProcessAnalysis {
+export interface ProcessAnalysis {
   readonly blocks: number;
   readonly total: number;
   readonly calmBlocks: number;
@@ -65,7 +67,7 @@ interface ProcessAnalysis {
   readonly overheadPct: number;
 }
 
-interface RunAnalysis {
+export interface RunAnalysis {
   readonly run: ReportRun;
   readonly start: LagStartRecord;
   readonly noisy: boolean;
@@ -87,7 +89,7 @@ function percentile(values: readonly number[], fraction: number): number {
 }
 
 /** The middle value; the mean of the two middle values for an even count. */
-function median(values: readonly number[]): number {
+export function median(values: readonly number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
@@ -96,16 +98,16 @@ function median(values: readonly number[]): number {
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 }
 
-function formatNumber(value: number): string {
+export function formatNumber(value: number): string {
   const rounded = Math.abs(value) < 10 ? Math.round(value * 10) / 10 : Math.round(value);
   return String(rounded);
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-const formatPct = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}%`;
+export const formatPct = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)}%`;
 
-function table(header: readonly string[], rows: readonly (readonly string[])[]): string {
+export function table(header: readonly string[], rows: readonly (readonly string[])[]): string {
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
   return [line(header), line(header.map(() => "---")), ...rows.map(line)].join("\n");
 }
@@ -191,7 +193,7 @@ function overheadPct(summaries: readonly LagSummaryRecord[], fallbackCostNs: num
   );
 }
 
-function analyze(run: ReportRun): RunAnalysis {
+export function analyze(run: ReportRun): RunAnalysis {
   const start = run.records.find((record): record is LagStartRecord => record.type === "start");
   if (!start) throw new Error(`${run.name} has no start record`);
   const loads = run.records.filter((record): record is LagLoadRecord => record.type === "load");
@@ -358,6 +360,68 @@ function interactionsSection(entry: RunAnalysis): string {
   return ["## Slow interactions", table(INTERACTION_HEADER, rows)].join("\n\n");
 }
 
+const STARTUP_MILESTONES: readonly (readonly [LagMilestoneName, string])[] = [
+  ["app-ready", "App ready"],
+  ["store-ready", "Store ready"],
+  ["window-created", "Window created"],
+  ["window-shown", "Window shown"],
+  ["first-paint", "First renderer paint"],
+  ["first-state", "First state in renderer"],
+  ["first-transcript", "First transcript in renderer"],
+];
+
+function blockSections(block: LagBlockRecord): string {
+  const parts = block.sections.slice(0, 3).map(([tag, self]) => `${tag} ${formatNumber(self)}`);
+  if (block.untagged > 0) parts.push(`(untagged) ${formatNumber(block.untagged)}`);
+  return parts.join(", ");
+}
+
+function startupSection(entry: RunAnalysis): string | undefined {
+  const processStartAt = entry.start.processStartAt;
+  if (typeof processStartAt !== "number") return undefined;
+  const { records } = entry.run;
+  const milestones = records.filter(
+    (record): record is LagMilestoneRecord => record.type === "milestone",
+  );
+  const rows = STARTUP_MILESTONES.map(([name, label]) => {
+    const found = milestones.find((record) => record.name === name);
+    return [
+      label,
+      found?.sinceProcessStart === undefined ? "-" : formatNumber(found.sinceProcessStart),
+    ];
+  });
+  const shown = milestones.find((record) => record.name === "window-shown");
+  let blocks: string;
+  if (!shown) {
+    blocks = "No window-shown milestone recorded.";
+  } else {
+    const early = records
+      .filter(
+        (record): record is LagBlockRecord =>
+          record.type === "block" && record.at - record.delay < shown.at,
+      )
+      .sort((a, b) => a.at - a.delay - (b.at - b.delay));
+    blocks =
+      early.length === 0
+        ? "No blocks before the window was shown."
+        : table(
+            ["Process", "Start ms", "Delay ms", "Sections"],
+            early.map((block) => [
+              block.process,
+              formatNumber(block.at - block.delay - processStartAt),
+              formatNumber(block.delay),
+              blockSections(block),
+            ]),
+          );
+  }
+  return [
+    "## Startup",
+    table(["Milestone", "ms from process start"], rows),
+    "### Blocks before the window was shown",
+    blocks,
+  ].join("\n\n");
+}
+
 function singleReport(entry: RunAnalysis, header: readonly string[]): string {
   const { start } = entry;
   const lastAt = Math.max(...entry.run.records.map((record) => record.at));
@@ -369,6 +433,7 @@ function singleReport(entry: RunAnalysis, header: readonly string[]): string {
       `- App ${start.appVersion}, Electron ${start.electronVersion}, ${start.platform}, ${start.cores} cores`,
       `- Length: ${formatNumber((lastAt - start.at) / 1000)} s`,
     ].join("\n"),
+    ...[startupSection(entry)].filter((text) => text !== undefined),
     loadSection(entry),
     processSection("Main process", entry.main, [loopDelayLine(entry)]),
     processSection("Renderer", entry.renderer),
@@ -413,7 +478,7 @@ function runRows(analyses: readonly RunAnalysis[]): string {
   );
 }
 
-function medianSources(
+export function medianSources(
   analyses: readonly RunAnalysis[],
   pick: (entry: RunAnalysis) => ProcessAnalysis,
 ) {

@@ -12,6 +12,17 @@ export const LAG_PROBE_SLOW_FRAME_MS = 50;
 export const LAG_PROBE_SLOW_INTERACTION_MS = 100;
 export const LAG_PROBE_OVERHEAD_BUDGET_PCT = 1;
 
+export const LAG_MAIN_MILESTONES = [
+  "app-ready",
+  "store-ready",
+  "window-created",
+  "window-shown",
+] as const;
+export const LAG_RENDERER_MILESTONES = ["first-paint", "first-state", "first-transcript"] as const;
+export type LagMainMilestone = (typeof LAG_MAIN_MILESTONES)[number];
+export type LagRendererMilestone = (typeof LAG_RENDERER_MILESTONES)[number];
+export type LagMilestoneName = LagMainMilestone | LagRendererMilestone;
+
 export type LagProbeProcess = "main" | "renderer";
 
 export interface LagSectionTotals {
@@ -45,6 +56,8 @@ export interface LagStartRecord extends RecordBase {
   readonly platform: string;
   readonly cores: number;
   readonly pid: number;
+  /** OS start time of the main process; optional only so old recordings still type-check. */
+  readonly processStartAt?: number;
   readonly tickMs: number;
   readonly blockThresholdMs: number;
   readonly flushMs: number;
@@ -52,6 +65,13 @@ export interface LagStartRecord extends RecordBase {
   readonly loadMs: number;
   readonly sectionCostNs: number;
   readonly load: LagLoadSample;
+}
+
+export interface LagMilestoneRecord extends RecordBase {
+  readonly type: "milestone";
+  readonly name: LagMilestoneName;
+  /** Always set in a recording; a renderer batch leaves it out and main fills it in. */
+  readonly sinceProcessStart?: number;
 }
 
 export interface LagBlockRecord extends RecordBase {
@@ -103,6 +123,7 @@ export interface LagMarkerRecord extends RecordBase {
 
 export type LagRecord =
   | LagStartRecord
+  | LagMilestoneRecord
   | LagBlockRecord
   | LagFrameRecord
   | LagInteractionRecord
@@ -151,6 +172,7 @@ const RENDERER_RECORD_TYPES: ReadonlySet<string> = new Set([
   "frame",
   "interaction",
   "summary",
+  "milestone",
 ]);
 const MAX_BATCH_RECORDS = 1_000;
 const MAX_SUMMARY_SECTIONS = 1_000;
@@ -205,6 +227,11 @@ function validRendererRecord(value: unknown): value is LagRecord {
             isFiniteNumber(section[1]),
         ) &&
         isFiniteNumber(value.untagged)
+      );
+    case "milestone":
+      return (
+        typeof value.name === "string" &&
+        (LAG_RENDERER_MILESTONES as readonly string[]).includes(value.name)
       );
     case "frame":
       return (

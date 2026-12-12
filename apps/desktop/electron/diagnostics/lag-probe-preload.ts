@@ -10,6 +10,16 @@ import type { LagRecord } from "./lag-probe-format";
 interface IpcRendererLike {
   emit(channel: string, ...args: unknown[]): boolean;
   send(channel: string, ...args: unknown[]): void;
+  on(channel: string, listener: (event: unknown, ...args: unknown[]) => void): unknown;
+  invoke(channel: string, ...args: unknown[]): Promise<unknown>;
+}
+
+export interface LagProbePreloadChannels {
+  readonly batch: string;
+  readonly stateRequest: string;
+  readonly stateChanged: string;
+  readonly selectedTranscriptRequest: string;
+  readonly selectedTranscriptChanged: string;
 }
 
 /** The browser globals a preload has; the electron tsconfig has no DOM library. */
@@ -38,7 +48,7 @@ export interface RendererLagProbeApi {
 export function installPreloadLagProbe(
   ipcRenderer: IpcRendererLike,
   argv: readonly string[],
-  batchChannel: string,
+  channels: LagProbePreloadChannels,
 ): RendererLagProbeApi | undefined {
   if (!argv.includes(LAG_PROBE_ARGUMENT)) return undefined;
   const intervalArgument = argv.find((value) =>
@@ -52,7 +62,7 @@ export function installPreloadLagProbe(
       setInterval: (callback, ms) => setInterval(callback, ms),
       clearInterval: (handle) => clearInterval(handle as number),
     },
-    sink: { write: (records: readonly LagRecord[]) => ipcRenderer.send(batchChannel, records) },
+    sink: { write: (records: readonly LagRecord[]) => ipcRenderer.send(channels.batch, records) },
     document: dom.document,
     isFocused: () => dom.document.hasFocus(),
     ...(interval > 0 ? { intervals: { flushMs: interval, summaryMs: interval } } : {}),
@@ -64,13 +74,54 @@ export function installPreloadLagProbe(
 
   observe("long-animation-frame", (entry) => renderer.onLongAnimationFrame(entry as LagFrameEntry));
   observe("event", (entry) => renderer.onEvent(entry as LagEventEntry), { durationThreshold: 100 });
+  observe(
+    "paint",
+    (entry) => {
+      const paint = entry as { name: string; startTime: number };
+      if (paint.name === "first-contentful-paint") {
+        renderer.milestone("first-paint", performance.timeOrigin + paint.startTime);
+      }
+    },
+    { buffered: true },
+  );
   probe.start();
+  watchFirstData(ipcRenderer, channels, (name) => renderer.milestone(name, clock.now()));
   dom.addEventListener("pagehide", () => probe.shutdown());
 
   return {
     enabled: true,
     renderSection: (tag, start, end) =>
       probe.recordSpan(tag, performance.timeOrigin + start, performance.timeOrigin + end),
+  };
+}
+
+/** The first of the pulled answer and the pushed message marks each milestone. */
+function watchFirstData(
+  ipcRenderer: IpcRendererLike,
+  channels: LagProbePreloadChannels,
+  mark: (name: "first-state" | "first-transcript") => void,
+): void {
+  ipcRenderer.on(channels.stateChanged, () => mark("first-state"));
+  ipcRenderer.on(channels.selectedTranscriptChanged, (_event, payload) => {
+    if (payload) mark("first-transcript");
+  });
+  const invoke = ipcRenderer.invoke.bind(ipcRenderer);
+  ipcRenderer.invoke = (channel, ...args) => {
+    const answer = invoke(channel, ...args);
+    if (channel === channels.stateRequest) {
+      answer.then(
+        () => mark("first-state"),
+        () => undefined,
+      );
+    } else if (channel === channels.selectedTranscriptRequest) {
+      answer.then(
+        (record) => {
+          if (record) mark("first-transcript");
+        },
+        () => undefined,
+      );
+    }
+    return answer;
   };
 }
 
