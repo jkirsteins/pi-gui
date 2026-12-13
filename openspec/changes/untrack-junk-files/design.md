@@ -88,3 +88,7 @@ All spikes ran in `/tmp/ujf`, in scratch checkouts of `origin/jk`. The ones for 
 
 - This task runs under the installed app, which still reads `.pi/task/`. After the merge, the local `.pi/task/review-log.md` holds `jk`'s copy: another task's log with no open BLOCKING line. The implementer moves it to `/tmp` after untracking it.
 - Once the guard ships, each force-with-lease step of the `ship-it` skill asks the user inside pi-gui. That skill is meant to run unattended.
+
+## Review fix round 1
+
+The fix plan for the review of PR #122 at 080d4c7c is in `tasks.md`, section "Review fix round 1". All 11 BLOCKING findings were accepted. One changes the contract: the repo-checks check now fails when `git ls-files` fails. The migration fix changes how the move fails, not what it does. When the exclude file or the new folder cannot be written, or another process moved the folder first, `taskDir()` keeps using the old folder, or the already-moved one, instead of throwing or exposing files. It moves only a `.pi/task/` folder whose `state.json` has a lifecycle stage.

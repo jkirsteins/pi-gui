@@ -1743,6 +1743,8 @@ test("an agent's forced git command asks the user and runs only after Allow once
     await expect(card).toContainText("git add -f a.md && echo staged-a");
     await expect(card).toContainText(rig.workspacePath);
     expect(staged(rig.workspacePath)).toBe("");
+    await expect(card.getByRole("button", { name: "Refuse" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Allow once" })).toBeVisible();
     await rig.window.getByRole("button", { name: "Allow once" }).click();
     await expect(reply(rig.window, "staged-a").first()).toBeVisible();
     expect(staged(rig.workspacePath)).toBe("a.md\n");

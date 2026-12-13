@@ -10,4 +10,4 @@ This repository SHALL track no lifecycle task files, and none of these files add
 
 - **WHEN** the tracked files under these paths and the lifecycle's old and new task folders are listed
 - **THEN** the list is empty
-- **Verified by:** `test -z "$(git ls-files .pi/task .pi-gui f1 plans docs/pr-63 video/public/captures/debug-fresh-app.png video/public/captures/debug-pre-slash.png)"`
+- **Verified by:** `files=$(git ls-files -- .pi/task .pi-gui f1 plans docs/pr-63 video/public/captures/debug-fresh-app.png video/public/captures/debug-pre-slash.png) && test -z "$files"`

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -86,26 +87,73 @@ test("task files in the old .pi/task folder are moved to .pi-gui/bundled-plugins
   writeFileSync(join(old, "approved", "c", "a.md"), "a\n");
   assert.deepEqual(readState(dir), { stage: "review", taskName: "t" });
   const moved = join(dir, ".pi-gui", "bundled-plugins", "lifecycle");
-  for (const file of [
-    "state.json",
-    "workers.json",
-    "review-log.md",
-    join("approved", "c", "a.md"),
-  ]) {
-    assert.equal(existsSync(join(moved, file)), true, file);
-  }
+  assert.equal(
+    readFileSync(join(moved, "state.json"), "utf8"),
+    JSON.stringify({ stage: "review", taskName: "t" }),
+  );
+  assert.equal(readFileSync(join(moved, "workers.json"), "utf8"), "{}");
+  assert.equal(readFileSync(join(moved, "review-log.md"), "utf8"), "log\n");
+  assert.equal(readFileSync(join(moved, "approved", "c", "a.md"), "utf8"), "a\n");
   assert.equal(existsSync(old), false);
   const status = await nodeExec("git", ["status", "--porcelain", "--untracked-files=all"], {
     cwd: dir,
   });
+  assert.equal(status.code, 0);
   assert.equal(status.stdout.trim(), "");
 
   const other = repo();
   mkdirSync(join(other, ".pi", "task"), { recursive: true });
   writeFileSync(join(other, ".pi", "task", "notes.md"), "n\n");
+  writeFileSync(join(other, ".pi", "task", "state.json"), JSON.stringify({ status: "draft" }));
   assert.equal(readState(other), undefined);
   assert.equal(existsSync(join(other, ".pi", "task", "notes.md")), true);
+  assert.equal(existsSync(join(other, ".pi", "task", "state.json")), true);
   assert.equal(existsSync(join(other, ".pi-gui")), false);
+});
+
+function oldTask(dir: string): void {
+  const old = join(dir, ".pi", "task");
+  mkdirSync(old, { recursive: true });
+  writeFileSync(join(old, "state.json"), JSON.stringify({ stage: "review", taskName: "t" }));
+  writeFileSync(join(old, "review-log.md"), "log\n");
+}
+
+test("an old task stays readable and out of git while it cannot be moved", async () => {
+  const expected = { stage: "review", taskName: "t" };
+  if (process.getuid?.() !== 0) {
+    const dir = repo();
+    const exclude = join(dir, ".git", "info", "exclude");
+    writeFileSync(exclude, ".pi/task/\n");
+    oldTask(dir);
+    chmodSync(exclude, 0o444);
+    assert.deepEqual(readState(dir), expected);
+    assert.equal(existsSync(join(dir, ".pi", "task", "state.json")), true);
+    const blocked = await nodeExec("git", ["status", "--porcelain", "--untracked-files=all"], {
+      cwd: dir,
+    });
+    assert.equal(blocked.code, 0);
+    assert.equal(blocked.stdout.trim(), "");
+    chmodSync(exclude, 0o644);
+    assert.deepEqual(readState(dir), expected);
+    const moved = join(dir, ".pi-gui", "bundled-plugins", "lifecycle");
+    assert.equal(readFileSync(join(moved, "review-log.md"), "utf8"), "log\n");
+    assert.equal(
+      readFileSync(exclude, "utf8")
+        .split("\n")
+        .filter((l) => l === ".pi-gui/bundled-plugins/lifecycle/").length,
+      1,
+    );
+    const done = await nodeExec("git", ["status", "--porcelain", "--untracked-files=all"], {
+      cwd: dir,
+    });
+    assert.equal(done.code, 0);
+    assert.equal(done.stdout.trim(), "");
+  }
+  const other = repo();
+  oldTask(other);
+  mkdirSync(join(other, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
+  assert.deepEqual(readState(other), expected);
+  assert.deepEqual(readState(other), expected);
 });
 
 test("task state written in a worktree is ignored through the shared git folder", async () => {

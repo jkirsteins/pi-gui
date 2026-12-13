@@ -54,6 +54,9 @@ function expandHome(path: string): string {
   return path === "~" || path.startsWith("~/") ? homedir() + path.slice(1) : path;
 }
 
+/** Git's global options whose value may be the next word. `-C` is handled on its own, because it changes the folder. */
+const VALUE_OPTIONS = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+
 export interface GitCall {
   readonly dir: string;
   readonly args: readonly string[];
@@ -76,7 +79,7 @@ export function gitCalls(command: string, cwd: string): GitCall[] {
         if (word === "-C" && i + 1 < words.length) {
           target = resolve(target, expandHome(words[i + 1]!));
           i += 1;
-        } else if (word === "-c" && i + 1 < words.length) {
+        } else if (VALUE_OPTIONS.has(word) && i + 1 < words.length) {
           i += 1;
         } else if (!word.startsWith("-")) {
           calls.push({ dir: target, args: words.slice(i) });

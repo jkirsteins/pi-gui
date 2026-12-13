@@ -51,15 +51,32 @@ export interface Checkout {
 export const TASK_FOLDER = ".pi-gui/bundled-plugins/lifecycle/";
 export const TASK_DIR = join(".pi-gui", "bundled-plugins", "lifecycle");
 
+function hasLifecycleState(folder: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(join(folder, "state.json"), "utf8")) as { stage?: unknown };
+    return isStage(raw.stage);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The lifecycle's task folder. A task still in the old `.pi/task/` folder is moved here once the
+ * new folder is kept out of git. Until the move succeeds, the old folder is used.
+ */
 export function taskDir(root: string): string {
   const dir = join(root, TASK_DIR);
   const old = join(root, ".pi", "task");
-  if (!existsSync(dir) && existsSync(join(old, "state.json"))) {
+  if (existsSync(join(dir, "state.json")) || !hasLifecycleState(old)) return dir;
+  try {
+    keepOutOfGit(root);
     mkdirSync(dirname(dir), { recursive: true });
     renameSync(old, dir);
-    keepOutOfGit(root);
+    return dir;
+  } catch {
+    // Another process moved it first, or the exclude file or the new folder cannot be written.
+    return existsSync(join(dir, "state.json")) ? dir : old;
   }
-  return dir;
 }
 
 export function checksPath(root: string): string {

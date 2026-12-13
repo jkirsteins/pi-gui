@@ -19,7 +19,7 @@ test("before approval, the spec, backlog and task state can be edited", () => {
   assert.equal(editAllowed("design", "/repo/wt/openspec/changes/x/proposal.md", root), true);
   assert.equal(editAllowed("design", "/repo/wt/backlog/tasks/task-1.md", root), true);
   assert.equal(
-    editAllowed("discuss", "/repo/wt/.pi-gui/bundled-plugins/lifecycle/notes.md", root),
+    editAllowed("design", "/repo/wt/.pi-gui/bundled-plugins/lifecycle/notes.md", root),
     true,
   );
 });

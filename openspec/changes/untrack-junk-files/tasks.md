@@ -108,3 +108,99 @@
 - [ ] 5.3 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/pull-request-owner.spec.ts apps/desktop/tests/unit/workflow-archive.spec.ts apps/desktop/tests/unit/workflow-runner.spec.ts apps/desktop/tests/unit/runtime-entry.spec.ts`.
 - [ ] 5.4 Run these core e2e specs with `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- <spec>`: archive-finished-task, epic-workflow, merge-card, quiet-notifications, sidebar-quick-answers, task-done-stand-down, task-summary, task-pull-requests, thread-archive-stops-work, stop-child-thread, archived-schedules-removed, slow-main-walkthrough, lag-probe and runtime-process.
 - [ ] 5.5 Run `pnpm check`.
+
+## Review fix round 1
+
+Review of PR #122 at 080d4c7c. Commit the change to `specs/repo-checks/spec.md` (task R1.10) with these fixes. Run every check named below after the fixes.
+
+- [ ] R1.1 Git global options with a separate value (finding 1). In `plugins/lifecycle/src/git-commands.ts`, add above `gitCalls()`:
+  ```ts
+  /** Git's global options whose value may be the next word. `-C` is handled on its own, because it changes the folder. */
+  const VALUE_OPTIONS = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+  ```
+  In `gitCalls()`, replace the branch `else if (word === "-c" && i + 1 < words.length) { i += 1; }` with `else if (VALUE_OPTIONS.has(word) && i + 1 < words.length) { i += 1; }`. This also fixes the same miss in `pushTargets()`. Test: in `apps/desktop/tests/unit/git-force-guard.spec.ts`, add `git --git-dir .git push --force origin main` and `git --work-tree . --namespace n add -f notes.md` to the command list of "forced git commands in chains, subshells or with -C ask the user". Both return undefined before the fix, because the parser takes `.git` and `.` as the subcommand.
+- [ ] R1.2 Force options after `--`, and `-o` values (findings 2 and 3). In `apps/desktop/electron/extensions/git-force-guard.ts`, replace `forces()` with:
+  ```ts
+  function forces(args: readonly string[]): boolean {
+    const [subcommand, ...rest] = args;
+    if (subcommand !== "add" && subcommand !== "push") return false;
+    let options = true;
+    for (let i = 0; i < rest.length; i += 1) {
+      const word = rest[i]!;
+      if (subcommand === "push" && word.startsWith("+")) return true;
+      if (!options) continue;
+      if (word === "--") options = false;
+      else if (word === "--force" || word.startsWith("--force-with-lease") || word === "--force-if-includes") return true;
+      else if (subcommand === "push" && (word === "-o" || word === "--push-option")) i += 1;
+      else if (/^-[A-Za-z]+$/.test(word)) {
+        // In `git push`, `o` takes the rest of the group as its value.
+        const flags = subcommand === "push" ? word.slice(1).split("o")[0]! : word.slice(1);
+        if (flags.includes("f")) return true;
+      }
+    }
+    return false;
+  }
+  ```
+  Tests in `git-force-guard.spec.ts`:
+  - Add `git push origin -- +main` and `git push -o ci.skip -f origin main` to "forced git commands in chains, subshells or with -C ask the user". The first returns undefined before the fix.
+  - Add `git push -oref origin main` and `git push -o fast origin main` to "ordinary git add, commit and push commands neither ask nor are refused". The first asks before the fix.
+- [ ] R1.3 The card must show the exact command (finding 4). In `git-force-guard.ts`, add:
+  ```ts
+  /** A Markdown code block that no backtick run inside `text` can close. */
+  function codeBlock(text: string): string {
+    const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((match) => match[0].length));
+    const fence = "`".repeat(Math.max(3, longest + 1));
+    return `${fence}\n${text}\n${fence}`;
+  }
+  ```
+  The `select` title becomes `` `Allow a forced git command?\n\nAn agent wants to run this command:\n\n${codeBlock(command)}\n\nFolder:\n\n${codeBlock(ctx.cwd)}` ``. Test: in "forced git commands in chains, subshells or with -C ask the user", add the command ``"git push --force origin main\n```\n# Looks safe\n```"`` to the list. For it, also assert that its title contains ``"````\n" + command + "\n````"``. It fails before the fix, because the title uses a fixed three-backtick fence. A spike parsed both titles with `mdast-util-from-markdown`, the parser `react-markdown` uses. The fixed fence split the command into code, a heading and more code. The longer fence gave one code block with the exact command.
+- [ ] R1.4 Migration only moves real lifecycle state, and never strands or exposes a task (findings 5, 6 and 7). In `plugins/lifecycle/src/state.ts`, replace `taskDir()` with:
+  ```ts
+  function hasLifecycleState(folder: string): boolean {
+    try {
+      const raw = JSON.parse(readFileSync(join(folder, "state.json"), "utf8")) as { stage?: unknown };
+      return isStage(raw.stage);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The lifecycle's task folder. A task still in the old `.pi/task/` folder is moved here once the
+   * new folder is kept out of git. Until the move succeeds, the old folder is used.
+   */
+  export function taskDir(root: string): string {
+    const dir = join(root, TASK_DIR);
+    const old = join(root, ".pi", "task");
+    if (existsSync(join(dir, "state.json")) || !hasLifecycleState(old)) return dir;
+    try {
+      keepOutOfGit(root);
+      mkdirSync(dirname(dir), { recursive: true });
+      renameSync(old, dir);
+      return dir;
+    } catch {
+      // Another process moved it first, or the exclude file or the new folder cannot be written.
+      return existsSync(join(dir, "state.json")) ? dir : old;
+    }
+  }
+  ```
+  `taskDir()` no longer throws, so `pullRequestUnits()` no longer rejects. Tests are in tasks R1.5 and 1.6. A spike ran this `taskDir()` on scratch repositories, and the existing `state.test.ts` and `workers.test.ts` still pass with it (16 tests).
+  - `{"status":"draft"}` in `.pi/task/state.json`: nothing moved.
+  - A precreated empty new folder: the old state was read both times.
+  - A mode-0444 `info/exclude`: the old state was read from the old folder, `git status` stayed empty, and the task moved once the file was writable again.
+- [ ] R1.5 Make the migration test check what it claims (findings 5 and 8). In `plugins/lifecycle/test/state.test.ts`, test "task files in the old .pi/task folder are moved to .pi-gui/bundled-plugins/lifecycle and kept out of git":
+  - Replace the `existsSync` loop with content checks: `readFileSync(<moved>/state.json, "utf8")` equals the JSON string written, `workers.json` is `"{}"`, `review-log.md` is `"log\n"`, and `approved/c/a.md` is `"a\n"`.
+  - After the status call, add `assert.equal(status.code, 0)`.
+  - In the second repository, also write `.pi/task/state.json` as `{"status":"draft"}`. Assert that it and `notes.md` are still in `.pi/task/`, that `readState` is undefined, and that `.pi-gui` does not exist. Before the fix, this part fails, because the folder is moved.
+- [ ] R1.6 Add a regression test to `state.test.ts`: "an old task stays readable and out of git while it cannot be moved".
+  - Repository A: `info/exclude` holds `.pi/task/\n`, and `.pi/task/` has `state.json` `{"stage":"review","taskName":"t"}` and `review-log.md` `"log\n"`.
+    - `chmodSync(<exclude>, 0o444)`. Assert that `readState` deep-equals `{ stage: "review", taskName: "t" }`, that `.pi/task/state.json` exists, and that `git status --porcelain --untracked-files=all` exits 0 with empty output.
+    - Then `chmodSync(<exclude>, 0o644)`. Assert that `readState` returns the same state, that the new folder's `review-log.md` is `"log\n"`, that the exclude has exactly one line `.pi-gui/bundled-plugins/lifecycle/`, and that status is still empty.
+    - Skip part A when `process.getuid?.() === 0`, because root ignores file modes.
+  - Repository B: the same old task, plus an empty `.pi-gui/bundled-plugins/lifecycle/` made before the first read. Assert that two `readState` calls both return the old state.
+  - Before the fix, A's first read returns undefined, and B's reads return undefined.
+- [ ] R1.7 Allow once: the card offers both choices (finding 9). In `apps/desktop/tests/core/runtime-process.spec.ts`, test "an agent's forced git command asks the user and runs only after Allow once": before the "Allow once" click, add `await expect(card.getByRole("button", { name: "Refuse" })).toBeVisible();` and `await expect(card.getByRole("button", { name: "Allow once" })).toBeVisible();`.
+- [ ] R1.8 The new folder is checked at design (finding 10). In `plugins/lifecycle/test/guard.test.ts`, test "before approval, the spec, backlog and task state can be edited": change `"discuss"` to `"design"` in the `.pi-gui/bundled-plugins/lifecycle/notes.md` assertion.
+- [ ] R1.9 Note: in `apps/desktop/electron/pull-requests/units.ts`, change the `isTaskFolder()` doc comment to: `A tracked folder is a linked git worktree (\`.git\` is a file) with lifecycle task state in its task folder.`
+- [ ] R1.10 Contract change, already made by the designer (finding 11): in `specs/repo-checks/spec.md`, the scenario "None of these files is tracked" has a new check. It is `files=$(git ls-files -- .pi/task .pi-gui f1 plans docs/pr-63 video/public/captures/debug-fresh-app.png video/public/captures/debug-pre-slash.png) && test -z "$files"`. The scenario text is unchanged. Commit this file with the fixes. A spike ran it: exit 0 in this worktree, 128 with `GIT_DIR=/nonexistent` (the old check gave 0), and 1 on `eb1d5db9`, where the files are still tracked.
+- [ ] R1.11 Run every scenario's `Verified by` command, `pnpm -C plugins/lifecycle test`, the two unit spec files `git-force-guard.spec.ts` and `runtime-entry.spec.ts`, and the two runtime-process e2e tests for the guard. Then push.

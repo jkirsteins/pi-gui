@@ -11,7 +11,7 @@ async function isFile(path: string): Promise<boolean> {
   return (await stat(path).catch(() => undefined))?.isFile() ?? false;
 }
 
-/** A tracked folder is a linked git worktree (`.git` is a file) with lifecycle task state (`.pi-gui/bundled-plugins/lifecycle/state.json`; an old `.pi/task/` folder is moved there first). */
+/** A tracked folder is a linked git worktree (`.git` is a file) with lifecycle task state in its task folder. */
 export async function isTaskFolder(path: string): Promise<boolean> {
   return (await isFile(join(path, ".git"))) && (await isFile(join(taskDir(path), "state.json")));
 }
