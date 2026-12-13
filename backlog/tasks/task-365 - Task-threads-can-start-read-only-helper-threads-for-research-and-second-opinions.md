@@ -3,9 +3,10 @@ id: TASK-365
 title: >-
   Task threads can start read-only helper threads for research and second
   opinions
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T18:33:20Z'
+updated_date: '2026-12-13T18:33:30Z'
 labels:
   - lifecycle
 dependencies: []
@@ -43,3 +44,9 @@ Related tasks: TASK-171 (added the block and the child-is-never-lead rule), TASK
 - [ ] #4 Briefed workers keep today's rules: bad headers are refused and only one thread per role is allowed
 - [ ] #5 always.md tells agents to use a helper thread for second opinions and research instead of running other agent CLIs through bash
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: task-helper-threads
+<!-- SECTION:NOTES:END -->
