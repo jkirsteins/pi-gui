@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -71,14 +78,16 @@ async function threadIn(cwd: string, sessionId: string) {
     calls,
     /** A create_child_thread call. Returns the verdict and a function that answers it. */
     async create(prompt: string, toolCallId = `c${++counter}`) {
+      const input = { prompt };
       const verdict = (await fire("tool_call", {
         type: "tool_call",
         toolCallId,
         toolName: "create_child_thread",
-        input: { prompt },
+        input,
       })) as Verdict;
       return {
         verdict,
+        input,
         async answer(details: unknown, isError = false) {
           await fire("tool_result", {
             type: "tool_result",
@@ -213,23 +222,61 @@ test("replaying the Sidebar hierarchy sequence creates one implementer", async (
   assert.deepEqual(Object.keys(readWorkers(wt)), ["implementer"]);
 });
 
-test("a child thread without a brief is refused in a task worktree", async () => {
+test("any thread in a task may start helper threads without a brief", async () => {
+  const { wt } = taskWorktree();
+  const lead = await threadIn(wt, "lead");
+  const impl = await threadIn(wt, "impl");
+  await impl.input(IMPLEMENTER);
+  const calls = [
+    await lead.create("Look into the flaky test"),
+    await lead.create("Look into the flaky test"),
+    await impl.create("Look into the flaky test"),
+  ];
+  for (const call of calls) {
+    assert.equal(call.verdict, undefined);
+    assert.equal(call.input.prompt, "Look into the flaky test");
+  }
+});
+
+test("a helper thread is not recorded and reserves no role", async () => {
+  const { wt } = taskWorktree();
+  const lead = await threadIn(wt, "lead");
+  const helper = await lead.create("Look into the flaky test");
+  await helper.answer({ childSessionId: "sess-h", childThreadId: "thr-h" });
+  assert.equal(
+    existsSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json")),
+    false,
+  );
+  assert.equal((await lead.create(IMPLEMENTER)).verdict, undefined);
+});
+
+test("briefed workers keep their rules when helpers are allowed", async () => {
   const { wt } = taskWorktree();
   const lead = await threadIn(wt, "lead");
   assert.equal(await lead.created(IMPLEMENTER, "1"), undefined);
-  const before = readFileSync(
-    join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"),
-    "utf8",
-  );
-  const plain = await lead.create("Look into the flaky test");
-  assert.equal(plain.verdict?.block, true);
-  assert.match(plain.verdict?.reason ?? "", /Role:/);
-  for (const word of ["implementer", "reviewer", "babysitter"])
-    assert.match(plain.verdict?.reason ?? "", new RegExp(word));
-  assert.equal(
-    readFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"), "utf8"),
-    before,
-  );
+  assert.equal(await lead.created("Look into the flaky test", "h"), undefined);
+  const prompts = [
+    "Role: implementer Task: demo\nGo.",
+    "Role: wizard | Task: demo\nGo.",
+    "Role: implementer | Effort: high | Task: demo\nGo.",
+    "Role: lead | Task: demo\nGo.",
+    IMPLEMENTER,
+  ];
+  const reasons = [
+    /Brief header not understood/,
+    /Unknown role/,
+    /Reason:/,
+    /already has its lead/,
+    /sess-1/,
+  ];
+  for (const [i, prompt] of prompts.entries()) {
+    const call = await lead.create(prompt);
+    assert.equal(call.verdict?.block, true);
+    assert.match(call.verdict?.reason ?? "", reasons[i]!);
+  }
+  const workers = readWorkers(wt);
+  assert.deepEqual(Object.keys(workers), ["implementer"]);
+  assert.equal(workers.implementer?.sessionId, "sess-1");
 });
 
 test("a child thread outside a task worktree is not checked", async () => {

@@ -17,6 +17,7 @@ interface Opts {
   parent?: string;
   saved?: unknown;
   callSetStage?: boolean;
+  laterTexts?: string[];
 }
 
 async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = {}) {
@@ -74,6 +75,7 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
   lifecycle(fakePi as never);
   await handlers.get("session_start")?.({}, ctx);
   await handlers.get("input")?.({ text: laterText }, ctx);
+  for (const text of opts.laterTexts ?? []) await handlers.get("input")?.({ text }, ctx);
   const stage = opts.callSetStage
     ? ((await tools
         .get("set_stage")
@@ -120,14 +122,17 @@ test("a thread whose first message was plain leads even if a later message is a 
 
 const BRIEF = "Role: implementer | Effort: medium | Task: Merge card\n\nBuild it.";
 
-test("a child thread without a brief is blocked and never leads", async () => {
-  const { saved } = await lateInput("Look into the flaky test", "Look into the flaky test", {
-    parent: "parent-1",
-  });
-  const last = saved.at(-1)?.data as { kind?: string; error?: string };
-  assert.equal(last.kind, "blocked");
-  assert.match(last.error ?? "", /started by another thread without a valid brief/);
+test("a child thread without a brief becomes a helper and never leads", async () => {
+  const { saved, models, efforts, name } = await lateInput(
+    "Look into the flaky test",
+    "Look into the flaky test",
+    { parent: "parent-1" },
+  );
+  assert.deepEqual(saved.at(-1)?.data, { kind: "helper" });
   assert.ok(!saved.some((e) => (e.data as { role?: string }).role === "lead"));
+  assert.equal(models.length, 0);
+  assert.equal(efforts.length, 0);
+  assert.equal(name, undefined);
 });
 
 test("a child thread saved as lead takes the role from its first brief", async () => {
@@ -147,18 +152,29 @@ test("a child thread saved as lead takes the role from its first brief", async (
   });
 });
 
-test("a child thread saved as lead without a brief is blocked and cannot change the stage", async () => {
-  const { saved, stage, wt } = await lateInput("Fix the sidebar", "Fix the sidebar", {
+test("a child thread saved as lead without a brief becomes a helper", async () => {
+  const { saved, models } = await lateInput("Fix the sidebar", "Fix the sidebar", {
     parent: "parent-1",
     saved: { kind: "role", role: "lead" },
-    callSetStage: true,
   });
-  assert.equal((saved.at(-1)?.data as { kind?: string }).kind, "blocked");
-  assert.match(stage ?? "", /Only the task lead/);
-  assert.equal(
-    existsSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "state.json")),
-    false,
+  assert.deepEqual(saved.at(-1)?.data, { kind: "helper" });
+  assert.equal(models.length, 0);
+});
+
+test("a helper keeps its helper assignment after a restart and later messages", async () => {
+  const { saved, models, efforts, name } = await lateInput(
+    "Look into the flaky test",
+    "More please",
+    {
+      parent: "parent-1",
+      saved: { kind: "helper" },
+      laterTexts: ["Role: implementer | Effort: medium | Task: Ship it\n\nBuild it."],
+    },
   );
+  assert.equal(saved.length, 0);
+  assert.equal(models.length, 0);
+  assert.equal(efforts.length, 0);
+  assert.equal(name, undefined);
 });
 
 test("a thread without a parent leads as before", async () => {

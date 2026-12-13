@@ -549,6 +549,7 @@ function lifecycle(
   /** Gives a thread in an active place its role from a message it receives. */
   async function assignRole(ctx: ExtensionContext, p: Place, input: string): Promise<void> {
     if (!p.active) return;
+    if (assignment.kind === "helper") return;
     const parent = pi.getFlag(PARENT_FLAG);
     const isChild = typeof parent === "string" && parent !== "";
     const leadingChild = isChild && assignment.kind === "role" && assignment.role === "lead";
@@ -558,12 +559,15 @@ function lifecycle(
       input,
       roleTable,
     );
-    if (isChild && next.kind === "role" && (!brief || next.role === "lead")) {
+    if (isChild && next.kind === "role" && !brief) {
+      remember({ kind: "helper" });
+      return;
+    }
+    if (isChild && next.kind === "role" && next.role === "lead") {
       next = {
         kind: "blocked",
-        error: brief
-          ? "This thread was started by another thread and cannot be the lead, so it has no role."
-          : "This thread was started by another thread without a valid brief, so it has no role.",
+        error:
+          "This thread was started by another thread and cannot be the lead, so it has no role.",
       };
       brief = undefined;
     }
@@ -756,6 +760,7 @@ function lifecycle(
       const state = stateOf(place);
       add("always");
       if (assignment.kind === "role") add(assignment.role);
+      if (assignment.kind === "helper") add("helper");
       if (workflowLead()) add("workflow-lead");
       add(backlogPrompt);
       if (place.hasBacklog && assignment.kind === "role" && assignment.role === "lead")
@@ -868,6 +873,12 @@ function lifecycle(
     if (event.toolName === "create_child_thread") {
       place ??= await locate(ctx);
       if (!place?.active) return;
+      if (assignment.kind === "helper")
+        return {
+          block: true,
+          reason:
+            "A helper thread starts no threads. Do the work yourself and report to your parent thread in your final reply.",
+        };
       const prompt = (event.input as { prompt?: unknown } | undefined)?.prompt;
       if (typeof prompt !== "string") return;
       // No await from here to the reservation: a parallel call must see it.
@@ -897,7 +908,12 @@ function lifecycle(
     if (typeof path !== "string") return;
     const { stage, kind } = stateOf(place);
     const target = resolve(ctx.cwd, path);
-    const role = assignment.kind === "role" ? assignment.role : undefined;
+    const role =
+      assignment.kind === "role"
+        ? assignment.role
+        : assignment.kind === "helper"
+          ? ("helper" as const)
+          : undefined;
     if (editAllowed(stage, target, place.checkout.root, role, kind)) return;
     const rel = relative(place.checkout.root, target);
     const file = protectedTaskFile(rel);
@@ -910,13 +926,15 @@ function lifecycle(
             ? "The check ledger is written only by the lifecycle plugin, when a gate runs scenario checks."
             : file === "workers.json"
               ? "The worker record changes only through the lifecycle plugin, when a worker thread is created or can no longer be reached."
-              : role === "lead"
-                ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
-                : role === "designer" && isChangeSpec(rel)
-                  ? "The user approved this change's specs. They change only in the review stage, where the lead records the change with amend_contract, or back in design. Report the spec change to the lead."
-                  : role === "designer"
-                    ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
-                    : `Stage is ${stage}: only openspec/, backlog/ and ${TASK_FOLDER} can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
+              : role === "helper"
+                ? "A helper thread changes nothing in the task worktree. Write scratch files in a folder outside the worktree, and report to your parent thread."
+                : role === "lead"
+                  ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
+                  : role === "designer" && isChangeSpec(rel)
+                    ? "The user approved this change's specs. They change only in the review stage, where the lead records the change with amend_contract, or back in design. Report the spec change to the lead."
+                    : role === "designer"
+                      ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
+                      : `Stage is ${stage}: only openspec/, backlog/ and ${TASK_FOLDER} can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
 
