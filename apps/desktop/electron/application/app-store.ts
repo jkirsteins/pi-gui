@@ -1486,15 +1486,9 @@ export class DesktopAppStore {
     }
 
     return this.withErrorHandling(async () => {
-      const selectionEpoch = ++this.selectionEpoch;
       this.applyFastSessionSelection(sessionRef);
-      try {
-        await this.hydrateSelectedSessionAfterSelection(sessionRef, selectionEpoch, {
-          markViewed: true,
-        });
-      } catch (error) {
-        await this.handleSelectedSessionHydrationError(sessionRef, selectionEpoch, error);
-      }
+      // Not awaited: the load waits for the thread's pi, and the caller holds the window's action queue.
+      this.startSelectedSessionHydration(sessionRef);
       return structuredClone(this.state);
     });
   }
