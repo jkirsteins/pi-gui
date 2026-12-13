@@ -1,10 +1,10 @@
 ---
 id: TASK-340
 title: First prompt of a thread started while pi is starting appears about 30 s late
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11T20:49:05Z'
-updated_date: '2026-12-13T22:17:26Z'
+updated_date: '2026-12-13T23:08:47Z'
 labels:
   - desktop
   - performance
@@ -37,3 +37,9 @@ Repro: core e2e, runtimes held at `PI_APP_TEST_RUNTIME_START_GATE`. Type a promp
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: first-prompt-while-pi-starts
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: Not a bug in pi-gui. The 30 s delay came from the TASK-62 spike's test code: after the thread opened, it called inputValue() on the New thread prompt field, which no longer existed, so Playwright waited for its 30 s default action timeout before the transcript check ran. With pi held at the start gate, the first prompt appears 0.4 to 0.9 s after pi is ready on current jk and on the old code (the commit the spike ran on and the one TASK-340 was filed against). The existing runtime-process.spec.ts test ("new thread shows Starting pi and starts the thread once pi is ready") already guards against a large delay.
+<!-- SECTION:FINAL_SUMMARY:END -->
