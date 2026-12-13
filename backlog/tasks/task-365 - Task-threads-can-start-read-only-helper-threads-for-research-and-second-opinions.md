@@ -3,10 +3,10 @@ id: TASK-365
 title: >-
   Task threads can start read-only helper threads for research and second
   opinions
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T18:33:20Z'
-updated_date: '2026-12-13T18:33:30Z'
+updated_date: '2026-12-13T18:56:24Z'
 labels:
   - lifecycle
 dependencies: []
@@ -50,3 +50,9 @@ Related tasks: TASK-171 (added the block and the child-is-never-lead rule), TASK
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: task-helper-threads
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #123: https://github.com/jkirsteins/pi-gui/pull/123
+<!-- SECTION:FINAL_SUMMARY:END -->
