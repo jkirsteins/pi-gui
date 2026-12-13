@@ -1530,6 +1530,7 @@ app
         editors: editorService,
         getBaseSync: (path, fetch) => readBaseSync(path, { fetch }),
         openExternal: openExternalLink,
+        refinePrompt: (workspace, draft) => store.refinePrompt(workspace, draft),
         pickWorkspace: (window) => pickWorkspaceViaDialog(window),
         createLoginCallbacks: (window) => createRuntimeLoginCallbacks(window),
         probeCustomProviderModels,

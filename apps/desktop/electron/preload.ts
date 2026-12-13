@@ -59,6 +59,7 @@ import {
 import type { ExtensionActionEffect, ExtensionActionRequest } from "../contracts/extension-actions";
 import type { ClipboardImageRead } from "../contracts/composer-attachments";
 import type { DesktopEditorList } from "../contracts/editors";
+import type { PromptRefineResult } from "../contracts/prompt-refine";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "../contracts/workbench";
 import type {
   TurnChangesInput,
@@ -296,6 +297,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.hideWorkspaceIcon, workspaceId) as Promise<DesktopAppState>,
   detectWorkspaceIcon: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.detectWorkspaceIcon, workspaceId) as Promise<DesktopAppState>,
+  refinePrompt: (workspaceId: string, draft: string) =>
+    ipcRenderer.invoke(desktopIpc.refinePrompt, workspaceId, draft) as Promise<PromptRefineResult>,
   reorderWorkspaces: (workspaceOrder: readonly string[]) =>
     ipcRenderer.invoke(desktopIpc.reorderWorkspaces, workspaceOrder) as Promise<DesktopAppState>,
   reorderPinnedSessions: (pinnedSessionOrder: readonly string[]) =>

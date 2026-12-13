@@ -29,6 +29,7 @@ import {
   findBuiltinExtension,
   generateThreadTitle,
   pickWorkspaceIcon,
+  refinePrompt,
   SessionLeasedError,
   type SharedMcpServer,
   type SharedMcpServerRequest,
@@ -109,6 +110,7 @@ import {
   type ScheduledTaskRecord,
   type UpdateScheduledTaskInput,
 } from "../../contracts/desktop-state";
+import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
 import {
   applyTimelineEvent,
@@ -1012,6 +1014,10 @@ export class DesktopAppStore {
     })().catch((error: unknown) => {
       console.error("[app-store] startup workspace sync failed", error);
     });
+  }
+
+  refinePrompt(workspace: WorkspaceRef, draft: string): Promise<PromptRefineResult> {
+    return refinePrompt(workspace, { draft }, { agentDir: dirname(resolveGlobalSettingsPath()) });
   }
 
   async getState(): Promise<DesktopAppState> {
