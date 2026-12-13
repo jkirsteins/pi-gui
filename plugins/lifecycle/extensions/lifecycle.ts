@@ -133,7 +133,6 @@ const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
-const BACKLOG_TOOLS = ["task_create", "task_list", "task_search", "task_view", "task_edit"];
 
 interface Place {
   checkout: Checkout;
@@ -362,7 +361,6 @@ function lifecycle(
       env: { ...tools?.backlog.env, BACKLOG_CWD: p.checkout.primary },
       description: "Project backlog: ideas, roadmap and follow-ups as Backlog.md tasks.",
       exposure: "deferred",
-      toolExposure: Object.fromEntries(BACKLOG_TOOLS.map((name) => [name, "direct"])),
     };
     // An app that runs MCP servers once for all its threads takes the offer and gives an address;
     // plain pi has no listener and starts the local command.
