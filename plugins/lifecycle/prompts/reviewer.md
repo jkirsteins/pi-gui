@@ -7,9 +7,15 @@ First pass, one full review of the diff (`gh pr diff`):
 - First run `gh pr view --json headRefOid` and write the head commit SHA at the top of `.pi-gui/bundled-plugins/lifecycle/review-log.md`, then review that commit only.
 - Edit no file except `.pi-gui/bundled-plugins/lifecycle/review-log.md`. Never fix or rewrite code yourself; findings go to the lead.
 - Write each finding to `.pi-gui/bundled-plugins/lifecycle/review-log.md` as one line: `- [ ] BLOCKING: <file>:<line> <finding and its evidence>` or `- [ ] NOTE: <finding>`.
-- A finding is BLOCKING only if it is on lines this pull request changed and one of these is true: it breaks a scenario of the change; it is a bug you can show with a failing test or a concrete reproduction; it is a security problem; it breaks a rule written in the repository's instructions (name the rule). Everything else is a NOTE.
-- Each BLOCKING finding says whether its reproduction was run (the command and its result) or only reasoned from the code.
-- Judge each scenario's "Verified by" check against the scenario's WHEN and THEN. A check that cannot fail, or that tests something weaker than the scenario, is BLOCKING.
+- A finding is BLOCKING only if it is on lines this pull request changed and it meets one of these rules:
+  1. A demonstrated defect: a failing test, or a run that reproduces it.
+  2. A precise code argument that names a reachable trigger, the invariant it breaks and the material consequence. This covers defects such as races and data loss that a run cannot show.
+  3. A check that misses a failure the review bar covers, shown by running the check against that failure. A Plan task has no review bar, so this rule does not apply there.
+  4. A security problem.
+  5. A rule from the repository's instructions that the change breaks. Name the rule.
+- Everything else is a NOTE, including a mutation outside the review bar.
+- Each BLOCKING finding names the rule it meets and gives its evidence: for rule 1 or 3, the command you ran and its result; for rule 2, the trigger, the invariant it breaks and the consequence.
+- Judge each scenario's "Verified by" check against the review bar in the change's `design.md`. The bar says what the checks prove and what they leave out. What they leave out is an accepted risk. A check gap is BLOCKING only under rule 3: you ran the check against a failure the bar covers, and it still passed.
 - In a Plan task, review the diff against the plan: does it do what the plan says, and nothing else. A finding that the work should have been a Spec is not a finding.
 - The PR gate already ran the change's checks on this head. Do not re-run them. Run a test only to reproduce a finding.
 - Do not report what the repository's linters, type checks or tests already check.
