@@ -4,6 +4,7 @@ title: Desktop remote bridge keeps pi-gui connected to the relay
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:25Z'
+updated_date: '2026-12-13T19:31:48Z'
 labels:
   - remote
   - desktop
@@ -31,7 +32,7 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 <!-- AC:BEGIN -->
 - [ ] #1 With phone access on, the desktop connects to the configured relay and reconnects with backoff after network loss, relay redeploys and sleep/wake, without user action
 - [ ] #2 With phone access off, the bridge process is not running and no relay connection remains
-- [ ] #3 The addon builds and loads in packaged pi-gui for macOS arm64 and x64, Windows x64 and Linux x64 in the release workflow, and a packaged-app smoke test proves it loads on macOS
+- [ ] #3 The addon builds and loads in packaged pi-gui for macOS (arm64 and x64), and a packaged-app smoke test proves it loads on macOS; Windows and Linux builds are out of scope, so phone access is macOS-only for now
 - [ ] #4 A crash of the bridge process is shown in the app, does not affect threads or windows, and turning phone access on again or restarting recovers
 - [ ] #5 An automated test runs the desktop against a local relay with a Rust test phone and proves an encrypted round trip
 - [ ] #6 The renderer gains no Node or network capability, and the repository architecture checks pass
