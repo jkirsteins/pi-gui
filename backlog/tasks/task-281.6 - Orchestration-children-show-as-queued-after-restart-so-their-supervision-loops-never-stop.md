@@ -3,9 +3,10 @@ id: TASK-281.6
 title: >-
   Orchestration children show as queued after restart, so their supervision
   loops never stop
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-10T10:26:17Z'
+updated_date: '2026-12-13T19:30:38Z'
 labels:
   - desktop
   - performance
@@ -42,3 +43,9 @@ Fix direction: derive status from durable data (evidence, catalog run state) whe
 - [ ] #2 After a restart, no supervision loop keeps ticking for a child that is finished or archived, checked by an automated test
 - [ ] #3 list_threads does not report a finished child as not started after a restart
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: fix-child-status-after-restart
+<!-- SECTION:NOTES:END -->
