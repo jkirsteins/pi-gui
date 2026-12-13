@@ -105,6 +105,8 @@ test("a push to another checkout is judged by that checkout's branch", async () 
   assert.deepEqual(pushTargets("cd ../primary; git -c core.x=y push", wt), [primary]);
   assert.deepEqual(pushTargets(`git -C "${primary}" push`, wt), [primary]);
   assert.deepEqual(pushTargets("git push -u origin HEAD", wt), [wt]);
+  assert.deepEqual(pushTargets(`git --git-dir ${primary}/.git push origin jk`, wt), []);
+  assert.deepEqual(pushTargets(`git --work-tree=${primary} push`, wt), []);
 
   assert.equal(await pushGuard(`git -C ${primary} push origin jk`, wt, exec), undefined);
   assert.equal(

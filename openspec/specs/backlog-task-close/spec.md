@@ -47,7 +47,7 @@ The backlog update SHALL NOT fail or undo the move to done. When `mcp__backlog__
 #### Scenario: A failing backlog tool still ends the task
 
 - **WHEN** a lead in stage monitor with `backlogTask: "TASK-77"` calls `set_stage` with `stage: "done"`, the pull request is merged, and the tool context's `mcp__backlog__task_edit` returns `isError: true`
-- **THEN** `.pi/task/state.json` holds stage "done", and the result contains `Stage is now done.` and a line starting with `Backlog task TASK-77: skipped,`
+- **THEN** the task state holds stage "done", and the result contains `Stage is now done.` and a line starting with `Backlog task TASK-77: skipped,`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-backlog-close.test.ts "set_stage done still ends the task when the backlog task cannot be updated"`
 
 #### Scenario: No linked backlog task

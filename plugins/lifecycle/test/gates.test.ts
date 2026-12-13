@@ -159,13 +159,16 @@ test("a branch without a pull request fails the pushed check", async () => {
 test("review is clear only when no blocking finding is open", () => {
   const root = worktree();
   assert.equal(reviewClear(root).ok, false, "no review log yet means no review happened");
-  mkdirSync(join(root, ".pi/task"), { recursive: true });
+  mkdirSync(join(root, ".pi-gui/bundled-plugins/lifecycle"), { recursive: true });
   writeFileSync(
-    join(root, ".pi/task/review-log.md"),
+    join(root, ".pi-gui/bundled-plugins/lifecycle/review-log.md"),
     "- [x] BLOCKING: fixed thing\n- [ ] NOTE: style\n",
   );
   assert.equal(reviewClear(root).ok, true);
-  writeFileSync(join(root, ".pi/task/review-log.md"), "- [ ] BLOCKING: breaks scenario two\n");
+  writeFileSync(
+    join(root, ".pi-gui/bundled-plugins/lifecycle/review-log.md"),
+    "- [ ] BLOCKING: breaks scenario two\n",
+  );
   const r = reviewClear(root);
   assert.equal(r.ok, false);
   assert.match(r.failures[0], /breaks scenario two/);
@@ -257,17 +260,17 @@ test("a blocking finding counts as open however the line is decorated", () => {
     "  - [ ] `BLOCKING` x",
   ]) {
     const root = worktree();
-    mkdirSync(join(root, ".pi/task"), { recursive: true });
-    writeFileSync(join(root, ".pi/task/review-log.md"), `${line}\n`);
+    mkdirSync(join(root, ".pi-gui/bundled-plugins/lifecycle"), { recursive: true });
+    writeFileSync(join(root, ".pi-gui/bundled-plugins/lifecycle/review-log.md"), `${line}\n`);
     assert.equal(reviewClear(root).ok, false, line);
   }
 });
 
 test("closed blocking findings and notes do not block", () => {
   const root = worktree();
-  mkdirSync(join(root, ".pi/task"), { recursive: true });
+  mkdirSync(join(root, ".pi-gui/bundled-plugins/lifecycle"), { recursive: true });
   writeFileSync(
-    join(root, ".pi/task/review-log.md"),
+    join(root, ".pi-gui/bundled-plugins/lifecycle/review-log.md"),
     "- [x] **BLOCKING**: fixed\n- [X] BLOCKING: fixed too\n- [ ] NOTE: mentions a blocking call in prose\n",
   );
   assert.equal(reviewClear(root).ok, true);
@@ -279,8 +282,11 @@ const prJson = (extra: string) => ({
 
 function clearReviewRoot(): string {
   const root = worktree();
-  mkdirSync(join(root, ".pi/task"), { recursive: true });
-  writeFileSync(join(root, ".pi/task/review-log.md"), "- [x] BLOCKING: done\n");
+  mkdirSync(join(root, ".pi-gui/bundled-plugins/lifecycle"), { recursive: true });
+  writeFileSync(
+    join(root, ".pi-gui/bundled-plugins/lifecycle/review-log.md"),
+    "- [x] BLOCKING: done\n",
+  );
   return root;
 }
 
@@ -339,7 +345,8 @@ test("any written plan passes the plan gate", () => {
 function manyScenarios(n: number): string {
   const body = Array.from(
     { length: n },
-    (_, i) => `#### Scenario: s${i}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- s${i}\`\n`,
+    (_, i) =>
+      `#### Scenario: s${i}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- s${i}\`\n`,
   ).join("\n");
   return `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${body}`;
 }
@@ -389,8 +396,11 @@ function gitTask() {
   gitIn(root, "commit", "-q", "-m", "a");
   gitIn(root, "push", "-q", "-u", "origin", "HEAD");
   keepOutOfGit(root);
-  mkdirSync(join(root, ".pi", "task"), { recursive: true });
-  writeFileSync(join(root, ".pi", "task", "review-log.md"), "- [x] BLOCKING: done\n");
+  mkdirSync(join(root, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
+  writeFileSync(
+    join(root, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"),
+    "- [x] BLOCKING: done\n",
+  );
   const pr = { draft: true };
   const runs: string[] = [];
   const exec: Exec = async (cmd, args, options) => {

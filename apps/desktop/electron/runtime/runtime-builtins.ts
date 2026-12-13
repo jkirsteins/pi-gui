@@ -1,4 +1,5 @@
 import { bundledClaudeBridge, type BuiltinExtension } from "@pi-gui/pi-sdk-driver";
+import { createGitForceGuardBuiltin } from "../extensions/git-force-guard";
 import { createLifecycleBuiltin } from "../extensions/lifecycle-builtin";
 import { createOrchestrationRuntimeExtension } from "../orchestration/orchestration-runtime";
 import { createScheduledTaskRuntimeExtension } from "../scheduled-tasks/scheduled-task-runtime";
@@ -56,6 +57,7 @@ export function buildRuntimeBuiltins(
       ...createLifecycleBuiltin(config.lifecycleRoot, config.bundledTools),
       name: LIFECYCLE_BUILTIN_NAME,
     },
+    createGitForceGuardBuiltin(),
     ...(config.claudeBridgeBundled ? [bundledClaudeBridge()] : []),
   ];
 }

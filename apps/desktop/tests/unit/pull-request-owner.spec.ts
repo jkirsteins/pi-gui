@@ -120,8 +120,8 @@ test("only task worktrees are tracked", async () => {
     git(primary, "worktree", "add", "-q", "-b", `pi/${tree.split("/").pop()}`, tree);
   const [plain, archived, active] = trees as [string, string, string];
   for (const folder of [primary, archived, active]) {
-    await mkdir(join(folder, ".pi", "task"), { recursive: true });
-    await writeFile(join(folder, ".pi", "task", "state.json"), "{}");
+    await mkdir(join(folder, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
+    await writeFile(join(folder, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "{}");
   }
   const units = await pullRequestUnits([
     { path: primary, hasUnarchivedThread: true },
@@ -352,8 +352,8 @@ async function taskRepo(): Promise<{ primary: string; worktree: string }> {
   git(primary, "commit", "-q", "--allow-empty", "-m", "init");
   const worktree = join(root, "task");
   git(primary, "worktree", "add", "-q", "-b", "pi/ship", worktree);
-  await mkdir(join(worktree, ".pi", "task"), { recursive: true });
-  await writeFile(join(worktree, ".pi", "task", "state.json"), "{}");
+  await mkdir(join(worktree, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
+  await writeFile(join(worktree, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "{}");
   return { primary, worktree };
 }
 

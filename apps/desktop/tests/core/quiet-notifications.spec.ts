@@ -177,9 +177,9 @@ async function makeTask(
   await run("git", ["commit", "-m", "Use OpenSpec"], { cwd: repo });
   const worktree = `${repo}-task`;
   await run("git", ["worktree", "add", "-b", "task", worktree], { cwd: repo });
-  await mkdir(join(worktree, ".pi", "task"), { recursive: true });
+  await mkdir(join(worktree, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
   await writeFile(
-    join(worktree, ".pi", "task", "state.json"),
+    join(worktree, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
     JSON.stringify({ stage, taskName, change: "quiet-task" }),
   );
   let bin: string | undefined;

@@ -68,7 +68,7 @@ A `create_child_thread` call whose brief header cannot be read, names an unknown
 
 ### Requirement: The worker record survives restarts and compaction
 
-The worker record SHALL be kept in `.pi/task/workers.json` in the task worktree, outside git, and SHALL be read from that file on every check, so it holds after the app restarts or the lead's context is compacted.
+The worker record SHALL be kept in the lifecycle's task folder in the task worktree, outside git, and SHALL be read from that file on every check, so it holds after the app restarts or the lead's context is compacted.
 
 #### Scenario: Record read back after a restart
 

@@ -46,3 +46,13 @@ The repository SHALL ignore the generated release launch folders under `apps/des
 - **WHEN** git checks `openspec/changes/release-runtime-view-declarations/proposal.md`, `apps/desktop/release-candidate/x` and `apps/desktop/release-notification-onboarding/x`
 - **THEN** the change file is not ignored, and both desktop release paths are ignored
 - **Verified by:** `! git check-ignore -q --no-index openspec/changes/release-runtime-view-declarations/proposal.md && git check-ignore -q --no-index apps/desktop/release-candidate/x && git check-ignore -q --no-index apps/desktop/release-notification-onboarding/x`
+
+### Requirement: The repository tracks no task files or accidental files
+
+This repository SHALL track no lifecycle task files, and none of these files added by accident: the gitignored `plans/` folder, `f1`, `video/public/captures/debug-fresh-app.png`, `video/public/captures/debug-pre-slash.png`, and the screenshots in `docs/pr-63/`.
+
+#### Scenario: None of these files is tracked
+
+- **WHEN** the tracked files under these paths and the lifecycle's old and new task folders are listed
+- **THEN** the list is empty
+- **Verified by:** `files=$(git ls-files -- .pi/task .pi-gui f1 plans docs/pr-63 video/public/captures/debug-fresh-app.png video/public/captures/debug-pre-slash.png) && test -z "$files"`

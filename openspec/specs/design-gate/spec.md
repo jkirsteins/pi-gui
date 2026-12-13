@@ -185,12 +185,12 @@ When the lead moves a task back to discuss or design while the task holds the fi
 
 ### Requirement: Each approval keeps a copy of the approved specs
 
-On each approval, the system SHALL save the change's specs to `.pi/task/approved/<change>/specs/`, replacing any earlier copy. The copy SHALL hold, as plain files, the texts of the spec files that the request showed; the design check, the request and the copy SHALL use one reading of the change. When a spec file changed after that reading, or the copy or the task state cannot be saved, the system SHALL keep the task in its stage, keep the earlier copy whole, and say why.
+On each approval, the system SHALL save the change's specs to an approved copy in the lifecycle's task folder, replacing any earlier copy. The copy SHALL hold, as plain files, the texts of the spec files that the request showed; the design check, the request and the copy SHALL use one reading of the change. When a spec file changed after that reading, or the copy or the task state cannot be saved, the system SHALL keep the task in its stage, keep the earlier copy whole, and say why.
 
 #### Scenario: A second approval replaces the copy
 
 - **WHEN** the user approves a design with the capabilities "greeting" and "farewell", the lead goes back to design with a reason, the designer deletes "farewell" and edits "greeting", and the user approves again
-- **THEN** after the first approval `.pi/task/approved/<change>/specs/` holds both spec files with the same text as the change
+- **THEN** after the first approval the approved copy holds both spec files with the same text as the change
 - **AND** after the second approval it holds only the edited "greeting" spec, with the same text as the change, and no "farewell" folder
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "each approval saves a copy of the approved specs and replaces the last one"`
 

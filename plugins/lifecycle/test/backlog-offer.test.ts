@@ -93,7 +93,7 @@ function load(cwd: string, answers: (string | undefined)[] = [], onCard?: () => 
 }
 
 function stateFile(wt: string): string {
-  return readFileSync(join(wt, ".pi", "task", "state.json"), "utf8");
+  return readFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "utf8");
 }
 
 function state(wt: string): TaskState {

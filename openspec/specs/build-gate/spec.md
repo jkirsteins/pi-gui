@@ -114,7 +114,7 @@ The system SHALL treat a closed or merged pull request as no pull request when c
 
 ### Requirement: Check runs are recorded on clean code
 
-The system SHALL record every scenario check that a gate or `amend_contract` runs in a check ledger, `.pi/task/checks.json` in the worktree. Each entry SHALL hold the command, its exit code and the tree hash of HEAD (`git rev-parse HEAD^{tree}`). A run SHALL be recorded only when the worktree is clean and HEAD's tree is the same both before and after the run.
+The system SHALL record every scenario check that a gate or `amend_contract` runs in a check ledger in the lifecycle's task folder. Each entry SHALL hold the command, its exit code and the tree hash of HEAD (`git rev-parse HEAD^{tree}`). A run SHALL be recorded only when the worktree is clean and HEAD's tree is the same both before and after the run.
 
 #### Scenario: Runs are recorded only on a clean worktree
 

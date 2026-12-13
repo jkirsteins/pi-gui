@@ -64,7 +64,7 @@ import {
   specFingerprint,
   type GateResult,
 } from "../src/gates.ts";
-import { editAllowed, isChangeSpec } from "../src/guard.ts";
+import { editAllowed, isChangeSpec, protectedTaskFile } from "../src/guard.ts";
 import {
   cardBody,
   PULL_REQUESTS_EVENT,
@@ -109,6 +109,7 @@ import {
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
   findCheckout,
+  TASK_FOLDER,
   planPath,
   readBase,
   readState,
@@ -899,14 +900,15 @@ function lifecycle(
     const role = assignment.kind === "role" ? assignment.role : undefined;
     if (editAllowed(stage, target, place.checkout.root, role, kind)) return;
     const rel = relative(place.checkout.root, target);
+    const file = protectedTaskFile(rel);
     return {
       block: true,
       reason:
-        rel === join(".pi", "task", "state.json")
+        file === "state.json"
           ? "The task state file changes only through the set_stage tool."
-          : rel === join(".pi", "task", "checks.json")
+          : file === "checks.json"
             ? "The check ledger is written only by the lifecycle plugin, when a gate runs scenario checks."
-            : rel === join(".pi", "task", "workers.json")
+            : file === "workers.json"
               ? "The worker record changes only through the lifecycle plugin, when a worker thread is created or can no longer be reached."
               : role === "lead"
                 ? "The lead edits no files. Start a designer to write the spec, or an implementer to change anything else, and send the work to it."
@@ -914,7 +916,7 @@ function lifecycle(
                   ? "The user approved this change's specs. They change only in the review stage, where the lead records the change with amend_contract, or back in design. Report the spec change to the lead."
                   : role === "designer"
                     ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
-                    : `Stage is ${stage}: only openspec/, backlog/ and .pi/task/ can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
+                    : `Stage is ${stage}: only openspec/, backlog/ and ${TASK_FOLDER} can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
 

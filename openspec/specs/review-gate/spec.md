@@ -8,7 +8,7 @@ Defines when review is finished and when a task is done, so review cannot loop w
 
 ### Requirement: Review is clear when no blocking finding is open
 
-The system SHALL keep review findings in `.pi/task/review-log.md`, one per line, and SHALL treat review as clear only when a review log exists and no line of the form `- [ ] BLOCKING` remains. Notes never block.
+The system SHALL keep review findings in the review log in the lifecycle's task folder, one per line, and SHALL treat review as clear only when a review log exists and no line of the form `- [ ] BLOCKING` remains. Notes never block.
 
 #### Scenario: Open blocking finding
 

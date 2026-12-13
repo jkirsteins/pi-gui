@@ -230,9 +230,9 @@ export async function makeLifecycleTaskWorktree(name: string, stage = "build"): 
   await runGit("git", ["commit", "-m", "Use OpenSpec"], { cwd: repo });
   const worktree = `${repo}-task`;
   await runGit("git", ["worktree", "add", "-b", `pi/${name}`, worktree], { cwd: repo });
-  await mkdir(join(worktree, ".pi", "task"), { recursive: true });
+  await mkdir(join(worktree, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
   await writeFile(
-    join(worktree, ".pi", "task", "state.json"),
+    join(worktree, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
     JSON.stringify({ stage, taskName: "Lag workload task", change: "lag-workload-task" }),
   );
   return worktree;
