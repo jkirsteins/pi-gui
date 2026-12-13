@@ -15,6 +15,7 @@ interface TitleRequest {
   readonly model: string;
   readonly system: string;
   readonly user: string;
+  readonly messages: { role: string; content: string }[];
 }
 
 interface TitleServer {
@@ -34,7 +35,9 @@ function contentText(content: unknown): string {
 }
 
 /** Records every chat request and answers with `answer(model id)`. */
-async function startTitleServer(answer: (model: string) => string | number): Promise<TitleServer> {
+type Reply = string | number | { readonly cutAfter: string } | { readonly toolCall: string };
+
+async function startTitleServer(answer: (model: string) => Reply): Promise<TitleServer> {
   const requests: TitleRequest[] = [];
   const server = createServer((request, response) => {
     let body = "";
@@ -55,6 +58,10 @@ async function startTitleServer(answer: (model: string) => string | number): Pro
         model: payload.model,
         system: textOf(["system", "developer"]),
         user: textOf(["user"]),
+        messages: payload.messages.map((message) => ({
+          role: message.role,
+          content: contentText(message.content),
+        })),
       });
       const reply = answer(payload.model);
       if (typeof reply === "number") {
@@ -72,6 +79,30 @@ async function startTitleServer(answer: (model: string) => string | number): Pro
             choices: [{ index: 0, delta, finish_reason: finishReason }],
           })}\n\n`,
         );
+      if (typeof reply === "object" && "cutAfter" in reply) {
+        chunk({ role: "assistant", content: reply.cutAfter }, null);
+        response.socket?.destroy();
+        return;
+      }
+      if (typeof reply === "object") {
+        chunk(
+          {
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: "call-1",
+                type: "function",
+                function: { name: reply.toolCall, arguments: "{}" },
+              },
+            ],
+          },
+          null,
+        );
+        chunk({}, "tool_calls");
+        response.end("data: [DONE]\n\n");
+        return;
+      }
       chunk({ role: "assistant", content: reply }, null);
       chunk({}, "stop");
       response.end("data: [DONE]\n\n");
@@ -141,7 +172,7 @@ function isProviderAuthEnvVar(key: string): boolean {
 
 async function withTitleEnvironment(
   credentialed: readonly string[],
-  answer: (model: string) => string | number,
+  answer: (model: string) => Reply,
   run: (context: {
     agentDir: string;
     server: TitleServer;
@@ -176,21 +207,28 @@ async function withTitleEnvironment(
 }
 
 const DRAFT = "add a refine button to src/app.ts";
+const SPACED_DRAFT = "  add a refine button to src/app.ts  ";
 
 await test("a refine request goes to the cheap model with the guidance from prompt-refine-prompt", async () => {
   await withTitleEnvironment(
     ["anthropic", "openai"],
     () => JSON.stringify({ prompt: "Goal: x", questions: [] }),
     async (context) => {
-      await refinePrompt(context.workspace, { draft: DRAFT }, { agentDir: context.agentDir });
+      const draft = SPACED_DRAFT;
+      await refinePrompt({ draft }, { agentDir: context.agentDir });
 
       assert.equal(context.server.requests.length, 1);
       const request = context.server.requests[0]!;
       assert.equal(request.model, "claude-haiku-5-5");
-      const system = request.system.replace(/\n\n<cwd>\n[\s\S]*\n<\/cwd>$/, "");
-      assert.equal(system, PROMPT_REFINE_SYSTEM_PROMPT);
-      assert.ok(request.user.includes(PROMPT_REFINE_INSTRUCTION));
-      assert.ok(request.user.includes(DRAFT));
+      assert.deepEqual(request.messages, [
+        { role: "system", content: PROMPT_REFINE_SYSTEM_PROMPT },
+        {
+          role: "user",
+          content: [PROMPT_REFINE_INSTRUCTION, "", "<user_message>", draft, "</user_message>"].join(
+            "\n",
+          ),
+        },
+      ]);
       for (const text of [
         "Keep the user's intent",
         "Do not add requirements",
@@ -217,11 +255,7 @@ await test("a fenced answer gives the refined prompt and the first 3 questions",
     () =>
       "```json\n" + JSON.stringify({ prompt: "Goal: add a Refine button.", questions }) + "\n```",
     async (context) => {
-      const result = await refinePrompt(
-        context.workspace,
-        { draft: DRAFT },
-        { agentDir: context.agentDir },
-      );
+      const result = await refinePrompt({ draft: DRAFT }, { agentDir: context.agentDir });
 
       assert.deepEqual(result, {
         ok: true,
@@ -233,25 +267,23 @@ await test("a fenced answer gives the refined prompt and the first 3 questions",
 });
 
 await test("an unusable answer is a failure", async () => {
-  const replies: (string | number)[] = [
+  const replies: Reply[] = [
     "Sure, here is a better prompt.",
     JSON.stringify({ questions: [] }),
     500,
+    { cutAfter: JSON.stringify({ prompt: "Goal: x", questions: [] }) },
+    { toolCall: "read" },
   ];
   let index = 0;
   await withTitleEnvironment(
     ["anthropic"],
     () => replies[index++]!,
     async (context) => {
-      for (let i = 0; i < 3; i += 1) {
-        const result = await refinePrompt(
-          context.workspace,
-          { draft: DRAFT },
-          { agentDir: context.agentDir },
-        );
+      for (let i = 0; i < replies.length; i += 1) {
+        const result = await refinePrompt({ draft: DRAFT }, { agentDir: context.agentDir });
         assert.deepEqual(result, { ok: false, reason: "failed" }, `reply ${i}`);
+        assert.equal(context.server.requests.length, i + 1, `requests after reply ${i}`);
       }
-      assert.equal(context.server.requests.length, 3);
     },
   );
 });
@@ -261,11 +293,7 @@ await test("no credentials is a no-model result without a request", async () => 
     [],
     () => "{}",
     async (context) => {
-      const result = await refinePrompt(
-        context.workspace,
-        { draft: DRAFT },
-        { agentDir: context.agentDir },
-      );
+      const result = await refinePrompt({ draft: DRAFT }, { agentDir: context.agentDir });
       assert.deepEqual(result, { ok: false, reason: "no-model" });
       assert.deepEqual(context.server.requests, []);
     },

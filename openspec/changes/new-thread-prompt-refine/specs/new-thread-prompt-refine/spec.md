@@ -6,16 +6,15 @@ A refine request SHALL go to the first model with credentials from the fallback 
 
 #### Scenario: A refine request goes to the cheap model with the guidance from the prompt file
 
-- **WHEN** a draft is refined while `anthropic/claude-haiku-5-5` and `openai/gpt-5.4-mini` both have credentials
+- **WHEN** a draft that starts and ends with spaces is refined while `anthropic/claude-haiku-5-5` and `openai/gpt-5.4-mini` both have credentials
 - **THEN** exactly one request is sent, and it goes to `claude-haiku-5-5`
-- **AND** its system prompt equals the system prompt exported by `prompt-refine-prompt`
-- **AND** its user message contains the instruction exported by `prompt-refine-prompt` and the draft
+- **AND** the request has exactly two messages, compared without any change: a system message equal to the system prompt exported by `prompt-refine-prompt`, with nothing added (no working folder), and one user message equal to the instruction exported by `prompt-refine-prompt`, a blank line, `<user_message>`, the draft exactly as given with its spaces, and `</user_message>`, one per line
 - **AND** the system prompt contains each of these texts: `Keep the user's intent`, `Do not add requirements`, `Keep every file name, path, identifier`, `Keep it short`, `Goal:`, `Done when:`, `Scope:`, `at most 3 questions`
 - **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/prompt-refiner.test.mts "a refine request goes to the cheap model with the guidance from prompt-refine-prompt"`
 
 ### Requirement: The model's answer becomes a refined prompt and at most 3 questions
 
-The refiner SHALL read the model's answer as JSON with a non-empty `prompt` text and an optional `questions` list, where each question has a `question` text and an `options` list of suggested answers. It SHALL accept the JSON inside a Markdown code fence. It SHALL keep at most the first 3 questions. An answer that is empty, is not such JSON, or has no `prompt` text, and a failed model request, SHALL produce a failure result and no refined prompt.
+The refiner SHALL send exactly one model request and SHALL read its answer as JSON with a non-empty `prompt` text and an optional `questions` list of `question` texts with `options`. It SHALL accept a Markdown code fence and keep at most the first 3 questions. An answer that is not such JSON, and a request that did not end normally (an error, a cut-off stream, a tool call), SHALL produce a failure and no refined prompt.
 
 #### Scenario: A fenced answer gives the refined prompt and the first 3 questions
 
@@ -26,8 +25,9 @@ The refiner SHALL read the model's answer as JSON with a non-empty `prompt` text
 
 #### Scenario: An unusable answer is a failure
 
-- **WHEN** a draft is refined three times, and the model answers first with plain prose, then with a JSON object that has no `prompt`, then with HTTP status 500
-- **THEN** each of the three results is a failure and carries no prompt
+- **WHEN** a draft is refined five times, and the model answers first with plain prose, then with a JSON object that has no `prompt`, then with HTTP status 500, then with a valid answer whose stream is cut off before its end, then with a tool call
+- **THEN** each of the five results is a failure and carries no prompt
+- **AND** each refine sent exactly one request
 - **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/prompt-refiner.test.mts "an unusable answer is a failure"`
 
 ### Requirement: The new-thread composer has a Refine button

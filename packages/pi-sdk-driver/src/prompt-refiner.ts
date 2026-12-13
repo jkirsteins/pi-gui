@@ -1,6 +1,5 @@
-import type { WorkspaceRef } from "@pi-gui/session-driver";
 import { PROMPT_REFINE_INSTRUCTION, PROMPT_REFINE_SYSTEM_PROMPT } from "./prompt-refine-prompt.js";
-import { runSmallModelPrompt } from "./small-model-session.js";
+import { completeWithFallbackModel } from "./small-model-session.js";
 
 export interface PromptRefineQuestion {
   readonly question: string;
@@ -19,12 +18,10 @@ const MAX_QUESTIONS = 3;
 
 /** Sends only the draft and the guidance to the first cheap model with credentials. */
 export async function refinePrompt(
-  workspace: WorkspaceRef,
-  options: { readonly draft: string; readonly signal?: AbortSignal },
+  options: { readonly draft: string },
   deps: { readonly agentDir: string },
 ): Promise<PromptRefineResult> {
-  const text = await runSmallModelPrompt(
-    workspace,
+  const completion = await completeWithFallbackModel(
     {
       systemPrompt: PROMPT_REFINE_SYSTEM_PROMPT,
       userPrompt: [
@@ -35,14 +32,16 @@ export async function refinePrompt(
         "</user_message>",
       ].join("\n"),
       skippedLabel: "Prompt refine",
-      ...(options.signal ? { signal: options.signal } : {}),
     },
     deps,
   );
-  if (text === null) {
+  if (completion.status === "no-model") {
     return { ok: false, reason: "no-model" };
   }
-  return parseRefineAnswer(text) ?? { ok: false, reason: "failed" };
+  if (completion.status === "failed") {
+    return { ok: false, reason: "failed" };
+  }
+  return parseRefineAnswer(completion.text) ?? { ok: false, reason: "failed" };
 }
 
 function stripFence(text: string): string {
