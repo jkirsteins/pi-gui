@@ -4,6 +4,7 @@ title: Lifecycle review blocks only against a review bar fixed at design time
 status: In Progress
 assignee: []
 created_date: '2026-12-13T18:31:43Z'
+updated_date: '2026-12-13T18:31:57Z'
 labels:
   - lifecycle
 dependencies: []
@@ -40,3 +41,9 @@ Related tasks: TASK-305 (parent epic), TASK-305.3 (implementer mutation check), 
 - [ ] #4 reviewer.md allows BLOCKING only for: a demonstrated defect, a precise code argument with trigger, invariant and consequence, a check missing a failure the bar covers, a security problem, or a named repository rule; everything else is a NOTE
 - [ ] #5 designer.md requires a blocking justification under these rules before accepting a finding, and lead.md uses the same blocking rules
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: review-bar-blocking-rules
+<!-- SECTION:NOTES:END -->
