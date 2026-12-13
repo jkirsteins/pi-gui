@@ -11,6 +11,7 @@ dependencies: []
 references:
   - https://github.com/jkirsteins/pi-gui/pull/85
   - apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx
+parent_task_id: TASK-281
 priority: medium
 type: bug
 ordinal: 372000

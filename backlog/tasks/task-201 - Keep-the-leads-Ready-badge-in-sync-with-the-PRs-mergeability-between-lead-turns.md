@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T09:03:11Z'
+updated_date: '2026-12-13T17:18:41Z'
 labels:
   - lifecycle
   - monitor
@@ -45,3 +46,16 @@ Related: TASK-120 (gh check blocks settle), TASK-121 (stale mergeReady after lea
 - [ ] #3 The merge card is not offered while the badge would be stale
 - [ ] #4 Every scenario in the OpenSpec change has a runnable check
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Merged into this task in the 2026-12-13 backlog trim (the merged tasks are archived; their full text follows so nothing is lost):
+
+### TASK-120: Do not block lead turn settle on the merge-ready gh check
+From the review of PR #18 (simplify-sidebar-thread-indicators). plugins/lifecycle/extensions/lifecycle.ts awaits `gh pr view` (30s timeout) in its agent_settled handler. pi awaits extension agent_settled handlers before publishing agent_settled, and pi-sdk-driver only marks the session idle on that event (packages/pi-sdk-driver/src/session-supervisor.ts). So a monitor-stage lead shows as running for as long as gh takes (about 1s, up to 30s on a hung network), and prompts sent meanwhile are deferred. Options: do not await the refresh (fire and forget, rename when it resolves), or use a much shorter timeout. Also drop the unneeded `"agent_settled" as never` cast; pi 1.8.0 types the event.
+
+Acceptance criteria of TASK-120:
+- [ ] #1 A lead turn in monitor goes idle without waiting for gh pr view to return
+- [ ] #2 The agent_settled handler is registered without a type cast
+<!-- SECTION:NOTES:END -->

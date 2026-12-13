@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:41:58Z'
+updated_date: '2026-12-13T17:16:43Z'
 labels:
   - mcp
   - desktop
@@ -55,3 +56,20 @@ Related: TASK-344 (add a server from just a name or URL; its flow should end in 
 - [ ] #6 The mcp-sign-in spec is updated to match, and the thread-card scenarios that no longer apply are removed or reworded
 - [ ] #7 End-to-end tests on the Electron app cover: add a server that needs sign-in and sign in from Settings; other open threads get no card and no blocked composer; the notification target
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Merged into this task in the 2026-12-13 backlog trim (the merged tasks are archived; their full text follows so nothing is lost):
+
+### TASK-135: MCP thread card: let slash and shell commands through the composer block
+From the review of PR #14 (mcp-inline-sign-in-card). The composer block (apps/desktop/electron/conversation/app-store-composer.ts:484, apps/desktop/src/features/conversation/hooks/use-session-composer.tsx:116/407) also refuses slash commands and `!` shell commands. While an MCP card is open, the person cannot run `/mcp`, `/compact`, `/login` or a shell command in that thread. This is probably stricter than intended. Consider blocking only prompts to the model and letting runtime, extension and shell commands through. Needs a spec change to the mcp-sign-in requirement "An open MCP card blocks the composer".
+
+### TASK-80: MCP error text in Settings never shows secrets from a stdio server's output
+Found while verifying change mcp-sign-in-ui (PR #6). Settings > MCP servers shows pi's own error text for a failed server, taken from `pi mcp list --json`. For a stdio server pi includes the server's stderr, so a server that prints its environment puts values such as API keys from `env` on screen (verified: `"error": "write EPIPE\nSECRETENV"`). The rest of the MCP settings deliberately never shows `env`, `headers` or `oauth` values. URL credentials in the same error text are redacted in PR #6; stdio output is not.
+
+Acceptance criteria of TASK-80:
+- [ ] #1 A failed stdio server whose stderr contains a value from its configured env does not show that value in Settings or send it to the renderer
+- [ ] #2 The error shown still says why the server failed
+- [ ] #3 A test covers a stdio server that prints an env value and then fails
+<!-- SECTION:NOTES:END -->

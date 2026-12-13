@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:36:28Z'
+updated_date: '2026-12-13T17:22:21Z'
 labels:
   - lifecycle
   - approval-card
@@ -58,3 +59,22 @@ Related: TASK-297 (re-approval card that shows why and what changed, Done), TASK
 - [ ] #7 In a client without rich rendering, the plugin's change text still reads correctly as plain markdown
 - [ ] #8 An end-to-end test on the Electron app checks a card with a changed step and an added step: no raw markers are visible, the changed words are marked as removed and added, and the source toggle shows the raw diff
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Merged into this task in the 2026-12-13 backlog trim (the merged tasks are archived; their full text follows so nothing is lost):
+
+### TASK-320: Re-approval card does not list changes to spec text outside requirements
+Follow-up from TASK-297 (change `rework-approval-delta`). The re-approval card's "Changes" tab compares the approved copy of the specs with the current specs per requirement and scenario only. An edit to text outside requirements, such as a capability's Purpose paragraph or other group text, is not listed. If only such text changed, the card says "No requirement or scenario changed since you approved it." That is true, but the spec did change, so the user may approve without seeing the edit. This was accepted as out of scope in TASK-297. Found by the designer of "Faster review fix rounds" (TASK-305.1). The comparison lives in plugins/lifecycle/src/design-changes.ts.
+
+Acceptance criteria of TASK-320:
+- [ ] #1 An edit to a capability's text outside requirements is listed on the re-approval card
+- [ ] #2 The card no longer says nothing changed when only such text changed
+
+### TASK-321: Two-pane Changes tab opens on the first change instead of the reason
+Review NOTE from TASK-297 (PR #74, change `rework-approval-delta`). The re-approval card's "Changes" tab has a first outline group "Why it changes" with the lead's reason. In the Two panes layout, the card initially selects the first requirement item (apps/desktop/src/features/extensions/tab-outline.tsx:142), which is the first changed requirement, so the reason is hidden until the user clicks it. The folded layout shows it at the top. Consider selecting or always showing the reason first in Two panes. The approved scenario did not specify the initial selection.
+
+Acceptance criteria of TASK-321:
+- [ ] #1 In the Two panes layout the re-approval reason is visible without a click when the Changes tab opens
+<!-- SECTION:NOTES:END -->

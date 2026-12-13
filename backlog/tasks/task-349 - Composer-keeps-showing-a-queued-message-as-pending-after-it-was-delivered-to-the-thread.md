@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:39:13Z'
+updated_date: '2026-12-13T17:20:51Z'
 labels:
   - desktop
   - bug
@@ -50,3 +51,24 @@ Related: TASK-299 (a queue edit can drop a message added at the same time), TASK
 - [ ] #4 The task archive card is not offered while the thread has a message that is truly still queued
 - [ ] #5 An end-to-end test on the Electron app queues a message (with an image) during a run and checks that the queued list is empty once the next turn starts with that message
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Merged into this task in the 2026-12-13 backlog trim (the merged tasks are archived; their full text follows so nothing is lost):
+
+### TASK-299: Thread message queue: a queue edit can drop a message added at the same time
+Found in the second review of PR #69 (TASK-290), finding 1 of "Fix round 2 at b1568a81" in that PR's .pi/task/review-log.md. Closed there by the user and moved here.
+
+The composer updates a thread's queued messages by replacing the whole list (`replaceQueuedMessages`). Workflow messages now always go onto the queue, also on idle threads (`deliverBackgroundInstruction(..., { alwaysQueue: true })` in apps/desktop/electron/conversation/app-store-composer.ts). If the user removes a queued message before main has seen the list that holds a new message, the user's list replaces it without the new message. Both calls report success and the message is lost.
+
+The reviewer reproduced this with the real composer and PiSdkDriver: the driver applied [old, notice], then [], and the notice reached neither the queue nor the transcript. Without the removal, the notice arrived. Scratch evidence: /tmp/pi-pr69-review.K3h8CN/round2/queue-edit.mjs.
+
+The same race already exists for running threads, so this is a general queue problem and not specific to workflows.
+
+Fix direction: queue changes that add without replacing entries the other writer has not seen, or user edits and background messages that wait for each other's acknowledgement.
+
+Acceptance criteria of TASK-299:
+- [ ] #1 A message queued in the background while the user removes another queued message in the same thread is neither lost nor sent twice
+- [ ] #2 A test reproduces the overlapping edit with the real composer and fails before the fix
+<!-- SECTION:NOTES:END -->

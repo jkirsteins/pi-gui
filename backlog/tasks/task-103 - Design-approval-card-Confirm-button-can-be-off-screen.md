@@ -8,6 +8,7 @@ labels:
   - lifecycle
   - desktop
 dependencies: []
+parent_task_id: TASK-305
 priority: high
 type: bug
 ordinal: 103000

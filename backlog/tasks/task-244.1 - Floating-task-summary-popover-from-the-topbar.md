@@ -1,10 +1,10 @@
 ---
 id: TASK-244.1
 title: Floating task summary popover from the topbar
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-08T13:32:11Z'
-updated_date: '2026-12-09T20:32:43Z'
+updated_date: '2026-12-13T17:14:28Z'
 labels:
   - desktop
   - ux
@@ -48,4 +48,6 @@ Decided by the user on 2026-12-09, during the UI/UX exploration for deterministi
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-09: TASK-283 was split. TASK-283 now covers primary-checkout runs only. The worktree run behaviour this card's ACTIONS section needs (runs in the thread's worktree, nesting under the thread, ending with the thread or worktree) is TASK-284. Build the ACTIONS section together with TASK-284.
+
+Done: shipped by OpenSpec change floating-task-summary (PR #70).
 <!-- SECTION:NOTES:END -->
