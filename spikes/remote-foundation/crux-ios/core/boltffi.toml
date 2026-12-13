@@ -1,0 +1,18 @@
+[package]
+name = "pi-remote-crux-spike"
+crate = "pi_remote_crux_spike"
+version = "0.1.0"
+license = "MIT"
+
+[targets.apple]
+output = "../apple/generated/SpikeCore"
+include_macos = false
+ios_architectures = []
+simulator_architectures = ["arm64"]
+
+[targets.apple.swift]
+module_name = "SpikeCore"
+
+[targets.apple.spm]
+package_name = "SpikeCore"
+layout = "ffi-only"

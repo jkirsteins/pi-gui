@@ -1,0 +1,28 @@
+[package]
+name = "pi-remote-crux-spike"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib", "staticlib"]
+
+[[bin]]
+name = "codegen"
+required-features = ["codegen"]
+
+[features]
+facet_typegen = ["crux_core/facet_typegen"]
+codegen = ["dep:anyhow", "facet_typegen"]
+
+[dependencies]
+boltffi = "=0.32.1"
+crux_core = "=0.20.0"
+facet = "=0.46.5"
+serde = { version = "1", features = ["derive"] }
+anyhow = { version = "1", optional = true }
+
+[dev-dependencies]
+crux_core = { version = "=0.20.0", features = ["testing"] }

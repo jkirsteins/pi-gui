@@ -28,6 +28,7 @@ tmp-sample-design.png
 !/apps/**/*.css
 !/packages/**/*.js
 !/packages/**/*.css
+!/spikes/**/*.js
 index.html
 !apps/**/index.html
 
@@ -37,3 +38,11 @@ index.html
 
 # Local verification evidence (verify-pi-gui runs, proof workspaces)
 /.artifacts/
+
+# Rust and remote spikes (generated output)
+/target/
+.wrangler/
+.dev.vars
+/spikes/remote-foundation/crux-ios/apple/generated/
+/spikes/remote-foundation/crux-ios/apple/*.xcodeproj/
+/spikes/remote-foundation/crux-ios/apple/SpikeApp/Info.plist
