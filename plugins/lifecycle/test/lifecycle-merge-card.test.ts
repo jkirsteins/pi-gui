@@ -70,7 +70,10 @@ async function setUp(
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
   writeState(wt, { stage, taskName: "ship it", ...state });
   if (options.reviewLog !== undefined)
-    writeFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"), options.reviewLog);
+    writeFileSync(
+      join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"),
+      options.reviewLog,
+    );
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
   writeFileSync(join(bin, "reply.json"), prJson(draft, options.checks));

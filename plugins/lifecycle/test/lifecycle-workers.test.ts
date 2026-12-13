@@ -217,20 +217,29 @@ test("a child thread without a brief is refused in a task worktree", async () =>
   const { wt } = taskWorktree();
   const lead = await threadIn(wt, "lead");
   assert.equal(await lead.created(IMPLEMENTER, "1"), undefined);
-  const before = readFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"), "utf8");
+  const before = readFileSync(
+    join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"),
+    "utf8",
+  );
   const plain = await lead.create("Look into the flaky test");
   assert.equal(plain.verdict?.block, true);
   assert.match(plain.verdict?.reason ?? "", /Role:/);
   for (const word of ["implementer", "reviewer", "babysitter"])
     assert.match(plain.verdict?.reason ?? "", new RegExp(word));
-  assert.equal(readFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"), "utf8"), before);
+  assert.equal(
+    readFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"), "utf8"),
+    before,
+  );
 });
 
 test("a child thread outside a task worktree is not checked", async () => {
   const { main } = taskWorktree();
   const seeded = { implementer: { sessionId: "sess-seed", threadId: "thr-seed", createdAt: "x" } };
   writeWorkers(main, seeded);
-  const seededFile = readFileSync(join(main, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"), "utf8");
+  const seededFile = readFileSync(
+    join(main, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"),
+    "utf8",
+  );
   const outside = await threadIn(main, "outside");
   const plain = await outside.create("Look into the flaky test");
   assert.equal(plain.verdict, undefined);
@@ -239,7 +248,10 @@ test("a child thread outside a task worktree is not checked", async () => {
   await call.answer({ childSessionId: "sess-out", childThreadId: "thr-out" });
   const bad = await outside.create("Role: wizard | Task: demo\nGo.");
   assert.equal(bad.verdict, undefined);
-  assert.equal(readFileSync(join(main, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"), "utf8"), seededFile);
+  assert.equal(
+    readFileSync(join(main, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json"), "utf8"),
+    seededFile,
+  );
   assert.deepEqual(readWorkers(main), seeded);
 });
 

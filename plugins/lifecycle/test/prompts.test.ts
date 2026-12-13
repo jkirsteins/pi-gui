@@ -346,7 +346,10 @@ test("the reviewer pins the reviewed commit and edits nothing but the review log
     reviewer,
     /^- [^\n]*headRefOid[^\n]*write the head commit SHA at the top of `\.pi-gui\/bundled-plugins\/lifecycle\/review-log\.md`[^\n]*review that commit only/m,
   );
-  assert.match(reviewer, /^- Edit no file except `\.pi-gui\/bundled-plugins\/lifecycle\/review-log\.md`\./m);
+  assert.match(
+    reviewer,
+    /^- Edit no file except `\.pi-gui\/bundled-plugins\/lifecycle\/review-log\.md`\./m,
+  );
 });
 
 test("the reviewer says whether each blocking reproduction was run or reasoned", () => {

@@ -249,7 +249,14 @@ test("a failed save of the approved copy keeps the task in design with its previ
     "openspec/changes/greeting/specs/greeting/spec.md",
     GREETING().replace("greet.", "greet warmly."),
   );
-  const stale = join(two.root, ".pi-gui", "bundled-plugins", "lifecycle", "approved-prev", "locked");
+  const stale = join(
+    two.root,
+    ".pi-gui",
+    "bundled-plugins",
+    "lifecycle",
+    "approved-prev",
+    "locked",
+  );
   mkdirSync(stale, { recursive: true });
   writeFileSync(join(stale, "f"), "x");
   chmodSync(stale, 0o500);
@@ -294,7 +301,16 @@ test("a locked file in the previous copy does not block the next approval", asyn
   const h = setup({ "openspec/changes/greeting/specs/farewell/spec.md": FAREWELL });
   await h.call("set_stage", { stage: "build" });
   const lockedNow = copy(h.root, "farewell");
-  const lockedLater = join(h.root, ".pi-gui", "bundled-plugins", "lifecycle", "approved-prev", "greeting", "specs", "farewell");
+  const lockedLater = join(
+    h.root,
+    ".pi-gui",
+    "bundled-plugins",
+    "lifecycle",
+    "approved-prev",
+    "greeting",
+    "specs",
+    "farewell",
+  );
   chmodSync(lockedNow, 0o500);
   try {
     await h.call("set_stage", { stage: "design", reason: "Reword greeting" });

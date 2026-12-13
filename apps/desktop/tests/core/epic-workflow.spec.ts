@@ -317,7 +317,9 @@ function leadPath(state: DesktopAppState, taskId: string): string {
 
 async function finishLead(setupState: Setup, taskId: string, outcome?: "closed" | "completed") {
   const state = await getDesktopState(setupState.window);
-  await mkdir(join(leadPath(state, taskId), ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
+  await mkdir(join(leadPath(state, taskId), ".pi-gui", "bundled-plugins", "lifecycle"), {
+    recursive: true,
+  });
   await writeFile(
     join(leadPath(state, taskId), ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
     JSON.stringify({ stage: "done", ...(outcome ? { outcome } : {}) }),
@@ -403,7 +405,11 @@ test("leads start in their own worktrees and nest under the workflow", async () 
     expect(await git(path, "rev-parse", "HEAD")).toBe(s.originHead);
     expect(await git(s.project, "rev-parse", "HEAD")).not.toBe(s.originHead);
     await expect
-      .poll(async () => readFile(join(path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "utf8").catch(() => ""))
+      .poll(async () =>
+        readFile(join(path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "utf8").catch(
+          () => "",
+        ),
+      )
       .toContain('"stage": "discuss"');
     const lead = leadOf(state, "TASK-1.2")!;
     await expandWorkflow(s.window);

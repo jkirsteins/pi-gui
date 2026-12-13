@@ -18,7 +18,10 @@ test("before approval, code inside the worktree cannot be edited", () => {
 test("before approval, the spec, backlog and task state can be edited", () => {
   assert.equal(editAllowed("design", "/repo/wt/openspec/changes/x/proposal.md", root), true);
   assert.equal(editAllowed("design", "/repo/wt/backlog/tasks/task-1.md", root), true);
-  assert.equal(editAllowed("discuss", "/repo/wt/.pi-gui/bundled-plugins/lifecycle/notes.md", root), true);
+  assert.equal(
+    editAllowed("discuss", "/repo/wt/.pi-gui/bundled-plugins/lifecycle/notes.md", root),
+    true,
+  );
 });
 
 test("a folder that merely starts with an allowed name is not allowed", () => {
@@ -47,9 +50,16 @@ test("from build onwards everything can be edited", () => {
 
 test("the task state file can never be edited directly, at any stage", () => {
   for (const stage of ["discuss", "design", "build", "review", "done"] as const) {
-    assert.equal(editAllowed(stage, "/repo/wt/.pi-gui/bundled-plugins/lifecycle/state.json", root), false, stage);
+    assert.equal(
+      editAllowed(stage, "/repo/wt/.pi-gui/bundled-plugins/lifecycle/state.json", root),
+      false,
+      stage,
+    );
   }
-  assert.equal(editAllowed("design", "/repo/wt/.pi-gui/bundled-plugins/lifecycle/review-log.md", root), true);
+  assert.equal(
+    editAllowed("design", "/repo/wt/.pi-gui/bundled-plugins/lifecycle/review-log.md", root),
+    true,
+  );
 });
 
 test("the lead cannot edit any file at any stage, inside or outside the worktree", () => {
@@ -82,7 +92,12 @@ test("the designer can edit only openspec/ in the worktree, at every stage", () 
       stage,
     );
     assert.equal(
-      editAllowed(stage, "/repo/wt/.pi-gui/bundled-plugins/lifecycle/review-log.md", root, "designer"),
+      editAllowed(
+        stage,
+        "/repo/wt/.pi-gui/bundled-plugins/lifecycle/review-log.md",
+        root,
+        "designer",
+      ),
       false,
       stage,
     );
@@ -110,7 +125,11 @@ test("other roles and threads without a role keep the stage rules", () => {
 
 test("the worker record can never be edited directly, at any stage", () => {
   for (const stage of ["discuss", "design", "build", "review", "done"] as const) {
-    assert.equal(editAllowed(stage, "/repo/wt/.pi-gui/bundled-plugins/lifecycle/workers.json", root), false, stage);
+    assert.equal(
+      editAllowed(stage, "/repo/wt/.pi-gui/bundled-plugins/lifecycle/workers.json", root),
+      false,
+      stage,
+    );
   }
 });
 
