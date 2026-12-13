@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T13:05:35Z'
+updated_date: '2026-12-13T18:32:03Z'
 labels:
   - lifecycle
 dependencies: []
@@ -35,3 +36,15 @@ Related: TASK-105 (reviewer.md blocking criteria for weak checks).
 - [ ] #2 The implementer's report and PR description list the mutation and the failing assertion per scenario
 - [ ] #3 No mutation is left in a commit
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-13T18:32:03Z
+
+---
+
+2026-12-13: the line "reviewer.md keeps its own mutation checks" is replaced by TASK-305.15. A reviewer mutation blocks only when it shows a check missing a failure the approved review bar covers. Otherwise it is a NOTE.
+
+---
+<!-- COMMENTS:END -->
