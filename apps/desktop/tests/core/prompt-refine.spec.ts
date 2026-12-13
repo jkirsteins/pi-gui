@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   getDesktopState,
@@ -30,12 +30,16 @@ const refineAnswer = (questions: readonly { question: string; options: string[] 
 /** A desktop whose cheap model (`anthropic/claude-haiku-5-5`) is a scripted local server. */
 async function launchRefineDesktop(options: {
   readonly credentials: boolean;
+  readonly secondWorkspace?: boolean;
   readonly reply: () => ScriptedReply | Promise<ScriptedReply>;
 }) {
   const server = await startScriptedOpenAiServer(options.reply);
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeGitWorkspace("prompt-refine-workspace");
+  const secondPath = options.secondWorkspace
+    ? await makeGitWorkspace("prompt-refine-workspace-b")
+    : undefined;
   await seedAgentDir(agentDir, { withOpenAiAuth: false });
   const writeAuth = (credentials: boolean) =>
     writeFile(join(agentDir, "auth.json"), JSON.stringify(credentials ? ANTHROPIC_AUTH : {}));
@@ -54,7 +58,7 @@ async function launchRefineDesktop(options: {
   );
   const harness = await launchDesktop(userDataDir, {
     agentDir,
-    initialWorkspaces: [workspacePath],
+    initialWorkspaces: secondPath ? [workspacePath, secondPath] : [workspacePath],
     scrubProviderEnv: true,
     testMode: "background",
   });
@@ -65,6 +69,7 @@ async function launchRefineDesktop(options: {
     server,
     window,
     writeAuth,
+    projects: [workspacePath, secondPath].map((path) => (path ? basename(path) : "")),
     close: async () => {
       await harness.close();
       await server.close();
@@ -249,6 +254,101 @@ test("the draft reaches the model as typed", async () => {
           message.content.includes("<user_message>\n  add a refine button  \n</user_message>"),
       ),
     ).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
+test("a refine result from another project is dropped", async () => {
+  test.setTimeout(90_000);
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { window, projects, close } = await launchRefineDesktop({
+    credentials: true,
+    secondWorkspace: true,
+    reply: async () => {
+      await held;
+      return {
+        text: refineAnswer([
+          { question: "Where should the button go?", options: ["Footer", "Toolbar"] },
+        ]),
+      };
+    },
+  });
+
+  try {
+    const picker = window.getByTestId("new-thread-project-picker");
+    const choose = async (name: string) => {
+      await picker.click();
+      await window
+        .getByRole("menu", { name: "Project" })
+        .getByRole("menuitemradio", { name, exact: true })
+        .click();
+      await expect(picker).toHaveText(name);
+    };
+    const composer = composerOf(window);
+    const first = await picker.innerText();
+    const second = projects.find((name) => name !== first) ?? "";
+    await composer.fill(DRAFT);
+    await refineButton(window).click();
+    await expect(refineButton(window)).toHaveAttribute("aria-busy", "true");
+
+    await choose(second);
+    await composer.fill("project b draft");
+    release();
+    await choose(first);
+    await expect(refineButton(window)).toBeEnabled();
+    await expect(refineButton(window)).not.toHaveAttribute("aria-busy", "true");
+
+    await expect(composer).toHaveValue("project b draft");
+    await expect(cards(window)).toHaveCount(0);
+    await expect(undoButton(window)).toHaveCount(0);
+  } finally {
+    release();
+    await close();
+  }
+});
+
+test("a new refine run shows an empty typed answer", async () => {
+  test.setTimeout(90_000);
+  let calls = 0;
+  const { window, close } = await launchRefineDesktop({
+    credentials: true,
+    reply: () => {
+      calls += 1;
+      return {
+        text:
+          calls === 1
+            ? refineAnswer([
+                {
+                  question: "Where should the button go?",
+                  options: ["Composer footer", "Toolbar"],
+                },
+              ])
+            : JSON.stringify({
+                prompt: "Goal: second.",
+                questions: [{ question: "Any shortcut?", options: ["Yes", "No"] }],
+              }),
+      };
+    },
+  });
+
+  try {
+    const composer = composerOf(window);
+    await composer.fill(DRAFT);
+    await refineButton(window).click();
+    await expect(cards(window).locator(".question-card__title")).toHaveText(
+      "Where should the button go?",
+    );
+    await cards(window).getByLabel("Your answer").fill("The button label");
+
+    await refineButton(window).click();
+    await expect(composer).toHaveValue("Goal: second.");
+    await expect(cards(window).locator(".question-card__title")).toHaveText("Any shortcut?");
+    await expect(cards(window).getByLabel("Your answer")).toHaveValue("");
+    await expect(cards(window).getByRole("button", { name: "Use answer" })).toBeDisabled();
   } finally {
     await close();
   }

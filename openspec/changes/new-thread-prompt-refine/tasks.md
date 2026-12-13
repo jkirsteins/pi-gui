@@ -59,7 +59,7 @@ Contract change: two scenarios are reworded, and the requirement "The model's an
   - `use-prompt-refine.ts`: `run: () => api.refinePrompt(original)`.
   - Regression test in `apps/desktop/tests/core/prompt-refine.spec.ts`, named "the draft reaches the model as typed": fill `"  add a refine button  "`, press "Refine prompt", wait for the composer to hold `REFINED`, then assert that `server.requests[0]` has a user message whose content contains `"<user_message>\n  add a refine button  \n</user_message>"`. It fails before the fix because main trims the draft.
 
-- [ ] R1.3 (findings 3, 6) Drop stale refine results, and give every refine run its own card key. In `apps/desktop/src/features/threads/hooks/use-prompt-refine.ts`:
+- [x] R1.3 (findings 3, 6) Drop stale refine results, and give every refine run its own card key. In `apps/desktop/src/features/threads/hooks/use-prompt-refine.ts`:
   - Add `readonly run: number` to `RefineState` (`IDLE.run = 0`), and `const runRef = useRef(0)`.
   - `const reset = useCallback(() => { runRef.current += 1; setState(IDLE); }, [])`. Add `useEffect(() => { reset(); }, [workspaceId, reset])`, so a project change drops the undo state, the cards and any refine still running. The controller keeps calling `reset` from `resetSurface` and after a successful `startThread`.
   - In `refine()`, take `const run = ++runRef.current` before `runAction`. In `.then`, after the `skipped` return, add: `if (runRef.current !== run) { if (outcome.kind !== "succeeded" || !outcome.value.ok) dismissAction(key); return; }`. On success, set state to `{ run, undoDraft: original, questions: result.questions, questionIndex: 0, answered: 0 }`.
