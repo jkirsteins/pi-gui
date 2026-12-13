@@ -1,10 +1,10 @@
 ---
 id: TASK-305.15
 title: Lifecycle review blocks only against a review bar fixed at design time
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T18:31:43Z'
-updated_date: '2026-12-13T18:31:57Z'
+updated_date: '2026-12-13T19:22:27Z'
 labels:
   - lifecycle
 dependencies: []
@@ -47,3 +47,9 @@ Related tasks: TASK-305 (parent epic), TASK-305.3 (implementer mutation check), 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: review-bar-blocking-rules
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #124: https://github.com/jkirsteins/pi-gui/pull/124
+<!-- SECTION:FINAL_SUMMARY:END -->
