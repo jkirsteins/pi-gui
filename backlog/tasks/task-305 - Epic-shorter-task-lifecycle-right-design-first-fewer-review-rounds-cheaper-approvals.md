@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T13:05:04Z'
+updated_date: '2026-12-13T18:32:01Z'
 labels:
   - lifecycle
 dependencies: []
@@ -40,3 +41,15 @@ The lifecycle plugin runs in many repositories. Every subtask must stay generic 
 - [ ] #1 Every subtask is merged or explicitly dropped
 - [ ] #2 A re-run of a task like Recap on merge and archive cards shows fewer review rounds and less user waiting than PR #73
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-13T18:32:01Z
+
+---
+
+2026-12-13: the goal line "all findings stay blocking" is replaced by TASK-305.15. Findings block only against a review bar the user approves at design time. Everything else becomes a NOTE and a backlog task.
+
+---
+<!-- COMMENTS:END -->
