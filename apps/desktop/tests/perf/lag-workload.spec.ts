@@ -60,6 +60,10 @@ const SIZES: Record<"full" | "smoke", WorkloadSize> = {
   },
 };
 const CHUNK_INTERVAL_MS = 15;
+const WRITE_FILES_ARGS = {
+  command:
+    "mkdir -p workload-output && for i in 1 2 3 4 5; do echo $i > workload-output/file-$i.txt; done",
+};
 
 const sizeName = process.env.PI_GUI_LAG_WORKLOAD_SIZE === "smoke" ? "smoke" : "full";
 const size = SIZES[sizeName];
@@ -107,6 +111,38 @@ async function showAllThreads(window: Page, atLeast: number): Promise<void> {
   }
 }
 
+interface SavedPart {
+  readonly type?: string;
+  readonly thinking?: string;
+  readonly name?: string;
+  readonly arguments?: unknown;
+}
+
+/** The content parts of every assistant message pi saved in the session files under `sessionsDir`. */
+async function savedAssistantParts(sessionsDir: string): Promise<SavedPart[]> {
+  const files = (await readdir(sessionsDir, { recursive: true })).filter((name) =>
+    name.endsWith(".jsonl"),
+  );
+  const parts: SavedPart[] = [];
+  for (const file of files) {
+    for (const line of (await readFile(join(sessionsDir, file), "utf8")).split("\n")) {
+      if (!line.trim()) continue;
+      const entry = JSON.parse(line) as {
+        type?: string;
+        message?: { role?: string; content?: SavedPart[] | string };
+      };
+      if (
+        entry.type === "message" &&
+        entry.message?.role === "assistant" &&
+        Array.isArray(entry.message.content)
+      ) {
+        parts.push(...entry.message.content);
+      }
+    }
+  }
+  return parts;
+}
+
 async function sidebarRowCount(window: Page): Promise<number> {
   return window.locator(".session-row__select").count();
 }
@@ -141,10 +177,7 @@ test("a lag workload run", async () => {
         return {
           tool: "bash",
           argumentChunkSize: 1,
-          args: {
-            command:
-              "mkdir -p workload-output && for i in 1 2 3 4 5; do echo $i > workload-output/file-$i.txt; done",
-          },
+          args: WRITE_FILES_ARGS,
         };
       }
       await streamsMayStart;
@@ -313,6 +346,10 @@ test("a lag workload run", async () => {
     const requests = server.requests.length;
     const chunks = server.streamedChunkCount();
     const reasoningChunks = server.streamedReasoningChunkCount();
+    const reasoningText = Array.from(
+      { length: size.reasoningChunks },
+      (_, index) => `thought${index} `,
+    ).join("");
     const toolArgumentChunks = server.streamedToolArgumentChunkCount();
     const lifecycleToolSeen = server.requests.some((request) =>
       request.toolNames.includes("check_gate"),
@@ -371,6 +408,21 @@ test("a lag workload run", async () => {
     expect(chunks).toBeGreaterThanOrEqual(size.streamingThreads * size.streamChunks);
     expect(reasoningChunks).toBeGreaterThanOrEqual(size.streamingThreads * size.reasoningChunks);
     expect(toolArgumentChunks).toBeGreaterThanOrEqual(100);
+    const savedParts = await savedAssistantParts(join(userDataDir, "agent", "sessions"));
+    expect(
+      savedParts.filter((part) => part.type === "thinking" && part.thinking === reasoningText)
+        .length,
+      "saved replies with all reasoning chunks as thinking",
+    ).toBe(size.streamingThreads);
+    expect(
+      savedParts.some(
+        (part) =>
+          part.type === "toolCall" &&
+          part.name === "bash" &&
+          JSON.stringify(part.arguments) === JSON.stringify(WRITE_FILES_ARGS),
+      ),
+      "the saved file-writing tool call has the streamed arguments",
+    ).toBe(true);
     const records = (await readFile(join(outDir, recordingName ?? ""), "utf8"))
       .trim()
       .split("\n")

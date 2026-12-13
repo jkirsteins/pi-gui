@@ -28,11 +28,11 @@ All spikes ran on this machine (10 cores, macOS, Node 26.4.0) at commit 8ed0a94f
 - The smoke workload run through `test:e2e:runner` (it builds the app first) took 30 to 34 s per run, the spec itself 11 to 13 s.
 - Main's lag probe counts each driver event twice: `app-store.ts` wraps both `applyTimelineEvent` and `applySessionEventState` in `timed(\`session-event:${event.type}\`, ...)`. Counts below are section calls.
 
-| Smoke run                                          | Reasoning + tool-argument chunks | `sessionUpdated` | `assistantDelta` | Difference | Difference per chunk |
-| -------------------------------------------------- | -------------------------------- | ---------------- | ---------------- | ---------- | -------------------- |
-| Today's workload, today's driver                   | 0                                | 576              | 402              | 174        | -                    |
-| With the new chunks, today's driver                | 1200 + 108                       | 3200             | 402              | 2798       | 2.14                 |
-| With the new chunks, the decided fix (3 runs)      | 1200 + 108                       | 550              | 402              | 148        | 0.113                |
+| Smoke run                                     | Reasoning + tool-argument chunks | `sessionUpdated` | `assistantDelta` | Difference | Difference per chunk |
+| --------------------------------------------- | -------------------------------- | ---------------- | ---------------- | ---------- | -------------------- |
+| Today's workload, today's driver              | 0                                | 576              | 402              | 174        | -                    |
+| With the new chunks, today's driver           | 1200 + 108                       | 3200             | 402              | 2798       | 2.14                 |
+| With the new chunks, the decided fix (3 runs) | 1200 + 108                       | 550              | 402              | 148        | 0.113                |
 
 - The 148 left are run boundaries (agent and turn starts, message ends, tool events, settles) of every thread in the run. They were the same in all 3 runs.
 - The workload spike: 600 reasoning chunks per streaming thread, sent with no delay before the text chunks, and the bash call of `WORKLOAD STREAM 1` with its arguments in 1-character chunks (108 chunks).
@@ -75,6 +75,7 @@ In `apps/desktop/tests/perf/lag-workload.spec.ts`:
 - `WorkloadSize` gets `reasoningChunks`: 1000 for full, 600 for smoke. The `stream` reply of every `WORKLOAD STREAM` thread gets `reasoning: Array.from({ length: size.reasoningChunks }, (_, index) => \`thought${index} \`)`.
 - The bash reply of `WORKLOAD STREAM 1` gets `argumentChunkSize: 1`. Its arguments are 108 characters, so it sends 108 chunks.
 - Before `rig.close()`, read both new counters next to `chunks`.
+- After `rig.close()`, read the session files pi saved under `<userDataDir>/agent/sessions`. Check that they hold one thinking part per streaming thread with the full reasoning text, and the bash tool call with the streamed arguments. The server counters count writes only. The saved parts prove that pi parsed those writes into thinking deltas and tool-call argument deltas (review fix round 1).
 - Add `session-event:sessionUpdated` to the list of main sections that must exist. Without it, a recording with no main summary would give a ratio of 0 and pass.
 - Assert `reasoningChunks >= size.streamingThreads * size.reasoningChunks` and `toolArgumentChunks >= 100`.
 - Sum `calls` of `session-event:sessionUpdated` and of `session-event:assistantDelta` over all main summaries. Assert `(sessionUpdated - assistantDelta) / (reasoningChunks + toolArgumentChunks) <= 0.2`, with a message that prints the four numbers.
@@ -85,8 +86,9 @@ In `apps/desktop/tests/perf/lag-workload.spec.ts`:
 
 The checks prove:
 
-- The driver sends no `sessionUpdated` for thinking and tool-call argument deltas, in a real Electron app with a real pi agent loop, a real runtime process and pi-ai parsing a real SSE stream (the workload check).
-- The scripted model streams reasoning chunks and tool-call argument chunks in the smoke workload (the workload check).
+- The driver sends no `sessionUpdated` for any thinking delta or tool-call argument delta. The deltas are every character of a real thinking text and of a real JSON argument string, including the closing `}` (the driver test).
+- In a real Electron app with a real pi agent loop, a real runtime process and pi-ai parsing a real SSE stream, main gets at most 0.2 `sessionUpdated` per reasoning or tool-call argument chunk (the workload check). This is the budget of TASK-281.2. The workload check does not prove zero: a stray event every few chunks stays under the budget. The driver test proves zero.
+- Pi received the workload's reasoning chunks and tool-call argument chunks: the session files it saved hold the full reasoning text as thinking parts and the parsed tool-call arguments (the workload check).
 - The last `sessionUpdated` before `runCompleted` carries the preview from the last text delta, and `runCompleted` carries it too (the driver test).
 
 The checks leave out (accepted risks):

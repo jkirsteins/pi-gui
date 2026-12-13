@@ -19,3 +19,37 @@
 - [x] 3.2 Run the `Verified by` command of "A smoke run streams reasoning chunks and tool-call argument chunks". It is the same command as the other workload scenario and also covers the existing scenario "A smoke run completes every phase with data from both processes". See it pass.
 - [x] 3.3 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-workload.spec.ts` and see every test pass.
 - [x] 3.4 Run `pnpm --dir apps/desktop run typecheck` and `pnpm check`, fix what fails, commit and push.
+
+## Review fix round 1
+
+Both findings are accepted under rule 3 (a check misses a failure the review bar covers, shown by running the check against that failure). No product code changes. Only the two tests change.
+
+Contract change: the scenario "A smoke run streams reasoning chunks and tool-call argument chunks" in `specs/lag-workload/spec.md` gets two new AND lines. Pi's saved session files must hold the reasoning text as thinking parts and the streamed tool-call arguments. Its `Verified by` command does not change. The `## Review bar` in `design.md` is reworded: the driver test proves zero `sessionUpdated` per delta, and the workload check proves the 0.2 budget and that pi parsed the chunks. The `design.md` section "Lag workload" gets one bullet about the saved session files. No scenario is added or removed. The driver scenario's text and command do not change. Commit these edits to `specs/lag-workload/spec.md`, `design.md` and this file together with R1.1.
+
+The diff `/tmp/task-281-2-review-fix-1.diff` holds the exact code of R1.1 and R1.2. The designer ran it in a clone at 59cf5098. `git apply --check` passes on this worktree. Apply it with `git apply /tmp/task-281-2-review-fix-1.diff`. If that file is missing, write the code below by hand.
+
+- [x] R1.1 Finding 1 (`lag-workload.spec.ts:402`): the driver test sends only `delta: "x"`, so a driver that sends `sessionUpdated` for a `toolcall_delta` of `"}"` passes both checks. Accepted, rule 3. Reproduced: with that mutation, the current driver check exits 0. Fix: in `packages/pi-sdk-driver/test/session-update-events.test.mts`, in the test "the last session update before runCompleted carries the latest state", stream every character of a real thinking text and of a real JSON argument string. Keep the test name.
+  - At the top of the file add `const THINKING_TEXT = 'I should greet the user first.\nThen run {"cmd":1}.';` (50 characters), `const TOOL_ARGUMENTS = { command: "echo hello world" };` and `const TOOL_ARGUMENTS_JSON = JSON.stringify(TOOL_ARGUMENTS);` (30 characters). The test starts with `assert.equal(THINKING_TEXT.length, 50)` and `assert.equal(TOOL_ARGUMENTS_JSON.length, 30)`.
+  - Add the helpers `update(content, assistantMessageEvent)` (calls `map` with `{ type: "message_update", message: { role: "assistant", content }, assistantMessageEvent }`), `text(value)`, `thinking(value)` and `toolCall(args)` (`{ type: "toolCall", id: "c1", name: "bash", arguments: args }`).
+  - Thinking deltas: for each index `i` of `THINKING_TEXT`, call `update([text("Hello"), thinking(THINKING_TEXT.slice(0, i + 1))], { type: "thinking_delta", contentIndex: 1, delta: THINKING_TEXT[i] })`.
+  - The " world" text delta has the content `[text("Hello world"), thinking(THINKING_TEXT)]`.
+  - Tool-call argument deltas: for each index `i` of `TOOL_ARGUMENTS_JSON`, call `update([text("Hello world"), thinking(THINKING_TEXT), toolCall(last ? TOOL_ARGUMENTS : {})], { type: "toolcall_delta", contentIndex: 2, delta: TOOL_ARGUMENTS_JSON[i] })`, where `last` is true for the last index. The last delta is `"}"`.
+  - Collect the events of all 80 deltas in one array `deltaEvents` and assert `assert.deepEqual(deltaEvents.map((e) => e.type), [])`. The final message content is `[text("Hello world"), thinking(THINKING_TEXT), toolCall(TOOL_ARGUMENTS)]`. All the other steps and assertions stay as they are.
+  - Proof (designer's clone): with the `"}"` mutation the new test fails. On the PR code it passes. On the driver before the fix (commit 38802ead) it fails.
+  - Run the driver scenario's `Verified by` command and see it pass.
+- [x] R1.2 Finding 2 (`lag-workload.spec.ts:372`): the server counters count writes, not what pi parsed. When the fixture sends reasoning under a key pi ignores, the workload still passes. Accepted, rule 3. Fix: in `apps/desktop/tests/perf/lag-workload.spec.ts`, check the session files pi saved.
+  - Add the module constant `WRITE_FILES_ARGS = { command: "mkdir -p workload-output && for i in 1 2 3 4 5; do echo $i > workload-output/file-$i.txt; done" }` after `CHUNK_INTERVAL_MS`. Use it as `args` of the `WORKLOAD STREAM 1` bash reply.
+  - Add `interface SavedPart { readonly type?: string; readonly thinking?: string; readonly name?: string; readonly arguments?: unknown }` and `async function savedAssistantParts(sessionsDir: string): Promise<SavedPart[]>` before `sidebarRowCount`. It lists `readdir(sessionsDir, { recursive: true })`, keeps names that end in `.jsonl`, and parses each non-empty line. When an entry has `type === "message"`, `message.role === "assistant"` and an array `message.content`, it adds the content parts to the result.
+  - Next to `reasoningChunks`, compute `reasoningText = Array.from({ length: size.reasoningChunks }, (_, index) => \`thought${index} \`).join("")`.
+  - After `expect(toolArgumentChunks).toBeGreaterThanOrEqual(100);`, add these checks. The rig is closed by then, so pi has written its files:
+    - `const savedParts = await savedAssistantParts(join(userDataDir, "agent", "sessions"));`
+    - `expect(savedParts.filter((part) => part.type === "thinking" && part.thinking === reasoningText).length, "saved replies with all reasoning chunks as thinking").toBe(size.streamingThreads);`
+    - `expect(savedParts.some((part) => part.type === "toolCall" && part.name === "bash" && JSON.stringify(part.arguments) === JSON.stringify(WRITE_FILES_ARGS)), "the saved file-writing tool call has the streamed arguments").toBe(true);`
+  - Proof (designer's clone, smoke size):
+    - With the PR code, the run passes (2 runs).
+    - With `reasoning_content` renamed to `ignored_reasoning_field` in `scripted-openai-server.ts`, it fails: "saved replies with all reasoning chunks as thinking", expected 2, received 0.
+    - With the argument slices sent as `ignored_arguments`, it fails: "the saved file-writing tool call has the streamed arguments".
+  - Run the workload `Verified by` command and see it pass. Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-workload.spec.ts` and see it pass. Its test "the workload uses no main-process test hooks" must stay green: the new code only reads files.
+- [x] R1.3 Run `pnpm exec prettier --check` and `pnpm exec eslint` on both test files, and `pnpm --dir apps/desktop run typecheck`. Fix what fails. Commit and push.
+
+Note, not a finding: the reviewer's `"}"` mutation still passes the workload check after this round. One stray event per run is far under the 0.2 budget of TASK-281.2. The reworded review bar says so: the driver test proves zero, and the workload proves the budget.
