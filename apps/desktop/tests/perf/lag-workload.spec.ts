@@ -31,6 +31,7 @@ interface WorkloadSize {
   readonly longThreadMessages: number;
   readonly streamingThreads: number;
   readonly streamChunks: number;
+  readonly reasoningChunks: number;
   readonly switches: number;
   readonly lifecycleTurns: number;
   readonly typedCharacters: number;
@@ -42,6 +43,7 @@ const SIZES: Record<"full" | "smoke", WorkloadSize> = {
     longThreadMessages: 300,
     streamingThreads: 4,
     streamChunks: 600,
+    reasoningChunks: 1000,
     switches: 20,
     lifecycleTurns: 3,
     typedCharacters: 200,
@@ -51,12 +53,17 @@ const SIZES: Record<"full" | "smoke", WorkloadSize> = {
     longThreadMessages: 40,
     streamingThreads: 2,
     streamChunks: 100,
+    reasoningChunks: 600,
     switches: 4,
     lifecycleTurns: 1,
     typedCharacters: 20,
   },
 };
 const CHUNK_INTERVAL_MS = 15;
+const WRITE_FILES_ARGS = {
+  command:
+    "mkdir -p workload-output && for i in 1 2 3 4 5; do echo $i > workload-output/file-$i.txt; done",
+};
 
 const sizeName = process.env.PI_GUI_LAG_WORKLOAD_SIZE === "smoke" ? "smoke" : "full";
 const size = SIZES[sizeName];
@@ -104,6 +111,54 @@ async function showAllThreads(window: Page, atLeast: number): Promise<void> {
   }
 }
 
+interface SavedPart {
+  readonly type?: string;
+  readonly thinking?: string;
+  readonly text?: string;
+  readonly name?: string;
+  readonly arguments?: unknown;
+}
+
+interface SavedSession {
+  /** The text of the session's first user message. */
+  readonly prompt: string;
+  /** The content parts of each assistant message, in order. */
+  readonly replies: readonly (readonly SavedPart[])[];
+}
+
+/** Every session file pi saved under `sessionsDir`, with its first prompt and its assistant replies. */
+async function savedSessions(sessionsDir: string): Promise<SavedSession[]> {
+  const files = (await readdir(sessionsDir, { recursive: true })).filter((name) =>
+    name.endsWith(".jsonl"),
+  );
+  const sessions: SavedSession[] = [];
+  for (const file of files) {
+    let prompt: string | undefined;
+    const replies: SavedPart[][] = [];
+    for (const line of (await readFile(join(sessionsDir, file), "utf8")).split("\n")) {
+      if (!line.trim()) continue;
+      const entry = JSON.parse(line) as {
+        type?: string;
+        message?: { role?: string; content?: SavedPart[] | string };
+      };
+      if (entry.type !== "message" || !entry.message) continue;
+      const { role, content } = entry.message;
+      if (role === "user" && prompt === undefined) {
+        prompt =
+          typeof content === "string"
+            ? content
+            : (content ?? [])
+                .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
+                .join("");
+      } else if (role === "assistant" && Array.isArray(content)) {
+        replies.push(content);
+      }
+    }
+    sessions.push({ prompt: prompt ?? "", replies });
+  }
+  return sessions;
+}
+
 async function sidebarRowCount(window: Page): Promise<number> {
   return window.locator(".session-row__select").count();
 }
@@ -137,14 +192,13 @@ test("a lag workload run", async () => {
       if (stream[1] === "1" && !toolDone) {
         return {
           tool: "bash",
-          args: {
-            command:
-              "mkdir -p workload-output && for i in 1 2 3 4 5; do echo $i > workload-output/file-$i.txt; done",
-          },
+          argumentChunkSize: 1,
+          args: WRITE_FILES_ARGS,
         };
       }
       await streamsMayStart;
       return {
+        reasoning: Array.from({ length: size.reasoningChunks }, (_, index) => `thought${index} `),
         stream: Array.from({ length: size.streamChunks }, (_, index) => `word${index} `),
         intervalMs: CHUNK_INTERVAL_MS,
         finish: streamsMayFinish,
@@ -307,6 +361,12 @@ test("a lag workload run", async () => {
     ]);
     const requests = server.requests.length;
     const chunks = server.streamedChunkCount();
+    const reasoningChunks = server.streamedReasoningChunkCount();
+    const reasoningText = Array.from(
+      { length: size.reasoningChunks },
+      (_, index) => `thought${index} `,
+    ).join("");
+    const toolArgumentChunks = server.streamedToolArgumentChunkCount();
     const lifecycleToolSeen = server.requests.some((request) =>
       request.toolNames.includes("check_gate"),
     );
@@ -362,6 +422,39 @@ test("a lag workload run", async () => {
     expect(written.phases.map((entry) => entry.name)).toEqual(phases.map((entry) => entry.name));
     for (const entry of written.phases) expect(entry.end, entry.name).toBeGreaterThan(entry.start);
     expect(chunks).toBeGreaterThanOrEqual(size.streamingThreads * size.streamChunks);
+    expect(reasoningChunks).toBeGreaterThanOrEqual(size.streamingThreads * size.reasoningChunks);
+    expect(toolArgumentChunks).toBeGreaterThanOrEqual(100);
+    const sessions = await savedSessions(join(userDataDir, "agent", "sessions"));
+    for (let index = 1; index <= size.streamingThreads; index++) {
+      const prompt = `WORKLOAD STREAM ${index}`;
+      const streamSessions = sessions.filter((session) => session.prompt === prompt);
+      expect(streamSessions, `one saved session for ${prompt}`).toHaveLength(1);
+      const replies = streamSessions[0]!.replies;
+      const withReasoning = replies.filter((reply) =>
+        reply.some((part) => part.type === "thinking" && part.thinking === reasoningText),
+      );
+      expect(
+        withReasoning,
+        `${prompt}: replies with all reasoning chunks as thinking`,
+      ).toHaveLength(1);
+      expect(
+        withReasoning[0]!.some((part) => part.type === "text"),
+        `${prompt}: the reply with the reasoning is the text reply`,
+      ).toBe(true);
+      if (index === 1) {
+        expect(
+          replies.some((reply) =>
+            reply.some(
+              (part) =>
+                part.type === "toolCall" &&
+                part.name === "bash" &&
+                JSON.stringify(part.arguments) === JSON.stringify(WRITE_FILES_ARGS),
+            ),
+          ),
+          `${prompt}: the saved file-writing tool call has the streamed arguments`,
+        ).toBe(true);
+      }
+    }
     const records = (await readFile(join(outDir, recordingName ?? ""), "utf8"))
       .trim()
       .split("\n")
@@ -375,12 +468,24 @@ test("a lag workload run", async () => {
     );
     for (const name of [
       "session-event:assistantDelta",
+      "session-event:sessionUpdated",
       "state.push",
       "transcript.push",
       "git.capture",
     ]) {
       expect(mainSections.has(name), name).toBe(true);
     }
+    const mainCalls = (name: string) =>
+      summaries
+        .filter((summary) => summary.process === "main")
+        .reduce((total, summary) => total + (summary.sections[name]?.calls ?? 0), 0);
+    const sessionUpdated = mainCalls("session-event:sessionUpdated");
+    const assistantDelta = mainCalls("session-event:assistantDelta");
+    const deltaChunks = reasoningChunks + toolArgumentChunks;
+    expect(
+      (sessionUpdated - assistantDelta) / deltaChunks,
+      `sessionUpdated ${sessionUpdated}, assistantDelta ${assistantDelta}, chunks ${deltaChunks} (reasoning ${reasoningChunks}, tool arguments ${toolArgumentChunks})`,
+    ).toBeLessThanOrEqual(0.2);
   } finally {
     if (!closed) await rig.close().catch(() => undefined);
   }
