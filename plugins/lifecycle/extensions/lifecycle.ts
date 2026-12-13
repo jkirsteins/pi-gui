@@ -38,7 +38,7 @@ import {
 import {
   approvedCopyDir,
   designChanges,
-  readSpecTexts,
+  readContractTexts,
   restoreApprovedCopy,
   saveApprovedCopy,
   snapshotChange,
@@ -1368,12 +1368,12 @@ function lifecycle(
           `The saved copy of the approved specs is missing or does not match what the user approved, so the changes cannot be trusted. ${fallback} Nothing changed.`,
         );
       const shownDir = changeDir(snapshot, change);
-      const shown = readSpecTexts(snapshot, change);
+      const shown = readContractTexts(snapshot, change);
       const fingerprint = specFingerprint(snapshot, change);
       if (fingerprint === state.approvedSpec)
-        return text("The specs match the approved ones: nothing to amend.");
+        return text("The specs and the review bar match the approved ones: nothing to amend.");
       const report: string[] = [];
-      const script = await designToBuild(snapshot, change, exec);
+      const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
       report.push(gateText("Script gate", script));
       if (!script.ok) return text(`${report.join("\n")}\nNothing changed.`);
       const amendment = amendmentChanges(snapshot, change, shownDir);
@@ -1405,7 +1405,7 @@ function lifecycle(
         return text(
           `${report.join("\n")}\nThe user did not approve the contract change. The stage stays review. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
         );
-      if (!sameTexts(readSpecTexts(root, change), shown))
+      if (!sameTexts(readContractTexts(root, change), shown))
         return text(
           `${report.join("\n")}\nThe specs changed while the card was open. Nothing changed. Call amend_contract again.`,
         );
@@ -1679,7 +1679,7 @@ function lifecycle(
         const shownDir = changeDir(snapshot, next.change);
         try {
           const fingerprint = specFingerprint(snapshot, next.change);
-          const shown = readSpecTexts(snapshot, next.change);
+          const shown = readContractTexts(snapshot, next.change);
           const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot));
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
@@ -1702,7 +1702,7 @@ function lifecycle(
             return text(
               `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
             );
-          if (!sameTexts(readSpecTexts(root, next.change), shown))
+          if (!sameTexts(readContractTexts(root, next.change), shown))
             return text(
               `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
             );

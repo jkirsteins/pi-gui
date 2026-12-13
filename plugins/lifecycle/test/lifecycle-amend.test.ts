@@ -306,3 +306,21 @@ test("a Plan task amendment shows only the plan diff", async () => {
   assert.equal(h.prompts.length, prompts);
   assert.equal(h.state()!.stage, "review");
 });
+
+test("an amendment that changes only the review bar shows its diff and records it", async () => {
+  const h = await approved([scenario("Hello on arrival", "a guest arrives", "true")]);
+  assert.equal(copyFp(h.root), h.state()!.approvedSpec);
+  h.write("openspec/changes/greeting/design.md", "## Review bar\n\nLogic and rendering.\n");
+  const reply = await h.call("amend_contract", { reason: "The bar now covers rendering" });
+  assert.doesNotMatch(reply, /nothing to amend/);
+  const card = h.asked.at(-1)!;
+  const lines = card.message.split("\n");
+  assert.ok(card.message.includes("Review bar"));
+  assert.ok(lines.some((l) => l.startsWith("-") && l.includes("Logic only.")));
+  assert.ok(lines.some((l) => l.startsWith("+") && l.includes("Logic and rendering.")));
+  const tab = (card.options as { tabs: { outline: { groups: { title: string }[] } }[] }).tabs[0]!;
+  assert.ok(tab.outline.groups.some((g) => g.title === "Review bar"));
+  assert.equal(h.state()!.approvedSpec, specFingerprint(h.root, "greeting"));
+  assert.equal(copyFp(h.root), h.state()!.approvedSpec);
+  assert.equal(h.state()!.stage, "review");
+});

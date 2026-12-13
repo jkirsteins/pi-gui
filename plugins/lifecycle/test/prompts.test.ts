@@ -17,6 +17,21 @@ function headings(text: string): { depth: number; text: string }[] {
   return found;
 }
 
+const BLOCKING_RULES = [
+  "- A finding is BLOCKING only if it is on lines this pull request changed and it meets one of these rules:",
+  "  1. A demonstrated defect: a failing test, or a run that reproduces it.",
+  "  2. A precise code argument that names a reachable trigger, the invariant it breaks and the material consequence. This covers defects such as races and data loss that a run cannot show.",
+  "  3. A check that misses a failure the review bar covers, shown by running the check against that failure. A Plan task has no review bar, so this rule does not apply there.",
+  "  4. A security problem.",
+  "  5. A rule from the repository's instructions that the change breaks. Name the rule.",
+  "- Everything else is a NOTE, including a mutation outside the review bar.",
+].join("\n");
+
+function hasLines(text: string, lines: string[]) {
+  const all = text.split("\n");
+  for (const l of lines) assert.ok(all.includes(l), `missing line: ${l.slice(0, 80)}`);
+}
+
 function section(text: string, heading: string): string {
   const start = text.indexOf(`## ${heading}\n`);
   assert.notEqual(start, -1, `missing section ${heading}`);
@@ -50,15 +65,32 @@ test("no prompt mentions a verifier and there is no verifier prompt", () => {
   }
 });
 
-test("the reviewer judges each scenario's test and a weak test is blocking", () => {
+function firstPass(): string {
   const text = read("reviewer.md");
   const start = text.indexOf("First pass");
   const end = text.indexOf("Second pass");
   assert.ok(start !== -1 && end > start, "missing first pass section");
-  assert.match(
-    text.slice(start, end),
-    /^- Judge each scenario's "Verified by" check against the scenario's WHEN and THEN\. A check that cannot fail, or that tests something weaker than the scenario, is BLOCKING\./m,
-  );
+  return text.slice(start, end);
+}
+
+test("the reviewer, the lead and the designer state the same blocking rules", () => {
+  assert.ok(firstPass().includes(BLOCKING_RULES));
+  assert.ok(section(read("lead.md"), "Review").includes(BLOCKING_RULES));
+  assert.ok(section(read("designer.md"), "Review findings").includes(BLOCKING_RULES));
+  assert.ok(!read("reviewer.md").includes("tests something weaker than the scenario"));
+  assert.ok(!read("lead.md").includes("its check does not prove it"));
+});
+
+test("the reviewer judges each check against the review bar", () => {
+  hasLines(firstPass(), [
+    "- Judge each scenario's \"Verified by\" check against the review bar in the change's `design.md`. The bar says what the checks prove and what they leave out. What they leave out is an accepted risk. A check gap is BLOCKING only under rule 3: you ran the check against a failure the bar covers, and it still passed.",
+  ]);
+});
+
+test("the designer names the blocking rule of each accepted finding and refutes the rest", () => {
+  hasLines(section(read("designer.md"), "Review findings"), [
+    "- Accept a finding only when it meets one of the blocking rules. Name the rule in the finding's task in the fix plan and in your report. Refute a finding that meets no rule, such as a mutation outside the review bar. Give as the reason the rule it comes closest to and what it lacks.",
+  ]);
 });
 
 test("the reviewer does not re-run the change's checks except to reproduce a finding", () => {
@@ -133,6 +165,9 @@ test("the designer instructions cover spikes, verified-by lines, check_gate buil
   assert.match(text, /`check_gate` with `stage: "build"`/);
   assert.match(text, /report the question to the lead/i);
   assert.match(text, /`send_message_to_thread`/);
+  hasLines(text, [
+    "- In a Spec task, `design.md` has a `## Review bar` section. It says what the scenario checks prove and what they leave out, for example: logic and state only, rendering and animation not verified. What they leave out is an accepted risk. The user approves the bar with the design, and review blocks on a check gap only inside the bar.",
+  ]);
 });
 
 test("the shared rules say the lead edits no files and the designer edits only the spec", () => {
@@ -352,8 +387,12 @@ test("the reviewer pins the reviewed commit and edits nothing but the review log
   );
 });
 
-test("the reviewer says whether each blocking reproduction was run or reasoned", () => {
-  assert.match(read("reviewer.md"), /BLOCKING finding[^\n]*\b(run|ran)\b[^\n]*reasoned/i);
+test("the reviewer names the blocking rule and the evidence of each blocking finding", () => {
+  const text = read("reviewer.md");
+  hasLines(text, [
+    "- Each BLOCKING finding names the rule it meets and gives its evidence: for rule 1 or 3, the command you ran and its result; for rule 2, the trigger, the invariant it breaks and the consequence.",
+  ]);
+  assert.ok(!text.includes("only reasoned from the code"));
 });
 
 test("a review on the fallback model is reported to the lead and the user", () => {
@@ -494,11 +533,6 @@ test("the babysitter and the backlog instructions cover Plan tasks", () => {
   assert.ok(!backlog.includes("means starting its OpenSpec change"));
   assert.ok(backlog.includes("Plan task"));
 });
-
-function hasLines(text: string, lines: string[]) {
-  const all = text.split("\n");
-  for (const l of lines) assert.ok(all.includes(l), `missing line: ${l.slice(0, 80)}`);
-}
 
 test("the lead sends blocking findings through the designer and points the implementer at its plan", () => {
   const lead = read("lead.md");

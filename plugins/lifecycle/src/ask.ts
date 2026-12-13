@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Assignment } from "./assign.ts";
-import { parseChange, specFiles } from "./spec.ts";
+import { parseChange, reviewBar, specFiles } from "./spec.ts";
 
 const PROPOSAL_LIMIT = 900;
 
@@ -241,6 +241,8 @@ export function designSummary(changeDir: string, change: string): string {
   const count = requirements.reduce((sum, requirement) => sum + requirement.scenarios.length, 0);
   const parts: string[] = [];
   if (changes) parts.push(`**What changes**\n\n${changes}`);
+  const bar = reviewBar(changeDir);
+  if (bar) parts.push(`**Review bar**\n\n${bar}`);
   parts.push(
     `**Acceptance criteria** (${count} ${count === 1 ? "scenario" : "scenarios"}, each with the command that proves it)`,
   );

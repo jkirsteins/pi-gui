@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
-import { parseChange, specFiles, type Scenario } from "./spec.ts";
+import { parseChange, reviewBar, specFiles, type Scenario } from "./spec.ts";
 import { TASK_FOLDER, planPath, taskDir } from "./state.ts";
 
 export interface GateResult {
@@ -19,13 +19,15 @@ export function changeDir(root: string, change: string): string {
   return join(root, "openspec", "changes", change);
 }
 
-/** Identifies every delta spec file of a change folder, so a later edit to an approved spec is noticed. */
+/** Identifies every delta spec file and the review bar of a change folder, so a later edit to either is noticed. */
 export function folderFingerprint(dir: string): string {
   const hash = createHash("sha256");
   for (const path of specFiles(join(dir, "specs")).sort()) {
     const text = readFileSync(path, "utf8").replace(/\s+/g, " ").trim();
     hash.update(`${relative(dir, path)}\n${text}\n`);
   }
+  const bar = reviewBar(dir);
+  if (bar !== undefined) hash.update(`design.md#review-bar\n${bar.replace(/\s+/g, " ").trim()}\n`);
   return hash.digest("hex");
 }
 
@@ -67,7 +69,12 @@ function prState(stdout: string): string {
 export const SIZE_NOTE_THRESHOLD = 12;
 
 /** Design is approvable only when the spec is valid and every scenario names a runnable check. */
-export async function designToBuild(root: string, change: string, exec: Exec): Promise<GateResult> {
+export async function designToBuild(
+  root: string,
+  change: string,
+  exec: Exec,
+  options: { reviewBar?: boolean } = {},
+): Promise<GateResult> {
   const dir = changeDir(root, change);
   if (!existsSync(dir))
     return result([`OpenSpec change "${change}" does not exist at openspec/changes/${change}.`]);
@@ -90,6 +97,10 @@ export async function designToBuild(root: string, change: string, exec: Exec): P
       );
     }
   }
+  if (options.reviewBar !== false && !reviewBar(dir))
+    failures.push(
+      `Change "${change}" has no review bar. Add a \`## Review bar\` section to design.md that says what the scenario checks prove and what they leave out.`,
+    );
   if (scenarios.length > SIZE_NOTE_THRESHOLD) {
     const designPath = join(dir, "design.md");
     const hasSize =
@@ -203,7 +214,7 @@ export async function buildToPr(
   const failures = [...(await pushedState(root, exec)).failures];
   if (approvedSpec !== undefined && specFingerprint(root, change) !== approvedSpec) {
     failures.push(
-      "The change's specs changed after the design was approved. Go back to design (set_stage design) and get the changed spec approved again.",
+      "The change's specs changed after the design was approved (the review bar in design.md counts as part of them). Go back to design (set_stage design) and get the changed spec approved again.",
     );
   }
   failures.push(...(await runChecks(root, scenarios, exec)));
@@ -254,7 +265,7 @@ export async function monitorEntry(
     } else {
       if (spec.approvedSpec !== undefined && folderFingerprint(dir) !== spec.approvedSpec)
         failures.push(
-          "The change's specs differ from the ones the user approved. Have the designer write the intended text, then call amend_contract.",
+          "The change's specs differ from the ones the user approved (the review bar in design.md counts as part of them). Have the designer write the intended text, then call amend_contract.",
         );
       failures.push(
         ...(await runChecks(
