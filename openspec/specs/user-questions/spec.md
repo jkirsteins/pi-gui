@@ -396,3 +396,13 @@ When pi-gui launches, the system SHALL send each thread one message about its ma
 - **WHEN** a thread's transcript holds the user message "start", the question record q1, the user message "go on", the question record q2, and an assistant message, and the marks list q1, q2 and q3, where q3 has no record
 - **THEN** only q2 is picked to be asked again, and with no marks nothing is picked
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/cut-off-questions.spec.ts -g "a cut-off question is asked again only when no user message follows it"`
+
+### Requirement: A helper does not ask the user
+
+A helper thread in a task SHALL NOT ask the user. The `ask_user` tool SHALL refuse for it, as it does for a worker.
+
+#### Scenario: A helper may not ask
+
+- **WHEN** it is decided whether a helper thread in an active task may ask the user
+- **THEN** the answer is no
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "a helper thread may not ask the user"`
