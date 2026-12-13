@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T09:03:11Z'
-updated_date: '2026-12-13T17:18:41Z'
+updated_date: '2026-12-13T18:42:12Z'
 labels:
   - lifecycle
   - monitor
@@ -15,7 +15,7 @@ references:
   - plugins/lifecycle/src/merge-ready.ts
   - plugins/lifecycle/extensions/lifecycle.ts
   - plugins/lifecycle/prompts/babysitter.md
-priority: medium
+priority: high
 type: bug
 ordinal: 198000
 ---
@@ -58,4 +58,15 @@ From the review of PR #18 (simplify-sidebar-thread-indicators). plugins/lifecycl
 Acceptance criteria of TASK-120:
 - [ ] #1 A lead turn in monitor goes idle without waiting for gh pr view to return
 - [ ] #2 The agent_settled handler is registered without a type cast
+
+### Evidence 2026-12-13: merge card never shown (ragetetris PR #4, task "Garbage name labels")
+Running app: release build started 2026-12-11 20:22 (state still in `.pi/task/`); same agent_settled merge-ready logic as today's source.
+- 17:02Z PR #5 merged into main -> PR #4 CONFLICTING. 18:26:56Z lead entered monitor while still conflicting.
+- 18:27:05Z lead turn ended; readiness check ran and correctly saw not ready (turn-capture checkpoint closed 0.7 s after the final reply).
+- 18:27:49Z babysitter merged main and pushed; Vercel status + check run green by 18:28:01Z. The lead's own `gh pr view 4` at 18:28:20Z returned CLEAN / MERGEABLE.
+- 18:28:23Z the lead's next turn (triggered by the babysitter's report) ended. Its turn-capture checkpoint closed at 18:28:35Z: ~12 s of end-of-turn work before it (capture itself took 49 ms; normally under 1 s). The thread showed a spinner meanwhile. The check did NOT mark the PR ready: no `[Ready]` session_info entry, `mergeReady: false` in state.json, no merge card question entry at all.
+- Nothing re-checked until the user typed "merge" at 18:32:07Z.
+- Why that one check said not ready is unknown: the plugin logs neither the `gh` exit code nor its output. Likely `gh` was slow and GitHub returned UNKNOWN mergeability for the fresh merge commit, or `gh` failed.
+- Contrast: ragetetris PR #5 at 17:01Z, same app, card shown ~1 s after the turn ended.
+Takeaways for the fix: (1) a single check per lead turn is not enough even when the PR becomes ready right before the turn ends; retry while in monitor; (2) log each readiness result (exit code, state, mergeable, pending checks) so the next miss is diagnosable; (3) keep the check off the settle path (TASK-120 part).
 <!-- SECTION:NOTES:END -->
