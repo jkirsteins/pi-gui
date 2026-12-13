@@ -1,13 +1,14 @@
 ---
 id: TASK-304
-parent_task_id: TASK-305
 title: Untrack .pi/task/review-log.md from the repository
 status: To Do
 assignee: []
 created_date: '2026-12-10T11:46:40Z'
+updated_date: '2026-12-13T16:57:25Z'
 labels:
   - lifecycle
 dependencies: []
+parent_task_id: TASK-305
 priority: medium
 type: bug
 ordinal: 318000
@@ -31,3 +32,15 @@ Fix idea: remove the file from git (`git rm --cached`), add `.pi/task/` to the r
 - [ ] #2 The root .gitignore ignores .pi/task/
 - [ ] #3 A new task worktree has no review log until its own reviewer writes one
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-13T16:57:25Z
+
+---
+
+Duplicate of TASK-161 (done in PR #122: .pi/task/review-log.md untracked, lifecycle task folder moved and kept out of git).
+
+---
+<!-- COMMENTS:END -->
