@@ -191,21 +191,13 @@ async function cleanUp(): Promise<void> {
 let turn: Promise<VaultTurn> | undefined;
 function runVaultTurn(): Promise<VaultTurn> {
   turn ??= (async () => {
-    const restore = new Map<string, string | undefined>();
-    await own(restore, (saved) => {
-      for (const [key, value] of saved) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-    });
+    // The scrubbed, fake environment stays for the life of this process (node --test and check.mjs run each test file in its own process). A turn that starts after cleanup can then reach only the closed fake API, with the fake key, and fails at once with no retries.
     for (const key of Object.keys(process.env)) {
       if (SCRUBBED_ENV.test(key) || SCRUBBED_ENV_NAMES.has(key.toLowerCase())) {
-        restore.set(key, process.env[key]);
         delete process.env[key];
       }
     }
     const setEnv = (key: string, value: string) => {
-      if (!restore.has(key)) restore.set(key, process.env[key]);
       process.env[key] = value;
     };
 
@@ -234,6 +226,7 @@ function runVaultTurn(): Promise<VaultTurn> {
     setEnv("ANTHROPIC_API_KEY", "sk-ant-test");
     setEnv("CLAUDE_CONFIG_DIR", claudeConfigDir);
     setEnv("PI_GUI_CLAUDE_EXECUTABLE", pinnedClaudeExecutable());
+    setEnv("CLAUDE_CODE_MAX_RETRIES", "0");
     Reflect.deleteProperty(globalThis, Symbol.for("claude-bridge:activeStreamSimple"));
 
     let vaultRuns = 0;
