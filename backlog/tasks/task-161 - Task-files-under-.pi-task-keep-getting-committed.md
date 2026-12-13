@@ -1,10 +1,10 @@
 ---
 id: TASK-161
 title: Task files under .pi/task/ keep getting committed
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T21:41:44Z'
-updated_date: '2026-12-12T23:37:46Z'
+updated_date: '2026-12-13T16:57:23Z'
 labels:
   - lifecycle
   - plugin
@@ -32,4 +32,12 @@ Direction: make the ignore travel with the repository rather than with one machi
 
 <!-- SECTION:NOTES:BEGIN -->
 Picked up in the Spec task "Untrack junk files", OpenSpec change untrack-junk-files. Direction agreed with the user: move the lifecycle's per-task folder out of pi's .pi/ to .pi-gui/bundled-plugins/lifecycle/, migrate old .pi/task/ folders, tell every role never to commit or force-add task files, and untrack .pi/task/review-log.md. TASK-304 asks for part of the same outcome.
+
+Closed as duplicates: TASK-304, TASK-272
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #122 (merged): the lifecycle's per-task files moved out of pi's .pi/ into a plugin-owned folder (.pi-gui/bundled-plugins/lifecycle/), kept out of git via .git/info/exclude with no project .gitignore change; old .pi/task/ folders migrate on first use. A new built-in git force guard makes every agent forced git add/push ask the user (Allow once / Refuse), refusing without UI. .pi/task/review-log.md and plans/*.md untracked; f1, video debug PNGs and docs/pr-63 PNGs deleted. Specs reworded to name no lifecycle paths. Known limit: TASK-363.
+<!-- SECTION:FINAL_SUMMARY:END -->
