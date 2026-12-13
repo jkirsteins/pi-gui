@@ -22,6 +22,17 @@ Head: e013fc7fec03f0d8f1b2e445e298e3231b2cab90
 
 Both round 1 blockers closed. No new findings.
 
+Prior review log (unrelated change):
+Head: 1e45c6adc2adb5d665e73086f138c7ecde2da899 (PR #119)
+
+Fix round 1 reviewed at: 62c62db207890eab21223543be1c48bcd6e72c9c
+Fix round 2 reviewed at: 2fa418deeaa73d0fd0d2350c2c16eb1e67233368
+
+- [x] BLOCKING: apps/desktop/src/features/backlog/use-backlog-data.ts:49 The signature check lets an older picker refresh overwrite a newer list and bring back the selection reset. Open the picker while gamma has no backlog and alpha's count is slow; close it, create gamma's backlog, refocus, reopen, and choose gamma while the reopen's count is still pending. The focus result enables gamma, but releasing the first alpha count commits the older gamma.hasBacklog=false snapshot under the same signature. Reproduced the state regression with `node` (inline script using the actual hook and BacklogOwner, a React state shim, and deferred CLI reads): the assertion that gamma stays enabled failed with false (exit 1). The UI reset is reasoned from the guard at backlog-view.tsx:273-276, which falls back to alpha on that snapshot. -- Fixed: Reran the Node reproduction; gamma stayed enabled after the older answer returned, and the newest answer committed after release (exit 0).
+- [x] BLOCKING: apps/desktop/tests/core/backlog-viewer.spec.ts:227 The fixed sleep after the fake CLI logs release does not prove that the older answer reached the renderer while the newer one was held. It breaks `apps/desktop/tests/AGENTS.md` rules to wait on real app state and not race product calls against wall-clock deadlines. Reasoned from code, not run: the release log is written before the child writes stdout or exits, and neither an initially disabled gamma row nor the sleep acknowledges the list requests. A schedule that delays processing beyond the sleep can let the test release gamma before it has observed the required ordering. Have the fixture acknowledge the hold before creating gamma and wait for an observable acknowledgment of the old list response before releasing gamma. -- Fixed: The test waits for both hold signals, counts main's replies and uses the renderer reply barrier before checking the picker and releasing gamma. The implementer reported that the revised test failed without the request guard and passed with it.
+- [x] BLOCKING: apps/desktop/tests/helpers/backlog-fixtures.ts:48 Removing the hold file can crash a held fake CLI instead of releasing it. Concrete interleaving, reasoned from code and not run: the gamma child sees `existsSync(holdPath)` return true, the test removes the file at backlog-viewer.spec.ts:229, and `readFileSync()` throws ENOENT outside the script's try block. If that child is the selected repository's task load, TASK-1 never appears. Read once and treat ENOENT as a release. -- Fixed: Each poll reads directly and handles ENOENT as a release. Nonempty updates use a rename so a poll cannot observe a partial list.
+
+Prior review log (unrelated change):
 Head: b7d7a4c2ce2ecea2db8e4060d24817170efad1e6
 
 ## First pass (head c3de4ba5262b9fb9d10c3f8b0cbbaf5d7374c56c)

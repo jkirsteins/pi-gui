@@ -1,10 +1,10 @@
 ---
 id: TASK-104
 title: Deferred tools found by tool_search are uncallable on claude-bridge models
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T15:44:17Z'
-updated_date: '2026-12-11T15:44:54Z'
+updated_date: '2026-12-13T00:00:10Z'
 labels:
   - claude-bridge
   - tools
@@ -47,4 +47,6 @@ Possible fix locations: pi-claude-bridge (refresh/restart MCP tool list when con
 Checked 2026-12-06: on the next user turn the tools loaded by tool_search do show up, but only under the bridge-prefixed name (mcp__custom-tools__mcp__backlog__task_archive). Calling it with a fake ID reached the backlog server ("Task TASK-99999 not found."). So the bug is limited to the same turn: they can't be called in the turn where tool_search runs, and tool_search reports a name that doesn't work. The workaround is to run tool_search, end the turn, and call the tool on the next turn.
 
 2026-12-11 (thread our-backlog-mcp-se-a8af00): agreed direction is a fix in the bridge for all MCP servers, not per-server workarounds. Preferred: give Claude Code every pi tool, deferred ones included, and let Claude Code's own native tool search defer and load them, so discovery happens API-side within one turn with one naming scheme. Fallback if Claude Code does not defer tools from an in-process SDK server: send MCP tools/list_changed when pi's active tool set changes and make tool_search report the name Claude can call. Carry as a change to patches/pi-claude-bridge@0.13.2.patch and offer upstream. Once fixed, drop the backlog server's list of 5 `direct` tools in plugins/lifecycle/extensions/lifecycle.ts. Start with a spike: does Claude Code (Agent SDK 0.3.321) defer tools from an in-process server? Evidence: last 10 days of logs show 10 failed `mcp__backlog__task_archive` calls and several workers skipping `get_backlog_instructions`; backlog server errors themselves were only 4, all bad arguments.
+
+2026-12-13: picked up as OpenSpec change `fix-bridge-deferred-tools` (thread cloudflare-mcp-was-b160c2), following the 2026-12-11 agreed direction. Trigger: iOS Remote Control MVP Plan thread could not call mcp__cloudflare__* after tool_search loaded them. Reproduced again in the lead thread; codemode can call the same tools (pi side works). Upstream pi-claude-bridge 0.13.3 does not fix it. Note: user's ~/.pi/agent/settings.json installs its own npm:pi-claude-bridge@0.13.2, which replaces the bundled patched copy.
 <!-- SECTION:NOTES:END -->

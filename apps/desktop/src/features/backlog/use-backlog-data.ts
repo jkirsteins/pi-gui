@@ -23,35 +23,47 @@ function problemFromError(error: unknown): BacklogProblem {
 
 /**
  * Repositories the Backlog view can offer, reread when the set of workspaces changes or the window
- * refocuses. `ready` is true once an answer for the current set of workspaces has arrived.
+ * refocuses. Only the newest request's answer is kept. `ready` is true once an answer for the
+ * current set of workspaces has arrived.
  */
 export function useBacklogRepositories(
   api: PiDesktopApi | undefined,
   workspaceSignature: string,
-): { readonly repositories: readonly BacklogRepository[]; readonly ready: boolean } {
+): {
+  readonly repositories: readonly BacklogRepository[];
+  readonly ready: boolean;
+  readonly refresh: (counts: boolean) => void;
+} {
   const [loaded, setLoaded] = useState<{
     readonly signature: string;
     readonly repositories: readonly BacklogRepository[];
   }>();
   const signatureRef = useRef(workspaceSignature);
   signatureRef.current = workspaceSignature;
-  const refresh = useCallback(() => {
-    if (!api) return;
-    const signature = signatureRef.current;
-    api
-      .listBacklogRepositories({ counts: false })
-      .then((repositories) => {
-        if (signature === signatureRef.current) setLoaded({ signature, repositories });
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] listBacklogRepositories failed", error);
-      });
-  }, [api]);
+  const latestRequestRef = useRef(0);
+  const refresh = useCallback(
+    (counts: boolean) => {
+      if (!api) return;
+      const signature = signatureRef.current;
+      const request = ++latestRequestRef.current;
+      api
+        .listBacklogRepositories({ counts })
+        .then((repositories) => {
+          if (request === latestRequestRef.current && signature === signatureRef.current)
+            setLoaded({ signature, repositories });
+        })
+        .catch((error: unknown) => {
+          console.error("[renderer] listBacklogRepositories failed", error);
+        });
+    },
+    [api],
+  );
   useEffect(() => {
-    refresh();
+    refresh(false);
   }, [refresh, workspaceSignature]);
-  useEffect(() => api?.onWindowFocused(refresh), [api, refresh]);
+  useEffect(() => api?.onWindowFocused(() => refresh(false)), [api, refresh]);
   return {
+    refresh,
     repositories: loaded?.repositories ?? [],
     ready: loaded?.signature === workspaceSignature,
   };
