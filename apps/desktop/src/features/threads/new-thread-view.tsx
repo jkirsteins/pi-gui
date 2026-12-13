@@ -29,6 +29,8 @@ import type {
   ModelOnboardingState,
   ModelOnboardingSettingsSection,
 } from "../settings/model-onboarding";
+import { QuestionCard } from "../extensions/question-card";
+import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
 import type { TaskKind } from "./task-kind-choice";
@@ -47,6 +49,8 @@ import {
 import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import type { ActionStatus } from "../../app/actions/action-tracker";
 
+type PromptRefineControls = ReturnType<typeof usePromptRefine>;
+
 interface NewThreadViewProps {
   readonly workspaces: readonly WorkspaceRecord[];
   readonly selectedWorkspaceId: string;
@@ -56,6 +60,7 @@ interface NewThreadViewProps {
   readonly prompt: string;
   readonly attachments: readonly ComposerAttachment[];
   readonly lastError?: string;
+  readonly promptRefine: PromptRefineControls;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
   readonly thinkingLevel: string | undefined;
@@ -111,6 +116,7 @@ export function NewThreadView({
   prompt,
   attachments,
   lastError,
+  promptRefine,
   provider,
   modelId,
   thinkingLevel,
@@ -211,6 +217,17 @@ export function NewThreadView({
 
         <div className="new-thread__composer composer">
           <div className="conversation conversation--composer">
+            {promptRefine.dialog ? (
+              <QuestionCard
+                key={promptRefine.dialog.requestId}
+                dialog={promptRefine.dialog}
+                onRespond={(response) => {
+                  if ("value" in response) promptRefine.answer(response.value);
+                  else promptRefine.skip();
+                }}
+                onAnswerText={promptRefine.answer}
+              />
+            ) : null}
             <ComposerSurface
               lastError={lastError}
               activeSlashCommand={activeSlashCommand}
@@ -270,6 +287,8 @@ export function NewThreadView({
                   thinkingLevel={thinkingLevel}
                   modelOnboarding={modelOnboarding}
                   hasContent={Boolean(prompt.trim() || attachments.length > 0)}
+                  refine={promptRefine}
+                  canRefine={Boolean(prompt.trim())}
                   fileInputRef={fileInputRef}
                   onSelectEnvironment={onSelectEnvironment}
                   onSetModel={onSetModel}
@@ -334,6 +353,8 @@ interface NewThreadComposerFooterProps {
   readonly thinkingLevel: string | undefined;
   readonly modelOnboarding: ModelOnboardingState;
   readonly hasContent: boolean;
+  readonly refine: PromptRefineControls;
+  readonly canRefine: boolean;
   readonly fileInputRef: RefObject<HTMLInputElement | null>;
   readonly onSelectEnvironment: (environment: NewThreadEnvironment) => void;
   readonly onSetModel: (provider: string, modelId: string) => void;
@@ -358,6 +379,8 @@ function NewThreadComposerFooter({
   thinkingLevel,
   modelOnboarding,
   hasContent,
+  refine,
+  canRefine,
   fileInputRef,
   onSelectEnvironment,
   onSetModel,
@@ -445,6 +468,30 @@ function NewThreadComposerFooter({
                 event.currentTarget.value = "";
               }}
             />
+            {refine.canUndo ? (
+              <button
+                className="button button--ghost"
+                type="button"
+                aria-label="Undo refine"
+                onClick={refine.undo}
+              >
+                Undo
+              </button>
+            ) : null}
+            <button
+              aria-label="Refine prompt"
+              aria-busy={refine.refining || undefined}
+              className="button button--secondary"
+              type="button"
+              disabled={refine.refining || !canRefine}
+              onClick={refine.refine}
+            >
+              {refine.refining ? (
+                <span className="action-indicator__spinner" aria-hidden="true" />
+              ) : (
+                "Refine"
+              )}
+            </button>
             <button
               aria-label="Attach files"
               className="icon-button composer__attach"

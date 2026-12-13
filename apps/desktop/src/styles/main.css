@@ -3408,6 +3408,16 @@
   padding-right: 4px;
 }
 
+.question-card__answer {
+  display: flex;
+  gap: 8px;
+}
+
+.question-card__answer-input {
+  flex: 1;
+  min-width: 0;
+}
+
 .question-card__actions {
   display: flex;
   flex-wrap: wrap;

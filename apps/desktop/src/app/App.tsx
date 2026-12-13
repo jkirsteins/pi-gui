@@ -1061,6 +1061,7 @@ export default function App() {
                 prompt={newThread.prompt}
                 attachments={newThread.attachments}
                 lastError={newThread.composerError}
+                promptRefine={newThread.promptRefine}
                 provider={newThread.resolvedProvider}
                 modelId={newThread.resolvedModelId}
                 thinkingLevel={newThread.resolvedThinkingLevel}
