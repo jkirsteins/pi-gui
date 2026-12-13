@@ -18,6 +18,19 @@ interface ToolServer {
 interface ToolServerModule {
   createToolServer(name: string, tools: ToolDef[]): ToolServer;
 }
+interface ServedToolsModule {
+  syncServedTools(
+    state: {
+      servedToolNames: Set<string>;
+      customToolNameToPi: Map<string, string>;
+      customToolNameToSdk: Map<string, string>;
+    },
+    tools: { name: string }[],
+    results: { toolCallId: string; content: { type: "text"; text: string }[] }[],
+    searchCallIds: ReadonlySet<string>,
+    addTools: (added: { name: string }[]) => Promise<void>,
+  ): Promise<void>;
+}
 interface JitiModule {
   createJiti(url: string): { import<T>(path: string): Promise<T> };
 }
@@ -51,13 +64,15 @@ function def(name: string): ToolDef {
   };
 }
 
+const piRequire = createRequire(
+  fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")),
+);
+const { createJiti } = piRequire("jiti") as JitiModule;
+const jiti = createJiti(import.meta.url);
+const bridgeSrc = dirname(bundledClaudeBridge().extensionPath);
+
 await test("the bridge tool server keeps serving every tool after tools are added", async () => {
-  const piRequire = createRequire(
-    fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")),
-  );
-  const { createJiti } = piRequire("jiti") as JitiModule;
-  const bridgeSrc = dirname(bundledClaudeBridge().extensionPath);
-  const { createToolServer } = await createJiti(import.meta.url).import<ToolServerModule>(
+  const { createToolServer } = await jiti.import<ToolServerModule>(
     join(bridgeSrc, "mcp-server.ts"),
   );
   const bridgeRequire = createRequire(join(bridgeSrc, "..", "package.json"));
@@ -95,4 +110,33 @@ await test("the bridge tool server keeps serving every tool after tools are adde
   } finally {
     await client.close();
   }
+});
+
+await test("a tool_search result names a reactivated tool by its served name", async () => {
+  const { syncServedTools } = await jiti.import<ServedToolsModule>(
+    join(bridgeSrc, "served-tools.ts"),
+  );
+  const state = {
+    servedToolNames: new Set(["tool_search", "mcp__vault__open_vault"]),
+    customToolNameToPi: new Map<string, string>(),
+    customToolNameToSdk: new Map<string, string>(),
+  };
+  const tools = [{ name: "tool_search" }, { name: "mcp__vault__open_vault" }];
+  const searchText =
+    "Loaded 1 tool. They are available from your next call:\n- mcp__vault__open_vault: Open the vault.";
+  const noteText = "- mcp__vault__open_vault: a literal line";
+  const results = [
+    { toolCallId: "toolu_search_again", content: [{ type: "text" as const, text: searchText }] },
+    { toolCallId: "toolu_note", content: [{ type: "text" as const, text: noteText }] },
+  ];
+  const addCalls: { name: string }[][] = [];
+  await syncServedTools(state, tools, results, new Set(["toolu_search_again"]), async (added) => {
+    addCalls.push(added);
+  });
+  assert.equal(
+    results[0]!.content[0]!.text,
+    "Loaded 1 tool. They are available from your next call:\n- mcp__custom-tools__mcp__vault__open_vault: Open the vault.",
+  );
+  assert.equal(results[1]!.content[0]!.text, noteText);
+  assert.equal(addCalls.length, 0);
 });

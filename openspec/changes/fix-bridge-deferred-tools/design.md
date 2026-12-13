@@ -47,7 +47,7 @@ On the tool-result route, before it hands Claude Code the results, the bridge lo
 
 ### 3. Rename newly loaded tools in the result handed to Claude Code
 
-Only in the results of `tool_search` calls, the bridge rewrites each entry line `- <pi name>:` of a newly added tool to `- mcp__custom-tools__<pi name>:`. pi's `tool_search` lists every loaded tool on such a line. Every other result, and every other mention of the name, is handed over unchanged (review fix round 1: a sibling result such as a file read may legitimately contain the bare name). The bridge finds the `tool_search` calls by the `toolName` of pi's `toolResult` messages. pi's history keeps pi's text, because the bridge builds its own copies of the results (`extractAllToolResults`).
+Only in the results of `tool_search` calls, the bridge rewrites each entry line `- <pi name>:` of a tool it serves to `- mcp__custom-tools__<pi name>:`. It does this on every tool-result call, whether or not the server gained a tool, so a tool that `tool_search` loads again after pi deactivated it is renamed too (review fix round 2). pi's `tool_search` lists every loaded tool on such a line. Every other result, and every other mention of the name, is handed over unchanged (review fix round 1: a sibling result such as a file read may legitimately contain the bare name). The bridge finds the `tool_search` calls by the `toolName` of pi's `toolResult` messages. pi's history keeps pi's text, because the bridge builds its own copies of the results (`extractAllToolResults`).
 
 Alternatives considered:
 

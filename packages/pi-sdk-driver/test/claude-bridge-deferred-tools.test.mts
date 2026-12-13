@@ -179,6 +179,10 @@ async function own<T>(value: T, dispose: (value: T) => Promise<void> | void): Pr
   return value;
 }
 
+function assertOpen(): void {
+  if (closed) throw new Error("fixture closed during startup");
+}
+
 async function cleanUp(): Promise<void> {
   closed = true;
   while (cleanups.length > 0) await cleanups.pop()!();
@@ -216,9 +220,14 @@ function runVaultTurn(): Promise<VaultTurn> {
     const agentDir = join(root, "agent");
     const cwd = join(root, "workspace");
     const claudeConfigDir = join(root, "claude-config");
-    for (const dir of [agentDir, cwd, claudeConfigDir]) await mkdir(dir, { recursive: true });
+    for (const dir of [agentDir, cwd, claudeConfigDir]) {
+      await mkdir(dir, { recursive: true });
+      assertOpen();
+    }
     await writeFile(join(agentDir, "auth.json"), "{}");
+    assertOpen();
     await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages: [] }));
+    assertOpen();
 
     setEnv("PI_CODING_AGENT_DIR", agentDir);
     setEnv("ANTHROPIC_BASE_URL", `http://127.0.0.1:${(api.address() as { port: number }).port}`);
@@ -259,6 +268,7 @@ function runVaultTurn(): Promise<VaultTurn> {
       extensionFactories: [createToolSearchExtension(), testTools],
     });
     await resourceLoader.reload();
+    assertOpen();
     const settingsManager = SettingsManager.create(cwd, agentDir);
     settingsManager.applyOverrides({ defaultTools: ["+tool_search"] });
     const created = await createAgentSession({
@@ -273,12 +283,14 @@ function runVaultTurn(): Promise<VaultTurn> {
       owned.dispose();
     });
     await session.bindExtensions({});
+    assertOpen();
     const activeBefore = session.getActiveToolNames();
     const model = session.modelRuntime
       .getAllModels("claude-bridge")
       .find((m) => m.id === "claude-haiku-5-5");
     assert.ok(model, "claude-bridge model claude-haiku-5-5 is registered");
     await session.setModel(model);
+    assertOpen();
     await session.prompt("open the vault");
     return {
       activeBefore,
