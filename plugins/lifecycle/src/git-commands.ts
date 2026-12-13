@@ -58,7 +58,8 @@ function expandHome(path: string): string {
 const VALUE_OPTIONS = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
 
 export interface GitCall {
-  readonly dir: string;
+  /** Undefined when `--git-dir` or `--work-tree` names the repository, so the folder is not known. */
+  readonly dir: string | undefined;
   readonly args: readonly string[];
 }
 
@@ -73,11 +74,12 @@ export function gitCalls(command: string, cwd: string): GitCall[] {
       dir = resolve(dir, expandHome(segment[1]));
     } else if (gitAt >= 0) {
       const words = segment.slice(gitAt + 1);
-      let target = dir;
+      let target: string | undefined = dir;
       for (let i = 0; i < words.length; i += 1) {
         const word = words[i]!;
+        if (/^--(git-dir|work-tree)(=|$)/.test(word)) target = undefined;
         if (word === "-C" && i + 1 < words.length) {
-          target = resolve(target, expandHome(words[i + 1]!));
+          if (target !== undefined) target = resolve(target, expandHome(words[i + 1]!));
           i += 1;
         } else if (VALUE_OPTIONS.has(word) && i + 1 < words.length) {
           i += 1;

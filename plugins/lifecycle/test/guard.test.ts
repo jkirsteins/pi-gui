@@ -56,6 +56,15 @@ test("the task state file can never be edited directly, at any stage", () => {
       stage,
     );
   }
+  for (const stage of ["discuss", "design", "build", "review", "done"] as const) {
+    for (const name of ["state.json", "workers.json", "checks.json"]) {
+      assert.equal(
+        editAllowed(stage, `/repo/wt/.pi/task/${name}`, root),
+        false,
+        `${stage} ${name}`,
+      );
+    }
+  }
   assert.equal(
     editAllowed("design", "/repo/wt/.pi-gui/bundled-plugins/lifecycle/review-log.md", root),
     true,

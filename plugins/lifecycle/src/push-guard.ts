@@ -12,12 +12,14 @@ const GH_TIMEOUT_MS = 15_000;
 /**
  * The directories the `git push` calls in a shell command run in: the `-C` directory, else the
  * directory of the last `cd` before the push in the same command, else `cwd`. An explicit
- * refspec naming another branch is not read; the checked-out branch decides.
+ * refspec naming another branch is not read; the checked-out branch decides. A push whose
+ * repository is named by --git-dir or --work-tree is skipped.
  */
 export function pushTargets(command: string, cwd: string): string[] {
   const targets: string[] = [];
   for (const call of gitCalls(command, cwd)) {
-    if (call.args[0] === "push" && !targets.includes(call.dir)) targets.push(call.dir);
+    if (call.args[0] !== "push" || call.dir === undefined) continue;
+    if (!targets.includes(call.dir)) targets.push(call.dir);
   }
   return targets;
 }

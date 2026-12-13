@@ -24,11 +24,13 @@ function forces(args: readonly string[]): boolean {
       word === "--force-if-includes"
     ) {
       return true;
-    } else if (subcommand === "push" && (word === "-o" || word === "--push-option")) i += 1;
+    } else if (subcommand === "push" && word === "--push-option") i += 1;
     else if (/^-[A-Za-z]+$/.test(word)) {
-      // In `git push`, `o` takes the rest of the group as its value.
-      const flags = subcommand === "push" ? word.slice(1).split("o")[0]! : word.slice(1);
-      if (flags.includes("f")) return true;
+      // In `git push`, `o` takes the rest of the group as its value, or the next word when it ends the group.
+      const group = word.slice(1);
+      const valueAt = subcommand === "push" ? group.indexOf("o") : -1;
+      if ((valueAt < 0 ? group : group.slice(0, valueAt)).includes("f")) return true;
+      if (valueAt === group.length - 1) i += 1;
     }
   }
   return false;

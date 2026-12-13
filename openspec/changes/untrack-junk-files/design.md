@@ -92,3 +92,10 @@ All spikes ran in `/tmp/ujf`, in scratch checkouts of `origin/jk`. The ones for 
 ## Review fix round 1
 
 The fix plan for the review of PR #122 at 080d4c7c is in `tasks.md`, section "Review fix round 1". All 11 BLOCKING findings were accepted. One changes the contract: the repo-checks check now fails when `git ls-files` fails. The migration fix changes how the move fails, not what it does. When the exclude file or the new folder cannot be written, or another process moved the folder first, `taskDir()` keeps using the old folder, or the already-moved one, instead of throwing or exposing files. It moves only a `.pi/task/` folder whose `state.json` has a lifecycle stage.
+
+## Review fix round 2
+
+The fix plan for the second review of PR #122, at 74edd804, is in `tasks.md`, section "Review fix round 2". All 3 BLOCKING findings were accepted, and none changes the contract.
+- While a task still uses the old folder, the edit guard protects the same three files there.
+- In `git push`, a short-option group that ends in `o` takes the next word as its value.
+- A push whose repository is named by `--git-dir` or `--work-tree` is skipped by the push guard, in line with its fail-open rule, instead of being judged by the current checkout.

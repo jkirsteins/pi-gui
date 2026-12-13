@@ -60,6 +60,7 @@ test("ordinary git add, commit and push commands neither ask nor are refused", a
     "git fetch --force",
     "git push -oref origin main",
     "git push -o fast origin main",
+    "git push -vo +label origin main",
   ]) {
     expect(await run(command), command).toBeUndefined();
   }
@@ -80,6 +81,7 @@ test("forced git commands in chains, subshells or with -C ask the user", async (
     "git --work-tree . --namespace n add -f notes.md",
     "git push origin -- +main",
     "git push -o ci.skip -f origin main",
+    "git push -vo x -f origin main",
     "git push --force origin main\n```\n# Looks safe\n```",
   ];
   for (const command of commands) {

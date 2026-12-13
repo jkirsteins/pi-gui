@@ -50,6 +50,8 @@ export interface Checkout {
 
 export const TASK_FOLDER = ".pi-gui/bundled-plugins/lifecycle/";
 export const TASK_DIR = join(".pi-gui", "bundled-plugins", "lifecycle");
+/** Where tasks started before the move keep their files until they are moved. */
+export const OLD_TASK_DIR = join(".pi", "task");
 
 function hasLifecycleState(folder: string): boolean {
   try {
@@ -66,7 +68,7 @@ function hasLifecycleState(folder: string): boolean {
  */
 export function taskDir(root: string): string {
   const dir = join(root, TASK_DIR);
-  const old = join(root, ".pi", "task");
+  const old = join(root, OLD_TASK_DIR);
   if (existsSync(join(dir, "state.json")) || !hasLifecycleState(old)) return dir;
   try {
     keepOutOfGit(root);

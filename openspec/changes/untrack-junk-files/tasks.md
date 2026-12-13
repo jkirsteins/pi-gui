@@ -204,3 +204,44 @@ Review of PR #122 at 080d4c7c. Commit the change to `specs/repo-checks/spec.md` 
 - [x] R1.9 Note: in `apps/desktop/electron/pull-requests/units.ts`, change the `isTaskFolder()` doc comment to: `A tracked folder is a linked git worktree (\`.git\` is a file) with lifecycle task state in its task folder.`
 - [x] R1.10 Contract change, already made by the designer (finding 11): in `specs/repo-checks/spec.md`, the scenario "None of these files is tracked" has a new check. It is `files=$(git ls-files -- .pi/task .pi-gui f1 plans docs/pr-63 video/public/captures/debug-fresh-app.png video/public/captures/debug-pre-slash.png) && test -z "$files"`. The scenario text is unchanged. Commit this file with the fixes. A spike ran it: exit 0 in this worktree, 128 with `GIT_DIR=/nonexistent` (the old check gave 0), and 1 on `eb1d5db9`, where the files are still tracked.
 - [x] R1.11 Run every scenario's `Verified by` command, `pnpm -C plugins/lifecycle test`, the two unit spec files `git-force-guard.spec.ts` and `runtime-entry.spec.ts`, and the two runtime-process e2e tests for the guard. Then push.
+
+## Review fix round 2
+
+Review of PR #122 at 74edd804. None of these fixes changes a scenario or a `Verified by` line. A spike applied all three on a scratch copy. The three repros then gave the right answer, the round-1 cases still behaved, and `guard`, `push-guard`, `state` and `workers` tests passed (35).
+
+- [x] R2.1 The old folder's task files are protected while a task still uses it (finding 1).
+  - `plugins/lifecycle/src/state.ts`: below `TASK_DIR`, add `/** Where tasks started before the move keep their files until they are moved. */ export const OLD_TASK_DIR = join(".pi", "task");`. In `taskDir()`, use `join(root, OLD_TASK_DIR)` for `old`.
+  - `plugins/lifecycle/src/guard.ts`: import `OLD_TASK_DIR`. Replace `PROTECTED_FILES` with:
+    ```ts
+    const PROTECTED_NAMES = ["state.json", "workers.json", "checks.json"];
+
+    /** The protected file's name when `rel` is one, in the task folder or in the old folder a task still uses until it is moved. */
+    export function protectedTaskFile(rel: string): string | undefined {
+      return PROTECTED_NAMES.find((name) => [TASK_DIR, OLD_TASK_DIR].some((dir) => rel === join(dir, name)));
+    }
+    ```
+    In `editAllowed()`, replace `if (PROTECTED_FILES.includes(rel)) return false;` with `if (protectedTaskFile(rel)) return false;`.
+  - `plugins/lifecycle/extensions/lifecycle.ts`: import `protectedTaskFile` from `../src/guard.ts`. In the edit refusal, set `const file = protectedTaskFile(rel);`. Replace the three checks `rel === join(TASK_DIR, "state.json")`, `"checks.json"` and `"workers.json"` with `file === "state.json"`, `file === "checks.json"` and `file === "workers.json"`. Remove the `TASK_DIR` import if nothing else uses it.
+  - Test: in `plugins/lifecycle/test/guard.test.ts`, test "the task state file can never be edited directly, at any stage", add to the stage loop that `/repo/wt/.pi/task/state.json`, `/repo/wt/.pi/task/workers.json` and `/repo/wt/.pi/task/checks.json` are refused (`false`). Before the fix, all three are allowed from build onwards.
+- [x] R2.2 A short-option group that ends in `o` takes the next word as its value (finding 2). In `apps/desktop/electron/extensions/git-force-guard.ts`, `forces()`:
+  - Change `else if (subcommand === "push" && (word === "-o" || word === "--push-option")) i += 1;` to `else if (subcommand === "push" && word === "--push-option") i += 1;`.
+  - Replace the short-group branch with:
+    ```ts
+    else if (/^-[A-Za-z]+$/.test(word)) {
+      // In `git push`, `o` takes the rest of the group as its value, or the next word when it ends the group.
+      const group = word.slice(1);
+      const valueAt = subcommand === "push" ? group.indexOf("o") : -1;
+      if ((valueAt < 0 ? group : group.slice(0, valueAt)).includes("f")) return true;
+      if (valueAt === group.length - 1) i += 1;
+    }
+    ```
+    A plain `-o` is the group `o`, so it still skips its value.
+  - Tests in `apps/desktop/tests/unit/git-force-guard.spec.ts`:
+    - Add `git push -vo +label origin main` to "ordinary git add, commit and push commands neither ask nor are refused". Before the fix it asks.
+    - Add `git push -vo x -f origin main` to "forced git commands in chains, subshells or with -C ask the user".
+- [x] R2.3 A push whose repository is named by `--git-dir` or `--work-tree` is not judged by the current checkout (finding 3). The push guard fails open when it cannot tell the branch, so it skips such a push. It does not try to resolve the repository.
+  - `plugins/lifecycle/src/git-commands.ts`: make `GitCall.dir` `string | undefined`, with the doc `/** Undefined when \`--git-dir\` or \`--work-tree\` names the repository, so the folder is not known. */`.
+  - In `gitCalls()`, declare `let target: string | undefined = dir;`. As the first statement of the option loop, add `if (/^--(git-dir|work-tree)(=|$)/.test(word)) target = undefined;`. In the `-C` branch, resolve only when `target !== undefined`. The `=` form matters too, because it was already misattributed before round 1.
+  - `plugins/lifecycle/src/push-guard.ts`: in `pushTargets()`, skip a call when `call.args[0] !== "push"` or `call.dir === undefined`. Add the rest as before. Append to its doc comment: `A push whose repository is named by --git-dir or --work-tree is skipped.` The force guard reads only `args`, so it is unchanged.
+  - Test: in `plugins/lifecycle/test/push-guard.test.ts`, test "a push to another checkout is judged by that checkout's branch", add `assert.deepEqual(pushTargets(\`git --git-dir ${primary}/.git push origin jk\`, wt), [])` and `assert.deepEqual(pushTargets(\`git --work-tree=${primary} push\`, wt), [])`. Before the fix, both return `[wt]`.
+- [x] R2.4 Run `pnpm -C plugins/lifecycle test`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/git-force-guard.spec.ts`, every scenario's `Verified by` command, and `pnpm check`. Then push.
