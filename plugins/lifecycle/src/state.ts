@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -47,10 +48,18 @@ export interface Checkout {
   isTaskWorktree: boolean;
 }
 
-const IGNORE_LINE = ".pi/task/";
+export const TASK_FOLDER = ".pi-gui/bundled-plugins/lifecycle/";
+export const TASK_DIR = join(".pi-gui", "bundled-plugins", "lifecycle");
 
 export function taskDir(root: string): string {
-  return join(root, ".pi", "task");
+  const dir = join(root, TASK_DIR);
+  const old = join(root, ".pi", "task");
+  if (!existsSync(dir) && existsSync(join(old, "state.json"))) {
+    mkdirSync(dirname(dir), { recursive: true });
+    renameSync(old, dir);
+    keepOutOfGit(root);
+  }
+  return dir;
 }
 
 export function checksPath(root: string): string {
@@ -151,15 +160,15 @@ export function keepOutOfGit(root: string): void {
   if (!gitDir) return;
   const exclude = join(gitDir, "info", "exclude");
   const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
-  if (current.split("\n").includes(IGNORE_LINE)) return;
+  if (current.split("\n").includes(TASK_FOLDER)) return;
   mkdirSync(dirname(exclude), { recursive: true });
   writeFileSync(
     exclude,
-    `${current}${current === "" || current.endsWith("\n") ? "" : "\n"}${IGNORE_LINE}\n`,
+    `${current}${current === "" || current.endsWith("\n") ? "" : "\n"}${TASK_FOLDER}\n`,
   );
 }
 
-/** Task state is local working state: it is written to `.pi/task/` and kept out of git. */
+/** Task state is local working state: it is written to `.pi-gui/bundled-plugins/lifecycle/` and kept out of git. */
 export function writeState(root: string, state: TaskState): void {
   mkdirSync(taskDir(root), { recursive: true });
   keepOutOfGit(root);

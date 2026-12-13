@@ -60,9 +60,9 @@ function repo(): { primary: string; worktree: string } {
 async function startThread(thread: Thread) {
   const { primary, worktree } = repo();
   const cwd = thread.place === "primary" ? primary : worktree;
-  mkdirSync(join(worktree, ".pi", "task"), { recursive: true });
+  mkdirSync(join(worktree, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
   writeFileSync(
-    join(worktree, ".pi", "task", "state.json"),
+    join(worktree, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
     JSON.stringify({
       stage: thread.stage ?? "done",
       taskName: "Task",

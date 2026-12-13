@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -49,14 +56,56 @@ test("task state round-trips and is absent before it is written", () => {
   assert.deepEqual(readState(dir), { stage: "design", taskName: "bump pi", change: "bump-pi" });
 });
 
-test("task state is kept out of git, and the ignore rule is added once", async () => {
+test("task state is written to .pi-gui/bundled-plugins/lifecycle/state.json and kept out of git without a .gitignore", async () => {
   const dir = repo();
   writeState(dir, { stage: "discuss" });
   writeState(dir, { stage: "design" });
+  const file = join(dir, ".pi-gui", "bundled-plugins", "lifecycle", "state.json");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).stage, "design");
+  assert.equal(existsSync(join(dir, ".pi")), false);
   const exclude = readFileSync(join(dir, ".git", "info", "exclude"), "utf8");
-  assert.equal(exclude.split("\n").filter((l) => l === ".pi/task/").length, 1);
-  const status = await nodeExec("git", ["status", "--porcelain"], { cwd: dir });
+  assert.equal(
+    exclude.split("\n").filter((l) => l === ".pi-gui/bundled-plugins/lifecycle/").length,
+    1,
+  );
+  const status = await nodeExec("git", ["status", "--porcelain", "--untracked-files=all"], {
+    cwd: dir,
+  });
   assert.equal(status.stdout.trim(), "");
+  assert.equal(existsSync(join(dir, ".gitignore")), false);
+});
+
+test("task files in the old .pi/task folder are moved to .pi-gui/bundled-plugins/lifecycle and kept out of git", async () => {
+  const dir = repo();
+  writeFileSync(join(dir, ".git", "info", "exclude"), ".pi/task/\n");
+  const old = join(dir, ".pi", "task");
+  mkdirSync(join(old, "approved", "c"), { recursive: true });
+  writeFileSync(join(old, "state.json"), JSON.stringify({ stage: "review", taskName: "t" }));
+  writeFileSync(join(old, "workers.json"), "{}");
+  writeFileSync(join(old, "review-log.md"), "log\n");
+  writeFileSync(join(old, "approved", "c", "a.md"), "a\n");
+  assert.deepEqual(readState(dir), { stage: "review", taskName: "t" });
+  const moved = join(dir, ".pi-gui", "bundled-plugins", "lifecycle");
+  for (const file of [
+    "state.json",
+    "workers.json",
+    "review-log.md",
+    join("approved", "c", "a.md"),
+  ]) {
+    assert.equal(existsSync(join(moved, file)), true, file);
+  }
+  assert.equal(existsSync(old), false);
+  const status = await nodeExec("git", ["status", "--porcelain", "--untracked-files=all"], {
+    cwd: dir,
+  });
+  assert.equal(status.stdout.trim(), "");
+
+  const other = repo();
+  mkdirSync(join(other, ".pi", "task"), { recursive: true });
+  writeFileSync(join(other, ".pi", "task", "notes.md"), "n\n");
+  assert.equal(readState(other), undefined);
+  assert.equal(existsSync(join(other, ".pi", "task", "notes.md")), true);
+  assert.equal(existsSync(join(other, ".pi-gui")), false);
 });
 
 test("task state written in a worktree is ignored through the shared git folder", async () => {
@@ -71,7 +120,7 @@ test("task state written in a worktree is ignored through the shared git folder"
 test("unreadable task state counts as absent", () => {
   const dir = repo();
   writeState(dir, { stage: "discuss" });
-  writeFileSync(join(dir, ".pi", "task", "state.json"), "{not json");
+  writeFileSync(join(dir, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "{not json");
   assert.equal(readState(dir), undefined);
 });
 
@@ -113,9 +162,9 @@ test("the completed and closed outcomes are saved and read back", () => {
   assert.deepEqual(readState(dir), { stage: "done", taskName: "look", outcome: "completed" });
   writeState(dir, { stage: "done", taskName: "drop it", outcome: "closed" });
   assert.deepEqual(readState(dir), { stage: "done", taskName: "drop it", outcome: "closed" });
-  mkdirSync(join(dir, ".pi", "task"), { recursive: true });
+  mkdirSync(join(dir, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
   writeFileSync(
-    join(dir, ".pi", "task", "state.json"),
+    join(dir, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
     JSON.stringify({ stage: "done", outcome: "abandoned" }),
   );
   assert.deepEqual(readState(dir), { stage: "done" });

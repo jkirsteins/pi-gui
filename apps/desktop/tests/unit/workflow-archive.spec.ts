@@ -15,8 +15,8 @@ const ref = (sessionId: string): SessionRef => ({ workspaceId: ws, sessionId });
 
 function finishedLead(taskId: string, ordinal: number, sessionId: string): WorkflowNode {
   const path = mkdtempSync(join(tmpdir(), "workflow-archive-"));
-  mkdirSync(join(path, ".pi", "task"), { recursive: true });
-  writeFileSync(join(path, ".pi", "task", "state.json"), JSON.stringify({ stage: "done" }));
+  mkdirSync(join(path, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
+  writeFileSync(join(path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), JSON.stringify({ stage: "done" }));
   return {
     taskId,
     title: taskId,

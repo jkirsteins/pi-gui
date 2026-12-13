@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -1718,6 +1719,58 @@ test("the window opens and quit works while pi has not started", async () => {
     for (const pid of pids) await expect.poll(() => alive(pid)).toBe(false);
   } finally {
     await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+function staged(cwd: string): string {
+  return execFileSync("git", ["diff", "--cached", "--name-only"], { cwd, encoding: "utf8" });
+}
+
+test("an agent's forced git command asks the user and runs only after Allow once", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp({ git: true });
+  try {
+    await createNamedThread(rig.window, "Plain thread");
+    await writeFile(join(rig.workspacePath, "a.md"), "a\n");
+    await writeFile(join(rig.workspacePath, "b.md"), "b\n");
+    await send(
+      rig.window,
+      `tool bash ${JSON.stringify({ command: "git add -f a.md && echo staged-a" })}`,
+    );
+    const card = rig.window.locator("[data-question-card]");
+    await expect(card).toContainText("Allow a forced git command?");
+    await expect(card).toContainText("git add -f a.md && echo staged-a");
+    await expect(card).toContainText(rig.workspacePath);
+    expect(staged(rig.workspacePath)).toBe("");
+    await rig.window.getByRole("button", { name: "Allow once" }).click();
+    await expect(reply(rig.window, "staged-a").first()).toBeVisible();
+    expect(staged(rig.workspacePath)).toBe("a.md\n");
+    await send(rig.window, `tool bash ${JSON.stringify({ command: "git add --force b.md" })}`);
+    await expect(card).toContainText("git add --force b.md");
+    expect(staged(rig.workspacePath)).toBe("a.md\n");
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a refused forced git command does not run", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp({ git: true });
+  try {
+    await createNamedThread(rig.window, "Plain thread");
+    await writeFile(join(rig.workspacePath, "notes.md"), "n\n");
+    await send(
+      rig.window,
+      `tool bash ${JSON.stringify({ command: "git add -f notes.md && echo staged" })}`,
+    );
+    await rig.window.getByRole("button", { name: "Refuse" }).click();
+    await expect(
+      reply(rig.window, "The user refused this forced git command").first(),
+    ).toBeVisible();
+    await expect(reply(rig.window, "staged")).toHaveCount(0);
+    expect(staged(rig.workspacePath)).toBe("");
+  } finally {
     await tearDown(rig);
   }
 });

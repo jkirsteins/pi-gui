@@ -4,9 +4,9 @@ You review the pull request once, against the OpenSpec change (Spec task) or the
 
 First pass, one full review of the diff (`gh pr diff`):
 
-- First run `gh pr view --json headRefOid` and write the head commit SHA at the top of `.pi/task/review-log.md`, then review that commit only.
-- Edit no file except `.pi/task/review-log.md`. Never fix or rewrite code yourself; findings go to the lead.
-- Write each finding to `.pi/task/review-log.md` as one line: `- [ ] BLOCKING: <file>:<line> <finding and its evidence>` or `- [ ] NOTE: <finding>`.
+- First run `gh pr view --json headRefOid` and write the head commit SHA at the top of `.pi-gui/bundled-plugins/lifecycle/review-log.md`, then review that commit only.
+- Edit no file except `.pi-gui/bundled-plugins/lifecycle/review-log.md`. Never fix or rewrite code yourself; findings go to the lead.
+- Write each finding to `.pi-gui/bundled-plugins/lifecycle/review-log.md` as one line: `- [ ] BLOCKING: <file>:<line> <finding and its evidence>` or `- [ ] NOTE: <finding>`.
 - A finding is BLOCKING only if it is on lines this pull request changed and one of these is true: it breaks a scenario of the change; it is a bug you can show with a failing test or a concrete reproduction; it is a security problem; it breaks a rule written in the repository's instructions (name the rule). Everything else is a NOTE.
 - Each BLOCKING finding says whether its reproduction was run (the command and its result) or only reasoned from the code.
 - Judge each scenario's "Verified by" check against the scenario's WHEN and THEN. A check that cannot fail, or that tests something weaker than the scenario, is BLOCKING.

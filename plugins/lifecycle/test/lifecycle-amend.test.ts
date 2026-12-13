@@ -281,7 +281,7 @@ test("a Plan task amendment shows only the plan diff", async () => {
   writeState(h.root, { ...h.state()!, stage: "design" });
   assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
   writeState(h.root, { ...h.state()!, stage: "review" });
-  const planFile = join(h.root, ".pi/task/plan.md");
+  const planFile = join(h.root, ".pi-gui/bundled-plugins/lifecycle/plan.md");
   writeFileSync(
     planFile,
     `${readFileSync(planFile, "utf8").replace("Parallelise the slow files.", "Split the slow files into shards.")}\n## Review fix round 1\n\n- [ ] RF1.1 Fix the retry.\n`,

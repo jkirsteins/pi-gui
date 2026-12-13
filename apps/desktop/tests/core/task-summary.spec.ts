@@ -99,9 +99,9 @@ async function nameLead(window: Page): Promise<void> {
   const state = await getDesktopState(window);
   const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
   await expect
-    .poll(() => readFile(join(workspace.path, ".pi", "task", "state.json"), "utf8").catch(() => ""))
+    .poll(() => readFile(join(workspace.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "utf8").catch(() => ""))
     .toContain("discuss");
-  await writeFile(join(workspace.path, ".pi", "task", "state.json"), JSON.stringify(TASK_STATE));
+  await writeFile(join(workspace.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), JSON.stringify(TASK_STATE));
   await sendMessage(window, "Name the task.");
   await expect
     .poll(

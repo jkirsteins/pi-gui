@@ -155,7 +155,7 @@ test("a child thread saved as lead without a brief is blocked and cannot change 
   });
   assert.equal((saved.at(-1)?.data as { kind?: string }).kind, "blocked");
   assert.match(stage ?? "", /Only the task lead/);
-  assert.equal(existsSync(join(wt, ".pi", "task", "state.json")), false);
+  assert.equal(existsSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "state.json")), false);
 });
 
 test("a thread without a parent leads as before", async () => {
@@ -183,6 +183,6 @@ test("a child thread whose first message is a lead brief is blocked and cannot c
     assert.equal((r.saved.at(-1)?.data as { kind?: string }).kind, "blocked");
     assert.equal(r.models.length, 0);
     assert.match(r.stage ?? "", /Only the task lead/);
-    assert.equal(existsSync(join(r.wt, ".pi", "task", "state.json")), false);
+    assert.equal(existsSync(join(r.wt, ".pi-gui", "bundled-plugins", "lifecycle", "state.json")), false);
   }
 });

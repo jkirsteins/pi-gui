@@ -1,14 +1,12 @@
-import { relative, sep } from "node:path";
-import { planPath } from "./state.ts";
+import { join, relative, sep } from "node:path";
+import { TASK_DIR, planPath } from "./state.ts";
 import type { Role } from "./roles.ts";
 import type { Stage } from "./stages.ts";
 
-const ALWAYS_EDITABLE = ["openspec", "backlog", `.pi${sep}task`];
-const PROTECTED_FILES = [
-  `.pi${sep}task${sep}state.json`,
-  `.pi${sep}task${sep}workers.json`,
-  `.pi${sep}task${sep}checks.json`,
-];
+const ALWAYS_EDITABLE = ["openspec", "backlog", TASK_DIR];
+const PROTECTED_FILES = ["state.json", "workers.json", "checks.json"].map((file) =>
+  join(TASK_DIR, file),
+);
 
 export function isChangeSpec(rel: string): boolean {
   const parts = rel.toLowerCase().split(sep);

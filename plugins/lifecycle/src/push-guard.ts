@@ -1,6 +1,5 @@
-import { homedir } from "node:os";
-import { resolve } from "node:path";
 import type { Exec } from "./exec.ts";
+import { gitCalls } from "./git-commands.ts";
 
 /**
  * Refuses a `git push` to a branch whose pull request is already merged or closed, so no thread
@@ -9,77 +8,6 @@ import type { Exec } from "./exec.ts";
  */
 
 const GH_TIMEOUT_MS = 15_000;
-const SEPARATORS = new Set(["&&", "||", ";", "|", "&", "\n", "(", ")"]);
-
-/** Splits a shell command into words and separators, honouring quotes and backslashes. */
-function shellWords(command: string): string[] {
-  const words: string[] = [];
-  let word = "";
-  let started = false;
-  const flush = () => {
-    if (started) words.push(word);
-    word = "";
-    started = false;
-  };
-  for (let i = 0; i < command.length; i += 1) {
-    const ch = command[i]!;
-    if (ch === "'") {
-      const end = command.indexOf("'", i + 1);
-      const stop = end < 0 ? command.length : end;
-      word += command.slice(i + 1, stop);
-      started = true;
-      i = stop;
-    } else if (ch === '"') {
-      started = true;
-      for (i += 1; i < command.length && command[i] !== '"'; i += 1) {
-        if (command[i] === "\\" && i + 1 < command.length) i += 1;
-        word += command[i];
-      }
-    } else if (ch === "\\" && i + 1 < command.length) {
-      if (command[i + 1] !== "\n") word += command[i + 1];
-      started = true;
-      i += 1;
-    } else if (ch === "\n" || ch === ";" || ch === "(" || ch === ")") {
-      flush();
-      words.push(ch);
-    } else if (ch === "&" || ch === "|") {
-      flush();
-      const double = command[i + 1] === ch;
-      words.push(double ? ch + ch : ch);
-      if (double) i += 1;
-    } else if (ch === " " || ch === "\t") {
-      flush();
-    } else {
-      word += ch;
-      started = true;
-    }
-  }
-  flush();
-  return words;
-}
-
-function expandHome(path: string): string {
-  return path === "~" || path.startsWith("~/") ? homedir() + path.slice(1) : path;
-}
-
-/** The directory a `git ...` invocation pushes from, or undefined when it does not push. */
-function gitPushDir(words: readonly string[], dir: string): string | undefined {
-  let target = dir;
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i]!;
-    if (word === "-C" && i + 1 < words.length) {
-      target = resolve(target, expandHome(words[i + 1]!));
-      i += 1;
-    } else if (word === "-c" && i + 1 < words.length) {
-      i += 1;
-    } else if (word.startsWith("-")) {
-      continue;
-    } else {
-      return word === "push" ? target : undefined;
-    }
-  }
-  return undefined;
-}
 
 /**
  * The directories the `git push` calls in a shell command run in: the `-C` directory, else the
@@ -88,23 +16,9 @@ function gitPushDir(words: readonly string[], dir: string): string | undefined {
  */
 export function pushTargets(command: string, cwd: string): string[] {
   const targets: string[] = [];
-  let dir = cwd;
-  let segment: string[] = [];
-  const finish = () => {
-    const gitAt = segment.findIndex((word) => word === "git" || word.endsWith("/git"));
-    if (segment[0] === "cd" && segment[1] && segment[1] !== "-") {
-      dir = resolve(dir, expandHome(segment[1]));
-    } else if (gitAt >= 0) {
-      const target = gitPushDir(segment.slice(gitAt + 1), dir);
-      if (target && !targets.includes(target)) targets.push(target);
-    }
-    segment = [];
-  };
-  for (const word of shellWords(command)) {
-    if (SEPARATORS.has(word)) finish();
-    else segment.push(word);
+  for (const call of gitCalls(command, cwd)) {
+    if (call.args[0] === "push" && !targets.includes(call.dir)) targets.push(call.dir);
   }
-  finish();
   return targets;
 }
 

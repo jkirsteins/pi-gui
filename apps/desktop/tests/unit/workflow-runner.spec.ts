@@ -182,8 +182,8 @@ test("a workflow archived while its start is being saved starts no lead", async 
 
 function leadWith(state: Record<string, unknown>): { path: string } {
   const path = realpathSync(mkdtempSync(join(tmpdir(), "workflow-lead-")));
-  mkdirSync(join(path, ".pi", "task"), { recursive: true });
-  writeFileSync(join(path, ".pi", "task", "state.json"), JSON.stringify(state));
+  mkdirSync(join(path, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
+  writeFileSync(join(path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), JSON.stringify(state));
   return { path };
 }
 
