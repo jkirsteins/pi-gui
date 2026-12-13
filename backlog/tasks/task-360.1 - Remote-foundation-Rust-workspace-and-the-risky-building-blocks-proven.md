@@ -1,9 +1,10 @@
 ---
 id: TASK-360.1
-title: 'Remote foundation: Rust workspace, CI, and the risky building blocks proven'
+title: 'Remote foundation: Rust workspace and the risky building blocks proven'
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:18Z'
+updated_date: '2026-12-13T19:31:33Z'
 labels:
   - remote
   - rust
@@ -28,7 +29,7 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A root Cargo workspace with a placeholder pi-remote-protocol crate exists, and cargo fmt --check, cargo clippy with warnings denied, and cargo test run in CI on every pull request
+- [ ] #1 A root Cargo workspace with a placeholder pi-remote-protocol crate exists, and cargo fmt --check, cargo clippy with warnings denied, and cargo test pass locally through one documented command (no CI in this epic)
 - [ ] #2 Each of the five assumptions (a) to (e) has a recorded result with versions and the commands that were run, in a remote architecture doc under docs/
 - [ ] #3 The remote architecture doc records every confirmed decision of the parent epic and the repository layout for crates, relay and iOS app, and docs/architecture.md links to it
 - [ ] #4 If an assumption fails, the doc names the replacement and the user agreed to it before this task closes
