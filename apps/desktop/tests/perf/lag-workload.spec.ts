@@ -114,33 +114,49 @@ async function showAllThreads(window: Page, atLeast: number): Promise<void> {
 interface SavedPart {
   readonly type?: string;
   readonly thinking?: string;
+  readonly text?: string;
   readonly name?: string;
   readonly arguments?: unknown;
 }
 
-/** The content parts of every assistant message pi saved in the session files under `sessionsDir`. */
-async function savedAssistantParts(sessionsDir: string): Promise<SavedPart[]> {
+interface SavedSession {
+  /** The text of the session's first user message. */
+  readonly prompt: string;
+  /** The content parts of each assistant message, in order. */
+  readonly replies: readonly (readonly SavedPart[])[];
+}
+
+/** Every session file pi saved under `sessionsDir`, with its first prompt and its assistant replies. */
+async function savedSessions(sessionsDir: string): Promise<SavedSession[]> {
   const files = (await readdir(sessionsDir, { recursive: true })).filter((name) =>
     name.endsWith(".jsonl"),
   );
-  const parts: SavedPart[] = [];
+  const sessions: SavedSession[] = [];
   for (const file of files) {
+    let prompt: string | undefined;
+    const replies: SavedPart[][] = [];
     for (const line of (await readFile(join(sessionsDir, file), "utf8")).split("\n")) {
       if (!line.trim()) continue;
       const entry = JSON.parse(line) as {
         type?: string;
         message?: { role?: string; content?: SavedPart[] | string };
       };
-      if (
-        entry.type === "message" &&
-        entry.message?.role === "assistant" &&
-        Array.isArray(entry.message.content)
-      ) {
-        parts.push(...entry.message.content);
+      if (entry.type !== "message" || !entry.message) continue;
+      const { role, content } = entry.message;
+      if (role === "user" && prompt === undefined) {
+        prompt =
+          typeof content === "string"
+            ? content
+            : (content ?? [])
+                .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
+                .join("");
+      } else if (role === "assistant" && Array.isArray(content)) {
+        replies.push(content);
       }
     }
+    sessions.push({ prompt: prompt ?? "", replies });
   }
-  return parts;
+  return sessions;
 }
 
 async function sidebarRowCount(window: Page): Promise<number> {
@@ -408,21 +424,37 @@ test("a lag workload run", async () => {
     expect(chunks).toBeGreaterThanOrEqual(size.streamingThreads * size.streamChunks);
     expect(reasoningChunks).toBeGreaterThanOrEqual(size.streamingThreads * size.reasoningChunks);
     expect(toolArgumentChunks).toBeGreaterThanOrEqual(100);
-    const savedParts = await savedAssistantParts(join(userDataDir, "agent", "sessions"));
-    expect(
-      savedParts.filter((part) => part.type === "thinking" && part.thinking === reasoningText)
-        .length,
-      "saved replies with all reasoning chunks as thinking",
-    ).toBe(size.streamingThreads);
-    expect(
-      savedParts.some(
-        (part) =>
-          part.type === "toolCall" &&
-          part.name === "bash" &&
-          JSON.stringify(part.arguments) === JSON.stringify(WRITE_FILES_ARGS),
-      ),
-      "the saved file-writing tool call has the streamed arguments",
-    ).toBe(true);
+    const sessions = await savedSessions(join(userDataDir, "agent", "sessions"));
+    for (let index = 1; index <= size.streamingThreads; index++) {
+      const prompt = `WORKLOAD STREAM ${index}`;
+      const streamSessions = sessions.filter((session) => session.prompt === prompt);
+      expect(streamSessions, `one saved session for ${prompt}`).toHaveLength(1);
+      const replies = streamSessions[0]!.replies;
+      const withReasoning = replies.filter((reply) =>
+        reply.some((part) => part.type === "thinking" && part.thinking === reasoningText),
+      );
+      expect(
+        withReasoning,
+        `${prompt}: replies with all reasoning chunks as thinking`,
+      ).toHaveLength(1);
+      expect(
+        withReasoning[0]!.some((part) => part.type === "text"),
+        `${prompt}: the reply with the reasoning is the text reply`,
+      ).toBe(true);
+      if (index === 1) {
+        expect(
+          replies.some((reply) =>
+            reply.some(
+              (part) =>
+                part.type === "toolCall" &&
+                part.name === "bash" &&
+                JSON.stringify(part.arguments) === JSON.stringify(WRITE_FILES_ARGS),
+            ),
+          ),
+          `${prompt}: the saved file-writing tool call has the streamed arguments`,
+        ).toBe(true);
+      }
+    }
     const records = (await readFile(join(outDir, recordingName ?? ""), "utf8"))
       .trim()
       .split("\n")
