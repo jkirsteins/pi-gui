@@ -4,6 +4,7 @@ title: 'Rust client core (Crux): pairing, connection states and the thread mirro
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:32Z'
+updated_date: '2026-12-13T19:31:52Z'
 labels:
   - remote
   - rust
@@ -33,6 +34,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #3 The core mirrors the desktop projection (snapshot, changes, gap recovery) and exposes view models for the thread list, an open thread's transcript with paging, and the composer with send, steer or queue, and stop
 - [ ] #4 While the desktop is unreachable the last view stays visible, marked stale, with commands disabled
 - [ ] #5 A demo host in the core simulates a desktop with projects, running threads, streaming replies and open cards
-- [ ] #6 Every effect (socket, secure storage, time, randomness) goes through Crux effects or middleware, and cargo tests drive every state above with deterministic time and randomness in CI
+- [ ] #6 Every effect (socket, secure storage, time, randomness) goes through Crux effects or middleware, and cargo tests drive every state above with deterministic time and randomness
 - [ ] #7 The core has no dependency on iOS APIs
 <!-- AC:END -->
