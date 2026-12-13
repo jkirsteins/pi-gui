@@ -1,10 +1,10 @@
 ---
 id: TASK-281.2
 title: 'Driver: coalesce sessionUpdated for thinking and tool-call argument deltas'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-10T10:04:37Z'
-updated_date: '2026-12-13T19:31:19Z'
+updated_date: '2026-12-13T19:31:41Z'
 labels:
   - desktop
   - performance
@@ -42,4 +42,6 @@ Fix: throttle these per session (for example one per 50 ms with the latest snaps
 
 <!-- SECTION:NOTES:BEGIN -->
 The runtime-status push coalescing (old TASK-281.4) that the 2026-12-13 backlog trim copied into these notes moved to its own subtask TASK-281.36 on 2026-12-13, at the user's choice. This task covers only its own three acceptance criteria (driver sessionUpdated coalescing for thinking and tool-call argument deltas).
+
+Picked up as Spec task, OpenSpec change: coalesce-delta-session-updates
 <!-- SECTION:NOTES:END -->
