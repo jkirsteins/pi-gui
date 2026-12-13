@@ -70,6 +70,7 @@ test("set_stage monitor refuses specs that differ from the approved ones, also a
   publish("no legacy");
 
   const proposal = readFileSync(join(h.root, "openspec/changes/x/proposal.md"), "utf8");
+  const design = readFileSync(join(h.root, "openspec/changes/x/design.md"), "utf8");
   git("rm", "-r", "-q", "openspec/changes/x");
   publish("gone");
   const gone = await h.call("set_stage", { stage: "monitor", summary: "Done." });
@@ -78,6 +79,7 @@ test("set_stage monitor refuses specs that differ from the approved ones, also a
 
   const archived = "openspec/changes/archive/2026-01-01-x/specs/a/spec.md";
   put("openspec/changes/archive/2026-01-01-x/proposal.md", proposal);
+  put("openspec/changes/archive/2026-01-01-x/design.md", design);
   put(archived, SPEC.replace("says hello", "says goodbye"));
   publish("archived with a change");
   const archivedChanged = await h.call("set_stage", { stage: "monitor", summary: "Done." });

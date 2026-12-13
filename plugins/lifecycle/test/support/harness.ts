@@ -96,6 +96,8 @@ export function harness(options: Options = {}) {
     writeFileSync(join(root, rel), text);
   };
   if (options.plan !== undefined) write(planPath(root).slice(root.length + 1), options.plan);
+  if (options.state?.change)
+    write(`openspec/changes/${options.state.change}/design.md`, "## Review bar\n\nLogic only.\n");
   for (const [rel, text] of Object.entries(options.files ?? {})) write(rel, text);
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-openspec-")));

@@ -18,7 +18,7 @@ import {
   type DesignTab,
 } from "./ask.ts";
 import { changeDir } from "./gates.ts";
-import { specFiles } from "./spec.ts";
+import { reviewBar, specFiles } from "./spec.ts";
 import { taskDir } from "./state.ts";
 
 type Kind = "Added" | "Removed" | "Changed";
@@ -43,26 +43,30 @@ export function approvedCopyDir(root: string, change: string): string {
   return join(taskDir(root), "approved", change);
 }
 
-/** Every spec file of the change by its path under `specs/`, read through any link. */
-export function readSpecTexts(root: string, change: string): Map<string, string> {
-  const specsDir = join(changeDir(root, change), "specs");
-  return new Map(
+/** The contract files of the change by path under the change folder: each spec, and the review bar as design.md. */
+export function readContractTexts(root: string, change: string): Map<string, string> {
+  const dir = changeDir(root, change);
+  const specsDir = join(dir, "specs");
+  const texts = new Map<string, string>(
     specFiles(specsDir)
       .sort()
-      .map((path) => [relative(specsDir, path), readFileSync(path, "utf8")]),
+      .map((path) => [join("specs", relative(specsDir, path)), readFileSync(path, "utf8")]),
   );
+  const bar = reviewBar(dir);
+  if (bar !== undefined) texts.set("design.md", `## Review bar\n\n${bar}\n`);
+  return texts;
 }
 
 /** Writes the texts beside the old copy and swaps them in only when every write succeeded. */
 export function saveApprovedCopy(
   root: string,
   change: string,
-  texts: Map<string, string> = readSpecTexts(root, change),
+  texts: Map<string, string> = readContractTexts(root, change),
 ): void {
   const { next, target, prev } = copyFolders(root);
   rmSync(next, { recursive: true, force: true });
   for (const [key, text] of texts) {
-    const path = join(next, change, "specs", key);
+    const path = join(next, change, key);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   }
@@ -336,16 +340,23 @@ export function designChanges(
   const approved = approvedCopyDir(root, change);
   if (!existsSync(join(approved, "specs"))) return undefined;
   const compared = compare(approved, current);
+  const before = reviewBar(approved) ?? "";
+  const after = reviewBar(current) ?? "";
+  const bar = same(before, after) ? undefined : diffBlock(before, after);
   const head = [
     ...(reason ? ["**Why it changes**", reason] : []),
     "**What changed since you approved it**",
     toMarkdown(compared),
+    ...(bar ? ["**Review bar**", bar] : []),
   ].join("\n\n");
   const groups: DesignOutline["groups"] = [
     ...(reason ? [{ title: "Why it changes", markdown: reason, items: [] as Item[] }] : []),
     ...(compared.length
       ? toGroups(compared)
-      : [{ title: "What changed", markdown: NOTHING, items: [] as Item[] }]),
+      : bar
+        ? []
+        : [{ title: "What changed", markdown: NOTHING, items: [] as Item[] }]),
+    ...(bar ? [{ title: "Review bar", markdown: bar, items: [] as Item[] }] : []),
   ];
   return {
     message: `${head}\n\n${designSummary(current, change)}`,

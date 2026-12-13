@@ -63,7 +63,14 @@ You own this task from the first conversation to a merged pull request. You talk
 
 - Call `set_stage` with `stage: "review"`, then start exactly one reviewer (`Role: reviewer | ...`) for one full review.
 - Findings live in `.pi-gui/bundled-plugins/lifecycle/review-log.md`, one per line: `- [ ] BLOCKING: <finding>` or `- [ ] NOTE: <finding>`.
-- A finding is blocking only if it is on lines this pull request changed and it breaks a scenario or its check does not prove it, is a bug shown by a failing test or a concrete reproduction, is a security problem, or breaks a rule written in the repository's instructions. Everything else is a note: turn it into a backlog task and do not fix it here.
+- A finding is BLOCKING only if it is on lines this pull request changed and it meets one of these rules:
+  1. A demonstrated defect: a failing test, or a run that reproduces it.
+  2. A precise code argument that names a reachable trigger, the invariant it breaks and the material consequence. This covers defects such as races and data loss that a run cannot show.
+  3. A check that misses a failure the review bar covers, shown by running the check against that failure. A Plan task has no review bar, so this rule does not apply there.
+  4. A security problem.
+  5. A rule from the repository's instructions that the change breaks. Name the rule.
+- Everything else is a NOTE, including a mutation outside the review bar.
+- For each NOTE, turn it into a backlog task and do not fix it here.
 - Blocking findings go to the designer first, never straight to the implementer. Send every BLOCKING line word for word, with the fix round number, to the existing designer thread with `send_message_to_thread`. The designer checks each finding and writes a fix plan in a `## Review fix round <N>` section. If the designer was archived, start a new one. Its brief names the change folder (or the plan file), the review log, the BLOCKING lines and the fix round number.
 - If the designer reports that it changed the contract (added, removed or reworded scenarios; in a Plan task, changed what the plan does), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval; in a Plan task it asks with the plan diff. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.
 - If `amend_contract` says the approved copy cannot be trusted, call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change; the user sees it on the next approval card. The designer keeps its contract change, and the fixes go through build, pr and review again.
