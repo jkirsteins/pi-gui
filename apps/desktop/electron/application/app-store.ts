@@ -158,9 +158,11 @@ import {
   buildWorkspaceRecords,
   cloneComposerAttachment,
   cloneComposerAttachments,
+  copyStateSharingChildren,
   latestSessionActivityAt,
   mergeQueuedComposerMessages,
   mapToRecord,
+  orchestrationStateView,
   previewFromTranscript,
   toSessionQueuedMessages,
   toSessionRef,
@@ -841,12 +843,7 @@ export class DesktopAppStore {
     this.orchestrationOwner = createOrchestrationOwner({
       driver: this.driver,
       initialize: () => this.initialize(),
-      orchestrationState: () => ({
-        selectedWorkspaceId: this.state.selectedWorkspaceId,
-        selectedSessionId: this.state.selectedSessionId,
-        workspaces: structuredClone(this.state.workspaces),
-        orchestrationChildren: structuredClone(this.state.orchestrationChildren),
-      }),
+      orchestrationState: () => orchestrationStateView(this.state),
       lastRunOutcome: (ref) => this.sessionState.lastRunOutcomeBySession.get(sessionKey(ref)),
       archiveIdleSession: async (ref) => {
         await this.workspaceOwner.archiveIdleSession(ref);
@@ -1022,7 +1019,7 @@ export class DesktopAppStore {
 
   async getState(): Promise<DesktopAppState> {
     await this.initialize();
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   async getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null> {
@@ -1071,12 +1068,12 @@ export class DesktopAppStore {
   }
 
   snapshot(): DesktopAppState {
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   applyView(view: DesktopAppViewState): DesktopAppState {
     this.state = this.projectStateForView(view, undefined);
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   findSessionRefByCwdAndSessionId(cwd: string, sessionId: string): SessionRef | undefined {
@@ -1489,7 +1486,7 @@ export class DesktopAppStore {
       this.applyFastSessionSelection(sessionRef);
       // Not awaited: the load waits for the thread's pi, and the caller holds the window's action queue.
       this.startSelectedSessionHydration(sessionRef);
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     });
   }
 
@@ -1512,7 +1509,7 @@ export class DesktopAppStore {
       return this.withError(`Unknown session: ${target.workspaceId}:${target.sessionId}`);
     }
     if (!this.markSessionViewed(sessionRef)) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -1543,7 +1540,7 @@ export class DesktopAppStore {
     const currentPinnedAt = this.sessionState.pinnedAtBySession.get(key);
     const nextPinnedAt = pinned ? (currentPinnedAt ?? new Date().toISOString()) : undefined;
     if (currentPinnedAt === nextPinnedAt && session.pinnedAt === nextPinnedAt) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
 
     if (nextPinnedAt) {
@@ -1753,7 +1750,7 @@ export class DesktopAppStore {
     }
 
     return {
-      state: structuredClone(this.state),
+      state: copyStateSharingChildren(this.state),
       result,
     };
   }
@@ -2023,19 +2020,19 @@ export class DesktopAppStore {
       throw new Error(`Unknown script: ${scriptId}`);
     }
     await this.scriptRuns.start(workspaceId, workspace.path, script);
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   async stopScriptRun(runId: string): Promise<DesktopAppState> {
     await this.initialize();
     this.scriptRuns.stop(runId);
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   async setScriptRunArchived(runId: string, archived: boolean): Promise<DesktopAppState> {
     await this.initialize();
     this.scriptRuns.setArchived(runId, archived);
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   async setProjectScriptPinned(
@@ -2095,7 +2092,7 @@ export class DesktopAppStore {
   async setSidebarCollapsed(sidebarCollapsed: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.sidebarCollapsed === sidebarCollapsed) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2110,7 +2107,7 @@ export class DesktopAppStore {
   async setThreadGrouping(threadGrouping: ThreadGrouping): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.threadGrouping === threadGrouping) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2126,7 +2123,7 @@ export class DesktopAppStore {
     await this.initialize();
     const collapsedWorkspaceIds = new Set(this.state.collapsedWorkspaceIds);
     if (collapsedWorkspaceIds.has(workspaceId) === collapsed) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     if (collapsed) collapsedWorkspaceIds.add(workspaceId);
     else collapsedWorkspaceIds.delete(workspaceId);
@@ -2219,7 +2216,7 @@ export class DesktopAppStore {
     await this.initialize();
     const normalizedShell = integratedTerminalShell.trim();
     if (this.state.integratedTerminalShell === normalizedShell) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2234,7 +2231,7 @@ export class DesktopAppStore {
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2252,7 +2249,7 @@ export class DesktopAppStore {
       throw new Error(`Unsupported theme mode: ${String(themeMode)}`);
     }
     if (this.state.themeMode === themeMode) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2270,7 +2267,7 @@ export class DesktopAppStore {
       throw new Error(`Unsupported theme preset: ${String(themePresetId)}`);
     }
     if (this.state.themePresetId === themePresetId) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -3756,7 +3753,8 @@ export class DesktopAppStore {
       if (options.persistState ?? true) {
         this.schedulePersistUiState();
       }
-      const snapshot = options.emitState === false ? structuredClone(this.state) : this.emit();
+      const snapshot =
+        options.emitState === false ? copyStateSharingChildren(this.state) : this.emit();
       if (
         (options.publishSelectedTranscript ?? true) &&
         this.currentSelectedSessionKey() !== previousSelectedKey
