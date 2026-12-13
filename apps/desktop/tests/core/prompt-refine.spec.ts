@@ -99,7 +99,9 @@ test("the refine button is disabled for an empty draft and busy while the model 
   try {
     const composer = composerOf(window);
     for (const environment of ["Worktree", "Local"]) {
-      await window.getByRole("button", { name: environment, exact: true }).click();
+      const environmentButton = window.getByRole("button", { name: environment, exact: true });
+      await environmentButton.click();
+      await expect(environmentButton).toHaveClass(/new-thread__environment--active/);
       await expect(refineButton(window)).toBeVisible();
       await expect(refineButton(window)).toBeDisabled();
       await composer.fill("   ");
@@ -132,10 +134,16 @@ test("refine replaces the draft and undo brings the original back", async () => 
 
   try {
     const composer = composerOf(window);
+    const sessionIds = async () =>
+      (await getDesktopState(window)).workspaces
+        .flatMap((workspace) => workspace.sessions.map((session) => session.id))
+        .sort();
+    const before = await sessionIds();
     await composer.fill(DRAFT);
     await refineButton(window).click();
 
     await expect(composer).toHaveValue(REFINED);
+    expect(await sessionIds()).toEqual(before);
     await expect(undoButton(window)).toBeVisible();
     expect(server.requests).toHaveLength(1);
     expect(
@@ -149,6 +157,8 @@ test("refine replaces the draft and undo brings the original back", async () => 
     await undoButton(window).click();
     await expect(composer).toHaveValue(DRAFT);
     await expect(undoButton(window)).toHaveCount(0);
+    expect(await sessionIds()).toEqual(before);
+    expect((await getDesktopState(window)).activeView).toBe("new-thread");
   } finally {
     await close();
   }
@@ -194,7 +204,16 @@ test("the user picks, types and dismisses answers on question cards", async () =
     expect(server.requests).toHaveLength(1);
 
     await refineButton(window).click();
+    await expect.poll(() => server.requests.length).toBe(2);
+    expect(
+      server.requests[1]?.messages.some(
+        (message) =>
+          message.role === "user" && message.content.includes("Answers to open questions:"),
+      ),
+    ).toBe(true);
+    await expect(composer).toHaveValue(REFINED);
     await expect(cards(window)).toHaveCount(1);
+    await expect(title()).toHaveText("Where should the button go?");
     await undoButton(window).click();
     await expect(cards(window)).toHaveCount(0);
     await expect(composer).toHaveValue(answered);
