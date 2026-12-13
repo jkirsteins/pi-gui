@@ -172,3 +172,51 @@
 - [ ] 4.1 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts apps/desktop/tests/core/runtime-process.spec.ts`. Every test passes except "queued messages go back to the composer after a crash and are not sent". That test already fails on unchanged `jk` (design.md, spike 7; backlog TASK-327). Report it, and do not fix it in this change.
 - [ ] 4.2 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/window-owner-pushes.spec.ts`.
 - [ ] 4.3 Run `pnpm format:check`, `pnpm lint` and `pnpm typecheck` as in `docs/ci-baseline.md`.
+
+## Review fix round 1
+
+- [x] R1.1 The late-load observer checks that B's transcript stays on screen (finding 1, accepted under rule 3: the review bar says C's late load must not change B's transcript, and the check missed a run where it did).
+  - File: `apps/desktop/tests/core/runtime-process.spec.ts`, test "a late history load does not replace a newer selection". Change only the observer and its final loop. Leave everything else in the test as it is.
+  - Replace the `rig.window.evaluate` block that installs the observer with:
+
+    ```ts
+    await rig.window.evaluate(() => {
+      const log: Array<[string, boolean, boolean, boolean]> = [];
+      (
+        window as unknown as { __lateLoadLog: Array<[string, boolean, boolean, boolean]> }
+      ).__lateLoadLog = log;
+      new MutationObserver(() => {
+        const transcript = document.querySelector('[data-testid="transcript"]')?.textContent ?? "";
+        log.push([
+          document.querySelector(".chat-header__title")?.textContent ?? "",
+          transcript.includes("said: in Select B"),
+          transcript.includes("said: in Select C"),
+          Boolean(document.querySelector('[data-testid="transcript-skeleton"]')),
+        ]);
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
+    });
+    ```
+
+  - Replace the final read and loop with:
+
+    ```ts
+    const log = await rig.window.evaluate(
+      () =>
+        (window as unknown as { __lateLoadLog: Array<[string, boolean, boolean, boolean]> })
+          .__lateLoadLog,
+    );
+    for (const entry of log) {
+      expect(entry).toEqual(["Select B", true, false, false]);
+    }
+    ```
+
+  - Why it fails before the fix: with the existing thread-match rejection in `WindowOwner.publishTranscript` turned off (the `if (payload) { if (projected.selectedWorkspaceId !== payload.workspaceId || projected.selectedSessionId !== payload.sessionId) return; }` branch), C's held push lands after B is selected again. The renderer then shows the skeleton instead of B's reply until B's transcript comes back. The old observer looked only for C's text and passed. The new one records `["Select B", false, false, true]` and fails. The designer ran both in a scratch copy of 46dc3ddb: the mutant failed 1 of 1, and the PR code passed 3 of 3.
+  - Do not change `window-owner.ts` or `app-store.ts`. The PR code already meets the check.
+  - Run: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a late history load does not replace a newer selection"`, then `pnpm exec prettier --check apps/desktop/tests/core/runtime-process.spec.ts`. Commit and push.
+
+No scenario changes. The scenario already says "every header title and transcript recorded from the removal until then is B's", and its `Verified by` command stays the same. This round only makes the check enforce that wording.

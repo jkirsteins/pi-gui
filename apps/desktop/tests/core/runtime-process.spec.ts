@@ -1741,14 +1741,17 @@ test("a late history load does not replace a newer selection", async () => {
     await expect.poll(async () => (await main()).selectedSessionId, { timeout: 5_000 }).toBe(bId);
     await expect(reply(rig.window, "said: in Select B")).toBeVisible();
     await rig.window.evaluate(() => {
-      const log: Array<[string, boolean]> = [];
-      (window as unknown as { __lateLoadLog: Array<[string, boolean]> }).__lateLoadLog = log;
+      const log: Array<[string, boolean, boolean, boolean]> = [];
+      (
+        window as unknown as { __lateLoadLog: Array<[string, boolean, boolean, boolean]> }
+      ).__lateLoadLog = log;
       new MutationObserver(() => {
+        const transcript = document.querySelector('[data-testid="transcript"]')?.textContent ?? "";
         log.push([
           document.querySelector(".chat-header__title")?.textContent ?? "",
-          (document.querySelector('[data-testid="transcript"]')?.textContent ?? "").includes(
-            "said: in Select C",
-          ),
+          transcript.includes("said: in Select B"),
+          transcript.includes("said: in Select C"),
+          Boolean(document.querySelector('[data-testid="transcript-skeleton"]')),
         ]);
       }).observe(document.body, {
         subtree: true,
@@ -1770,10 +1773,12 @@ test("a late history load does not replace a newer selection", async () => {
     expect((await main()).selectedSessionId).toBe(bId);
     await expect(reply(rig.window, "said: in Select C")).toHaveCount(0);
     const log = await rig.window.evaluate(
-      () => (window as unknown as { __lateLoadLog: Array<[string, boolean]> }).__lateLoadLog,
+      () =>
+        (window as unknown as { __lateLoadLog: Array<[string, boolean, boolean, boolean]> })
+          .__lateLoadLog,
     );
     for (const entry of log) {
-      expect(entry).toEqual(["Select B", false]);
+      expect(entry).toEqual(["Select B", true, false, false]);
     }
   } finally {
     await rm(startGate, { force: true });
