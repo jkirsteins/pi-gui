@@ -465,3 +465,7 @@ test("a CRLF spec keeps headings inside fences and has no carriage returns in th
   const specs = designTabs(dir).find((tab) => tab.label.startsWith("Specs"));
   assert.equal(specs?.markdown, `# example\n\n${crlfSpec.trimEnd()}`);
 });
+
+test("a helper thread may not ask the user", () => {
+  assert.equal(mayAskUser(true, { kind: "helper" }), false);
+});

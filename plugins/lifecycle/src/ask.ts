@@ -56,9 +56,9 @@ export function answerText(
   ].join(" ");
 }
 
-/** Workers put their questions to their lead; a thread with a broken brief does no work. */
+/** Workers and helpers put their questions to their parent; a thread with a broken brief does no work. */
 export function mayAskUser(lifecycleActive: boolean, assignment: Assignment): boolean {
-  if (assignment.kind === "blocked") return false;
+  if (assignment.kind === "blocked" || assignment.kind === "helper") return false;
   return !(lifecycleActive && assignment.kind === "role" && assignment.role !== "lead");
 }
 

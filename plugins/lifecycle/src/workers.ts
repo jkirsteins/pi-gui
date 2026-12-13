@@ -50,7 +50,7 @@ export function writeWorkers(root: string, workers: Workers): void {
 }
 
 export type CreateDecision =
-  { kind: "block"; reason: string } | { kind: "allow"; role: WorkerRole };
+  { kind: "block"; reason: string } | { kind: "allow"; role: WorkerRole } | { kind: "helper" };
 
 /** Decides a create_child_thread call from its prompt, the recorded workers and roles reserved by calls still running. */
 export function createDecision(
@@ -61,13 +61,7 @@ export function createDecision(
 ): CreateDecision {
   const { assignment, brief } = nextAssignment({ kind: "none" }, prompt, table);
   if (assignment.kind === "blocked") return { kind: "block", reason: assignment.error };
-  if (!brief) {
-    return {
-      kind: "block",
-      reason:
-        "In a task, every child thread is a worker. Start the prompt with `Role: <implementer|reviewer|babysitter> | Effort: <low|medium|high|xhigh> | Task: <task name>`.",
-    };
-  }
+  if (!brief) return { kind: "helper" };
   if (brief.role === "lead") {
     return {
       kind: "block",

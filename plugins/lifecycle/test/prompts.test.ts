@@ -719,3 +719,17 @@ test("the lead's prompts call the monitor stage Merge", () => {
   assert.ok(workflow.includes("Merge section"));
   assert.ok(!workflow.includes("Monitor section"));
 });
+
+test("the shared rules point to helper threads and forbid other agent CLIs through bash", () => {
+  const always = read("always.md");
+  for (const text of [
+    "A helper thread edits nothing in this worktree.",
+    "helper thread",
+    "create_child_thread",
+    "`Role:`",
+    "`codex`",
+    "`claude`",
+    "through bash",
+  ])
+    assert.ok(always.includes(text), text);
+});

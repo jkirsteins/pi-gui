@@ -10,10 +10,11 @@ import {
 import { STAGES } from "./stages.ts";
 import type { TaskState } from "./state.ts";
 
-/** What a thread is in its task: nothing yet, a role, or blocked by a brief that could not be read. */
+/** What a thread is in its task: nothing yet, a role, a helper, or blocked by a brief that could not be read. */
 export type Assignment =
   | { kind: "none" }
   | { kind: "role"; role: Role; task?: string; effort?: Effort }
+  | { kind: "helper" }
   | { kind: "blocked"; error: string };
 
 /**
@@ -29,7 +30,7 @@ export function nextAssignment(
   input: string,
   table: RoleTable,
 ): { assignment: Assignment; brief?: Brief } {
-  if (current.kind === "role") return { assignment: current };
+  if (current.kind === "role" || current.kind === "helper") return { assignment: current };
   const brief = parseBrief(input);
   if (brief && "error" in brief) return { assignment: { kind: "blocked", error: brief.error } };
   if (brief) {
@@ -59,6 +60,7 @@ export function nextAssignment(
 /** Reads an assignment saved in the session, including the shape older versions saved. */
 export function toAssignment(data: unknown): Assignment {
   const raw = (data ?? {}) as Record<string, unknown>;
+  if (raw.kind === "helper") return { kind: "helper" };
   if (raw.kind === "blocked" && typeof raw.error === "string")
     return { kind: "blocked", error: raw.error };
   if (typeof raw.role === "string" && (ROLES as readonly string[]).includes(raw.role)) {
