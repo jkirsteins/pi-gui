@@ -16,13 +16,6 @@ const expectedCommand =
       return "";
     }
   })() || "backlog";
-const DIRECT_TOOLS = Object.fromEntries(
-  ["task_create", "task_list", "task_search", "task_view", "task_edit"].map((name) => [
-    name,
-    "direct",
-  ]),
-);
-
 type Address = { url: string; headers: Record<string, string> };
 
 /** Starts the real lifecycle extension in a project with a backlog, with a fake pi. */
@@ -96,13 +89,11 @@ test("the backlog server goes through the shared MCP hub when the offer is accep
     command: string;
     args: string[];
     env: Record<string, string>;
-    toolExposure: unknown;
   };
   assert.equal(local.command, expectedCommand);
   assert.match(basename(local.command), /^backlog(\.exe|\.cmd)?$/);
   assert.deepEqual(local.args, ["mcp", "start"]);
   assert.deepEqual(local.env, { BACKLOG_CWD: project });
-  assert.deepEqual(local.toolExposure, DIRECT_TOOLS);
 
   assert.equal(registered.length, 1);
   const config = registered[0]?.config ?? {};
@@ -111,7 +102,6 @@ test("the backlog server goes through the shared MCP hub when the offer is accep
   assert.deepEqual(config.headers, address.headers);
   assert.equal(config.exposure, "deferred");
   assert.match(String(config.description), /backlog/i);
-  assert.deepEqual(config.toolExposure, DIRECT_TOOLS);
   assert.equal("command" in config, false);
   assert.equal("args" in config, false);
   assert.equal("env" in config, false);
@@ -126,9 +116,32 @@ test("without an accepted offer the backlog server is registered as the local co
   assert.deepEqual(config.args, ["mcp", "start"]);
   assert.deepEqual(config.env, { BACKLOG_CWD: project });
   assert.equal(config.exposure, "deferred");
-  assert.deepEqual(config.toolExposure, DIRECT_TOOLS);
   assert.equal("url" in config, false);
   assert.equal("headers" in config, false);
+});
+
+test("the backlog server keeps every backlog tool deferred", async () => {
+  const address: Address = {
+    url: "http://127.0.0.1:4000/mcp/abc",
+    headers: { Authorization: "Bearer t" },
+  };
+  const accepted = await startThread((offer) =>
+    (offer.accept as (given: Promise<Address>) => void)(Promise.resolve(address)),
+  );
+  const alone = await startThread();
+  for (const { offers, registered } of [accepted, alone]) {
+    assert.equal(offers.length, 1);
+    assert.equal(offers[0]?.name, "backlog");
+    assert.equal(registered.length, 1);
+    assert.equal(registered[0]?.name, "backlog");
+    for (const config of [
+      offers[0]?.config as Record<string, unknown>,
+      registered[0]?.config ?? {},
+    ]) {
+      assert.equal(config.exposure, "deferred");
+      assert.equal("toolExposure" in config, false);
+    }
+  }
 });
 
 test("a failed hub address falls back to the local backlog command", async () => {
@@ -143,7 +156,6 @@ test("a failed hub address falls back to the local backlog command", async () =>
   assert.deepEqual(config.args, ["mcp", "start"]);
   assert.deepEqual(config.env, { BACKLOG_CWD: project });
   assert.equal(config.exposure, "deferred");
-  assert.deepEqual(config.toolExposure, DIRECT_TOOLS);
   assert.equal("url" in config, false);
   assert.equal("headers" in config, false);
 });
