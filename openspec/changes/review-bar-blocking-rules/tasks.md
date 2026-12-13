@@ -99,3 +99,80 @@ The default review bar used by the fixtures is the text `## Review bar\n\nLogic 
 - [x] 5.1 Run every scenario's `Verified by` command of this change. Each must pass.
 - [x] 5.2 Run `cd plugins/lifecycle && npm test`. Every test must pass.
 - [x] 5.3 Run `pnpm format:check`, `pnpm lint` and `pnpm typecheck` at the repository root, and fix what they report in the files you changed.
+
+## Review fix round 1
+
+All paths are under `plugins/lifecycle/`. Write the tests first, and see each new assertion fail on the current code before you change `src/spec.ts`. No scenario text and no `Verified by` command changes, so this is not a contract change.
+
+- [x] R1.1 Finding 1 (fenced or indented headings, and the approved copy), rule 1: a run reproduced it. Replace `reviewBar` in `src/spec.ts`, including its doc comment, with exactly this code. It keeps the name and the signature `reviewBar(changeDir: string): string | undefined`:
+
+```ts
+const HEADING_2 = /^ {0,3}##(?:[ \t]+(.*?))?[ \t]*$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/**
+ * The text under design.md's `## Review bar` heading up to the next level-2 heading, without its
+ * leading and trailing blank lines. Lines inside code fences or indented code are never headings.
+ * Undefined when the file, the heading or any text under it is missing.
+ */
+export function reviewBar(changeDir: string): string | undefined {
+  const path = join(changeDir, "design.md");
+  if (!existsSync(path)) return undefined;
+  let fence: string | undefined;
+  let body: string[] | undefined;
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+    const marker = FENCE.exec(line);
+    const heading = fence === undefined && !marker ? HEADING_2.exec(line) : null;
+    if (fence === undefined) {
+      if (marker) fence = marker[1];
+    } else if (
+      marker &&
+      marker[1]![0] === fence[0] &&
+      marker[1]!.length >= fence.length &&
+      !marker[2]!.trim()
+    ) {
+      fence = undefined;
+    }
+    if (heading) {
+      if (body) break;
+      if ((heading[1] ?? "").trim().toLowerCase() === "review bar") {
+        body = [];
+        continue;
+      }
+    }
+    body?.push(line);
+  }
+  if (!body) return undefined;
+  while (body.length > 0 && !body[0]!.trim()) body.shift();
+  while (body.length > 0 && !body[body.length - 1]!.trim()) body.pop();
+  return body.length > 0 ? body.join("\n") : undefined;
+}
+```
+
+  Change nothing else in `src/`. `readContractTexts`, `folderFingerprint`, `designToBuild`, `designSummary` and `designChanges` already call `reviewBar` and need no edit.
+
+  Tests in `test/gates.test.ts`. Add `saveApprovedCopy` and `approvedCopyDir` to the imports from `../src/design-changes.ts`, and `folderFingerprint` to the imports from `../src/gates.ts` if they are missing.
+  - In "design fails without a review bar and passes with one", add a fourth state to the `for` list: ``"## Decisions\n\nExample:\n\n```md\n## Review bar\n\nLogic only.\n```\n"``. The loop's assertions apply to it unchanged. It fails today because the fenced line counts as the heading, so the gate passes.
+  - In "the fingerprint covers the review bar and nothing else in design.md", append at the end:
+    1. Write `design.md` as `"## Review bar\n\nLogic only.\n\n  ## Decisions\n\nUse a map.\n"` and take `indented = specFingerprint(root, "c1")`. Write it as `"## Review bar\n\nLogic only.\n\n  ## Decisions\n\nUse a list.\n"` and assert `specFingerprint(root, "c1") === indented`. It fails today because `  ## Decisions` does not end the bar.
+    2. Write `design.md` as `"## Review bar\n    ## Literal sample\n    x\n\nLogic only.\n"`. Call `saveApprovedCopy(root, "c1")`. Assert `folderFingerprint(approvedCopyDir(root, "c1")) === specFingerprint(root, "c1")`. It fails today because the trimmed bar starts with `## Literal sample`, which ends the bar when the copy is read back.
+
+- [x] R1.2 Finding 2 (a blank bar is hashed as present), rule 1: a run reproduced it. R1.1's `reviewBar` returns `undefined` for a blank bar, so the gate, the fingerprint, the cards and the approved copy all treat a blank bar as no bar. There is no further code change.
+  - Test in `test/gates.test.ts`, "the fingerprint covers the review bar and nothing else in design.md": after the two steps of R1.1, write `design.md` as `"## Review bar\n\n## Decisions\n\nUse a map.\n"` and assert `specFingerprint(root, "c1") === expected`. `expected` is the existing no-bar hash in that test. It fails today because the blank bar adds `design.md#review-bar` to the hash.
+
+- [x] R1.3 Finding 3 (the summary check passes when What Changes is missing), rule 3: the reviewer ran the check against a summary with no What Changes, and it passed. In `test/ask.test.ts`, "the approval summary shows the review bar between what changes and the acceptance criteria", replace the two `indexOf` assertions with:
+
+```ts
+const what = s.indexOf("**What changes**\n\n- Greets people.");
+const bar = s.indexOf("**Review bar**");
+const criteria = s.indexOf("**Acceptance criteria**");
+assert.ok(what !== -1, "the summary has no What changes text");
+assert.ok(what < bar && bar < criteria);
+```
+
+  The code is correct, so this test passes before and after. It now fails for a summary without the What changes text, where `indexOf` returns -1.
+
+- [x] R1.4 Commit the edit to Decision 1 in `openspec/changes/review-bar-blocking-rules/design.md` together with these fixes. It describes the heading rule and says that a blank bar counts as no bar. It is outside the review bar section, so the approved fingerprint does not change.
+- [x] R1.5 Run each `Verified by` command of the change, then `cd plugins/lifecycle && npm test`, then `pnpm format:check`, `pnpm lint` and `pnpm typecheck`. Push.
+
+Refuted: none.

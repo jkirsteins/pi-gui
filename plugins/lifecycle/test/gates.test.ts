@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { nodeExec, type Exec, type ExecResult } from "../src/exec.ts";
 import { readLedger } from "../src/ledger.ts";
 import { parseChange } from "../src/spec.ts";
+import { approvedCopyDir, saveApprovedCopy } from "../src/design-changes.ts";
 import { keepOutOfGit, planPath } from "../src/state.ts";
 import {
   buildToPr,
@@ -20,6 +21,7 @@ import {
   reviewClear,
   reviewEntry,
   runChecks,
+  folderFingerprint,
   specFingerprint,
 } from "../src/gates.ts";
 
@@ -380,6 +382,7 @@ test("design fails without a review bar and passes with one", async () => {
     undefined,
     "## Decisions\n\nUse a map.\n",
     "## Review bar\n## Decisions\n\nUse a map.\n",
+    "## Decisions\n\nExample:\n\n```md\n## Review bar\n\nLogic only.\n```\n",
   ]) {
     if (state === undefined) rmSync(d);
     else writeFileSync(d, state);
@@ -418,6 +421,15 @@ test("the fingerprint covers the review bar and nothing else in design.md", asyn
   rmSync(d);
   assert.equal(specFingerprint(root, "c1"), expected);
   writeFileSync(d, "## Decisions\n\nUse a map.\n");
+  assert.equal(specFingerprint(root, "c1"), expected);
+  writeFileSync(d, "## Review bar\n\nLogic only.\n\n  ## Decisions\n\nUse a map.\n");
+  const indented = specFingerprint(root, "c1");
+  writeFileSync(d, "## Review bar\n\nLogic only.\n\n  ## Decisions\n\nUse a list.\n");
+  assert.equal(specFingerprint(root, "c1"), indented);
+  writeFileSync(d, "## Review bar\n    ## Literal sample\n    x\n\nLogic only.\n");
+  saveApprovedCopy(root, "c1");
+  assert.equal(folderFingerprint(approvedCopyDir(root, "c1")), specFingerprint(root, "c1"));
+  writeFileSync(d, "## Review bar\n\n## Decisions\n\nUse a map.\n");
   assert.equal(specFingerprint(root, "c1"), expected);
 });
 

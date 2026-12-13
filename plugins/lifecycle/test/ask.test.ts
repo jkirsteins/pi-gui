@@ -179,8 +179,11 @@ test("the approval summary shows the review bar between what changes and the acc
   });
   const s = designSummary(dir, "c");
   assert.ok(s.includes("**Review bar**\n\nLogic and state only. Rendering is not verified."));
-  assert.ok(s.indexOf("Greets people.") < s.indexOf("**Review bar**"));
-  assert.ok(s.indexOf("**Review bar**") < s.indexOf("**Acceptance criteria**"));
+  const what = s.indexOf("**What changes**\n\n- Greets people.");
+  const bar = s.indexOf("**Review bar**");
+  const criteria = s.indexOf("**Acceptance criteria**");
+  assert.ok(what !== -1, "the summary has no What changes text");
+  assert.ok(what < bar && bar < criteria);
   assert.ok(!s.includes("Use a map."));
 });
 

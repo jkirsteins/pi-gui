@@ -29,7 +29,7 @@ The lifecycle plugin is in `plugins/lifecycle/`. Today the approved contract of 
 
 ### 1. The review bar is a section of design.md
 
-The bar is the text under `## Review bar` in the change's `design.md`, up to the next `## ` heading. One function reads it: `reviewBar(changeDir)` in `src/spec.ts`. It returns the trimmed text, or `undefined` when the file or the heading is missing. The gate treats a blank result like a missing one.
+The bar is the text under `## Review bar` in the change's `design.md`, up to the next `## ` heading. One function reads it: `reviewBar(changeDir)` in `src/spec.ts`. A heading is a line with 0 to 3 spaces of indentation, then `##` and a space, outside a code fence. So a fenced example and an indented code line are never headings. The function drops leading and trailing blank lines and keeps every other line as written, so the approved copy reads back the same bar. It returns `undefined` when the file or the heading is missing, or when no text is under it. A blank bar is the same as no bar for the gate, the fingerprint, the cards and the approved copy (review fix round 1).
 
 A separate file was the alternative. A section keeps the bar next to the design reasons it rests on, and needs no new file for the designer, the card or the archive.
 

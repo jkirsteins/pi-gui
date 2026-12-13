@@ -28,16 +28,45 @@ export function specFiles(dir: string): string[] {
   });
 }
 
-/** The text under `## Review bar` in the change's design.md, or undefined when there is none. */
+const HEADING_2 = /^ {0,3}##(?:[ \t]+(.*?))?[ \t]*$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/**
+ * The text under design.md's `## Review bar` heading up to the next level-2 heading, without its
+ * leading and trailing blank lines. Lines inside code fences or indented code are never headings.
+ * Undefined when the file, the heading or any text under it is missing.
+ */
 export function reviewBar(changeDir: string): string | undefined {
   const path = join(changeDir, "design.md");
   if (!existsSync(path)) return undefined;
-  const lines = readFileSync(path, "utf8").split(/\r?\n/);
-  const start = lines.findIndex((l) => l.trim().toLowerCase() === "## review bar");
-  if (start < 0) return undefined;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => l.startsWith("## "));
-  return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
+  let fence: string | undefined;
+  let body: string[] | undefined;
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+    const marker = FENCE.exec(line);
+    const heading = fence === undefined && !marker ? HEADING_2.exec(line) : null;
+    if (fence === undefined) {
+      if (marker) fence = marker[1];
+    } else if (
+      marker &&
+      marker[1]![0] === fence[0] &&
+      marker[1]!.length >= fence.length &&
+      !marker[2]!.trim()
+    ) {
+      fence = undefined;
+    }
+    if (heading) {
+      if (body) break;
+      if ((heading[1] ?? "").trim().toLowerCase() === "review bar") {
+        body = [];
+        continue;
+      }
+    }
+    body?.push(line);
+  }
+  if (!body) return undefined;
+  while (body.length > 0 && !body[0]!.trim()) body.shift();
+  while (body.length > 0 && !body[body.length - 1]!.trim()) body.pop();
+  return body.length > 0 ? body.join("\n") : undefined;
 }
 
 /** Reads every requirement and scenario of an OpenSpec change's delta specs. */
