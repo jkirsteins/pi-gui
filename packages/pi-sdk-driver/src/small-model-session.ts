@@ -49,12 +49,7 @@ export async function runSmallModelPrompt(
     retry: { enabled: false },
   });
   const resourceLoader = createResourceLoader(options.systemPrompt);
-  const modelRuntime = await ModelRuntime.create({
-    authPath: join(deps.agentDir, "auth.json"),
-    modelsPath: join(deps.agentDir, "models.json"),
-    refreshOnCreate: false,
-  });
-  await modelRuntime.refresh({ allowNetwork: false });
+  const modelRuntime = await createSmallModelRuntime(deps.agentDir);
 
   const titleModel = await resolveSmallModel(modelRuntime, options.model);
   if (!titleModel) {
@@ -95,6 +90,53 @@ export async function runSmallModelPrompt(
   } finally {
     options.signal?.removeEventListener("abort", handleAbort);
     session.dispose();
+  }
+}
+
+async function createSmallModelRuntime(agentDir: string): Promise<ModelRuntime> {
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(agentDir, "auth.json"),
+    modelsPath: join(agentDir, "models.json"),
+    refreshOnCreate: false,
+  });
+  await modelRuntime.refresh({ allowNetwork: false });
+  return modelRuntime;
+}
+
+export type SmallModelCompletion =
+  | { readonly status: "no-model" }
+  | { readonly status: "failed" }
+  | { readonly status: "completed"; readonly text: string };
+
+/** One request to the first fallback model with credentials. No agent session, no tools, no working folder. */
+export async function completeWithFallbackModel(
+  options: {
+    readonly systemPrompt: string;
+    readonly userPrompt: string;
+    readonly skippedLabel: string;
+  },
+  deps: { readonly agentDir: string },
+): Promise<SmallModelCompletion> {
+  const modelRuntime = await createSmallModelRuntime(deps.agentDir);
+  const resolved = await resolveSmallModel(modelRuntime, undefined);
+  if (!resolved) {
+    console.warn(`${options.skippedLabel} skipped: no usable title model (selected: none).`);
+    return { status: "no-model" };
+  }
+  try {
+    const message = await modelRuntime.completeSimple(resolved.model, {
+      systemPrompt: options.systemPrompt,
+      messages: [{ role: "user", content: options.userPrompt, timestamp: Date.now() }],
+    });
+    if (message.stopReason !== "stop") {
+      return { status: "failed" };
+    }
+    const text = message.content
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join("");
+    return { status: "completed", text };
+  } catch {
+    return { status: "failed" };
   }
 }
 

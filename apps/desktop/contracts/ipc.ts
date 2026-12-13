@@ -23,6 +23,7 @@ import type {
 } from "./backlog";
 import type { ClipboardImageRead } from "./composer-attachments";
 import type { DesktopEditorList } from "./editors";
+import type { PromptRefineResult } from "./prompt-refine";
 import type {
   ProjectScriptCatalog,
   ScriptRunOutputChunk,
@@ -242,6 +243,7 @@ export const desktopIpc = {
   removeWorkspace: "pi-gui:remove-workspace",
   hideWorkspaceIcon: "pi-gui:hide-workspace-icon",
   detectWorkspaceIcon: "pi-gui:detect-workspace-icon",
+  refinePrompt: "pi-gui:refine-prompt",
   reorderWorkspaces: "pi-gui:reorder-workspaces",
   reorderPinnedSessions: "pi-gui:reorder-pinned-sessions",
   openWorkspaceInFinder: "pi-gui:open-workspace-in-finder",
@@ -902,6 +904,7 @@ export interface PiDesktopApi {
   removeWorkspace(workspaceId: string): Promise<DesktopAppState>;
   hideWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
   detectWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
+  refinePrompt(draft: string): Promise<PromptRefineResult>;
   reorderWorkspaces(workspaceOrder: readonly string[]): Promise<DesktopAppState>;
   reorderPinnedSessions(pinnedSessionOrder: readonly string[]): Promise<DesktopAppState>;
   openWorkspaceInFinder(workspaceId: string): Promise<void>;

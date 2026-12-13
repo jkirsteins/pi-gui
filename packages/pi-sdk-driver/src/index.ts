@@ -71,3 +71,5 @@ export type {
   WireDesktopExtensionRuntime,
   WireViewDeclaration,
 } from "./process/runtime-view-host.js";
+export type { PromptRefineQuestion, PromptRefineResult } from "./prompt-refiner.js";
+export { refinePrompt } from "./prompt-refiner.js";
