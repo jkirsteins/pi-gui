@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   addFixtureTask,
   createBacklogFixture,
+  holdBacklogReads,
   launchBacklogFixture,
   makeRealBacklog,
   readFakeBacklogCalls,
@@ -15,8 +17,13 @@ import {
   createPermanentWorktreeFromSidebar,
   createSessionViaIpc,
   getDesktopState,
+  readMainIpcCalls,
   replaceToolLaunchers,
+  seedNamedTextSessionFixture,
+  slowMainIpc,
   makeGitWorkspace,
+  waitForMainIpcReplies,
+  waitForRendererToApplyReplies,
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -156,6 +163,85 @@ test("repo picker lists repositories with and without a backlog", async () => {
     await expect(beta).toContainText("1 in progress");
     await expect(gamma).toBeDisabled();
   });
+});
+
+test("a backlog created after the view loaded can be chosen", async () => {
+  const title = "[Build] TASK-1: Beta first task";
+  const fixture = await createBacklogFixture({});
+  await seedNamedTextSessionFixture(fixture.agentDir, fixture.gamma, {
+    title,
+    userText: `Synthetic ${title}`,
+    assistantText: "Reply",
+  });
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [fixture.alpha, fixture.gamma],
+  });
+  try {
+    await waitForBacklogDiscovery(window);
+    const open = stagedThread(window, title).getByRole("button", {
+      name: "Open TASK-1 in Backlog",
+    });
+    await expect(open).toHaveCount(0);
+    await openBacklogOn(window, "alpha");
+    await writeBacklogFixture(fixture.gamma, "beta");
+    await picker(window).click();
+    const gamma = window
+      .getByRole("menu", { name: "Repository" })
+      .getByRole("menuitemradio", { name: /^gamma/ });
+    await expect(gamma).toBeEnabled();
+    await expect(gamma).toContainText("3 tasks");
+    await gamma.click();
+    await expect(picker(window)).toHaveText("gamma");
+    await expect(taskRow(window, "TASK-1")).toContainText("Beta first task");
+    await expect(open).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an older repository list answer does not undo a newer one", async () => {
+  const fixture = await createBacklogFixture({});
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [fixture.alpha, fixture.gamma],
+  });
+  const heldIn = async (repository: string): Promise<boolean> =>
+    (await readFakeBacklogCalls(fixture)).some(
+      (call) => call.cwd === repository && (call as { held?: boolean }).held,
+    );
+  try {
+    await openBacklogOn(window, "alpha");
+    await slowMainIpc(harness, { channels: [desktopIpc.listBacklogRepositories] });
+    await holdBacklogReads(fixture, [fixture.alpha, fixture.gamma]);
+    await picker(window).click();
+    const menu = window.getByRole("menu", { name: "Repository" });
+    const gamma = menu.getByRole("menuitemradio", { name: /^gamma/ });
+    await expect(gamma).toBeDisabled();
+    // Main checked every repository for a backlog before it started alpha's count read.
+    await expect.poll(() => heldIn(fixture.alpha)).toBe(true);
+    await picker(window).click();
+    await expect(menu).toHaveCount(0);
+    await writeBacklogFixture(fixture.gamma, "beta");
+    await harness.electronApp.evaluate(({ BrowserWindow }) => {
+      for (const win of BrowserWindow.getAllWindows()) win.emit("focus");
+    });
+    await waitForMainIpcReplies(harness, desktopIpc.listBacklogRepositories, 1);
+    await picker(window).click();
+    await expect(gamma).toBeEnabled();
+    await gamma.click();
+    await expect(picker(window)).toHaveText("gamma");
+    await expect.poll(() => heldIn(fixture.gamma)).toBe(true);
+    await holdBacklogReads(fixture, [fixture.gamma]);
+    // Reply 1 answered the focus refresh; reply 2 is the first picker open's older list.
+    await waitForMainIpcReplies(harness, desktopIpc.listBacklogRepositories, 2);
+    expect(await readMainIpcCalls(harness, desktopIpc.listBacklogRepositories)).toBe(3);
+    await waitForRendererToApplyReplies(window);
+    await expect(picker(window)).toHaveText("gamma");
+    await holdBacklogReads(fixture, []);
+    await expect(taskRow(window, "TASK-1")).toContainText("Beta first task");
+    await expect(picker(window)).toHaveText("gamma");
+  } finally {
+    await harness.close();
+  }
 });
 
 test("choosing another repository shows its tasks", async () => {

@@ -44,7 +44,7 @@ export function useBacklogIntegration(
     .filter((workspace) => workspace.kind === "primary")
     .map((workspace) => `${workspace.id}:${workspace.path}`)
     .join("|");
-  const { repositories, ready: discovered } = useBacklogRepositories(api, signature);
+  const { repositories, ready: discovered, refresh } = useBacklogRepositories(api, signature);
   const available = repositories.some((repository) => repository.hasBacklog);
   const withBacklog = new Set(
     repositories.filter((repository) => repository.hasBacklog).map((entry) => entry.id),
@@ -92,6 +92,7 @@ export function useBacklogIntegration(
     <BacklogView
       api={api}
       repositories={repositories}
+      onRefreshRepositories={refresh}
       defaultRepositoryId={selectedRootWorkspaceId}
       request={request}
       threads={threads}
