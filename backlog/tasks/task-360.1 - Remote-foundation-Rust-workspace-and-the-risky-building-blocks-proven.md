@@ -1,10 +1,10 @@
 ---
 id: TASK-360.1
 title: 'Remote foundation: Rust workspace and the risky building blocks proven'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:18Z'
-updated_date: '2026-12-13T19:31:33Z'
+updated_date: '2026-12-13T21:51:32Z'
 labels:
   - remote
   - rust
@@ -34,3 +34,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #3 The remote architecture doc records every confirmed decision of the parent epic and the repository layout for crates, relay and iOS app, and docs/architecture.md links to it
 - [ ] #4 If an assumption fails, the doc names the replacement and the user agreed to it before this task closes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up as Spec task, OpenSpec change `remote-foundation`. Decisions: hybrid proof model (spikes committed; checks re-run (a), (b), (c)/(e) against local Workers runtime; deployed Free-plan run and real APNs sandbox push run once with evidence in the doc; gates need no cloud login, APNs key or deploy). APNs: simulator push, key J8ZGU3RXT4, team FN5YR78T7X, one App ID registration approved; stop if APNs rejects the key. Cloudflare: account is on Workers Free; deploy spike Worker pi-remote-spike + its DO through the Cloudflare MCP tools only, touch nothing else.
+<!-- SECTION:NOTES:END -->
