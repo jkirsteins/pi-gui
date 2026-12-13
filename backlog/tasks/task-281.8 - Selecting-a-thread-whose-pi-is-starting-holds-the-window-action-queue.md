@@ -1,9 +1,10 @@
 ---
 id: TASK-281.8
 title: Selecting a thread whose pi is starting holds the window action queue
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-10T14:04:27Z'
+updated_date: '2026-12-13T19:30:35Z'
 labels:
   - desktop
   - runtime
@@ -41,3 +42,9 @@ Direction: load the selected thread's history outside the window queue once its 
 - [ ] #2 The selected thread's history loads once its pi is ready, and a late load never overrides a newer selection
 - [ ] #3 A core test with the runtime start gate held covers both
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: select-thread-loads-outside-window-queue
+<!-- SECTION:NOTES:END -->
