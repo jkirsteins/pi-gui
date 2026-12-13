@@ -3,7 +3,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import { renderLagReport } from "../../electron/diagnostics/lag-report";
+import type { LagRecord, LagSummaryRecord } from "../../electron/diagnostics/lag-probe-format";
+import { renderLagReport, type ReportRun } from "../../electron/diagnostics/lag-report";
 import { loadRuns } from "../../scripts/lag-probe/load-runs";
 
 const fixtures = resolve(__dirname, "../fixtures/lag-probe");
@@ -19,7 +20,56 @@ function reportCli(...args: string[]) {
   });
 }
 
+const startRecord = JSON.parse(
+  readFileSync(join(fixtures, "session.jsonl"), "utf8").split("\n")[0] ?? "",
+) as LagRecord;
+
+function gcRun(
+  name: string,
+  gcs: ReadonlyArray<{ count: number; total: number; max: number }>,
+): ReportRun {
+  const summaries: LagSummaryRecord[] = gcs.map((gc, index) => ({
+    type: "summary",
+    at: startRecord.at + 1000 * (index + 1),
+    process: "main",
+    intervalMs: 1000,
+    sections: {},
+    loopDelay: { p50: 1, p99: 2, max: 3 },
+    probeMs: 0,
+    sectionCalls: 0,
+    gc,
+  }));
+  return { name, records: [startRecord, ...summaries], workload: { phases: [] } } as ReportRun;
+}
+
 test.describe("lag report", () => {
+  test("the report shows garbage collection in main", async () => {
+    const single = await renderLagReport([
+      {
+        ...gcRun("one.jsonl", [
+          { count: 3, total: 12, max: 6 },
+          { count: 2, total: 8, max: 9 },
+        ]),
+        workload: undefined,
+      },
+    ]);
+    expect(single.split("\n")).toContain(
+      "Garbage collection in main: 5 pauses, 20 ms in total, longest 9 ms",
+    );
+    const several = await renderLagReport([
+      gcRun("a.jsonl", [{ count: 5, total: 20, max: 9 }]),
+      gcRun("b.jsonl", [{ count: 7, total: 30, max: 4 }]),
+      gcRun("c.jsonl", [{ count: 9, total: 40, max: 6 }]),
+    ]);
+    expect(several.split("\n")).toContain(
+      "Garbage collection in main (median of runs): 7 pauses, 30 ms in total, longest 6 ms",
+    );
+    const plain = await report(join(fixtures, "session.jsonl"));
+    expect(plain.split("\n").some((line) => line.startsWith("Garbage collection in main"))).toBe(
+      false,
+    );
+  });
+
   test("the report states the overhead and flags it over budget", async () => {
     expect(await report(join(fixtures, "over-budget.jsonl"))).toContain(
       "Probe overhead: main 1.8%, renderer 0.1% (budget 1%) - OVER BUDGET\n",

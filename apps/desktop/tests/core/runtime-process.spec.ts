@@ -1626,7 +1626,7 @@ test("a slash command sent while pi starts is kept until pi is ready", async () 
     await composer.press("Enter");
     await expect(status(rig.window)).toContainText("Starting pi...");
     await expect(composer).toHaveValue("/record-run");
-    await expect(rig.window.getByTestId("composer-error-banner")).toContainText(
+    await expect(rig.window.getByTestId("composer-action-errors")).toContainText(
       "Send the command again",
     );
     await rig.window.keyboard.press(desktopShortcut(","));

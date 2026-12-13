@@ -113,7 +113,6 @@ import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { ScriptRunRecord } from "../../../contracts/project-runs";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
-import { applySnapshotIfNewer } from "../../app/desktop-app-state";
 import {
   ActionErrorAlert,
   ActionPendingIndicator,
@@ -123,6 +122,7 @@ import {
   hostUiResponseKey,
   threadActionKeys,
   PICK_WORKSPACE_KEY,
+  SIDEBAR_REORDER_KEY,
   THREAD_GROUPING_KEY,
   threadArchiveKey,
   threadPinKey,
@@ -156,7 +156,6 @@ interface SidebarProps {
   readonly wsMenu: WorkspaceMenuState;
   readonly threadMenu: ThreadMenuState;
   readonly api: PiDesktopApi;
-  readonly setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>;
   readonly runStateAction: RunStateAction;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
@@ -281,7 +280,6 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     wsMenu,
     threadMenu,
     api,
-    setSnapshot,
     onNewThread,
     onSetActiveView,
     onOpenSkills,
@@ -362,10 +360,15 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
   const commandHeld = useThreadShortcutHintsVisible(api.platform);
   const collapsedFolderIds = new Set(collapsedWorkspaceIds);
   const groupingStatuses = useActionStatuses([THREAD_GROUPING_KEY]);
+  const reorderStatuses = useActionStatuses([SIDEBAR_REORDER_KEY]);
   const pickFolderStatuses = useActionStatuses([PICK_WORKSPACE_KEY]);
   const groupingBusy = isActionBusy(groupingStatuses);
   const pickFolderBusy = isActionBusy(pickFolderStatuses);
-  const threadsHeaderStatuses = useActionStatuses([THREAD_GROUPING_KEY, PICK_WORKSPACE_KEY]);
+  const threadsHeaderStatuses = useActionStatuses([
+    THREAD_GROUPING_KEY,
+    PICK_WORKSPACE_KEY,
+    SIDEBAR_REORDER_KEY,
+  ]);
   const pickFolder = () => {
     void runStateAction({
       key: PICK_WORKSPACE_KEY,
@@ -629,9 +632,10 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       const newOrder = arrayMove(pinnedSortableIds, oldIndex, newIndex).map(
         pinnedSessionKeyFromSortableId,
       );
-      applyOptimisticReorder("pinnedSessionOrder", newOrder, () =>
-        api.reorderPinnedSessions(newOrder),
-      );
+      void runStateAction({
+        ...reorder("pinnedSessionOrder", newOrder),
+        run: () => api.reorderPinnedSessions(newOrder),
+      }).catch(logUnexpectedActionError);
       return;
     }
 
@@ -640,32 +644,20 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
 
     const newOrder = arrayMove(rootGroupIds, oldIndex, newIndex);
-    applyOptimisticReorder("workspaceOrder", newOrder, () => api.reorderWorkspaces(newOrder));
+    void runStateAction({
+      ...reorder("workspaceOrder", newOrder),
+      run: () => api.reorderWorkspaces(newOrder),
+    }).catch(logUnexpectedActionError);
   }
 
-  // Optimistically update local state to avoid snap-back animation, then reconcile with the
-  // authoritative state the IPC call returns; on rejection, put back only the previous order.
-  // Neither path may restore an older whole snapshot: pushes only carry the model catalog when
-  // it changes, so an older snapshot would leave an old catalog in the window.
-  function applyOptimisticReorder(
-    field: "workspaceOrder" | "pinnedSessionOrder",
-    order: readonly string[],
-    commit: () => Promise<DesktopAppState>,
-  ) {
-    let previousOrder: readonly string[] | undefined;
-    setSnapshot((prev) => {
-      previousOrder = prev?.[field];
-      return prev ? { ...prev, [field]: order } : prev;
-    });
-    void commit().then(
-      (state) => applySnapshotIfNewer(setSnapshot, state),
-      () =>
-        setSnapshot((current) =>
-          current && previousOrder && current[field] === order
-            ? { ...current, [field]: previousOrder }
-            : current,
-        ),
-    );
+  // The optimistic order keeps the row in place until main answers; a failure drops only this patch.
+  function reorder(field: "workspaceOrder" | "pinnedSessionOrder", order: readonly string[]) {
+    return {
+      key: SIDEBAR_REORDER_KEY,
+      label: "Saving order...",
+      replacePending: true,
+      optimistic: (state: DesktopAppState) => ({ ...state, [field]: order }),
+    };
   }
 
   const activeFolder = activeId
@@ -756,6 +748,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
         <div className="section__head">
           <span>Threads</span>
           <div className="section__tools">
+            <ActionPendingIndicator statuses={reorderStatuses} />
             <ActionPendingIndicator statuses={groupingStatuses} />
             <ThreadGroupingControl
               grouping={threadGrouping}

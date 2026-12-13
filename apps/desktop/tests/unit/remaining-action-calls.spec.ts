@@ -55,12 +55,6 @@ const FILES: Record<string, readonly string[]> = {
   "app/App.tsx": [],
 };
 
-const ALLOWED_UPDATE_SNAPSHOT = [
-  "app/desktop-app-state.ts",
-  "app/secondary-surfaces.tsx",
-  "features/conversation/hooks/use-session-composer.tsx",
-];
-
 function listSources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -144,13 +138,6 @@ function isRunnerCall(node: ts.Node): boolean {
 }
 
 test("every remaining call to main goes through the action runner", () => {
-  const mentions = listSources(srcDir)
-    .filter((path) => readFileSync(path, "utf8").includes("updateSnapshot"))
-    .map((path) => relative(srcDir, path).split(sep).join("/"))
-    .sort();
-  expect(mentions).toContain("app/desktop-app-state.ts");
-  expect(mentions.filter((path) => !ALLOWED_UPDATE_SNAPSHOT.includes(path))).toEqual([]);
-
   const offenders: string[] = [];
   let sendCalls = 0;
   const badSendKeys: number[] = [];

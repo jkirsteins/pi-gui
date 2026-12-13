@@ -112,7 +112,7 @@ test("fails fast for unsupported handoff-like commands and learns terminal-only 
       (await getSelectedTranscript(window))?.transcript.length ?? 0;
     await composer.fill("/handoff-gui-test local block");
     await composer.press("Enter");
-    await expect(composerError).toContainText(
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
       "/handoff-gui-test requires terminal-only custom UI and is not supported in pi-gui yet.",
     );
     await expect

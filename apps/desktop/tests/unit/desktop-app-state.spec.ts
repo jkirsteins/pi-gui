@@ -7,7 +7,7 @@ import {
   reduceDesktopHydration,
   overlaidSnapshot,
   retryableHydrationTargets,
-  updateSnapshot,
+  applySnapshotIfNewer,
   type DesktopHydrationModel,
 } from "../../src/app/desktop-app-state";
 import {
@@ -49,31 +49,17 @@ function reduceAll(
   return events.reduce((current, event) => reduceDesktopHydration(current, event), start);
 }
 
-test("failed snapshot actions preserve the draft and reject before success handlers run", async () => {
-  const initial = { ...createEmptyDesktopAppState(), revision: 7, composerDraft: "unsent draft" };
-  const state = stateHarness(initial);
-  const failure = new Error("Session unavailable");
-  let ranSuccessHandler = false;
-  const action = updateSnapshot(state.setState, () => Promise.reject(failure)).then(() => {
-    ranSuccessHandler = true;
-  });
-
-  await expect(action).rejects.toBe(failure);
-  expect(ranSuccessHandler).toBe(false);
-  expect(state.read()).toEqual({ ...initial, lastError: "Session unavailable" });
-});
-
-test("successful actions apply fresh snapshots without replacing newer pushed state", async () => {
+test("a fresh answer is applied and a stale one never replaces newer pushed state", () => {
   const initial = { ...createEmptyDesktopAppState(), revision: 7, composerDraft: "initial" };
   const state = stateHarness(initial);
   const fresh = { ...initial, revision: 8, composerDraft: "saved" };
-  await expect(updateSnapshot(state.setState, () => Promise.resolve(fresh))).resolves.toBe(fresh);
-  expect(state.read()).toBe(fresh);
+  applySnapshotIfNewer(state.setState, fresh);
+  expect(state.read()).toEqual(fresh);
 
   const pushed = { ...fresh, revision: 10, composerDraft: "newer pushed draft" };
   state.setState(pushed);
   const stale = { ...fresh, revision: 9, composerDraft: "stale response" };
-  await updateSnapshot(state.setState, () => Promise.resolve(stale));
+  applySnapshotIfNewer(state.setState, stale);
   expect(state.read()).toBe(pushed);
 });
 

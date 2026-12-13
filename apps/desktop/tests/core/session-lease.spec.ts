@@ -69,7 +69,7 @@ test("a thread's lease is held by its runtime process and blocks a second pi-gui
     const secondRow = secondWindow.locator(".session-row__select", { hasText: title });
     await expect(secondRow).toBeVisible({ timeout: 20_000 });
     await secondRow.click();
-    await expect(secondWindow.getByTestId("composer-error-banner")).toContainText(
+    await expect(secondWindow.getByTestId("window-action-errors")).toContainText(
       "This session is currently open in another pi instance",
     );
 
@@ -83,7 +83,7 @@ test("a thread's lease is held by its runtime process and blocks a second pi-gui
     // this process takes the lease over.
     await first.close();
     await selectSession(secondWindow, title);
-    await expect(secondWindow.getByTestId("composer-error-banner")).toHaveCount(0);
+    await expect(secondWindow.getByTestId("window-action-errors")).toHaveCount(0);
     const secondRuntimePid = await threadRuntimePid(second);
     expect(secondRuntimePid).toBeDefined();
     expect(secondRuntimePid).not.toBe(second.electronApp.process().pid);

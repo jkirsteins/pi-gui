@@ -303,10 +303,14 @@ export function registerDesktopIpc({
     (input, request) => workbench.save(trackWorkbenchSender(request.contents), input),
   );
   const run = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
-    withActionErrorScope(() => windows.runStateAction(senderWindow(windows, event), action));
+    withActionErrorScope(
+      () => windows.runStateAction(senderWindow(windows, event), action),
+      windows.rendererId(event.sender),
+    );
   const immediate = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
-    withActionErrorScope(() =>
-      windows.runImmediateStateAction(senderWindow(windows, event), action),
+    withActionErrorScope(
+      () => windows.runImmediateStateAction(senderWindow(windows, event), action),
+      windows.rendererId(event.sender),
     );
   const requireWorkspacePath = (event: IpcMainInvokeEvent, rawWorkspaceId: unknown): string => {
     windows.windowForSender(event.sender);
@@ -374,7 +378,10 @@ export function registerDesktopIpc({
     capabilities.relaunchApplication();
   });
   ipcMain.handle(desktopIpc.stateRequest, (event) =>
-    owners.state.getStateForView(windows.viewForSender(event.sender)),
+    owners.state.getStateForView(
+      windows.viewForSender(event.sender),
+      windows.rendererId(event.sender),
+    ),
   );
   ipcMain.handle(desktopIpc.selectedTranscriptRequest, (event) =>
     owners.state.getSelectedTranscriptForView(windows.viewForSender(event.sender)),
@@ -393,7 +400,10 @@ export function registerDesktopIpc({
     run(event, () => owners.workspace.addWorkspace(expectNonEmptyString(rawPath, "workspacePath"))),
   );
   ipcMain.handle(desktopIpc.pickWorkspace, (event) =>
-    withActionErrorScope(() => capabilities.pickWorkspace(senderWindow(windows, event))),
+    withActionErrorScope(
+      () => capabilities.pickWorkspace(senderWindow(windows, event)),
+      windows.rendererId(event.sender),
+    ),
   );
   ipcMain.handle(desktopIpc.selectWorkspace, (event, rawWorkspaceId: unknown) =>
     run(event, () =>
@@ -452,13 +462,16 @@ export function registerDesktopIpc({
       return capabilities.editors.open(workspacePath, editorId);
     },
   );
-  ipcMain.handle(desktopIpc.getBaseSync, async (event, rawWorkspaceId: unknown, rawFetch: unknown) => {
-    windows.windowForSender(event.sender);
-    const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
-    const fetch = expectBoolean(rawFetch, "fetch");
-    const workspacePath = owners.workspace.getWorkspacePath(workspaceId);
-    return workspacePath ? capabilities.getBaseSync(workspacePath, fetch) : null;
-  });
+  ipcMain.handle(
+    desktopIpc.getBaseSync,
+    async (event, rawWorkspaceId: unknown, rawFetch: unknown) => {
+      windows.windowForSender(event.sender);
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const fetch = expectBoolean(rawFetch, "fetch");
+      const workspacePath = owners.workspace.getWorkspacePath(workspaceId);
+      return workspacePath ? capabilities.getBaseSync(workspacePath, fetch) : null;
+    },
+  );
   ipcMain.handle(desktopIpc.createWorktree, (event, rawInput: unknown) =>
     run(event, () => owners.workspace.createWorktree(expectCreateWorktreeInput(rawInput))),
   );
@@ -1050,7 +1063,10 @@ export function registerDesktopIpc({
       };
     },
     async ({ target, draft }, { event, window }) => {
-      const state = await owners.state.getStateForView(windows.viewForWindow(window));
+      const state = await owners.state.getStateForView(
+        windows.viewForWindow(window),
+        windows.rendererId(window.webContents),
+      );
       if (
         !state.workspaces.some(
           (workspace) =>
@@ -1083,7 +1099,10 @@ export function registerDesktopIpc({
       const stamp = expectOptionalComposerSendStamp(rawStamp);
       return run(event, () =>
         composerSendOrder.sentBeforeSend(event.sender, stamp, sessionKey(target))
-          ? owners.state.getStateForView(windows.viewForSender(event.sender))
+          ? owners.state.getStateForView(
+              windows.viewForSender(event.sender),
+              windows.rendererId(event.sender),
+            )
           : windows.withComposerDraftPersistOrigin(event.sender, () =>
               owners.conversation.updateComposerDraft(
                 target,
