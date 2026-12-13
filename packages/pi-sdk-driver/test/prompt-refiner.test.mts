@@ -214,9 +214,14 @@ await test("a fenced answer gives the refined prompt and the first 3 questions",
   }));
   await withTitleEnvironment(
     ["anthropic"],
-    () => "```json\n" + JSON.stringify({ prompt: "Goal: add a Refine button.", questions }) + "\n```",
+    () =>
+      "```json\n" + JSON.stringify({ prompt: "Goal: add a Refine button.", questions }) + "\n```",
     async (context) => {
-      const result = await refinePrompt(context.workspace, { draft: DRAFT }, { agentDir: context.agentDir });
+      const result = await refinePrompt(
+        context.workspace,
+        { draft: DRAFT },
+        { agentDir: context.agentDir },
+      );
 
       assert.deepEqual(result, {
         ok: true,
@@ -239,7 +244,11 @@ await test("an unusable answer is a failure", async () => {
     () => replies[index++]!,
     async (context) => {
       for (let i = 0; i < 3; i += 1) {
-        const result = await refinePrompt(context.workspace, { draft: DRAFT }, { agentDir: context.agentDir });
+        const result = await refinePrompt(
+          context.workspace,
+          { draft: DRAFT },
+          { agentDir: context.agentDir },
+        );
         assert.deepEqual(result, { ok: false, reason: "failed" }, `reply ${i}`);
       }
       assert.equal(context.server.requests.length, 3);
@@ -252,7 +261,11 @@ await test("no credentials is a no-model result without a request", async () => 
     [],
     () => "{}",
     async (context) => {
-      const result = await refinePrompt(context.workspace, { draft: DRAFT }, { agentDir: context.agentDir });
+      const result = await refinePrompt(
+        context.workspace,
+        { draft: DRAFT },
+        { agentDir: context.agentDir },
+      );
       assert.deepEqual(result, { ok: false, reason: "no-model" });
       assert.deepEqual(context.server.requests, []);
     },

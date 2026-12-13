@@ -71,6 +71,7 @@ export function QuestionCard({
   subtask,
   onRespond,
   canReply = false,
+  onAnswerText,
   statuses = [],
 }: {
   readonly statuses?: readonly ActionStatus[];
@@ -78,6 +79,8 @@ export function QuestionCard({
   readonly subtask?: ThreadCard["subtask"];
   readonly onRespond: (response: HostUiResponse) => void;
   readonly canReply?: boolean;
+  /** Adds a typed-answer field to a select card. */
+  readonly onAnswerText?: (text: string) => void;
 }) {
   const titleId = useId();
   const busy = isActionBusy(statuses);
@@ -127,6 +130,9 @@ export function QuestionCard({
           ))}
         </div>
       ) : null}
+      {dialog.kind === "select" && onAnswerText ? (
+        <TypedAnswerForm disabled={busy} onSubmit={onAnswerText} />
+      ) : null}
       <div className="question-card__actions">
         <ActionPendingIndicator statuses={statuses} />
         {dialog.kind === "confirm" ? (
@@ -160,6 +166,37 @@ export function QuestionCard({
       </div>
       <ActionErrorAlert statuses={statuses} />
     </section>
+  );
+}
+
+function TypedAnswerForm({
+  disabled,
+  onSubmit,
+}: {
+  readonly disabled: boolean;
+  readonly onSubmit: (text: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const answer = text.trim();
+  return (
+    <form
+      className="question-card__answer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (answer && !disabled) onSubmit(answer);
+      }}
+    >
+      <input
+        aria-label="Your answer"
+        className="question-card__answer-input"
+        type="text"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button className="button button--secondary" type="submit" disabled={disabled || !answer}>
+        Use answer
+      </button>
+    </form>
   );
 }
 

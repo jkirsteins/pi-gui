@@ -8,7 +8,11 @@ export interface PromptRefineQuestion {
 }
 
 export type PromptRefineResult =
-  | { readonly ok: true; readonly prompt: string; readonly questions: readonly PromptRefineQuestion[] }
+  | {
+      readonly ok: true;
+      readonly prompt: string;
+      readonly questions: readonly PromptRefineQuestion[];
+    }
   | { readonly ok: false; readonly reason: "no-model" | "failed" };
 
 const MAX_QUESTIONS = 3;
@@ -23,7 +27,13 @@ export async function refinePrompt(
     workspace,
     {
       systemPrompt: PROMPT_REFINE_SYSTEM_PROMPT,
-      userPrompt: [PROMPT_REFINE_INSTRUCTION, "", "<user_message>", options.draft, "</user_message>"].join("\n"),
+      userPrompt: [
+        PROMPT_REFINE_INSTRUCTION,
+        "",
+        "<user_message>",
+        options.draft,
+        "</user_message>",
+      ].join("\n"),
       skippedLabel: "Prompt refine",
       ...(options.signal ? { signal: options.signal } : {}),
     },
@@ -68,7 +78,9 @@ function parseRefineAnswer(text: string): PromptRefineResult | undefined {
     kept.push({
       question: question.trim(),
       options: Array.isArray(options)
-        ? options.flatMap((option) => (typeof option === "string" && option.trim() ? [option.trim()] : []))
+        ? options.flatMap((option) =>
+            typeof option === "string" && option.trim() ? [option.trim()] : [],
+          )
         : [],
     });
   }

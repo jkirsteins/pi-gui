@@ -25,6 +25,7 @@ export const DESIGN_APPROVAL_ORIGIN = "design-approval";
 export const SIDEBAR_REORDER_KEY = "sidebar-reorder";
 export const forkThreadKey = (workspaceId: string, sessionId: string) =>
   `fork-thread:${workspaceId}:${sessionId}`;
+export const newThreadRefineKey = (workspaceId: string) => `new-thread-refine:${workspaceId}`;
 export const newThreadStartKey = (generation: number) => `new-thread-start:${generation}`;
 
 export const workspaceRenameKey = (workspaceId: string) => `workspace-rename:${workspaceId}`;

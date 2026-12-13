@@ -48,6 +48,7 @@ import { useMentionMenu } from "../../conversation/hooks/use-mention-menu";
 import { useSlashMenu } from "../../conversation/hooks/use-slash-menu";
 import { resolveRepoWorkspaceId } from "../../../../contracts/workspace-roots";
 import { TASK_KIND_FLAG } from "../../../../contracts/extension-flags";
+import { usePromptRefine } from "./use-prompt-refine";
 import { showsTaskKindChoice, type TaskKind } from "../task-kind-choice";
 
 interface UseNewThreadControllerParams {
@@ -153,6 +154,15 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     setPrompt(value);
   }, []);
 
+  const promptRefine = usePromptRefine({
+    api,
+    workspaceId: workspace?.id,
+    prompt,
+    setPrompt,
+    setComposerError,
+  });
+  const resetPromptRefine = promptRefine.reset;
+
   const addAttachments = useCallback(
     (files: File[]) => {
       void readComposerAttachmentsFromFiles(files, attachments)
@@ -218,8 +228,9 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setExtensionFlagEdits({});
       setTaskKind("spec");
       setComposerError(undefined);
+      resetPromptRefine();
     },
-    [rootWorkspace?.id, rootWorkspaceOptions, snapshot, visibleWorkspaces],
+    [resetPromptRefine, rootWorkspace?.id, rootWorkspaceOptions, snapshot, visibleWorkspaces],
   );
 
   const openSurface = useCallback(
@@ -377,6 +388,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         setExtensionFlagEdits({});
         setTaskKind("spec");
         setEnvironment("worktree");
+        resetPromptRefine();
       })
       .catch(logUnexpectedActionError);
   }, [
@@ -386,6 +398,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     extensionFlags,
     modelOnboarding.requiresModelSelection,
     prompt,
+    resetPromptRefine,
     resolvedModelId,
     resolvedProvider,
     resolvedThinkingLevel,
@@ -522,6 +535,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       prompt,
       attachments,
       composerError,
+      promptRefine,
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
@@ -557,6 +571,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       prompt,
       attachments,
       composerError,
+      promptRefine,
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
