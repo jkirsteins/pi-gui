@@ -12,6 +12,6 @@ The Backlog view, its repository picker and the sidebar SHALL read one repositor
 
 #### Scenario: An older list answer does not undo a newer one
 
-- **WHEN** pi-gui runs with repositories "alpha" (with a backlog) and "gamma" (without one), the Backlog view shows "alpha", the fake CLI holds `task list --json` in both repositories, the user opens and closes the repository picker, the beta fixture backlog is written into "gamma", the window regains focus, the user opens the picker again and picks "gamma", and then the held read in "alpha" is released while the one in "gamma" is still held
-- **THEN** one second after the release the picker still reads "gamma", and after the read in "gamma" is released the list shows TASK-1 "Beta first task" and the picker still reads "gamma"
+- **WHEN** pi-gui runs with repositories "alpha" (with a backlog) and "gamma" (without one), the Backlog view shows "alpha", the fake CLI holds `task list --json` in both repositories, the user opens the repository picker (its list request has checked every repository and is waiting on alpha's held read) and closes it, the beta fixture backlog is written into "gamma", the window regains focus and main answers that refresh, the user opens the picker again and picks "gamma", and then the held read in "alpha" is released while the one in "gamma" is still held
+- **THEN** once main has sent the first picker open's answer and the renderer has applied it, the picker still reads "gamma"; after the read in "gamma" is released, the list shows TASK-1 "Beta first task" and the picker still reads "gamma"
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "an older repository list answer does not undo a newer one"`

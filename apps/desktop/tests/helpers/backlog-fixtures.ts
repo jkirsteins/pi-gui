@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
@@ -25,7 +25,7 @@ export type BacklogFixtureSet = "alpha" | "beta" | "alpha-worktree";
  * A stand-in for the `backlog` CLI. It answers `task list --json`, `task view <ID> --json`
  * and `config get statuses` from `<cwd>/backlog/fixture/`, appends every call's folder and
  * arguments to $PI_FAKE_BACKLOG_LOG, and exits 1 with $PI_FAKE_BACKLOG_FAIL on stderr when set.
- * While $PI_FAKE_BACKLOG_HOLD lists the folder, `task list --json` waits, then logs a `released` entry.
+ * While $PI_FAKE_BACKLOG_HOLD lists the folder, `task list --json` logs a `held` entry and waits.
  */
 const FAKE_BACKLOG = `#!/usr/bin/env node
 const { appendFileSync, readFileSync } = require("node:fs");
@@ -43,18 +43,21 @@ const send = (name) => process.stdout.write(readFileSync(join(dir, name), "utf8"
 const key = args.join(" ");
 const holdPath = process.env.PI_FAKE_BACKLOG_HOLD;
 if (holdPath && key === "task list --json") {
-  const { existsSync } = require("node:fs");
-  const held = () =>
-    existsSync(holdPath) && readFileSync(holdPath, "utf8").split("\\n").includes(process.cwd());
+  const held = () => {
+    let text;
+    try {
+      text = readFileSync(holdPath, "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
+    return text.split("\\n").includes(process.cwd());
+  };
   const pause = new Int32Array(new SharedArrayBuffer(4));
-  let waited = false;
-  while (held()) {
-    waited = true;
-    Atomics.wait(pause, 0, 0, 50);
+  if (held() && process.env.PI_FAKE_BACKLOG_LOG) {
+    appendFileSync(process.env.PI_FAKE_BACKLOG_LOG, JSON.stringify({ cwd: process.cwd(), args, held: true }) + "\\n");
   }
-  if (waited && process.env.PI_FAKE_BACKLOG_LOG) {
-    appendFileSync(process.env.PI_FAKE_BACKLOG_LOG, JSON.stringify({ cwd: process.cwd(), args, released: true }) + "\\n");
-  }
+  while (held()) Atomics.wait(pause, 0, 0, 50);
 }
 try {
   if (key === "task list --json") send("list.json");
@@ -252,4 +255,19 @@ export async function addFixtureTask(repoPath: string, id: string, title: string
     }),
   );
   await writeFile(join(dir, "list.json"), JSON.stringify(list));
+}
+
+/** Makes the fake CLI hold `task list --json` in exactly these repositories; an empty list releases all. */
+export async function holdBacklogReads(
+  fixture: BacklogFixture,
+  repositories: readonly string[],
+): Promise<void> {
+  if (repositories.length === 0) {
+    await rm(fixture.holdPath, { force: true });
+    return;
+  }
+  // Rename so a polling fake CLI never reads a half-written file.
+  const next = `${fixture.holdPath}.next`;
+  await writeFile(next, repositories.join("\n"));
+  await rename(next, fixture.holdPath);
 }

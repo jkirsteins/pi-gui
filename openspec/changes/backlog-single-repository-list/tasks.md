@@ -99,3 +99,108 @@ Spike results (real Electron, copy of head 1e45c6ad in /tmp/spike-backlog with R
 - After R1.4: the new test passed 3 of 3 runs. The full `backlog-viewer.spec.ts` passed 33 of 33. `tsc -p tsconfig.json --noEmit` was clean.
 
 Why not a hook-level unit test: the repository has no DOM test library (no jsdom, happy-dom or testing-library), so a hook test would need a new dependency or a React shim that does not prove the real wiring. The Electron test drives the real race and fails without the fix.
+
+## Review fix round 2
+
+Both findings are accepted. No product code changes. The hook fix from round 1 stays as it is.
+
+- Finding A (backlog-viewer.spec.ts:227, fixed sleep): accepted. The test proved the order of answers only with `waitForTimeout(1_000)`, against the rule in `apps/desktop/tests/AGENTS.md`. The new signals: (1) the fake CLI logs a `held` entry when a held read starts, which proves main checked every repository before the read; (2) `waitForMainIpcReplies` counts the answers main has sent on the list channel; (3) the existing `waitForRendererToApplyReplies` makes one more IPC round trip, which arrives after every earlier answer on the same pipe, then waits two frames. An exact call count of 3 guards against an extra refresh standing in for the old answer.
+- Finding B (backlog-fixtures.ts:48, ENOENT between `existsSync` and `readFileSync`): accepted. The fake CLI now reads the file once and treats ENOENT as a release. The same race existed for a half-written file when the test narrowed the hold, which could release gamma early. The new helper `holdBacklogReads` writes a temp file and renames it into place.
+
+- [x] R2.1 Commit the reworded scenario "An older list answer does not undo a newer one" in `openspec/changes/backlog-single-repository-list/specs/backlog-viewer/spec.md` together with R2.2 and R2.3. Its WHEN and THEN changed; its title and Verified by line did not.
+- [x] R2.2 In `apps/desktop/tests/helpers/backlog-fixtures.ts`:
+  - Change the `node:fs/promises` import to `import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";`.
+  - In the doc comment above `FAKE_BACKLOG`, replace the last sentence with: `While $PI_FAKE_BACKLOG_HOLD lists the folder, \`task list --json\` logs a \`held\` entry and waits.`
+  - Replace the whole `if (holdPath && key === "task list --json") { ... }` block in the `FAKE_BACKLOG` template with this text, exactly as written (the doubled backslashes are needed inside the template literal):
+    ```
+    if (holdPath && key === "task list --json") {
+      const held = () => {
+        let text;
+        try {
+          text = readFileSync(holdPath, "utf8");
+        } catch (error) {
+          if (error.code === "ENOENT") return false;
+          throw error;
+        }
+        return text.split("\\n").includes(process.cwd());
+      };
+      const pause = new Int32Array(new SharedArrayBuffer(4));
+      if (held() && process.env.PI_FAKE_BACKLOG_LOG) {
+        appendFileSync(process.env.PI_FAKE_BACKLOG_LOG, JSON.stringify({ cwd: process.cwd(), args, held: true }) + "\\n");
+      }
+      while (held()) Atomics.wait(pause, 0, 0, 50);
+    }
+    ```
+  - Append at the end of the file:
+    ```ts
+    /** Makes the fake CLI hold `task list --json` in exactly these repositories; an empty list releases all. */
+    export async function holdBacklogReads(
+      fixture: BacklogFixture,
+      repositories: readonly string[],
+    ): Promise<void> {
+      if (repositories.length === 0) {
+        await rm(fixture.holdPath, { force: true });
+        return;
+      }
+      // Rename so a polling fake CLI never reads a half-written file.
+      const next = `${fixture.holdPath}.next`;
+      await writeFile(next, repositories.join("\n"));
+      await rename(next, fixture.holdPath);
+    }
+    ```
+- [x] R2.3 In `apps/desktop/tests/core/backlog-viewer.spec.ts`:
+  - Imports: change the first line to `import { readFile } from "node:fs/promises";`. Add `import { desktopIpc } from "../../contracts/ipc";` after the `@playwright/test` import. Add `holdBacklogReads,` to the `../helpers/backlog-fixtures` import. Add `readMainIpcCalls, slowMainIpc, waitForMainIpcReplies, waitForRendererToApplyReplies,` to the `../helpers/electron-app` import.
+  - Replace the body of the test "an older repository list answer does not undo a newer one" with:
+    ```ts
+      const fixture = await createBacklogFixture({});
+      const { harness, window } = await launchBacklogFixture(fixture, {
+        repositories: [fixture.alpha, fixture.gamma],
+      });
+      const heldIn = async (repository: string): Promise<boolean> =>
+        (await readFakeBacklogCalls(fixture)).some(
+          (call) => call.cwd === repository && (call as { held?: boolean }).held,
+        );
+      try {
+        await openBacklogOn(window, "alpha");
+        await slowMainIpc(harness, { channels: [desktopIpc.listBacklogRepositories] });
+        await holdBacklogReads(fixture, [fixture.alpha, fixture.gamma]);
+        await picker(window).click();
+        const menu = window.getByRole("menu", { name: "Repository" });
+        const gamma = menu.getByRole("menuitemradio", { name: /^gamma/ });
+        await expect(gamma).toBeDisabled();
+        // Main checked every repository for a backlog before it started alpha's count read.
+        await expect.poll(() => heldIn(fixture.alpha)).toBe(true);
+        await picker(window).click();
+        await expect(menu).toHaveCount(0);
+        await writeBacklogFixture(fixture.gamma, "beta");
+        await harness.electronApp.evaluate(({ BrowserWindow }) => {
+          for (const win of BrowserWindow.getAllWindows()) win.emit("focus");
+        });
+        await waitForMainIpcReplies(harness, desktopIpc.listBacklogRepositories, 1);
+        await picker(window).click();
+        await expect(gamma).toBeEnabled();
+        await gamma.click();
+        await expect(picker(window)).toHaveText("gamma");
+        await expect.poll(() => heldIn(fixture.gamma)).toBe(true);
+        await holdBacklogReads(fixture, [fixture.gamma]);
+        // Reply 1 answered the focus refresh; reply 2 is the first picker open's older list.
+        await waitForMainIpcReplies(harness, desktopIpc.listBacklogRepositories, 2);
+        expect(await readMainIpcCalls(harness, desktopIpc.listBacklogRepositories)).toBe(3);
+        await waitForRendererToApplyReplies(window);
+        await expect(picker(window)).toHaveText("gamma");
+        await holdBacklogReads(fixture, []);
+        await expect(taskRow(window, "TASK-1")).toContainText("Beta first task");
+        await expect(picker(window)).toHaveText("gamma");
+      } finally {
+        await harness.close();
+      }
+    ```
+  - The file must contain no `waitForTimeout` and no `released` entry.
+- [x] R2.4 Prove that the test still catches the bug. Temporarily change the commit condition in `useBacklogRepositories` (`apps/desktop/src/features/backlog/use-backlog-data.ts`) to `if (signature === signatureRef.current)`. Run `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "an older repository list answer does not undo a newer one"`. It must fail at the `toHaveText("gamma")` right after `waitForRendererToApplyReplies`, with "alpha" received. Restore the condition and do not commit the temporary change.
+- [x] R2.5 Run `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer` (34 tests, all must pass) and `pnpm --filter @pi-gui/desktop run typecheck`. Commit and push.
+
+Spike results (real Electron, copy of head 62c62db2 in /tmp/spike-backlog with R2.2 and R2.3 applied):
+- With the round 1 hook fix removed, the new test failed 3 of 3 runs, at the step after `waitForRendererToApplyReplies`, with "alpha" received.
+- With the hook fix, it passed 5 of 5 runs, with no fixed sleep.
+- Every spec that uses the backlog fixtures (backlog-viewer, sidebar-backlog-task, sidebar-nav, instant-view-switching, shared-mcp-servers, epic-workflow): 74 passed and 1 failed. The failure is epic-workflow "... no card and no waiting mark". It fails the same way with the base commit's fixture helper, so it is an existing failure on `jk`, not caused by this change.
+- `pnpm typecheck` passed.
