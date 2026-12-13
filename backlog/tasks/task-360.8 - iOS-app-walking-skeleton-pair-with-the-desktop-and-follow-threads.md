@@ -4,6 +4,7 @@ title: 'iOS app walking skeleton: pair with the desktop and follow threads'
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:34Z'
+updated_date: '2026-12-13T19:31:55Z'
 labels:
   - remote
   - ios
@@ -29,7 +30,7 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A SwiftUI app in the repository builds from the command line for the iOS simulator, including the Rust core and its Swift bindings, and builds and tests in CI on macOS
+- [ ] #1 A SwiftUI app in the repository builds from the command line for the iOS simulator, including the Rust core and its Swift bindings, and its tests run from the command line
 - [ ] #2 The user pairs by scanning the desktop's QR code with the camera or by pasting the payload, and credentials are kept in the Keychain
 - [ ] #3 A banner shows online, desktop offline, reconnecting, incompatible version or revoked, and the app reconnects by itself when the desktop comes back
 - [ ] #4 The thread list groups threads by project with status, stage badge and needs-you mark
