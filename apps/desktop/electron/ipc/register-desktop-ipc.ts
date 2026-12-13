@@ -3,6 +3,7 @@ import { ingestRendererBatch } from "../diagnostics/lag-probe";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
+import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type {
   ComposerAttachment,
   DesktopAppState,
@@ -226,6 +227,7 @@ export interface DesktopIpcCapabilities {
   readonly editors: EditorService;
   readonly openExternal: (url: string) => Promise<void>;
   readonly getBaseSync: (workspacePath: string, fetch: boolean) => Promise<BaseSyncStatus | null>;
+  readonly refinePrompt: (draft: string) => Promise<PromptRefineResult>;
   readonly pickWorkspace: (window: BrowserWindow) => Promise<DesktopAppState>;
   readonly createLoginCallbacks: (
     window: BrowserWindow,
@@ -443,6 +445,12 @@ export function registerDesktopIpc({
       owners.conversation.reorderPinnedSessions(expectStringArray(rawOrder, "order")),
     ),
   );
+  ipcMain.handle(desktopIpc.refinePrompt, (event, rawDraft: unknown) => {
+    windows.windowForSender(event.sender);
+    const draft = expectString(rawDraft, "draft");
+    if (!draft.trim()) throw new TypeError("draft must not be empty");
+    return capabilities.refinePrompt(draft);
+  });
   ipcMain.handle(desktopIpc.openWorkspaceInFinder, async (event, rawWorkspaceId: unknown) => {
     await shell.openPath(requireWorkspacePath(event, rawWorkspaceId));
   });
