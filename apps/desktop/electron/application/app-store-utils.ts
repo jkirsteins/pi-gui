@@ -15,6 +15,7 @@ import type {
 } from "@pi-gui/session-driver";
 import type {
   ComposerAttachment,
+  DesktopAppState,
   QueuedComposerMessage,
   SessionRecord,
   TranscriptMessage,
@@ -675,4 +676,18 @@ export function formatElapsedDuration(startedAt: string, endedAt: string): strin
   const minutes = Math.floor(seconds / 60);
   const remaining = seconds % 60;
   return remaining === 0 ? `${minutes}m` : `${minutes}m ${remaining}s`;
+}
+
+export function orchestrationStateView(state: DesktopAppState) {
+  return {
+    selectedWorkspaceId: state.selectedWorkspaceId,
+    selectedSessionId: state.selectedSessionId,
+    workspaces: structuredClone(state.workspaces),
+    orchestrationChildren: state.orchestrationChildren,
+  };
+}
+
+export function copyStateSharingChildren(state: DesktopAppState): DesktopAppState {
+  const { orchestrationChildren, ...rest } = state;
+  return { ...structuredClone(rest), orchestrationChildren };
 }
