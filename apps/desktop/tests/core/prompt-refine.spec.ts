@@ -228,3 +228,28 @@ test("a refine that cannot run keeps the draft and says why", async () => {
     await close();
   }
 });
+
+test("the draft reaches the model as typed", async () => {
+  test.setTimeout(90_000);
+  const { window, server, close } = await launchRefineDesktop({
+    credentials: true,
+    reply: () => ({ text: refineAnswer() }),
+  });
+
+  try {
+    const composer = composerOf(window);
+    await composer.fill("  add a refine button  ");
+    await refineButton(window).click();
+    await expect(composer).toHaveValue(REFINED);
+    expect(server.requests).toHaveLength(1);
+    expect(
+      server.requests[0]?.messages.some(
+        (message) =>
+          message.role === "user" &&
+          message.content.includes("<user_message>\n  add a refine button  \n</user_message>"),
+      ),
+    ).toBe(true);
+  } finally {
+    await close();
+  }
+});

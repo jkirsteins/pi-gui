@@ -40,7 +40,7 @@ export function usePromptRefine(params: {
     void runAction({
       key,
       label: "Refining prompt...",
-      run: () => api.refinePrompt(workspaceId, original),
+      run: () => api.refinePrompt(original),
     })
       .then((outcome) => {
         if (outcome.kind === "skipped") return;

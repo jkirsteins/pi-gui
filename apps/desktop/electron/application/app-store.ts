@@ -1016,8 +1016,8 @@ export class DesktopAppStore {
     });
   }
 
-  refinePrompt(workspace: WorkspaceRef, draft: string): Promise<PromptRefineResult> {
-    return refinePrompt(workspace, { draft }, { agentDir: dirname(resolveGlobalSettingsPath()) });
+  refinePrompt(draft: string): Promise<PromptRefineResult> {
+    return refinePrompt({ draft }, { agentDir: dirname(resolveGlobalSettingsPath()) });
   }
 
   async getState(): Promise<DesktopAppState> {

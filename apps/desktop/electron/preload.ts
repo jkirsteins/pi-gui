@@ -297,8 +297,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.hideWorkspaceIcon, workspaceId) as Promise<DesktopAppState>,
   detectWorkspaceIcon: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.detectWorkspaceIcon, workspaceId) as Promise<DesktopAppState>,
-  refinePrompt: (workspaceId: string, draft: string) =>
-    ipcRenderer.invoke(desktopIpc.refinePrompt, workspaceId, draft) as Promise<PromptRefineResult>,
+  refinePrompt: (draft: string) =>
+    ipcRenderer.invoke(desktopIpc.refinePrompt, draft) as Promise<PromptRefineResult>,
   reorderWorkspaces: (workspaceOrder: readonly string[]) =>
     ipcRenderer.invoke(desktopIpc.reorderWorkspaces, workspaceOrder) as Promise<DesktopAppState>,
   reorderPinnedSessions: (pinnedSessionOrder: readonly string[]) =>

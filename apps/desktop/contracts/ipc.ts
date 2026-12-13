@@ -904,7 +904,7 @@ export interface PiDesktopApi {
   removeWorkspace(workspaceId: string): Promise<DesktopAppState>;
   hideWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
   detectWorkspaceIcon(workspaceId: string): Promise<DesktopAppState>;
-  refinePrompt(workspaceId: string, draft: string): Promise<PromptRefineResult>;
+  refinePrompt(draft: string): Promise<PromptRefineResult>;
   reorderWorkspaces(workspaceOrder: readonly string[]): Promise<DesktopAppState>;
   reorderPinnedSessions(pinnedSessionOrder: readonly string[]): Promise<DesktopAppState>;
   openWorkspaceInFinder(workspaceId: string): Promise<void>;
