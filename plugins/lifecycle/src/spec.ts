@@ -28,6 +28,18 @@ export function specFiles(dir: string): string[] {
   });
 }
 
+/** The text under `## Review bar` in the change's design.md, or undefined when there is none. */
+export function reviewBar(changeDir: string): string | undefined {
+  const path = join(changeDir, "design.md");
+  if (!existsSync(path)) return undefined;
+  const lines = readFileSync(path, "utf8").split(/\r?\n/);
+  const start = lines.findIndex((l) => l.trim().toLowerCase() === "## review bar");
+  if (start < 0) return undefined;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => l.startsWith("## "));
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
+}
+
 /** Reads every requirement and scenario of an OpenSpec change's delta specs. */
 export function parseChange(changeDir: string): { requirements: Requirement[] } {
   const requirements: Requirement[] = [];

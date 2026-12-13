@@ -79,6 +79,9 @@ export function snapshotApprovedCopy(root: string, change: string, snapshot: str
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, readFileSync(path, "utf8"));
   }
+  const bar = join(approvedCopyDir(root, change), "design.md");
+  if (existsSync(bar))
+    writeFileSync(join(approvedCopyDir(snapshot, change), "design.md"), readFileSync(bar, "utf8"));
 }
 
 export function approvedPlanPath(root: string): string {

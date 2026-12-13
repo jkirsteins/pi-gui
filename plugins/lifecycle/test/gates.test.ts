@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { nodeExec, type Exec, type ExecResult } from "../src/exec.ts";
 import { readLedger } from "../src/ledger.ts";
@@ -39,6 +40,7 @@ function worktree(spec?: string): string {
   if (spec !== undefined) {
     mkdirSync(join(root, "openspec/changes/c1/specs/a"), { recursive: true });
     writeFileSync(join(root, "openspec/changes/c1/specs/a/spec.md"), spec);
+    writeFileSync(join(root, "openspec/changes/c1/design.md"), "## Review bar\n\nLogic only.\n");
   }
   return root;
 }
@@ -362,10 +364,61 @@ test("design fails above the size threshold when design.md has no Size section",
 
 test("design passes above the size threshold with a Size section, and at the threshold without one", async () => {
   const above = worktree(manyScenarios(SIZE_NOTE_THRESHOLD + 1));
-  writeFileSync(join(above, "openspec/changes/c1/design.md"), "## Size\nOne change.\n");
+  writeFileSync(
+    join(above, "openspec/changes/c1/design.md"),
+    "## Review bar\n\nLogic only.\n\n## Size\nOne change.\n",
+  );
   assert.equal((await designToBuild(above, "c1", fake({}))).ok, true);
   const at = worktree(manyScenarios(SIZE_NOTE_THRESHOLD));
   assert.equal((await designToBuild(at, "c1", fake({}))).ok, true);
+});
+
+test("design fails without a review bar and passes with one", async () => {
+  const root = worktree(twoChecks);
+  const d = join(root, "openspec/changes/c1/design.md");
+  for (const state of [
+    undefined,
+    "## Decisions\n\nUse a map.\n",
+    "## Review bar\n## Decisions\n\nUse a map.\n",
+  ]) {
+    if (state === undefined) rmSync(d);
+    else writeFileSync(d, state);
+    const r = await designToBuild(root, "c1", fake({}));
+    assert.equal(r.ok, false);
+    assert.equal(r.failures.length, 1);
+    assert.ok(r.failures[0].includes("design.md") && r.failures[0].includes("## Review bar"));
+  }
+  writeFileSync(d, "## review bar \nLogic only.\n");
+  assert.deepEqual(await designToBuild(root, "c1", fake({})), { ok: true, failures: [] });
+  rmSync(d);
+  assert.equal((await designToBuild(root, "c1", fake({}), { reviewBar: false })).ok, true);
+});
+
+test("the fingerprint covers the review bar and nothing else in design.md", async () => {
+  const root = worktree(twoChecks);
+  const d = join(root, "openspec/changes/c1/design.md");
+  writeFileSync(
+    d,
+    "## Review bar\n\nLogic only.\nRendering is not verified.\n\n## Decisions\n\nUse a map.\n",
+  );
+  const fp = specFingerprint(root, "c1");
+  writeFileSync(
+    d,
+    "## Review bar\nLogic   only. Rendering\nis not verified.\n\n## Decisions\n\nUse a list.\n",
+  );
+  assert.equal(specFingerprint(root, "c1"), fp);
+  writeFileSync(d, "## Review bar\n\nLogic and rendering.\n\n## Decisions\n\nUse a list.\n");
+  assert.notEqual(specFingerprint(root, "c1"), fp);
+  const r = await buildToPr(root, "c1", fake(pushed), fp);
+  assert.equal(r.ok, false);
+  assert.match(r.failures.join("\n"), /specs changed after the design was approved/);
+  const expected = createHash("sha256")
+    .update(`specs/a/spec.md\n${twoChecks.replace(/\s+/g, " ").trim()}\n`)
+    .digest("hex");
+  rmSync(d);
+  assert.equal(specFingerprint(root, "c1"), expected);
+  writeFileSync(d, "## Decisions\n\nUse a map.\n");
+  assert.equal(specFingerprint(root, "c1"), expected);
 });
 
 const gitIn = (cwd: string, ...args: string[]) =>

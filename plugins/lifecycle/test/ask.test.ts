@@ -170,6 +170,20 @@ ${scenarios
   .join("")}`;
 }
 
+test("the approval summary shows the review bar between what changes and the acceptance criteria", () => {
+  const dir = change({
+    "proposal.md": "## Why\n\nx\n\n## What Changes\n\n- Greets people.\n",
+    "specs/a/spec.md": spec("Hello"),
+    "design.md":
+      "## Review bar\n\nLogic and state only. Rendering is not verified.\n\n## Decisions\n\nUse a map.\n",
+  });
+  const s = designSummary(dir, "c");
+  assert.ok(s.includes("**Review bar**\n\nLogic and state only. Rendering is not verified."));
+  assert.ok(s.indexOf("Greets people.") < s.indexOf("**Review bar**"));
+  assert.ok(s.indexOf("**Review bar**") < s.indexOf("**Acceptance criteria**"));
+  assert.ok(!s.includes("Use a map."));
+});
+
 test("the approval tabs are the proposal, the specs under their capability and the design", () => {
   const proposal = `## Why\n\nBecause.\n\n## What Changes\n\n- Greets.\n\n## Impact\n\nNone.\n`;
   const design = `## Decisions\n\n- Say hello.\n`;
