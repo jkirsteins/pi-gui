@@ -11,7 +11,7 @@ index 5cc30079e85d99b17e730e789b76c5c0e8e989d0..e1dfb78b6427195a1ff0cb4d394d88a8
  		const sdkRequire = createRequire(createRequire(import.meta.url).resolve(SDK_PACKAGE));
  		const { platform, arch } = process;
 diff --git a/src/index.ts b/src/index.ts
-index 14f5f54da6a3d877ab0c6cccf96bacf5dd39df90..2a08cb6a3e2838745261f702d0ed29824623f4a2 100644
+index 14f5f54da6a3d877ab0c6cccf96bacf5dd39df90..f363f482964618d1ec0ece718952ff05619fbfc8 100644
 --- a/src/index.ts
 +++ b/src/index.ts	
 @@ -899,9 +899,8 @@ function resolveMcpTools(context: Context): {
@@ -26,7 +26,7 @@ index 14f5f54da6a3d877ab0c6cccf96bacf5dd39df90..2a08cb6a3e2838745261f702d0ed2982
  		name: tool.name,
  		description: tool.description,
  		inputSchema: tool.parameters,
-@@ -919,7 +918,43 @@ function buildMcpServers(tools: Tool[], queryCtx: QueryContext): Record<string,
+@@ -919,7 +918,46 @@ function buildMcpServers(tools: Tool[], queryCtx: QueryContext): Record<string,
  			});
  		},
  	}));
@@ -37,53 +37,57 @@ index 14f5f54da6a3d877ab0c6cccf96bacf5dd39df90..2a08cb6a3e2838745261f702d0ed2982
 +	if (!tools.length) return undefined;
 +	const toolServer = createToolServer(MCP_SERVER_NAME, mcpToolDefs(tools, queryCtx));
 +	queryCtx.toolServer = toolServer;
-+	queryCtx.servedToolNames = tools.map((tool) => tool.name);
++	queryCtx.servedToolNames = new Set(tools.map((tool) => tool.name));
 +	return { [MCP_SERVER_NAME]: toolServer };
 +}
 +
++// pi's tool_search lists each tool it loads on a line "- <name>: <description>".
++const PI_TOOL_SEARCH = "tool_search";
++
 +// pi's tool_search can activate tools in the middle of a turn. Before the results
-+// of that call go to Claude Code, give it the new tool list and rename the new
-+// tools in the result text to the name Claude Code serves them under.
-+async function syncServedTools(c: QueryContext, tools: Tool[], results: McpResult[]): Promise<void> {
++// of that call go to Claude Code, serve the new tools (tools are only ever added)
++// and rename them to the name Claude Code serves them under, in tool_search
++// results only: other results may hold the same text as data.
++async function syncServedTools(c: QueryContext, tools: Tool[], results: McpResult[], searchCallIds: ReadonlySet<string>): Promise<void> {
 +	if (!c.toolServer) return;
-+	const served = new Set(c.servedToolNames);
-+	const next = new Set(tools.map((tool) => tool.name));
-+	if (served.size === next.size && [...next].every((name) => served.has(name))) return;
-+	const added = [...next].filter((name) => !served.has(name));
-+	for (const name of added) {
-+		const sdkName = `${MCP_TOOL_PREFIX}${name}`;
-+		c.customToolNameToPi.set(sdkName, name);
-+		c.customToolNameToSdk.set(name, sdkName);
-+		c.customToolNameToSdk.set(name.toLowerCase(), sdkName);
++	const added = tools.filter((tool) => !c.servedToolNames.has(tool.name));
++	if (added.length === 0) return;
++	for (const tool of added) {
++		const sdkName = `${MCP_TOOL_PREFIX}${tool.name}`;
++		c.servedToolNames.add(tool.name);
++		c.customToolNameToPi.set(sdkName, tool.name);
++		c.customToolNameToSdk.set(tool.name, sdkName);
++		c.customToolNameToSdk.set(tool.name.toLowerCase(), sdkName);
 +	}
-+	c.servedToolNames = [...next];
 +	for (const result of results) {
++		if (!result.toolCallId || !searchCallIds.has(result.toolCallId)) continue;
 +		for (const block of result.content) {
 +			if (block.type !== "text") continue;
-+			for (const name of added) {
-+				const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-+				block.text = block.text.replace(new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`, "g"), () => `${MCP_TOOL_PREFIX}${name}`);
++			for (const tool of added) {
++				const escaped = tool.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
++				block.text = block.text.replace(new RegExp(`^- ${escaped}:`, "gm"), () => `- ${MCP_TOOL_PREFIX}${tool.name}:`);
 +			}
 +		}
 +	}
-+	debug(`provider: served tools changed mid-query, added=${added.join(",")}`);
-+	await c.toolServer.setTools(mcpToolDefs(tools, c));
++	debug(`provider: served tools changed mid-query, added=${added.map((tool) => tool.name).join(",")}`);
++	await c.toolServer.addTools(mcpToolDefs(added, c));
  }
  
  // --- Usage helpers ---
-@@ -1887,7 +1922,10 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
+@@ -1887,7 +1925,11 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
  		// Delivery is async because the steer must reach CC's stdin *before* the
  		// tool result does — see deliverToolResults. Detached so the provider
  		// still returns its stream synchronously.
 -		void deliverToolResults(resultCtx, allResults, steer, context.messages.length, context.messages);
 +		const deliverTo = resultCtx;
-+		void syncServedTools(deliverTo, context.tools ?? [], allResults)
++		const searchCallIds = new Set(context.messages.flatMap((message) => message.role === "toolResult" && message.toolName === PI_TOOL_SEARCH ? [message.toolCallId] : []));
++		void syncServedTools(deliverTo, context.tools ?? [], allResults, searchCallIds)
 +			.catch((error) => debug(`provider: served tool sync failed, delivering results anyway:`, error))
 +			.then(() => deliverToolResults(deliverTo, allResults, steer, context.messages.length, context.messages));
  		return stream;
  	}
  
-@@ -1935,6 +1973,8 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
+@@ -1935,6 +1977,8 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
  	// failure here leaves no half-built query behind -- in particular no stream claimed on
  	// the shared context that nobody will ever end.
  	const { mcpTools, customToolNameToSdk, customToolNameToPi } = resolveMcpTools(context);
@@ -93,10 +97,10 @@ index 14f5f54da6a3d877ab0c6cccf96bacf5dd39df90..2a08cb6a3e2838745261f702d0ed2982
  	// capture lookup -- the prompt is forwarded as-is, as the preset's append by
  	// default or as a plain string when provider.systemPromptPreset is off.
 diff --git a/src/mcp-server.ts b/src/mcp-server.ts
-index b74fe334d80fc5e3c01deda6a3ac9b598785f8ba..ee1d39e116c87f526464f4378bdae45bbb3f3492 100644
+index b74fe334d80fc5e3c01deda6a3ac9b598785f8ba..ec1d14848af65a71dad9123deedac41cde668c2e 100644
 --- a/src/mcp-server.ts
 +++ b/src/mcp-server.ts	
-@@ -21,8 +21,12 @@
+@@ -21,8 +21,14 @@
  // and nothing else, so none of McpServer's higher-level machinery is required.
  // The `McpServer` wrapper is kept only because the SDK's `mcpServers` option is
  // typed against that class. If this breaks after an SDK update, check whether
@@ -104,14 +108,16 @@ index b74fe334d80fc5e3c01deda6a3ac9b598785f8ba..ee1d39e116c87f526464f4378bdae45b
 -// tools/list_changed notifications we never send.
 +// the SDK began inspecting the instance — reading registered tools.
 +//
-+// The tool list can change while a query runs: pi's tool_search activates tools
-+// mid-turn. `setTools` swaps the list, sends tools/list_changed, and waits until
-+// Claude Code has listed the tools again, so the caller can hand over the tool
-+// result only after Claude Code knows the new tool.
++// The tool list can grow while a query runs: pi's tool_search activates tools
++// mid-turn. `addTools` appends tools, sends tools/list_changed, and waits until
++// Claude Code has listed the tools again. Tools are never removed mid-query:
++// Claude Code may already have issued a call to a tool pi just deactivated, and
++// pi may already have queued its result, so its handler must stay. pi answers
++// such a call with its own not-found result.
  
  import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
  import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-@@ -39,6 +43,10 @@ import type { McpResult } from "./extract-tool-results.js";
+@@ -39,6 +45,10 @@ import type { McpResult } from "./extract-tool-results.js";
  // silently pairing results to the wrong call, which is the intended tradeoff.
  const TOOL_USE_ID_META = "claudecode/toolUseId";
  
@@ -122,17 +128,16 @@ index b74fe334d80fc5e3c01deda6a3ac9b598785f8ba..ee1d39e116c87f526464f4378bdae45b
  interface McpToolDef {
  	name: string;
  	description: string;
-@@ -136,21 +144,28 @@ function flattenRootCombinators(schema: Record<string, unknown>): { schema: Reco
+@@ -136,21 +146,28 @@ function flattenRootCombinators(schema: Record<string, unknown>): { schema: Reco
  	return { schema: flat, note: combinatorNote(combinators, branchesOf) };
  }
  
 -export function createToolServer(name: string, tools: McpToolDef[]) {
 -	const server = new McpServer({ name, version: "1.0.0" }, { capabilities: { tools: {} } });
--	const byName = new Map(tools.map((tool) => [tool.name, tool]));
 +export function createToolServer(name: string, initialTools: McpToolDef[]) {
 +	const server = new McpServer({ name, version: "1.0.0" }, { capabilities: { tools: { listChanged: true } } });
 +	let tools = initialTools;
-+	let byName = new Map(tools.map((tool) => [tool.name, tool]));
+ 	const byName = new Map(tools.map((tool) => [tool.name, tool]));
  	for (const tool of tools) assertObjectSchema(tool);
 -
 -	server.server.setRequestHandler(ListToolsRequestSchema, () => ({
@@ -165,15 +170,15 @@ index b74fe334d80fc5e3c01deda6a3ac9b598785f8ba..ee1d39e116c87f526464f4378bdae45b
  
  	server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
  		const tool = byName.get(request.params.name);
-@@ -165,5 +180,20 @@ export function createToolServer(name: string, tools: McpToolDef[]) {
+@@ -165,5 +182,20 @@ export function createToolServer(name: string, tools: McpToolDef[]) {
  		return { content, isError };
  	});
  
 -	return { type: "sdk" as const, name, instance: server };
-+	async function setTools(next: McpToolDef[]): Promise<void> {
-+		for (const tool of next) assertObjectSchema(tool);
-+		tools = next;
-+		byName = new Map(tools.map((tool) => [tool.name, tool]));
++	async function addTools(added: McpToolDef[]): Promise<void> {
++		for (const tool of added) assertObjectSchema(tool);
++		tools = [...tools, ...added];
++		for (const tool of added) byName.set(tool.name, tool);
 +		const relisted = new Promise<void>((resolve) => {
 +			const timer = setTimeout(resolve, RELIST_TIMEOUT_MS);
 +			onRelisted = () => {
@@ -185,10 +190,10 @@ index b74fe334d80fc5e3c01deda6a3ac9b598785f8ba..ee1d39e116c87f526464f4378bdae45b
 +		await relisted;
 +	}
 +
-+	return { type: "sdk" as const, name, instance: server, setTools };
++	return { type: "sdk" as const, name, instance: server, addTools };
  }
 diff --git a/src/query-state.ts b/src/query-state.ts
-index 4839c88d2135cdaa648f766c404cb4afdbe13871..cf8be6bc061dc45cd3049692175889646cae34be 100644
+index 4839c88d2135cdaa648f766c404cb4afdbe13871..61c92f81b2af17972b116545676d39ea65c377c8 100644
 --- a/src/query-state.ts
 +++ b/src/query-state.ts	
 @@ -8,6 +8,7 @@
@@ -205,7 +210,7 @@ index 4839c88d2135cdaa648f766c404cb4afdbe13871..cf8be6bc061dc45cd304969217588964
  	activeQuery: unknown | null = null;
 +	/** The in-process MCP server of this query, and the pi tool names it serves. */
 +	toolServer: ReturnType<typeof createToolServer> | null = null;
-+	servedToolNames: string[] = [];
++	servedToolNames = new Set<string>();
 +	/** The name maps consumeQuery holds; syncServedTools adds tools loaded mid-turn. */
 +	customToolNameToPi = new Map<string, string>();
 +	customToolNameToSdk = new Map<string, string>();

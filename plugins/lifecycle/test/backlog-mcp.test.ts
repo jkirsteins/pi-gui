@@ -130,6 +130,10 @@ test("the backlog server keeps every backlog tool deferred", async () => {
   );
   const alone = await startThread();
   for (const { offers, registered } of [accepted, alone]) {
+    assert.equal(offers.length, 1);
+    assert.equal(offers[0]?.name, "backlog");
+    assert.equal(registered.length, 1);
+    assert.equal(registered[0]?.name, "backlog");
     for (const config of [
       offers[0]?.config as Record<string, unknown>,
       registered[0]?.config ?? {},

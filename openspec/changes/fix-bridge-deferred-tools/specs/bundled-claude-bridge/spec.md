@@ -12,10 +12,10 @@ When pi's active tool set changes while a `claude-bridge` turn is running, the b
 
 ### Requirement: The model is told the tool name it can call
 
-When a tool call changes pi's active tool set during a `claude-bridge` turn, the bundled bridge SHALL name each newly loaded tool by its Claude-side name, `mcp__custom-tools__<pi name>`, in the result text it hands Claude Code. pi's own history SHALL keep the tool result as pi wrote it.
+When `tool_search` loads tools during a `claude-bridge` turn, the bundled bridge SHALL list each newly loaded tool by its Claude-side name, `mcp__custom-tools__<pi name>`, in the `tool_search` result it hands Claude Code. The bridge SHALL hand Claude Code every other tool result unchanged. pi's own history SHALL keep every tool result as pi wrote it.
 
 #### Scenario: The tool_search result names the callable tool
 
-- **WHEN** on a `claude-bridge` model, `tool_search` loads a tool named `mcp__vault__open_vault` during a turn
-- **THEN** the `tool_search` result in the next model request names `mcp__custom-tools__mcp__vault__open_vault` and never the bare `mcp__vault__open_vault`, and the `tool_search` result in pi's history still names `mcp__vault__open_vault`
+- **WHEN** on a `claude-bridge` model, the model calls `tool_search`, which loads a tool named `mcp__vault__open_vault`, and in the same message calls another tool whose result text contains `mcp__vault__open_vault`
+- **THEN** in the next model request, the `tool_search` result lists the tool exactly as `mcp__custom-tools__mcp__vault__open_vault` and does not list the bare `mcp__vault__open_vault`, and the other tool's result is exactly the text that tool returned; the `tool_search` result in pi's history still lists `mcp__vault__open_vault`
 - **Verified by:** `pnpm build:shared && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/claude-bridge-deferred-tools.test.mts "the tool_search result Claude Code receives names the callable tool"`
