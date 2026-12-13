@@ -4,6 +4,7 @@ title: 'Move PR #63 screenshots out of docs/pr-63'
 status: To Do
 assignee: []
 created_date: '2026-12-09T15:07:20Z'
+updated_date: '2026-12-13T16:57:26Z'
 labels: []
 dependencies: []
 references:
@@ -24,3 +25,15 @@ PR #63 (keep answered question cards in the transcript) committed two screenshot
 - [ ] #1 docs/pr-63/ no longer exists in the repository
 - [ ] #2 The screenshots remain reachable from PR #63 or under .artifacts/
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-13T16:57:26Z
+
+---
+
+Duplicate of TASK-161 (done in PR #122: docs/pr-63/ removed from the repository).
+
+---
+<!-- COMMENTS:END -->
