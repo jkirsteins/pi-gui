@@ -1,4 +1,4 @@
-import test, { after } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -32,7 +32,12 @@ type Reply =
 function pickReply(request: RecordedRequest): Reply {
   const history = JSON.stringify(request.body.messages);
   if (!history.includes("toolu_search")) {
-    return { kind: "tool", id: "toolu_search", name: "mcp__custom-tools__tool_search", input: { query: "vault" } };
+    return {
+      kind: "tool",
+      id: "toolu_search",
+      name: "mcp__custom-tools__tool_search",
+      input: { query: "vault" },
+    };
   }
   if (!history.includes("toolu_vault")) {
     return request.toolNames.includes(CLAUDE_TOOL)
@@ -85,13 +90,20 @@ function startFakeApi(requests: RecordedRequest[]): Promise<http.Server> {
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       const url = req.url ?? "";
-      if (req.method !== "POST" || !url.startsWith("/v1/messages") || url.includes("count_tokens")) {
+      if (
+        req.method !== "POST" ||
+        !url.startsWith("/v1/messages") ||
+        url.includes("count_tokens")
+      ) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end('{"input_tokens":10}');
         return;
       }
       const body = JSON.parse(raw) as RecordedRequest["body"] & { tools?: { name: string }[] };
-      const recorded: RecordedRequest = { toolNames: (body.tools ?? []).map((tool) => tool.name), body };
+      const recorded: RecordedRequest = {
+        toolNames: (body.tools ?? []).map((tool) => tool.name),
+        body,
+      };
       requests.push(recorded);
       if (requests.length > MAX_REQUESTS) {
         res.writeHead(500, { "content-type": "application/json" });
@@ -106,7 +118,9 @@ function startFakeApi(requests: RecordedRequest[]): Promise<http.Server> {
 
 function pinnedClaudeExecutable(): string {
   const bridgePackageJson = fileURLToPath(import.meta.resolve("pi-claude-bridge/package.json"));
-  const sdkRequire = createRequire(createRequire(bridgePackageJson).resolve("@anthropic-ai/claude-agent-sdk"));
+  const sdkRequire = createRequire(
+    createRequire(bridgePackageJson).resolve("@anthropic-ai/claude-agent-sdk"),
+  );
   return sdkRequire.resolve(
     `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude${process.platform === "win32" ? ".exe" : ""}`,
   );
@@ -116,13 +130,17 @@ interface VaultTurn {
   readonly activeBefore: readonly string[];
   readonly requests: readonly RecordedRequest[];
   readonly vaultRuns: number;
-  readonly messages: readonly { readonly role: string; readonly toolName?: string; readonly content?: unknown }[];
+  readonly messages: readonly {
+    readonly role: string;
+    readonly toolName?: string;
+    readonly content?: unknown;
+  }[];
 }
 
 const cleanups: (() => Promise<void> | void)[] = [];
-after(async () => {
+async function cleanUp(): Promise<void> {
   for (const cleanup of cleanups.reverse()) await cleanup();
-});
+}
 
 let turn: Promise<VaultTurn> | undefined;
 function runVaultTurn(): Promise<VaultTurn> {
@@ -193,11 +211,18 @@ function runVaultTurn(): Promise<VaultTurn> {
     cleanups.push(() => session.dispose());
     await session.bindExtensions({});
     const activeBefore = session.getActiveToolNames();
-    const model = session.modelRuntime.getAllModels("claude-bridge").find((m) => m.id === "claude-haiku-5-5");
+    const model = session.modelRuntime
+      .getAllModels("claude-bridge")
+      .find((m) => m.id === "claude-haiku-5-5");
     assert.ok(model, "claude-bridge model claude-haiku-5-5 is registered");
     await session.setModel(model);
     await session.prompt("open the vault");
-    return { activeBefore, requests, vaultRuns, messages: session.messages as unknown as VaultTurn["messages"] };
+    return {
+      activeBefore,
+      requests,
+      vaultRuns,
+      messages: session.messages as unknown as VaultTurn["messages"],
+    };
   })();
   return turn;
 }
@@ -207,34 +232,60 @@ function textOf(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content
     .map((block: { type?: string; text?: string; content?: unknown }) =>
-      block.type === "text" ? (block.text ?? "") : block.type === "tool_result" ? textOf(block.content) : "",
+      block.type === "text"
+        ? (block.text ?? "")
+        : block.type === "tool_result"
+          ? textOf(block.content)
+          : "",
     )
     .join("\n");
 }
 
-test("a tool loaded by tool_search is called in the same turn on claude-bridge", { timeout: 120000 }, async () => {
-  const result = await runVaultTurn();
-  assert.ok(!result.activeBefore.includes(PI_TOOL));
-  assert.equal(result.requests.length, 3);
-  assert.ok(result.requests[1]!.toolNames.includes(CLAUDE_TOOL), `request 2 tools: ${result.requests[1]!.toolNames}`);
-  assert.equal(result.vaultRuns, 1);
-  const last = result.messages.at(-1)!;
-  assert.equal(last.role, "assistant");
-  assert.equal(textOf(last.content), "done");
-});
+await test(
+  "a tool loaded by tool_search is called in the same turn on claude-bridge",
+  { timeout: 120000 },
+  async () => {
+    const result = await runVaultTurn();
+    assert.ok(!result.activeBefore.includes(PI_TOOL));
+    assert.equal(result.requests.length, 3);
+    assert.ok(
+      result.requests[1]!.toolNames.includes(CLAUDE_TOOL),
+      `request 2 tools: ${result.requests[1]!.toolNames}`,
+    );
+    assert.equal(result.vaultRuns, 1);
+    const last = result.messages.at(-1)!;
+    assert.equal(last.role, "assistant");
+    assert.equal(textOf(last.content), "done");
+  },
+);
 
-test("the tool_search result Claude Code receives names the callable tool", { timeout: 120000 }, async () => {
-  const result = await runVaultTurn();
-  const second = result.requests[1];
-  assert.ok(second, "a second request was recorded");
-  const resultText = (second.body.messages as { content?: unknown }[])
-    .flatMap((message) => (Array.isArray(message.content) ? message.content : []))
-    .filter((block: { type?: string; tool_use_id?: string }) => block.type === "tool_result" && block.tool_use_id === "toolu_search")
-    .map((block: { content?: unknown }) => textOf(block.content))
-    .join("\n");
-  assert.ok(resultText.includes(CLAUDE_TOOL), resultText);
-  assert.doesNotMatch(resultText, /(?<![\w-])mcp__vault__open_vault/);
-  const piResult = result.messages.find((m) => m.role === "toolResult" && m.toolName === "tool_search");
-  assert.ok(piResult, "pi recorded the tool_search result");
-  assert.ok(textOf(piResult.content).includes(`- ${PI_TOOL}:`), textOf(piResult.content));
-});
+await test(
+  "the tool_search result Claude Code receives names the callable tool",
+  { timeout: 120000 },
+  async () => {
+    const result = await runVaultTurn();
+    const second = result.requests[1];
+    assert.ok(second, "a second request was recorded");
+    const blocks = (second.body.messages as { content?: unknown }[]).flatMap(
+      (message) =>
+        (Array.isArray(message.content) ? message.content : []) as {
+          type?: string;
+          tool_use_id?: string;
+          content?: unknown;
+        }[],
+    );
+    const resultText = blocks
+      .filter((block) => block.type === "tool_result" && block.tool_use_id === "toolu_search")
+      .map((block) => textOf(block.content))
+      .join("\n");
+    assert.ok(resultText.includes(CLAUDE_TOOL), resultText);
+    assert.doesNotMatch(resultText, /(?<![\w-])mcp__vault__open_vault/);
+    const piResult = result.messages.find(
+      (m) => m.role === "toolResult" && m.toolName === "tool_search",
+    );
+    assert.ok(piResult, "pi recorded the tool_search result");
+    assert.ok(textOf(piResult.content).includes(`- ${PI_TOOL}:`), textOf(piResult.content));
+  },
+);
+
+await cleanUp();

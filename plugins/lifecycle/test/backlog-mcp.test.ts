@@ -130,7 +130,10 @@ test("the backlog server keeps every backlog tool deferred", async () => {
   );
   const alone = await startThread();
   for (const { offers, registered } of [accepted, alone]) {
-    for (const config of [offers[0]?.config as Record<string, unknown>, registered[0]?.config ?? {}]) {
+    for (const config of [
+      offers[0]?.config as Record<string, unknown>,
+      registered[0]?.config ?? {},
+    ]) {
       assert.equal(config.exposure, "deferred");
       assert.equal("toolExposure" in config, false);
     }
