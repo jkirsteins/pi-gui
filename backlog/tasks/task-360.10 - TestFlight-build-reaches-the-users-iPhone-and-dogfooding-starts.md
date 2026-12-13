@@ -4,6 +4,7 @@ title: TestFlight build reaches the user's iPhone and dogfooding starts
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:39Z'
+updated_date: '2026-12-13T19:31:59Z'
 labels:
   - remote
   - ios
@@ -28,9 +29,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 One command from the repository builds, signs and uploads an iOS build to TestFlight, and a CI workflow does the same on an iOS release tag
+- [ ] #1 One command from the repository builds, signs and uploads an iOS build to TestFlight
 - [ ] #2 The production relay runs at the kirsteins.me subdomain, deployed by its one command
 - [ ] #3 A desktop build with phone access runs on the user's Mac
 - [ ] #4 The user's iPhone, installed from TestFlight, pairs with that desktop over mobile data and can follow, steer and answer cards, as confirmed by the user in the task notes
-- [ ] #5 Signing material and API keys live only in the publisher's keychain and CI secrets, never in the repository, and docs list each one
+- [ ] #5 Signing material and API keys live only in the publisher's keychain, never in the repository, and docs list each one
 <!-- AC:END -->
