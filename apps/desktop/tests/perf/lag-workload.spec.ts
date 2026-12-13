@@ -31,6 +31,7 @@ interface WorkloadSize {
   readonly longThreadMessages: number;
   readonly streamingThreads: number;
   readonly streamChunks: number;
+  readonly reasoningChunks: number;
   readonly switches: number;
   readonly lifecycleTurns: number;
   readonly typedCharacters: number;
@@ -42,6 +43,7 @@ const SIZES: Record<"full" | "smoke", WorkloadSize> = {
     longThreadMessages: 300,
     streamingThreads: 4,
     streamChunks: 600,
+    reasoningChunks: 1000,
     switches: 20,
     lifecycleTurns: 3,
     typedCharacters: 200,
@@ -51,6 +53,7 @@ const SIZES: Record<"full" | "smoke", WorkloadSize> = {
     longThreadMessages: 40,
     streamingThreads: 2,
     streamChunks: 100,
+    reasoningChunks: 600,
     switches: 4,
     lifecycleTurns: 1,
     typedCharacters: 20,
@@ -137,6 +140,7 @@ test("a lag workload run", async () => {
       if (stream[1] === "1" && !toolDone) {
         return {
           tool: "bash",
+          argumentChunkSize: 1,
           args: {
             command:
               "mkdir -p workload-output && for i in 1 2 3 4 5; do echo $i > workload-output/file-$i.txt; done",
@@ -145,6 +149,7 @@ test("a lag workload run", async () => {
       }
       await streamsMayStart;
       return {
+        reasoning: Array.from({ length: size.reasoningChunks }, (_, index) => `thought${index} `),
         stream: Array.from({ length: size.streamChunks }, (_, index) => `word${index} `),
         intervalMs: CHUNK_INTERVAL_MS,
         finish: streamsMayFinish,
@@ -307,6 +312,8 @@ test("a lag workload run", async () => {
     ]);
     const requests = server.requests.length;
     const chunks = server.streamedChunkCount();
+    const reasoningChunks = server.streamedReasoningChunkCount();
+    const toolArgumentChunks = server.streamedToolArgumentChunkCount();
     const lifecycleToolSeen = server.requests.some((request) =>
       request.toolNames.includes("check_gate"),
     );
@@ -362,6 +369,8 @@ test("a lag workload run", async () => {
     expect(written.phases.map((entry) => entry.name)).toEqual(phases.map((entry) => entry.name));
     for (const entry of written.phases) expect(entry.end, entry.name).toBeGreaterThan(entry.start);
     expect(chunks).toBeGreaterThanOrEqual(size.streamingThreads * size.streamChunks);
+    expect(reasoningChunks).toBeGreaterThanOrEqual(size.streamingThreads * size.reasoningChunks);
+    expect(toolArgumentChunks).toBeGreaterThanOrEqual(100);
     const records = (await readFile(join(outDir, recordingName ?? ""), "utf8"))
       .trim()
       .split("\n")
@@ -375,12 +384,24 @@ test("a lag workload run", async () => {
     );
     for (const name of [
       "session-event:assistantDelta",
+      "session-event:sessionUpdated",
       "state.push",
       "transcript.push",
       "git.capture",
     ]) {
       expect(mainSections.has(name), name).toBe(true);
     }
+    const mainCalls = (name: string) =>
+      summaries
+        .filter((summary) => summary.process === "main")
+        .reduce((total, summary) => total + (summary.sections[name]?.calls ?? 0), 0);
+    const sessionUpdated = mainCalls("session-event:sessionUpdated");
+    const assistantDelta = mainCalls("session-event:assistantDelta");
+    const deltaChunks = reasoningChunks + toolArgumentChunks;
+    expect(
+      (sessionUpdated - assistantDelta) / deltaChunks,
+      `sessionUpdated ${sessionUpdated}, assistantDelta ${assistantDelta}, chunks ${deltaChunks} (reasoning ${reasoningChunks}, tool arguments ${toolArgumentChunks})`,
+    ).toBeLessThanOrEqual(0.2);
   } finally {
     if (!closed) await rig.close().catch(() => undefined);
   }
