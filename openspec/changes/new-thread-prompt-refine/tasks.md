@@ -74,3 +74,35 @@ Contract change: two scenarios are reworded, and the requirement "The model's an
   - "the user picks, types and dismisses answers on question cards": after the second "Refine prompt" click, and before "Undo refine", add `await expect.poll(() => server.requests.length).toBe(2)`, an assert that `server.requests[1]` has a user message containing `"Answers to open questions:"`, `await expect(composer).toHaveValue(REFINED)`, `await expect(cards(window)).toHaveCount(1)` and `await expect(title()).toHaveText("Where should the button go?")`. Keep the existing Undo assertions.
 
 - [x] R1.5 Run every "Verified by" command in `specs/new-thread-prompt-refine/spec.md`, the four new regression tests, `apps/desktop/tests/core/question-cards.spec.ts`, `apps/desktop/tests/core/question-card-reply.spec.ts`, and `pnpm check`. Commit the spec edit with R1.1, and commit and push after each task that passes.
+
+## Review fix round 2
+
+Findings come from `.pi/task/review-log.md`, lines 18-19. Both are accepted. Both are test-fixture fixes in `packages/pi-sdk-driver/test/prompt-refiner.test.mts`. No product code changes. No scenario text or `Verified by` command changes: the scenarios already say "compared without any change" and "a valid answer whose stream is cut off before its end". The fixture now does what they say.
+
+Spike (outside the worktree, `/tmp/refine-spike2/spike-cut.mjs`): the stub called `response.flushHeaders()`, wrote one chunk with the full answer JSON using `response.write(data, callback)`, and called `response.socket.end()` in that callback. In 3 of 3 runs, `completeSimple` returned `stopReason "error"` ("terminated: other side closed"), with the full JSON text already in its content. So the client receives parseable text and only then sees the stream fail. The earlier spike also showed that both `content` fields are plain strings on the wire.
+
+- [x] R2.1 (finding 1) Compare the raw messages.
+  - In `TitleRequest`, change `messages` to `readonly messages: unknown[]`. In the server, set `messages: payload.messages` (the parsed JSON array, not mapped). Delete the `.map(... contentText ...)` for `messages`. Keep `system`, `user` and `contentText` for the other tests.
+  - In "a refine request goes to the cheap model with the guidance from prompt-refine-prompt", keep `assert.deepEqual(request.messages, [{ role: "system", content: PROMPT_REFINE_SYSTEM_PROMPT }, { role: "user", content: <same join> }])`. It now compares the raw payload, so an extra content part, an array instead of a string, or an extra field on a message fails it.
+  - Check it bites: temporarily make the user message content an array `[{ type: "text", text: <same join> }]` in the expected value. The test must fail. Then restore it.
+
+- [x] R2.2 (finding 2) Deliver the valid JSON before the disconnect. Replace the `cutAfter` branch with:
+  ```ts
+  if (typeof reply === "object" && "cutAfter" in reply) {
+    response.flushHeaders();
+    response.write(
+      `data: ${JSON.stringify({
+        id: "title",
+        object: "chat.completion.chunk",
+        model: payload.model,
+        choices: [{ index: 0, delta: { role: "assistant", content: reply.cutAfter }, finish_reason: null }],
+      })}\n\n`,
+      () => response.socket?.end(),
+    );
+    return;
+  }
+  ```
+  `socket.end()` closes cleanly after the written data, so the chunk arrives before the stream fails. `destroy()` could drop it.
+  - Check it bites: temporarily change `completeWithFallbackModel` in `packages/pi-sdk-driver/src/small-model-session.ts` to ignore `stopReason`, so it returns `completed` for any reply. Then "an unusable answer is a failure" must fail on the cut-off reply (`ok: true`). Restore the code, and confirm the test passes again.
+
+- [x] R2.3 Run the two driver scenario checks ("a refine request goes to the cheap model with the guidance from prompt-refine-prompt", "an unusable answer is a failure") and `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && pnpm --dir packages/pi-sdk-driver test`. Commit and push.

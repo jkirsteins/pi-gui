@@ -15,7 +15,7 @@ interface TitleRequest {
   readonly model: string;
   readonly system: string;
   readonly user: string;
-  readonly messages: { role: string; content: string }[];
+  readonly messages: unknown[];
 }
 
 interface TitleServer {
@@ -58,10 +58,7 @@ async function startTitleServer(answer: (model: string) => Reply): Promise<Title
         model: payload.model,
         system: textOf(["system", "developer"]),
         user: textOf(["user"]),
-        messages: payload.messages.map((message) => ({
-          role: message.role,
-          content: contentText(message.content),
-        })),
+        messages: payload.messages,
       });
       const reply = answer(payload.model);
       if (typeof reply === "number") {
@@ -80,8 +77,22 @@ async function startTitleServer(answer: (model: string) => Reply): Promise<Title
           })}\n\n`,
         );
       if (typeof reply === "object" && "cutAfter" in reply) {
-        chunk({ role: "assistant", content: reply.cutAfter }, null);
-        response.socket?.destroy();
+        response.flushHeaders();
+        response.write(
+          `data: ${JSON.stringify({
+            id: "title",
+            object: "chat.completion.chunk",
+            model: payload.model,
+            choices: [
+              {
+                index: 0,
+                delta: { role: "assistant", content: reply.cutAfter },
+                finish_reason: null,
+              },
+            ],
+          })}\n\n`,
+          () => response.socket?.end(),
+        );
         return;
       }
       if (typeof reply === "object") {
