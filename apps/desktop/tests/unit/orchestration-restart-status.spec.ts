@@ -172,8 +172,10 @@ test("no supervision loop ticks for finished or archived children after a restar
     app.children().map((entry) => [entry.id, entry.supervisionLoop]),
   );
   expect(loops["done"]).toMatchObject({ gate: "wake" });
-  expect(loops["archived-done"]).toMatchObject({ status: "stopped" });
-  expect(loops["archived-fresh"]).toMatchObject({ status: "stopped" });
+  for (const id of ["archived-done", "archived-fresh"]) {
+    expect(loops[id]).toMatchObject({ status: "stopped", gate: "stop" });
+    expect(loops[id]?.nextRunAt).toBeUndefined();
+  }
 });
 
 test("a child that finished before a restart can be archived", async () => {

@@ -257,3 +257,27 @@ function stopSupervisionLoop(
 - [x] 3.2 Run the neighbouring suites: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archive-child-threads.spec.ts apps/desktop/tests/unit/archived-thread-delivery.spec.ts apps/desktop/tests/unit/child-completion-notice.spec.ts apps/desktop/tests/unit/list-threads-all-projects.spec.ts apps/desktop/tests/unit/orchestration-evidence.spec.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts`. All pass (31 tests).
 - [x] 3.3 Run `pnpm exec eslint --max-warnings 0 apps/desktop/electron/orchestration/app-store-orchestration.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts` and `pnpm --dir apps/desktop exec tsc --noEmit -p tsconfig.json`. Both exit 0.
 - [x] 3.4 Commit the change folder, the test and the source change, push, and open the draft pull request with `--base jk`.
+
+## Review fix round 1
+
+- [x] R1.1 Rule 3 (a check misses a failure the review bar covers). The scenario "Startup settles loops saved as monitoring" requires archived loops to have no next run. `nextSupervisionRunAt` skips stopped loops, and the test checks only `status` on the archived loops. So a `stopSupervisionLoop` that keeps the old `nextRunAt` passes the test. Test-only fix; no source change and no contract change.
+  - File: `apps/desktop/tests/unit/orchestration-restart-status.spec.ts`, test "no supervision loop ticks for finished or archived children after a restart".
+  - Replace these two lines:
+
+    ```ts
+      expect(loops["archived-done"]).toMatchObject({ status: "stopped" });
+      expect(loops["archived-fresh"]).toMatchObject({ status: "stopped" });
+    ```
+
+    with:
+
+    ```ts
+      for (const id of ["archived-done", "archived-fresh"]) {
+        expect(loops[id]).toMatchObject({ status: "stopped", gate: "stop" });
+        expect(loops[id]?.nextRunAt).toBeUndefined();
+      }
+    ```
+
+  - Change nothing else in the file. The result is already Prettier- and ESLint-clean (the designer checked).
+  - Why it fails before the fix: with `nextRunAt: undefined` removed from `stopSupervisionLoop` in `apps/desktop/electron/orchestration/app-store-orchestration.ts`, the stopped loops keep the overdue `2026-12-01T00:00:00.000Z`, and the new `toBeUndefined` fails. The designer ran this in a scratch copy: current test with the mutant exits 0, new test with the mutant exits 1, new test with the real code exits 0, new test on the code before this change exits 1.
+  - Check: run the scenario's `Verified by` command (`pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts -g "no supervision loop ticks for finished or archived children after a restart"`), then the suite command from task 3.2 (31 tests pass). Commit with a message that names the review fix, and push.
