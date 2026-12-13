@@ -83,7 +83,19 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
         content: { text: string }[];
       })
     : undefined;
-  return { name, models, efforts, saved, stage: stage?.content[0]?.text, wt };
+  const prompt = (await handlers.get("before_agent_start")?.(
+    { systemPrompt: "BASE", prompt: laterText, messageType: "user" },
+    ctx,
+  )) as { systemPrompt?: string } | undefined;
+  return {
+    name,
+    models,
+    efforts,
+    saved,
+    stage: stage?.content[0]?.text,
+    wt,
+    systemPrompt: prompt?.systemPrompt ?? "",
+  };
 }
 
 test("a thread whose first message was a brief takes that role at a later message", async () => {
@@ -128,6 +140,7 @@ test("a child thread without a brief becomes a helper and never leads", async ()
     "Look into the flaky test",
     { parent: "parent-1" },
   );
+  assert.equal(saved.at(-1)?.customType, "lifecycle-role");
   assert.deepEqual(saved.at(-1)?.data, { kind: "helper" });
   assert.ok(!saved.some((e) => (e.data as { role?: string }).role === "lead"));
   assert.equal(models.length, 0);
@@ -142,7 +155,14 @@ test("a child thread saved as lead takes the role from its first brief", async (
     { parent: "parent-1", saved: { kind: "role", role: "lead" } },
   );
   assert.equal(name, "Implementer: Merge card");
-  assert.equal(models.length, 1);
+  const implementer = (
+    JSON.parse(readFileSync(new URL("../roles.json", import.meta.url), "utf8")) as Record<
+      string,
+      { model: string }
+    >
+  ).implementer;
+  const [provider, ...id] = implementer.model.split("/");
+  assert.deepEqual(models, [{ provider, id: id.join("/") }]);
   assert.deepEqual(efforts, ["medium"]);
   assert.deepEqual(saved.at(-1)?.data, {
     kind: "role",
@@ -157,12 +177,13 @@ test("a child thread saved as lead without a brief becomes a helper", async () =
     parent: "parent-1",
     saved: { kind: "role", role: "lead" },
   });
+  assert.equal(saved.at(-1)?.customType, "lifecycle-role");
   assert.deepEqual(saved.at(-1)?.data, { kind: "helper" });
   assert.equal(models.length, 0);
 });
 
 test("a helper keeps its helper assignment after a restart and later messages", async () => {
-  const { saved, models, efforts, name } = await lateInput(
+  const { saved, models, efforts, name, systemPrompt } = await lateInput(
     "Look into the flaky test",
     "More please",
     {
@@ -175,6 +196,12 @@ test("a helper keeps its helper assignment after a restart and later messages", 
   assert.equal(models.length, 0);
   assert.equal(efforts.length, 0);
   assert.equal(name, undefined);
+  assert.ok(
+    systemPrompt.includes(
+      readFileSync(new URL("../prompts/helper.md", import.meta.url), "utf8").trim(),
+    ),
+  );
+  assert.ok(!systemPrompt.includes("# Brief problem"));
 });
 
 test("a thread without a parent leads as before", async () => {

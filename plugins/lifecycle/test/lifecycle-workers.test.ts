@@ -225,8 +225,11 @@ test("replaying the Sidebar hierarchy sequence creates one implementer", async (
 test("any thread in a task may start helper threads without a brief", async () => {
   const { wt } = taskWorktree();
   const lead = await threadIn(wt, "lead");
+  await lead.input("Fix the flaky test");
+  assert.match(await lead.systemPrompt(), /# Your role: task lead/);
   const impl = await threadIn(wt, "impl");
   await impl.input(IMPLEMENTER);
+  assert.match(await impl.systemPrompt(), /# Your role: implementer/);
   const calls = [
     await lead.create("Look into the flaky test"),
     await lead.create("Look into the flaky test"),
@@ -241,7 +244,10 @@ test("any thread in a task may start helper threads without a brief", async () =
 test("a helper thread is not recorded and reserves no role", async () => {
   const { wt } = taskWorktree();
   const lead = await threadIn(wt, "lead");
+  await lead.input("Fix the flaky test");
+  assert.match(await lead.systemPrompt(), /# Your role: task lead/);
   const helper = await lead.create("Look into the flaky test");
+  assert.equal(helper.verdict, undefined);
   await helper.answer({ childSessionId: "sess-h", childThreadId: "thr-h" });
   assert.equal(
     existsSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "workers.json")),
@@ -277,6 +283,7 @@ test("briefed workers keep their rules when helpers are allowed", async () => {
   const workers = readWorkers(wt);
   assert.deepEqual(Object.keys(workers), ["implementer"]);
   assert.equal(workers.implementer?.sessionId, "sess-1");
+  assert.equal(workers.implementer?.threadId, "thr-1");
 });
 
 test("a child thread outside a task worktree is not checked", async () => {
@@ -290,6 +297,7 @@ test("a child thread outside a task worktree is not checked", async () => {
   const outside = await threadIn(main, "outside");
   const plain = await outside.create("Look into the flaky test");
   assert.equal(plain.verdict, undefined);
+  await plain.answer({ childSessionId: "sess-plain", childThreadId: "thr-plain" });
   const call = await outside.create(IMPLEMENTER);
   assert.equal(call.verdict, undefined);
   await call.answer({ childSessionId: "sess-out", childThreadId: "thr-out" });
