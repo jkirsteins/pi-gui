@@ -339,3 +339,19 @@ Main SHALL serve repeat picker opens from cached counts without the Backlog.md C
 - **WHEN** "alpha" has an empty `backlog/tasks/` folder and "beta" has an empty `.backlog/tasks/` folder; the `watch` option wraps the real `fs.watch`, records every event per watched folder, and passes to the owner's listener only events whose file name ends with `real-alpha.md` or `real-beta.md`; the injected `run` reports as many tasks as there are `.md` files in that repository's tasks folder; both repositories' counts are cached with task count 0; the test writes readiness probe files directly in each watched folder (not in `tasks/`) until that folder's wrapper has recorded a probe event; then `listRepositories({ counts: true })` runs once more and runs the CLI for neither repository; and then the test writes `backlog/tasks/real-alpha.md` under alpha once and `.backlog/tasks/real-beta.md` under beta once
 - **THEN** the wrapper passes an event ending in `real-alpha.md` from alpha's `backlog/` watcher and one ending in `real-beta.md` from beta's `.backlog/` watcher to the owner, and the next `listRepositories({ counts: true })` returns task count 1 for alpha and task count 1 for beta
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-picker-cache.spec.ts --grep "a real file write under backlog reaches the cache"`
+
+### Requirement: The picker, the view and the sidebar share one repository list
+
+The Backlog view, its repository picker and the sidebar SHALL read one repository list. Opening the repository picker SHALL refresh that list with counts. A repository that gained a backlog after the list first loaded SHALL then stay selected when the user chooses it. Only the answer to the newest list request SHALL replace the list, so an older answer that arrives late cannot undo a choice.
+
+#### Scenario: A backlog created after the view loaded can be chosen
+
+- **WHEN** pi-gui runs with repositories "alpha" (with a backlog) and "gamma" (without one), "gamma" has a thread titled "[Build] TASK-1: Beta first task", the Backlog view shows "alpha", then the beta fixture backlog is written into "gamma", and the user opens the repository picker and picks "gamma"
+- **THEN** the picker entry for "gamma" was enabled with "3 tasks", the picker reads "gamma" and the list shows TASK-1 "Beta first task", and the sidebar row of the gamma thread shows the "Open TASK-1 in Backlog" button
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "a backlog created after the view loaded can be chosen"`
+
+#### Scenario: An older list answer does not undo a newer one
+
+- **WHEN** pi-gui runs with repositories "alpha" (with a backlog) and "gamma" (without one), the Backlog view shows "alpha", the fake CLI holds `task list --json` in both repositories, the user opens the repository picker (its list request has checked every repository and is waiting on alpha's held read) and closes it, the beta fixture backlog is written into "gamma", the window regains focus and main answers that refresh, the user opens the picker again and picks "gamma", and then the held read in "alpha" is released while the one in "gamma" is still held
+- **THEN** once main has sent the first picker open's answer and the renderer has applied it, the picker still reads "gamma"; after the read in "gamma" is released, the list shows TASK-1 "Beta first task" and the picker still reads "gamma"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "an older repository list answer does not undo a newer one"`
