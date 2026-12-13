@@ -1,11 +1,11 @@
 ## 0. Set up
 
-- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Commit this change folder with the first scenario.
-- [ ] 0.2 Run `pnpm install` and `pnpm build:shared` in the worktree root. The worktree has no `node_modules` yet, and the typecheck needs the built shared packages.
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Commit this change folder with the first scenario.
+- [x] 0.2 Run `pnpm install` and `pnpm build:shared` in the worktree root. The worktree has no `node_modules` yet, and the typecheck needs the built shared packages.
 
 ## 1. Tests first (four fail before section 2)
 
-- [ ] 1.1 Create `apps/desktop/tests/unit/orchestration-restart-status.spec.ts` with exactly this content (the designer ran it; it is already formatted and lint-clean):
+- [x] 1.1 Create `apps/desktop/tests/unit/orchestration-restart-status.spec.ts` with exactly this content (the designer ran it; it is already formatted and lint-clean):
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -194,13 +194,13 @@ test("a child that finished before a restart can be archived", async () => {
 });
 ```
 
-- [ ] 1.2 From the worktree root, run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts`. Expect exactly four failures: "lists as complete" (gets `queued`), "only start evidence is a command" (gets `queued`), "no supervision loop ticks" (`nextSupervisionRunAt` returns a date) and "can be archived" (skipped with "Child thread has not started its work"). "never started stays queued" passes. If the result differs, stop and report to the lead.
+- [x] 1.2 From the worktree root, run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts`. Expect exactly four failures: "lists as complete" (gets `queued`), "only start evidence is a command" (gets `queued`), "no supervision loop ticks" (`nextSupervisionRunAt` returns a date) and "can be archived" (skipped with "Child thread has not started its work"). "never started stays queued" passes. If the result differs, stop and report to the lead.
 
 ## 2. Implementation
 
 All edits are in `apps/desktop/electron/orchestration/app-store-orchestration.ts`. Change nothing else in the file; TASK-281.5 edits the same file in parallel.
 
-- [ ] 2.1 `hasStartedRun`: replace the function with:
+- [x] 2.1 `hasStartedRun`: replace the function with:
 
 ```ts
 function hasStartedRun(
@@ -215,8 +215,8 @@ function hasStartedRun(
 }
 ```
 
-- [ ] 2.2 `toOrchestrationStatus`: add a fourth parameter `evidence: readonly OrchestrationEvidenceRecord[] = []` after `store`, and change the call inside it to `hasStartedRun(store, sessionRef, evidence)`. Keep the existing comment above that call. Do not change the call in `createChildThreadRecord`; a new child has no worker evidence.
-- [ ] 2.3 `projectOrchestrationChild`: pass `child.evidence` as the fourth argument of `toOrchestrationStatus`. Replace the `supervisionLoop:` line of the returned object with:
+- [x] 2.2 `toOrchestrationStatus`: add a fourth parameter `evidence: readonly OrchestrationEvidenceRecord[] = []` after `store`, and change the call inside it to `hasStartedRun(store, sessionRef, evidence)`. Keep the existing comment above that call. Do not change the call in `createChildThreadRecord`; a new child has no worker evidence.
+- [x] 2.3 `projectOrchestrationChild`: pass `child.evidence` as the fourth argument of `toOrchestrationStatus`. Replace the `supervisionLoop:` line of the returned object with:
 
 ```ts
     supervisionLoop: session?.archivedAt
@@ -224,7 +224,7 @@ function hasStartedRun(
       : projectSupervisionLoop(child.supervisionLoop, status, nowIso),
 ```
 
-- [ ] 2.4 Add this function directly above `advanceSupervisionLoop`:
+- [x] 2.4 Add this function directly above `advanceSupervisionLoop`:
 
 ```ts
 function stopSupervisionLoop(
@@ -248,12 +248,12 @@ function stopSupervisionLoop(
 }
 ```
 
-- [ ] 2.5 `busyChildReason`: change the signature to `busyChildReason(store: OrchestrationOwnerHost, child: OrchestrationChildThread): string | undefined`. Its first line becomes `const ref = childSessionRef(child);`. Pass `child.evidence` as the fourth argument of `toOrchestrationStatus`. Keep the rest of its body and its doc comment. In `archiveIdleChild`, change the call to `busyChildReason(store, child)`.
-- [ ] 2.6 Run `pnpm exec prettier --write apps/desktop/electron/orchestration/app-store-orchestration.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts`.
+- [x] 2.5 `busyChildReason`: change the signature to `busyChildReason(store: OrchestrationOwnerHost, child: OrchestrationChildThread): string | undefined`. Its first line becomes `const ref = childSessionRef(child);`. Pass `child.evidence` as the fourth argument of `toOrchestrationStatus`. Keep the rest of its body and its doc comment. In `archiveIdleChild`, change the call to `busyChildReason(store, child)`.
+- [x] 2.6 Run `pnpm exec prettier --write apps/desktop/electron/orchestration/app-store-orchestration.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts`.
 
 ## 3. Checks
 
-- [ ] 3.1 Run each scenario's `Verified by` command from `specs/child-restart-status/spec.md`, from the worktree root. All five exit 0.
-- [ ] 3.2 Run the neighbouring suites: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archive-child-threads.spec.ts apps/desktop/tests/unit/archived-thread-delivery.spec.ts apps/desktop/tests/unit/child-completion-notice.spec.ts apps/desktop/tests/unit/list-threads-all-projects.spec.ts apps/desktop/tests/unit/orchestration-evidence.spec.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts`. All pass (31 tests).
-- [ ] 3.3 Run `pnpm exec eslint --max-warnings 0 apps/desktop/electron/orchestration/app-store-orchestration.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts` and `pnpm --dir apps/desktop exec tsc --noEmit -p tsconfig.json`. Both exit 0.
-- [ ] 3.4 Commit the change folder, the test and the source change, push, and open the draft pull request with `--base jk`.
+- [x] 3.1 Run each scenario's `Verified by` command from `specs/child-restart-status/spec.md`, from the worktree root. All five exit 0.
+- [x] 3.2 Run the neighbouring suites: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archive-child-threads.spec.ts apps/desktop/tests/unit/archived-thread-delivery.spec.ts apps/desktop/tests/unit/child-completion-notice.spec.ts apps/desktop/tests/unit/list-threads-all-projects.spec.ts apps/desktop/tests/unit/orchestration-evidence.spec.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts`. All pass (31 tests).
+- [x] 3.3 Run `pnpm exec eslint --max-warnings 0 apps/desktop/electron/orchestration/app-store-orchestration.ts apps/desktop/tests/unit/orchestration-restart-status.spec.ts` and `pnpm --dir apps/desktop exec tsc --noEmit -p tsconfig.json`. Both exit 0.
+- [x] 3.4 Commit the change folder, the test and the source change, push, and open the draft pull request with `--base jk`.
