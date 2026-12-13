@@ -451,7 +451,17 @@ export class WindowOwner {
       return;
     }
     const webContentsId = window.webContents.id;
-    const payload = await this.stateOwner.getSelectedTranscriptForView(this.viewForWindow(window));
+    const view = this.viewForWindow(window);
+    // The window drops its transcript when it gets a state for another thread, so the next
+    // push for a thread must be a full one, even when that thread's transcript did not change.
+    const sent = this.lastPublishedTranscript.get(webContentsId);
+    if (
+      sent &&
+      (sent.workspaceId !== view.selectedWorkspaceId || sent.sessionId !== view.selectedSessionId)
+    ) {
+      this.lastPublishedTranscript.delete(webContentsId);
+    }
+    const payload = await this.stateOwner.getSelectedTranscriptForView(view);
     if (!canPublishToWindow(window)) {
       return;
     }

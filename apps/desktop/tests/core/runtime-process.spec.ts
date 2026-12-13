@@ -1669,6 +1669,118 @@ test("a slash command sent while pi starts is kept until pi is ready", async () 
   }
 });
 
+/** Saved threads with one exchange each, then the app opens again with the start gate set. */
+async function relaunchWithThreads(
+  titles: readonly string[],
+  gateFileExists: boolean,
+): Promise<{ rig: Rig; startGate: string }> {
+  const first = await setUp();
+  const { userDataDir, dir, workspacePath } = first;
+  try {
+    for (const title of titles) {
+      await createNamedThread(first.window, title);
+      await send(first.window, `say in ${title}`);
+      await expect(reply(first.window, `said: in ${title}`)).toBeVisible();
+    }
+    await createNamedThread(first.window, "Select A");
+  } finally {
+    await tearDown(first);
+  }
+  const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
+  if (gateFileExists) await writeFile(startGate, "");
+  const rig = await setUp({
+    userDataDir,
+    dir,
+    workspacePath,
+    env: { PI_APP_TEST_RUNTIME_START_GATE: startGate },
+  });
+  await expect(rig.window.locator(".chat-header__title")).toHaveText("Select A");
+  return { rig, startGate };
+}
+
+test("selecting a thread while pi starts leaves the window free and loads its history", async () => {
+  test.setTimeout(150_000);
+  const { rig, startGate } = await relaunchWithThreads(["Select B"], true);
+  const main = () => getDesktopState(rig.window);
+  try {
+    const bId = await sessionIdOf(rig.window, "Select B");
+    await selectSession(rig.window, "Select B");
+    await expect(status(rig.window)).toContainText("Starting pi...");
+    await expect(rig.window.getByTestId("transcript-skeleton")).toBeVisible();
+    // The window shows Settings at once by itself; main's state shows whether main got there.
+    await rig.window.keyboard.press(desktopShortcut(","));
+    await expect.poll(async () => (await main()).activeView, { timeout: 5_000 }).toBe("settings");
+    await rig.window.keyboard.press("Escape");
+    await expect.poll(async () => (await main()).activeView, { timeout: 5_000 }).toBe("threads");
+    expect(existsSync(startGate)).toBe(true);
+    await rm(startGate);
+    await expect(reply(rig.window, "said: in Select B")).toBeVisible({ timeout: 30_000 });
+    await expect(rig.window.locator(".chat-header__title")).toHaveText("Select B");
+    expect((await main()).selectedSessionId).toBe(bId);
+  } finally {
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("a late history load does not replace a newer selection", async () => {
+  test.setTimeout(150_000);
+  const { rig, startGate } = await relaunchWithThreads(["Select B", "Select C"], false);
+  const main = () => getDesktopState(rig.window);
+  try {
+    const bId = await sessionIdOf(rig.window, "Select B");
+    const cId = await sessionIdOf(rig.window, "Select C");
+    const workspaceId = (await main()).selectedWorkspaceId;
+    await selectSession(rig.window, "Select B");
+    await expect(reply(rig.window, "said: in Select B")).toBeVisible({ timeout: 30_000 });
+    // From here a runtime start waits, so C's history load ends after B is selected again.
+    await writeFile(startGate, "");
+    await selectSession(rig.window, "Select C");
+    await expect(status(rig.window)).toContainText("Starting pi...");
+    await selectSession(rig.window, "Select B");
+    await expect.poll(async () => (await main()).selectedSessionId, { timeout: 5_000 }).toBe(bId);
+    await expect(reply(rig.window, "said: in Select B")).toBeVisible();
+    await rig.window.evaluate(() => {
+      const log: Array<[string, boolean]> = [];
+      (window as unknown as { __lateLoadLog: Array<[string, boolean]> }).__lateLoadLog = log;
+      new MutationObserver(() => {
+        log.push([
+          document.querySelector(".chat-header__title")?.textContent ?? "",
+          (document.querySelector('[data-testid="transcript"]')?.textContent ?? "").includes(
+            "said: in Select C",
+          ),
+        ]);
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
+    });
+    await rm(startGate);
+    // C's commands arrive at the end of C's history load.
+    await expect
+      .poll(
+        async () => ((await main()).sessionCommandsBySession[`${workspaceId}:${cId}`] ?? []).length,
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(0);
+    await rig.window.waitForTimeout(1_000);
+    await expect(rig.window.locator(".chat-header__title")).toHaveText("Select B");
+    expect((await main()).selectedSessionId).toBe(bId);
+    await expect(reply(rig.window, "said: in Select C")).toHaveCount(0);
+    const log = await rig.window.evaluate(
+      () => (window as unknown as { __lateLoadLog: Array<[string, boolean]> }).__lateLoadLog,
+    );
+    for (const entry of log) {
+      expect(entry).toEqual(["Select B", false]);
+    }
+  } finally {
+    await rm(startGate, { force: true });
+    await tearDown(rig);
+  }
+});
+
 test("the window opens and quit works while pi has not started", async () => {
   test.setTimeout(150_000);
   const first = await setUp();
