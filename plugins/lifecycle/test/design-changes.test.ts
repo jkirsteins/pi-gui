@@ -159,8 +159,24 @@ test("a reopened spec without requirement or scenario changes says so", () => {
   const change = join(root, "openspec", "changes", "greeting");
   put(join(change, "specs", "greeting", "spec.md"), spec);
   put(join(change, "design.md"), "new design\n");
-  put(join(root, ".pi", "task", "approved", "greeting", "specs", "greeting", "spec.md"), spec);
-  put(join(root, ".pi", "task", "approved", "greeting", "design.md"), "old design\n");
+  put(
+    join(
+      root,
+      ".pi-gui",
+      "bundled-plugins",
+      "lifecycle",
+      "approved",
+      "greeting",
+      "specs",
+      "greeting",
+      "spec.md",
+    ),
+    spec,
+  );
+  put(
+    join(root, ".pi-gui", "bundled-plugins", "lifecycle", "approved", "greeting", "design.md"),
+    "old design\n",
+  );
 
   const result = designChanges(root, "greeting", "Only the design changed");
   assert.ok(result);

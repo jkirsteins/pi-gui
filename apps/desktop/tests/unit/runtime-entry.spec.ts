@@ -31,6 +31,7 @@ test("the runtime builds pi-gui's built-ins from its configuration", () => {
     "pi-gui-scheduled-tasks",
     "pi-gui-workflows",
     "pi-gui-lifecycle",
+    "pi-gui-git-safety",
     "pi-gui-claude-bridge",
   ]);
   expect(without.map((builtin) => builtin.name)).toEqual([
@@ -38,6 +39,7 @@ test("the runtime builds pi-gui's built-ins from its configuration", () => {
     "pi-gui-scheduled-tasks",
     "pi-gui-workflows",
     "pi-gui-lifecycle",
+    "pi-gui-git-safety",
   ]);
 });
 

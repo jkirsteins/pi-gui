@@ -51,7 +51,7 @@ test("set_stage monitor refuses specs that differ from the approved ones, also a
 
   assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
   writeState(h.root, { ...h.state()!, stage: "review" });
-  put(".pi/task/review-log.md", "- [x] BLOCKING: done\n");
+  put(".pi-gui/bundled-plugins/lifecycle/review-log.md", "- [x] BLOCKING: done\n");
   publish("work");
 
   put(specPath, SPEC.replace("says hello", "says goodbye"));

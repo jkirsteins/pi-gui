@@ -13,7 +13,7 @@ The `set_stage` tool SHALL accept an optional `backlog_task` parameter. An ID ma
 #### Scenario: Recording a backlog task renames the lead
 
 - **WHEN** the lead of a task named "Fix pnpm check on jk" in stage discuss calls `set_stage` with `stage: "discuss"` and `backlog_task: "task-77"`
-- **THEN** `.pi/task/state.json` holds `"backlogTask": "TASK-77"` and the lead thread is named "[Discuss] TASK-77: Fix pnpm check on jk"
+- **THEN** the task state holds `"backlogTask": "TASK-77"` and the lead thread is named "[Discuss] TASK-77: Fix pnpm check on jk"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/backlog-task.test.ts "set_stage records the backlog task and puts its id in the lead's title"`
 
 #### Scenario: A subtask ID is accepted

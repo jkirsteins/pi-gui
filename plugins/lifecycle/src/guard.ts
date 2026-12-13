@@ -1,14 +1,17 @@
-import { relative, sep } from "node:path";
-import { planPath } from "./state.ts";
+import { join, relative, sep } from "node:path";
+import { OLD_TASK_DIR, TASK_DIR, planPath } from "./state.ts";
 import type { Role } from "./roles.ts";
 import type { Stage } from "./stages.ts";
 
-const ALWAYS_EDITABLE = ["openspec", "backlog", `.pi${sep}task`];
-const PROTECTED_FILES = [
-  `.pi${sep}task${sep}state.json`,
-  `.pi${sep}task${sep}workers.json`,
-  `.pi${sep}task${sep}checks.json`,
-];
+const ALWAYS_EDITABLE = ["openspec", "backlog", TASK_DIR];
+const PROTECTED_NAMES = ["state.json", "workers.json", "checks.json"];
+
+/** The protected file's name when `rel` is one, in the task folder or in the old folder a task still uses until it is moved. */
+export function protectedTaskFile(rel: string): string | undefined {
+  return PROTECTED_NAMES.find((name) =>
+    [TASK_DIR, OLD_TASK_DIR].some((dir) => rel === join(dir, name)),
+  );
+}
 
 export function isChangeSpec(rel: string): boolean {
   const parts = rel.toLowerCase().split(sep);
@@ -34,7 +37,7 @@ export function editAllowed(
   // The stage lives in state.json. It changes only through set_stage, or every gate could be skipped.
   // workers.json is written only by the plugin, so a worker cannot be hidden from the one-per-role rule.
   // checks.json holds only runs the plugin made.
-  if (PROTECTED_FILES.includes(rel)) return false;
+  if (protectedTaskFile(rel)) return false;
   if (role === "lead") return false;
   const outside = rel === ".." || rel.startsWith(".." + sep);
   if (role === "designer") {

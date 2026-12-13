@@ -8,7 +8,7 @@ Defines the gates of a Plan task, which work like an agent plan mode: the plan i
 
 ### Requirement: A Plan task needs a written plan before build
 
-Before a Plan task enters build, the system SHALL require the plan file (`plan.md` in the task folder) to exist and to hold more than whitespace. Nothing else about the plan or the worktree SHALL be checked.
+Before a Plan task enters build, the system SHALL require the plan file in the lifecycle's task folder to exist and to hold more than whitespace. Nothing else about the plan or the worktree SHALL be checked.
 
 #### Scenario: Missing or blank plan
 

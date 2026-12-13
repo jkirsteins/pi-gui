@@ -235,7 +235,7 @@ The reviewer's instructions SHALL tell it to record the head commit it reviews a
 #### Scenario: Pinned commit and no edits
 
 - **WHEN** the reviewer's instructions are read
-- **THEN** they tell it to write the reviewed head commit SHA into the review log before its findings, and to edit no file except `.pi/task/review-log.md`
+- **THEN** they tell it to write the reviewed head commit SHA into the review log before its findings, and to edit no file except the review log
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer pins the reviewed commit and edits nothing but the review log"`
 
 ### Requirement: The reviewer states how each blocking finding was shown

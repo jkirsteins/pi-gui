@@ -84,8 +84,8 @@ async function launchFinishedTask(outcome?: "closed") {
   await run("git", ["commit", "-m", "Use OpenSpec"], { cwd: repo });
   const worktree = `${repo}-task`;
   await run("git", ["worktree", "add", "-b", "task", worktree], { cwd: repo });
-  const stateFile = join(worktree, ".pi", "task", "state.json");
-  await mkdir(join(worktree, ".pi", "task"), { recursive: true });
+  const stateFile = join(worktree, ".pi-gui", "bundled-plugins", "lifecycle", "state.json");
+  await mkdir(join(worktree, ".pi-gui", "bundled-plugins", "lifecycle"), { recursive: true });
   await writeFile(
     stateFile,
     JSON.stringify({

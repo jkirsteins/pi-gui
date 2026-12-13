@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
 import { parseChange, specFiles, type Scenario } from "./spec.ts";
-import { planPath, taskDir } from "./state.ts";
+import { TASK_FOLDER, planPath, taskDir } from "./state.ts";
 
 export interface GateResult {
   ok: boolean;
@@ -272,7 +272,9 @@ export async function monitorEntry(
 export function reviewClear(root: string): GateResult {
   const path = join(taskDir(root), "review-log.md");
   if (!existsSync(path))
-    return result(["No review log at .pi/task/review-log.md, so no review has been recorded."]);
+    return result([
+      `No review log at ${TASK_FOLDER}review-log.md, so no review has been recorded.`,
+    ]);
   // Any unchecked list item whose label is BLOCKING counts, however it is decorated, so a
   // reviewer writing `- [ ] **BLOCKING**` cannot open the gate by accident.
   const unchecked = /^\s*[-*+]\s*\[\s*\]\s*/;

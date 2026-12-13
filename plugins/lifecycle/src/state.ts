@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -47,10 +48,37 @@ export interface Checkout {
   isTaskWorktree: boolean;
 }
 
-const IGNORE_LINE = ".pi/task/";
+export const TASK_FOLDER = ".pi-gui/bundled-plugins/lifecycle/";
+export const TASK_DIR = join(".pi-gui", "bundled-plugins", "lifecycle");
+/** Where tasks started before the move keep their files until they are moved. */
+export const OLD_TASK_DIR = join(".pi", "task");
 
+function hasLifecycleState(folder: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(join(folder, "state.json"), "utf8")) as { stage?: unknown };
+    return isStage(raw.stage);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The lifecycle's task folder. A task still in the old `.pi/task/` folder is moved here once the
+ * new folder is kept out of git. Until the move succeeds, the old folder is used.
+ */
 export function taskDir(root: string): string {
-  return join(root, ".pi", "task");
+  const dir = join(root, TASK_DIR);
+  const old = join(root, OLD_TASK_DIR);
+  if (existsSync(join(dir, "state.json")) || !hasLifecycleState(old)) return dir;
+  try {
+    keepOutOfGit(root);
+    mkdirSync(dirname(dir), { recursive: true });
+    renameSync(old, dir);
+    return dir;
+  } catch {
+    // Another process moved it first, or the exclude file or the new folder cannot be written.
+    return existsSync(join(dir, "state.json")) ? dir : old;
+  }
 }
 
 export function checksPath(root: string): string {
@@ -151,15 +179,15 @@ export function keepOutOfGit(root: string): void {
   if (!gitDir) return;
   const exclude = join(gitDir, "info", "exclude");
   const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
-  if (current.split("\n").includes(IGNORE_LINE)) return;
+  if (current.split("\n").includes(TASK_FOLDER)) return;
   mkdirSync(dirname(exclude), { recursive: true });
   writeFileSync(
     exclude,
-    `${current}${current === "" || current.endsWith("\n") ? "" : "\n"}${IGNORE_LINE}\n`,
+    `${current}${current === "" || current.endsWith("\n") ? "" : "\n"}${TASK_FOLDER}\n`,
   );
 }
 
-/** Task state is local working state: it is written to `.pi/task/` and kept out of git. */
+/** Task state is local working state: it is written to `.pi-gui/bundled-plugins/lifecycle/` and kept out of git. */
 export function writeState(root: string, state: TaskState): void {
   mkdirSync(taskDir(root), { recursive: true });
   keepOutOfGit(root);
