@@ -1,10 +1,10 @@
 ---
 id: TASK-104
 title: Deferred tools found by tool_search are uncallable on claude-bridge models
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T15:44:17Z'
-updated_date: '2026-12-13T00:00:10Z'
+updated_date: '2026-12-13T12:10:17Z'
 labels:
   - claude-bridge
   - tools
@@ -50,3 +50,9 @@ Checked 2026-12-06: on the next user turn the tools loaded by tool_search do sho
 
 2026-12-13: picked up as OpenSpec change `fix-bridge-deferred-tools` (thread cloudflare-mcp-was-b160c2), following the 2026-12-11 agreed direction. Trigger: iOS Remote Control MVP Plan thread could not call mcp__cloudflare__* after tool_search loaded them. Reproduced again in the lead thread; codemode can call the same tools (pi side works). Upstream pi-claude-bridge 0.13.3 does not fix it. Note: user's ~/.pi/agent/settings.json installs its own npm:pi-claude-bridge@0.13.2, which replaces the bundled patched copy.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed in PR #121 (OpenSpec change fix-bridge-deferred-tools, archived 2026-12-13). The bundled pi-claude-bridge patch now adds tools that tool_search loads to Claude Code mid-turn: it updates the in-process server (add-only), sends tools/list_changed, waits for the re-list, and renames served `- <name>:` entries in tool_search results to the callable `mcp__custom-tools__<name>`. The lifecycle no longer always-loads 5 backlog tools; every backlog tool is deferred and the prompt says to load them with tool_search. Verified by real-binary tests against a fake API (packages/pi-sdk-driver/test/claude-bridge-deferred-tools.test.mts, claude-bridge-tool-server.test.mts) and plugins/lifecycle/test/backlog-mcp.test.ts. A user's own pi-claude-bridge installed via pi settings replaces the patched copy. Follow-up: TASK-362.
+<!-- SECTION:FINAL_SUMMARY:END -->
