@@ -1,9 +1,10 @@
 ---
 id: TASK-340
 title: First prompt of a thread started while pi is starting appears about 30 s late
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-11T20:49:05Z'
+updated_date: '2026-12-13T22:17:26Z'
 labels:
   - desktop
   - performance
@@ -30,3 +31,9 @@ Repro: core e2e, runtimes held at `PI_APP_TEST_RUNTIME_START_GATE`. Type a promp
 - [ ] #1 A thread started while pi is still starting shows its first prompt in the transcript within 2 s of pi becoming ready
 - [ ] #2 A core test with the runtime start gate held proves it and fails on the old code
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: first-prompt-while-pi-starts
+<!-- SECTION:NOTES:END -->
