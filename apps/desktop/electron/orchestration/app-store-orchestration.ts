@@ -861,7 +861,7 @@ async function archiveIdleChild(
   // Opening a cold child awaits; the user may have restored a grandchild or archived the
   // child meanwhile, so every check runs again once the session is ready.
   assertArchivableChild(store, ref);
-  const busy = busyChildReason(store, ref);
+  const busy = busyChildReason(store, child);
   if (busy) throw new Error(`${busy}; it was not archived.`);
   await store.archiveIdleSession(ref);
 }
@@ -882,10 +882,14 @@ function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): 
 }
 
 /** Busy means running, with queued messages, or not yet started; any last run outcome is idle. */
-function busyChildReason(store: OrchestrationOwnerHost, ref: SessionRef): string | undefined {
+function busyChildReason(
+  store: OrchestrationOwnerHost,
+  child: OrchestrationChildThread,
+): string | undefined {
+  const ref = childSessionRef(child);
   const session = store.sessionFromState(ref);
   if (!session) return "Child thread was not found";
-  const status = toOrchestrationStatus(session.status, ref, store);
+  const status = toOrchestrationStatus(session.status, ref, store, child.evidence);
   if (status === "running" || status === "waiting")
     return "Child thread is running or has queued messages";
   if (status === "queued") return "Child thread has not started its work";
@@ -1644,7 +1648,9 @@ function projectOrchestrationChild(
   const transcript = toChildTranscript(rawTranscript, MAX_CHILD_TRANSCRIPT_MESSAGES);
   const latestTranscript = session?.preview || previewFromTranscript(rawTranscript) || child.goal;
   const updatedAt = latestSessionActivityAt(session?.updatedAt ?? child.updatedAt, rawTranscript);
-  const status = session ? toOrchestrationStatus(session.status, childRef, store) : child.status;
+  const status = session
+    ? toOrchestrationStatus(session.status, childRef, store, child.evidence)
+    : child.status;
 
   return {
     ...child,
@@ -1657,7 +1663,9 @@ function projectOrchestrationChild(
       ...parentEvidence,
       ...blockerEvidenceFromChildStatus(child, status, updatedAt),
     ]),
-    supervisionLoop: projectSupervisionLoop(child.supervisionLoop, status, nowIso),
+    supervisionLoop: session?.archivedAt
+      ? stopSupervisionLoop(child.supervisionLoop, status, nowIso, "Child thread archived.")
+      : projectSupervisionLoop(child.supervisionLoop, status, nowIso),
     updatedAt,
   };
 }
@@ -1720,6 +1728,26 @@ function projectSupervisionLoop(
     };
   }
   return loop;
+}
+
+function stopSupervisionLoop(
+  loop: OrchestrationSupervisionLoop | undefined,
+  status: OrchestrationChildThreadStatus,
+  nowIso: string,
+  reason: string,
+): OrchestrationSupervisionLoop {
+  if (loop?.status === "stopped") return loop;
+  const existing = loop ?? createSupervisionLoop(status, nowIso);
+  return {
+    ...existing,
+    status: "stopped",
+    gate: "stop",
+    lastCheckedAt: nowIso,
+    nextRunAt: undefined,
+    reason,
+    lastChildStatus: status,
+    stoppedAt: nowIso,
+  };
 }
 
 function advanceSupervisionLoop(
@@ -2782,6 +2810,7 @@ function toOrchestrationStatus(
   status: string,
   sessionRef: SessionRef,
   store: OrchestrationOwnerHost,
+  evidence: readonly OrchestrationEvidenceRecord[] = [],
 ): OrchestrationChildThreadStatus {
   if (
     store.getQueuedComposerMessages(sessionRef).length > 0 ||
@@ -2798,15 +2827,21 @@ function toOrchestrationStatus(
   // An idle session that has never produced a run is queued, not complete. The
   // child record is inserted before its prompt is void-fired, so without this a
   // never-started child would read "complete" and trigger a false parent wake.
-  if (!hasStartedRun(store, sessionRef)) {
+  if (!hasStartedRun(store, sessionRef, evidence)) {
     return "queued";
   }
   return "complete";
 }
 
-function hasStartedRun(store: OrchestrationOwnerHost, sessionRef: SessionRef): boolean {
-  const transcript = store.transcriptFor(sessionRef);
-  return transcript.some(isWorkerResponse);
+function hasStartedRun(
+  store: OrchestrationOwnerHost,
+  sessionRef: SessionRef,
+  evidence: readonly OrchestrationEvidenceRecord[],
+): boolean {
+  return (
+    store.transcriptFor(sessionRef).some(isWorkerResponse) ||
+    evidence.some((record) => record.source === "worker-reported" || record.source === "command")
+  );
 }
 
 function toChildTranscript(
