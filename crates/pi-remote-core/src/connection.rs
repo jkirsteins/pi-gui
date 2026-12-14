@@ -2,7 +2,7 @@ use crate::app::{Cmd, Model};
 use crate::credentials::Credentials;
 use crate::effects::*;
 use crate::view::{ConnectionView, VersionView};
-use crux_core::Command;
+use crux_core::{Command, render::render};
 use pi_remote_protocol::{
     Initiator, InitiatorError, Message, PairingSecret, PublicKey, SUPPORTED_VERSIONS,
     StaticKeypair, initiate,
@@ -93,6 +93,23 @@ impl Model {
         .then_send(move |event| Event::Socket { conn, event })
     }
 
+    pub(crate) fn write_store(&mut self, operation: StoreOperation) -> Cmd {
+        if self.store_busy {
+            self.store_next = Some(operation);
+            return Command::done();
+        }
+        self.store_busy = true;
+        Command::request_from_shell(operation).then_send(|_| Event::StoreDone)
+    }
+
+    pub(crate) fn on_store_done(&mut self) -> Cmd {
+        self.store_busy = false;
+        match self.store_next.take() {
+            Some(operation) => self.write_store(operation),
+            None => Command::done(),
+        }
+    }
+
     fn close_socket(&mut self) -> Cmd {
         self.live = false;
         Command::notify_shell(SocketOperation::Close { conn: self.conn }).into()
@@ -119,10 +136,12 @@ impl Model {
         self.session = None;
         self.handshake = None;
         self.mirror.end_session();
-        if !self.commands.is_empty() {
-            self.commands.clear();
-            self.composer_error = Some(NOT_CONFIRMED.into());
+        if let Some(open) = self.mirror.open.clone()
+            && self.commands.iter().any(|(_, thread)| *thread == open)
+        {
+            self.composer_error = Some((open, NOT_CONFIRMED.into()));
         }
+        self.commands.clear();
     }
 
     /// The socket is gone or given up: wait, then try again (or stop after a one-try).
@@ -205,7 +224,7 @@ impl Model {
             return Command::done();
         }
         if self.hb_pings >= MAX_UNANSWERED_PINGS {
-            return self.drop_socket();
+            return self.drop_socket().and(render());
         }
         self.ping().and(self.heartbeat())
     }
@@ -329,12 +348,9 @@ impl Model {
                         pending.payload.desktop_key,
                         pending.key.unwrap_or_default(),
                     );
-                    cmds.push(
-                        Command::request_from_shell(StoreOperation::Save {
-                            value: creds.encode(),
-                        })
-                        .then_send(|_| Event::StoreDone),
-                    );
+                    cmds.push(self.write_store(StoreOperation::Save {
+                        value: creds.encode(),
+                    }));
                     self.creds = Some(creds);
                 }
                 let thread = self.mirror.open.clone();
@@ -359,8 +375,7 @@ impl Model {
             Err(InitiatorError::Refused) => {
                 if self.creds.take().is_some() {
                     self.state = ConnectionView::Revoked;
-                    let delete = Command::request_from_shell(StoreOperation::Delete)
-                        .then_send(|_| Event::StoreDone);
+                    let delete = self.write_store(StoreOperation::Delete);
                     self.close_socket().and(delete)
                 } else {
                     self.pending = None;
