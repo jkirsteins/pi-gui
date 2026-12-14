@@ -365,8 +365,21 @@ function createDesktopHarness(electronApp: ElectronApplication): DesktopHarness 
         timer = setTimeout(() => resolveTimeout(false), APP_EXIT_TIMEOUT_MS);
       });
       const closed = electronApp
-        .evaluate(({ app, BrowserWindow }) => {
+        .evaluate(({ app, BrowserWindow, dialog }) => {
           const log = (stage: string) => process.stderr.write(`[test quit] ${stage}\n`);
+          // The quit prompt for running threads is answered "Quit now", so a test that quits
+          // with threads running keeps the quit it always had. A test that checks the prompt
+          // sets the marker and answers it itself.
+          if (!(globalThis as { __piQuitPromptAnswered?: boolean }).__piQuitPromptAnswered) {
+            const previous = dialog.showMessageBox;
+            dialog.showMessageBox = ((...args: unknown[]) => {
+              const options = (args.length > 1 ? args[1] : args[0]) as { buttons?: string[] };
+              if (options?.buttons?.includes("Pause and quit")) {
+                return Promise.resolve({ response: 1, checkboxChecked: false });
+              }
+              return (previous as (...rest: unknown[]) => unknown).apply(dialog, args);
+            }) as never;
+          }
           app.prependListener("before-quit", () => log("before-quit"));
           app.once("will-quit", () => log("will-quit"));
           for (const window of BrowserWindow.getAllWindows()) {

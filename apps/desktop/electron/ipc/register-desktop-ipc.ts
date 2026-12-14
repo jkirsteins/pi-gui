@@ -267,6 +267,7 @@ export interface DesktopIpcCapabilities {
     options: { readonly sourcePath?: string },
   ) => Promise<void>;
   readonly relaunchApplication: () => void;
+  readonly quitNow: () => void;
 }
 
 export interface RegisterDesktopIpcOptions {
@@ -379,6 +380,10 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.openExternal, (event, rawUrl: unknown) => {
     windows.windowForSender(event.sender);
     return capabilities.openExternal(expectString(rawUrl, "url"));
+  });
+  ipcMain.handle(desktopIpc.quitNow, (event) => {
+    windows.windowForSender(event.sender);
+    capabilities.quitNow();
   });
   ipcMain.handle(desktopIpc.relaunchApplication, (event) => {
     windows.windowForSender(event.sender);

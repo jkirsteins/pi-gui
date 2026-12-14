@@ -81,7 +81,7 @@ import {
   ScriptRunRow,
   type ScriptRunActions,
 } from "../project-runs/run-row";
-import { scriptRunKey } from "../../app/actions/action-keys";
+import { PAUSE_ALL_KEY, RESUME_ALL_KEY, scriptRunKey } from "../../app/actions/action-keys";
 import { threadGroupingRequest, workspaceCollapsedRequest } from "../../app/actions/layout-toggles";
 import { PaneResizeHandle, type PaneWidthBounds } from "../../ui/pane-resize-handle";
 import { usePersistedPaneWidth } from "../../ui/use-persisted-pane-width";
@@ -151,6 +151,8 @@ interface SidebarProps {
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
   readonly threadSidebarModel: ThreadSidebarModel;
   readonly threadGrouping: ThreadGrouping;
+  readonly pausedThreadCount: number;
+  readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
   readonly linkedWorktreeByWorkspaceId: ReadonlyMap<string, WorktreeRecord>;
   readonly wsMenu: WorkspaceMenuState;
@@ -275,6 +277,8 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     visibleWorkspaces,
     threadSidebarModel,
     threadGrouping,
+    pausedThreadCount,
+    pauseAllAvailable,
     collapsedWorkspaceIds,
     linkedWorktreeByWorkspaceId,
     wsMenu,
@@ -748,6 +752,22 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
         <div className="section__head">
           <span>Threads</span>
           <div className="section__tools">
+            {pauseAllAvailable ? (
+              <button
+                className="paused-threads__button"
+                data-testid="pause-all"
+                type="button"
+                onClick={() => {
+                  void runStateAction({
+                    key: PAUSE_ALL_KEY,
+                    label: t("threadPause.pauseAll"),
+                    run: () => api.pauseAllThreads(),
+                  }).catch(logUnexpectedActionError);
+                }}
+              >
+                {t("threadPause.pauseAll")}
+              </button>
+            ) : null}
             <ActionPendingIndicator statuses={reorderStatuses} />
             <ActionPendingIndicator statuses={groupingStatuses} />
             <ThreadGroupingControl
@@ -773,6 +793,25 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
           </div>
         </div>
         <ActionErrorAlert className="action-error--section" statuses={threadsHeaderStatuses} />
+        {pausedThreadCount > 0 ? (
+          <div className="paused-threads" data-testid="paused-threads">
+            <span>{t("threadPause.count", { count: pausedThreadCount })}</span>
+            <button
+              className="paused-threads__button"
+              data-testid="resume-all"
+              type="button"
+              onClick={() => {
+                void runStateAction({
+                  key: RESUME_ALL_KEY,
+                  label: t("threadPause.resumeAll"),
+                  run: () => api.resumeAllThreads(),
+                }).catch(logUnexpectedActionError);
+              }}
+            >
+              {t("threadPause.resumeAll")}
+            </button>
+          </div>
+        ) : null}
 
         {visibleWorkspaces.length === 0 ? (
           <div className="empty-state" data-testid="empty-state">
@@ -2013,6 +2052,18 @@ const ThreadSessionRow = memo(
                 <span
                   className="session-row__status session-row__status--waiting"
                   title="Waiting for your answer"
+                />
+              ) : null}
+              {indicatorVariant === "pausing" ? (
+                <span
+                  className="session-row__status session-row__status--pausing"
+                  title={t("threadPause.pausing")}
+                />
+              ) : null}
+              {indicatorVariant === "user-paused" ? (
+                <span
+                  className="session-row__status session-row__status--user-paused"
+                  title={t("threadPause.paused")}
                 />
               ) : null}
               {indicatorVariant === "running" ? (

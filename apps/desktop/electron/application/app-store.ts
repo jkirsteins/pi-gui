@@ -5649,8 +5649,10 @@ export class DesktopAppStore {
       return input;
     }
     this.projectedThreadPause = active;
-    const sameView = (a: ThreadPauseView | undefined, b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"]) =>
-      a?.state === b?.state && a?.root?.sessionId === b?.root?.sessionId;
+    const sameView = (
+      a: ThreadPauseView | undefined,
+      b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"],
+    ) => a?.state === b?.state && a?.root?.sessionId === b?.root?.sessionId;
     let changed = false;
     const workspaces = input.workspaces.map((workspace) => {
       let sessionsChanged = false;

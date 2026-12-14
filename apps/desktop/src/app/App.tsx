@@ -76,6 +76,8 @@ import { OpenInEditorButton } from "../features/threads/open-in-editor-button";
 import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TurnWaitChip } from "../features/threads/turn-wait-chip";
+import { ThreadPauseChip } from "../features/threads/thread-pause-chip";
+import { QuitWaitNotice } from "../features/threads/quit-wait-notice";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
@@ -947,6 +949,8 @@ export default function App() {
           threadShortcutOrderRef={threadShortcutOrderRef}
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
+          pausedThreadCount={snapshot.pausedThreadCount}
+          pauseAllAvailable={snapshot.pauseAllAvailable}
           collapsedWorkspaceIds={snapshot.collapsedWorkspaceIds}
           linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
           wsMenu={wsMenu}
@@ -970,6 +974,9 @@ export default function App() {
       ) : null}
 
       <main className={mainClassName} style={workbenchWidth.style}>
+        {snapshot.quitWait ? (
+          <QuitWaitNotice threads={snapshot.quitWait.threads} api={api} />
+        ) : null}
         <Topbar
           activeView={snapshot.activeView}
           rootWorkspace={
@@ -993,6 +1000,12 @@ export default function App() {
           <TurnWaitChip
             session={snapshot.activeView === "threads" ? selectedSession : undefined}
             workspaceId={selectedWorkspace?.id}
+            {...{ api, runStateAction }}
+          />
+          <ThreadPauseChip
+            session={snapshot.activeView === "threads" ? selectedSession : undefined}
+            workspaceId={selectedWorkspace?.id}
+            onSelectThread={handleSelectSession}
             {...{ api, runStateAction }}
           />
           {backlog.taskChip}
