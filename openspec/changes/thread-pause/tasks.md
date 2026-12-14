@@ -84,4 +84,4 @@ Every scenario's text and `Verified by` command stay the same. Each fix adds reg
   - Remove the `piApp.selectSession` and `piApp.setTurnSlotSettings` calls. The `electronApp.evaluate` calls that mock `dialog.showMessageBox` and call `app.quit()` stay: they stand in for the OS quit request and the native dialog, as `project-runs.spec.ts` does.
   The check: every `apps/desktop/tests/core/thread-pause.spec.ts` scenario command passes, and `grep -n "piApp" apps/desktop/tests/core/thread-pause.spec.ts` prints nothing.
 
-- [ ] RF1.11 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, plus `apps/desktop/tests/unit/workflow-runner.spec.ts`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
+- [x] RF1.11 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, plus `apps/desktop/tests/unit/workflow-runner.spec.ts`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
