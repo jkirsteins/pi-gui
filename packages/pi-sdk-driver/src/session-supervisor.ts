@@ -2009,6 +2009,24 @@ export class SessionSupervisor {
     );
   }
 
+  /**
+   * Holds thread messages out of sight until the thread's next run, which carries them after its
+   * first message. Nothing is shown, saved or sent until then.
+   */
+  async holdThreadMessagesForNextRun(
+    sessionRef: SessionRef,
+    messages: readonly SessionQueuedMessage[],
+  ): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const session = this.requireSession(record);
+    for (const message of messages) {
+      if (!message.threadMessage) continue;
+      await session.sendCustomMessage(threadCustomMessage(message.text, message.threadMessage), {
+        deliverAs: "nextTurn",
+      });
+    }
+  }
+
   async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = record.session;

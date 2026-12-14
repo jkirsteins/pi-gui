@@ -68,6 +68,7 @@ export const SESSION_METHODS = [
   "replaceQueuedMessages",
   "cancelCurrentRun",
   "appendThreadNote",
+  "holdThreadMessagesForNextRun",
   "setSessionModel",
   "setSessionThinkingLevel",
   "renameSession",

@@ -5716,27 +5716,36 @@ export class DesktopAppStore {
    * each separated by a blank line, their attachments join the composer's, and the queue empties.
    */
   private moveQueuedMessagesToDraft(sessionRef: SessionRef): void {
-    const queued = this.getQueuedComposerMessages(sessionRef);
-    if (queued.length === 0) return;
+    const all = this.getQueuedComposerMessages(sessionRef);
+    if (all.length === 0) return;
+    // A thread message is not the user's: it never goes into the composer. It is held out of
+    // sight and goes to the model with the thread's next run.
+    const threadMessages = all.filter((message) => message.threadMessage);
+    if (threadMessages.length > 0) {
+      this.runtimeRouter.holdThreadMessages(sessionRef, toSessionQueuedMessages(threadMessages));
+    }
+    const queued = all.filter((message) => !message.threadMessage);
     const key = sessionKey(sessionRef);
-    const draft = [
-      this.sessionState.composerDraftsBySession.get(key) ?? "",
-      ...queued.map((m) => m.text),
-    ]
-      .filter((part) => part.trim())
-      .join("\n\n");
-    this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
-    const attachments = queued.flatMap((message) => message.attachments);
-    if (attachments.length > 0) {
-      const next = [
-        ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
-        ...attachments,
-      ];
-      this.sessionState.composerAttachmentsBySession.set(key, next);
-      // Saved like any composer attachment, so they survive a relaunch.
-      this.persistComposerAttachments(key, next).catch((error: unknown) =>
-        console.warn("[app-store] saving the moved queued attachments failed", error),
-      );
+    if (queued.length > 0) {
+      const draft = [
+        this.sessionState.composerDraftsBySession.get(key) ?? "",
+        ...queued.map((m) => m.text),
+      ]
+        .filter((part) => part.trim())
+        .join("\n\n");
+      this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
+      const attachments = queued.flatMap((message) => message.attachments);
+      if (attachments.length > 0) {
+        const next = [
+          ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
+          ...attachments,
+        ];
+        this.sessionState.composerAttachmentsBySession.set(key, next);
+        // Saved like any composer attachment, so they survive a relaunch.
+        this.persistComposerAttachments(key, next).catch((error: unknown) =>
+          console.warn("[app-store] saving the moved queued attachments failed", error),
+        );
+      }
     }
     this.sessionState.queuedComposerMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);

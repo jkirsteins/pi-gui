@@ -60,6 +60,12 @@ export default function fixture(pi) {
     while (!existsSync(go)) await new Promise((resolve) => setTimeout(resolve, 20));
     process.abort();
   });
+  // Waits without blocking until go exists, then blocks the process while gate exists.
+  tool("spin_on_signal", { go: { type: "string" }, gate: { type: "string" } }, async ({ go, gate }) => {
+    while (!existsSync(go)) await new Promise((resolve) => setTimeout(resolve, 20));
+    while (existsSync(gate)) { /* busy */ }
+    return text("released");
+  });
   // While the file hold-runtime exists, this process's event loop is blocked, so main's calls wait.
   tool("pick_color", {}, async (_params, ctx) => {
     const hold = dir && join(dir, "hold-runtime");
