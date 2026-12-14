@@ -22,8 +22,24 @@ if (missing.length > 0 || !process.env.PUSH_BEARER) {
   process.exit(2);
 }
 
-const response = await fetch(`${args.url.replace(/\/$/, "")}/push`, {
+let destination;
+try {
+  destination = new URL(args.url);
+} catch {
+  destination = undefined;
+}
+if (destination?.protocol !== "https:") {
+  process.stderr.write("push-once: --url must be an https:// URL\n");
+  process.exit(2);
+}
+const pushUrl = new URL(
+  "push",
+  destination.href.endsWith("/") ? destination.href : `${destination.href}/`,
+);
+
+const response = await fetch(pushUrl, {
   method: "POST",
+  redirect: "error",
   headers: {
     authorization: `Bearer ${process.env.PUSH_BEARER}`,
     "content-type": "application/json",

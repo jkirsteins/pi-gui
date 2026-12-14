@@ -52,11 +52,13 @@ export async function relayExchange(baseUrl, { room = randomUUID(), idleSeconds 
     const bText = await b.next();
     await sleep(idleSeconds * 1000);
     b.socket.send(new Uint8Array([1, 2, 3]));
-    const aHex = toHex(await a.next());
+    const aFrame = await a.next();
+    const aKind = typeof aFrame === "string" ? "text" : "binary";
+    const aHex = aKind === "binary" ? toHex(aFrame) : "";
     await sleep(idleSeconds * 1000);
     a.socket.close(1000, "done");
     const bPresence = JSON.parse(await b.next());
-    return { bText, aHex, bPresence };
+    return { bText, aHex, aKind, bPresence };
   } finally {
     a.socket.close();
     b.socket.close();
@@ -73,7 +75,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     process.exit(2);
   }
   try {
-    const { bText, aHex, bPresence } = await relayExchange(baseUrl, { idleSeconds });
+    const { bText, aHex, aKind, bPresence } = await relayExchange(baseUrl, { idleSeconds });
+    if (aKind !== "binary" || typeof bText !== "string") {
+      throw new Error("expected a text frame at b and a binary frame at a");
+    }
     console.log(`b got: ${bText}`);
     console.log(`a got: ${aHex}`);
     console.log(`b got: ${JSON.stringify(bPresence)}`);

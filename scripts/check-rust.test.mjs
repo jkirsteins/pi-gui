@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -31,7 +31,9 @@ function probeWorkspace(libRs) {
 }
 
 test("check:rust passes on the repository workspace and fails on a format, clippy or test failure", () => {
-  const ok = run("node", [script], repoRoot);
+  const rootPackage = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  assert.equal(rootPackage.scripts["check:rust"], "node scripts/check-rust.mjs");
+  const ok = run("pnpm", ["check:rust"], repoRoot);
   assert.equal(ok.status, 0, `${ok.stdout}\n${ok.stderr}`);
 
   const meta = run(
@@ -46,7 +48,7 @@ test("check:rust passes on the repository workspace and fails on a format, clipp
 
   const broken = {
     format: "pub fn f()->u8{1}\n",
-    clippy: "pub fn f() -> bool {\n    let x = 1;\n    x == x\n}\n",
+    clippy: "pub fn f() -> u8 {\n    return 1;\n}\n",
     test: "#[cfg(test)]\nmod tests {\n    #[test]\n    fn fails() {\n        assert_eq!(1, 2);\n    }\n}\n",
   };
   for (const [kind, body] of Object.entries(broken)) {

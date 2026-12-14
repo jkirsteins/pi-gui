@@ -7,10 +7,29 @@ async fn run(base: &str) -> Result<String, Error> {
     // The responder joins first, so the relay has a recipient for the initiator's first frame.
     let responder_ws = connect(base, &room, "b").await?;
     let initiator_ws = connect(base, &room, "a").await?;
-    let (from_responder, from_initiator) =
+    let (responder_side, initiator_side) =
         tokio::try_join!(responder(responder_ws), initiator(initiator_ws))?;
+    if initiator_side.handshake_lengths != responder_side.handshake_lengths {
+        return Err(format!(
+            "handshake frames differ: {:?} vs {:?}",
+            initiator_side.handshake_lengths, responder_side.handshake_lengths
+        )
+        .into());
+    }
+    if initiator_side.remote_static.as_deref() != Some(responder_side.local_static.as_slice())
+        || responder_side.remote_static.as_deref() != Some(initiator_side.local_static.as_slice())
+    {
+        return Err("static keys were not exchanged".into());
+    }
+    let handshake = initiator_side
+        .handshake_lengths
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
     Ok(format!(
-        "NOISE_OK initiator={from_initiator} responder={from_responder}"
+        "NOISE_OK initiator={} responder={} handshake={handshake} static-keys=exchanged",
+        initiator_side.received, responder_side.received
     ))
 }
 

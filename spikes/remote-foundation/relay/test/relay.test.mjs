@@ -26,6 +26,24 @@ function freePort() {
   });
 }
 
+const groupAlive = (pgid) => {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== "ESRCH";
+  }
+};
+
+async function waitForGroupExit(pgid, ms) {
+  const deadline = Date.now() + ms;
+  while (groupAlive(pgid)) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
 async function startRelay({ vars } = {}) {
   const port = await freePort();
   const temp = mkdtempSync(path.join(tmpdir(), "pi-remote-relay-"));
@@ -50,9 +68,12 @@ async function startRelay({ vars } = {}) {
     cwd: relayDir,
     env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
     stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
   });
   let output = "";
+  let earlyExitReject;
   const ready = new Promise((resolve, reject) => {
+    earlyExitReject = reject;
     const timer = setTimeout(
       () => reject(new Error(`wrangler dev not ready in 60 s:\n${output}`)),
       60_000,
@@ -66,20 +87,34 @@ async function startRelay({ vars } = {}) {
     };
     child.stdout.on("data", onData);
     child.stderr.on("data", onData);
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`wrangler dev exited with ${code}:\n${output}`));
-    });
+    child.once("exit", onEarlyExit);
   });
-  const stop = () => {
-    child.removeAllListeners("exit");
-    child.kill("SIGTERM");
-    rmSync(temp, { recursive: true, force: true });
+  function onEarlyExit(code) {
+    earlyExitReject(new Error(`wrangler dev exited with ${code}:\n${output}`));
+  }
+  const stop = async () => {
+    child.off("exit", onEarlyExit);
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      // the group is already gone
+    }
+    if (!(await waitForGroupExit(child.pid, 15_000))) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // the group is already gone
+      }
+      if (!(await waitForGroupExit(child.pid, 5_000))) {
+        throw new Error("wrangler dev did not stop");
+      }
+    }
+    rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
   try {
     await ready;
   } catch (error) {
-    stop();
+    await stop();
     throw error;
   }
   return { port, url: `ws://127.0.0.1:${port}`, httpUrl: `http://127.0.0.1:${port}`, stop };
@@ -91,9 +126,10 @@ test("two clients exchange text and binary frames and the other learns of a disc
     const result = await relayExchange(relay.url, { room: "r1" });
     assert.equal(result.bText, "hello-from-a");
     assert.equal(result.aHex, "010203");
+    assert.equal(result.aKind, "binary");
     assert.deepEqual(result.bPresence, { presence: "peer-left", role: "a" });
   } finally {
-    relay.stop();
+    await relay.stop();
   }
 });
 
@@ -111,9 +147,12 @@ test("two Rust peers complete a Noise XX handshake through the relay", async () 
       },
     );
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-    assert.match(run.stdout, /NOISE_OK initiator=pong responder=ping/);
+    assert.match(
+      run.stdout,
+      /NOISE_OK initiator=pong responder=ping handshake=32,96,64 static-keys=exchanged/,
+    );
   } finally {
-    relay.stop();
+    await relay.stop();
   }
 });
 
@@ -168,6 +207,10 @@ test("the push route needs the bearer secret and sends a signed APNs request", a
     assert.equal(denied.status, 401);
     assert.equal(mock.requests.length, 0);
 
+    const wrong = await call({ authorization: `Bearer ${randomBytes(24).toString("hex")}` });
+    assert.equal(wrong.status, 401);
+    assert.equal(mock.requests.length, 0);
+
     const allowed = await call({ authorization: `Bearer ${bearer}` });
     assert.equal(allowed.status, 200);
     assert.deepEqual(await allowed.json(), {
@@ -193,7 +236,7 @@ test("the push route needs the bearer secret and sends a signed APNs request", a
       .verify({ key: publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64url"));
     assert.equal(verified, true);
   } finally {
-    relay.stop();
+    await relay.stop();
     mock.close();
   }
 
@@ -206,6 +249,6 @@ test("the push route needs the bearer secret and sends a signed APNs request", a
     });
     assert.equal(response.status, 401);
   } finally {
-    open.stop();
+    await open.stop();
   }
 });

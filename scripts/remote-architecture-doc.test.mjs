@@ -19,6 +19,22 @@ function sectionAt(text, headingPrefix, level) {
   return lines.slice(start, end === -1 ? undefined : end).join("\n");
 }
 
+function fencedBlocks(section, language) {
+  const blocks = [];
+  let current = null;
+  for (const line of section.split("\n")) {
+    if (current === null) {
+      if (line === `\`\`\`${language}`) current = [];
+    } else if (line.startsWith("```")) {
+      blocks.push(current.join("\n"));
+      current = null;
+    } else {
+      current.push(line);
+    }
+  }
+  return blocks;
+}
+
 const UUID = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}";
 const DATE = /\d{4}-\d{2}-\d{2}/;
 
@@ -55,6 +71,20 @@ test("the deployed relay run on the Workers Free plan is recorded", () => {
     assert.ok(section.includes(needle), `deployed relay run section lacks ${needle}`);
   }
   assert.match(section, DATE);
+  const commands = fencedBlocks(section, "sh").join("\n").split("\n");
+  for (const prefix of [
+    "node spikes/remote-foundation/relay/relay-client.mjs wss://pi-remote-spike.janis-kirsteins.workers.dev",
+    "cargo run --locked -q -p pi-remote-noise-spike -- wss://pi-remote-spike.janis-kirsteins.workers.dev",
+  ]) {
+    assert.ok(
+      commands.some((line) => line.startsWith(prefix)),
+      `no sh block line starts with ${prefix}`,
+    );
+  }
+  const outputs = fencedBlocks(section, "text").join("\n");
+  for (const needle of ['b got: {"presence":"peer-left","role":"a"}', "RELAY_OK", "NOISE_OK"]) {
+    assert.ok(outputs.includes(needle), `no text block contains ${needle}`);
+  }
 });
 
 test("the real APNs sandbox push is recorded", () => {
@@ -70,6 +100,21 @@ test("the real APNs sandbox push is recorded", () => {
   }
   assert.match(section, DATE);
   assert.match(section, new RegExp(`apns-id: ${UUID}`));
+  const commands = fencedBlocks(section, "sh").join("\n").split("\n");
+  assert.ok(
+    commands.some((line) =>
+      line.includes(
+        "node spikes/remote-foundation/relay/push-once.mjs --url https://pi-remote-spike.janis-kirsteins.workers.dev",
+      ),
+    ),
+    "no sh block holds the push-once command",
+  );
+  const outputLines = fencedBlocks(section, "text").join("\n").split("\n");
+  assert.ok(outputLines.includes("status: 200"), "no text block line is exactly status: 200");
+  assert.ok(
+    outputLines.some((line) => new RegExp(`^apns-id: ${UUID}$`).test(line)),
+    "no text block line is an apns-id",
+  );
 });
 
 test("the decisions and the layout are recorded and linked", () => {
