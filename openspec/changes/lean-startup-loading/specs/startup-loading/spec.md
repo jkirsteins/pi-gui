@@ -41,8 +41,8 @@ When a change affects the runtime of every workspace, such as adding or removing
 - **THEN** the state's `runtimeByWorkspace` has no entry for B
 - **AND WHEN** the user then selects project B
 - **THEN** B's runtime lists provider `ollama-local`
-- **AND WHEN** the user then removes `ollama-local` in Settings
-- **THEN** B's runtime no longer lists provider `ollama-local`
+- **AND WHEN** the user then selects project A again and removes `ollama-local` in Settings, which now shows project A
+- **THEN** neither A's nor B's runtime lists provider `ollama-local`
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/custom-endpoints.spec.ts -g "a custom endpoint reaches a project opened later"`
 
 ### Requirement: The catalog keeps each thread's model provider

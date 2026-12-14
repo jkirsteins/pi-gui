@@ -1,3 +1,5 @@
+import { realpath } from "node:fs/promises";
+import { resolve } from "node:path";
 import { sessionKey } from "@pi-gui/session-driver";
 import { section } from "../diagnostics/lag-probe-active";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
@@ -209,7 +211,9 @@ async function addWorkspace(store: WorkspaceOwnerHost, path: string): Promise<De
   }
   const state = store.workspaceState();
 
-  const existing = state.workspaces.find((workspace) => workspace.path === normalizedPath);
+  // The catalog stores real paths, so a symlink to a known folder finds it.
+  const canonicalPath = await realpath(resolve(normalizedPath)).catch(() => normalizedPath);
+  const existing = state.workspaces.find((workspace) => workspace.path === canonicalPath);
   if (existing) {
     return store.refreshState({
       selectedWorkspaceId: existing.id,

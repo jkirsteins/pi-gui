@@ -388,6 +388,8 @@ export class DesktopAppStore {
     Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn"> | undefined;
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
+  /** Raised by every change to all workspaces' runtimes, so a first load in flight reloads. */
+  private runtimeGeneration = 0;
   private readonly extensionCommandCompatibilityByWorkspace = new Map<
     string,
     Map<string, ExtensionCommandCompatibilityRecord>
@@ -2305,11 +2307,8 @@ export class DesktopAppStore {
     await this.initialize();
     await this.ensureRuntimeLoaded(workspaceId);
     if (!this.runtimeByWorkspace.has(workspaceId)) return;
-    this.state = {
-      ...this.state,
-      runtimeByWorkspace: await this.serializeRuntimeStateForCurrentWorkspaces(),
-      revision: this.state.revision + 1,
-    };
+    const runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();
+    this.state = { ...this.state, runtimeByWorkspace, revision: this.state.revision + 1 };
     this.emit();
   }
 
@@ -3019,6 +3018,7 @@ export class DesktopAppStore {
     updatedWorkspaceId: string,
     updatedSnapshot: RuntimeSnapshot,
   ): Promise<void> {
+    this.runtimeGeneration += 1;
     this.runtimeByWorkspace.set(updatedWorkspaceId, updatedSnapshot);
     const workspacesToRefresh = [...this.runtimeByWorkspace.values()]
       .map((runtime) => runtime.workspace)
@@ -4109,11 +4109,12 @@ export class DesktopAppStore {
       return;
     }
 
-    const snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot({
-      workspaceId: ws.workspaceId,
-      path: ws.path,
-      displayName: ws.displayName,
-    });
+    const ref = { workspaceId: ws.workspaceId, path: ws.path, displayName: ws.displayName };
+    const generation = this.runtimeGeneration;
+    let snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot(ref);
+    if (generation !== this.runtimeGeneration) {
+      snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ref);
+    }
     this.runtimeByWorkspace.set(workspaceId, snapshot);
     // Seed the settings-file baseline so an external edit made before the first
     // focus is still detected as changed rather than swallowed by that first check.

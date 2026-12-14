@@ -111,6 +111,8 @@ await test("a saved live thread keeps its provider", async () => {
   const withModel = await drive(event, { provider: "openai", modelId: "gpt-5" });
   const withoutModel = await drive(event);
 
+  assert.equal(withModel.entries.length, 1);
+  assert.equal(withoutModel.entries.length, 1);
   assert.equal(withModel.entries[0]?.provider, "openai");
-  assert.ok(!("provider" in (withoutModel.entries[0] ?? {})));
+  assert.ok(!("provider" in withoutModel.entries[0]!));
 });

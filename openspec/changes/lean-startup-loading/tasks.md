@@ -85,3 +85,49 @@
 - [x] 6.1 Run `pnpm check`.
 - [x] 6.2 Run `pnpm --dir apps/desktop run test:e2e:core` (the whole core suite; the `runtime-processes` spec requires it to pass).
 - [x] 6.3 Fix a test that fails only because it read the runtime of a workspace it never showed: make it select that workspace or open its picker first. Fix a test that fails only because it wrote a session file after launch and expected the app to find it: seed the file before launch and give its folder at launch. Delete a test whose subject is discovering threads made outside pi-gui. Do not change product code to bring preloading or rescans back. Report any other failure to the designer before changing code. Commit and push.
+
+## Review fix round 1
+
+Shared test harness for 7.1 and 7.2: `app-store.ts` cannot be imported by a Playwright unit test (its `@pi-gui/pi-sdk-driver` source import fails with "exports is not defined in ES module scope"). `jiti` (already a devDependency of `apps/desktop`) loads it. The tests call the real `DesktopAppStore.prototype` methods with a stub `this`. Spiked in `/tmp/lean-fix-spike/copy`: both tests fail on PR head 266cbffa and pass with the fixes below.
+
+- [x] 7.1 Rule 2 (reviewer finding 1, `app-store.ts:2310`): a runtime load overwrites state that changed while it waited.
+  - Test first. Create `apps/desktop/tests/unit/workspace-runtime-loads.spec.ts`. Add a helper `storePrototype()` that does `createJiti(__filename).import(resolve(__dirname, "../../electron/application/app-store.ts"))` and returns `DesktopAppStore.prototype` typed as `Record<string, (...args: unknown[]) => Promise<unknown>>`. Add the test "a runtime load keeps a change made while it waits":
+    - The stub `this` has `state: { workspaces: [{ id: "A", name: "Old" }], runtimeByWorkspace: {}, revision: 1 }`, `runtimeByWorkspace: new Map()`, `initialize: async () => {}`, `ensureRuntimeLoaded: async (id) => stub.runtimeByWorkspace.set(id, { id })`, `serializeRuntimeStateForCurrentWorkspaces: () => new Promise((r) => (release = r))` and `emit: () => stub.state`.
+    - Call `loadWorkspaceRuntime` on it with `"B"` and do not await it. Poll until `release` is a function. Set `stub.state = { ...stub.state, workspaces: [{ id: "A", name: "New" }], revision: 2 }`. Call `release({ B: { id: "B" } })` and await the load.
+    - Assert `stub.state.workspaces[0].name === "New"` and `stub.state.runtimeByWorkspace` equals `{ B: { id: "B" } }`.
+    - It fails before the fix: the object literal spreads the old `this.state` before the `await`, so it gets "Old".
+  - Fix, in `loadWorkspaceRuntime` (`apps/desktop/electron/application/app-store.ts`): `const runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();` first, then `this.state = { ...this.state, runtimeByWorkspace, revision: this.state.revision + 1 };`, then `this.emit()`. This is the pattern `hydrateSelectedSessionAfterSelection` already uses. No queue and no new layer.
+- [x] 7.2 Rule 2 (reviewer finding 2, `app-store.ts:3023`): a change for every workspace misses a first load already in flight.
+  - Test first. In `workspace-runtime-loads.spec.ts`, add the test "a global runtime change reaches a first load in flight":
+    - `ref(id)` returns `{ workspaceId: id, path: "/tmp/" + id, displayName: id }`.
+    - The stub `this` has `runtimeByWorkspace: new Map([["A", { workspace: ref("A"), tag: "old" }]])`, `runtimeGeneration: 0`, `workspaceRefFromState: ref`, `seedSettingsMtimeBaseline: async () => {}`, and `driver.runtimeSupervisor` with `getRuntimeSnapshot: (ws) => new Promise((r) => (release = () => r({ workspace: ws, tag: "old" })))` and `refreshRuntime: async (ws) => ({ workspace: ws, tag: "new" })`.
+    - Call `ensureRuntimeLoaded` with `"B"` and do not await it. Poll until `release` is a function. Await `refreshRuntimeForAllWorkspaces` with `"A"` and `{ workspace: ref("A"), tag: "new" }`. Call `release()` and await the load.
+    - Assert `stub.runtimeByWorkspace.get("B").tag === "new"`.
+    - It fails before the fix: the fan-out does not see B, and the load stores the snapshot built from the old settings ("old").
+  - Fix, in `app-store.ts`:
+    - Add the field `private runtimeGeneration = 0;` next to `runtimeByWorkspace`, with the one-line comment `/** Raised by every change to all workspaces' runtimes, so a first load in flight reloads. */`.
+    - In `refreshRuntimeForAllWorkspaces`, add `this.runtimeGeneration += 1;` as the first line, before it sets the updated snapshot and lists the loaded runtimes.
+    - In `ensureRuntimeLoaded`, build `const ref = { workspaceId: ws.workspaceId, path: ws.path, displayName: ws.displayName };` and `const generation = this.runtimeGeneration;`. Then `let snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot(ref);`, and when `generation !== this.runtimeGeneration`, `snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ref);`. Then set it as today.
+    - Custom endpoints and global add-on switches all go through `refreshRuntimeForAllWorkspaces`, so this one counter covers both.
+- [x] 7.3 Rule 1 (reviewer finding 3, `app-store-workspace.ts:214`): adding a known folder through a symlink scans it.
+  - Test first. Create `apps/desktop/tests/unit/add-known-folder.spec.ts` with the test "adding a known folder through a symlink reads no session files":
+    - Make a temp dir with `mkdtemp` and take its `realpath`. Create `project` in it, and a symlink `alias` to `project` (type `"dir"`).
+    - Call `createWorkspaceOwner(host as never).addWorkspace(alias)`. The `host` has: `initialize: async () => {}`; `workspaceState: () => ({ selectedWorkspaceId: "", selectedSessionId: "", activeView: "threads", workspaces: [{ id: folder, path: folder, name: "project", sessions: [] }] })`; `driver.syncWorkspace`, which records its path and throws `new Error("scanned")`; `refreshState`, which records its options and resolves `{}`; `withErrorHandling: (fn) => fn()`; and `emit: () => ({})`.
+    - Assert that no `syncWorkspace` call was recorded, and that `refreshState` got one call whose options contain `selectedWorkspaceId: folder`.
+    - It fails before the fix with "scanned".
+  - Fix, in `addWorkspace` (`apps/desktop/electron/workspace/app-store-workspace.ts`): compute `const canonicalPath = await realpath(resolve(normalizedPath)).catch(() => normalizedPath);` and match `existing` on `workspace.path === canonicalPath`. Add the comment `// The catalog stores real paths, so a symlink to a known folder finds it.` and import `realpath` from `node:fs/promises` and `resolve` from `node:path`. A new folder still goes to `driver.syncWorkspace(normalizedPath)` as today.
+- [x] 7.4 Rule 3 (reviewer finding 4, `custom-endpoints.spec.ts:284`): the removal step deletes from B, so it never tests the fan-out.
+  - Contract change: the scenario "A custom endpoint reaches a project opened later" now says the user selects project A again before removing, and that neither runtime lists the endpoint afterward. The designer edited the delta spec. Commit `openspec/changes/lean-startup-loading/specs/startup-loading/spec.md` with this fix.
+  - Test fix in "a custom endpoint reaches a project opened later": before the second `openProvidersSettings(window)`, call `window.evaluate((id) => globalThis.window.piApp!.selectWorkspace(id), workspaceARecord.id)` and poll until `(await getDesktopState(window)).selectedWorkspaceId === workspaceARecord.id`. The Settings shortcut opens Settings on the selected root project, so the removal now runs on A. After the removal, poll until neither `providerIds(workspaceARecord.id)` nor `providerIds(workspaceBRecord.id)` contains `"ollama-local"`.
+  - Why it fails without the fan-out: B is loaded but is not the Settings project, so only `refreshRuntimeForAllWorkspaces` can update it. The reviewer's mutation (an empty fan-out list) leaves B listing the endpoint.
+- [x] 7.5 Rule 3 (reviewer finding 5, `session-supervisor-persist.test.mts:115`): the test passes when a thread with no model is not saved at all.
+  - Test fix in "a saved live thread keeps its provider": assert `withModel.entries.length === 1` and `withoutModel.entries.length === 1` before the provider checks. Replace `!("provider" in (withoutModel.entries[0] ?? {}))` with `!("provider" in withoutModel.entries[0]!)`. No product change. With the reviewer's mutation (skip the upsert for a thread with no model), the length check fails.
+- [x] 7.6 Run:
+  - `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-runtime-loads.spec.ts apps/desktop/tests/unit/add-known-folder.spec.ts`
+  - `pnpm build:shared && node --test --test-name-pattern "a saved live thread keeps its provider" packages/pi-sdk-driver/test/session-supervisor-persist.test.mts`
+  - `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/custom-endpoints.spec.ts apps/desktop/tests/core/lean-startup.spec.ts`
+  - `pnpm check`
+
+  Commit and push.
+
+Refuted: none. All five findings meet a blocking rule. The two NOTE findings go to the backlog through the lead.

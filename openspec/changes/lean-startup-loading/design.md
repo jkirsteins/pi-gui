@@ -93,7 +93,7 @@ Window from the catalog as today. Then: runtime process start, and about 1 s for
 `driver.syncWorkspace` stays for three callers, where pi-gui adds a folder:
 
 - Folders given at launch (`initialWorkspacePaths`: command-line folders and tests). `initializeInternal` adds a folder to `startupSyncTargets` only when it is one of these. It still reports every unavailable catalog folder, as today. In a normal launch the list is empty, `startStartupSync` returns at once, and no background sync or refresh runs. These folders are scanned even when the catalog already knows them, because many core tests seed session files and relaunch with the same folders.
-- `addWorkspace` for a folder that is not in the catalog yet.
+- `addWorkspace` for a folder that is not in the catalog yet. It matches known folders by real path, so a symlink to a known folder is not scanned (review fix round 1).
 - Worktree creation (`app-store-worktree.ts`), which registers a brand-new, empty folder.
 
 Deleted:
@@ -114,14 +114,14 @@ Kept inside `syncWorkspaceNow`, because the remaining callers need them:
 - `refreshStateNow` keeps loading the selected workspace's runtime and loses the `secondaryWorkspacesToLoad` block.
 - Thread hydration (`hydrateSelectedSessionAfterSelection`) already loads its workspace's runtime. No change.
 - `addWorkspace` loses its first-folder preload (`hadNoWorkspaces` -> `refreshRuntime` -> `setRuntimeSnapshot`). Its `refreshState` selects the new folder and loads that runtime. The `setRuntimeSnapshot` and `refreshRuntime` host methods of the workspace owner go with it. Side effect: that preload used `refreshRuntime`, which also repairs enabled-model patterns that select no available model (`autoEnableModelsForAuthenticatedProviders`). Opening a first folder no longer runs that repair. It still runs on any runtime refresh, sign-in or API key change.
-- New main method `loadWorkspaceRuntime(workspaceId): Promise<void>`. It calls `ensureRuntimeLoaded`. If a runtime was added, it publishes `runtimeByWorkspace` with `serializeRuntimeStateForCurrentWorkspaces()`, as hydration does. It returns `void` and not the state, so the renderer's action-helper guard (`renderer-ipc` spec) does not apply: this is an automatic read, not a user action. The new state reaches windows through the normal push. This follows `getMcpStatus` and `refreshMcpStatus`.
+- New main method `loadWorkspaceRuntime(workspaceId): Promise<void>`. It calls `ensureRuntimeLoaded`. If a runtime was added, it publishes `runtimeByWorkspace` with `serializeRuntimeStateForCurrentWorkspaces()`, as hydration does. It awaits the serialization first and then sets only that field on the current state, so a change made while it waits is kept (review fix round 1). It returns `void` and not the state, so the renderer's action-helper guard (`renderer-ipc` spec) does not apply: this is an automatic read, not a user action. The new state reaches windows through the normal push. This follows `getMcpStatus` and `refreshMcpStatus`.
 - One effect in `App.tsx`. `App` already holds the active view, `settingsWorkspaceId`, `skillsWorkspaceId`, `extensionsWorkspaceId` and the New thread controller's `workspace`. The effect picks the project the active screen shows and calls `window.piApp.loadWorkspaceRuntime` when the snapshot has no runtime for it. The threads view is not in the effect: a selected thread loads its runtime through hydration, a selected workspace through `refreshStateNow`, and in a normal launch the window's first focus runs `refreshState`, which loads the selected runtime.
 
 Alternative considered: preload only the 6 projects, because the pickers list only projects. It still loads workspaces nobody looks at and fails the acceptance criterion. Not chosen.
 
 ### 3. Global changes refresh loaded runtimes only
 
-`refreshRuntimeForAllWorkspaces` refreshes `runtime.workspace` for each loaded runtime instead of every workspace in the state. The runtime process creates a context only when main asks for a workspace. Main asks only for loaded runtimes, plus `getGlobalModelSettings` for the selected workspace, which is loaded too. So no stale context is left behind. A workspace loaded later builds a fresh context that reads the new settings.
+`refreshRuntimeForAllWorkspaces` refreshes `runtime.workspace` for each loaded runtime instead of every workspace in the state. The runtime process creates a context only when main asks for a workspace. Main asks only for loaded runtimes, plus `getGlobalModelSettings` for the selected workspace, which is loaded too. So no stale context is left behind. A workspace loaded later builds a fresh context that reads the new settings. A first load that is in flight when the change lands may have read the old settings: the fan-out raises a counter (`runtimeGeneration`), and a load that sees the counter moved refreshes its runtime before storing it (review fix round 1).
 
 ### 4. Live saves keep `provider`
 

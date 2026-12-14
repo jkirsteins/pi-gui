@@ -275,12 +275,20 @@ test("a custom endpoint reaches a project opened later", async () => {
     );
     await expect.poll(() => providerIds(workspaceBRecord.id)).toContain("ollama-local");
 
+    await window.evaluate(
+      (id) => globalThis.window.piApp!.selectWorkspace(id),
+      workspaceARecord.id,
+    );
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedWorkspaceId)
+      .toBe(workspaceARecord.id);
     await openProvidersSettings(window);
     const entryRow = customEndpoints.locator(".settings-row", {
       has: window.locator(".settings-row__title", { hasText: /^ollama-local$/ }),
     });
     await entryRow.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(customEndpoints).toContainText("No custom endpoints yet.");
+    await expect.poll(() => providerIds(workspaceARecord.id)).not.toContain("ollama-local");
     await expect.poll(() => providerIds(workspaceBRecord.id)).not.toContain("ollama-local");
   } finally {
     await harness.close();
