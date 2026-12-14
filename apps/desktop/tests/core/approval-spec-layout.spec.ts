@@ -462,3 +462,59 @@ test("toned badges get their own colors in both layouts", async () => {
     await harness.close();
   }
 });
+
+test("two panes open a Changes tab on its reason and show its rows", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await launchWithThread("outline");
+  try {
+    const sessionRef = await selectedSessionRef(window);
+    await ask(harness, sessionRef, {
+      kind: "confirm",
+      requestId: "approve-changes-panes",
+      title: "Approve design change",
+      message: "The fallback summary",
+      tabs: [
+        {
+          label: "Changes",
+          markdown: "Changes markdown",
+          outline: {
+            detailNoun: { one: "scenario", other: "scenarios" },
+            groups: [
+              { title: "Why it changes", markdown: "Review found a missing case", items: [] },
+              {
+                title: "greeting",
+                markdown: "",
+                items: [
+                  {
+                    title: "Hello",
+                    badge: "Changed",
+                    badgeTone: "changed",
+                    change: { before: "It says hello.", after: "It says hi." },
+                    markdown: "```diff\n-It says hello.\n+It says hi.\n```",
+                    details: [],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const card = window.locator("[data-question-card]");
+    const list = card.getByRole("listbox", { name: "Requirements" });
+    const options = list.getByRole("option");
+    await expect(options.nth(0)).toContainText("Why it changes");
+    await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
+    const region = card.getByRole("region");
+    await expect(region).toContainText("Review found a missing case");
+
+    await list.getByRole("option", { name: /Hello/ }).click();
+    const rows = region.locator("[data-row]");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toHaveAttribute("data-row", "changed");
+    await expect(rows.first().locator("del")).toHaveText("hello.");
+    await expect(rows.first().locator("ins")).toHaveText("hi.");
+  } finally {
+    await harness.close();
+  }
+});

@@ -32,7 +32,11 @@ interface Change {
   scenarios: Change[];
 }
 
-type Compared = { title: string; items: Change[] }[];
+type Compared = {
+  title: string;
+  text?: { before: string; after: string };
+  items: Change[];
+}[];
 type Item = DesignOutline["groups"][number]["items"][number];
 type Detail = Item["details"][number];
 
@@ -202,8 +206,9 @@ function compare(approvedDir: string, current: string): Compared {
   const after = specOutline(current).groups;
   const groups = byTitle(after, before);
   const out: Compared = [];
-  const emit = (title: string, items: Change[]) => {
-    if (items.length) out.push({ title, items });
+  const emit = (title: string, items: Change[], before = "", after = "") => {
+    const text = same(before, after) ? {} : { text: { before, after } };
+    if (items.length || "text" in text) out.push({ title, ...text, items });
   };
   for (const [group, old] of groups.current) {
     const items = byTitle(group.items, old?.items ?? []);
@@ -255,9 +260,10 @@ function compare(approvedDir: string, current: string): Compared {
         });
     }
     found.push(...items.gone.map(goneRequirement));
-    emit(group.title, found);
+    emit(group.title, found, old?.markdown ?? "", group.markdown);
   }
-  for (const group of groups.gone) emit(group.title, group.items.map(goneRequirement));
+  for (const group of groups.gone)
+    emit(group.title, group.items.map(goneRequirement), group.markdown, "");
   return out;
 }
 
@@ -280,23 +286,37 @@ function toGroups(compared: Compared): DesignOutline["groups"] {
     badge: s.kind,
     badgeTone: TONES[s.kind],
     markdown: s.kind === "Changed" ? textDiff(s) : (s.newText ?? s.oldText ?? ""),
+    ...(s.kind === "Changed"
+      ? { change: { before: s.oldText ?? "", after: s.newText ?? "" } }
+      : {}),
   });
   const item = (r: Change): Item => {
+    const differs = r.kind === "Changed" && !same(r.oldText ?? "", r.newText ?? "");
     const text =
-      r.kind === "Changed"
-        ? same(r.oldText ?? "", r.newText ?? "")
-          ? ""
-          : textDiff(r)
-        : (r.newText ?? r.oldText ?? "");
+      r.kind === "Changed" ? (differs ? textDiff(r) : "") : (r.newText ?? r.oldText ?? "");
     return {
       title: r.title,
       badge: r.kind,
       badgeTone: TONES[r.kind],
       markdown: r.note ? (text ? `${r.note}\n\n${text}` : r.note) : text,
+      ...(differs
+        ? {
+            change: {
+              ...(r.note ? { note: r.note } : {}),
+              before: r.oldText ?? "",
+              after: r.newText ?? "",
+            },
+          }
+        : {}),
       details: r.scenarios.map(detail),
     };
   };
-  return compared.map((g) => ({ title: g.title, markdown: "", items: g.items.map(item) }));
+  return compared.map((g) => ({
+    title: g.title,
+    markdown: g.text ? diffBlock(g.text.before, g.text.after) : "",
+    ...(g.text ? { change: { before: g.text.before, after: g.text.after } } : {}),
+    items: g.items.map(item),
+  }));
 }
 
 function toMarkdown(compared: Compared): string {
@@ -304,6 +324,10 @@ function toMarkdown(compared: Compared): string {
   const parts: string[] = [];
   for (const group of compared) {
     parts.push(`**${group.title}**`);
+    if (group.text) {
+      parts.push("- Changed text outside requirements");
+      parts.push(diffBlock(group.text.before, group.text.after, "  "));
+    }
     for (const req of group.items) {
       parts.push(`- ${req.kind} requirement: ${req.title}`);
       if (req.note) parts.push(`  ${req.note}`);
@@ -356,7 +380,16 @@ export function designChanges(
       : bar
         ? []
         : [{ title: "What changed", markdown: NOTHING, items: [] as Item[] }]),
-    ...(bar ? [{ title: "Review bar", markdown: bar, items: [] as Item[] }] : []),
+    ...(bar
+      ? [
+          {
+            title: "Review bar",
+            markdown: bar,
+            change: { before, after },
+            items: [] as Item[],
+          },
+        ]
+      : []),
   ];
   return {
     message: `${head}\n\n${designSummary(current, change)}`,
