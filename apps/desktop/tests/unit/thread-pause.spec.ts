@@ -287,6 +287,33 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
     expect((await new ThreadPauseStore(idleDir).load()).queues.has(key(ref("C")))).toBe(false);
   }
 
+  // A corrupt queue file is an error even when its backup is valid, and is never overwritten.
+  {
+    const badDir = await userDataDir();
+    const bad = new FakeHost();
+    bad.topologyValue = { childLinks: [link("R", "C")], workflows: [] };
+    const store = new ThreadPauseStore(badDir);
+    await store.saveTrees([{ root: ref("R"), pausedAt: "2026-12-14T10:00:00.000Z", threads: [] }]);
+    await store.writeQueue(key(ref("R")), [message("old", "older")]);
+    await store.writeQueue(key(ref("R")), [message("new", "newer")]);
+    const primary = join(
+      badDir,
+      "thread-pause-queues",
+      `${encodeURIComponent(key(ref("R")))}.json`,
+    );
+    const backupBefore = await readFile(`${primary}.bak`, "utf8");
+    await writeFile(primary, "{truncated");
+    const owner3 = new ThreadPauseOwner(bad, new ThreadPauseStore(badDir));
+    const loaded = await owner3.load();
+    expect(loaded.queueErrors.has(key(ref("R")))).toBe(true);
+    await expect(owner3.resume(ref("R"))).rejects.toThrow(/could not be read/);
+    await expect(owner3.resume(ref("R"))).rejects.toThrow(encodeURIComponent(key(ref("R"))));
+    owner3.queueChanged(ref("R"), [message("m3", "third")]);
+    await owner3.flush();
+    expect(await readFile(primary, "utf8")).toBe("{truncated");
+    expect(await readFile(`${primary}.bak`, "utf8")).toBe(backupBefore);
+  }
+
   // A Resume that fails for one thread keeps the tree and every queue.
   {
     const failDir = await userDataDir();

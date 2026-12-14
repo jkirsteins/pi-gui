@@ -182,7 +182,8 @@ export class ThreadPauseStore {
       }
       try {
         const read = await readJsonWithBackup(join(this.queuesDir, name));
-        if (read.corrupted && !read.recovered) fail("the file is not valid JSON");
+        // The backup is one save older and can miss the newest message.
+        if (read.corrupted) fail("the file is not valid JSON");
         const messages = read.value === undefined ? [] : decodeQueueFile(read.value);
         if (messages.length > 0) queues.set(key, messages);
       } catch (error) {
@@ -211,7 +212,7 @@ export class ThreadPauseStore {
       }
       const read = await readJsonWithBackup(path);
       if (read.value === undefined && !read.corrupted) return;
-      if (read.corrupted && !read.recovered) {
+      if (read.corrupted) {
         fail(`${path} could not be read: the file is not valid JSON; it was left unchanged`);
       }
       decodeQueueFile(read.value);
