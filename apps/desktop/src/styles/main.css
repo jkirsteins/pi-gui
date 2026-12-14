@@ -6,7 +6,7 @@
   margin: -1px;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
-  white-space: normal;
+  white-space: nowrap;
   border: 0;
 }
 
@@ -100,7 +100,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
   color: var(--text-strong);
   font-size: 14px;
   font-weight: 610;
@@ -261,7 +261,7 @@
   font-weight: 650;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .file-editor__worktree-chip svg {
@@ -302,7 +302,7 @@
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .file-editor__tab-close {
@@ -434,7 +434,7 @@
   color: var(--muted-soft);
   font-size: 11px;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .file-workbench__context-strip {
@@ -463,7 +463,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .file-workbench__context--active {
@@ -701,7 +701,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .terminal-panel__tab-close {
@@ -1047,7 +1047,7 @@
   color: var(--text-strong);
   font-size: 12px;
   font-weight: 600;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .model-onboarding-notice__description {
@@ -1246,7 +1246,7 @@
 
 .queued-composer-message--thread .queued-composer-message__text {
   color: var(--muted-soft);
-  white-space: normal;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1301,7 +1301,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
   color: var(--muted-strong);
   font-size: 12px;
   font-weight: 520;
@@ -1353,7 +1353,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
   color: var(--muted-strong);
   font-size: 13px;
   font-weight: 520;
@@ -2782,7 +2782,7 @@
   color: var(--muted-soft);
   font-size: 12px;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .resource-list {
@@ -2897,7 +2897,7 @@
   font-family: var(--font-mono);
   font-size: 12px;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .resource-detail__tokens {
@@ -2992,7 +2992,7 @@
   flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 560;
   letter-spacing: -0.01em;
@@ -3484,7 +3484,7 @@
   color: var(--muted);
   font-size: 12.5px;
   font-weight: var(--font-medium, 500);
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .question-card__tab:hover {
